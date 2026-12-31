@@ -16,6 +16,8 @@ import { mark, n0, n2, nds, needed, runToNds, stated, statics, words, WorstCheck
  * share of the load and of the twist about the group's centre, by statics with
  * equal fasteners. Its value then comes from `struct.wood_connection` at the
  * angle its own force makes with each member's grain (Hankinson's formula).
+ * A row runs with the load: along the grain, across it, or read both ways where
+ * the force is at an angle. The smallest geometry factor serves the whole group.
  *
  * Each load is its own case: lift, sideways and down are never added together
  * or set against each other. A load across the grain needs the member's own
@@ -24,7 +26,7 @@ import { mark, n0, n2, nds, needed, runToNds, stated, statics, words, WorstCheck
  */
 
 export const WOOD_FASTENER_GROUP_CALC_ID = "struct.wood_fastener_group";
-export const WOOD_FASTENER_GROUP_VERSION = "1.0.0";
+export const WOOD_FASTENER_GROUP_VERSION = "1.1.0";
 
 const coordinate = (what: string) => z.number(needed(what)).finite().min(-240).max(240);
 const point = z.strictObject({ x_in: coordinate("x_in"), y_in: coordinate("y_in") });
@@ -125,7 +127,7 @@ const DEG = 180 / Math.PI;
 /** A direction in a member's own axes: u along its grain, v square to it. */
 const own = (p: XY, grain: number): XY => { const g = grain / DEG; return { x: p.x * Math.cos(g) + p.y * Math.sin(g), y: -p.x * Math.sin(g) + p.y * Math.cos(g) }; };
 
-/** How the group stands in a member's own axes: rows along the grain. */
+/** How the group stands in rows along x: turn the points first where the load runs across the grain. */
 function rowsOf(points: readonly XY[]): { readonly longest: number; readonly rows: number; readonly spacing: number; readonly least: number; readonly gap: number } {
   const lines: XY[][] = [];
   for (const p of [...points].sort((a, b) => a.y - b.y)) { const last = lines[lines.length - 1]; if (last && Math.abs((last[0] as XY).y - p.y) < 0.1) last.push(p); else lines.push([p]); }
@@ -142,6 +144,7 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
   const checks = new WorstChecks();
   const open = new Set<string>();
   const notes: string[] = [];
+  let crossed = false;
   const large = i.fastener.diameter_in >= 0.25;
   const results: WoodFastenerGroupResult["loads"][number][] = [];
   const strip = (m: WoodFastenerGroupParsed["main"] | WoodFastenerGroupParsed["side"]) => { const { grain_deg: _g, outline: _o, across_grain: _a, shear: _s, ...rest } = m; return rest; };
@@ -154,12 +157,14 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
     const pulls = load.pull_lb > 0 && load.pull_at ? pullForces(at, load.pull_lb, { x: load.pull_at.x_in, y: load.pull_at.y_in }) : at.map(() => 0);
     if (typeof pulls === "string") return `${load.name}: ${pulls}`;
     const rows: FastenerForce[] = [];
+    const valued: { readonly k: number; readonly p: XY; readonly lateral: number; readonly pull: number; readonly z: number; readonly w0: number; readonly h0: number; readonly angle: number }[] = [];
+    let smallest = 1;
     for (const [k, p] of at.entries()) {
       const f = each[k] as XY;
       const lateral = Math.hypot(f.x, f.y);
       const pull = Math.max(0, pulls[k] ?? 0);
       if (lateral < 0.5 && pull < 0.5) { rows.push({ n: k + 1, xIn: p.x, yIn: p.y, lateralLb: lateral, pullLb: pull, capacityLb: 0, utilisation: 0 }); continue; }
-      const angle = (grain: number) => { if (lateral < 0.5) return 0; const u = own(f, grain); return Math.min(90, Math.max(0, Math.atan2(Math.abs(u.y), Math.abs(u.x)) * DEG)); };
+      const angle = (grain: number) => { if (lateral < 0.5) return 0; const u = own(f, grain); const a = Math.atan2(Math.abs(u.y), Math.abs(u.x)) * DEG; return a < 0.01 ? 0 : a > 89.99 ? 90 : a; };
       const request = (layout: WoodConnectionInput["layout"], count: { rows: number; per: number }): WoodConnectionInput => ({
         nds: i.nds, fastener: i.fastener, main: { ...strip(i.main), load_to_grain_deg: angle(i.main.grain_deg) }, side: { ...strip(i.side), load_to_grain_deg: i.side.material === "steel" ? 0 : angle(sideGrain) },
         shear: i.shear, installation: i.installation, rows: count.rows, per_row: count.per, ...(layout ? { layout } : {}), ...(i.splitting_prevented === undefined ? {} : { splitting_prevented: i.splitting_prevented }),
@@ -171,7 +176,12 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
       else for (const w of woods) {
         const o = w.m.outline;
         if (!o) continue;
-        const group = rowsOf(at.map((q) => own(q, w.grain)));
+        const mine = at.map((q) => own(q, w.grain));
+        const theta = angle(w.grain);
+        // Rows follow the load (11.3.6, Tables 12.5.1B and D). At an angle neither reading is the code's own, so both are asked.
+        const readings = [...(theta < 89 ? [rowsOf(mine)] : []), ...(theta > 1 ? [rowsOf(mine.map((q2) => ({ x: q2.y, y: q2.x })))] : [])];
+        if (theta > 1 && (readings[readings.length - 1]?.longest ?? 1) > 1) crossed = true;
+        const outer = Math.max(...mine.map((q2) => q2.y)) - Math.min(...mine.map((q2) => q2.y));
         const [q, g] = [own(p, w.grain), own(f, w.grain)];
         // The wood is pushed the way the force on it acts.
         const [low, high] = [q.y - o.low_in, o.high_in - q.y];
@@ -179,9 +189,9 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
         const sign = w.who === "main" ? 1 : -1;
         const [toward, away] = sign * g.y >= 0 ? [high, low] : [low, high];
         const ends = [{ d: o.end_in === null ? null : o.end_in - q.x, loaded: sign * g.x > 1e-6 * lateral }, { d: o.start_in === null ? null : q.x - o.start_in, loaded: sign * g.x < -1e-6 * lateral }];
-        for (const e of ends) asks.push(request({
+        for (const group of readings) for (const e of ends) asks.push(request({
           end_distance_in: Math.min(120, e.d ?? 120), end_loading: e.loaded ? "tension" : "compression", loaded_edge_in: Math.min(60, toward), unloaded_edge_in: Math.min(60, away), softwood: i.softwood ?? true,
-          ...(group.longest > 1 ? { spacing_in_row_in: Math.min(60, group.least) } : {}), ...(group.rows > 1 ? { row_spacing_in: Math.min(60, group.gap) } : {}),
+          ...(group.longest > 1 ? { spacing_in_row_in: Math.min(60, group.least), largest_spacing_in_row_in: Math.min(240, group.spacing) } : {}), ...(group.rows > 1 ? { row_spacing_in: Math.min(60, group.gap) } : {}), ...(outer > 0 ? { outer_across_grain_in: Math.min(240, outer) } : {}),
         }, { rows: group.rows, per: group.longest }));
       }
       let [z0, w0, h0] = [Infinity, Infinity, Infinity];
@@ -190,8 +200,13 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
         if (!parsed.success) return [...new Set(parsed.error.issues.map((x) => x.message))].join("; ");
         const o = woodConnection(parsed.data);
         if (!o.ok) return `${load.name}, fastener ${k + 1}: ${o.refusals.map((r) => `${r.message} (${r.clause})`).join(" ")}`;
-        z0 = Math.min(z0, o.result.zAdjusted); w0 = Math.min(w0, o.result.withdrawalAdjusted ?? Infinity); h0 = Math.min(h0, o.result.pullThroughAdjusted ?? Infinity);
+        // Without its own geometry factor: the group's smallest goes on every fastener (12.5.1.2).
+        z0 = Math.min(z0, o.result.zAdjusted / o.result.factors.cDelta); smallest = Math.min(smallest, o.result.factors.cDelta); w0 = Math.min(w0, o.result.withdrawalAdjusted ?? Infinity); h0 = Math.min(h0, o.result.pullThroughAdjusted ?? Infinity);
       }
+      valued.push({ k, p, lateral, pull, z: z0, w0, h0, angle: angle(i.main.grain_deg) });
+    }
+    for (const { k, p, lateral, pull, z, w0, h0, angle } of valued) {
+      const z0 = z * smallest;
       const name = `${load.name}: fastener ${k + 1} at ${n2(p.x)}, ${n2(p.y)} in.`;
       let top = 0;
       const add = (key: string, label: string, demand: number, limit: number, clause: string, what: string, tail = "") => {
@@ -199,7 +214,7 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
         top = Math.max(top, u);
         checks.add({ key: `${key}_${n + 1}`, label: `${load.name}: ${label}`, utilisation: u, cite: [nds(clause, what), statics("each fastener's share of the load and of its twist")], ...say((w, metric) => w`${metric ? w`${load.name}: fastener ${k + 1} at ${measure(p.x, "in")}, ${measure(p.y, "in")}` : name}: ${lb(demand)} lb vs ${lb(limit)} lb${tail}`) });
       };
-      if (lateral >= 0.5) add("lateral", "worst fastener sideways", lateral, z0, "12.3.1", "yield limit equations", `, at ${n0(angle(i.main.grain_deg))}° to the main member's grain`);
+      if (lateral >= 0.5) add("lateral", "worst fastener sideways", lateral, z0, "12.3.1", "yield limit equations", `, at ${n0(angle)}° to the main member's grain`);
       if (pull >= 0.5) {
         add("withdrawal", "worst fastener pulling out", pull, w0, "12.2", "withdrawal design values");
         if (Number.isFinite(h0)) add("pull_through", "worst head pulling through", pull, h0, "12.2.5", "fastener head pull-through");
@@ -207,18 +222,24 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
       }
       rows.push({ n: k + 1, xIn: p.x, yIn: p.y, lateralLb: lateral, pullLb: pull, capacityLb: z0, utilisation: top });
     }
+    rows.sort((a, b) => a.n - b.n);
     results.push({ name: load.name, kind: load.kind, worst: Math.max(...rows.map((r) => r.utilisation)), fasteners: rows });
 
     // What the load does to each piece of wood across its grain.
     for (const w of woods) {
       const across = (w.who === "main" ? 1 : -1) * own(total, w.grain).y;
-      const p = Math.abs(across);
+      // A twist pushes one end of the group up and the other down: the wood between them carries that in shear, though the group's load nets to nothing.
+      const pushes = at.map((q, k) => ({ x: own(q, w.grain).x, v: own(each[k] as XY, w.grain).y })).sort((a, b) => a.x - b.x);
+      let [sum, between] = [0, 0];
+      pushes.forEach((q, k) => { sum += q.v; const next = pushes[k + 1]; if (next && next.x - q.x > 0.1) between = Math.max(between, Math.abs(sum)); });
+      const twisted = between > Math.abs(across) + 1;
+      const p = Math.max(Math.abs(across), twisted ? between : 0);
       if (p < 1) continue;
       const o = w.m.outline;
       const ys = at.map((q) => own(q, w.grain).y);
       const depth = o ? o.high_in - o.low_in : null;
       // The effective depth: all but what is beyond the fasteners on the edge the load pushes away from.
-      const used = !o ? null : across > 0 ? o.high_in - Math.min(...ys) : Math.max(...ys) - o.low_in;
+      const used = !o ? null : twisted ? Math.min(o.high_in - Math.min(...ys), Math.max(...ys) - o.low_in) : across > 0 ? o.high_in - Math.min(...ys) : Math.max(...ys) - o.low_in;
       const said = w.m.across_grain;
       if (said === undefined) open.add(`${w.name}: ${n0(p)} lb acts across its grain. Say whether it pulls the wood apart there (across_grain: none, unreinforced or { reinforced_by }).`);
       else if (said === "unreinforced") open.add(`${w.name}: the load pulls the wood apart across its grain. The NDS gives no strength for that and says to avoid it, or reinforce for all of it (3.8.2).`);
@@ -233,6 +254,7 @@ export function woodFastenerGroup(i: WoodFastenerGroupParsed): Worked<WoodFasten
   }
   const eccentric = i.loads.some((l, n) => { const rows = results[n]?.fasteners ?? []; return rows.some((r) => Math.abs(r.lateralLb - (rows[0]?.lateralLb ?? 0)) > 1) || l.twist_lb_in !== 0; });
   if (eccentric) notes.push("The load twists the group. Each fastener's share is by statics with equal fasteners, which the NDS leaves to the designer.");
+  if (crossed) notes.push("Load across the grain shares along rows that run across it. The gross areas are used as stated: 11.3.6 takes the member's thickness times the group's width along the grain there.");
   if (i.loads.some((l) => l.pull_lb > 0)) notes.push("Pull is shared evenly across the group about its centre. Prying by the side member is not counted.");
   if (!large && woods.some((w) => w.m.shear)) notes.push("The shear equation at a connection is written for bolts and lag screws. It is used here for these smaller fasteners as well.");
   const v = (key: string, label: string, value: CalcValue["value"], unit: CalcValue["unit"]): CalcValue => ({ key, label, value, unit, cite: [statics("each fastener's share of the load and of its twist")] });

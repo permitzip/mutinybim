@@ -22,7 +22,7 @@ import { combinedValue, dowelBearingStrength, geometryFactor, groupActionFactor,
  */
 
 export const WOOD_CONNECTION_CALC_ID = "struct.wood_connection";
-export const WOOD_CONNECTION_VERSION = "1.0.0";
+export const WOOD_CONNECTION_VERSION = "1.1.0";
 
 const needed = (what: string) => ({ error: `State ${what}` });
 const pos = (what: string, max: number) => z.number(needed(what)).finite().positive().max(max);
@@ -72,6 +72,10 @@ export const woodConnectionInputSchema = z.strictObject({
     end_loading: z.enum(["tension", "compression"], needed("whether the fasteners bear toward the end (tension) or away from it (compression)")),
     spacing_in_row_in: opt(60),
     row_spacing_in: opt(60),
+    /** Uneven rows: the largest spacing in a row, for sharing the load (11.3.6). Absent: spacing_in_row_in. */
+    largest_spacing_in_row_in: opt(240),
+    /** Uneven rows: how far apart the outermost fasteners are across the grain (12.5.1.3). Absent: from the spacings. */
+    outer_across_grain_in: opt(240),
     loaded_edge_in: pos("the edge distance on the side the load acts toward, in inches", 60),
     unloaded_edge_in: pos("the other edge distance, in inches", 60),
     softwood: z.boolean(needed("whether the wood is a softwood")),
@@ -171,8 +175,10 @@ function geometryOf(i: WoodConnectionParsed, mainBearing: number, sideBearing: n
   if (i.rows > 1) {
     if (par) least("spacing between rows", rowGap, 1.5 * d, "Table 12.5.1D");
     if (perp) least("spacing between rows", rowGap, slender <= 2 ? 2.5 * d : slender >= 6 ? 5 * d : (5 * bearing + 10 * d) / 8, "Table 12.5.1D");
-    if (rowGap * (i.rows - 1) > 5 + 1e-9) refusals.push({ message: `The outer rows are ${fmt(rowGap * (i.rows - 1))} in. apart: over 5 in. needs detailing for cross-grain shrinkage this calc does not check.`, clause: "12.5.1.3" });
   }
+  // Shrinkage works across the grain. Rows follow the load, so a load straight across the grain puts that distance along a row.
+  const outer = l.outer_across_grain_in ?? Math.max(par ? rowGap * (i.rows - 1) : 0, members.some((m) => m.load_to_grain_deg >= 90) ? (l.spacing_in_row_in ?? 0) * (i.per_row - 1) : 0);
+  if (outer > 5 + 1e-9) refusals.push({ message: `The outer fasteners are ${fmt(outer)} in. apart across the grain: over 5 in. needs detailing for cross-grain shrinkage this calc does not check.`, clause: "12.5.1.3" });
   return { factor, refusals };
 }
 
@@ -213,7 +219,7 @@ export function woodConnection(i: WoodConnectionParsed): WoodConnectionOutcome {
   const thetaMax = Math.max(i.installation === "end_grain" ? 90 : i.main.load_to_grain_deg, i.side.material === "steel" ? 0 : i.side.load_to_grain_deg);
   const y = yieldValues({ shear: i.shear, diameterIn: dBearing, nominalIn: f.diameter_in, fybPsi: f.bending_yield_psi, mainBearingIn: mainBearing, sideBearingIn: sideBearing, femPsi, fesPsi, thetaMaxDeg: thetaMax });
   const cg = i.per_row > 1 && f.diameter_in >= SMALL_DOWEL_IN
-    ? groupActionFactor({ n: i.per_row, spacingIn: i.layout?.spacing_in_row_in ?? 0, diameterIn: f.diameter_in, mainStiffness: (i.main.e_psi ?? 0) * (i.main.gross_area_in2 ?? 0), sideStiffness: (i.side.e_psi ?? 0) * (i.side.gross_area_in2 ?? 0), metalSide: i.side.material === "steel" })
+    ? groupActionFactor({ n: i.per_row, spacingIn: i.layout?.largest_spacing_in_row_in ?? i.layout?.spacing_in_row_in ?? 0, diameterIn: f.diameter_in, mainStiffness: (i.main.e_psi ?? 0) * (i.main.gross_area_in2 ?? 0), sideStiffness: (i.side.e_psi ?? 0) * (i.side.gross_area_in2 ?? 0), metalSide: i.side.material === "steel" })
     : 1;
   const toe = i.installation === "toe_nail";
   const factors = {
