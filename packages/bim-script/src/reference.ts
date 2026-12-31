@@ -16225,6 +16225,7 @@ export interface KeynoteTagSpec {
   readonly id?: string; readonly view: string; readonly element: string; readonly key?: string;
   readonly at: { readonly x: Measure; readonly y: Measure };
   readonly leader?: boolean; readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  readonly freeEnd?: { readonly x: Measure; readonly y: Measure };
   readonly mask?: boolean; readonly textSizeMm?: number;
 }
 /** Shared optional graphics overrides for sheet tables (schedules, keynotes, legends, and calc blocks). */
