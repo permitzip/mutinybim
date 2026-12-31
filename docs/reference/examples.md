@@ -77474,7 +77474,7 @@ Run it: `npm run example -- kitchen-hood-exhaust`, or paste it to an assistant c
 /**
  * Run with npm run example -- kitchen-hood-exhaust
  * Sizes a 12-ft Type I wall-mounted canopy medium-duty cookline hood (IMC 2021
- * Table 507.12.1 / NFPA 96 / ASHRAE Applications Ch. 34), checks grease duct
+ * §507 / NFPA 96 / ASHRAE Applications Ch. 34), checks grease duct
  * transport velocity (18x16 in. at 1,800 fpm >= 500 fpm IMC §506.3.4 floor),
  * balances 85% tempered makeup air, and places the live calculation block on
  * sheet M-510. Also checks a 14-ft single-island heavy-duty charbroiler hood
@@ -77588,6 +77588,7 @@ export default defineScript({
       stories: 8,
       floorToFloor: units.ft(12),
       sprinklered: true,
+      pressureBasis: "ibc_stair" as const,
       stairDoorsPerFloor: 1,
       doorWidth: units.in(36),
       doorHeight: units.in(84),
@@ -77612,6 +77613,7 @@ export default defineScript({
       stories: 20,
       floorToFloor: units.ft(12),
       sprinklered: true,
+      pressureBasis: "ibc_stair" as const,
       openDoorsCount: 1,
       outdoorTemp: units.of("temperature", 0, "degF"),
       indoorTemp: units.of("temperature", 70, "degF"),
@@ -77728,7 +77730,7 @@ Run it: `npm run example -- ashrae15-refrigerant-rcl`, or paste it to an assista
  * Demonstrates:
  * 1. Commercial VRF office room (R-410A, 45 lb in 2,000 ft3 -> M_max = 52 lb, PASS)
  * 2. Institutional hospital patient room with 50% RCL derating (R-410A, 45 lb -> M_max = 26 lb, FAIL)
- * 3. A2L R-454B VRF guestroom (32 lb in 1,800 ft3 -> EDVC = 8.28 lb, FAIL + A2L mitigation advisory)
+ * 3. A2L R-454B VRF guestroom (32 lb in 1,800 ft3 -> synthetic Mdef = 10 lb, EDVC = 9.70 lb, FAIL + A2L mitigation advisory)
  * 4. Centrifugal chiller machinery room (R-514A B1, G = 900 lb -> Q_emerg = 3,000 cfm, Q_normal = 600 cfm, PASS)
  *
  * Run it: `npm run example -- ashrae15-refrigerant-rcl`
@@ -77786,6 +77788,7 @@ export default defineScript({
       systemName: "VRF-A2L-2",
       basis: "ASHRAE 15-2022 §7.6 A2L VRF EDVC check (synthetic)",
       refrigerant: "R-454B",
+      a2lMdefLb: 10, // Synthetic input, verify adopted table value on a project.
       occupancyClass: "residential",
       totalChargeLb: 32,
       effectiveVolume: units.of("volume", 1800, "ft3"),

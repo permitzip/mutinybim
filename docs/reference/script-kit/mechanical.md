@@ -2653,7 +2653,7 @@ export default defineScript({
 
 ## mechanical.ashrae621Vrp
 
-ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator (`mech.ashrae621_vrp`) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems. Supports 26 published Table 6-1 occupancy categories or explicit sourced customRates, Table 6-4 air distribution effectiveness Ez (or explicit ezOverride), occupant diversity D = Ps / sum(Pz), Table 6-5 simplified Ev interpolation (max Zpz <= 0.55) or Normative Appendix A Eq. A-2 exact Evz/Ev with critical zone identification, required outdoor air intake Vot, %OA, and optional designOaIntakeCfm PASS/FAIL check. Fail-closed on infeasible zones (Voz > Vpz), Ps > sum(Pz), or max(Zpz) > 0.55 under Table 6-5. Edits nothing; put `mech.ashrae621_vrp` in reads.calc.
+ASHRAE Standard 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator (`mech.ashrae621_vrp`) for single-zone (§6.2.3), 100% outdoor air (§6.2.4), and multi-zone recirculating (§6.2.5 and Normative Appendix A) systems. Supports 26 published Table 6-1 occupancy categories or explicit sourced customRates, Table 6-4 air distribution effectiveness Ez (or explicit ezOverride), occupant diversity D = Ps / sum(Pz), simplified Ev with Vpz >= 1.5 Voz, legacy Ev interpolation or Normative Appendix A Eq. A-2 exact Evz/Ev with critical zone identification, required outdoor air intake Vot, %OA, and optional designOaIntakeCfm PASS/FAIL check. Fail-closed on infeasible zones (Voz > Vpz), Ps > sum(Pz), or max(Zpz) > 0.55 under the legacy method. Edits nothing; put `mech.ashrae621_vrp` in reads.calc.
 
 ```ts
 ashrae621Vrp(ctx: ScriptContext, spec: Ashrae621VrpSpec): RunResult
