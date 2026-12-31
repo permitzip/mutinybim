@@ -4470,8 +4470,8 @@ export default defineScript({
   },
   {
     name: "equipment.hostOnLinkedWall",
-    summary: "Snap existing parts to the nearest wall face in a specific linked IFC instance. Use linkedModelId from ctx.model.linkedWalls(), optional wall globalId, toward for room side, and maxDistance (default 1500 mm). Keeps each ID and height. Stores a linked_wall_face snapshot. A part seated there is no hard or soft clash with that wall while its body stays between the wall's faces, ends, base and top. A body that comes out of the wall is a hard clash, and so is a recessed one that is off the face or whose wall moved. Review and rehost after a link update. Check openings and field clearances separately. See example linked-wall-receptacle.",
-    signature: "hostOnLinkedWall(ctx: ScriptContext, partIds: string | readonly string[], opts: { linkedModelId: string; globalId?: string; toward?: PlanPoint; maxDistance?: Measure }): readonly { partId: string; linkedModelId: string; globalId: string; side: 1 | -1; stationMm: number; distanceMm: number }[]",
+    summary: "Snap existing parts to the nearest wall face in a specific linked IFC instance. Set frontAxis to the local family axis that faces the room, e.g. +x for a recessed box built facing +X. Rehosting preserves a saved axis by default. Use +y to reset. The same option works in equipment.place onLinkedWall. Use linkedModelId from ctx.model.linkedWalls(), optional wall globalId, toward for room side, and maxDistance (default 1500 mm). Keeps each ID and height. Stores a linked_wall_face snapshot. A part seated there is no hard or soft clash with that wall while its body stays between the wall's faces, ends, base and top. A body that comes out of the wall is a hard clash, and so is a recessed one that is off the face or whose wall moved. Review and rehost after a link update. Check openings and field clearances separately. See example linked-wall-receptacle.",
+    signature: "hostOnLinkedWall(ctx: ScriptContext, partIds: string | readonly string[], opts: { linkedModelId: string; globalId?: string; toward?: PlanPoint; maxDistance?: Measure; frontAxis?: \"+x\" | \"-x\" | \"+y\" | \"-y\" }): readonly { partId: string; linkedModelId: string; globalId: string; side: 1 | -1; stationMm: number; distanceMm: number }[]",
     example: layout(`    const device = ctx.model.ofKind("part").find(p => p.mark === "R-IFC");
     if (!device || !ctx.model.linkedWalls({ modelId: "showcase-architecture" }).length) {
       ctx.report("IFC seat", "Open Showcase with the linked studio IFC.");
@@ -4480,7 +4480,7 @@ export default defineScript({
     ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
       linkedModelId: "showcase-architecture", maxDistance: units.in(6),
     }));`, '{ levels: true, linked: true, kinds: ["part", "part_type"] }'),
-    topics: ["linked wall", "IFC wall", "snap outlet", "rehost", "linked wall face", "receptacle", "switch", "mount existing parts", "linked_wall_face", "hostOnLinkedWall", "linked host clash", "clash with its own linked wall"],
+    topics: ["frontAxis", "front axis", "linked wall facing", "recessed washer box", "linked wall", "IFC wall", "snap outlet", "rehost", "linked wall face", "receptacle", "switch", "mount existing parts", "linked_wall_face", "hostOnLinkedWall", "linked host clash", "clash with its own linked wall"],
   },
   {
     name: "documents.previewPublicationMetadata",
