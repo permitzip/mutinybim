@@ -144,3 +144,36 @@ it('shows the equipment and design shares before running the actual air loop', a
   expect(screen.getByText('D2 · supply · 75.0%')).toBeInTheDocument()
   expect(http).toHaveBeenCalledTimes(1)
 })
+
+const scheduleReview = {
+  ...summary, spec: { ...summary.spec, withAirLoops: true, withOpenings: true },
+  hvacReview: { ...summary.hvacReview, airLoops: [{ name: 'Serving loop', handlerId: 'ahu1', vavId: 'box1',
+    ports: [{ id:'S', kind:'supply', share:1 },{ id:'R', kind:'return', share:1 }] }] },
+  openings: ['door','window'].map((openingType,i) => ({
+    elementId: i ? 'W4' : 'D3', openingType, operation: i ? 'slide' : 'swing', dischargeCoefficient: 0.6,
+    schedule: [{ fraction: 0.006, travel: i ? 0.2 : 0.35, pressurePa: i ? 0.3 : -0.3, temperatureK:294 },
+      { fraction:0, travel:0, pressurePa:0, temperatureK:294 }],
+  })),
+}
+it('reviews the independent motion and free area on the same clock as the air handler', async () => {
+  http.mockResolvedValueOnce(answer({ ...review, summary: scheduleReview }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Door D3/)
+  fireEvent.click(screen.getByText(/Door D3/))
+  fireEvent.click(screen.getByText(/Window W4/))
+  expect(screen.getByText(/0.6% free area · 35% travel/)).toBeVisible()
+  expect(screen.getByText(/0.6% free area · 20% travel/)).toBeVisible()
+  expect(screen.getAllByText(/Interval 1 · 0% free area · 0% travel/)).toHaveLength(2)
+  expect(screen.getByText(/VAV box1/)).toBeVisible()
+  expect(http).toHaveBeenCalledTimes(1)
+})
+
+it('withholds approval for a missing interval in a mixed study', async () => {
+  const openings = scheduleReview.openings.map(o => ({ ...o, schedule: o.schedule.slice(0,1) }))
+  http.mockResolvedValueOnce(answer({ ...review, summary: { ...scheduleReview, openings } }))
+  render(panel())
+  click('Prepare study')
+  await screen.findByText(/Review every door and window interval/)
+  expect(screen.queryByLabelText('Operator key')).toBeNull()
+})

@@ -12,7 +12,7 @@ export function velocityPlans(): Command[] {
     { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Room mesh    Check solids in room-mesh and review door and window travel in room-exchange." }] }] },
     { type: "create_text_note", itemId: "note-diffuser-jets", ownerId: sheetId, at: { x: 536, y: 26 }, width: 228, textSize: 2.8,
-      paragraphs: [{ runs: [{ text: "Air loops    Run room-terminals for sp-104. Check AHU and VAV paths before room-exchange withAirLoops." }] }] },
+      paragraphs: [{ runs: [{ text: "Mixed air    Review room-exchange withAirLoops and withOpenings for scheduled doors and windows." }] }] },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
     { type: "create_text_note", itemId: "note-seat-radiation", ownerId: sheetId, at: { x: 297, y: 77 }, width: 228, textSize: 2.8,

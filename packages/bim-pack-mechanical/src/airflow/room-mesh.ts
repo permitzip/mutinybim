@@ -10,6 +10,7 @@ export interface RoomMeshSpec {
   readonly maxCells: number;
 }
 export interface RoomMeshResult {
+  readonly openingCutsM?: readonly (readonly number[])[];
   readonly openingMotion?: readonly { elementId: string; operation: string | null }[];
   readonly refused?: string;
   readonly mesh?: {
@@ -64,7 +65,22 @@ export function roomMesh(model: ModelState, spec: RoomMeshSpec): RoomMeshResult 
       : m.foldTowardMm ? "fold" : "swing"));
     return { elementId, operation: [...kinds].join("/") || null };
   }));
-  return openingMotion.length ? { ...result, openingMotion } : result;
+  if (!openingMotion.length) return result;
+  if (domain || openingMotion.length > 12) return { ...result, openingMotion };
+  // The reviewed worker splits each aperture into two pressure bands.
+  // Reserve both jambs, sill, mid-height and head from the analytical shell.
+  const openingCutsM: [number[],number[],number[]] = [[],[],[]];
+  for (const s of shell.surfaces) for (const sub of s.subSurfaces) {
+    const along = Math.abs(s.normal[0]) > 0.5 ? 1 : 0;
+    for (const axis of [along,2] as const) {
+      const positions = sub.verticesM.map(v => v[axis] - (low[axis] ?? 0));
+      if (!positions.length) continue;
+      const a = Math.min(...positions), b = Math.max(...positions);
+      openingCutsM[axis].push(a,b);
+      if (axis === 2) openingCutsM[axis].push((a+b)/2);
+    }
+  }
+  return { ...result, openingMotion, openingCutsM };
 }
 
 /** OpenFOAM Foundation v14 User Guide, blockMesh. xMin/xMax are whole-face test patches. */

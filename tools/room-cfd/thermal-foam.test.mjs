@@ -72,3 +72,19 @@ test("fractional timesteps restart at the physical boundary despite directory ro
     await room.dispose();
   }
 });
+
+test("changing air-step counts preserves every intermediate field and the next restart",native,async ()=>{
+  const room = await thermalRoom({dimensionsM:[2,2,2],initialK:293,maxCellM:1,captureFrames:4});
+  try {
+    // The cumulative index after 92 steps is not divisible by 60/4.
+    for (const [i,steps] of [92,60,104].entries()) {
+      const trial = await room.trial({temperatureK:faces(293),internalW:0,durationS:60,steps});
+      const frames = await room.capture(trial);
+      assert.deepEqual(frames.map(f=>f.endS),[15,30,45,60].map(t=>60*i+t));
+      assert.ok(frames.every(f=>f.temperaturesK.length===8 && f.velocitiesMps.length===8));
+      room.accept(trial);
+    }
+  } finally {
+    await room.dispose();
+  }
+});

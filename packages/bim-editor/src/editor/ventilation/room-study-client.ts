@@ -8,6 +8,7 @@ const summary = z.looseObject({
   fingerprint: id, revision: index, modelId: id, cells: z.int().positive(),
   spec: z.looseObject({
     caseId: id, spaceId: id, withModelHVAC: z.literal(true),
+    withOpenings: z.boolean().optional(), withAirLoops: z.boolean().optional(),
     start: index, intervals: z.int().positive(), substeps: z.int().positive(),
   }),
   protocol: z.looseObject({ budget: id, scope: id, engines: z.array(id).min(1) }),
@@ -34,6 +35,15 @@ const summary = z.looseObject({
       id, handlerId: id.optional(), vavId: id.optional(), temperatureSource: id.optional(), openingSource: id.optional(),
     })).min(2).max(24),
   }),
+  openings: z.array(z.looseObject({
+    elementId: id, openingType: z.enum(['window','door']), operation: id.optional(),
+    dischargeCoefficient: z.number().positive().max(1),
+    schedule: z.array(z.looseObject({
+      fraction: z.number().min(0).max(1), travel: z.number().min(0).max(1).optional(),
+      pressurePa: z.number(), temperatureK: z.number().positive(),
+      wind: z.looseObject({ speedMps: z.number().nonnegative(), coefficient: z.number() }).optional(),
+    })).min(1).max(48),
+  })).min(1).max(12).optional(),
   terminals: z.array(z.looseObject({
     id, kind: id, flowM3s: z.number().positive(), temperatureK: z.number().optional(),
   })).min(2).max(24),
@@ -80,6 +90,12 @@ export async function roomStudyRequest(
       (review && (review.modelId !== target.modelId || review.revision !== target.revision ||
         review.spec.spaceId !== target.spaceId || review.fingerprint !== answer.fingerprint))) {
     throw Error('This reply does not match the room and revision. Refresh the saved model and prepare a new study.')
+  }
+  if (review?.spec.withOpenings && review.spec.withAirLoops &&
+      (!review.hvacReview.airLoops || !review.openings ||
+        review.openings.some(o => o.schedule.length !== review.spec.intervals) ||
+        new Set(review.openings.map(o => o.elementId)).size !== review.openings.length)) {
+    throw Error('Review every door and window interval with the serving air handlers before approval.')
   }
   return answer
 }

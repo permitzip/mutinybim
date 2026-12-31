@@ -187,9 +187,12 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   const dispose = () => rm(cwd,{recursive:true,force:true});
   const execute = async tool => (await run(tool,[],{cwd, signal, timeout:120000, maxBuffer:32*1024*1024})).stdout;
   const write = (file,data) => writeFile(join(cwd,file), data+"\n");
-  const control = (start,end,dt,steps) => write("system/controlDict",header("controlDict")+
+  // Foundation keeps the cumulative step index across restarts. A new
+  // adaptive step count need not divide that index. Write fields on the
+  // shared physical clock while the heat and flux probes sample every step.
+  const control = (start,end,dt,writeEveryS) => write("system/controlDict",header("controlDict")+
     `application foamRun; solver fluid; startFrom startTime; startTime ${start}; stopAt endTime;
-    endTime ${end}; deltaT ${dt}; writeControl timeStep; writeInterval ${steps};
+    endTime ${end}; deltaT ${dt}; writeControl runTime; writeInterval ${writeEveryS};
     writeFormat ascii; writePrecision 13; timePrecision 12; runTimeModifiable false;`);
   const slip = i => symmetry && (i === 2 || i === 3);
   try {
@@ -260,7 +263,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
         }
       }
       await rm(join(cwd,"postProcessing"),{recursive:true,force:true});
-      await control(start,end,dt,steps/(captureFrames ?? 1));
+      await control(start,end,dt,durationS/(captureFrames ?? 1));
       await write("constant/fvModels",header("fvModels")+`gains { type heatSource; cellZone all; Q ${internalW}; }`);
       const file = join(cwd,String(start),"T");
       const source = start ? (await readFile(file,"utf8")).split("boundaryField")[0]+bc :

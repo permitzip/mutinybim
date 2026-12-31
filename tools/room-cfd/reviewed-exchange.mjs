@@ -74,8 +74,12 @@ export function roomSnapshot(plan,current) {
   if (input && ((liveHVAC && !spec.withOutdoorAir) || jets || assumptions)) throw Error("Use a passive room, prescribed terminals or a reviewed mixed-air system for openings.");
   const openings = spec.withOpenings ? bindOpenings(input,shell,mesh,spec.intervals) : undefined;
   for (const row of openings ?? []) {
-    if (!row.schedule.some(t=>t.travel!==undefined)) continue;
     const operation = openingMotion?.find(p=>p.elementId===row.elementId)?.operation;
+    const travel = row.schedule.some(t=>t.travel!==undefined);
+    if (liveHVAC?.airLoops && row.schedule.some(t=>t.fraction>0) && (!operation || (playbackFrames && !travel))) {
+      throw Error("Check the modeled operation and scheduled playback travel for "+row.elementId+".");
+    }
+    if (!travel) continue;
     if (!playbackFrames || !operation) {
       throw Error("Review travel only for modeled moving openings with playback enabled.");
     }
@@ -142,7 +146,7 @@ export function roomSnapshot(plan,current) {
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
-    ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:6,
+    ...(openings && {openings,protocol:{...(active.protocol ?? protocol),version:liveHVAC?.airLoops ? 9 : 6,
       scope:"Dry pressure-driven openings in an equivalent opaque room. Zero heat through closed inserts. Prescribed reservoirs. With live HVAC, only opening heat is added separately. Research only.",
       pressure:"Review operability, effective free-area fractions and discharge coefficients. Check reservoir pressures at room floor. Add wind speed and coefficients only if wind is excluded from those pressures. Two equal-area strips per aperture. Travel animates the released viewer only. No solar gain, moving mesh, humidity or adjacent-zone feedback."}}),
     ...(jets && {jets,protocol:{...active.protocol,version:liveHVAC ? 5 : 4,jetTolerance,

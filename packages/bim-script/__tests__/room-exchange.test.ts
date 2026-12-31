@@ -186,3 +186,25 @@ it("budgets the enclosing mesh without offering a solid cell as air", () => {
   });
   expect(thermal.planRoomExchange(local,{...spec,withRadiation:true})).toHaveProperty("refused");
 });
+
+it("fits opening edges with a modeled VAV and keeps approval and schedules with the host", () => {
+  const faces = ["supply","return"].map((kind,i) => ({
+    kind, id:kind, patch:"zMax", fromM:[i+1,1], toM:[i+1.5,1.5], flowM3s:0.05,
+  }));
+  const mapping = { spaceId:spec.spaceId, revision:4, issues:[], faces };
+  const hvac = { modelId:"branch", issues:[], sources:faces.map(({id})=>({id,handlerId:"AHU",vavId:"VAV"})),
+    modelTerminals:faces.map(({id})=>({id,clearSizeM:[0.5,0.5]})) };
+  const shell = { mesh, openingMotion:[{elementId:"D",operation:"swing"},{elementId:"W",operation:"slide"}],
+    openingCutsM:[[1,2],[],[0,1,2,0.5,1.5,2.5]] };
+  const source = { ...ctx, read:(id:string) => id==="mechanical.room-mesh" ? shell : { mapping,hvac } } as unknown as ScriptContext;
+  const options = { ...spec, withModelHVAC:true, withOpenings:true, playbackFrames:2 };
+  const result = thermal.planRoomExchange(source,options);
+  expect(result).toMatchObject({ status:"review", spec:{withAirLoops:true,withOpenings:true,withOutdoorAir:true} });
+  expect(JSON.stringify(result)).toContain("same clock");
+  expect(JSON.stringify(result)).not.toContain("pressurePa");
+  for (const forbidden of [{withAirLoops:false},{withOutdoorAir:false},{withLiveJets:true},{withRadiation:true}]) {
+    expect(thermal.planRoomExchange(source,{...options,...forbidden})).toHaveProperty("refused");
+  }
+  shell.openingMotion = [];
+  expect(thermal.planRoomExchange(source,options)).toHaveProperty("refused");
+});

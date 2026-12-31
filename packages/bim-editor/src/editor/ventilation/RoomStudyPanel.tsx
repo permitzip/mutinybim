@@ -19,6 +19,24 @@ type Props = {
   open: boolean
 }
 
+function OpeningSchedules({ data }: { data: RoomStudySummary }) {
+  if (!data.openings) return null
+  return <div className="grid gap-2">
+    <p className="font-medium">Door and window schedules</p>
+    <p>Check free area separately from leaf travel. The intake and opening flows share the same clock.</p>
+    {data.openings.map(o => <details key={o.elementId}>
+      <summary>{o.openingType === 'door' ? 'Door' : 'Window'} {o.elementId} · {o.operation ?? 'no motion'}</summary>
+      <p>Discharge coefficient {o.dischargeCoefficient}</p>
+      {o.schedule.map((step,i) => <div key={i} className="mt-1 tabular-nums">
+        <p>Interval {data.spec.start+i} · {Number((100*step.fraction).toFixed(4))}% free area
+          {step.travel !== undefined && ' · ' + Number((100*step.travel).toFixed(3)) + '% travel'}</p>
+        <p>{step.temperatureK} K · {step.pressurePa} Pa
+          {step.wind && ' · Wind ' + step.wind.speedMps + ' m/s · Coefficient ' + step.wind.coefficient}</p>
+      </div>)}
+    </details>)}
+  </div>
+}
+
 function ReviewInputs({ data }: { data: RoomStudySummary }) {
   const [all, setAll] = useState(false)
   const { spec, hvacReview, protocol } = data
@@ -42,6 +60,7 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
       <p>{loop.name} · Design flow shares</p>
       {loop.ports.map(p => <p key={p.id}>{p.id} · {p.kind} · {(100*p.share).toFixed(1)}%</p>)}
     </details>)}
+    <OpeningSchedules data={data} />
     <details>
       <summary>Terminal inputs ({data.terminals.length})</summary>
       {data.terminals.map(t => {
