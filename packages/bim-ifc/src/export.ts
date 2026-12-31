@@ -35,6 +35,7 @@ import {
   kindRowOf,
   isReadonlyArray,
   spaceBoundaryFacts,
+  type BoundarySide,
   withPackParameters,
   buildClassIndex,
   ceilingRole,
@@ -2962,13 +2963,21 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   // ---------------------------------------------------------------- space boundaries (2nd level, from each bounded space's facts)
   // One relationship per edge of the room. The GlobalId comes from the room and the bounding element; where one element
   // bounds the room on several edges, the first (see `placeAmongStretches`) keeps that id, the one a room that meets each
-  // wall once has always had, and each later edge adds its place. Each edge is written on its own, so one that can't be
-  // written leaves the others in the file.
+  // wall once has always had, and each later edge adds its place. A door or window in an edge has its own. Each
+  // edge is written on its own, so one that can't be written leaves the others in the file.
   const writeBoundaries = (sp: Space): void => {
     const bounds = sp.bounds;
     const space = spaceRefs.get(sp.id);
     if (bounds.kind !== "bounded" || !space) return;
     const edges: (() => void)[] = [];
+    const add = (element: Product, n: number, virtual: boolean, otherSide: BoundarySide): void => {
+      const side = otherSide.kind === "space" ? "INTERNAL" : otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
+      edges.push(() => {
+        const guid = guids.rel("IfcRelSpaceBoundary", n === 0 ? [space.guid, element.guid] : [space.guid, element.guid, `edge:${n + 1}`]);
+        g.add("IFCRELSPACEBOUNDARY", [str(guid), $, $, $, space.ref, element.ref, $, en(virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
+        tally("IfcRelSpaceBoundary");
+      });
+    };
     const plan = (): void => {
       const facts = spaceBoundaryFacts(model, sp.id);
       if (!isReadonlyArray(facts)) return;
@@ -2988,14 +2997,19 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const place = placeAmongStretches(facts.map((f) => f.elementId), matched ? stored : [], lineOf);
       facts.forEach((f, i) => {
         const element = products.get(f.elementId);
-        if (!element) return;
-        const n = place[i] ?? 0;
-        const side = f.otherSide.kind === "space" ? "INTERNAL" : f.otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
-        edges.push(() => {
-          const guid = guids.rel("IfcRelSpaceBoundary", n === 0 ? [space.guid, element.guid] : [space.guid, element.guid, `edge:${n + 1}`]);
-          g.add("IFCRELSPACEBOUNDARY", [str(guid), $, $, $, space.ref, element.ref, $, en(f.virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
-          tally("IfcRelSpaceBoundary");
-        });
+        if (element) add(element, place[i] ?? 0, f.virtual, f.otherSide);
+      });
+      // The doors and windows in those edges bound the room too, each with what is beyond itself: a long wall can face
+      // a room at one door and outdoors at the next. One met on both faces of its wall is written once for each.
+      const met = new Map<string, number>();
+      facts.map((f, i) => ({ f, n: place[i] ?? 0 })).sort((a, b) => a.n - b.n).forEach(({ f }) => {
+        for (const o of f.openings) {
+          const element = o.role === "fill" ? products.get(o.elementId) : undefined;
+          if (!element) continue;
+          const n = met.get(o.elementId) ?? 0;
+          met.set(o.elementId, n + 1);
+          add(element, n, false, o.otherSide);
+        }
       });
     };
     if (!guarded(sp, plan, "has its boundaries")) return;

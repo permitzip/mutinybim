@@ -587,10 +587,38 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelWallOptions",
-    summary: "Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. It changes and chooses nothing.",
+    summary: "Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. The load on each stud goes with the spacing, up or down, and the wall's uplift and header details are kept. Anything not shown to hold for an option leaves it open. It takes no evidence and chooses nothing: structural.optimizeSteelFraming does both.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelWallOptions(ctx: ScriptContext, id: string, options: SteelWallOptionInput[], limits?: { readonly verifiedOnly?: boolean; readonly rollFormer?: SteelRollFormer }): SteelWallOption[]",
     example: kitExampleSource("steel-stud-framing"),
+  },
+  {
+    name: "structural.optimizeSteelFraming",
+    summary: "Find the lightest steel framing for one wall, floor or roof among the choices listed. search gives sections (studs, tracks, joists, rims, rafters, ties, headers, trimmers, girders by id, ridge, hip, valley) as a list, or from: generic or products narrowed by depthsIn, flangesIn and mils; spacingsMm; steels; bridgings, each with the bracing it is claimed to give; jacks, kings, plies, headerAssemblies, continuous; and for a floor the directionsDeg the engineer allows. Each combination is laid out in full and all its steel weighed. They are then checked from the lightest up by the framing's own checks. Each comes back feasible, failed, incomplete or unsupported, with the governing check and reasons. outcome is change, keep or none, and only one that passes is ever recommended. close lists others within closePercent of it, and searched says whether everything was looked at. most limits how many are made and checked. Loads go with the geometry: a floor's by its spacing and spans, a stud's by the spacing, so the building's load stays what it was. Connection strengths, bracing, load sharing, anchors and calculations done elsewhere were stated for the framing as it is, and don't go with it by themselves, not even to heavier steel. carries.evidence says which of them hold for which choices and why ({ of: ['joist_beam'], for: { joist: ['1000S162-54'] }, why }), carries.studLoad that a stud's load is spread along the wall, and carries.steel that one thin section can be bought in one grade ({ section: '600S162-43', fyKsi: 50, fuKsi: 65, source }). Generic sections thinner than 54 mil are usually stocked at 33 ksi, so in stronger steel they stay incomplete without it: a matter of supply, not of strength. A verified product goes by its own document. Whatever isn't said leaves that choice incomplete, with the names to use. require asks for verifiedProducts or a rollFormer. stockLengthsMm estimates what is cut off. It changes nothing, prices nothing, and looks at one set at a time.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "commercial", "residential"],
+    signature: "optimizeSteelFraming(ctx: ScriptContext, idOrHost: string, search?: SteelFramingSearch): SteelFramingComparison",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.previewSteelFraming",
+    summary: "What putting one combination from structural.optimizeSteelFraming on the framing would change: settings, members added, removed and changed, weight, the loads its supports get, the governing check before and after, and what is left to settle. Nothing changes.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "preview", "compare"],
+    signature: "previewSteelFraming(ctx: ScriptContext, idOrHost: string, id: string, search?: SteelFramingSearch): SteelFramingPreview",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.applySteelFraming",
+    summary: "Put one combination on the framing, by the id and basis structural.optimizeSteelFraming gave. Refused unless it passes, and when the wall, loads, products, edition or search have changed since. It accepts nothing, and an acceptance already recorded goes stale. keep stores the choices with what the framing had first, for the schedule struct.cfs_options. They are stored anyway where the choice stands on carries, so that the reason stays with the framing, and where another search is kept there, keep has to say that this one replaces it.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "apply", "stale"],
+    signature: "applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.keepSteelFramingSearch",
+    summary: "Keep the choices compared on the framing, or null to drop them. The schedule struct.cfs_options then compares them again from the model each time it prints, and structural.optimizeSteelFraming uses them when given none. It changes no framing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "schedule", "sheet"],
+    signature: "keepSteelFramingSearch(ctx: ScriptContext, idOrHost: string, search: SteelFramingSearch | null): void",
+    example: kitExampleSource("steel-framing-options"),
   },
   {
     name: "structural.steelStrapWall",
@@ -1354,9 +1382,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -5355,7 +5383,63 @@ export interface SteelScrewInput {
 }
 export interface SteelScrewResult extends SteelCheck { readonly joint: readonly SteelCheck[]; readonly complete: boolean; readonly passes: boolean }
 export interface SteelWallOptionInput { readonly name: string; readonly stud?: string; readonly track?: string; readonly spacingMm?: number; readonly header?: string; readonly jacks?: number; readonly kings?: number; readonly products?: readonly SteelProduct[] }
-export interface SteelWallOption { readonly name: string; /** fits: framed, and every member row passes. open: nothing over, something not checked. */ readonly verdict: "fits" | "open" | "rejected"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly governs: { readonly target: string; readonly check: string; readonly ratio: number } | null }
+export interface SteelWallOption { readonly name: string; /** fits: framed, every check passes and nothing is open. open: nothing over, and something is not checked, stated or shown to hold for it. */ readonly verdict: "fits" | "open" | "rejected"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly governs: { readonly target: string; readonly check: string; readonly ratio: number } | null }
+export type SteelSectionChoice = string | { readonly designation: string; readonly maker: string; readonly productId?: string };
+/** A list, or the trade's common sections or the set's own products, narrowed. Left out, depth is what the framing has now. */
+export type SteelSectionChoices = readonly SteelSectionChoice[] | { readonly from: "generic" | "products"; readonly depthsIn?: readonly number[]; readonly flangesIn?: readonly number[]; readonly mils?: readonly number[] };
+export interface SteelCarrierChoices { readonly sizes?: SteelSectionChoices; readonly plies?: readonly (1 | 2)[] }
+/** What was stated for the framing as it is, and the choices it holds for too. A comparison's reasons give the names: bracing, joist_beam, header_ends, anchors, separately.supports ... */
+export interface SteelEvidenceClaim {
+  readonly of: readonly string[];
+  /** "listed" is every choice listed. Otherwise, by the name of each choice it depends on, the values it holds for, or the same section in steel this thick: { joist: { leastMils: 54 }, spacingMm: [609.6] }. */
+  readonly for: "listed" | Readonly<Record<string, readonly (string | number | boolean)[] | { readonly leastMils: number; readonly mostMils?: number }>>;
+  readonly why: string;
+}
+/** That one section thinner than 54 mil, which is usually stocked at 33 ksi, can be bought in one stronger grade. It says nothing of another section, thickness or grade. source: the quote, certificate or catalog. */
+export interface SteelSupplyConfirmation { readonly section: string; readonly fyKsi: number; readonly fuKsi: number; readonly source: string }
+export interface SteelSearchCommon {
+  readonly spacingsMm?: readonly number[]; readonly headers?: SteelSectionChoices;
+  readonly steels?: readonly { readonly name: string; readonly fyKsi: number; readonly fuKsi: number; readonly trackFyKsi?: number; readonly trackFuKsi?: number; readonly source: string }[];
+  /** Each with the bracing it is claimed to give: null takes it away, and left out it stays. Both are written as they are on the framing. */
+  readonly bridgings?: readonly { readonly name: string; readonly bridging: Record<string, unknown> | null; readonly bracing?: Record<string, unknown> | null; readonly blockingAtSupports?: boolean; readonly blockingRowsMm?: readonly number[] }[];
+  /** The engineer's word, with reasons, on what was stated for the framing as it is. Without it a choice that leans on such a statement stays incomplete. */
+  readonly carries?: { /** Walls: the load on each stud is spread along the wall. It goes with the spacing either way. */ readonly studLoad?: string; /** Thin sections that can be had over 33 ksi, one by one. */ readonly steel?: readonly SteelSupplyConfirmation[]; readonly evidence?: readonly SteelEvidenceClaim[] };
+  readonly require?: { readonly verifiedProducts?: boolean; readonly rollFormer?: SteelRollFormer };
+  /** 500 combinations made and 60 checked, unless stated. */ readonly most?: { readonly combinations?: number; readonly checked?: number };
+  /** Others this much heavier than the lightest that passes are checked and shown too: 5 unless stated, 50 at most. */ readonly closePercent?: number;
+  readonly stockLengthsMm?: readonly number[];
+}
+export interface SteelWallSearch extends SteelSearchCommon { readonly studs?: SteelSectionChoices; readonly tracks?: SteelSectionChoices; readonly headerAssemblies?: readonly ("back_to_back" | "box")[]; readonly jacks?: readonly number[]; readonly kings?: readonly number[] }
+export interface SteelDeckSearch extends SteelSearchCommon { readonly trimmers?: SteelSectionChoices; readonly headerPlies?: readonly (1 | 2)[]; readonly trimmerPlies?: readonly (1 | 2)[] }
+export interface SteelFloorSearch extends SteelDeckSearch { readonly joists?: SteelSectionChoices; readonly rims?: SteelSectionChoices; /** By the girder's id. */ readonly girders?: Record<string, SteelCarrierChoices>; readonly continuous?: readonly boolean[]; /** Only the ways the engineer allows. */ readonly directionsDeg?: readonly number[] }
+export interface SteelRoofSearch extends SteelDeckSearch { readonly rafters?: SteelSectionChoices; readonly ridge?: SteelCarrierChoices; readonly hip?: SteelCarrierChoices; readonly valley?: SteelCarrierChoices; readonly ties?: SteelSectionChoices }
+export type SteelFramingSearch = SteelWallSearch | SteelFloorSearch | SteelRoofSearch;
+export interface SteelFramingCandidate {
+  readonly id: string; readonly change: Readonly<Record<string, SteelSectionChoice | number | boolean>>; readonly label: string;
+  readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly reasons: readonly string[];
+  /** weightLb is all of the steel laid out. cuts is different pieces to cut. */ readonly amounts: { readonly weightLb: number | null; readonly members: number; readonly cutLengthMm: number; readonly sections: number; readonly cuts: number; readonly screws: number | null };
+  readonly waste: { readonly percent: number | null; readonly boughtMm: number | null; readonly why: string | null } | null;
+  readonly governs: { readonly target: string; readonly check: string; readonly clause: string; readonly ratio: number } | null;
+  readonly sections: readonly { readonly designation: string; readonly fyKsi: number; readonly evidence: "generic" | "unverified product" | "verified product"; readonly machine: "can" | "cannot" | "unverified" | "unknown" | null }[];
+  /** What it stands on by the engineer's word. */ readonly carried: readonly string[];
+}
+export interface SteelFramingComparison {
+  readonly set: string; readonly kind: "wall" | "floor" | "roof"; readonly host: string; /** Hand it to applySteelFraming, which refuses once anything read has changed. */ readonly basis: string;
+  readonly method: "ASD" | "LRFD"; readonly strengthMethod: "Effective Width Method" | "Direct Strength Method"; readonly editions: { readonly s100: string | null; readonly s240: string | null; readonly s400: string | null };
+  readonly current: SteelFramingCandidate; /** Passing first, then by weight. */ readonly candidates: readonly SteelFramingCandidate[];
+  readonly outcome: "change" | "keep" | "none"; readonly recommended: string | null; readonly why: string;
+  readonly close: readonly { readonly id: string; readonly heavierLb: number; readonly differs: readonly string[] }[];
+  /** With nothing passing: what stops them. */ readonly stops: readonly { readonly what: string; readonly count: number }[];
+  readonly searched: { readonly possible: number; readonly made: number; readonly same: number; readonly checked: number; readonly heavier: number; readonly unchecked: number; readonly exhaustive: boolean; readonly said: string };
+}
+export interface SteelFramingPreview {
+  readonly set: string; readonly id: string; readonly basis: string; readonly before: SteelFramingCandidate; readonly after: SteelFramingCandidate;
+  readonly settings: readonly { readonly what: string; readonly from: string; readonly to: string }[];
+  readonly members: { readonly added: readonly { readonly key: string; readonly role: string; readonly designation: string; readonly lengthMm: number }[]; readonly removed: readonly { readonly key: string; readonly role: string; readonly designation: string; readonly lengthMm: number }[]; readonly changed: readonly { readonly key: string; readonly role: string; readonly from: string; readonly to: string }[]; readonly same: number };
+  /** After less before. */ readonly weightLb: number | null;
+  readonly reactions: readonly { readonly at: string; readonly beforeLb: number; readonly afterLb: number; readonly upliftBeforeLb: number; readonly upliftAfterLb: number }[];
+  /** Left to settle once it is on. */ readonly outstanding: readonly string[];
+}
 export interface SteelStrapWallInput {
   /** The edition of S240 and S400. 2015 where left out. */ readonly edition?: "2015" | "2020"; /** 2020 only, and has to be said there. */ readonly finish?: SteelFinish;
   /** A seismic wall, and any under 2020, is not complete until this is said. */ readonly sway?: SteelSway;
@@ -6006,6 +6090,23 @@ export interface LineQuestion {
 }
 export interface VariantPin { lineageId: string; versionId: string; revision: number }
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
+/** Host model comparison. Supply both revision pins and a name to preview a branch. */
+export interface ReconciliationRequest {
+  readonly source: string;
+  readonly revision?: number;
+  readonly destination?: number;
+  readonly name?: string;
+  readonly choices?: readonly { readonly id: string; readonly action: "adopt" | "keep" | "defer"; readonly target?: string | null }[];
+  readonly offset?: number;
+  readonly limit?: number;
+}
+export interface ReconciliationCall {
+  readonly model_id: string;
+  readonly script: { readonly key: "host.reconciliation"; readonly version: "1" };
+  readonly values: Record<string, string | number | boolean>;
+}
+/** Candidate correspondence, never a grant to copy. Resolve competing matches in the hosted editor. */
+export interface ReconciliationCandidate { readonly id: string; readonly label: string; readonly target?: string; readonly candidates: readonly string[]; readonly crowded: boolean }
 /** One option of branches.compareToBase: ids and changed field groups only, never values. Interface groups with any member not compared are unresolved. */
 export type CompareToBaseOptionReview = ({ id: string; state: "not_comparable"; reason: "unavailable" | "saved_head" | "lineage" } | {
   id: string; state: "compared"; saved: VariantPin; added: readonly string[]; removed: readonly string[]; unchanged: readonly string[];
@@ -16790,6 +16891,8 @@ export interface DrainFallReport {
   readonly planMm: number;
   readonly modelledDropMm: number;
   readonly modelledRatio: number | null;
+  /** The slope its IFC file drew a drain at (fall over plan), when that is under what its system asks for; else null. An edit can change its slope, but never to flatter than this. */
+  readonly importedRatio: number | null;
   readonly design: { readonly ratio: number; readonly source: string } | null;
   readonly minimum: { readonly ratio: number; readonly source: string } | null;
   readonly designAgainstMinimum: "meets" | "short" | "unknown";
@@ -23056,10 +23159,30 @@ export interface LongLeadTimelineRow {
 export interface LongLeadTimeline { readonly rows: readonly LongLeadTimelineRow[]; readonly longLeadOverWeeks: number; readonly statusDate: string | null; readonly problems: readonly BillOfMaterialsProblem[] }
 /** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
 export type InstallStatus = "not_started" | "installed" | "inspected";
-/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
-export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly replace?: boolean }
+/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. note: optional concise provenance note. replace: change a step already recorded, or go back to not started. */
+export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly note?: string; readonly replace?: boolean }
+/** Outcome recorded for one inspection checklist item on one element. */
+export type ChecklistOutcome = "pass" | "fail" | "not_inspected";
+/** Target status set by schedule.setInstallStatusFromChecklist (default "inspected"). */
+export type ChecklistTargetStatus = "inspected" | "installed";
+/** One check item in a checklist, with its canonical id ("check_1", "check_2", ...), 1-based itemNumber, and text. */
+export interface ChecklistCheckRef { readonly checkId: string; readonly itemNumber: number; readonly item: string }
+/** One inspection check outcome for one element. checkId: "check_1", "1", or the item text (case-insensitive). */
+export interface ChecklistCheckResult { readonly elementId: string; readonly checkId: string; readonly outcome: ChecklistOutcome; readonly on?: string; readonly by?: string; readonly note?: string }
+/** Element eligible to advance (or advanced when dryRun is false) from checklist results. */
+export interface ChecklistEligibleElement { readonly elementId: string; readonly tag: string | null; readonly previousStatus: InstallStatus; readonly targetStatus: ChecklistTargetStatus; readonly passedChecks: readonly string[]; readonly note: string }
+/** Element already at or past targetStatus on or before on; no redundant edit is emitted. */
+export interface ChecklistAlreadyAtStatusElement { readonly elementId: string; readonly tag: string | null; readonly status: InstallStatus; readonly recordedOn: string; readonly recordedBy: string | null }
+/** Element blocked from advancing, with exact failed, pending/missing, and conflicting check ids and reasons. */
+export interface ChecklistBlockedElement { readonly elementId: string; readonly tag: string | null; readonly currentStatus: InstallStatus; readonly passedChecks: readonly string[]; readonly failedChecks: readonly string[]; readonly pendingChecks: readonly string[]; readonly conflictingChecks: readonly string[]; readonly reasons: readonly string[]; readonly reason: string }
+export type ChecklistStatusProblemKind = "unknown_element" | "missing_element" | "unsupported_element" | "unknown_check" | "invalid_outcome" | "invalid_date" | "invalid_result" | "conflicting_outcome" | "unreadable_status" | "placement";
+export interface ChecklistStatusProblem { readonly kind: ChecklistStatusProblemKind; readonly elementId: string | null; readonly checkId?: string; readonly message: string }
+/** schedule.setInstallStatusFromChecklist input. checklist: Checklist from documents.checklist or a ChecklistTemplate. dryRun: true emits zero commands. targetStatus defaults to "inspected". */
+export interface SetInstallStatusFromChecklistSpec { readonly checklist: Checklist | ChecklistTemplate; readonly results: readonly ChecklistCheckResult[]; readonly on: string; readonly by?: string; readonly note?: string; readonly dryRun?: boolean; readonly targetStatus?: ChecklistTargetStatus; readonly replace?: boolean }
+/** schedule.setInstallStatusFromChecklist report. emittedCommands is 0 when dryRun is true or updated is empty. */
+export interface SetInstallStatusFromChecklistResult { readonly checklistName: string; readonly targetStatus: ChecklistTargetStatus; readonly on: string; readonly by: string | null; readonly dryRun: boolean; readonly updated: readonly ChecklistEligibleElement[]; readonly alreadyAtStatus: readonly ChecklistAlreadyAtStatusElement[]; readonly blocked: readonly ChecklistBlockedElement[]; readonly problems: readonly ChecklistStatusProblem[]; readonly emittedCommands: number; readonly summary: readonly string[] }
 /** One element's recorded status. problem: why its stored record can't be read (it then reads not_started). */
-export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string } | null; readonly inspected: { readonly on: string; readonly by?: string } | null; readonly problem?: string }
+export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string; readonly note?: string } | null; readonly inspected: { readonly on: string; readonly by?: string; readonly note?: string } | null; readonly problem?: string }
 /** missing: ids asked for that aren't in the model. */
 export interface InstallStatusRead { readonly rows: readonly InstallStatusRow[]; readonly missing: readonly string[] }
 /** schedule.progress / schedule.progressBlock. on: YYYY-MM-DD (the kit never reads the clock). stages omitted: every stage; empty: none. disagreeOver: percentage points, default 10. */
@@ -26131,6 +26254,7 @@ export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
+  readonly withRadiation?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;

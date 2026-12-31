@@ -340,10 +340,11 @@ export function deepFoundationPileSheetSpec(
       headers: ["Check / Metric", "Result", "Basis"],
       rows: [
         [
-          "Overall status",
+          "Axial status",
           `${r.status.toUpperCase()} (${r.governingMode}, u = ${fmt(r.governingUtilization, 3)})`,
           r.basis ? cleanText(r.basis) : `FHWA GEC-10/12 & ${r.designMethod} axial design`,
         ],
+        ...(r.tip.belowTipReview ? [["Below tip", "REVIEW", cleanText(r.tip.belowTipReview)]] : []),
         [
           `Single ${r.designMethod} compression`,
           `${fmt(r.single.designCompressionKips, 1)} kip`,
@@ -402,7 +403,7 @@ export function deepFoundationPileSheetSpec(
       },
       {
         section: "Engineering review notice",
-        note: "Static axial resistance only; verify settlement, lateral p-y response, drivability (WEAP), and liquefaction with a licensed geotechnical engineer.",
+        note: "Static axial resistance only. Check punch-through below the bearing layer, settlement, lateral p-y response, drivability (WEAP), and liquefaction with a licensed geotechnical engineer.",
       },
     ],
     result: { key: "comp_util", label: "Compression utilization ratio" },

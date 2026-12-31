@@ -204,6 +204,7 @@ export interface DeepFoundationSegmentResult {
 export interface DeepFoundationTipResult {
   readonly bearingLayerIndex: number;
   readonly bearingLayerName: string;
+  readonly belowTipReview: string | null;
   readonly soilType: SoilLayerType;
   readonly sigmaVTipKsf: number;
   readonly unitTipKsf: number;
@@ -245,7 +246,7 @@ export interface DeepFoundationPileResult {
   readonly basis: string | null;
   readonly foundationType: DeepFoundationType;
   readonly designMethod: FoundationDesignMethod;
-  readonly status: "pass" | "fail";
+  readonly status: "pass" | "fail" | "review";
   readonly governingMode: "compression" | "uplift";
   readonly governingUtilization: number;
   readonly geometry: {
@@ -473,14 +474,15 @@ export function solveDeepFoundationPile(input: DeepFoundationPileInput): DeepFou
   const geom = geometryFor(input.foundation_type, input.diameter_or_width_in, input.embedment_ft, gwtFt);
   const factors = resistanceFactorsFor(input.foundation_type);
 
-  // Locate the bearing stratum at z = embedment_ft
+  // A tip resting at an interface bears on the material below the face.
+  // Preserve the actual layer intersections above the tip for shaft resistance.
   let depthCursor = 0;
   let bearingLayerIndex = input.layers.length - 1;
   for (let i = 0; i < input.layers.length; i++) {
     const layer = input.layers[i];
     if (!layer) continue;
     const zNext = depthCursor + layer.thickness_ft;
-    if (input.embedment_ft <= zNext + 1e-9) {
+    if (input.embedment_ft < zNext - 1e-9 || i === input.layers.length - 1) {
       bearingLayerIndex = i;
       break;
     }
@@ -688,35 +690,61 @@ export function solveDeepFoundationPile(input: DeepFoundationPileInput): DeepFou
   // Tip / End Bearing at z = embedment_ft
   const sigmaVTipKsf = sigmaVRunningKsf;
   const bearingLayerName = bearingLayer.name ?? `Layer ${bearingLayerIndex + 1} (${bearingLayer.soil_type.replace("_", " ")})`;
-  let unitTipKsf = 0;
-  let phiTip = 0;
-  let tipMethodNote = "";
+  // Compare all supplied strata at the same tip stress and geometry. This
+  // checks sensitivity without inventing an influence depth or assigning a
+  // layered punch-through resistance to either the pile or its group.
+  function bearingAtTip(layer: DeepFoundationLayerInput) {
+    let unitTipKsf = 0;
+    let phiTip = 0;
+    let tipMethodNote = "";
 
-  if (bearingLayer.soil_type === "clay") {
-    const suKsf = (bearingLayer.su_psf ?? 0) / 1000;
-    const nc = geom.slendernessLOverB >= 3.0 ? 9.0 : 6.0 + geom.slendernessLOverB;
-    unitTipKsf = Math.min(nc * suKsf, CLAY_TIP_MAX_KSF);
-    phiTip = factors.phiTipClay;
-    tipMethodNote = `Cohesive end bearing (Nc=${nc.toFixed(2)}, Su=${suKsf.toFixed(2)} ksf, cap 80 ksf)`;
-  } else if (bearingLayer.soil_type === "sand") {
-    phiTip = factors.phiTipSand;
-    if (isShaft) {
-      const n60Used = bearingLayer.n60 ?? approxN60FromPhiDeg(bearingLayer.phi_deg ?? 32);
-      const rawQp = Math.min(1.2 * n60Used, DRILLED_SAND_TIP_MAX_KSF);
-      const sizeReduction = input.diameter_or_width_in > 50 ? 50 / input.diameter_or_width_in : 1.0;
-      unitTipKsf = rawQp * sizeReduction;
-      tipMethodNote = `Drilled shaft sand tip (qp=min(1.2*N60, 60 ksf), N60=${n60Used.toFixed(1)}${bearingLayer.n60 === undefined ? " est." : ""}${sizeReduction < 1 ? `, 50/B=${sizeReduction.toFixed(2)}` : ""})`;
+    if (layer.soil_type === "clay") {
+      const suKsf = (layer.su_psf ?? 0) / 1000;
+      const nc = geom.slendernessLOverB >= 3.0 ? 9.0 : 6.0 + geom.slendernessLOverB;
+      unitTipKsf = Math.min(nc * suKsf, CLAY_TIP_MAX_KSF);
+      phiTip = factors.phiTipClay;
+      tipMethodNote = `Cohesive end bearing (Nc=${nc.toFixed(2)}, Su=${suKsf.toFixed(2)} ksf, cap 80 ksf)`;
+    } else if (layer.soil_type === "sand") {
+      phiTip = factors.phiTipSand;
+      if (isShaft) {
+        const n60Used = layer.n60 ?? approxN60FromPhiDeg(layer.phi_deg ?? 32);
+        const rawQp = Math.min(1.2 * n60Used, DRILLED_SAND_TIP_MAX_KSF);
+        const sizeReduction = input.diameter_or_width_in > 50 ? 50 / input.diameter_or_width_in : 1.0;
+        unitTipKsf = rawQp * sizeReduction;
+        tipMethodNote = `Drilled shaft sand tip (qp=min(1.2*N60, 60 ksf), N60=${n60Used.toFixed(1)}${layer.n60 === undefined ? " est." : ""}${sizeReduction < 1 ? `, 50/B=${sizeReduction.toFixed(2)}` : ""})`;
+      } else {
+        const phiDeg = layer.phi_deg ?? phiDegFromN60(layer.n60 ?? 25);
+        const nq = bearingFactorNq(phiDeg);
+        unitTipKsf = Math.min(nq * sigmaVTipKsf, DRIVEN_SAND_TIP_MAX_KSF);
+        tipMethodNote = `Driven pile sand tip (Meyerhof/Vesic Nq=${nq.toFixed(2)}, phi=${phiDeg.toFixed(1)} deg, cap 100 ksf)`;
+      }
     } else {
-      const phiDeg = bearingLayer.phi_deg ?? phiDegFromN60(bearingLayer.n60 ?? 25);
-      const nq = bearingFactorNq(phiDeg);
-      unitTipKsf = Math.min(nq * sigmaVTipKsf, DRIVEN_SAND_TIP_MAX_KSF);
-      tipMethodNote = `Driven pile sand tip (Meyerhof/Vesic Nq=${nq.toFixed(2)}, phi=${phiDeg.toFixed(1)} deg, cap 100 ksf)`;
+      const quKsf = ((layer.qu_psi ?? 0) * 144) / 1000;
+      unitTipKsf = Math.min(2.5 * quKsf, ROCK_TIP_MAX_KSF);
+      phiTip = factors.phiTipRock;
+      tipMethodNote = `Rock socket tip bearing (qp=min(2.5*qu, 450 ksf), qu=${(layer.qu_psi ?? 0).toFixed(0)} psi)`;
     }
-  } else {
-    const quKsf = ((bearingLayer.qu_psi ?? 0) * 144) / 1000;
-    unitTipKsf = Math.min(2.5 * quKsf, ROCK_TIP_MAX_KSF);
-    phiTip = factors.phiTipRock;
-    tipMethodNote = `Rock socket tip bearing (qp=min(2.5*qu, 450 ksf), qu=${(bearingLayer.qu_psi ?? 0).toFixed(0)} psi)`;
+
+    return { unitTipKsf, phiTip, tipMethodNote };
+  }
+  const { unitTipKsf, phiTip, tipMethodNote } = bearingAtTip(bearingLayer);
+  let layerBaseFt = depthCursor + bearingLayer.thickness_ft;
+  let belowTipReview: string | null = null;
+  if (layerBaseFt <= input.embedment_ft + 1e-9) {
+    belowTipReview = "The soil profile ends at the tip. Verify the material and depth below it before relying on tip resistance.";
+  }
+  for (let i = bearingLayerIndex + 1; i < input.layers.length; i++) {
+    const layer = input.layers[i];
+    if (!layer) continue;
+    const trial = bearingAtTip(layer);
+    const lowerDesign = designMethod === "LRFD" && trial.unitTipKsf * trial.phiTip < unitTipKsf * phiTip;
+    if (trial.unitTipKsf < unitTipKsf || lowerDesign) {
+      const name = layer.name ?? `Layer ${i + 1} (${layer.soil_type.replace("_", " ")})`;
+      const depth = layerBaseFt - input.embedment_ft;
+      belowTipReview = `${name} starts ${depth.toFixed(3)} ft below the tip and gives lower resistance at the same tip stress. Check punch-through before relying on end bearing.`;
+      break;
+    }
+    layerBaseFt += layer.thickness_ft;
   }
 
   const nominalTipKips = unitTipKsf * geom.tipAreaFt2;
@@ -725,6 +753,7 @@ export function solveDeepFoundationPile(input: DeepFoundationPileInput): DeepFou
   const tip: DeepFoundationTipResult = {
     bearingLayerIndex: bearingLayerIndex + 1,
     bearingLayerName,
+    belowTipReview,
     soilType: bearingLayer.soil_type,
     sigmaVTipKsf: roundTo(sigmaVTipKsf, 4),
     unitTipKsf: roundTo(unitTipKsf, 4),
@@ -862,12 +891,13 @@ export function solveDeepFoundationPile(input: DeepFoundationPileInput): DeepFou
     upliftUtilization !== null && upliftUtilization > compressionUtilization ? "uplift" : "compression";
   const governingUtilization =
     upliftUtilization !== null ? Math.max(compressionUtilization, upliftUtilization) : compressionUtilization;
-  const status: "pass" | "fail" = governingUtilization <= 1.0 + 1e-9 ? "pass" : "fail";
+  const status = governingUtilization > 1.0 + 1e-9 ? "fail" : belowTipReview ? "review" : "pass";
 
   const primaryCites: CivilCitation[] = [isShaft ? CITE_GEC10 : CITE_GEC12, designMethod === "LRFD" ? CITE_AASHTO_LRFD : CITE_ASD];
   const groupCites: CivilCitation[] = [...primaryCites, CITE_GROUP];
 
   const issues: DeepFoundationIssue[] = [];
+  if (belowTipReview) issues.push({ severity: "warning", message: belowTipReview, cite: primaryCites });
   if (!compressionPass) {
     issues.push({
       severity: "error",
@@ -905,6 +935,7 @@ export function solveDeepFoundationPile(input: DeepFoundationPileInput): DeepFou
   }
 
   const assumptions: string[] = [
+    "End bearing uses the soil immediately below the tip. Comparison against deeper strata at the same tip stress does not calculate layered punch-through or verify exploration depth.",
     `Atmospheric pressure pa = ${PA_KSF.toFixed(3)} ksf (${PA_PSI.toFixed(3)} psi); water unit weight gamma_w = ${GAMMA_WATER_PCF.toFixed(1)} pcf.`,
     isShaft
       ? `Drilled shaft side resistance follows FHWA GEC-10 §13.3: clay alpha-method with ${topExclusionFt.toFixed(1)} ft top exclusion${bottomExclusionFt > 0 ? ` and ${bottomExclusionFt.toFixed(2)} ft bottom 1B exclusion` : ""}, sand beta-method (cap 4.0 ksf), rock socket Horvath & Kenney (cap 20.0 ksf).`

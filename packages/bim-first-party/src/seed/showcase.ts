@@ -314,6 +314,7 @@ import { showcaseComposition, showcaseCompositionMoves } from "./showcase-compos
 import { showcaseSharedOnlySheet } from "./showcase-shared-only";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseSillFromLevel } from "./showcase-sill-from-level";
+import { showcaseRoomLabels } from "./showcase-room-labels";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-read";
@@ -5123,6 +5124,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
+        { runs: [{ text: "Run reconcile-models for the wall below. The screen matches, the post is new. Use reconcile-branch to preview a review branch. Check hosted devices first." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -6121,6 +6123,8 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE   /   FIND PLUMBING STACKS", bold: true }] },
         { runs: [{ text: 'Open a plan with nothing selected. Press /, type "condensate stack" and press Enter to open Stacks.' }] },
         { runs: [{ text: "Compare the list with the condensate-stack script. The short drop from CN-1 does not cross a floor, so it stays off the list." }] },
+        { runs: [{ text: "Run refrigerant-service-kinds to trace suction (RSU), liquid (RLI) and discharge (RDI) at CU-1. REF keeps its original meaning." }] },
+        { runs: [{ text: "Run refrigerant-rack in a demo copy. Raise CASE-B by 3 m and rerun for the line schedule. Only its two rows change." }] },
         ...(steamSupply && steamReturn && condensateDrain ? [{ runs: [{ text: `Run steam-service-kinds in a demo copy. ${steamSupply} supplies steam to HX-1. ${steamReturn} returns steam condensate. ${condensateDrain} marks the separate gravity drain.` }] }] : []),
       ],
     },
@@ -9723,6 +9727,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1162: sills on a wall that starts below its level, one given from the level and one from the wall's base.
   m = runCmds(m, showcaseSillFromLevel());
+  // A-1191: two rooms on four plans, labelled in each format.
+  m = runCmds(m, showcaseRoomLabels());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
   m = runCmds(m, showcaseDoorHoles());
   // A-1260: walls read from a linked vector PDF plan beside the read's report; rooms are traced on a copy only.

@@ -356,3 +356,48 @@ describe("civil.deep_foundation_pile live sheet block", () => {
     expect("refused" in halfGroup && halfGroup.refused).toContain("group_cols");
   });
 });
+
+describe("bearing below the pile tip", () => {
+  const sand = { name: "Dense sand", thickness_ft: 30, soil_type: "sand", gamma_pcf: 120, n60: 35 } as const;
+  const soft = { name: "Soft clay", thickness_ft: 10, soil_type: "clay", gamma_pcf: 110, su_psf: 500 } as const;
+  const input: DeepFoundationPileInput = {
+    foundation_type: "drilled_shaft", diameter_or_width_in: 36, embedment_ft: 30,
+    factored_compression_kips: 10, layers: [sand, soft],
+  };
+
+  it("uses the material below the bearing face at an interface", () => {
+    const out = valMap(input);
+    expect(out.detail.tip.bearingLayerIndex).toBe(2);
+    expect(out.detail.tip.unitTipKsf).toBe(4.5); // Nc * su = 9 * 0.5 ksf
+    expect(out.detail.segments.every(row => row.layerIndex === 1)).toBe(true);
+  });
+
+  it("retains the single-stratum calculation but flags punch-through on the live sheet and in the result", () => {
+    const thin = { ...input, embedment_ft: 29.75 };
+    const out = valMap(thin);
+    expect(out.detail.tip.unitTipKsf).toBe(42);
+    expect(out.values.status).toBe("review");
+    expect(out.detail.tip.belowTipReview).toContain("0.250 ft");
+    expect(out.issues.some(i => i.severity === "warning" && i.message.includes("Soft clay"))).toBe(true);
+    const spec = deepFoundationPileSheetSpec({ options: deepFoundationPileSheetOptions(thin, "DS-1") }, EMPTY_MODEL);
+    if ("refused" in spec) throw new Error(spec.refused);
+    const evaluated = evaluateCalcSheet({ elements: EMPTY_MODEL.elements }, spec, { tables: { table: () => null }, limits: {} });
+    if ("refused" in evaluated) throw new Error(evaluated.refused);
+    const rendered = renderCalcSheet(spec, evaluated);
+    expect(rendered.unresolved).toEqual([]);
+    expect(rendered.text).toContain("REVIEW");
+    expect(rendered.text).toContain("punch-through");
+    expect(rendered.text).toContain("Soft clay");
+    expect(valMap({ ...thin, factored_compression_kips: 5000 }).values.status).toBe("fail");
+    expect(valMap({ ...thin, group: { rows: 3, cols: 3, spacing_diameters: 3 } }).values.status).toBe("review");
+  });
+
+  it("checks beyond identical subdivisions and distinguishes absent profile data", () => {
+    const thin = { ...input, embedment_ft: 29.75, layers: [sand, { ...sand, thickness_ft: 0.5 }] };
+    expect(valMap(thin).values.status).toBe("pass");
+    expect(valMap({ ...thin, layers: [...thin.layers, soft] }).detail.tip.belowTipReview).toContain("0.750 ft");
+    const unknown = valMap({ ...input, layers: [sand] });
+    expect(unknown.values.status).toBe("review");
+    expect(unknown.detail.tip.belowTipReview).toContain("profile ends at the tip");
+  });
+});
