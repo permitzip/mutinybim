@@ -9194,6 +9194,22 @@ export default defineScript({
     searchPhrases: ["is the dryer vent too long", "how long can a dryer duct be"],
   },
   {
+    name: "mechanical.hydronicGlycolDerating",
+    summary: "ASHRAE Fundamentals Ch. 31 & Systems Ch. 13/23 hydronic ethylene or propylene glycol analysis (0–60% vol or wt, 0–200°F): freeze vs burst protection against `min_ambient_f`, SG, cp, dynamic/kinematic viscosity, thermal conductivity, Prandtl number, glycol fluid factor `C_glycol = 500.4 * SG * cp`, flow multiplier, fixed-GPM coil capacity derate factor, Blasius hydraulic head correction, ANSI/HI viscosity pump efficiency and BHP penalty, optional cold-start viscosity check (`cold_start_temp_f`), and loop glycol charge (`system_volume_gal`, 55-gal drums). Warns below 25% vol (inhibitor/biological risk) or above 55% vol. Read-only; edits nothing. Put `mech.hydronic_glycol_derating` in reads.calc.",
+    signature: "hydronicGlycolDerating(ctx: ScriptContext, spec: HydronicGlycolDeratingSpec): HydronicGlycolDeratingResult",
+    example: kitExampleSource("hydronic-glycol-derating"),
+    topics: ["mechanical", "hvac", "hydronic", "glycol", "ethylene glycol", "propylene glycol", "freeze protection", "burst protection", "coil derating", "coil capacity", "hydraulic head", "head correction", "friction head", "pump bhp", "viscosity", "snowmelt", "chilled water", "heating water", "glycol charge", "ASHRAE Ch 31", "mech.hydronic_glycol_derating"],
+    searchPhrases: ["glycol coil derating and pump head correction", "ethylene propylene glycol freeze burst protection", "hydronic glycol flow and pump bhp multiplier"],
+  },
+  {
+    name: "mechanical.hydronicGlycolBlock",
+    summary: "Builds a live `mech.hydronic_glycol_derating` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })` so the sheet displays live ASHRAE Ch. 31 / Ch. 13/23 glycol fluid properties, freeze/burst compliance, coil derating, hydraulic head correction, pump BHP penalty, and optional cold-start and loop charge summaries.",
+    signature: "hydronicGlycolBlock(spec: HydronicGlycolDeratingSpec): HydronicGlycolBlockResult",
+    example: kitExampleSource("hydronic-glycol-derating"),
+    topics: ["mechanical", "hvac", "hydronic", "glycol", "calculation block", "sheet block", "coil derating", "hydraulic head", "pump bhp", "freeze protection", "mech.hydronic_glycol_derating"],
+    searchPhrases: ["place hydronic glycol calculation block on a sheet"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",

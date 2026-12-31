@@ -18622,6 +18622,55 @@ export interface DwellingVentilationSpec {
 
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
 
+export type HydronicGlycolType = "ethylene" | "propylene";
+export type HydronicGlycolBasis = "volume" | "weight";
+export type HydronicGlycolApplication = "chilled_water" | "heating_water" | "condenser_water" | "snowmelt" | "heat_recovery";
+export type HydronicGlycolProtectionMode = "freeze" | "burst";
+export type HydronicGlycolStatus = "PASS" | "WARN" | "FAIL";
+export type HydronicFreezeCheckStatus = "not_checked" | "pass" | "warn" | "fail";
+export interface HydronicGlycolDeratingSpec {
+  readonly mark?: string; readonly glycol_type: HydronicGlycolType; readonly concentration_pct: number;
+  readonly concentration_basis?: HydronicGlycolBasis; readonly mean_fluid_temp_f: number;
+  readonly load_btuh?: number; readonly load_mbh?: number; readonly delta_t_f: number;
+  readonly base_water_head_ft?: number; readonly pump_efficiency?: number; readonly min_ambient_f?: number;
+  readonly safety_margin_f?: number; readonly protection_mode?: HydronicGlycolProtectionMode;
+  readonly cold_start_temp_f?: number; readonly system_volume_gal?: number; readonly application?: HydronicGlycolApplication;
+}
+export interface HydronicColdStartCheck {
+  readonly tempF: number; readonly frozen: boolean; readonly sg: number; readonly muCp: number; readonly nuCst: number;
+  readonly waterRefTempF: number; readonly waterRefNuCst: number; readonly headFactor: number; readonly glycolHeadFt: number | null;
+  readonly etaCorrection: number; readonly etaGlycol: number; readonly bhpGlycol: number | null; readonly bhpRatio: number; readonly bhpIncreasePct: number;
+}
+export interface HydronicGlycolCharge {
+  readonly systemVolumeGal: number; readonly pureGlycolGal: number; readonly deionizedWaterGal: number;
+  readonly drums55Gal: number; readonly drums55GalExact: number; readonly expansionFactorVsWater: number;
+}
+export interface HydronicGlycolDeratingDetail {
+  readonly mark: string | null; readonly application: HydronicGlycolApplication; readonly glycolType: HydronicGlycolType;
+  readonly concentrationBasis: HydronicGlycolBasis; readonly concentrationInputPct: number; readonly concentrationVolPct: number; readonly concentrationWtPct: number;
+  readonly meanFluidTempF: number; readonly waterRefTempF: number; readonly loadBtuh: number; readonly loadMbh: number; readonly deltaTF: number;
+  readonly freezePointF: number; readonly burstPointF: number; readonly sg: number; readonly cpBtuLbF: number;
+  readonly muCp: number; readonly nuCst: number; readonly kBtuHrFtF: number; readonly prandtl: number; readonly waterRefNuCst: number;
+  readonly waterFluidFactor: number; readonly glycolFluidFactor: number; readonly gpmWater: number; readonly gpmGlycol: number; readonly flowRatio: number;
+  readonly tubesideHeatTransferRatio: number; readonly coilCapacityFactor: number; readonly coilCapacityDeratePct: number;
+  readonly effectiveCoilCapacityBtuh: number; readonly requiredCoilOversizeFactor: number;
+  readonly headFactor: number; readonly baseWaterHeadFt: number | null; readonly glycolHeadFt: number | null;
+  readonly pumpEfficiencyWater: number; readonly etaCorrection: number; readonly pumpEfficiencyGlycol: number;
+  readonly bhpWater: number | null; readonly bhpGlycol: number | null; readonly bhpRatio: number; readonly bhpIncreasePct: number;
+  readonly coldStart: HydronicColdStartCheck | null; readonly charge: HydronicGlycolCharge | null;
+  readonly minAmbientF: number | null; readonly safetyMarginF: number; readonly protectionMode: HydronicGlycolProtectionMode;
+  readonly freezeMarginF: number | null; readonly burstMarginF: number | null; readonly freezeCheckStatus: HydronicFreezeCheckStatus;
+  readonly operatingAboveFreeze: boolean; readonly lowInhibitorWarning: boolean; readonly highConcentrationWarning: boolean;
+  readonly status: HydronicGlycolStatus; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+}
+export interface HydronicGlycolDeratingResult {
+  readonly calc: "mech.hydronic_glycol_derating"; readonly status: HydronicGlycolStatus;
+  readonly detail: HydronicGlycolDeratingDetail; readonly calculation: RunResult;
+}
+export interface HydronicGlycolBlockResult {
+  readonly template: "mech.hydronic_glycol_derating"; readonly options: Readonly<Record<string, string | number>>;
+}
+
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
 export interface DryerExhaustSpec {
   readonly basis: {

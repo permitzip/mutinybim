@@ -534,6 +534,20 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+export type {
+  HydronicColdStartCheck,
+  HydronicFreezeCheckStatus,
+  HydronicGlycolApplication,
+  HydronicGlycolBasis,
+  HydronicGlycolBlockResult,
+  HydronicGlycolCharge,
+  HydronicGlycolDeratingDetail,
+  HydronicGlycolDeratingResult,
+  HydronicGlycolDeratingSpec,
+  HydronicGlycolProtectionMode,
+  HydronicGlycolStatus,
+  HydronicGlycolType,
+} from "./kit-glycol-derating";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

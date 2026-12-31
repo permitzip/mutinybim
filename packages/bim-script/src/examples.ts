@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "hydronic-glycol-derating", title: "Hydronic glycol solution properties, freeze/burst protection, coil derating & pump head/BHP",
+    builds: "Evaluates ASHRAE Fundamentals Ch. 31 & Systems Ch. 13/23 ethylene and propylene glycol hydronic loops via `mechanical.hydronicGlycolDerating` (freeze vs burst protection, thermophysical properties, fluid factor C_glycol, flow multiplier, fixed-GPM coil capacity derating, Blasius hydraulic head correction, ANSI/HI pump viscosity BHP penalty, cold-start viscosity check, and glycol drum charge) and places the live `mech.hydronic_glycol_derating` block on sheet M-508 via `mechanical.hydronicGlycolBlock`.",
+    topics: ["hydronic glycol", "ethylene glycol", "propylene glycol", "freeze protection", "burst protection", "coil derating", "hydraulic head correction", "pump bhp", "snowmelt viscosity", "glycol charge", "ASHRAE Ch 31", "M-508", "mechanical.hydronicGlycolDerating", "mechanical.hydronicGlycolBlock", "mech.hydronic_glycol_derating"] },
   { name: "cited-pdf-schedule-legend", title: "Propose and stage cited schedule headings and legend from a vector PDF",
     builds: "Links a synthetic vector PDF schedule and legend page, reads a deterministic proposal of schedule column headings and legend entries with exact PDF page citations via `documents.proposeCitedPdfHeadings`, and stages both native static tables onto sheet G-234 as one atomic reviewable edit via `documents.applyCitedPdfHeadings`.",
     topics: ["cited schedule headings", "cited pdf", "pdf schedule headings", "pdf legend", "propose schedule headings", "proposeCitedPdfHeadings", "applyCitedPdfHeadings", "documents.proposeCitedPdfHeadings", "documents.applyCitedPdfHeadings", "vector PDF schedule", "symbol legend from PDF", "atomic edit", "staticTable"] },

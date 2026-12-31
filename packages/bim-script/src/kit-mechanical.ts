@@ -86,6 +86,13 @@ import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwellin
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { ductCutList, exportDuctBlanks, saveDuctCutList, type DuctCutListReport, type DuctCutListSettings, type ExportDuctBlanksSpec, type SavedDuctCutList } from "./kit-duct-blanks";
 import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
+import {
+  hydronicGlycolBlock,
+  hydronicGlycolDerating,
+  type HydronicGlycolBlockResult,
+  type HydronicGlycolDeratingResult,
+  type HydronicGlycolDeratingSpec,
+} from "./kit-glycol-derating";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
 
@@ -2754,6 +2761,24 @@ export const mechanical = {
    */
   dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
     return dryerExhaustLength(ctx, spec);
+  },
+
+  /**
+   * ASHRAE Fundamentals Ch. 31 & Systems Ch. 13/23 hydronic ethylene/propylene
+   * glycol solution properties, freeze/burst protection, coil capacity derating,
+   * hydraulic head correction, pump BHP penalty, and loop glycol charge.
+   * Read-only. Needs `mech.hydronic_glycol_derating` in reads.calc.
+   */
+  hydronicGlycolDerating(ctx: ScriptContext, spec: HydronicGlycolDeratingSpec): HydronicGlycolDeratingResult {
+    return hydronicGlycolDerating(ctx, spec);
+  },
+
+  /**
+   * Build a live `mech.hydronic_glycol_derating` calculation sheet block spec
+   * (`{ template, options }`) for `documents.placeCalcBlock`.
+   */
+  hydronicGlycolBlock(spec: HydronicGlycolDeratingSpec): HydronicGlycolBlockResult {
+    return hydronicGlycolBlock(spec);
   },
 
   /**
