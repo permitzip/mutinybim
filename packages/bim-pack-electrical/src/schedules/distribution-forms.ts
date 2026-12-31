@@ -3,7 +3,7 @@ import type { LinkLoad, NodeLoads } from "../connections/engine";
 import { parseLoadClass } from "../catalog/load-classes";
 import { isCircuitableLoad, isSpareBranch, memberName, panelSchedule } from "../connections/panel";
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
-import { feederTypeField } from "../fields/electrical-resolver";
+import { electricalPartValue, feederTypeField } from "../fields/electrical-resolver";
 import { feederTypeRows } from "../fields/feeder-types";
 import { hasIncompleteLoad } from "../connections/engine";
 import { notTheRecordedCode } from "@permitzip/bim-calc";
@@ -64,17 +64,17 @@ function sameText(a: string, b: string): boolean {
   return ca !== null && ca === parseLoadClass(b);
 }
 
-/** A member's own parameter as written (instance, else type), for "is it on" note conditions. */
+/** Use the same parameter defaults and overrides as the part fields. */
 function ownParam(elements: Elements, id: string, name: string): string {
   const part = partOf(elements, id);
   if (!part) return "";
-  const v = part.values[name] ?? typeOf(elements, part)?.definition.typeValues[name];
+  const v = electricalPartValue(elements, part, name);
   return v === undefined ? "" : String(v);
 }
 
 /**
  * The legend marks a circuit gets: a note applies when its condition holds on
- * the circuit or any part on it. "gfci" reads the parameter as written (on,
+ * the circuit or any part on it. "gfci" reads the effective parameter (on,
  * yes, true, 1); "load_class=Motor" compares a field.
  */
 function noteMarks(model: Pick<ModelState, "elements">, link: ServiceLink, notes: readonly FormNote[], opts: FieldOptions): string {
@@ -134,7 +134,7 @@ function summaryOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinit
     totals.push({ label: incomplete ? "RECORDED LOAD ONLY" : "TOTAL CONNECTED LOAD", value: `${kva(report.connectedVa)} kVA   ${amps(report.connectedA)}` });
     if (showDemand && separateBasis) totals.push({ label: "PROFILE BASIS", value: `${kva(report.demand.connectedVa)} kVA` });
     if (showDemand) totals.push({ label: hold ? "INVENTORY SUBTOTAL" : "TOTAL DEMAND LOAD", value: `${kva(report.demand.demandVa)} kVA   ${amps(report.demandA)}` });
-    if (showDemand && report.capacity.limitedBy) totals.push({ label: "AVAILABLE CAPACITY", value: `${amps(report.capacity.limitedBy.amps)} (${report.capacity.limitedBy.description})` });
+    if (showDemand && report.capacity.limitedBy) totals.push({ label: "CAPACITY LIMIT", value: `${amps(report.capacity.limitedBy.amps)} (${report.capacity.limitedBy.description})` });
     totals.push({ label: "SPARES / SPACES", value: `${spareCount} / ${spaceCount}` });
   }
   // A saved profile that can't be used keeps its own words (what is wrong with it), not the general no-edition line.
@@ -181,7 +181,12 @@ function evaluateDistribution(model: Pick<ModelState, "elements">, def: FormSche
   const known = bodies.get(def);
   const body = known && loads && known.loads === loads ? known.body : distributionBody(model, def, id, info, loads);
   if (loads) bodies.set(def, { loads, body });
-  const notes = def.template.notes.map((n) => `[${n.mark}] ${n.text}`);
+  const notes = def.template.notes.map((n) => {
+    // Older stock templates are stored inline. A device flag cannot establish
+    // the type of the breaker. Keep all other authored notes as written.
+    const legacy = n.mark === "G" && n.when === "gfci" && n.text === "GFCI breaker";
+    return `[${n.mark}] ${legacy ? "GFCI device" : n.text}`;
+  });
   return { title, header, headerColumns: def.template.header.columns, grid: body.grid, ...summaryOf(model, def, id, body.spareCount, body.spaceCount), notes, problem: null };
 }
 

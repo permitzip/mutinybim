@@ -119,7 +119,7 @@ function partOf(elements: Elements, id: string): PartInstance | null {
   return el?.kind === "part" ? el : null;
 }
 
-function raw(elements: Elements, part: PartInstance, name: string): ParamValue | undefined {
+export function electricalPartValue(elements: Elements, part: PartInstance, name: string): ParamValue | undefined {
   const type = typeOf(elements, part);
   if (!type) return part.values[name];
   try {
@@ -132,7 +132,7 @@ function raw(elements: Elements, part: PartInstance, name: string): ParamValue |
 
 function rawParam(elements: Elements, part: PartInstance, ...names: string[]): FieldScalar {
   for (const n of names) {
-    const v = raw(elements, part, n);
+    const v = electricalPartValue(elements, part, n);
     if (typeof v === "string" && v.trim() !== "") return v.trim();
     if (typeof v === "number" && Number.isFinite(v)) return v;
     if (typeof v === "boolean") return v;
@@ -142,7 +142,7 @@ function rawParam(elements: Elements, part: PartInstance, ...names: string[]): F
 
 function rawText(elements: Elements, part: PartInstance, ...names: string[]): string | null {
   for (const n of names) {
-    const v = raw(elements, part, n);
+    const v = electricalPartValue(elements, part, n);
     if (typeof v === "string" && v.trim() !== "") return v.trim();
     if (typeof v === "number" && Number.isFinite(v)) return String(v);
   }
@@ -428,7 +428,7 @@ type Node = { readonly k: "part"; readonly part: PartInstance } | { readonly k: 
 /** A parameter as schedules print it (with its unit), or empty. */
 function paramField(elements: Elements, part: PartInstance, name: string): FieldValue {
   const type = typeOf(elements, part);
-  const v = raw(elements, part, name);
+  const v = electricalPartValue(elements, part, name);
   if (v === undefined || v === "") return EMPTY;
   const def = type ? [...type.definition.instanceParams, ...type.definition.typeParams].find((p) => p.name === name) : undefined;
   const text = def ? formatParam(def, v) : String(v);
@@ -704,7 +704,7 @@ function loadField(elements: Elements, part: PartInstance, field: string): Field
       // Keep nameplate fields on unlinked equipment, but never turn an unknown load into a default zero.
       if (load === null) {
         const entered = part.values[field] ?? typeOf(elements, part)?.definition.typeValues[field];
-        return link || (entered === undefined && raw(elements, part, field) === 0) ? EMPTY : null;
+        return link || (entered === undefined && electricalPartValue(elements, part, field) === 0) ? EMPTY : null;
       }
       const va = measureIn(load, "VA");
       return field === "load_kva" ? numbered(kva(va), measureIn(load, "kVA")) : numbered(n0(va), va);
