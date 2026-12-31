@@ -340,6 +340,8 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     signature: "commissioningSummaryBlock(spec: CommissioningSummaryBlockSpec): CommissioningSummaryBlock",
     topics: ["commissioning", "commissioning summary", "summary block", "by system", "live block", "calc block", "sheet", "placeCalcBlock", "M-713"],
     example: kitExampleSource("commissioning-checklist"),
+  },
+  {
     name: "documents.proposeInstallSequence",
     summary: "Propose a deterministic, connection-based step-by-step install order for an assembly (supports and hosts before primary units and main runs, branches and fittings after mains, terminals last) for human review. Writes nothing and never applies automatically (reviewRequired is always true). Disconnected members are listed in disconnected without guessing; dependency cycles are broken by element id and surfaced in ambiguous; missing ids are listed in missing. Returns draft (an InstallSequenceSpec ready to review, edit and pass to documents.installSequence or documents.installSheet). Needs reads: { all: true }.",
     signature: "proposeInstallSequence(ctx: ScriptContext, spec: ProposeInstallSequenceSpec): InstallSequenceProposal",
