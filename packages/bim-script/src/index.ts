@@ -34,6 +34,10 @@ export {
   type SliceBranchInfo,
   type SliceVariantReview,
   type SliceCompareToBase,
+  type SliceCompareToBaseOptionSnapshot,
+  type SliceCompareToBaseSnapshots,
+  type SliceSavedVersionGuard,
+  type SliceSavedVersionGuardReason,
   type SliceBranchProposal,
   type SliceModelOptions,
   type SliceReader,
@@ -159,7 +163,7 @@ export type { RoomProgramBriefColumns, RoomProgramBriefRow, RoomProgramBriefRowS
 export type { FurnitureListLineSpec, FurnitureListResult, FurnitureListRow, FurnitureListSpec } from "./kit-furniture-list";
 export type { SunContextSpec, SunHoursPlace, SunHoursResult, SunHoursSpec, SunNeighborSpec, SunPlaceOptions } from "./kit-sun-hours";
 export type { FfeField, FfeProcurementField, FfeScheduleResult, FfeScheduleRow, FfeScheduleSpec, FfeSourceStatus, FfeValuesSpec } from "./kit-ffe";
-export type { CompareOptionsSpec, PlaceOptionComparisonSpec, DesignOptionComparison, DesignOptionCost, DesignOptionEnergy, DesignOptionMetric, DesignOptionNotCompared, DesignOptionRow } from "./kit-design-options";
+export type { CompareOptionsSpec, PlaceOptionComparisonSpec, DesignOptionCarbon, DesignOptionCarbonInput, DesignOptionComparison, DesignOptionCost, DesignOptionEnergy, DesignOptionMetric, DesignOptionNotCompared, DesignOptionRow } from "./kit-design-options";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueCarbon, DesignValueCarbonInput, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueMaintenanceCost, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal, EmbodiedCarbonCoverage, EmbodiedCarbonFactor, EmbodiedCarbonFactorRef, EmbodiedCarbonSource, EmbodiedCarbonUnfactored, MaintenanceCostRate, MaintenanceCostSource } from "./kit-design-value";
 export type { CompareMeasuredSpec, PlaceMeasuredEnergySpec, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMonth, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergyUnit, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PredictedFuelSeries, PredictedRun, ReadingSource } from "./kit-measured-energy";
 export * from "./kit-schedule";
@@ -242,7 +246,7 @@ export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";
 export { modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
 export type { ClassificationCodeRead, ClassificationRead } from "./kit-classification";
-export { branches, MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchApproveMergeSpec, type BranchReverseMergeSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchReopenSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec, type CompareToBaseSpec, type CompareToBaseOptionNote, type CompareToBaseOptionReview, type CompareToBaseReviewResult, type CompareToBaseRequirement, type CompareToBaseAssumption, type CompareToBaseRole } from "./kit-branches";
+export { branches, MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchApproveMergeSpec, type BranchReverseMergeSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchReopenSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec, type CompareToBaseSpec, type CompareToBaseMetricsSpec, type CompareToBaseMetricsResult, type CompareToBaseOptionMetricsReview, type CompareToBaseOptionNote, type CompareToBaseOptionReview, type CompareToBaseReviewResult, type CompareToBaseRequirement, type CompareToBaseAssumption, type CompareToBaseRole, type SavedVersionGuardSpec } from "./kit-branches";
 export * from "./self-clash";
 export * from "./native-first-check";
 export * from "./sheet-values-check";

@@ -2,9 +2,9 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
-import { SITE_ID, applyScenarioOverlay, executeCommand, withUpgradePolicy, type CostSourceDef, type ModelState, type ScenarioOverlay } from "@permitzip/bim-kernel";
+import { SITE_ID, applyScenarioOverlay, executeCommand, withUpgradePolicy, type CostSourceDef, type EmbodiedCarbonSource, type ModelState, type ScenarioOverlay } from "@permitzip/bim-kernel";
 import { parseAnnualEnergyResults, recoveryEligibleWatts } from "../src/epjson/annual-and-scenarios";
-import { BASELINE_OPTION_ID, compareDesignOptions, compareScenarios, readDesignOptionMetrics, readDesignOptions } from "../src";
+import { BASELINE_OPTION_ID, compareDesignOptionModels, compareDesignOptions, compareScenarios, readDesignOptionMetrics, readDesignOptions } from "../src";
 
 beforeAll(() => {
   installFirstPartyAddOns();
@@ -318,6 +318,43 @@ describe("design options on the Showcase", () => {
     const cmp = compareDesignOptions(showcase, { options: [heatPump], metrics: ["carbon", "maintenance"] });
     expect(cmp.rows[0]?.notCompared.map((n) => n.metric)).toEqual(["carbon", "maintenance"]);
     expect(cmp.rankedBy).toEqual({});
+  });
+
+  it("evaluates A1-A3 embodied carbon and ranks per metric when carbon source is provided (#2262 / #2353)", () => {
+    const carbonBook: EmbodiedCarbonSource = {
+      id: "test-epd",
+      label: "Illustrative window EPD",
+      version: "2026.1",
+      factors: [
+        { id: "f-sill", typeId: SILL, a1a3KgCo2e: 180, declaredUnit: "ea", measure: "qto.count", source: "Illustrative EPD" },
+        { id: "f-triple", typeId: TRIPLE, a1a3KgCo2e: 240, declaredUnit: "ea", measure: "qto.count", source: "Illustrative EPD" },
+      ],
+    };
+    const cmp = compareDesignOptions(showcase, {
+      options: [tripleSill, unratedSill],
+      cost: { source: book },
+      carbon: { source: carbonBook },
+    });
+    expect(cmp.metrics).toEqual(["energy", "quantities", "cost", "carbon"]);
+    expect(cmp.baseline.carbon?.deltaKgCo2e).toBe(0);
+    const tripleRow = cmp.rows.find((r) => r.option === "triple-sill");
+    const unratedRow = cmp.rows.find((r) => r.option === "unrated-sill");
+    expect(tripleRow?.carbon?.deltaKgCo2e).toBeGreaterThan(0);
+    expect(tripleRow?.carbon?.coverage).toBe("complete");
+    expect(unratedRow?.carbon).toBeUndefined();
+    expect(unratedRow?.notCompared).toContainEqual({ metric: "carbon", reason: expect.stringContaining("lack A1–A3 factors") });
+    expect(cmp.rankedBy.carbon).toEqual(["baseline", "triple-sill"]);
+
+    // compareDesignOptionModels matches compareDesignOptions value for value on the same forked model state.
+    const appliedTriple = applyScenarioOverlay(showcase, tripleSill);
+    const direct = compareDesignOptionModels(
+      showcase,
+      [{ id: "triple-sill", label: "Triple sill windows", model: appliedTriple.after, changedIds: appliedTriple.changedIds }],
+      { cost: { source: book }, carbon: { source: carbonBook }, allowElementAddRemove: true },
+    );
+    expect(direct.rows[0]?.energy).toEqual(tripleRow?.energy);
+    expect(direct.rows[0]?.cost).toEqual(tripleRow?.cost);
+    expect(direct.rows[0]?.carbon).toEqual(tripleRow?.carbon);
   });
 });
 

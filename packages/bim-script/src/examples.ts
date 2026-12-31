@@ -1779,6 +1779,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
   },
   {
+    name: "compare-to-base-metrics",
+    title: "Compare design option branches on energy, cost and embodied carbon",
+    builds: "Feeds saved option branches from reads.compareToBase (with metrics: true) into branches.compareToBaseMetrics to evaluate energy, quantities, first cost and EN 15978 A1–A3 embodied carbon side by side using in-memory private books. Non-comparable branches stay refused; unrun metrics report why, never zero. Returns only a report.",
+    topics: ["design options", "compare to base", "option branches", "energy", "cost", "embodied carbon", "quantities", "branches.compareToBaseMetrics", "G-978"],
+  },
+  {
     name: "clearance-outlines",
     title: "Hide clearance outlines on one reflected ceiling plan",
     builds: "Toggles dashed working and service zones on the Showcase E-102 lighting controls plan while keeping equipment, model checks and other views intact.",

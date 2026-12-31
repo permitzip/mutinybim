@@ -9316,6 +9316,22 @@ export default defineScript({
     topics: ["design options", "compare to base", "branches", "saved versions", "interface groups", "review"],
   },
   {
+    name: "branches.compareToBaseMetrics",
+    summary: "Feeds saved design option branches from reads.compareToBase (with metrics: true) into the energy, quantities, first cost and EN 15978 A1–A3 embodied carbon comparison (#2353 / #2262). The host reads each branch through its own authorized reader, verifies direct lineage and saved head, and strips all private notes before passing sanitized snapshots. Options that fail lineage, saved_head or access checks remain not_comparable and are never evaluated. Metrics that cannot run report notCompared with the exact reason, never zero. Supply your own in-memory cost book (cost: { source }) and A1–A3 factor dataset (carbon: { source }). Ranked per metric with no blended score. Read-only: reports only; creates, merges and publishes nothing.",
+    signature: "compareToBaseMetrics(ctx: ScriptContext, spec?: CompareToBaseMetricsSpec): CompareToBaseMetricsResult",
+    example: layout(`    const comparison = branches.compareToBaseMetrics(ctx, { metrics: ["energy", "quantities", "cost", "carbon"], options: [{ id: "west", title: "West layout" }] });\n    ctx.report("Option branches energy, cost and carbon", comparison);`, `{ compareToBase: { base: { lineageId: "main", versionId: "design-base", revision: 14 }, options: [{ id: "west", saved: { lineageId: "west-layout", versionId: "west-review", revision: 20 } }], elementIds: ["room-11", "wall-7", "door-3"], metrics: true } }`),
+    searchPhrases: ["compare branches energy cost carbon", "branch compare metrics", "saved option branch energy cost carbon", "compareToBase energy cost carbon", "design option branch cost and carbon", "embodied carbon on option branches", "energy comparison across branches"],
+    topics: ["design options", "compare to base", "branches", "energy", "cost", "embodied carbon", "quantities", "metrics"],
+  },
+  {
+    name: "branches.savedVersionGuard",
+    summary: "Intervening-editor guard for saved option review sheets (#2353 / #3485). Declare reads.savedVersionGuard: { version, previousVersion? } with the target saved version on the option branch (and optional earlier saved version; defaults to the immediately preceding saved version on this branch, or the branch fork base). Returns status: \"clean\" only when on an option branch at that saved head and every revision between the two boundaries was authored by the same actor who saved the version(s), with complete contiguous history. Returns status: \"refused\" with reason (intervening_edits, boundary_actor_mismatch, history_incomplete, not_at_saved_head, not_a_branch, unknown_version) otherwise. Pass { requireClean: true } to fail immediately when not clean.",
+    signature: "savedVersionGuard(ctx: ScriptContext, spec?: SavedVersionGuardSpec): SliceSavedVersionGuard",
+    example: layout(`    const guard = branches.savedVersionGuard(ctx);\n    if (guard.status === "refused" && (guard.reason === "intervening_edits" || guard.reason === "boundary_actor_mismatch" || guard.reason === "history_incomplete")) {\n      ctx.report("Option sheet refused", guard);\n      return;\n    }\n    ctx.report("Saved version edit guard", guard);`, `{ savedVersionGuard: { version: "West layout for review" } }`),
+    searchPhrases: ["intervening editor guard", "someone else edited branch between saves", "refuse option review sheet", "check branch edits between saved versions", "saved version edit guard", "option review sheet guard", "did someone else edit this branch"],
+    topics: ["design options", "option review sheet", "saved versions", "intervening edits", "branch history", "guard"],
+  },
+  {
     name: "branches.orderedVariants",
     summary: "Verify saved options in a tender order. Declare reads.orderedVariants with a base pin, order of up to 12 choices and selected ids. Select none or consecutive choices from the start. Give each pin a lineageId, versionId and revision. The host checks each selected copy against its saved head and the previous saved revision. Returns verified_prefix for review only, or not_reviewed with a reason. No pricing, edits or merges. Replace sample pins with saved versions.",
     signature: "orderedVariants(ctx: ScriptContext): SliceVariantReview",

@@ -7,15 +7,18 @@ import {
   readDesignOptionMetrics,
   readDesignOptions,
   type CompareScenariosOptions,
+  type DesignOptionCarbonInput,
   type DesignOptionComparison,
   type DesignOptionMetric,
 } from "@permitzip/bim-pack-thermal";
-import type { CostSourceDef, ReaderParty, ScenarioOverlay } from "@permitzip/bim-kernel";
+import { readEmbodiedCarbonSource, type CostSourceDef, type EmbodiedCarbonSource, type ReaderParty, type ScenarioOverlay } from "@permitzip/bim-kernel";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { ScriptBuildError, onCompleteWorking } from "./working";
 
 export type {
+  DesignOptionCarbon,
+  DesignOptionCarbonInput,
   DesignOptionComparison,
   DesignOptionCost,
   DesignOptionEnergy,
@@ -28,15 +31,18 @@ export type {
 export interface CompareOptionsSpec {
   /** One to four `ScenarioOverlay` options, each with its own `scenario.id` (not "baseline"). */
   readonly options: readonly ScenarioOverlay[];
-  /** Default `["energy", "quantities", "cost"]`. `"carbon"` and `"maintenance"` always read "not compared" for now. */
+  /** Default `["energy", "quantities", "cost"]` (plus `"carbon"` when `carbon` is given). `"maintenance"` always reads "not compared" for now. */
   readonly metrics?: readonly DesignOptionMetric[];
   /** Your own price book, read in memory only. Without it, cost is "not compared". */
   readonly cost?: { readonly source: CostSourceDef; readonly reader?: ReaderParty };
+  /** Your own A1–A3 embodied carbon factor source, read in memory only. Without it, carbon is "not compared". */
+  readonly carbon?: DesignOptionCarbonInput | { readonly source: EmbodiedCarbonSource };
   /** Passed to `thermal.compareScenarios` as is (tariffs, supplied EnergyPlus reports). */
   readonly energy?: CompareScenariosOptions;
 }
-const COMPARE_OPTIONS = knownOptionKeys<CompareOptionsSpec>({ options: true, metrics: true, cost: true, energy: true });
+const COMPARE_OPTIONS = knownOptionKeys<CompareOptionsSpec>({ options: true, metrics: true, cost: true, carbon: true, energy: true });
 const COST_OPTIONS = knownOptionKeys<NonNullable<CompareOptionsSpec["cost"]>>({ source: true, reader: true });
+const CARBON_OPTIONS = knownOptionKeys<{ readonly source: EmbodiedCarbonSource }>({ source: true });
 
 /** Where and how `documents.placeOptionComparison` puts the live block. */
 export interface PlaceOptionComparisonSpec {
@@ -82,12 +88,23 @@ export function compareOptions(ctx: ScriptContext, spec: CompareOptionsSpec): De
     }
     if (spec.cost.reader !== undefined && (typeof spec.cost.reader !== "string" || spec.cost.reader.trim() === "")) throw new ScriptBuildError(`${helper}: cost.reader is a party id; leave it out to read as the book's own party.`);
   }
+  if (spec.carbon !== undefined) {
+    const c: unknown = spec.carbon;
+    if (!c || typeof c !== "object" || Array.isArray(c)) throw new ScriptBuildError(`${helper}: carbon is { source } with your own EmbodiedCarbonSource.`);
+    assertKnownOptions(spec.carbon, CARBON_OPTIONS, `${helper} carbon`);
+    try {
+      readEmbodiedCarbonSource(spec.carbon.source);
+    } catch (err) {
+      throw words(helper, err);
+    }
+  }
   if (spec.energy !== undefined && (!spec.energy || typeof spec.energy !== "object" || Array.isArray(spec.energy))) throw new ScriptBuildError(`${helper}: energy is an options object for thermal.compareScenarios.`);
   return onCompleteWorking(ctx, helper, (model) =>
     compareDesignOptions(model, {
       options: spec.options,
       ...(spec.metrics !== undefined ? { metrics: spec.metrics } : {}),
       ...(spec.cost !== undefined ? { cost: spec.cost } : {}),
+      ...(spec.carbon !== undefined ? { carbon: spec.carbon } : {}),
       ...(spec.energy !== undefined ? { energy: spec.energy } : {}),
     }),
   `${helper} compares the whole model: energy, quantities and cost read every space, window and unit. Set reads: { all: true } and run the script again.`);

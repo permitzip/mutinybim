@@ -3310,6 +3310,12 @@ export default defineScript({
     expect(result.report).toEqual([{ label: "Options not compared", value: expect.objectContaining({ reason: "unavailable" }) }]);
   }, 120_000);
 
+  it("compare-to-base-metrics withholds metric comparison when saved branches are unavailable (#2353 / #2262)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["compare-to-base-metrics"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Option branch metrics not compared", value: expect.objectContaining({ reason: "unavailable" }) }]);
+  }, 120_000);
+
   it("option-review-sheet draws the four views on G-983 and says the Showcase's Main is not a saved option (#2353)", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["option-review-sheet"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.report?.[0]).toEqual({ label: "Option sheet", value: expect.objectContaining({ sheet: "G-983", branch: "Main", notTied: "This run reads Main, not an option branch." }) });
