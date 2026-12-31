@@ -181,6 +181,15 @@ in **Organizations → Roles and permissions**. Use the returned `canRepresent`
 value rather than inferring eligibility from the role name. Print the sheets on the same
 Main revision. Check the PDF for names and other information before sharing.
 
+For a shared company project, run status on Main. When `delegated: true`,
+only active company listings are returned. The organization owner can enable
+**Manage covers for published company showcases** for a role in Organizations.
+Use `step: "cover"`, `source: "auto"`, `consent: true`, the returned
+`coverVersion` and the same public UUID for both `id` and `link`. The
+connected person approves each change. The web form also accepts a local
+image. Private drafts, stored files and publication controls stay with the
+model owner.
+
 For a custom cover, choose an exported render or view from `showcase.covers`
 at the snapshot revision. To upload an image from your computer, open
 **Share → Manage releases**. Copy the release's current `id` and `coverVersion`
@@ -579,6 +588,13 @@ the tools keep each script it sends and give it a short id:
 | `script: { id }` | Any later call about the same script: the preview after a check, a second preview with other values. |
 | `script: { id, replace: [{ old, new }] }` | A fix after an error. `old` is exact text that is in the script once (`all: true` changes every place). A replacement that isn't found, or is found more than once, changes nothing and says which one. The answer carries the changed script's own id. |
 | `script: { key, version }` | A script saved in the library. |
+
+Clients that cache tool forms should repeat `tools/list` after a server
+version change or `notifications/tools/list_changed`. A server that keeps
+scripts sends one refresh notice if a client starts with a script reference,
+check or preview before listing tools. Refresh the whole form so the client
+can preserve the script id, branch, linked revisions and approval fields.
+This notification cannot update a statically registered connector.
 
 If a reply contains `script_id` but your connector only offers `source` or
 `key`, refresh its tool definitions. Check `tools/list` on a fresh connection

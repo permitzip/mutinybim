@@ -166,4 +166,3 @@ export function carriedEvidence(evidence: readonly CfsEvidence[], changed: reado
     carried: [...held].map(([why, labels]) => `${labels.join("; ")}: holds here too: ${why}`),
   };
 }
-
