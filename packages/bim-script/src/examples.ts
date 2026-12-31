@@ -1336,6 +1336,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["box offset", "shallow offset", "conduit bends", "vertical riser", "15 degree offset", "EMT", "mixed slopes", "XYZ vertices", "routes.along", "E-207"],
   },
   {
+    name: "sloped-duct",
+    title: "Exhaust duct at a steady slope through a square turn",
+    builds: "Routes a 16x12 exhaust duct that rises 1/4 in. per foot along both legs of a square turn, each point at its own height. Reports the turn and the rise from end to end.",
+    topics: ["sloped duct", "duct slope", "pitched duct", "grease duct slope", "2% slope", "slope per foot", "XYZ vertices", "routes.along", "M-209"],
+  },
+  {
     name: "mixed-rise-styles",
     title: "Per-point riseStyle: 45° beam offset and vertical rise on one route",
     builds: "Routes one continuous supply duct with a 45° drop under a beam (points[i].riseStyle: \"45\") and a vertical rise (\"vertical\") at the far end, then reports each elbow's angle and position.",
@@ -1452,7 +1458,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "room-program", title: "Compare rooms with a brief from a schedule or pasted table", builds: "Four sample rooms, one with no use set, compared with a brief stored in a model static schedule table (and with showcase on, a pasted CSV brief against the Level 1 rooms on A-1165, editing nothing).", topics: ["room program", "space program", "brief", "brief from schedule", "brief from csv", "pasted table", "room counts", "target area", "space use", "A-1165"] },
   { name: "ffe-schedule", title: "FF&E schedule from furniture types", builds: "Two rooms and three furniture types carrying FF&E values (tag, vendor, item code, finish, fabric, vendor size), a read with quantities and inferred rooms that counts a missing item code, and a live FF&E schedule on sheet A-1161.", topics: ["FF&E", "furniture schedule", "vendor", "item code", "finish", "fabric", "interiors", "A-1161"] },
   { name: "furniture-list", title: "Check a furniture schedule and a supplier's list against the model", builds: "A meeting room with a table, chairs, two cabinets and a furniture schedule. The check finds a missing chair, a doubled chair and a cabinet with no mark, then passes once they are fixed.", topics: ["furniture schedule", "casework schedule", "FF&E", "furniture count", "duplicate furniture", "live block", "A-1158"] },
-  { name: "submittal-coverage", title: "Check a submittal log against the design: what has a submittal, what doesn't, what is still open", builds: "Two fan coils, a pump and an exhaust fan, and a submittal with two revisions. The read finds the exhaust fan with no submittal, a resent fan coil pending again, a sent-back fan coil the resubmittal dropped, and an item naming a deleted type.", topics: ["submittal", "submittal log", "submittal coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"] },
+  { name: "submittal-coverage", title: "Check a submittal log against the design: coverage, long-lead risks, live schedule, and opt-in lint rule", builds: "Two fan coils, a pump and an exhaust fan with stored BOM lead times, and a submittal with two revisions. Links long-lead items with no submittal or open reviews, creates a live submittal coverage schedule view, and runs the opt-in submittal-missing lint rule.", topics: ["submittal", "submittal log", "submittal coverage", "submittal schedule", "live schedule", "long lead", "bill of materials", "submittal-missing", "lint rule", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"] },
   { name: "supplier-submittal", title: "Check one supplier submittal's lines against the selected parts and the catalog ratings", builds: "Two air handlers and a pump, a submittal offered for the air handlers, and a small synthetic rating catalog. The read finds one line that matches and meets its need, one whose design condition is outside its tested range, one line for a pump nobody selected, and a cover that names a different variant from the bill.", topics: ["submittal", "supplier", "bill of materials", "catalog variant", "component ratings", "design condition", "tested range", "construction admin", "M-156"] },
   { name: "submittal-revisions", title: "Compare two revisions of one supplier submittal line by line", builds: "Two air handlers and a pump, revision 0 of a submittal and a revision 1 record that supersedes it, and a small synthetic rating catalog. The read finds one line unchanged, one whose new variant now meets its need, a removed line that was not in the selection, an expired datasheet replaced by a valid one, and a certificate not yet valid on the review date.", topics: ["submittal", "resubmittal", "revision", "supplier", "bill of materials", "catalog variant", "validity date", "construction admin", "M-157"] },
   { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
@@ -1574,14 +1580,14 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Rooftop equipment & roof interface handoff",
     builds: "Reads the Showcase east flat roof (net plan area minus its 3 ft opening, 5 slope zones), access and service clearance reservations, and RTU-1's footprint from part geometry. Keeps what the model says apart from what a pinned source says and what nobody has supplied yet; unlinked submittal pins keep mass and curb unverified. Nothing is edited.",
     fixture: "showcase",
-    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin"],
+    topics: ["roof interface handoff", "rooftop equipment handoff", "roof curb", "roof opening", "equipment footprint", "equipment mass", "equipment weight", "access reservation", "service clearance", "source pin", "G-942"],
   },
   {
     name: "foundation-anchor-handoff",
     title: "Pad, anchor & foundation interface handoff",
     builds: "Reads Showcase pads FTG-1A, FTG-2A and S521-F1 (with its modeled base plate & anchor rod assembly S521-BP1), includes site coordinates because the Showcase site record names EPSG:2283 and NAVD88, preserves reaction signs including negative uplift, and lists missing geotechnical and reaction source pins. Nothing is edited.",
     fixture: "showcase",
-    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin"],
+    topics: ["foundation handoff", "pad anchor handoff", "pad footing", "anchor bolts", "anchor offsets", "base plate", "site coordinates", "CRS", "vertical datum", "reactions", "uplift", "geotechnical basis", "source pin", "G-942"],
   },
   {
     name: "power-scenario",
@@ -1662,6 +1668,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bid package scope cover sheet and furnish-and-install split",
     builds: "Marks a deliberate furnish-and-install split across two packages with splitRole so shared elements land in deliberateSplits rather than doubleAssigned, reads one package's matching drawing sheets, unshown elements and open questions with cost.bidPackageScope, and places a live cover-sheet block on G-992 with cost.bidPackageScopeBlock and documents.placeCalcBlock. Quantities, drawings and open questions only; no amounts are stored or printed.",
     topics: ["bid package", "bid package scope", "scope sheet", "cover sheet", "furnish and install", "deliberate split", "splitRole", "drawings index", "open questions", "unshown elements", "live block", "cost.bidPackageScope", "cost.bidPackageScopeBlock", "cost.bidPackages"],
+  },
+  {
+    name: "bid-package-ledger",
+    title: "Bid package award and change-order ledger with scope-drift check",
+    builds: "Tracks an awarded bid package's baseline quantities alongside approved, proposed (pending), and rejected change orders with cost.bidPackageLedger, compares revised contract quantities against the live model to flag unaccounted scope drift, and evaluates optional private in-memory pricing without storing any money in the model.",
+    topics: ["bid package", "award", "change order", "change orders", "package ledger", "revised contract", "pending change orders", "scope drift", "scope creep", "unaccounted delta", "private pricing", "cost.bidPackageLedger", "cost.bidPackages"],
   },
   {
     name: "version-delta",
@@ -1848,6 +1860,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Compare design options against their saved base",
     builds: "Lists, per option branch, the chosen elements it added, removed and changed (by field group) against the saved revision it was branched from, and which named interface groups it touches. Options from another revision, saved again since, or not yours to read are reported, not compared. Replace the sample pins with your saved versions. Returns only a report.",
     topics: ["design options", "compare to base", "option branches", "saved base", "interface groups", "what changed", "G-978"],
+  },
+  {
+    name: "compare-to-base-metrics",
+    title: "Compare design option branches on energy, cost and embodied carbon",
+    builds: "Feeds saved option branches from reads.compareToBase (with metrics: true) into branches.compareToBaseMetrics to evaluate energy, quantities, first cost and EN 15978 A1–A3 embodied carbon side by side using in-memory private books. Non-comparable branches stay refused; unrun metrics report why, never zero. Returns only a report.",
+    topics: ["design options", "compare to base", "option branches", "energy", "cost", "embodied carbon", "quantities", "branches.compareToBaseMetrics", "G-978"],
   },
   {
     name: "clearance-outlines",
@@ -2685,6 +2703,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["building.stackFloors", "massing", "podium", "tower", "inset", "height cap", "breach", "zoning envelope", "C-121"],
   },
   {
+    name: "massing-courtyard-campus",
+    title: "Massing options: courtyard block and two-building campus on one parcel",
+    fixture: "showcase",
+    builds: "Stacks two options on Lot M-1 using building.stackFloors: a courtyard option (solid retail podium under a 3-storey residential ring around an open courtyard hole) and a two-building option (West Retail + Residential and East Residential wings in one group tagged with development.building). Checks both against Lot M-1's combined coverage, FAR, height and setbacks, compares them with civil.compareMassing, and breaks down the two-building option by building with cost.proForma.",
+    topics: ["building.stackFloors", "civil.compareMassing", "cost.proForma", "massing", "courtyard", "courtyard massing", "holes", "lightwell", "multi-building", "multiple buildings", "two buildings", "campus massing", "development.building", "zoning envelope"],
+  },
+  {
     name: "massing-compare",
     title: "Massing options compared in one table (C-138)",
     fixture: "showcase",
@@ -3369,7 +3394,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Layout points for a total station",
     fixture: "showcase",
     builds: "Lists every grid intersection and wall sleeve on Level 1 by name with its northing, easting and elevation in the saved survey system, and writes them as a CSV point file for a total station or layout tool (G-945 on Showcase). A model with no survey basis gets the points and what to set, with no file.",
-    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "survey basis", "documents.layoutPoints", "G-945"],
+    topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "layout-points-dxf", "layout-points-landxml", "layout-points-geojson", "layout-points-gsi", "geojson", "leica gsi", "gsi-16", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
     name: "layout-points-sheet",
@@ -3383,7 +3408,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Ceiling anchor drill point file",
     fixture: "showcase",
     builds: "Writes the run supports' ceiling anchor holes on Level 1 (RS-1-A1, RS-1-A2 at the Level 2 slab underside) and each support's insertion point as the CSV layout point file, in the saved survey system, for a layout tool or drilling robot (E-105 and G-945 on Showcase). Holes with nothing above them, or inside a slab opening, are listed and left out. A model with no survey basis gets the points and what to set, with no file.",
-    topics: ["anchor points", "drill points", "drill point file", "ceiling anchors", "hanger anchors", "drilling robot", "layout points", "part insertion points", "total station", "point file", "layout-points-csv", "documents.layoutPoints", "routes.anchorPoints", "E-105", "G-945"],
+    topics: ["anchor points", "drill points", "drill point file", "ceiling anchors", "hanger anchors", "drilling robot", "layout points", "part insertion points", "total station", "point file", "layout-points-csv", "layout-points-geojson", "layout-points-gsi", "documents.layoutPoints", "routes.anchorPoints", "E-105", "G-945"],
   },
   {
     name: "site-safety-zones",
@@ -3468,8 +3493,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "ifc-check-ids",
     title: "Check the IFC export against IDS files",
-    builds: "Checks the exported doors against three buildingSMART IDS documents without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.",
-    topics: ["ifc", "ids", "IDS 1.0", "information delivery specification", "buildingSMART", "check ifc", "validate ifc", "door", "property set", "G-944"],
+    builds: "Checks the exported doors against buildingSMART IDS 1.0 documents (property, partOf, material, classification, and an unsupported pattern restriction) without writing a file. On a model with walls or openings it reports the checks shown on G-944 without editing. With neither present it creates a sample level, wall and two doors for the checks.",
+    topics: ["ifc", "ids", "IDS 1.0", "information delivery specification", "buildingSMART", "check ifc", "validate ifc", "door", "property set", "classification", "material", "partOf", "G-944"],
   },
   {
     name: "ifc-export-report",
@@ -4354,9 +4379,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "fall-hazards",
-    title: "Fall-hazard review of slab and roof edges",
-    builds: "A small upper floor with a railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening and the unit nearby against a guard height and drop the script supplies. With the showcase option it reads the Showcase main building's floor, terrace and east roof instead and builds nothing.",
-    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
+    title: "Fall-hazard review of slab and roof edges, 4D stages and per-level plan sheets",
+    builds: "A small upper floor with a staged railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening, the unit nearby and the per-stage 4D exposure (byStage: true) against a guard height and drop the script supplies, runs the architecture.fall_hazard lint rule via checks.constructability, and creates a tagged per-level plan sheet with documents.fallHazardSheet. With the showcase option it reads the Showcase main building's floor, terrace and east roof (including per-stage 4D exposure) instead and builds nothing.",
+    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review", "4d", "construction stage", "byStage", "constructability", "architecture.fall_hazard", "fall hazard sheet", "documents.fallHazardSheet"],
   },
   {
     name: "constructability-review",
@@ -4546,6 +4571,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Inherited edit locks and cross-trade checkpoint feasibility",
     builds: "Places a panelboard protected by an inherited parent edit lock, routes a supply duct clearing solids into or around its NEC 110.26 working space, and evaluates checks.feasibility for pass, fail (citing both duct and panel IDs) or explicit unknown when links are unread.",
     topics: ["feasibility", "inherited edit locks", "indirect write", "checkpoint policy", "working space", "panel clearance", "cross-trade", "baseline finding", "authorized exception", "missing link", "unknown evidence"],
+  },
+  {
+    name: "edit-room",
+    title: "Rename and renumber rooms in place",
+    builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
+    topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
 ];
 
