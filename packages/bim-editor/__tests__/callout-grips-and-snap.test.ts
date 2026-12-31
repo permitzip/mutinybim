@@ -204,6 +204,11 @@ test.each([
   // So are the points a dimension follows: the wall starts and ends 4000 + 1200 along the cut.
   const wallEnds = snapPoints(m, view, [], toPaper).filter((p) => p.ref.elementId === 'w1' && (p.ref.anchor === 'start' || p.ref.anchor === 'end')).map((p) => toStored(p.at).x)
   expect(wallEnds.map(Math.round)).toEqual(snaps ? [4000, 4000] : [5200, 5200])
+  const level = m.elements['L1']
+  if (level?.kind !== 'level') throw new Error('Missing level')
+  const upper = { ...m, elements: { ...m.elements, L1: { ...level, elevationMm: 3150 } } }
+  const start = snapPoints(upper, view, [], toPaper).find(p => p.ref.elementId === 'w1' && p.ref.anchor === 'start')
+  expect(start && Math.round(toStored(start.at).y)).toBe(snaps ? 2000 : 3150)
 })
 
 test.each(['section', 'elevation'] as const)('a stored %s with no cut line draws none of the model, so it offers none of its points', (viewType) => {
