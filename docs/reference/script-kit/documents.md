@@ -163,6 +163,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.layoutPointsSheet`](#documentslayoutpointssheet): Create a live field layout sheet on one level pairing a floor plan with crosshair point markers and collision-free point name labels alongside a live coordinate table (POINT, CODE, NORTHING, EASTING, ELEV. plus survey basis and model revision footer).
 - [`documents.bcfTopics`](#documentsbcftopics): Preview one BCF 3.0 topic per question with its status, public discussion, assumptions, drawing references, pinned coordinates, subject elements and first saved 3D camera.
 - [`documents.bcfFindingTopics`](#documentsbcffindingtopics): Preview one BCF 3.0 topic per check finding (from checks.clashes, 1 to 500) without writing it: title from the finding's message, type Clash, Clearance or Issue by its rule, status Open, its severity as the priority (Error, Warning, Info) and its rule as a label.
+- [`documents.anonymisedFacts`](#documentsanonymisedfacts): Generate a strictly local, read-only anonymised model fact sheet (`schema: "mutinybim-anonymised-facts/1"`) with coarse area, storey, assembly, element-class, optional site EUI, and optional lint-severity bands — never transmitting anything anywhere.
 - [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set (plus optional attached structured sections such as the design value ledger via `designValue` or `sections`) on the saved revision the script opened, for performance-based or integrated-delivery contracts.
 - [`documents.previewBcfImport`](#documentspreviewbcfimport): Read a BCF 3.0 file back and preview what it would do, changing nothing.
 - [`documents.applyBcfImport`](#documentsapplybcfimport): Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date.
@@ -7463,6 +7464,41 @@ export default defineScript({
       ctx.report("BCF topics", documents.bcfFindingTopics(ctx, findings).map((t) => ({ topic: t.title, priority: t.priority, elements: t.elementIds, viewpoint: t.viewpoint?.aimedAt ?? t.viewpointProblem })));
       documents.exportModel(ctx, { format: "bcf", findings, fileName: "clashes.bcf" });
     }
+  },
+});
+```
+
+</details>
+
+## documents.anonymisedFacts
+
+Generate a strictly local, read-only anonymised model fact sheet (`schema: "mutinybim-anonymised-facts/1"`) with coarse area, storey, assembly, element-class, optional site EUI, and optional lint-severity bands — never transmitting anything anywhere. Lists every withheld category (`withheld`: geometry and coordinates, names and identities, site location and CRS, IDs and links, free text and notes, pricing and cost books, exact quantities) and runs a fail-closed re-identification risk check (`reidentificationRisk`: "low" or "refused"). Refuses stub/empty models, specific or non-allowlisted `region` strings (addresses, postal/ZIP codes, coordinates), non-allowlisted `buildingType` strings, megaprojects (>= 50,000 m²) or high-rises (>= 20 storeys) paired with a region, supertalls (>= 40 storeys), and large specialty typologies (healthcare/civic >= 10,000 m²) paired with a region — returning `facts: null`, `json: null`, `digest: null` and plain-language `refusalReasons` without echoing rejected inputs. When low risk, returns canonical pretty-printed `json` and its `sha384:` `digest`. Requires `reads: { all: true }`.
+
+```ts
+anonymisedFacts(ctx: ScriptContext, options?: AnonymisedFactsOptions): AnonymisedFactsReport
+```
+
+Topics: anonymised model facts, anonymized model facts, anonymised facts, anonymized facts, fact sheet, precedent facts, precedent benchmark, re-identification, reidentification, privacy, local only, withheld, coarse bands, opt-in sharing, sha384, documents.anonymisedFacts
+
+Search phrases: anonymised model facts, anonymized model facts, precedent fact sheet, re-identification check, anonymise model summary, local privacy fact sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const report = documents.anonymisedFacts(ctx, { region: "US-Northeast", buildingType: "mixed_use" });
+    ctx.report("Anonymised facts", {
+      risk: report.reidentificationRisk,
+      refusalReasons: report.refusalReasons,
+      digest: report.digest,
+      withheld: report.withheld.length,
+      facts: report.facts,
+    });
   },
 });
 ```

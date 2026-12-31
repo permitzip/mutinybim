@@ -278,6 +278,29 @@ export type { InstallFilterClass, InstallFilterGroup, InstallProgress, InstallPr
 export type { EarnedValueOptions, EarnedValueReport, EarnedValueTotals, StageEarnedValue } from "./kit-cost";
 export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdge, InstallOrderEdgeReason, InstallPartLine, InstallSequence, InstallSequenceAmbiguity, InstallSequenceInput, InstallSequenceProposal, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepCheckpoint, InstallStepCheckpointInput, InstallStepInput, InstallUnreadable, ProposeInstallSequenceInput, ProposeInstallSequenceSpec, ProposedInstallStep, ProposedInstallStepRole } from "./kit-install-sheet";
 export type { DesignValueMetricsExportSpec, MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSection, MetricsPackageSpec, MetricsSectionRequest } from "./kit-metrics-package";
+export {
+  ANONYMISED_AREA_BANDS,
+  ANONYMISED_BUILDING_TYPES,
+  ANONYMISED_COUNT_BANDS,
+  ANONYMISED_EUI_BANDS,
+  ANONYMISED_FACTS_SCHEMA,
+  ANONYMISED_REGIONS,
+  ANONYMISED_STOREY_BANDS,
+  ANONYMISED_WITHHELD_CATEGORIES,
+  type AnonymisedAreaBand,
+  type AnonymisedBuildingType,
+  type AnonymisedBuildingTypeOutput,
+  type AnonymisedCountBand,
+  type AnonymisedEuiBand,
+  type AnonymisedFactsOptions,
+  type AnonymisedFactsPayload,
+  type AnonymisedFactsReport,
+  type AnonymisedFactsWithheldEntry,
+  type AnonymisedFindingsSummary,
+  type AnonymisedRegion,
+  type AnonymisedReidentificationRisk,
+  type AnonymisedStoreyBand,
+} from "./kit-anonymised-facts";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";

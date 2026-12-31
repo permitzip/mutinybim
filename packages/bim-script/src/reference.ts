@@ -13553,6 +13553,47 @@ export interface MetricsPackageSpec {
   readonly designValue?: DesignValueMetricsExportSpec;
   readonly sections?: readonly MetricsSectionRequest[];
 }
+export type AnonymisedRegion = "US-Northeast" | "US-Midwest" | "US-South" | "US-West" | "EU-North" | "EU-Central" | "EU-South" | "UK" | "CA" | "AU" | "APAC";
+export type AnonymisedBuildingType = "office" | "residential" | "multifamily" | "retail" | "warehouse" | "education" | "healthcare" | "civic" | "mixed_use" | "industrial" | "hospitality" | "other";
+export type AnonymisedBuildingTypeOutput = AnonymisedBuildingType | "unspecified";
+export type AnonymisedAreaBand = "<250_m2" | "250_to_1000_m2" | "1000_to_5000_m2" | "5000_to_15000_m2" | "15000_to_50000_m2" | ">=50000_m2";
+export type AnonymisedStoreyBand = "1" | "2_to_3" | "4_to_6" | "7_to_12" | "13_to_19" | ">=20";
+export type AnonymisedCountBand = "0" | "1_to_9" | "10_to_49" | "50_to_199" | "200_to_999" | "1000_to_4999" | ">=5000";
+export type AnonymisedEuiBand = "<50_kwh_m2_yr" | "50_to_100_kwh_m2_yr" | "100_to_150_kwh_m2_yr" | "150_to_250_kwh_m2_yr" | "250_to_400_kwh_m2_yr" | ">=400_kwh_m2_yr";
+export type AnonymisedReidentificationRisk = "low" | "refused";
+export interface AnonymisedFactsWithheldEntry { readonly field: string; readonly reason: string }
+export interface AnonymisedFindingsSummary { readonly error: AnonymisedCountBand; readonly warning: AnonymisedCountBand; readonly info: AnonymisedCountBand }
+/** \`documents.anonymisedFacts\` options: coarse macro-region tag (or null), allowlisted typology, optional site EUI (\`Measure\` or kWh/m2.yr number, or null), and optional banded findings severity summary. */
+export interface AnonymisedFactsOptions {
+  readonly region?: string | null;
+  readonly buildingType?: string;
+  readonly siteEui?: Measure | number | null;
+  readonly includeFindingsSummary?: boolean;
+}
+/** Strictly anonymised coarse-banded model facts emitted when \`reidentificationRisk === "low"\`. Contains zero geometry, coordinates, names, IDs, free text, prices, or exact figures. */
+export interface AnonymisedFactsPayload {
+  readonly schema: "mutinybim-anonymised-facts/1";
+  readonly buildingType: AnonymisedBuildingTypeOutput;
+  readonly region: AnonymisedRegion | null;
+  readonly grossAreaBand: AnonymisedAreaBand;
+  readonly areaByUseBands: Readonly<Record<string, AnonymisedAreaBand>>;
+  readonly storeyBand: AnonymisedStoreyBand;
+  readonly assemblyTypeCountBand: AnonymisedCountBand;
+  readonly assemblyCountsByCategory: Readonly<Record<string, AnonymisedCountBand>>;
+  readonly elementCountBandsByClass: Readonly<Record<string, AnonymisedCountBand>>;
+  readonly siteEuiBand: AnonymisedEuiBand | null;
+  readonly findingsSummary?: AnonymisedFindingsSummary;
+}
+/** \`documents.anonymisedFacts\` result: local-only preview with fail-closed re-identification refusal (\`facts: null\`, \`json: null\`, \`digest: null\` when refused) and complete \`withheld\` inventory. */
+export interface AnonymisedFactsReport {
+  readonly schema: "mutinybim-anonymised-facts/1";
+  readonly reidentificationRisk: AnonymisedReidentificationRisk;
+  readonly refusalReasons: readonly string[];
+  readonly facts: AnonymisedFactsPayload | null;
+  readonly json: string | null;
+  readonly digest: string | null;
+  readonly withheld: readonly AnonymisedFactsWithheldEntry[];
+}
 /** \`documents.bcfTopics\`: what one BCF 3.0 topic of a question holds. Camera positions are metres on IFC axes. */
 export interface BcfTopicPlan {
   readonly questionId: string;

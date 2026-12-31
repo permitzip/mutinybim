@@ -547,6 +547,7 @@ import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSche
 import { installSequenceRead, installSheet, proposeInstallSequenceRead } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
+import { anonymisedFactsRead } from "./kit-anonymised-facts";
 import type { MetricSet, MetricsSectionRequest } from "@permitzip/bim-kernel";
 export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
@@ -7313,6 +7314,15 @@ export const documents = {
    * no staged edits.
    */
   metricsPackage: metricsPackageRead,
+  /**
+   * Generate a strictly local, read-only anonymised model fact sheet (#2299, first slice).
+   * Emits coarse banded metrics (`grossAreaBand`, `areaByUseBands`, `storeyBand`, `assemblyTypeCountBand`,
+   * `assemblyCountsByCategory`, `elementCountBandsByClass`, optional `siteEuiBand`, optional banded `findingsSummary`),
+   * lists every withheld category (`withheld`), and runs a fail-closed re-identification risk check (`reidentificationRisk`:
+   * `"low"` or `"refused"` with `facts: null`, `json: null`, `digest: null` when refused). Never sends anything anywhere.
+   * Needs `reads: { all: true }`.
+   */
+  anonymisedFacts: anonymisedFactsRead,
   /**
    * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
    * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
