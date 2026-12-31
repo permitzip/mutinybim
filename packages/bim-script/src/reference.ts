@@ -17311,6 +17311,47 @@ export interface DryerExhaustSpec {
   readonly transitionDuct?: Measure;
 }
 
+/** One envelope layer ordered from interior to exterior, for mechanical.condensationRisk. */
+export interface CondensationRiskLayerSpec {
+  readonly name: string;
+  /** Length Measure (e.g. units.mm(140)) or finite number in mm. */
+  readonly thickness: Measure | number;
+  readonly thermalConductivityWMK?: number;
+  readonly rValueM2KW?: number;
+  readonly mu?: number;
+  readonly sdM?: number;
+  readonly source?: string;
+}
+
+/** Inputs for mechanical.condensationRisk (ISO 13788 / ASHRAE Ch. 25 Glaser method). */
+export interface CondensationRiskSpec {
+  readonly assemblyName?: string;
+  readonly basis?: string;
+  /** Temperature Measure or finite number in degC. */
+  readonly interiorTemp: Measure | number;
+  readonly interiorRhPct: number;
+  /** Temperature Measure or finite number in degC. */
+  readonly exteriorTemp: Measure | number;
+  readonly exteriorRhPct: number;
+  readonly rSiM2KW?: number;
+  readonly rSeM2KW?: number;
+  readonly sdSiM?: number;
+  readonly sdSeM?: number;
+  readonly layers: readonly CondensationRiskLayerSpec[];
+  readonly condensationDurationHours?: number;
+}
+
+/** Inputs for mechanical.condensationRiskBlock: same as CondensationRiskSpec plus optional sheet title mark. */
+export interface CondensationRiskBlockSpec extends CondensationRiskSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CondensationRiskBlock {
+  readonly template: "mech.condensation_risk";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */

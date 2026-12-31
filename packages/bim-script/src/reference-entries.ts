@@ -8889,6 +8889,50 @@ export default defineScript({
     searchPhrases: ["is the dryer vent too long", "how long can a dryer duct be"],
   },
   {
+    name: "mechanical.condensationRisk",
+    summary: "ISO 13788 / ASHRAE Handbook—Fundamentals Ch. 25 steady-state Glaser interstitial condensation, interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile across an ordered multi-layer wall or roof assembly (interior to exterior). Computes `R_T`, `U`, interface temperatures `T_j`, Hyland–Wexler saturation vapor pressures `p_sat(T_j)` (over water and ice), exact lower-convex-hull vapor pressures `p(x_j)`, active condensation planes, flux `g_c` in `g/(m²·day)` (`δ₀ = 2.0×10⁻¹⁰ kg/(m·s·Pa)`), and seasonal moisture accumulation (`g/m²`) when `condensationDurationHours` is given. Supports winter outward drive and hot-humid reverse inward drive. Default surface films: `R_si = 0.13`, `R_se = 0.04 m²·K/W` (ISO 6946 horizontal heat flow), `sd_si = sd_se = 0 m`. Steady-state 1D diffusion only (no air leakage, capillary suction, built-in moisture, or solar drying; verify condensation cases with WUFI / EN 15026). Edits nothing. Put `mech.condensation_risk` in reads.calc.",
+    signature: "condensationRisk(ctx: ScriptContext, spec: CondensationRiskSpec): RunResult",
+    example: route(`    const res = mechanical.condensationRisk(ctx, {
+      assemblyName: "Cold-climate wall without vapor retarder",
+      interiorTemp: units.of("temperature", 20, "degC"),
+      interiorRhPct: 50,
+      exteriorTemp: units.of("temperature", -10, "degC"),
+      exteriorRhPct: 80,
+      condensationDurationHours: 1440,
+      layers: [
+        { name: "Gypsum board", thickness: units.mm(12.5), thermalConductivityWMK: 0.25, mu: 8, source: "ISO 10456:2007 Table 3" },
+        { name: "Mineral wool", thickness: units.mm(140), thermalConductivityWMK: 0.035, mu: 1, source: "ISO 10456:2007 Table 4" },
+        { name: "OSB sheathing", thickness: units.mm(12), thermalConductivityWMK: 0.13, mu: 50, source: "ISO 10456:2007 Table 3" },
+      ],
+    });
+    if (res.ok) ctx.report("Glaser condensation", res.run.values);`, '{ calc: ["mech.condensation_risk"] }'),
+    topics: ["mechanical", "envelope", "condensation", "interstitial condensation", "glaser", "iso 13788", "dew point", "vapor retarder", "vapor barrier", "mold risk", "f_rsi", "hygrothermal", "wall assembly", "sd", "mu", "mech.condensation_risk"],
+    searchPhrases: ["wall condensation dew point Glaser ISO 13788", "interstitial condensation risk in exterior wall", "do I need a vapor retarder in this wall", "surface mold risk f_Rsi check"],
+  },
+  {
+    name: "mechanical.condensationRiskBlock",
+    summary: "Builds a live Glaser condensation & dew-point profile calculation sheet block (`mech.condensation_risk`) for `documents.placeCalcBlock`. Validates boundary conditions and ordered layers upfront and chunks `layers_json` automatically when longer than one block option. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    signature: "condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "M-303", name: "Envelope Condensation" });
+    const block = mechanical.condensationRiskBlock({
+      mark: "W-1",
+      interiorTemp: 20,
+      interiorRhPct: 50,
+      exteriorTemp: -10,
+      exteriorRhPct: 80,
+      condensationDurationHours: 1440,
+      layers: [
+        { name: "Gypsum board", thickness: units.mm(12.5), thermalConductivityWMK: 0.25, mu: 8, source: "ISO 10456 Table 3" },
+        { name: "PE vapor retarder", thickness: units.mm(0.2), thermalConductivityWMK: 0.33, sdM: 50, source: "ISO 10456 Table 3" },
+        { name: "Mineral wool", thickness: units.mm(140), thermalConductivityWMK: 0.035, mu: 1, source: "ISO 10456 Table 4" },
+        { name: "OSB sheathing", thickness: units.mm(12), thermalConductivityWMK: 0.13, mu: 50, source: "ISO 10456 Table 3" },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });`, '{ kinds: ["sheet"] }'),
+    topics: ["mechanical", "envelope", "condensation", "glaser", "iso 13788", "dew point", "calc block", "live block", "sheet", "placeCalcBlock", "mech.condensation_risk"],
+    searchPhrases: ["place Glaser condensation calc block on sheet", "wall condensation calculation sheet block"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
