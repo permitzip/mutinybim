@@ -744,6 +744,7 @@ function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldV
       return { text: r.description ?? "" };
     case "conductors":
     case "conductors_bracketed": {
+      if (r.conflictingConductors) return { text: "Check feeder conductors" };
       if (!r.conductors) return EMPTY;
       const poles = feederRowPoles(elements, r);
       return { text: poles === null ? "Check feeder poles" : scheduleConductorText(r.conductors, poles, Boolean(r.conductors.neutralSize), field === "conductors_bracketed") };

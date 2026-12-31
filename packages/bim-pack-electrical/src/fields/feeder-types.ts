@@ -1,3 +1,4 @@
+import { parseConductorSize } from "@permitzip/bim-calc";
 import { catalogKey, elementValues, type BimElement, type ElementId, type ConductorSet } from "@permitzip/bim-kernel";
 import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { electricalLinkDesign } from "../catalog/feeder-types";
@@ -51,6 +52,15 @@ export interface FeederTypeRow extends FeederTypeRecord {
   readonly feederIds: readonly ElementId[];
   /** Where the row's details come from. */
   readonly from: "catalog" | "feeders";
+  /** Uncatalogued links share a mark but disagree on the conductor inventory. */
+  readonly conflictingConductors?: boolean;
+}
+
+function sameConductors(a: ConductorSet, b: ConductorSet): boolean {
+  const size = (s: string | undefined) => s && (parseConductorSize(s) ?? s);
+  return a.sets === b.sets && a.material === b.material && a.groundRole === b.groundRole
+    && size(a.phaseSize) === size(b.phaseSize) && size(a.neutralSize) === size(b.neutralSize)
+    && size(a.groundSize) === size(b.groundSize);
 }
 
 const COLLATOR = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -70,7 +80,7 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
   if (known) return known;
   // Catalog lookup and rename treat case and repeated whitespace as equivalent.
   // Keep the catalog spelling for display, or the first linked mark if no record exists.
-  const used = new Map<string, { mark: string; ids: ElementId[]; conductors?: ConductorSet }>();
+  const used = new Map<string, { mark: string; ids: ElementId[]; conductors?: ConductorSet; conflict?: boolean }>();
   for (const el of elementValues(elements)) {
     if (el.kind !== "service_link" || el.role !== "feeder") continue;
     const electrical = electricalLinkDesign(el);
@@ -79,7 +89,11 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
     const key = catalogKey(mark);
     const row = used.get(key) ?? { mark, ids: [] };
     row.ids.push(el.id);
-    if (!row.conductors && electrical?.conductors) row.conductors = electrical.conductors;
+    const set = electrical?.conductors;
+    if (set && !row.conflict) {
+      if (row.conductors && !sameConductors(row.conductors, set)) row.conflict = true;
+      else row.conductors = set;
+    }
     used.set(key, row);
   }
   const rows: FeederTypeRow[] = [];
@@ -92,7 +106,8 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
   }
   for (const [key, u] of used) {
     if (seen.has(key)) continue;
-    rows.push({ mark: u.mark, ...(u.conductors ? { conductors: u.conductors } : {}), feederIds: u.ids, from: "feeders" });
+    const inventory = u.conflict ? { conflictingConductors: true } : u.conductors ? { conductors: u.conductors } : {};
+    rows.push({ mark: u.mark, ...inventory, feederIds: u.ids, from: "feeders" });
   }
   rows.sort((a, b) => COLLATOR.compare(a.mark, b.mark));
   cache.set(elements, rows);
