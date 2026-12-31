@@ -58,13 +58,98 @@ interface LocalFixtureBox {
   readonly lensCenter: readonly [number, number, number];
   readonly lensSizeXY: readonly [number, number];
   readonly isRound: boolean;
+  /** What an exit legend covers: with round heads on their side, the solid with the largest front, as deep as everything but the heads in front of it. */
+  readonly sign: { readonly minX: number; readonly maxX: number; readonly minY: number; readonly maxY: number; readonly minZ: number; readonly maxZ: number };
 }
+
+interface PlanBox {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+/** Faces this close are level. The last digit keeps rounding from deciding a tie. */
+const FLUSH_MM = 0.01 + 1e-7;
+
+/** How much of `face` the boxes cover in plan, counting an overlap once. */
+function coveredArea(face: PlanBox, boxes: readonly PlanBox[]): number {
+  const within = boxes.map((b) => ({ minX: Math.max(b.minX, face.minX), maxX: Math.min(b.maxX, face.maxX), minY: Math.max(b.minY, face.minY), maxY: Math.min(b.maxY, face.maxY) }))
+    .filter((b) => b.maxX > b.minX && b.maxY > b.minY)
+    .sort((a, b) => a.minY - b.minY);
+  const edges = [...new Set(within.flatMap((b) => [b.minX, b.maxX]))].sort((a, b) => a - b);
+  let area = 0;
+  for (const [i, right] of edges.entries()) {
+    const left = edges[i - 1];
+    if (left === undefined) continue;
+    let reached = face.minY;
+    for (const b of within) {
+      if (b.minX >= right || b.maxX <= left || b.maxY <= reached) continue;
+      area += (right - left) * (b.maxY - Math.max(b.minY, reached));
+      reached = b.maxY;
+    }
+  }
+  return area;
+}
+
+/** The nearest plane, from `from` outward, that the solids reaching more than `gap` past it hide no more than half of `face` from. */
+function clearPlane(face: PlanBox, solids: ReadonlyArray<PlanBox & { readonly reach: number }>, from: number, gap = FLUSH_MM): number {
+  let at = from;
+  for (;;) {
+    const past = solids.filter((b) => b.reach > at + gap);
+    if (coveredArea(face, past) <= (face.maxX - face.minX) * (face.maxY - face.minY) * (0.5 + 1e-9)) return at;
+    at = Math.min(...solids.filter((b) => b.reach > at).map((b) => b.reach));
+  }
+}
+
+interface Front {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+/** The largest full rectangle the fronts of `pieces` make together, since a housing can be drawn as one solid or as several. */
+function largestFront(pieces: readonly Front[]): Front | undefined {
+  const edges = (values: readonly number[]) => [...values].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - (all[i - 1] ?? v) > FLUSH_MM);
+  const xs = edges(pieces.flatMap((b) => [b.minX, b.maxX]));
+  const zs = edges(pieces.flatMap((b) => [b.minZ, b.maxZ]));
+  const between = (at: readonly number[]) => at.slice(1).map((end, i) => ({ start: at[i] ?? end, end }));
+  const columns = between(xs);
+  const rows = between(zs).map((row) => {
+    // Within FLUSH_MM, so a hairline seam between pieces is closed.
+    const spans = (min: number, max: number, { start, end }: typeof row) => min < (start + end) / 2 + FLUSH_MM && max > (start + end) / 2 - FLUSH_MM;
+    const level = pieces.filter((b) => spans(b.minZ, b.maxZ, row));
+    return { ...row, filled: columns.map((column) => level.some((b) => spans(b.minX, b.maxX, column))) };
+  });
+  let best: Front | undefined;
+  let bestArea = 0;
+  for (const [i, { start: minZ }] of rows.entries()) {
+    let filled = columns.map(() => true);
+    for (const row of rows.slice(i)) {
+      filled = filled.map((open, c) => open && row.filled[c] === true);
+      let minX: number | undefined;
+      for (const [c, { start, end }] of columns.entries()) {
+        minX = filled[c] ? minX ?? start : undefined;
+        if (minX === undefined || (end - minX) * (row.end - minZ) <= bestArea) continue;
+        best = { minX, maxX: end, minZ, maxZ: row.end };
+        bestArea = (end - minX) * (row.end - minZ);
+      }
+    }
+  }
+  return best;
+}
+
+const SIGN_MIN_DEPTH_MM = 40;
+
+/** The width and height of an exit sign's lit legend, inside its housing. */
+const legendSize = (sign: LocalFixtureBox["sign"]): readonly [number, number] => [Math.max(160, sign.maxX - sign.minX - 24), Math.max(70, sign.maxZ - sign.minZ - 24)];
 
 /** Derive exact physical diffuser placement and local X/Y aperture from a luminaire's actual 3D part geometry. */
 function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lum: PlacedLuminaire): LocalFixtureBox | null {
   const prims = placedGeometry(type, part);
 
-  const boxes: Array<{ minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; isCylinderZ: boolean; diffuser: boolean }> = [];
+  const boxes: Array<{ minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; isCylinderZ: boolean; diffuser: boolean; lying?: ReturnType<typeof localBounds> }> = [];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const pr of prims) {
     let bx0: number, bx1: number, by0: number, by1: number, bz0: number, bz1: number;
@@ -77,6 +162,7 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
       bz0 = pr.center[2] - pr.size[2] * 0.5;
       bz1 = pr.center[2] + pr.size[2] * 0.5;
     } else if (pr.kind === "cylinder") {
+      // Ranked as if it stood upright, so the same solid lights the fixture as before.
       bx0 = pr.center[0] - pr.radius;
       bx1 = pr.center[0] + pr.radius;
       by0 = pr.center[1] - pr.radius;
@@ -101,7 +187,12 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
       bz1 = pr.z + pr.height;
     }
     const diffuser = pr.material === ELECTRICAL_MATERIAL.luminaireDiffuser;
-    boxes.push({ minX: bx0, maxX: bx1, minY: by0, maxY: by1, minZ: bz0, maxZ: bz1, isCylinderZ, diffuser });
+    const lying = pr.kind === "cylinder" && pr.axis !== "z" ? localBounds([pr]) : undefined;
+    boxes.push({ minX: bx0, maxX: bx1, minY: by0, maxY: by1, minZ: bz0, maxZ: bz1, isCylinderZ, diffuser, ...(lying ? { lying } : {}) });
+    if (lying) {
+      [bx0, by0, bz0] = lying.min;
+      [bx1, by1, bz1] = lying.max;
+    }
     if (bx0 < minX) minX = bx0;
     if (bx1 > maxX) maxX = bx1;
     if (by0 < minY) minY = by0;
@@ -112,6 +203,15 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
   const [first] = boxes;
   if (!first || !Number.isFinite(minX)) return null;
 
+  /** The box a round solid on its side really fills. */
+  const real = (b: (typeof boxes)[number]) => b.lying ? { ...b, minX: b.lying.min[0], maxX: b.lying.max[0], minY: b.lying.min[1], maxY: b.lying.max[1], minZ: b.lying.min[2], maxZ: b.lying.max[2] } : b;
+  /** The height a round solid on its side is seen from below at: its own underside, or that of the housings that hide most of it. */
+  const clearOf = (solid: (typeof boxes)[number]) => {
+    const face = real(solid);
+    const housings = boxes.filter((b) => b !== solid && !b.diffuser).map(real);
+    return -clearPlane(face, housings.map((b) => ({ ...b, reach: -b.minZ })), -face.minZ);
+  };
+  const covered = (solid: (typeof boxes)[number]) => clearOf(solid) < real(solid).minZ;
   // Choose the optical bottom lens primitive:
   // - For floor-hosted site light poles, pick the TOP luminaire head (highest maxZ) so the lens hugs the 18 ft shoebox head, not the concrete footing!
   // - For pathway bollards, pick the top cylinder and place the optical emitter collar just below the cap (~120 mm down from maxZ).
@@ -123,17 +223,30 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
   if (siteFace) {
     lensPrim = siteFace;
     lensZMm = siteFace.minZ - 4;
-  } else if (lum.mountKind === "pole") {
-    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), first);
-    lensZMm = lensPrim.minZ - 4;
-  } else if (lum.mountKind === "bollard") {
-    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), first);
-    lensZMm = lensPrim.maxZ - 120;
+  } else if (lum.mountKind === "pole" || lum.mountKind === "bollard") {
+    const head = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), first);
+    // Inside a housing, a head on its side keeps the light it had: the post reaches the ground, so the lowest point is no guide.
+    const open = head.lying && !covered(head);
+    lensPrim = open ? real(head) : head;
+    lensZMm = open || lum.mountKind === "pole" ? lensPrim.minZ - 4 : head.maxZ - 120;
   } else if (lum.mountKind === "wall") {
     const projecting = boxes.filter((b) => b.maxY - b.minY >= 50);
     const pool = projecting.length > 0 ? projecting : boxes;
-    lensPrim = pool.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), pool[0] ?? first);
-    lensZMm = lensPrim.minZ - 2;
+    const chosen = pool.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), pool[0] ?? first);
+    lensPrim = real(chosen);
+    // A unit that lights only in an emergency is one lamp at the middle of its matching heads, when its center would be under part of the unit. Any other light is drawn as wide as its lens, so it stays on one.
+    if (chosen.lying && (lum.photo.hasExitLegend || lum.photo.isEmergencyOnly)) {
+      const near = (a: number, c: number) => Math.abs(a - c) < FLUSH_MM;
+      const size = lensPrim.maxX - lensPrim.minX;
+      const heads = boxes.filter((b) => b.lying).map(real).filter((b) =>
+        near(b.maxX - b.minX, size) && near(b.minY, lensPrim.minY) && near(b.maxY, lensPrim.maxY) && near(b.minZ, lensPrim.minZ) && near(b.maxZ, lensPrim.maxZ));
+      const left = Math.min(...heads.map((b) => b.minX));
+      const right = Math.max(...heads.map((b) => b.maxX));
+      const middle = (left + right) / 2;
+      const depth = (lensPrim.minY + lensPrim.maxY) / 2;
+      if (boxes.map(real).some((b) => middle - b.minX > FLUSH_MM && b.maxX - middle > FLUSH_MM && depth - b.minY > FLUSH_MM && b.maxY - depth > FLUSH_MM)) lensPrim = { ...lensPrim, minX: left, maxX: right };
+    }
+    lensZMm = (chosen.lying ? clearOf(chosen) : lensPrim.minZ) - 2;
   } else {
     const footprint = (b: (typeof boxes)[number]) => (b.maxX - b.minX) * (b.maxY - b.minY);
     let lowest: typeof first | undefined;
@@ -151,17 +264,46 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
       return x > 0 && y > 0 && x * y > footprint(face) / 2;
     });
     const lens = lowest && !blocked(lowest) ? lowest : undefined;
-    lensPrim = lens ?? boxes.filter((b) => b.minZ - minZ < 1).reduce((best, cur) => (footprint(cur) > footprint(best) ? cur : best));
+    const bottom = Math.min(...boxes.map((b) => b.minZ));
+    const chosen = lens ?? boxes.filter((b) => b.minZ - bottom < 1).reduce((best, cur) => (footprint(cur) > footprint(best) ? cur : best));
+    lensPrim = real(chosen);
+    const under = chosen.lying ? minZ : bottom;
     // Keep a recessed face just clear of its lens but behind the trim. Flush
     // lenses and unmarked fixtures keep the existing 4 mm stand-off.
-    const recess = lens ? lens.minZ - minZ : 0;
-    lensZMm = recess > 0 ? lensPrim.minZ - Math.min(0.25, recess / 2) : minZ - 4;
+    const face = chosen.lying ? chosen.diffuser && !covered(chosen) : lens !== undefined;
+    const recess = face ? lensPrim.minZ - under : 0;
+    lensZMm = recess > (chosen.lying ? FLUSH_MM : 0) ? lensPrim.minZ - Math.min(0.25, recess / 2) : under - 4;
   }
 
   // Just inside the lens, so a dark lens shows no lit rim round it.
   const inset = 2;
   const lx = Math.max(48, lensPrim.maxX - lensPrim.minX - inset);
   const ly = Math.max(48, lensPrim.maxY - lensPrim.minY - inset);
+  const front = (b: { minX: number; maxX: number; minZ: number; maxZ: number }) => (b.maxX - b.minX) * (b.maxZ - b.minZ);
+  let sign = { minX, maxX, minY, maxY, minZ, maxZ };
+  // A round part wholly inside another solid doesn't show, so it changes nothing.
+  const inside = (b: LocalFixtureBox["sign"], c: LocalFixtureBox["sign"]) => b.minX >= c.minX - FLUSH_MM && b.maxX <= c.maxX + FLUSH_MM && b.minY >= c.minY - FLUSH_MM && b.maxY <= c.maxY + FLUSH_MM && b.minZ >= c.minZ - FLUSH_MM && b.maxZ <= c.maxZ + FLUSH_MM;
+  const solids = boxes.filter((b) => !b.lying || !boxes.some((c) => !c.lying && inside(real(b), c))).map(real);
+  if (lum.photo.hasExitLegend && solids.some((b) => b.lying)) {
+    const housing = largestFront(solids.filter((b) => !b.lying));
+    const face = [...(housing ? [housing] : []), ...solids.filter((b) => b.lying)].reduce((best, cur) => (front(cur) > front(best) ? cur : best));
+    const body = solids.filter((b) => !b.lying || b === face);
+    const back = Math.min(...body.map((b) => b.minY));
+    const ahead = Math.max(...body.map((b) => b.maxY));
+    const thin = Math.max(0, SIGN_MIN_DEPTH_MM - (ahead - back)) / 2;
+    sign = { ...face, minY: back - thin, maxY: ahead + thin };
+    // Each side stays behind heads that hide little of the legend, but clears a round housing that would hide most of it.
+    const [w, h] = legendSize(sign);
+    const x = (face.minX + face.maxX) / 2;
+    const z = (face.minZ + face.maxZ) / 2;
+    const legend = { minX: x - w / 2, maxX: x + w / 2, minY: z - h / 2, maxY: z + h / 2 };
+    const round = solids.filter((b) => b.lying).map((b) => ({ minX: b.minX, maxX: b.maxX, minY: b.minZ, maxY: b.maxZ, front: b.maxY, back: -b.minY }));
+    // The viewer draws each face 3 mm in front of the sign, so a part has to reach that far to hide it.
+    const gap = 3 - FLUSH_MM;
+    const maxY = clearPlane(legend, round.map((b) => ({ ...b, reach: b.front })), sign.maxY, gap);
+    const minY = -clearPlane(legend, round.map((b) => ({ ...b, reach: b.back })), -sign.minY, gap);
+    sign = { ...sign, minY, maxY };
+  }
   return {
     minX,
     maxX,
@@ -172,6 +314,7 @@ function resolveFixtureLocalBounds(part: PartInstance, type: PartTypeElement, lu
     lensCenter: [(lensPrim.minX + lensPrim.maxX) * 0.5, (lensPrim.minY + lensPrim.maxY) * 0.5, lensZMm],
     lensSizeXY: [lx, ly],
     isRound: lensPrim.isCylinderZ || (lum.mountKind === "ceiling" && Math.abs(lx - ly) < 30 && lx < 300),
+    sign,
   };
 }
 
@@ -224,11 +367,11 @@ function lampsOf(elements: ModelState["elements"], part: PartInstance, type: Par
   // 1. Pure exit signs & exit/emergency combo sign housings always display a flush red LED EXIT face (never a floating white tilted plane!)
   const isExitUnit = lum.photo.hasExitLegend || lum.photo.isEmergencyOnly;
   if (isExitUnit) {
-    const signW = box ? Math.max(160, box.maxX - box.minX - 24) : 280;
-    const signH = box ? Math.max(70, box.maxZ - box.minZ - 24) : 96;
-    const signD = box ? Math.max(40, box.maxY - box.minY) : 54;
+    const unitW = box ? Math.max(160, box.maxX - box.minX - 24) : 280;
+    const [signW, signH] = box ? legendSize(box.sign) : [280, 96];
+    const signD = box ? Math.max(SIGN_MIN_DEPTH_MM, box.sign.maxY - box.sign.minY) : 54;
     const signCenter = box
-      ? toWorldPos((box.minX + box.maxX) * 0.5, (box.minY + box.maxY) * 0.5, (box.minZ + box.maxZ) * 0.5)
+      ? toWorldPos((box.sign.minX + box.sign.maxX) * 0.5, (box.sign.minY + box.sign.maxY) * 0.5, (box.sign.minZ + box.sign.maxZ) * 0.5)
       : ([lum.xMm, lum.yMm, lum.zMm + 60] as const);
 
     if (lum.photo.hasExitLegend) {
@@ -275,7 +418,7 @@ function lampsOf(elements: ModelState["elements"], part: PartInstance, type: Par
       penumbra,
       rangeMm: Math.max(4000, Math.min(5800, Math.max(2000, lum.zMm - lum.levelElevationMm) * 1.55)),
       floorElevationMm: lum.levelElevationMm,
-      apertureMm: [Math.min(260, signW * 0.7), 64],
+      apertureMm: [Math.min(260, unitW * 0.7), 64],
       apertureShape: "rect",
       plane: "horizontal",
       rotationDeg: lum.rotationDeg,

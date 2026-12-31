@@ -2399,7 +2399,7 @@ function buildShowcase(modelId: string): ModelState {
   const occ = mustBuiltin("builtin:occupancy-sensor-ceiling@1");
   const exit = mustBuiltin("builtin:exit-sign-led@1");
   const linearPendant = mustBuiltin("builtin:linear-pendant-led@1");
-  const exitCombo = mustBuiltin("builtin:exit-combo-wall-pack@1");
+  const exitCombo = mustBuiltin("builtin:exit-combo-wall-pack-lithonia-lighting-ecrg-rd-m6@1");
   const withCutSheetParam = (entry: ReturnType<typeof mustBuiltin>) => ({
     ...entry,
     id: entry.id.replace(/^builtin:/, "showcase:"),
@@ -3933,7 +3933,7 @@ function buildShowcase(modelId: string): ModelState {
 
     // Emergency Exit / Combo Units above Studio corridor door D104 & L2 Stair Head
     { type: "place_part", partId: "exit-1", typeId: exit.id, levelId: "L1", position: pt(34.5 * FT, 10.5 * FT), offsetMm: Math.round(8.5 * FT), mark: "EX-1", values: { emergency: true, emergency_mode: "unswitched", type_mark: "EX" } },
-    { type: "place_part", partId: "exit-2", typeId: exitCombo.id, levelId: "L1", position: pt(26.5 * FT, 26.8 * FT), offsetMm: Math.round(8.5 * FT), mark: "EX-2", values: { emergency: true, emergency_mode: "unswitched", type_mark: "EXC" } },
+    { type: "place_part", partId: "exit-2", typeId: exitCombo.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-n-main", stationMm: Math.round(8.5 * FT), side: -1 }, offsetMm: Math.round(8.5 * FT), mark: "EX-2", values: { emergency: true, emergency_mode: "unswitched", type_mark: "EXC" } },
 
     // Zone D — Exterior Architectural Dark-Bronze LED Wall Sconces (Lithonia WDGE2, Photocell/Timeclock + Exit Discharge EM!)
     { type: "place_part", partId: "wp-1", typeId: SHOWCASE_EXTERIOR_SCONCE.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-s-west", stationMm: Math.round(6.5 * FT), side: -1 }, offsetMm: Math.round(8.0 * FT), mark: "WP-1", values: { switch_leg: "d", control_type: "low_voltage", emergency: true, emergency_mode: "switched", type_mark: "WP" } },
@@ -3978,7 +3978,7 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "set_element_values",
       elementIds: ["exit-2"],
-      values: { "electrical.emergency_role": "emergency_heads", "electrical.photometric_profile": "exit_combo_wall_pack", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 450, "electrical.egress_fixture": true, "electrical.lld": 0.95, "electrical.ldd": 0.95 },
+      values: { "electrical.emergency_role": "emergency_heads", "electrical.photometric_profile": "exit_combo_wall_pack", "electrical.emergency_mode": "battery_pack", "electrical.emergency_runtime_min": 90, "electrical.emergency_end_factor": 0.6, "electrical.emergency_lumens": 85, "electrical.egress_fixture": true, "electrical.lld": 0.95, "electrical.ldd": 0.95 },
     },
     {
       type: "set_element_values",
@@ -6126,6 +6126,9 @@ function buildShowcase(modelId: string): ModelState {
       tag: { elementId: "clg-l1-restroom", template: "mark", textSizeMm: 2.5, leader: false, mask: false } },
     { type: "add_drawing_item", itemId: "tag-a104-sp-105", ownerId: "view-rcp-l1", shape: "tag", points: [pt(15700, 8300)],
       tag: { elementId: "sp-105", template: "name_number", textSizeMm: 2, leader: false, mask: false } },
+    // On the controls plan, EX-2's mark goes east of the sign, past the end of the fire alarm circuit's label.
+    { type: "add_drawing_item", itemId: "tag-e102-exit-2", ownerId: "view-elec-ctrl", shape: "tag", points: [pt(8960, 8146)],
+      tag: { elementId: "exit-2", template: "mark", textSizeMm: 2.5, leader: false, mask: false } },
     // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
     ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
       type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, ownerId === "view-rcp-l1" ? 8000 : 8090)],
