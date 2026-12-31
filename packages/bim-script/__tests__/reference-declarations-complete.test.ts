@@ -254,6 +254,8 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["SiteSummaryRiskRead", "Same<K.SiteSummaryRiskRead, R.SiteSummaryRiskRead>"],
   ["SiteSummaryRiskOption", 'Same<Pick<K.SiteSummarySheetSpec, "number" | "name" | "id" | "parcelId" | "showAmounts" | "units" | "refresh" | "risk">, Pick<R.SiteSummarySheetSpec, "number" | "name" | "id" | "parcelId" | "showAmounts" | "units" | "refresh" | "risk">>'],
   ["SiteSummarySheet", "Same<K.SiteSummarySheet, R.SiteSummarySheet>"],
+  ["ProgressVsBaselineSpec", "Same<K.ProgressVsBaselineSpec, R.ProgressVsBaselineSpec>"],
+  ["ProgressVsBaselineResult", "Same<K.ProgressVsBaselineResult, R.ProgressVsBaselineResult>"],
   ["ReadPlanFrame", "Same<K.ReadPlanFrame, R.ReadPlanFrame>"],
   ["PlanReadNearestLabel", "Same<K.PlanReadNearestLabel, R.PlanReadNearestLabel>"],
   ["PlanReadTag", "Same<K.PlanReadTag, R.PlanReadTag>"],

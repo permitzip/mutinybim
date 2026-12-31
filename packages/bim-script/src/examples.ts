@@ -3555,6 +3555,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export ifc", "export report", "ifc coverage", "quantity set", "property set", "base quantities", "before exporting", "G-932"],
   },
   {
+    name: "ifc-qto-coverage-check",
+    title: "Fail when walls, slabs, beams or columns lack IFC quantity sets",
+    builds: "Runs ifc.exportReport without writing a file and checks that every modeled IfcWall, IfcSlab, IfcBeam and IfcColumn carries a base quantity set of its own, reporting missing classes and counts in plain words (or throwing when strict is true). Showcase G-932 shows this check beside the coverage table. Makes no edits.",
+    topics: ["ifc", "export ifc", "export report", "quantity set", "base quantities", "qto", "ifc coverage", "IfcWall", "IfcSlab", "IfcBeam", "IfcColumn", "qto check", "missing quantity set", "before exporting", "G-932"],
+  },
+  {
     name: "review-vector-mark-transforms",
     title: "Is this PDF mark a copy of the one I picked?",
     fixture: "showcase",
