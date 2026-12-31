@@ -5,6 +5,7 @@ import {
   buildSheetDiffScenes,
   sceneToSvg,
   sheetViewports,
+  unionSheetPaperRects,
   type ImpactedSheet,
   type ModelState,
   type SheetImpactHighlight,
@@ -319,21 +320,9 @@ export function SheetDiffViewer({
   const zoomToHighlights = useCallback((onlyElementId?: string | null) => {
     const all = highlightsRef.current
     const target = onlyElementId ? all.filter((h) => h.elementId === onlyElementId) : all
-    const boxes = target.length > 0 ? target : all
-    if (boxes.length === 0) {
-      fitRef.current()
-      return
-    }
-    // One by one: a dense sheet can have more changes than a single call takes as arguments.
-    const min = { x: Infinity, y: Infinity }
-    const max = { x: -Infinity, y: -Infinity }
-    for (const box of boxes) {
-      min.x = Math.min(min.x, box.min.x)
-      min.y = Math.min(min.y, box.min.y)
-      max.x = Math.max(max.x, box.max.x)
-      max.y = Math.max(max.y, box.max.y)
-    }
-    zoomBoxRef.current({ min, max })
+    const bounds = unionSheetPaperRects(target.length > 0 ? target : all)
+    if (bounds) zoomBoxRef.current(bounds)
+    else fitRef.current()
   }, [])
 
   const paired = !!pair
