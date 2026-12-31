@@ -1141,6 +1141,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-revision-matchline aligns shifted/stretched revisions and verifies clean vs gapped adjacent match lines", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-revision-matchline"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Revision alignment",
+        value: {
+          status: "warn",
+          scaleX: 1,
+          scaleY: 1.02,
+          stretchPct: 2,
+          anisotropicStretch: true,
+          maxResidualMm: 0,
+          mappedMeasurementCount: 1,
+        },
+      },
+      {
+        label: "Match-line checks",
+        value: {
+          cleanStatus: "pass",
+          cleanSeamKind: "flush",
+          cleanBandMm: 0,
+          shiftedStatus: "fail",
+          shiftedSeamKind: "gap",
+          shiftedGapMm: 60,
+          shiftedLongitudinalMm: 15,
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("zoning-envelope derives Parcel B-1's footprint from its setbacks and catches a stale drawn zone", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["zoning-envelope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.steps).toBe(0);
@@ -6195,6 +6225,19 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.rows).toHaveLength(3);
     expect(optReport.rows[2]?.firstCost).toBe("not compared");
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
+  }, 120_000);
+
+  it("ifc-interchange-mep-equipment builds return/exhaust ducts, mounted grilles, pump, water heater, and hydronic AHU and writes level-scoped IFC4 (#2333)", async () => {
+    const { model, exported } = await run("ifc-interchange-mep-equipment");
+    expect(ofKind(model, "part")).toHaveLength(6);
+    expect(ofKind(model, "mep_system")).toHaveLength(6);
+    expect(exported).toHaveLength(1);
+    expect(exported?.[0]).toMatchObject({ target: "ifc", fileName: "mep-equipment-ifc4.ifc", metadata: { schema: "IFC4" } });
+    const text = readFileSync(exported![0]!.filePath!, "utf8");
+    const step = readStep(text);
+    expect(step.schemas).toEqual(["IFC4"]);
+    expect(danglingReferences(step)).toEqual([]);
+    expect(entityCounts(step)).toMatchObject({ IFCPUMP: 1, IFCBOILER: 1, IFCUNITARYEQUIPMENT: 2, IFCAIRTERMINAL: 2, IFCDISTRIBUTIONSYSTEM: 6 });
   }, 120_000);
 
   it("roof-interface reads Showcase east flat roof and RTU-1 without editing the model (#2348)", async () => {

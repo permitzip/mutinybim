@@ -109,6 +109,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
 - [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
+- [`documents.alignReferenceRevision`](#documentsalignreferencerevision): Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm).
+- [`documents.checkReferenceMatchLine`](#documentscheckreferencematchline): Checks the declared match line between two adjacent registered reference sheets (`sheetAId` and `sheetBId`) in world/model coordinates.
 - [`documents.tag`](#documentstag): For a door or window, the `type` field prints the assigned type name used in its schedule.
 - [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
 - [`documents.retargetTags`](#documentsretargettags): Keeps the tags on something you replace: points every tag on `from`, in every view, at `to`, and keeps each tag's place, style, hand-set words and leader.
@@ -5763,6 +5765,114 @@ export default defineScript({
 
 </details>
 
+## documents.alignReferenceRevision
+
+Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm). Computes a deterministic rigid, similarity (default), or affine (>= 3 non-collinear landmarks) transform with scale X/Y, isotropic scale, rotation, translation, per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and pass/warn/fail status against explicit tolerances. Refuses degenerate, duplicate, zero-length, or collinear affine landmark sets cleanly. Pass `mapPoints`, `measurementIds`, or `includeMeasurements: true` to project points or existing reference measurement outlines onto the other revision without modifying stored measurements. Read-only.
+
+```ts
+alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment
+```
+
+Topics: PDF, underlay, revision alignment, align two revisions, landmark correspondence, sheet shift, scale drift, anisotropic stretch, project measurements, reference measurement
+
+Search phrases: align two revisions of a pdf sheet, compare shifted pdf sheet revisions with landmarks, project reference measurements from rev a to rev b, detect scale drift or stretch between pdf revisions
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };
+    const revBId = ctx.id("pdf-rev-b");
+    ctx.edit({ type: "place_underlay", underlayId: revBId, levelId, source: { format: "pdf", provider: "demo", ref: "sheet-rev-b", name: "Sheet Rev B", page: 1, sourceDigest: digest } });
+    documents.calibrateUnderlay(ctx, { underlayId: revBId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, distanceMm: 5000 } });
+    const report = documents.alignReferenceRevision(ctx, {
+      baseUnderlayId: underlayId,
+      revisedUnderlayId: revBId,
+      mode: "affine",
+      tolerance: units.mm(25),
+      landmarks: [
+        { label: "A-1", base: { x: 0, y: 0 }, revised: { x: 12, y: 8 } },
+        { label: "B-1", base: { x: 100, y: 0 }, revised: { x: 112, y: 8 } },
+        { label: "B-2", base: { x: 100, y: 80 }, revised: { x: 112, y: 88 } },
+        { label: "A-2", base: { x: 0, y: 80 }, revised: { x: 12, y: 88 } },
+      ],
+      includeMeasurements: true,
+    });
+    ctx.report("Revision alignment", { status: report.status, maxResidualMm: report.maxResidualMm, scaleDriftPct: report.scaleDriftPct });
+  },
+});
+```
+
+</details>
+
+## documents.checkReferenceMatchLine
+
+Checks the declared match line between two adjacent registered reference sheets (`sheetAId` and `sheetBId`) in world/model coordinates. Maps each sheet's match-line segment (and optional shared tie points) through its calibration and host plane, reporting lateral offset (mm), longitudinal shift (mm), angular discrepancy (deg), gap/overlap band (mm), per-tie-point residuals, and pass/warn/fail status against explicit tolerances. Returns `status: "incomplete"` with explicit reasons if either sheet is uncalibrated or sits on a different host plane. Strictly read-only.
+
+```ts
+checkReferenceMatchLine(ctx: ScriptContext, spec: CheckReferenceMatchLineSpec): ReferenceMatchLineReport
+```
+
+Topics: PDF, underlay, match line, adjacent sheets, seam check, gap overlap, sheet registration, tie points, reference measurement
+
+Search phrases: check match line between adjacent pdf sheets, measure gap or overlap across a sheet match line, verify adjacent sheet alignment and tie points, adjacent drawing match line offset and angle check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };
+    const eastId = ctx.id("pdf-east");
+    ctx.edit({ type: "place_underlay", underlayId: eastId, levelId, source: { format: "pdf", provider: "demo", ref: "sheet-east", name: "Sheet East", page: 1, sourceDigest: digest } });
+    documents.calibrateUnderlay(ctx, { underlayId: eastId, expectedDigest: digest, modelAt: { x: 10_000, y: 0 }, calibration: { method: "two_points", a: { x: 0, y: 0 }, b: { x: 200, y: 0 }, distanceMm: 10_000 } });
+    const report = documents.checkReferenceMatchLine(ctx, {
+      sheetAId: underlayId,
+      sheetBId: eastId,
+      matchLineA: { start: { x: 200, y: 0 }, end: { x: 200, y: 120 } },
+      matchLineB: { start: { x: 0, y: 0 }, end: { x: 0, y: 120 } },
+      sheetAInterior: { x: 100, y: 60 },
+      sheetBInterior: { x: 100, y: 60 },
+      tiePoints: [{ label: "Grid 2", sheetA: { x: 200, y: 60 }, sheetB: { x: 0, y: 60 } }],
+      gapOverlapTolerance: units.mm(25),
+      angleToleranceDeg: 0.5,
+    });
+    ctx.report("Match-line check", { status: report.status, seamKind: report.metrics?.seamKind, bandMm: report.metrics?.bandMm });
+  },
+});
+```
+
+</details>
+
 ## documents.tag
 
 For a door or window, the `type` field prints the assigned type name used in its schedule. A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional `anchorT` (fraction along a straight segment) or `anchorPoint`, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id. In plan the leader follows the displayed run when `offsetStackedRuns` separates stacked runs. Omit `anchorT` for automatic placement clear of inline codes. On a section or elevation, the leader of a wall, roof, railing or other body ends at the nearest place the view shows it, and a tag placed on its element draws none. On a locked saved 3D view (`documents.setView(ctx, v, { locked: true })`) `at` is a place in the view's picture (`documents.pointIn3dView`), the leader ends on the element's body, at the edge facing the tag or at `anchor3d` (`"center"`, `"top"`, `"bottom"` or a model point `{ x, y, z }`), and the tag is left off the print while the view hides its element.
@@ -7106,7 +7216,7 @@ export default defineScript({
 
 ## documents.exportModel
 
-Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }), one standalone view (plan, section, elevation, 3D, detail, drafting, or schedule) as a review PDF sized to the view at its scale with `documents.exportModel(ctx, { format: "pdf", scope: { view: "Floor Plan - Level 1" } })`, one combined PDF in list order with `scope: { sheets: ["M-201", "M-101"] }` (unique saved sheet IDs or numbers), or a saved native sheet set in its authored print order with `scope: { sheetSet: "Permit Set" }` (by saved set ID or name; see `documents.sheetSet` and `sheet-sets`). Print up to 32 PDF sheets or views per run at their own paper sizes. See export-sheet-set-pdf. Use `format: "png"` with `scope: { sheet }` or `scope: { view }` (or pass `save: true` to `documents.renderSheet` / `documents.renderView` / `markups.renderSheet` / `markups.renderView`) to save a sheet or view PNG to Files with an authenticated download link. Format `landxml` writes a LandXML 1.2 `.xml` file of the saved model's grading TIN surfaces, alignments, and civil pipe networks (`civil.exportLandXmlFile`, `options`: `linearUnit`, `diameterUnit`, `includeSurfaces`, `includeAlignments`, `networkIds`, `projectName`; see export-landxml). Format `radiance` writes a deterministic LBNL Radiance scene `.zip` archive (`sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, `ies/*.ies`) ready for `oconv` and `rtrace` (`electrical.exportRadianceFile`, `options`: `skyModel`, `sunAzimuthDeg`, `sunElevationDeg`, `includeLuminaires`, `gridSpacingFt`, `workplaneHeightIn`; see export-radiance). Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf), or check findings instead (`findings`: from checks.clashes, one topic each; see documents.bcfFindingTopics and clash-findings-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Format `metrics-series-json` writes an intact metrics milestone series across saved versions (`series`: from documents.metricsSeries; see metrics-series). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model, one level (`scope: { level }`), one model view (`scope: { view }`, see ifc-level-view-scope), or chosen rooms, ceilings, slabs, walls with their openings, parts, run segments and fittings (`scope: { elements: [...] }`, see campus-ifc), not one sheet. An IFC 4.3 file (`format: "ifc"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For an IFC handoff of air handlers and diffusers connected to supply ducts, or of data tray and busway runs with their bends, use `format: "ifc", schema: "IFC4"` on a supported whole model. See ifc-interchange-equipment and ifc-interchange-tray-busway. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. With `include4d: true` a whole-model IFC4X3_ADD2 export also writes the construction stages as IFC work schedules: a `.PLANNED.` IfcWorkSchedule with one top-level IfcTask per stage (milestones too) carrying planned dates and recorded `IfcTaskTime.Completion`, split work segments as nested child IfcTasks via `IfcRelNests`, stage links as `IfcRelSequence` with calendar-day lag, assigned elements through `IfcRelAssignsToProcess`, and a second `.BASELINE.` IfcWorkSchedule when stages carry baseline dates; `metadata.counts` adds `workSchedules`, `tasks`, `milestones`, `nestedTasks`, `baselineTasks`, `taskSequences` and `taskAssignments`, and `warnings` names a stage written with no planned dates. Importing an IFC file containing `IfcWorkSchedule` and `IfcTask` restores those construction stages, dates, completion, split segments, links, and element assignments. See ifc-work-schedule. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.
+Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }), one standalone view (plan, section, elevation, 3D, detail, drafting, or schedule) as a review PDF sized to the view at its scale with `documents.exportModel(ctx, { format: "pdf", scope: { view: "Floor Plan - Level 1" } })`, one combined PDF in list order with `scope: { sheets: ["M-201", "M-101"] }` (unique saved sheet IDs or numbers), or a saved native sheet set in its authored print order with `scope: { sheetSet: "Permit Set" }` (by saved set ID or name; see `documents.sheetSet` and `sheet-sets`). Print up to 32 PDF sheets or views per run at their own paper sizes. See export-sheet-set-pdf. Use `format: "png"` with `scope: { sheet }` or `scope: { view }` (or pass `save: true` to `documents.renderSheet` / `documents.renderView` / `markups.renderSheet` / `markups.renderView`) to save a sheet or view PNG to Files with an authenticated download link. Format `landxml` writes a LandXML 1.2 `.xml` file of the saved model's grading TIN surfaces, alignments, and civil pipe networks (`civil.exportLandXmlFile`, `options`: `linearUnit`, `diameterUnit`, `includeSurfaces`, `includeAlignments`, `networkIds`, `projectName`; see export-landxml). Format `radiance` writes a deterministic LBNL Radiance scene `.zip` archive (`sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`, `sensors.pts`, `commands.txt`, `ies/*.ies`) ready for `oconv` and `rtrace` (`electrical.exportRadianceFile`, `options`: `skyModel`, `sunAzimuthDeg`, `sunElevationDeg`, `includeLuminaires`, `gridSpacingFt`, `workplaneHeightIn`; see export-radiance). Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf), or check findings instead (`findings`: from checks.clashes, one topic each; see documents.bcfFindingTopics and clash-findings-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Format `metrics-series-json` writes an intact metrics milestone series across saved versions (`series`: from documents.metricsSeries; see metrics-series). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model, one level (`scope: { level }`), one model view (`scope: { view }`, see ifc-level-view-scope), or chosen rooms, ceilings, slabs, walls with their openings, parts, run segments and fittings (`scope: { elements: [...] }`, see campus-ifc), not one sheet. An IFC 4.3 file (`format: "ifc"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For an IFC handoff of air handlers, terminals, pumps, boilers, valves, tanks, or fixtures connected to supply/return/exhaust ducts or water pipes, or of data tray and busway runs with their bends, use `format: "ifc", schema: "IFC4"` on the whole model or one compliant level (`scope: { level }`). See ifc-interchange-equipment, ifc-interchange-mep-equipment, and ifc-interchange-tray-busway. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. With `include4d: true` a whole-model IFC4X3_ADD2 export also writes the construction stages as IFC work schedules: a `.PLANNED.` IfcWorkSchedule with one top-level IfcTask per stage (milestones too) carrying planned dates and recorded `IfcTaskTime.Completion`, split work segments as nested child IfcTasks via `IfcRelNests`, stage links as `IfcRelSequence` with calendar-day lag, assigned elements through `IfcRelAssignsToProcess`, and a second `.BASELINE.` IfcWorkSchedule when stages carry baseline dates; `metadata.counts` adds `workSchedules`, `tasks`, `milestones`, `nestedTasks`, `baselineTasks`, `taskSequences` and `taskAssignments`, and `warnings` names a stage written with no planned dates. Importing an IFC file containing `IfcWorkSchedule` and `IfcTask` restores those construction stages, dates, completion, split segments, links, and element assignments. See ifc-work-schedule. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.
 
 ```ts
 exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
