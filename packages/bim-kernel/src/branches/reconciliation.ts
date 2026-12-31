@@ -183,7 +183,7 @@ export function reconciliationRefs(el: BimElement, model: ModelState) {
 /** Only resolve sources already visible to the caller. No mapping grants access.
  * Baselines belong to individual objects and may span many upstream revisions. */
 export function reconciliationBaselines(local: ModelState, accessible: readonly string[]) {
-  const names = new Map(accessible.map(id => [hash([local.modelId, id]), id]));
+  const names = new Map<string, string>(accessible.map(id => [hash([local.modelId, id]), id]));
   const result = new Map<string, { earliest: number; latest: number; objects: number }>();
   for (const el of elementValues(local.elements)) {
     if (!isLiveElement(el)) continue;
