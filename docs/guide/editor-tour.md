@@ -438,7 +438,8 @@ The **Sheets** tab has:
   filled in once and printed on every sheet.
 - **Print set**: the whole set to one PDF, a page per sheet, at scale.
 - **Issue set**: checks the set against its last print, adds the revision
-  row and issues it.
+  row and issues it. If the model check finds errors, or couldn't finish,
+  tick its box to issue anyway.
 - **Export IFC**: the saved model as an IFC 4.3 file for other BIM and
   coordination software.
 
@@ -478,6 +479,18 @@ coordinates, so record any placement adjustments separately.
 
 Main is the model everyone shares. A branch is a copy you can try changes in
 without touching Main. A version is a saved point you can come back to.
+
+**Keep an open review current.** On Main, a model manager can open
+**Branch approvals** and enter names or patterns under **Automatic review
+submissions and updates**. For example, `work/*` matches `Work/Lighting`.
+Leave the field blank to require confirmation.
+
+When the review author or model owner saves a matching shared branch in the
+hosted editor, its open review updates in the background. The discussion stays in place, checks run again,
+and reviewers must approve the new revision. A save never opens a new review
+or merges the branch. Drafts, closed reviews and private copies stay unchanged.
+If checks fail to run or access changes, compare the submitted revision with
+the branch head before refreshing manually.
 
 **Find your branch.** Open the **Branch: Main** menu above the model.
 **My branches** lists open branches you or your assistant started, followed

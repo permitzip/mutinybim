@@ -113,13 +113,13 @@ const RUN_LENGTH_SETS = [
  * not an absent length: the drawn extrusion axis is unsafe as a fallback in that case.
  */
 export function statedRunLengthMm<T extends Pick<Property, "set" | "name">>(
-  own: readonly T[], inherited: readonly T[], lengthMetres: (value: T) => number | undefined,
+  own: readonly T[], inherited: readonly T[], lengthMetres: (value: T) => number | undefined, property: "Length" | "Diameter" = "Length",
 ): number | null | undefined {
   for (const set of RUN_LENGTH_SETS) {
     for (const values of [own, inherited]) {
       let length: number | undefined;
       for (const value of values) {
-        if (value.name !== "Length" || !set.test(value.set)) continue;
+        if (value.name !== property || !set.test(value.set)) continue;
         const metres = lengthMetres(value);
         if (metres === undefined || metres <= 0) continue;
         const mm = Number((metres * 1000).toPrecision(12));
@@ -130,6 +130,18 @@ export function statedRunLengthMm<T extends Pick<Property, "set" | "name">>(
     }
   }
   return undefined;
+}
+
+/** "Flex" or "flexible" as a word of its own, also written together with "duct": not a maker's name that starts with it. */
+const FLEXIBLE_WORD = /(?<![\p{L}\p{N}])flex(?:ible)?(?:ducts?)?(?![\p{L}\p{N}])/iu;
+/** Words that say the type is something else: a rigid or half-rigid duct, a fitting, or the short sleeve at a machine. */
+const NOT_FLEXIBLE_RUN = /(?<!\p{L})(?:rigid|hard|stiff|semi\p{L}*|free|coated|conn(?:ectors?|ections?)?|couplings?|joints?|sleeves?|collars?|boots?|adapt[eo]rs?|transitions?|elbows?)(?!\p{L})/iu;
+/** "Not flexible", "no flex", "non-flexible", "without flex". */
+const DENIED = /(?<!\p{L})(?:non|not|no|without)[\s_-]*flex/iu;
+
+/** Whether the name of a duct's type calls it flexible. Revit's IFC2X3 export says it nowhere else. */
+export function namedFlexible(typeName: string | null): boolean {
+  return typeName !== null && FLEXIBLE_WORD.test(typeName) && !NOT_FLEXIBLE_RUN.test(typeName) && !DENIED.test(typeName);
 }
 
 const SIZE_SET = /^(?:PSet_Revit_)?Dimensions$/i;
@@ -155,4 +167,31 @@ export function revitNominalMm(values: readonly Property[]): number | null | und
     nominal = mm;
   }
   return nominal;
+}
+
+const DIAMETER_MARKS = new RegExp(DIAMETER_SUFFIX.source.slice(0, -1), "gi");
+
+/**
+ * The sizes written on a run or a fitting, mm as written: its `Size` label, which on a fitting has a part for each opening (`15 mmø-15 mmø`), and
+ * a nominal diameter written as a length (`metres` reads one). What can't be read as a size is left out.
+ */
+export function writtenSizesMm<T extends Property>(values: readonly T[], metres: (value: T) => number | undefined): number[] {
+  const out: number[] = [];
+  for (const v of values) {
+    if (!SIZE_SET.test(v.set)) continue;
+    if (v.name === "Nominal Diameter") {
+      const m = metres(v);
+      if (m !== undefined && m > 0) out.push(m * 1000);
+    }
+    if (v.name !== "Size" || typeof v.value !== "string") continue;
+    // A dash parts two sizes only after a whole one: the dash in 1-1/2" doesn't.
+    for (const part of v.value.replace(DIAMETER_MARKS, "ø").split(/(?<=ø|mm|["″]|in\.?|DN\s*\d+)\s*-\s*/i)) {
+      const size = part.replace(/ø/g, "").trim();
+      const mm = /^(?:DN\s*(\d+)|(\d+(?:\.\d+)?)\s*mm)$/i.exec(size);
+      const inches = mm ? null : nominalPipeInches(size);
+      if (mm) out.push(Number(mm[1] ?? mm[2]));
+      else if (inches !== null) out.push(inches * 25.4);
+    }
+  }
+  return out;
 }

@@ -25,7 +25,9 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptStageAtRow } from "./slice";
 import { billOfMaterialsRead, longLeadTimelineRead } from "./kit-bill-of-materials";
 import { assetHandoverRead, assetRegisterRead } from "./kit-asset-register";
+import { compareAssetRegistersRead } from "./kit-asset-register-diff";
 import { installStatusKit } from "./kit-install-status";
+import { progressVsBaselineRead } from "./kit-progress-baseline";
 import { onWorking, sliceOf, workingSlice } from "./working";
 
 export interface ScheduleStageSummary {
@@ -299,11 +301,28 @@ export const schedule = {
   assetHandover: assetHandoverRead,
 
   /**
+   * Compare two `AssetRegister` reads (such as an `as_built` handover baseline against an `operations`
+   * copy), or compare a baseline register against the live model (`current: "model"` or omitted).
+   * Classifies every asset as `added`, `removed`, `changed` (with field-by-field diffs and sources),
+   * `rekeyed` (replaced element matched honestly by unique mark), or unchanged, computes missing-field
+   * gap deltas, and carries copy-role and revision provenance with honest warnings. Strictly read-only.
+   */
+  compareAssetRegisters: compareAssetRegistersRead,
+
+  /**
    * Record elements installed or inspected on a day (#2291), or with `replace: true` back to not started. Each step
    * keeps its own day and recorder, so recording the inspection keeps the install. A step already recorded with
    * another day or name is refused unless `replace: true`; an inspection needs the install and can't predate it.
    */
   setInstallStatus: installStatusKit.setInstallStatus,
+
+  /**
+   * Advance elements to `"inspected"` (default) or `"installed"` from an inspection checklist and per-check
+   * outcomes (#2291 / #2286). Only elements whose required checks all pass with no conflicts advance through
+   * `set_install_status`; failed, missing, uninspected, or conflicting elements stay blocked with exact check IDs.
+   * Pass `dryRun: true` for a read-only audit with zero emitted commands.
+   */
+  setInstallStatusFromChecklist: installStatusKit.setInstallStatusFromChecklist,
 
   /** Each element's recorded installed status (`not_started`, `installed`, `inspected`), as of `on` when given, with each step's day and recorder. */
   installStatus: installStatusKit.installStatus,
@@ -314,6 +333,14 @@ export const schedule = {
    * late elements. Steps recorded after the day don't count. Needs `reads: { all: true }`.
    */
   progress: installStatusKit.progress,
+
+  /**
+   * Progress against the 4D plan on a day alongside stage reassignment and planned-date drift since a baseline
+   * stage snapshot (`schedule.stageAt` or `StageAtSnapshot`) (#2350 / #2291). Keeps elements moved into or out of
+   * each stage, newly staged, unstaged, deferred-incomplete counts, and stage date shifts honest beside
+   * `schedule.progress`. Strictly read-only; needs `reads: { all: true }`.
+   */
+  progressVsBaseline: progressVsBaselineRead,
 
   /**
    * The installed-status view filter on a day: the classes the editor colours the live model by (inspected,
