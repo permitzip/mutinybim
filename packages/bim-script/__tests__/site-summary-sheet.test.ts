@@ -6,7 +6,7 @@ import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { CIVIL_PACK, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "@permitzip/bim-pack-civil";
 import { THERMAL_PACK } from "@permitzip/bim-pack-thermal";
 import { SITE_SUMMARY_CONTROLS } from "@permitzip/bim-pack-development";
-import { building, checks, defineScript, documents, drafting, runScript, sliceModel, units } from "../src";
+import { building, checks, defineScript, documents, drafting, routes, runScript, sliceModel, units } from "../src";
 
 it("refuses a site summary that runs off the page before adding the sheet, then prints a shorter retry", async () => {
   const packs = PackSet.create([CIVIL_PACK]);
