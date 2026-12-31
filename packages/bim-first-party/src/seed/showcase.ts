@@ -439,6 +439,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
+import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
 import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
@@ -11537,6 +11538,9 @@ function buildShowcase(modelId: string): ModelState {
   // FP-611 (#419): generic sprinkler heads joined to a wet branch at their inlets, one of them an older head that had none.
   m = runCmds(m, showcaseSprinklerHeads());
   m = runCmds(m, showcaseSprinklerHeadsSheet(m));
+  // FP-612 (#418): two pairs of branches leaving opposite sides of a sprinkler main, each pair on one cross.
+  m = runCmds(m, showcaseOpposedBranches());
+  m = runCmds(m, showcaseOpposedBranchesSheet(m));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.

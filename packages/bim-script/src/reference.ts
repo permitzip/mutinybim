@@ -6071,9 +6071,19 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
-/** Values for the hosted script host.model-access. On create, supply both organization and grant or neither. */
+/** Values for host.model-access. On create, supply both organization and grant or neither.
+ * For forks, read forkStatus on Main first. Only the owner can omit permissionId when making a copy. */
 export type ModelAccessRequest =
   | { action: "status" }
+  | { action: "inbox" }
+  | { action: "outgoing" }
+  | { action: "invite"; email: string; role: "view" | "edit" }
+  | { action: "cancelInvite"; invitationId: string }
+  | { action: "answerInvite"; invitationId: string; answer: "accept" | "decline" }
+  | { action: "forkStatus" }
+  | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
+  | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
+  | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
 export interface ModelAccessCall {

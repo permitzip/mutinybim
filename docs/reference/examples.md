@@ -7311,6 +7311,58 @@ export default defineScript({
 });
 ```
 
+## Opposed pipe branches on one cross
+
+Routes a 2" gas main and a 4" sprinkler main, each with two branches of different sizes leaving opposite sides at one point. The second branch turns the first one's tee into a cross, reported with both openings.
+
+Run it: `npm run example -- opposed-pipe-branches`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opposed-pipe-branches.ts`](../../packages/bim-script/examples/opposed-pipe-branches.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two pipe branches leaving opposite sides of a main at one point (#418).
+ *
+ * Route the first with `routes.branch`, then the second from the same point
+ * to the other side. The tee becomes the fitting that takes both: a cross on
+ * water, fuel gas and sprinkler mains, and a double sanitary fitting or double
+ * wye on drains (see `dwv-fitting-rules`). Either branch can come first, and
+ * the two can be different sizes. A service with no such fitting refuses the
+ * second branch and says why.
+ *
+ * Run it: `npm run example -- opposed-pipe-branches`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Join two opposed branches to a gas main and a sprinkler main, each pair on one cross." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const steel = (inches: number) => routes.pipe(units.in(inches), "black_steel");
+
+    const pair = (id: string, y: number, system: { id: string; kind: "natural_gas" | "fire_protection_wet"; name: string }, mainIn: number, northIn: number, southIn: number) => {
+      const base = { level, domain: "pipe" as const, system, height: ft(9) };
+      const main = routes.along(ctx, { ...base, id: `${id}-main`, size: steel(mainIn), points: [at(0, y), at(20, y)] });
+      const trunk = main.segment(1);
+      routes.branch(ctx, { ...base, id: `${id}-north`, trunk, size: steel(northIn), points: [at(10, y), at(10, y + 6)] });
+      // Same point, other side: the tee becomes a cross.
+      routes.branch(ctx, { ...base, id: `${id}-south`, trunk, size: steel(southIn), points: [at(10, y), at(10, y - 6)] });
+      return routes.hostedOn(ctx, trunk);
+    };
+
+    const gas = pair("opposed-gas", 0, { id: ctx.id("opposed-gas"), kind: "natural_gas", name: "Opposed gas branches" }, 2, 1, 0.75);
+    const wet = pair("opposed-wet", 20, { id: ctx.id("opposed-wet"), kind: "fire_protection_wet", name: "Opposed sprinkler branches" }, 4, 2, 1.5);
+    ctx.report("One fitting on each main", { gas, wet });
+    ctx.label("Opposed pipe branches on one cross");
+  },
+});
+```
+
 ## Duct riser with opposed branches
 
 Routes an 8x8 exhaust riser in a shaft with unit 1 (north) and unit 2 (south) bath exhaust branches leaving opposite faces at the same 8'-6" height, a third branch off its east face at that height (clears the corner), and opposed side takeoffs on a level main that the duct-opposed-takeoffs check flags as a warning.
@@ -37855,8 +37907,10 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
-// Keep the same requestId and values for a creation retry. Check status again
-// on the returned Main id before changing or removing company access.
+// Keep the same requestId and values for a creation or fork retry. Use forkStatus
+// on the source Main first. A recipient must supply the permission for that revision.
+// Owners use outgoing on Main. Recipients use inbox with modelId "new".
+// Choose an invitationId from that account's response. Never paste an invitation link.
 import { branches, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -37870,10 +37924,33 @@ export default defineScript({
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "share", label: "Change or remove company access" },
+        { value: "invite", label: "Invite one person to this model" },
+        { value: "outgoing", label: "Check invitations sent for this model" },
+        { value: "cancelInvite", label: "Cancel a pending invitation" },
+        { value: "inbox", label: "List invitations to my account" },
+        { value: "answerInvite", label: "Accept or decline an invitation" },
+        { value: "forkStatus", label: "Check permission to fork this Main" },
+        { value: "allowFork", label: "Allow a person to keep an independent copy" },
+        { value: "stopFork", label: "Stop future forks for this person" },
+        { value: "fork", label: "Make a private copy in My models" },
       ],
     },
     modelId: { type: "text", label: "Main model id or new", default: "new", maxLength: 120 },
-    requestId: { type: "text", label: "Unique creation request UUID", default: "", maxLength: 36 },
+    email: { type: "text", label: "Email of the person to invite", default: "", maxLength: 254 },
+    role: {
+      type: "choice", label: "Access after acceptance", default: "view",
+      choices: [{ value: "view", label: "View" }, { value: "edit", label: "Edit" }],
+    },
+    invitationId: { type: "text", label: "Invitation UUID from inbox or outgoing", default: "", maxLength: 36 },
+    answer: {
+      type: "choice", label: "Reply to this invitation", default: "choose",
+      choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
+    },
+    requestId: { type: "text", label: "Creation or fork request UUID", default: "", maxLength: 36 },
+    revision: { type: "number", label: "Main revision or permission revision from forkStatus", default: -1 },
+    recipientId: { type: "text", label: "Recipient ID from forkStatus", default: "", maxLength: 120 },
+    grantId: { type: "text", label: "Direct share ID from forkStatus", default: "", maxLength: 120 },
+    permissionId: { type: "text", label: "Fork permission UUID for a recipient copy or stop", default: "", maxLength: 36 },
     name: { type: "text", label: "New model name", default: "Sample building", maxLength: 120 },
     sample: { type: "boolean", label: "Start with a sample building", default: false },
     organization: { type: "text", label: "Company UUID from status", default: "", maxLength: 36 },
@@ -37886,7 +37963,8 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant }) {
+  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+    email, role, invitationId, answer }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
@@ -37898,6 +37976,24 @@ export default defineScript({
     } else if (action === "share") {
       if (previous !== "none" && previous !== "view" && previous !== "edit") throw new Error("Check current access.");
       ctx.report(label, branches.modelAccess(ctx, { action, organization, previous, grant }, modelId));
+    } else if (action === "invite") {
+      if (role !== "view" && role !== "edit") throw new Error("Choose view or edit for this person.");
+      ctx.report(label, branches.modelAccess(ctx, { action, email, role }, modelId));
+    } else if (action === "cancelInvite") {
+      ctx.report(label, branches.modelAccess(ctx, { action, invitationId }, modelId));
+    } else if (action === "answerInvite") {
+      if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
+      ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
+    } else if (action === "forkStatus" || action === "inbox" || action === "outgoing") {
+      ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
+    } else if (action === "allowFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision }, modelId));
+    } else if (action === "stopFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision, permissionId }, modelId));
+    } else if (action === "fork") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, name, requestId, revision, ...(permissionId ? { permissionId } : {}),
+      }, modelId));
     } else {
       ctx.report(label, branches.modelAccess(ctx, { action: "status" }, modelId));
     }
