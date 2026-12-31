@@ -1620,6 +1620,7 @@ export class ModelSession {
             this.walks.dropped()
           }
           if (status === 'live') {
+            this.askedSince = null
             this.deviceOffline = false
             this.clearConnectTimer()
             this.events.onProblem(null)
@@ -1961,6 +1962,7 @@ export class ModelSession {
     }
     client.setToken(token)
     const socket = new WebSocket(authority.url)
+    socket.binaryType = 'arraybuffer'
     this.socket = socket
     let opened = false
     socket.addEventListener('open', () => {
@@ -1972,7 +1974,7 @@ export class ModelSession {
       this.reconnectMs = RECONNECT_MIN_MS
       // A new connection answers only what is sent on it (the client resends waiting edits after welcome).
       this.unanswered = []
-      client.opened()
+      client.opened(true)
       client.publishPresence({ kind: 'idle' })
     })
     socket.addEventListener('message', (e) => {
@@ -1980,14 +1982,15 @@ export class ModelSession {
       this.askedSince = null
       this.wasSilent = false
       this.silenceMs = STALE_CONNECTION_MS
-      const raw = String(e.data)
-      const answered = answeredKey(raw)
-      if (answered !== null) this.unanswered = this.unanswered.filter((key) => key !== answered)
-      client.receive(raw)
+      client.receiveSocket(e.data, (raw) => {
+        const answered = answeredKey(raw)
+        if (answered !== null) this.unanswered = this.unanswered.filter((key) => key !== answered)
+        client.receive(raw)
+        const error = serverErrorText(raw)
+        if (error !== null) this.refuseNotUnderstood(client, error)
+      })
       // Heartbeats cannot start until the model arrives. Keep checking a stalled transfer.
       if (client.awaitingModel && this.socket === socket) this.askedSince = Date.now()
-      const error = serverErrorText(raw)
-      if (error !== null) this.refuseNotUnderstood(client, error)
     })
     socket.addEventListener('close', (e) => {
       if (this.socket !== socket) return
