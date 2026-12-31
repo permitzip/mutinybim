@@ -78,6 +78,7 @@ import {
   timedWork,
 } from "@permitzip/bim-kernel";
 import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSet, withModelStatePacks, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { policyContextSchema, policyForModel, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 import type { ScanCloud } from "@permitzip/bim-kernel";
 import type { MergeProposalChecks } from "@permitzip/bim-lint";
@@ -277,6 +278,8 @@ export interface ModelSlice {
   readonly stageAt?: ScriptStageAt;
   /** `reads.metricsSeries`: a metrics milestone series across saved versions, read by the host, or why it couldn't be read (#2298). */
   readonly metricsSeries?: ScriptMetricsSeries;
+  /** Project/model-scoped read-only firm & project policy snapshot (lookup tables, design limits, lifecycle stage) attached by the host. */
+  readonly policy?: PolicyContext;
 }
 
 /** What `reads.metricsSeries` gives a run: an intact `MetricsPackageSeries`, or the host's refusal in words. */
@@ -414,6 +417,8 @@ export interface SliceModelOptions {
   readonly stageAt?: ScriptStageAt;
   /** `reads.metricsSeries`: the metrics milestone series read across saved versions (or why it couldn't). */
   readonly metricsSeries?: ScriptMetricsSeries;
+  /** Project/model-scoped read-only firm & project policy snapshot attached by the host. */
+  readonly policy?: PolicyContext;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -717,6 +722,7 @@ export const modelSliceSchema = z.object({
     z.custom<MetricsPackageSeries>((v) => typeof v === "object" && v !== null && metricsPackageSeriesIntact(v as MetricsPackageSeries), "Invalid or tampered metrics milestone series"),
     z.object({ refused: z.string().min(1).max(2000) }),
   ]).optional(),
+  policy: policyContextSchema.optional(),
 });
 
 export class ScriptReadError extends Error {
@@ -1315,6 +1321,7 @@ function sliceNow(
     ...(reads.asBuiltDifferences && options.asBuiltDifferences ? { asBuiltDifferences: options.asBuiltDifferences } : {}),
     ...(reads.stageAt && options.stageAt ? { stageAt: options.stageAt } : {}),
     ...(reads.metricsSeries && options.metricsSeries ? { metricsSeries: options.metricsSeries } : {}),
+    ...(options.policy ? { policy: policyForModel(options.policy, model.modelId) } : {}),
   };
 }
 
