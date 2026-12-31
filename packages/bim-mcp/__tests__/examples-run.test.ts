@@ -5533,6 +5533,11 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const low = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(12)", "default: ft(9)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-low" });
     expect(value(low).byRule).toEqual({ "vent-roof-review": 1 });
     expect(value(low).messages?.join(" | ")).toMatch(/ends open .* below the top of the roof modeled over it/);
+
+    // With a cap on that vent no air reaches the lavatory, or the water closet and floor drain its drain wet vents: one error for the three.
+    const capped = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("(the check then reports it)\", default: false", "(the check then reports it)\", default: true"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-capped" });
+    expect(value(capped).byRule).toEqual({ "unvented-fixture-trap": 1 });
+    expect(value(capped).messages?.join(" | ")).toMatch(/^The vent serving VC-FD1, VC-L1, VC-WC1 is capped at every end/);
   }, 120_000);
 
   it("door-clearance-mep: a drain stack in front of an exterior door is an error; a pipe above the head and a sink beside it are clear", async () => {
@@ -6471,5 +6476,30 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
       state: "unverified",
       site: { state: "defined", crsCode: "EPSG:2283", verticalDatum: "NAVD88", coordinatesIncluded: true },
     });
+  }, 120_000);
+
+  it("cited-pdf-schedule-legend proposes cited schedule headings & legend and stages both onto sheet G-234 in one atomic edit (#2344)", async () => {
+    const { model, report } = await run("cited-pdf-schedule-legend");
+    const summary = report?.find((r) => r.label === "Cited PDF proposal")?.value as {
+      citation: { sourceName: string; page: number };
+      headings: { key: string; label: string }[];
+      legendEntries: { code: string; description: string }[];
+      staged: { scheduleViewId: string; legendViewId: string; scheduleHeadingCount: number; legendEntryCount: number };
+    };
+    expect(summary.citation).toMatchObject({ sourceName: "M-601-Schedules.pdf", page: 2 });
+    expect(summary.headings.map((h) => h.label)).toEqual(["MARK", "DESCRIPTION", "CAPACITY", "NOTES"]);
+    expect(summary.legendEntries.map((e) => e.code)).toEqual(["SD", "RG", "EF"]);
+    expect(summary.staged).toMatchObject({
+      scheduleViewId: "sched-cited-m601",
+      legendViewId: "legend-cited-m601",
+      scheduleHeadingCount: 4,
+      legendEntryCount: 3,
+    });
+    const sheet = model.elements["sheet-g234"];
+    expect(sheet?.kind).toBe("sheet");
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-g234", { projectName: "Cited PDF Test" }));
+    expect(svg).toContain("CITED EQUIPMENT SCHEDULE (P.2)");
+    expect(svg).toContain("CITED SYMBOL LEGEND (P.2)");
+    expect(svg).toContain("M-601-SCHEDULES.PDF");
   }, 120_000);
 });
