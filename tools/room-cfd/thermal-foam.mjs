@@ -25,7 +25,7 @@ const header = (object, kind="dictionary") =>
   `FoamFile { version 2.0; format ascii; class ${kind}; object ${object}; }\n`;
 const temperature = v => Number.isFinite(v) && v >= 260 && v <= 340;
 const product = values => values.reduce((a,b) => a*b, 1);
-const properties = (initialK, centre, rans) => ({
+const properties = (initialK, centre, rans, angled) => ({
   "constant/g": header("g","uniformDimensionedVectorField")+"dimensions [acceleration]; value (0 0 -9.81);",
   "constant/momentumTransport": header("momentumTransport")+"simulationType laminar;",
   "constant/physicalProperties": header("physicalProperties")+`
@@ -40,9 +40,9 @@ const properties = (initialK, centre, rans) => ({
     gradSchemes { default Gauss linear; }
     divSchemes { default Gauss linear; div(phi,U) Gauss limitedLinearV 1; div(phi,e) Gauss limitedLinear 1;
       ${rans?.divSchemes ?? ""} }
-    laplacianSchemes { default Gauss linear orthogonal; }
+    laplacianSchemes { default Gauss linear ${angled ? "corrected" : "orthogonal"}; }
     interpolationSchemes { default linear; }
-    snGradSchemes { default orthogonal; }`,
+    snGradSchemes { default ${angled ? "corrected" : "orthogonal"}; }`,
   "system/fvSolution": header("fvSolution")+`
     solvers {
       ${rans?.solvers ?? ""}
@@ -51,7 +51,7 @@ const properties = (initialK, centre, rans) => ({
       "(U|e).*" { solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0; }
     }
     PIMPLE { momentumPredictor yes; nOuterCorrectors 2; nCorrectors 2;
-      nNonOrthogonalCorrectors 0; pRefCell ${centre}; pRefValue 0; }`,
+      nNonOrthogonalCorrectors ${angled ? 2 : 0}; pRefCell ${centre}; pRefValue 0; }`,
   "system/functions": header("functions")+`
     heat { type wallHeatFlux; libs ("libfieldFunctionObjects.so");
       executeControl timeStep; writeControl timeStep; log false; }`,
@@ -197,7 +197,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
   const slip = i => symmetry && (i === 2 || i === 3);
   try {
     for (const folder of ["constant","system","0"]) await mkdir(join(cwd,folder));
-    for (const [path,data] of Object.entries(properties(initialK,reference,rans))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
+    for (const [path,data] of Object.entries(properties(initialK,reference,rans,grid.footprintM))) await write(path,path==="system/functions" ? data+"\n"+portMonitors(ports) : data);
     await control(0,1,1,1);
     if (domain) {
       await mkdir(join(cwd,"constant/polyMesh"));

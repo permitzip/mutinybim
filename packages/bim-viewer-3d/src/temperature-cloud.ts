@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import * as THREE from "three";
-import { fluidEdges, fluidLookup, writeFluid } from "./fluid-texture";
+import { clippedColumns, fluidEdges, fluidLookup, writeFluid } from "./fluid-texture";
 import { OpeningPlayback } from "./opening-playback";
 import { boundaryLines, type FieldBoundary } from "./temperature-boundaries";
 import { kernelToScene } from "./coords";
@@ -8,6 +8,7 @@ import { volumeVertex, volumeRay } from "./volume-ray";
 
 /** Immutable, checked fields in project metres, cell centred and X fastest. */
 export interface TemperatureSeries {
+  readonly footprintM?: readonly (readonly [number,number])[];
   readonly activeCells?: readonly number[];
   readonly originM: readonly number[];
   readonly widths: readonly (readonly number[])[];
@@ -31,8 +32,11 @@ ${volumeRay}
     #ifdef FLUID_CELLS
       vec3 q = clamp(p,0.,.99999994);
       ivec3 ijk = ivec3(cellAt(q.x,0),cellAt(q.y,1),cellAt(q.z,2));
-      vec3 cell = texelFetch(voxels, ijk, 0).rgb;
+      vec4 cell = texelFetch(voxels, ijk, 0);
       if (cell.b < .5) continue;
+      #ifdef WALL_COUNT
+        if (cell.a > .5 && !insidePlan(q.xy)) continue;
+      #endif
       vec2 pair = cell.rg;
     #else
       vec2 pair = texture(voxels, p).rg;
@@ -112,7 +116,7 @@ export class TemperatureCloud {
   readonly high: number;
 
   constructor(readonly series: TemperatureSeries) {
-    const { originM, widths, frames, activeCells } = series;
+    const { originM, widths, frames, activeCells, footprintM } = series;
     const [x,y,z] = widths, [ox,oy,oz] = originM;
     const cells = widths.reduce((n,w) => n*w.length,1);
     if (!x || !y || !z || widths.length !== 3 || ox === undefined || oy === undefined || oz === undefined ||
@@ -133,11 +137,18 @@ export class TemperatureCloud {
     }
     this.low = low;
     this.high = high;
+    if (footprintM && !activeCells) throw Error("An angled field requires active cells.");
+    const fractions = footprintM && clippedColumns(footprintM,x,y);
+    const outline = footprintM?.map(([a,b]) => new THREE.Vector2(a/u.span,b/v.span));
+    this.bytes = new Uint8Array(activeCells ? 4*cells : 2*resolution**3);
     let index = 0, next = 0, volume = 0;
     for (const dz of z) for (const dy of y) for (const dx of x) {
       if (!activeCells || activeCells[next] === index) {
-        mean += (frames[0]?.temperaturesK[next++] ?? 0)*dx*dy*dz;
-        volume += dx*dy*dz;
+        const fraction = fractions?.[index%(x.length*y.length)] ?? 1;
+        if (!fraction) throw Error("Cell outside angled perimeter.");
+        if (fraction < 1-1e-9) this.bytes[4*index+3] = 255;
+        mean += (frames[0]?.temperaturesK[next++] ?? 0)*dx*dy*dz*fraction;
+        volume += dx*dy*dz*fraction;
       }
       index++;
     }
@@ -145,16 +156,15 @@ export class TemperatureCloud {
     const reference = high === low ? .5 : (mean-low)/(high-low);
     const dims: [number,number,number] = activeCells ? [x.length,y.length,z.length] : [resolution,resolution,resolution];
     if (activeCells) this.edges = fluidEdges(widths);
-    this.bytes = new Uint8Array(activeCells ? 4*cells : 2*resolution**3);
     const voxels = this.texture = new THREE.Data3DTexture(this.bytes,...dims);
     voxels.format = activeCells ? THREE.RGBAFormat : THREE.RGFormat;
     voxels.minFilter = voxels.magFilter = activeCells ? THREE.NearestFilter : THREE.LinearFilter;
     const span = new THREE.Vector3(u.span,v.span,w.span);
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide, transparent: true, toneMapped: false, depthTest: false, depthWrite: false, clipping: true,
-      defines: activeCells ? { FLUID_CELLS: 1 } : {},
+      defines: activeCells ? { FLUID_CELLS: 1, ...(outline && { WALL_COUNT:outline.length }) } : {},
       uniforms: { voxels: { value: voxels }, pitch: { value: span.clone().divide(new THREE.Vector3(...dims)) },
-        edges: { value: this.edges }, reference: { value: reference }, blend: this.blend, strength: this.strength },
+        edges: { value: this.edges }, outline: { value: outline }, reference: { value: reference }, blend: this.blend, strength: this.strength },
       vertexShader: volumeVertex, fragmentShader: fragment,
     });
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(),material);

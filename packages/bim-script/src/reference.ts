@@ -1364,9 +1364,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.roomMesh",
-    summary: "Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.",
-    topics: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint"],
-    searchPhrases: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint"],
+    summary: "Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.",
+    topics: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint", "angled room", "diagonal walls", "trapezoid CFD", "skewed room", "non orthogonal room", "angled wall heat", "clipped CFD cells", "polygonal room", "diagonal footprint", "oblique room mesh"],
+    searchPhrases: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint", "angled room", "diagonal walls", "trapezoid CFD", "skewed room", "non orthogonal room", "angled wall heat", "clipped CFD cells", "polygonal room", "diagonal footprint", "oblique room mesh"],
     signature: "roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult",
     example: kitExampleSource("room-mesh"),
   },

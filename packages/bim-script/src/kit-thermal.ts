@@ -1352,7 +1352,7 @@ export const thermal = {
     return planExchange(ctx, spec, false);
   },
 
-  /** Inspect an orthogonal room CFD mesh including L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict. */
+  /** Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict. */
   roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
     assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
     return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);

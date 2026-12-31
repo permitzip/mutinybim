@@ -102,3 +102,13 @@ test("irregular slices, probes and arrows use the same compact order",async ()=>
   assert.throws(()=>projectRoomField({...compact,activeCells:[0,1,1]}),/order/);
   assert.throws(()=>projectRoomField({...compact,activeCells:[0,1,8]}),/probe/);
 });
+
+test("plan and side cuts stop at the diagonal through a selected point",()=>{
+  const footprintM = [[0,0],[3,0],[3,1],[2,2],[0,2]];
+  const mesh = fieldMesh({...data,footprintM,activeCells:Array.from({length:12},(_,i)=>i)});
+  assert.deepEqual(mesh.section(2,0).outlines(),[footprintM]);
+  const slice = mesh.section(1,1,1.25);
+  assert.deepEqual(slice.outlines(),[[[0,0],[2.75,0],[2.75,2],[0,2]]]);
+  assert.equal(slice.bilinear(slice.across(2.6),slice.up(0.5),i=>i),4);
+  assert.ok(Number.isNaN(slice.bilinear(slice.across(2.8),slice.up(0.5),i=>i)));
+});

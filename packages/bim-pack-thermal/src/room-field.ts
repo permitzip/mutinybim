@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { planGridCells, planOutlineProblem, pointInPolygon2D } from "@permitzip/bim-kernel";
+import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 
 const id = z.string().min(1).max(256).refine(s => !/[\p{Cc}\p{Bidi_Control}]/u.test(s));
@@ -13,6 +15,7 @@ const axis = z.array(z.number().positive()).min(1).max(50000);
 const report = z.strictObject({
   modelId:id,spaceId:id,caseId:id,revision:z.int().nonnegative(),
   originM:vector,widths:z.tuple([axis,axis,axis]),
+  footprintM:z.array(point).min(3).max(64).optional(),
   activeCells:z.array(z.int().nonnegative()).min(1).max(50000).optional(),
   occupied:z.array(z.strictObject({id,positionM:vector})).max(128).optional(),
   frames:z.array(z.strictObject({
@@ -76,7 +79,7 @@ export function projectRoomField(input: unknown) {
     return {...f, temperaturesK:temperatures, velocitiesMps:velocities};
   });
   const field = {...data,frames};
-  if (field.activeCells && field.occupied?.length) checkedPoints(field);
+  if (field.footprintM || (field.activeCells && field.occupied?.length)) checkedPoints(field);
   return field;
 }
 
@@ -112,11 +115,18 @@ function checkedPoints(field: z.infer<typeof report>) {
       return i < 0 ? widths.length-1 : i;
     };
     const selected = new Set(Array.from({length:10},(_,i) => cell(span*(i+0.5)/10)));
-    return { span, origin, cell, centres, selected };
+    return { span, origin, cell, centres, selected, edgesMm:[0,...ends.map(m => convert(m,"m","mm"))] };
   });
   const [x,y,z] = axes;
   if (!x || !y || !z) throw Error("Missing room axes.");
   const ids = field.activeCells && new Map(field.activeCells.map((key,i) => [key,i]));
+  const outline = field.footprintM?.map(([a,b]) => ({ x:convert(a,"m","mm"), y:convert(b,"m","mm") }));
+  const layer = x.centres.length*y.centres.length;
+  if (outline && (!ids || planOutlineProblem(outline))) throw Error("Check the clipped field outline and active cells.");
+  const columns = outline && planGridCells(outline,x.edgesMm,y.edgesMm);
+  if (columns && field.activeCells?.some(key => !columns[key % layer])) {
+    throw Error("A field cell lies outside the room outline.");
+  }
   const index = (i: number,j: number,k: number) => {
     const key = i + x.centres.length*(j + y.centres.length*k);
     return ids ? ids.get(key) ?? -1 : key;
@@ -124,12 +134,18 @@ function checkedPoints(field: z.infer<typeof report>) {
   const samples: { centerMm: Triple; cell: number }[] = [];
   for (const k of z.selected) for (const j of y.selected) for (const i of x.selected) {
     if (index(i,j,k)<0) continue;
-    samples.push({ centerMm: [1000*(x.origin+(x.centres[i] ?? 0)),1000*(y.origin+(y.centres[j] ?? 0)),
+    const centre = columns?.[i+x.centres.length*j]?.centroid;
+    samples.push({ centerMm: [1000*x.origin+(centre?.x ?? 1000*(x.centres[i] ?? 0)),
+      1000*y.origin+(centre?.y ?? 1000*(y.centres[j] ?? 0)),
       1000*(z.origin+(z.centres[k] ?? 0))], cell: index(i,j,k) });
   }
-  const probes = (field.occupied ?? []).map(({id,positionM:p}) => ({
-    id, positionM:p, cell:index(x.cell(p[0]-x.origin),y.cell(p[1]-y.origin),z.cell(p[2]-z.origin)),
-  }));
+  const probes = (field.occupied ?? []).map(({id,positionM:p}) => {
+    const a = p[0]-x.origin, b = p[1]-y.origin;
+    if (outline && !pointInPolygon2D(convert(a,"m","mm"),convert(b,"m","mm"),outline)) {
+      throw Error("Move the probe inside the angled room.");
+    }
+    return { id, positionM:p, cell:index(x.cell(a),y.cell(b),z.cell(p[2]-z.origin)) };
+  });
   if (probes.some(p => p.cell<0)) throw Error("Move the probe into the solved air volume.");
   return { probes, samples, lengthMm: 75*Math.min(x.span,y.span,z.span) };
 }

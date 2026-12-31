@@ -46,6 +46,11 @@ function ReviewInputs({ data }: { data: RoomStudySummary }) {
     {data.domainReview && <div className="grid gap-1">
       <p className="font-medium">{data.domainReview.airVolumeM3.toFixed(2)} m³ of air · {data.domainReview.fluidCells.toLocaleString()} fluid cells</p>
       <p>Excluded {data.domainReview.omittedGridPoints} grid points outside the air volume.</p>
+      {data.domain?.footprintM && <details>
+        <summary>Room outline · {data.domain.footprintM.length} corners</summary>
+        <p>Local X and Y in metres</p>
+        <p>{data.domain.footprintM.map(([x,y]) => '(' + x.toFixed(3) + ', ' + y.toFixed(3) + ')').join(' → ')}</p>
+      </details>}
       {!!data.domain?.obstructions.length && <details>
         <summary>Insulated obstructions ({data.domain.obstructions.length})</summary>
         <p>{data.domain.obstructions.map(o => o.elementId).join(', ')}</p>

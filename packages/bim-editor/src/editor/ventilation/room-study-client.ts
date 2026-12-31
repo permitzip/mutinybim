@@ -18,6 +18,7 @@ const summary = z.looseObject({
     airVolumeM3: z.number().positive(), fluidCells: z.int().positive(), omittedGridPoints: index,
   }).optional(),
   domain: z.looseObject({
+    footprintM: z.array(z.tuple([z.number(),z.number()])).min(3).optional(),
     obstructions: z.array(z.looseObject({ elementId: id })).max(128),
   }).optional(),
   timeControl: z.looseObject({

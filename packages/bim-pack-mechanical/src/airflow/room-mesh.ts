@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { activeClassRegistry, classSolidsOf, asElementId, computeAnalysisInputFingerprint, type ModelState } from "@permitzip/bim-kernel";
 import { extractRoomShell } from "./room-shell";
+import { angledFootprint } from "./room-columns";
 import { activeCellIds, roomDomain, type RoomDomain } from "./room-domain";
+export { angledFootprint, domainColumns, type RoomColumn } from "./room-columns";
 export { activeCellIds, axisBreaks, type RoomDomain } from "./room-domain";
 
 export interface RoomMeshSpec {
@@ -43,13 +45,14 @@ export function roomMesh(model: ModelState, spec: RoomMeshSpec): RoomMeshResult 
   const low = shell.originM.map((_,i) => Math.min(...points.map(p => p[i] ?? NaN)));
   const dimensions = low.map((v,i) => Math.max(...points.map(p => p[i] ?? NaN)) - v);
   const volume = dimensions.reduce((a,b) => a * b, 1);
-  if (shell.surfaces.some(s => !s.normal.some(n => Math.abs(n) > 1 - 1e-10))) {
-    return { refused: "Select an axis-aligned room with vertical walls and a flat ceiling." };
+  if (shell.surfaces.some(({normal:[x,y,z]}) => Math.abs(z) > 1e-10 && Math.hypot(x,y) > 1e-10)) {
+    return { refused: "Select a room with vertical walls and a flat ceiling." };
   }
   const originM = shell.originM.map((v,i) => v + (low[i] ?? NaN));
   const box = boxMesh(spec, originM, dimensions);
   if (!box.mesh) return box;
-  const rectangular = shell.isConvex && Math.abs(volume - shell.volumeM3) <= 1e-8 * volume;
+  const rectangular = shell.isConvex && Math.abs(volume - shell.volumeM3) <= 1e-8 * volume &&
+    shell.surfaces.every(({normal:[x,y]}) => Math.abs(x) <= 1e-10 || Math.abs(y) <= 1e-10);
   let domain: RoomDomain | undefined;
   try {
     domain = roomDomain(model,shell,originM,dimensions,rectangular);
@@ -123,6 +126,7 @@ export const roomMeshRead: MechanicalPackRead = {
 /** Bind a release to its exact air volume, including every solid placement. */
 export function roomFieldBinding(model: ModelState, field: {
   modelId: string; revision: number; spaceId: string; activeCells?: readonly number[];
+  footprintM?: readonly (readonly number[])[];
   frames?: readonly { terminals?: readonly {
     openingId?: string; travel?: number; patch: string; fromM: readonly number[]; toM: readonly number[]; band?: string;
   }[] }[];
@@ -141,6 +145,13 @@ export function roomFieldBinding(model: ModelState, field: {
   const { shell } = extractRoomShell(model, spaceId);
   const moving = field.frames?.[0]?.terminals?.filter(p => p.travel !== undefined && p.band === "low") ?? [];
   const ids = [asElementId(spaceId)];
+  if (mesh.domain && angledFootprint(mesh.domain)) {
+    const ring = field.footprintM;
+    if (ring?.length !== mesh.domain.footprintM.length ||
+        mesh.domain.footprintM.some((p,i) => p.some((v,d) => v !== ring[i]?.[d]))) {
+      throw Error("Check the angled footprint against the saved room.");
+    }
+  } else if (field.footprintM !== undefined) throw Error("Unexpected angled footprint on a rectilinear room.");
   if (mesh.domain) {
     const active = activeCellIds(mesh.domain,widths);
     if (field.activeCells?.length !== active.length || active.some((v,i) => field.activeCells?.[i] !== v)) {

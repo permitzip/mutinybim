@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { activeCellIds, axisBreaks, roomFieldBinding, roomMesh, type RoomMeshSpec } from "../src/airflow/room-mesh";
+import { activeCellIds, angledFootprint, axisBreaks, domainColumns, roomFieldBinding, roomMesh, type RoomMeshSpec } from "../src/airflow/room-mesh";
 import { boxMesh } from "../src/airflow/room-mesh";
 import { DEFAULT_SETTINGS, asElementId, asRevision, type BimElement, type Column, type Component, type ModelState, type Wall } from "@permitzip/bim-kernel";
 const spec: RoomMeshSpec = { spaceId: "s", maxCellM: 0.5, maxCells: 1000 };
@@ -75,7 +75,6 @@ it("keeps an empty box, excludes a body in the recess and refuses inexact geomet
   const outside = {...desk,position:{x:13500,y:-500}};
   expect(roomMesh(study(shape,outside),spec).mesh?.domain?.obstructions).toEqual([]);
   expect(roomMesh(study(shape,{...desk,rotationDeg:30}),spec).refused).toMatch(/desk/);
-  expect(roomMesh(study([[0,0],[4,0],[3,3],[0,3]]),spec).refused).toMatch(/axis-aligned/);
   const cabinet = {...desk,category:"casework",position:{x:11500,y:-1500},size:{x:1000,y:3000},height:2500,
     placement: {kind:"point" as const,position:{x:11500,y:-1500},levelId,offsetMm:0,rotationDeg:0}};
   const domain = roomMesh(study(box,cabinet),spec).mesh?.domain;
@@ -93,4 +92,46 @@ it("keeps a freestanding partition but never extrudes a profiled wall to its max
   expect(body).toEqual([{elementId:"screen",fromM:[1,0.9,0],toM:[3,1.1,1.5]}]);
   const bodyProfile = [{atMm:0,baseMm:0,topMm:1000},{atMm:2000,baseMm:0,topMm:1500}];
   expect(roomMesh(study(box,{...wall,bodyProfile}),spec).refused).toMatch(/screen/);
+});
+
+it("binds clipped cells and an interior solid to the translated angled room", () => {
+  const model = study([[0,0],[4,0],[3,3],[0,3]],desk);
+  const {mesh,refused} = roomMesh(model,spec);
+  if (!mesh?.domain) throw Error(refused ?? "Missing angled footprint.");
+  expect(mesh.originM).toEqual(field.originM);
+  expect(mesh.blockMeshDict).toBeUndefined();
+  expect(angledFootprint(mesh.domain)).toBe(true);
+  const columns = domainColumns(mesh.domain,field.widths);
+  expect(columns).toHaveLength(12);
+  // The centre of cell 11 falls outside the sloping edge. Its triangular
+  // corner still carries heat and uses its own centroid for sampling.
+  expect(columns[11]?.polygonM).toHaveLength(3);
+  expect(columns[11]?.areaM2).toBeCloseTo(1/6,10);
+  expect(columns[11]?.centreM[0]).toBeCloseTo(3+1/9,10);
+  expect(columns[11]?.centreM[1]).toBeCloseTo(2+1/3,10);
+  const activeCells = activeCellIds(mesh.domain,field.widths);
+  expect(activeCells).toHaveLength(35);
+  expect(activeCells).not.toContain(16);
+  const volume = activeCells.reduce((sum,id) =>
+    sum+(columns[id%12]?.areaM2 ?? 0)*(field.widths[2]?.[Math.floor(id/12)] ?? 0),0);
+  expect(volume).toBeCloseTo((4+3)/2*3*2.5-0.5,10);
+  const playback = {...field,activeCells,footprintM:mesh.domain.footprintM};
+  expect(roomFieldBinding(model,playback)).toBeTruthy();
+  expect(() => roomFieldBinding(model,{...field,activeCells})).toThrow(/footprint/);
+  expect(() => roomFieldBinding(model,{...playback,footprintM:box})).toThrow(/footprint/);
+  expect(() => roomFieldBinding(model,{...playback,activeCells:activeCells.slice(1)})).toThrow(/active cells/);
+  expect(() => roomFieldBinding(study(box),playback)).toThrow(/footprint/);
+});
+
+it("clips rotated sides and a reentrant plan without filling gaps between adjacent indices", () => {
+  for (const {outline,area} of [
+    {outline:[[0,1],[2,0],[4,1],[2,3]],area:6},
+    {outline:[[0,0],[4,0],[4,1],[3,2],[2,1],[2,3],[0,3]],area:9},
+  ]) {
+    const {mesh,refused} = roomMesh(study(outline),spec);
+    if (!mesh?.domain) throw Error(refused ?? "Missing polygonal room.");
+    const cells = domainColumns(mesh.domain,field.widths);
+    expect(cells.reduce((sum,c) => sum+(c?.areaM2 ?? 0),0)).toBeCloseTo(area,10);
+    expect(activeCellIds(mesh.domain,field.widths,cells)).toHaveLength(3*cells.filter(Boolean).length);
+  }
 });

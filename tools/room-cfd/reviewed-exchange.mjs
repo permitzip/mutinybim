@@ -16,6 +16,7 @@ import { loopDifferences } from "./air-loop-report.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { domainFaces } from "./domain-faces.mjs";
+import { angledFootprint } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { domainCore, domainGrid } from "./domain-grid.mjs";
 import { domainProbes, occupiedPoints } from "./occupied-sampling.mjs";
 import { faceLedger } from "./face-ledger.mjs";
@@ -157,8 +158,10 @@ export function roomSnapshot(plan,current) {
   if (domain) {
     receipt.domain = domain;
     receipt.domainReview = domainReview;
-    receipt.protocol = {...receipt.protocol,version:7,
-      scope:"Orthogonal room. Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
+    const angled = angledFootprint(domain);
+    receipt.protocol = {...receipt.protocol,version:angled ? 8 : 7,
+      scope:(angled ? "Angled walls use clipped prisms. Check diagonal cell sizes and mesh quality. " : "Orthogonal room. ")+
+        "Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
         "occupied probes, and 4/6-layer refinement at the outermost walls. "+
         (receipt.protocol===protocol ? "Passive laminar study. Research only." : receipt.protocol.scope)};
     const zones = Object.keys(epJSON.Zone);
