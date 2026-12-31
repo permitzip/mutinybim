@@ -192,14 +192,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("wood-floor-framing"),
   },  {
     name: "structural.frameRoof",
-    summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls the rafters bear on (supports, never inferred), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing on a listed wall, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, \"rafters\" (a valley rafter up each valley carries the jacks of both roofs) or \"overbuilt\" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a wall top that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, component and part.",
-    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "valley", "valley rafter", "intersecting roofs", "cross gable", "dormer", "overbuilt", "rafter tie", "collar tie", "purlin", "gambrel", "mansard", "dutch hip", "dutch gable", "roof break", "curb", "flat top", "sloped floor", "ramp", "trusses", "truss fit", "residential", "derived", "regenerate"],
+    summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls or beams the rafters bear on (supports, never inferred, with ids distinct from framing keys such as RG1 or R1), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing width and seat height on a listed wall or beam, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, \"rafters\" (a valley rafter up each valley carries the jacks of both roofs) or \"overbuilt\" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a support that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, beam, component and part.",
+    topics: ["structural", "wood", "roof framing", "beam support", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "valley", "valley rafter", "intersecting roofs", "cross gable", "dormer", "overbuilt", "rafter tie", "collar tie", "purlin", "gambrel", "mansard", "dutch hip", "dutch gable", "roof break", "curb", "flat top", "sloped floor", "ramp", "trusses", "truss fit", "residential", "derived", "regenerate"],
     signature: "frameRoof(ctx: ScriptContext, spec: FrameRoofSpec): string",
     example: kitExampleSource("wood-roof-framing"),
   },
   {
     name: "structural.roofFraming",
-    summary: "Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and bearing walls; findings; whether it is complete, saved and stale. Read only.",
+    summary: "Read a roof's framing as it is now, by framing set id or roof id: its planes (slope and uphill direction), members with stable ids, keys, roles, sizes, cut lengths and slopes, what each end bears on, horizontal span, seat at each end, heel and overhang; the schedule by role and size; the cut list with pitch; openings with their plies; trusses with their marks, supplier and supporting walls or beams; findings; whether it is complete, saved and stale. Read only.",
     topics: ["structural", "wood", "roof framing", "schedule", "cut list", "pitch", "seat", "heel", "members", "trusses", "findings", "complete", "stale"],
     signature: "roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo",
     example: kitExampleSource("wood-roof-framing"),
@@ -249,14 +249,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions to steel or concrete members handed off. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.",
+    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions handed off to modeled beams or columns. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
   },
   {
     name: "structural.gravityTransferOf",
-    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed to steel or concrete members; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
+    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
     topics: ["structural", "gravity", "load path", "reactions", "foundation reactions", "equilibrium", "schedule", "findings", "proposals", "verified", "geometric", "stale"],
     signature: "gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -1577,7 +1577,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.siteClimate",
-    summary: "The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). Show `warning` beside any number that uses the zone.",
+    summary: "The climate zone every thermal read uses for this model's site, and where it came from: `authored` (site.climate.climateZone), `weather_station` (the pinned built-in station), `nearest_reference_station` (estimated from the site's latitude/longitude, within 150 km), or `assumed_default` (4A, with a loud CLIMATE ZONE NOT SET warning). `warning` also gives the distance when the site's weather station is over 150 km away, and says when it can't tell, such as for a custom weather file. Show it beside any number that uses the climate.",
     topics: ["thermal", "climate zone", "climate", "latitude", "longitude", "weather", "station", "assumed", "warning", "ashrae 169", "iecc"],
     signature: "siteClimate(ctx: ScriptContext): ResolvedSiteClimate",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const climate = thermal.siteClimate(ctx);\n    ctx.report("Site climate", { zone: climate.climateZone, source: climate.source, warning: climate.warning ?? null });\n  },\n});\n`,
@@ -3209,7 +3209,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "overhead_parts_drawn" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "equipment_below_bottom" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "overhead_parts_drawn" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -3293,6 +3293,42 @@ export interface IndexCheckReport {
 }
 /** The zoning controls a site summary lists, in print order. */
 export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
+export type SiteSummaryUnits = "imperial" | "metric";
+export type SiteSummaryCarbonDeclaredUnit = "kg" | "m3" | "m2";
+/** One material's private A1–A3 embodied carbon factor, never stored in the model. */
+export interface SiteSummaryCarbonFactor {
+  readonly kgCO2ePerUnit: number; readonly declaredUnit: SiteSummaryCarbonDeclaredUnit;
+  readonly factorId?: string; readonly source?: string; readonly densityKgPerM3?: number;
+}
+/** Caller-supplied private factor set evaluated against layerTakeoff in memory only. */
+export interface SiteSummaryCarbonFactorSource {
+  readonly source: string; readonly version?: string; readonly verified?: boolean;
+  readonly factors: Readonly<Record<string, SiteSummaryCarbonFactor>>;
+}
+export interface SiteSummaryCarbonRead {
+  readonly source: string; readonly version?: string; readonly verified?: boolean;
+  readonly totalKgCO2e: number; readonly factoredLineCount: number; readonly totalLineCount: number;
+  readonly factoredAreaM2: number; readonly totalAreaM2: number;
+  readonly notMeasuredElementCount?: number; readonly thicknessMismatchCount?: number;
+  readonly unfactoredMaterials?: readonly string[];
+}
+export type SiteSummaryCarbonSpec =
+  | SiteSummaryCarbonFactorSource
+  | { readonly source: string; readonly version?: string; readonly verified?: boolean; readonly estimate: Omit<SiteSummaryCarbonRead, "source" | "version" | "verified"> };
+export interface SiteSummaryOptionRow {
+  readonly option: string; readonly label: string;
+  readonly changedIds: readonly string[]; readonly skippedIds: readonly string[];
+  readonly energy?: { readonly siteEuiKbtuPerFt2Yr: number; readonly siteEuiKwhPerM2Yr: number; readonly annualSiteKwh: number; readonly peakCoolingW: number; readonly source: string };
+  readonly quantities?: readonly { readonly label: string }[];
+  readonly cost?: { readonly sourceId: string; readonly currency: string; readonly totalMinor: number; readonly deltaMinor: number; readonly unpriced: readonly string[] };
+  readonly carbon?: SiteSummaryCarbonRead;
+  readonly notCompared: readonly { readonly metric: string; readonly reason: string }[];
+}
+export interface SiteSummaryOptionsRead {
+  readonly basis: { readonly modelId: string; readonly revision: number; readonly overlayDigests: Readonly<Record<string, string>> };
+  readonly baseline: SiteSummaryOptionRow; readonly rows: readonly SiteSummaryOptionRow[]; readonly warnings: readonly string[];
+}
+export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
 /** Where a control's limit comes from. Only verified: true prints as checked. */
 export interface SiteSummarySource { readonly source: string; readonly verified?: boolean }
 /** computed: worked from the model and stated inputs. not_set: an input is missing, so no figure. unverified: a figure whose source is not checked. withheld: worked but not printed. not_estimated: no read exists. */
@@ -3303,24 +3339,28 @@ export interface SiteSummaryRow {
   readonly limit: string | null;
   /** The figure as printed, or the state in words when there is none. */
   readonly value: string;
+  /** Column values in print order for multi-column blocks (such as options). */
+  readonly values?: readonly string[];
   readonly result: "meets" | "does_not_meet" | null; readonly source: string; readonly state: SiteSummaryState;
 }
 export interface SiteSummaryBlock {
-  readonly name: "zoning" | "yield" | "cost" | "carbon"; readonly title: string;
+  readonly name: "zoning" | "yield" | "cost" | "carbon" | "options"; readonly title: string;
+  readonly columns?: readonly string[];
   /** not_set if any row is not set, else unverified, not_estimated or withheld if any row is, else computed. */
   readonly state: SiteSummaryState; readonly rows: readonly SiteSummaryRow[]; readonly notes: readonly string[];
 }
 export interface SiteSummary {
   readonly schema: "site-summary/1";
+  readonly units: SiteSummaryUnits;
   readonly basis: { readonly modelId: string; readonly revision: number };
   readonly parcel: { readonly id: string; readonly name: string; readonly district: string } | null;
-  /** Zoning, yield, cost and carbon, in that order. */
+  /** Zoning, yield, cost, carbon, and optional side-by-side options, in that order. */
   readonly blocks: readonly SiteSummaryBlock[];
   /** No verdict, the model revision the figures were read at, and where the print hash comes from. */
   readonly footer: readonly string[];
 }
 export interface SiteSummarySheetSpec {
-  /** The new sheet's number, like "G-011". */
+  /** The sheet's number, like "G-011". */
   readonly number: string;
   /** Default "SITE SUMMARY". */
   readonly name?: string; readonly id?: string;
@@ -3332,8 +3372,16 @@ export interface SiteSummarySheetSpec {
   readonly proForma?: ProFormaInput;
   /** Set true to save amounts in visible sheet notes. By default the sheet withholds them. */
   readonly showAmounts?: boolean;
+  /** Private A1–A3 embodied carbon factors or pre-computed read; never stored in the model. Omitted: prints "Not estimated". */
+  readonly carbon?: SiteSummaryCarbonSpec;
+  /** Optional side-by-side design option comparison (1 to 3 options beside baseline), either a checks.compareOptions result or its inputs. */
+  readonly options?: SiteSummaryOptionsSpec;
+  /** Display unit system ("imperial" default, or "metric"). */
+  readonly units?: SiteSummaryUnits;
+  /** When true, update an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. */
+  readonly refresh?: boolean;
 }
-export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string };
+export type SiteSummarySheet = SiteSummary & { readonly sheetId: string; readonly number: string; readonly refreshed: boolean };
 export type ChangeSummarySource = "version_delta" | "quantity_change";
 export type ChangeSummaryCostState = "computed" | "partial" | "not_set" | "withheld" | "unpriced";
 export type ChangeSummaryCarbonState = "computed" | "partial" | "not_estimated";
@@ -6267,6 +6315,68 @@ export interface FitWallsSpec {
   readonly faceTolerance?: Measure;
   readonly gap?: Measure;
 }
+export type HorizontalPlaneRole = "floor" | "ceiling" | "horizontal";
+export interface FitHorizontalPlanesSpec {
+  readonly link: string;
+  readonly minElevation?: Measure;
+  readonly maxElevation?: Measure;
+  readonly binHeight?: Measure;
+  readonly minPoints?: number;
+  readonly minArea?: Measure | number;
+  readonly gridCell?: Measure;
+  readonly level?: string;
+}
+/** A horizontal plane building.fitHorizontalPlanes proposes: outline goes straight into building.floor or building.ceiling. */
+export interface HorizontalPlaneCandidate {
+  readonly elevation: Measure;
+  readonly elevationMm: number;
+  readonly residualMm: number;
+  readonly pointCount: number;
+  readonly bounds: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+  readonly outline: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly outlineMm: readonly { readonly x: number; readonly y: number }[];
+  readonly areaMm2: number;
+  readonly confidence: number;
+  readonly role: HorizontalPlaneRole;
+}
+export type WallOpeningKind = "door" | "window" | "opening";
+export interface FitWallOpeningsWallInput {
+  readonly from: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly to: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly thicknessMm?: number;
+  readonly baseElevationMm?: number;
+  readonly heightMm?: number;
+}
+export interface FitWallOpeningsSpec {
+  readonly link: string;
+  readonly wall: string | FitWallOpeningsWallInput;
+  readonly band?: Measure;
+  readonly minWidth?: Measure;
+  readonly minHeight?: Measure;
+  readonly gridStep?: Measure;
+  readonly maxDensityRatio?: number;
+}
+export interface WallOpeningCandidate {
+  readonly alongMm: number;
+  readonly widthMm: number;
+  readonly sillMm: number;
+  readonly heightMm: number;
+  readonly headMm: number;
+  readonly confidence: number;
+  readonly kind: WallOpeningKind;
+  readonly surroundingPoints: number;
+  readonly gapPoints: number;
+}
+export interface WallOpeningsReport {
+  readonly link: string;
+  readonly wallId: string | null;
+  readonly wallLengthMm: number;
+  readonly wallHeightMm: number;
+  readonly pointCount: number;
+  readonly coverage: number;
+  readonly unmeasuredSpans: readonly { readonly fromMm: number; readonly toMm: number }[];
+  readonly openings: readonly WallOpeningCandidate[];
+}
 export interface ScanDeviationSpec {
   readonly link: string;
   readonly walls: readonly string[];
@@ -8573,7 +8683,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[] }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -8771,7 +8881,7 @@ export interface RouteSpec {
   height?: Measure; points: { x: Measure; y: Measure; height?: Measure; /** How the height change at this point is made, over the route's riseStyle. */ riseStyle?: "vertical" | "45" | "60" | "22.5"; /** This point's elbow: { family, params? }, or the family id alone. */ fitting?: { family: string; params?: Record<string, number | string> } | string }[]; from?: RouteEnd; to?: RouteEnd;
   riseStyle?: "vertical" | "45" | "60" | "22.5" | "vertices"; turnAtStart?: boolean; capEnd?: boolean; zone?: string; /** Per slot { family, params? }, or the family id alone as shorthand for { family }. */ fittings?: { [slot in keyof NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>]?: NonNullable<Extract<EditCommand, { type: "route_run" }>["fittings"]>[slot] | string }; slope?: Slope; flow?: "with_points" | "against_points"; pumped?: boolean; id?: string;
 }
-export interface RouteHandle { readonly prefix: string; segment(n: number): string }
+export interface RouteHandle { readonly prefix: string; segment(n: number): string; readonly startHeight?: Measure; readonly endHeight?: Measure }
 export interface RiserCollection {
   readonly elementIds: readonly string[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[];
   readonly takeoffIds: readonly string[]; readonly stubIds: readonly string[]; readonly connectedTakeoffIds: readonly string[];
@@ -9197,7 +9307,9 @@ export interface RemoveOpeningSpec { host: string; at: PlanPoint }
 export interface SlabEdgeSpec { id?: string; edge?: number; edges?: number; width: Measure; depth: Measure; profile?: "rectangular" | "tapered"; bottomWidth?: Measure }
 export interface SlabEdgesRead { readonly slabId: string; readonly edges: readonly { readonly edge: number; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly length: Measure }[]; readonly thickenings: readonly { readonly id: string; readonly profile: "rectangular" | "tapered"; readonly width: Measure; readonly depth: Measure; readonly bottomWidth?: Measure; readonly state: "bound" | "unresolved" | "invalid"; readonly reason?: string; readonly edges: readonly number[]; readonly volume: Measure }[]; readonly slabVolume: Measure; readonly thickeningVolume: Measure; readonly totalVolume: Measure }
 export interface PlanAreaRead { readonly elementId: string; readonly kind: string; readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly holes: readonly (readonly { readonly x: number; readonly y: number }[])[]; readonly grossArea: Measure; readonly holesArea: Measure; readonly netArea: Measure }
-export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; hole?: OpeningHoleReach; values?: Record<string, string | number | boolean>; id?: string }
+/** What a sill is measured from: the wall's base under the opening (the default), or the wall's level. */
+export type SillFrom = "wall_base" | "level";
+export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; sillFrom?: SillFrom; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; hole?: OpeningHoleReach; values?: Record<string, string | number | boolean>; id?: string }
 export type OpenMotion =
   | { readonly pivotMm: { readonly x: number; readonly y: number }; readonly angleDeg: number; readonly foldTowardMm?: { readonly x: number; readonly y: number } }
   | { readonly shiftMm: { readonly x: number; readonly y: number; readonly z: number } };
@@ -9268,6 +9380,8 @@ export interface PlanViewSpec {
   hideUnplacedMarks?: boolean;
   level: string; name: string; discipline?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited"; viewBottom?: Measure; viewDepth?: Measure;
+  /** Floor plans: also draw this level's own equipment below the view bottom and its depth, and nothing from the floors below. Default false. */
+  equipmentBelowBottom?: boolean;
   /** By discipline, "Plumbing / Domestic Water" nests under the matching Plumbing heading. */
   browserGroup?: string; sortOrder?: number; viewTemplate?: string;
   detailLevel?: "coarse" | "medium" | "fine";
@@ -9316,6 +9430,8 @@ export interface ViewChanges {
   /** "Discipline heading / Subfolder" nests under a matching heading. A plain label stays top-level. null clears. A folder or sort change on its own preserves sheet placement. */
   browserGroup?: string | null; sortOrder?: number | null;
   viewBottom?: Measure | null; viewDepth?: Measure; showFloorUnderlay?: boolean;
+  /** Floor plans: also draw this level's own equipment below the view bottom and its depth, and nothing from the floors below. Default false. */
+  equipmentBelowBottom?: boolean;
   /** Sections and elevations: "material" fills each layer of a cut wall, slab or roof by its own material, at fine detail and 1:50 or larger. Default "solid". */
   cutFill?: "solid" | "material";
   /** Sections: also outline embedded steel past the cut, inside the concrete it goes through, at medium or fine detail and 1:32 or larger. Default false. */
@@ -9427,6 +9543,8 @@ export interface ViewTemplateSpec {
   discipline?: string; browserGroup?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited";
   viewBottom?: Measure; viewDepth?: Measure; showFloorUnderlay?: boolean;
+  /** Floor plans: also draw this level's own equipment below the view bottom and its depth, and nothing from the floors below. Default false. */
+  equipmentBelowBottom?: boolean;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
   /** Shaded styles: the materials' own colors (default) or gray. */
@@ -9502,6 +9620,11 @@ export interface Camera3dSpec {
   fovDeg?: number; orthoHeight?: Measure; projection?: "perspective" | "orthographic";
 }
 export interface View3dSpec extends Camera3dSpec {
+  /** Save a Walk photo in this model. Give a project fileId or a small inline picture uri. The pose supplies the perspective camera. */
+  walkPhoto?: {
+    image: { name: string; mime: "image/png" | "image/jpeg"; fileId?: string; uri?: string };
+    pose: { feetMm: { x: number; y: number; z: number }; eyeHeightMm: number; yawRad: number; pitchRad: number; fovDeg: number; behind: boolean; flying: boolean; crouched: boolean };
+  };
   name: string; fitElements?: readonly string[]; fitRegion?: { min: Point3Spec; max: Point3Spec };
   cropBox?: CropBox3dSpec; cropView?: boolean; showCropBox?: boolean; id?: string;
 }
@@ -10620,8 +10743,8 @@ export interface FallHazardSurface { readonly id: string; readonly kind: "slab" 
 export interface FallHazardReport { readonly basis: { readonly guardHeightMm: number; readonly minDropMm: number; readonly reachMm: number; readonly bandMm: number; readonly maxGapMm: number; readonly minOpeningMm: number; readonly nearMm?: number; readonly stages: boolean }; readonly checked: readonly string[]; readonly surfaces: readonly FallHazardSurface[]; readonly skipped: readonly { readonly id: string; readonly reason: string }[]; readonly unstaged: readonly string[]; readonly summary: { readonly runs: number; readonly unguardedMm: number; readonly noGuardMm: number; readonly lowGuardMm: number; readonly constructionOnlyRuns: number; readonly constructionOnlyMm: number; readonly openings: number; readonly openingHazards: number; readonly constructionOnlyOpenings: number; readonly smallOpenings: number }; readonly edges: readonly FallHazardEdge[]; readonly openings: readonly FallHazardOpening[]; readonly truncated: boolean; readonly note: string; }
 /** The kinds of detail the constructability rule set counts, in this order. */
 export type ConstructabilityCategory = "gap at structure" | "through the shell" | "opening conflict" | "no service clearance" | "blocked door" | "unsupported" | "open end";
-/** checks.constructability: levels (names or ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), includeLinked. An empty levels or categories list is refused. */
-export interface ConstructabilitySpec { readonly levels?: readonly string[]; readonly categories?: readonly ConstructabilityCategory[]; readonly minSeverity?: "error" | "warning" | "info"; readonly maxFindings?: number; readonly includeLinked?: boolean; }
+/** checks.constructability: levels (names or ids; others counted in outside), categories, minSeverity, maxFindings (0 to 1000, default 200; counts cover every finding), includeLinked, stage ("author" | "review" | "issue" for per-stage severity floors). An empty levels or categories list is refused. */
+export interface ConstructabilitySpec { readonly levels?: readonly string[]; readonly categories?: readonly ConstructabilityCategory[]; readonly minSeverity?: "error" | "warning" | "info"; readonly maxFindings?: number; readonly includeLinked?: boolean; readonly stage?: CheckStage; }
 /** One finding: pass an elementIds entry to documents.addQuestion to raise an RFI on it. level is the level's name or "(no level)"; at in feet when the rule measured a point. severityFrom and setBy are present when a firm or project setting changed the severity. */
 export interface ConstructabilityFinding { readonly id: string; readonly rule: string; readonly category: ConstructabilityCategory; readonly severity: "error" | "warning" | "info"; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly elementIds: readonly string[]; readonly level: string; readonly message: string; readonly at?: { readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; }
 export interface ConstructabilityLevelRow { readonly level: string; readonly total: number; readonly byCategory: Readonly<Record<ConstructabilityCategory, number>>; }
@@ -10727,36 +10850,38 @@ export interface AnchorPointSet {
 }
 /** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
 export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone" | "minSlabCover"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
+/** Run domains supported by prefab spools (pipe and closed sheet-metal duct). */
+export type SpoolDomain = "pipe" | "duct";
 /** One row of a fabricator's fitting take-out table (typed lengths). At least family or fittingType is required. */
-export interface SpoolTakeoutEntryInput { readonly family?: string; readonly fittingType?: "elbow" | "tee" | "wye" | "transition" | "cap" | "accessory" | "tap"; readonly nominal?: Measure; readonly branchNominal?: Measure; readonly takeout: Measure; readonly runHalf?: Measure; readonly branchTakeout?: Measure; readonly portTakeouts?: Readonly<Record<string, Measure>>; }
+export interface SpoolTakeoutEntryInput { readonly family?: string; readonly fittingType?: "elbow" | "tee" | "wye" | "transition" | "cap" | "offset" | "accessory" | "tap"; readonly nominal?: Measure; readonly branchNominal?: Measure; readonly width?: Measure; readonly height?: Measure; readonly diameter?: Measure; readonly takeout: Measure; readonly runHalf?: Measure; readonly branchTakeout?: Measure; readonly portTakeouts?: Readonly<Record<string, Measure>>; }
 /** Explicit fabricator take-out override table for spool cut lengths. */
 export interface SpoolTakeoutTableInput { readonly name?: string; readonly weldGap?: Measure; readonly entries: readonly SpoolTakeoutEntryInput[]; }
-/** routes.proposeSpools options. maxLength: start a new spool before the segments' centreline length passes it (absent: no limit). splitAtBranches absent: true. splitLongSegments: plan legal field-joint splits along over-long segments (absent: false). startNumber absent: "SP-101". */
+/** routes.proposeSpools options. maxLength: start a new spool before the segments' centreline length passes it (e.g. units.ft(32) for pipe or units.ft(5) / units.m(1.5) for sheet-metal duct joints; absent: no limit). splitAtBranches absent: true. splitLongSegments: plan legal field-joint splits along over-long segments (absent: false). startNumber absent: "SP-101". */
 export interface ProposeSpoolsOptions { readonly maxLength?: Measure; readonly splitAtBranches?: boolean; readonly splitLongSegments?: boolean; readonly startNumber?: string; }
-/** Planned field-joint split points along one over-long pipe segment. */
+/** Planned field-joint split points along one over-long pipe or duct segment. */
 export interface ProposedSplit { readonly segmentId: string; readonly atMm: readonly number[]; readonly points: readonly { readonly x: number; readonly y: number; readonly z: number }[]; readonly pieceLengthsMm: readonly number[]; readonly idPrefixes: readonly string[]; readonly resultingSegmentIds: readonly string[]; }
 /** routes.makeSpools options: planned field-joint splits to apply before assigning spool numbers. */
 export interface MakeSpoolsOptions { readonly splits?: readonly ProposedSplit[]; }
 /** routes.split options. */
 export interface SplitRunOptions { readonly idPrefix?: string; }
-export type SpoolProblemCode = "not_found" | "not_pipe" | "flexible" | "no_length" | "missing_takeout" | "unknown_family" | "too_short" | "longer_than_max" | "broken_link" | "number_in_use";
+export type SpoolProblemCode = "not_found" | "not_pipe" | "mixed_domain" | "continuous_bend" | "flexible" | "no_length" | "missing_takeout" | "unknown_family" | "too_short" | "longer_than_max" | "broken_link" | "number_in_use";
 /** Something to check before cutting: named, never dropped. */
 export interface SpoolProblem { readonly code: SpoolProblemCode; readonly elementIds: readonly string[]; readonly message: string; }
-/** A proposed spool: its segments, the fittings that go with it, and the segments' centreline length (mm). */
-export interface ProposedSpool { readonly number: string; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly centrelineMm: number; }
+/** A proposed pipe or duct spool: its domain, segments, the fittings that go with it, and the segments' centreline length (mm). */
+export interface ProposedSpool { readonly number: string; readonly domain?: SpoolDomain; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly centrelineMm: number; }
 /** splits: planned field-joint splits when splitLongSegments is true. skippedNumbers: numbers passed over because a segment outside the proposal already carries them. */
 export interface SpoolProposal { readonly spools: readonly ProposedSpool[]; readonly splits?: readonly ProposedSplit[]; readonly skippedNumbers: readonly string[]; readonly problems: readonly SpoolProblem[]; }
 /** "takeout": centre to centre less each fitting's take-out (default). "centre": centre to centre, no take-out. "fabricator": only entries from takeoutTable (or stored on the system). */
 export type SpoolCutRule = "takeout" | "centre" | "fabricator";
 export interface SpoolTakeoffOptions { readonly cutRule?: SpoolCutRule; readonly takeoutTable?: SpoolTakeoutTableInput; }
-/** One piece of pipe to cut (mm). A segment with a hosted tee or valve gives two or more pieces. */
-export interface SpoolPiece { readonly mark: number; readonly pieceMark: string; readonly segmentId: string; readonly piece: number; readonly size: string; readonly nominalMm: number; readonly cutLengthMm: number; readonly takeoutStartMm: number; readonly takeoutEndMm: number; readonly startStationMm: number; readonly endStationMm: number; }
+/** One straight piece of pipe or duct to cut (mm). Preserves rectangular (widthMm x heightMm), oval (widthMm x heightMm), round (diameterMm) and pipe (nominalMm) dimensions. On pipe, a segment with a hosted tee or valve gives two or more pieces. */
+export interface SpoolPiece { readonly mark: number; readonly pieceMark: string; readonly segmentId: string; readonly piece: number; readonly size: string; readonly shape?: "pipe" | "rect" | "round" | "oval"; readonly nominalMm: number; readonly widthMm?: number; readonly heightMm?: number; readonly diameterMm?: number; readonly cutLengthMm: number; readonly takeoutStartMm: number; readonly takeoutEndMm: number; readonly startStationMm: number; readonly endStationMm: number; }
 export interface SpoolFitting { readonly mark: string; readonly id: string; readonly fittingType: string; readonly label: string; readonly family: string | null; readonly size: string; readonly hostId: string | null; }
-/** shop: welded or made up inside the spool. field: where it meets pipe outside it (to, and that pipe's spool). open: a free end. */
+/** shop: welded, flanged or seamed inside the spool. field: where it meets another spool or equipment outside it (to, and that element's spool). open: a free end. */
 export interface SpoolJoint { readonly kind: "shop" | "field" | "open"; readonly at: string; readonly to?: string; readonly toSpool?: string | null; }
-/** routes.spoolTakeoff: one spool read from the model now. A number no segment carries gives no pieces and a not_found problem. */
-export interface SpoolTakeoff { readonly number: string; readonly cutRule: SpoolCutRule; readonly takeoutTableName?: string; readonly systems: readonly { readonly id: string; readonly name: string }[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly pieces: readonly SpoolPiece[]; readonly fittings: readonly SpoolFitting[]; readonly joints: { readonly shop: number; readonly field: number; readonly open: number; readonly list: readonly SpoolJoint[] }; readonly totalCutLengthMm: number; readonly problems: readonly SpoolProblem[]; }
-/** documents.spoolSheets: the spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. isometric (default true): a locked 3D view of the spool alone beside each block with piece marks, fitting marks and cut-length dimensions (annotateIsometric, default true); stagedContext (default false) reuses #2288 staged graphics (earlier spools greyed halftone, current spool hatched). Needs reads: { all: true } when isometric is true. */
+/** routes.spoolTakeoff: one pipe or duct spool read from the model now. A number no segment carries gives no pieces and a not_found problem; mixed pipe+duct gives mixed_domain. */
+export interface SpoolTakeoff { readonly number: string; readonly domain?: SpoolDomain; readonly cutRule: SpoolCutRule; readonly takeoutTableName?: string; readonly systems: readonly { readonly id: string; readonly name: string }[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly pieces: readonly SpoolPiece[]; readonly fittings: readonly SpoolFitting[]; readonly joints: { readonly shop: number; readonly field: number; readonly open: number; readonly list: readonly SpoolJoint[] }; readonly totalCutLengthMm: number; readonly problems: readonly SpoolProblem[]; }
+/** documents.spoolSheets: the pipe or duct spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. isometric (default true): a locked 3D view of the spool alone beside each block with piece marks, fitting marks and cut-length dimensions (annotateIsometric, default true); stagedContext (default false) reuses #2288 staged graphics (earlier spools greyed halftone, current spool hatched). Needs reads: { all: true } when isometric is true. */
 export interface SpoolSheetsSpec { readonly spools: readonly string[]; readonly firstSheet: string; readonly scheduleSheet?: string; readonly cutRule?: SpoolCutRule; readonly takeoutTable?: SpoolTakeoutTableInput; readonly textSize?: Measure; readonly isometric?: boolean; readonly annotateIsometric?: boolean; readonly stagedContext?: boolean; }
 /** documents.spoolInstallSequence input: assembly name, ordered spool numbers, optional per-spool checkpoints and status cutoff day. */
 export interface SpoolInstallSequenceSpec { readonly assembly: string; readonly spools: readonly string[]; readonly checkpoints?: Readonly<Record<string, InstallStepCheckpointInput>>; readonly on?: string; }
@@ -11109,8 +11234,13 @@ export interface DecisionReview {
   };
   readonly path: CameraPath;
 }
+export type CheckStage = "author" | "review" | "issue";
+export interface StageSeverityFloors { readonly author?: "error" | "warning" | "info"; readonly review?: "error" | "warning" | "info"; readonly issue?: "error" | "warning" | "info"; }
+export interface RuleSettingStagePatch { readonly author?: "error" | "warning" | "info" | null; readonly review?: "error" | "warning" | "info" | null; readonly issue?: "error" | "warning" | "info" | null; }
 export interface ClashCheckSpec {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
+  /** Optional check stage ("author", "review", or "issue") that applies configured per-stage severity floors (raise-only; omitting stage preserves default behavior). */
+  readonly stage?: CheckStage;
   readonly types?: readonly ClashType[];
   /** The lowest severity kept. A severity, not a clash type: "hard" goes in types. */
   readonly minSeverity?: "error" | "warning" | "info";
@@ -11153,8 +11283,8 @@ export interface DoorClearanceSpec {
   readonly maxFindings?: number;
 }
 /** One check rule as checks.rules lists it: the id onlyRules takes, what it flags (with its code clause), and the rule sets that run it. */
-export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly defaultSeverity: "error" | "warning" | "info"; readonly version: number; readonly pack: string; readonly source: "kernel" | "addon"; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue" | "constructability")[]; readonly inRuleset: boolean; readonly enabled: boolean; readonly setBy: readonly ("firm" | "project" | "session")[]; readonly parameters: readonly RuleParamEntry[]; readonly limits?: string; }
-export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability"; readonly pack?: string; readonly ids?: readonly string[]; readonly changedOnly?: boolean; }
+export interface CheckRuleInfo { readonly id: string; readonly title: string; readonly severity: "error" | "warning" | "info"; readonly defaultSeverity: "error" | "warning" | "info"; readonly stages?: StageSeverityFloors; readonly requireAvailable?: boolean; readonly version: number; readonly pack: string; readonly source: "kernel" | "addon"; readonly scope: "element" | "system" | "document" | "edit"; readonly rulesets: readonly ("default" | "coordination" | "documents" | "issue" | "constructability")[]; readonly inRuleset: boolean; readonly enabled: boolean; readonly setBy: readonly ("firm" | "project" | "session")[]; readonly parameters: readonly RuleParamEntry[]; readonly limits?: string; }
+export interface CheckRulesSpec { readonly search?: string; readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability"; readonly pack?: string; readonly ids?: readonly string[]; readonly changedOnly?: boolean; readonly stage?: CheckStage; }
 export interface CompactClashFinding {
   readonly rule: string;
   readonly severity: "error" | "warning" | "info";
@@ -12689,6 +12819,113 @@ export interface RiskReport {
   /** With changes: given counts distinct contributors, changedCount counts edited records when supplied. Contributors may be located in a bucket, unlocated (no room or level), removed (not in the model now, told only with reads.all), notRead (not in a partial read) or outside the filter. */
   readonly changes?: { readonly label: string; readonly given: number; readonly changedCount?: number; readonly located: number; readonly unlocated: number; readonly removed: number; readonly notRead: number; readonly outside: number; readonly unlocatedIds: readonly string[]; readonly removedIds: readonly string[]; readonly notReadIds: readonly string[] };
 }
+export type RiskTrendDirection = "down" | "up" | "unchanged" | "new" | "resolved";
+export type RiskTrendBucketStatus = "kept" | "added" | "removed" | "transient";
+export interface RiskSpatialSnapshot {
+  readonly existingKeys: readonly string[];
+  readonly roomAreas: Readonly<Record<string, number>>;
+  readonly levelAreas: Readonly<Record<string, number>>;
+}
+export interface RiskTrendMilestoneInput {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly report: RiskReport;
+  readonly spatial?: RiskSpatialSnapshot;
+}
+export interface RiskTrendSpec {
+  /** Saved version ids or exact names from the Versions panel (2 to 10, earlier first), matching reads.riskTrend.versions. */
+  readonly versions?: readonly string[];
+  /** Explicit ordered milestone snapshots ({ label, versionId?, revision, report }) computed in-script. */
+  readonly snapshots?: readonly RiskTrendMilestoneInput[];
+  /** At most this many buckets (default 20, at most 200). */
+  readonly maxBuckets?: number;
+}
+export interface RiskTrendMilestone {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly totals: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly unlocatedTotal: number;
+}
+export interface RiskTrendPoint {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly present: boolean;
+  readonly area: number | null;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly density: Readonly<Record<string, number>> | null;
+  readonly deltaTotal: number | null;
+  readonly deltaBySource: Readonly<Record<string, number>> | null;
+  readonly deltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendBucket {
+  readonly key: string;
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly roomId?: string;
+  readonly roomName?: string;
+  readonly roomNumber?: string;
+  readonly status: RiskTrendBucketStatus;
+  readonly points: readonly RiskTrendPoint[];
+  readonly latestTotal: number;
+  readonly latestDensity: number | null;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly netDeltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendLevel {
+  readonly levelId: string;
+  readonly levelName: string;
+  readonly points: readonly RiskTrendPoint[];
+  readonly latestTotal: number;
+  readonly latestDensity: number | null;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly netDeltaDensity: number | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendUnlocatedPoint {
+  readonly label: string;
+  readonly versionId?: string;
+  readonly revision: number;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+  readonly deltaTotal: number | null;
+  readonly deltaBySource: Readonly<Record<string, number>> | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendUnlocated {
+  readonly points: readonly RiskTrendUnlocatedPoint[];
+  readonly latestTotal: number;
+  readonly netDeltaTotal: number | null;
+  readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+  readonly direction: RiskTrendDirection | null;
+}
+export interface RiskTrendReport {
+  readonly bucket: "room" | "level";
+  readonly units: "imperial" | "metric";
+  readonly areaUnit: "sf" | "m²";
+  readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly RiskSource[];
+  readonly milestones: readonly RiskTrendMilestone[];
+  /** Sorted by latest total descending, then peak total descending: a sort, not a score. */
+  readonly buckets: readonly RiskTrendBucket[];
+  readonly omittedBuckets: number;
+  readonly levels: readonly RiskTrendLevel[];
+  readonly unlocated: RiskTrendUnlocated;
+  readonly overall: {
+    readonly latestTotal: number;
+    readonly netDeltaTotal: number | null;
+    readonly netDeltaBySource: Readonly<Record<string, number>> | null;
+    readonly direction: RiskTrendDirection | null;
+  };
+}
 export interface OpenEndDisposition {
   readonly status: ConnectorDispositionStatus;
   readonly source: "instance" | "part_type" | "intake";
@@ -12772,8 +13009,8 @@ export interface RoutingZoneViolation {
 export interface RoutingZoneReport { readonly ruleCount: number; readonly checkedSegments: number; readonly violations: readonly RoutingZoneViolation[]; }
 /** One parameter a rule declares, with the value in force. unit says what a number is in. */
 export interface RuleParamEntry { readonly name: string; readonly type: "number" | "string" | "boolean" | "string_list"; readonly default: number | string | boolean | readonly string[]; readonly value: number | string | boolean | readonly string[]; readonly overridden: boolean; readonly description: string; readonly unit?: string; readonly min?: number; readonly max?: number; readonly options?: readonly string[]; }
-/** What to set on one rule; a part left out keeps what the layer has. null for a part (or a parameter) removes this layer's value, so the layer below or the default applies. */
-export interface RuleSettingSpec { readonly enabled?: boolean | null; readonly severity?: "error" | "warning" | "info" | null; readonly params?: Readonly<Record<string, number | string | boolean | readonly string[] | null>>; /** Why: required when a rule citing a code clause is turned off or made less serious; dropped when enabled or severity change without a new one. */ readonly note?: string | null; }
+/** What to set on one rule; a part left out keeps what the layer has. null for a part (or a parameter) removes this layer's value, so the layer below or the default applies. Stage floors raise severity only; a project layer cannot lower a firm stage floor, disable a firm-staged/required rule, or clear requireAvailable below firm true. */
+export interface RuleSettingSpec { readonly enabled?: boolean | null; readonly severity?: "error" | "warning" | "info" | null; readonly stages?: RuleSettingStagePatch | null; readonly requireAvailable?: boolean | null; readonly params?: Readonly<Record<string, number | string | boolean | readonly string[] | null>>; /** Why: required when a rule citing a code clause is turned off or made less serious; dropped when enabled or severity change without a new one. */ readonly note?: string | null; }
 /** checks.configureRules: settings by rule id (null removes the layer's setting for that rule), for the project (default) or the firm. */
 export interface ConfigureRulesSpec { readonly layer?: "project" | "firm"; readonly rules: Readonly<Record<string, RuleSettingSpec | null>>; readonly replace?: boolean; readonly note?: string; }
 export interface ConfigureRulesResult { readonly layer: "project" | "firm"; readonly changed: readonly string[]; readonly rules: readonly CheckRuleInfo[]; }
@@ -13041,7 +13278,7 @@ export interface ScriptExportRequest {
   readonly label: string;
   readonly fileName?: string;
   readonly recordEvidenceIds?: readonly string[];
-  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  /** IFC only. IFC4 requires the whole model or one level (scope: { level }) and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as IFC work schedules (planned + baseline, dates, Completion, nested split segments, links and assigned elements). metadata.counts gains workSchedules, tasks, milestones, nestedTasks, baselineTasks, taskSequences and taskAssignments. */
   readonly include4d?: boolean;
@@ -13300,7 +13537,7 @@ export interface ExportModelSpec {
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
   readonly recordEvidenceIds?: readonly string[];
-  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  /** IFC only. IFC4 requires the whole model or one level (scope: { level }) and a supported coordination profile. Defaults to IFC4X3_ADD2. */
   readonly schema?: "IFC4" | "IFC4X3_ADD2";
   /** IFC only, the whole model in IFC4X3_ADD2: also write the construction stages as IFC work schedules (planned + baseline, dates, Completion, nested split segments, links and assigned elements). metadata.counts gains workSchedules, tasks, milestones, nestedTasks, baselineTasks, taskSequences and taskAssignments. */
   readonly include4d?: boolean;
@@ -13707,23 +13944,47 @@ export interface ConflictRow {
   readonly askOf: string; readonly status: string; readonly elementIds: readonly string[]; readonly elements: readonly string[];
 }
 export interface ConflictTable { readonly rows: readonly ConflictRow[]; readonly text: string }
+export interface UnderlayControlPointInput {
+  readonly benchmarkId: string;
+  readonly source: { readonly x: number; readonly y: number; readonly z?: number };
+}
+export interface UnderlayControlResidual {
+  readonly dxMm: number; readonly dyMm: number; readonly dzMm: number;
+  readonly radialMm: number; readonly distance3dMm: number;
+}
+export type UnderlayControlPointStatus = "within_tolerance" | "outside_tolerance" | "missing_source_point" | "missing_benchmark";
+export interface UnderlayControlPointResult {
+  readonly benchmarkId: string;
+  readonly status: UnderlayControlPointStatus;
+  readonly actualSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
+  readonly expectedSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
+  readonly residualMm?: number;
+  readonly deltaMm?: UnderlayControlResidual;
+}
+export interface UnderlayHeldOutSummary {
+  readonly status: "passed" | "failed" | "incomplete";
+  readonly toleranceMm: number; readonly count: number; readonly evaluatedCount: number;
+  readonly withinToleranceCount: number; readonly outsideToleranceCount: number; readonly missingCount: number;
+  readonly rmsRadialMm: number | null; readonly rms3dMm: number | null;
+  readonly maxRadialMm: number | null; readonly max3dMm: number | null;
+  readonly points: readonly UnderlayControlPointResult[];
+}
 export interface UnderlayControlReviewSpec {
   readonly underlayId: string; readonly crsCode: string; readonly horizontalDatum: string; readonly verticalDatum: string;
   readonly tolerance: Measure;
-  readonly controls: readonly { readonly benchmarkId: string; readonly source: { readonly x: number; readonly y: number; readonly z?: number } }[];
+  readonly controls: readonly UnderlayControlPointInput[];
+  /** Independent held-out check points NOT used to calibrate the underlay (1 to 32 points, disjoint from controls). */
+  readonly heldOut?: readonly UnderlayControlPointInput[];
+  /** Optional explicit tolerance for held-out check points (defaults to tolerance). */
+  readonly heldOutTolerance?: Measure;
   readonly expectedBasisDigest?: string;
 }
 export interface UnderlayControlReview {
   readonly modelRevision: number; readonly underlayId: string; readonly basisDigest: string;
   readonly status: "aligned" | "mismatch" | "insufficient_controls" | "stale_basis";
-  readonly sourceEvidence: "stored_underlay_vectors"; readonly sourceUnit: string; readonly toleranceMm: number;
-  readonly controls: readonly {
-    readonly benchmarkId: string;
-    readonly status: "within_tolerance" | "outside_tolerance" | "missing_source_point" | "missing_benchmark";
-    readonly actualSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
-    readonly expectedSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
-    readonly residualMm?: number;
-  }[];
+  readonly sourceEvidence: "stored_underlay_vectors" | "caller_image_pixels"; readonly sourceUnit: string; readonly toleranceMm: number;
+  readonly controls: readonly UnderlayControlPointResult[];
+  readonly heldOut?: UnderlayHeldOutSummary;
 }
 /** One line of a linked DXF or DWG, given by its two ends in drawing units, placed as an unfilled wall opening. */
 export interface OpeningFromCadSpec {
@@ -13893,6 +14154,12 @@ export interface PlanReadPoint {
 }
 /** Why a wall candidate was read: both faces found, a short break bridged, one line meeting walls at both ends (thickness assumed), or one line on a named wall layer (thickness assumed). */
 export type PlanWallConfidence = "paired" | "single_face" | "gap_closed" | "layer_only";
+/** How strong the drawing evidence is for a detected door or window. */
+export type PlanOpeningConfidence = "high" | "medium";
+/** What drawing evidence identified a door. */
+export type PlanDoorEvidence = "swing_arc" | "wall_break";
+/** What drawing evidence identified a window. */
+export type PlanWindowEvidence = "glazed_break" | "layered_break";
 export interface PlanReadWall {
   /** W1, W2... in reading order. */
   readonly id: string;
@@ -13907,21 +14174,51 @@ export interface PlanReadWall {
   readonly segmentIds: readonly string[];
 }
 export interface PlanReadDoor {
-  /** Arc centre: where the leaf turns. */
+  /** D1, D2... in reading order. */
+  readonly id: string;
+  /** Arc centre: where the leaf turns (or start jamb for wall_break). */
   readonly hinge: PlanReadPoint;
-  /** The far side of the opening: the end of the swing arc the leaf does not reach. */
+  /** The far side of the opening: the end of the swing arc the leaf does not reach (or end jamb for wall_break). */
   readonly strike: PlanReadPoint;
-  /** The free end of the leaf as drawn. */
+  /** The free end of the leaf as drawn (midpoint for wall_break). */
   readonly leafTip: PlanReadPoint;
-  /** Leaf length (the arc's radius). */
+  /** Leaf length (the arc's radius), or wall break width for wall_break. */
   readonly widthMm: number;
-  /** How far the drawn leaf stands open, in degrees. */
+  /** How far the drawn leaf stands open, in degrees (0 for wall_break). */
   readonly swingDeg: number;
   /** Index into walls of the wall the opening is in, or null when it is on none. */
   readonly wallIndex: number | null;
   /** Distance from the wall's start to the middle of the opening, or null when it is on no wall. */
   readonly centerAlongWallMm: number | null;
-  /** The swing arc's and the leaf's source segments. */
+  /** Host-wall placement coordinate (same as centerAlongWallMm): pass as along: units.mm(door.alongMm) to building.door. */
+  readonly alongMm: number | null;
+  /** Which jamb holds the hinge relative to walls[wallIndex] ("left" toward start, "right" toward end), or null when unhosted or undirected. */
+  readonly hingeSide: "left" | "right" | null;
+  /** Which face of walls[wallIndex] the leaf swings toward (1 = left normal, -1 = right normal), or null when unhosted or undirected. */
+  readonly swingSide: 1 | -1 | null;
+  readonly confidence: PlanOpeningConfidence;
+  readonly evidence: PlanDoorEvidence;
+  /** The swing arc's and the leaf's (or break's) source segments. */
+  readonly segmentIds: readonly string[];
+}
+export interface PlanReadWindow {
+  /** WIN1, WIN2... in reading order. */
+  readonly id: string;
+  /** Index into walls of the wall the window sits in. */
+  readonly wallIndex: number;
+  /** Distance from walls[wallIndex].start to the middle of the window, mm. */
+  readonly alongMm: number;
+  /** Opening width along the host wall between jambs, mm. */
+  readonly widthMm: number;
+  /** Middle of the window on the host wall's centreline, model mm. */
+  readonly center: PlanReadPoint;
+  /** First jamb point on the host wall's centreline (closer to wall.start), model mm. */
+  readonly from: PlanReadPoint;
+  /** Second jamb point on the host wall's centreline (closer to wall.end), model mm. */
+  readonly to: PlanReadPoint;
+  readonly confidence: PlanOpeningConfidence;
+  readonly evidence: PlanWindowEvidence;
+  /** The glazing, sill, frame and jamb source segments. */
   readonly segmentIds: readonly string[];
 }
 /** Something seen but not read, with its source segments (empty when it is only a count). */
@@ -13932,11 +14229,12 @@ export interface PlanReadNote {
 export interface PlanRead {
   readonly walls: readonly PlanReadWall[];
   readonly doors: readonly PlanReadDoor[];
+  readonly windows: readonly PlanReadWindow[];
   /** What was seen but not read, in plain words. */
   readonly notes: readonly PlanReadNote[];
 }
 export interface PlanFrame {
-  /** The plan window, in sheet units (PDF points). Only linework fully inside is read. */
+  /** The plan window, in sheet units (PDF points) or CAD units (DWG/DXF). Only linework fully inside is read. */
   readonly crop: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
   /** At least three: the first two set scale and bearing, one off their baseline checks them. */
   readonly controls: readonly { readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
@@ -13944,9 +14242,17 @@ export interface PlanFrame {
   readonly toleranceMm: number;
   /** Layer names whose lines may be walls. Absent: every layer. */
   readonly layers?: readonly string[];
+  /** Optional layer names whose linework inside a wall break identifies a door without a swing arc (wall_break). */
+  readonly doorLayers?: readonly string[];
+  /** Optional layer names whose linework inside a wall break identifies a window (layered_break). */
+  readonly windowLayers?: readonly string[];
   /** Thinnest and thickest wall to read, mm. Default 50 to 600. */
   readonly wallThicknessMm?: readonly [number, number];
-  /** Longest break with no door bridged as gap_closed, mm. Default 300; 0 bridges none. */
+  /** Narrowest and widest door leaf to read, mm. Default 500 to 1500. */
+  readonly doorWidthMm?: readonly [number, number];
+  /** Narrowest and widest window break to read, mm. Default 300 to 5000. */
+  readonly windowWidthMm?: readonly [number, number];
+  /** Longest break with no opening bridged as gap_closed, mm. Default 300; 0 bridges none. */
   readonly maxGapMm?: number;
   /** Thickness given to a single_face or layer_only wall, mm. Default the middle paired thickness. */
   readonly assumedThicknessMm?: number;
@@ -13961,6 +14267,57 @@ export interface RegisteredPlan extends PlanRead {
   /** The level the drawing is linked to: place accepted walls and rooms here. */
   readonly levelId: string;
 }
+export type UnderlayTextKind = "dimension" | "revision_tag" | "callout" | "note";
+export interface UnderlayTextItem {
+  readonly layer: string;
+  readonly text: string;
+  readonly kind: UnderlayTextKind;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export interface UnderlayTextModified {
+  readonly layer: string;
+  readonly beforeLayer: string;
+  readonly beforeText: string;
+  readonly afterText: string;
+  readonly kind: UnderlayTextKind;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export type UnderlayTextChanges =
+  | {
+      readonly status: "compared";
+      readonly toleranceMm: number;
+      readonly unchangedCount: number;
+      readonly addedCount: number;
+      readonly removedCount: number;
+      readonly changedCount: number;
+      readonly added: readonly UnderlayTextItem[];
+      readonly removed: readonly UnderlayTextItem[];
+      readonly changed: readonly UnderlayTextModified[];
+      readonly truncated: boolean;
+    }
+  | { readonly status: "unavailable"; readonly reason: string };
+export type UnderlayTextChangeEntry =
+  | ({ readonly change: "added" | "removed" } & UnderlayTextItem)
+  | ({ readonly change: "changed" } & UnderlayTextModified);
+export interface UnderlayTextCrossCheckMatch {
+  readonly cad: UnderlayTextChangeEntry;
+  readonly pdf: UnderlayTextChangeEntry;
+  readonly distanceMm: number;
+}
+export type UnderlayTextCrossCheck =
+  | {
+      readonly status: "compared";
+      readonly pairToleranceMm: number;
+      readonly inBothCount: number;
+      readonly onlyInPdfCount: number;
+      readonly onlyInCadCount: number;
+      readonly inBoth: readonly UnderlayTextCrossCheckMatch[];
+      readonly onlyInPdf: readonly UnderlayTextChangeEntry[];
+      readonly onlyInCad: readonly UnderlayTextChangeEntry[];
+      readonly truncated: boolean;
+      readonly summary: string;
+    }
+  | { readonly status: "unavailable"; readonly reason: string };
 export interface UnderlayLineworkComparison {
   readonly modelId: string;
   readonly modelRevision: number;
@@ -13974,6 +14331,7 @@ export interface UnderlayLineworkComparison {
   readonly removed: UnderlayLineworkComparison["added"];
   readonly truncated: boolean;
   readonly scope: "stored_segments_only";
+  readonly textChanges?: UnderlayTextChanges;
 }
 export interface UnderlayPairCrossCheck {
   readonly modelId: string;
@@ -13996,6 +14354,7 @@ export interface UnderlayPairCrossCheck {
   readonly truncated: boolean;
   readonly summary: string;
   readonly scope: "stored_segments_only";
+  readonly textCrossCheck?: UnderlayTextCrossCheck;
 }
 export interface UnderlayOpeningImpactReport {
   readonly modelId: string;
@@ -14223,7 +14582,7 @@ export interface ViewSettingsReport {
   readonly siteImagery: { readonly opacityPct: number; readonly halftone: boolean } | null;
   readonly viewRange: {
     readonly viewTopRef: "associated_level" | "level_above" | "unlimited" | null; readonly viewTopMm: number | null;
-    readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean;
+    readonly cutHeightMm: number | null; readonly viewBottomMm: number | null; readonly viewDepthMm: number | null; readonly showFloorUnderlay: boolean; readonly equipmentBelowBottom: boolean;
     readonly effectiveLowMm: number | null; readonly effectiveHighMm: number | null; readonly autoTopDescription: string | null;
   };
   readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray"; readonly cutFill: "solid" | "material"; readonly embeddedBeyond: boolean;
@@ -16066,31 +16425,61 @@ export interface SiteCrs {
     readonly eastingMm?: number; readonly northingMm?: number; readonly description?: string;
   }[];
 }
-/** What building.reviewSurveyControl checks: a received control list and the frame its sender says it is in. */
+/** One placed part to compare against a received survey control point. */
+export interface SurveyControlPartCheckSpec {
+  /** Element id or unique mark of a placed part in the model. */
+  readonly partId: string;
+  /** Control point id in the CSV to compare against. Absent: matches the part's id, else its mark. */
+  readonly pointId?: string;
+}
+/** What building.reviewSurveyControl checks: a received control list, optional owner metadata/digest pin, and optional placed parts. */
 export interface SurveyControlSpec {
   readonly source: { readonly id: string; readonly revision?: string };
+  readonly purpose?: string; readonly recipient?: string;
   readonly crs: string; readonly horizontalDatum: string; readonly verticalDatum: string;
   /** US survey feet ("ftUS") are not international feet ("ft"). */
   readonly units: "m" | "ft" | "ftUS";
   /** Header id,easting,northing,elevation, optionally ,unit per row. */
   readonly csv: string;
+  /** Optional expected content digest of the exact raw CSV bytes (sha256:, sha384:, or sha512: lowercase hex). Mismatch fails closed before parsing. */
+  readonly expectedDigest?: string;
   readonly tolerance: { readonly horizontal: Measure; readonly vertical: Measure };
+  /** Optional placed parts (id/mark or { partId, pointId }) whose world insertion points are compared against the control list. */
+  readonly parts?: readonly (string | SurveyControlPartCheckSpec)[];
 }
 /** matches / differs against the saved benchmark of that id; new_point: none has it; not_comparable: CRS, datum or unit differs. */
 export type SurveyControlStatus = "matches" | "differs" | "new_point" | "not_comparable";
+export type SurveyControlPartStatus = "matches" | "differs" | "missing_part" | "missing_point" | "not_placed" | "not_comparable";
+export interface SurveyControlCsvDigest {
+  readonly sha256: string; readonly sha512: string;
+  readonly expected: string | null; readonly status: "verified" | "not_pinned";
+}
 export interface SurveyControlPoint {
   readonly id: string; readonly line: number; readonly status: SurveyControlStatus; readonly unit: "m" | "ft" | "ftUS";
+  readonly frame: SurveyControlFrame;
   /** As received, in unit. */
   readonly received: { readonly easting: number; readonly northing: number; readonly elevation: number };
   readonly benchmarkId: string | null;
   /** Received minus saved, mm. Horizontal parts null when the saved benchmark has no easting and northing. */
   readonly deltaMm: { readonly easting: number | null; readonly northing: number | null; readonly horizontal: number | null; readonly elevation: number } | null;
   readonly reason: string | null;
-  readonly source: { readonly id: string; readonly revision: string | null; readonly line: number };
+  readonly source: { readonly id: string; readonly revision: string | null; readonly line: number; readonly purpose?: string; readonly recipient?: string };
+}
+export interface SurveyControlPartCheck {
+  readonly ref: string; readonly partId: string | null; readonly partMark: string | null;
+  readonly pointId: string | null; readonly line: number | null; readonly status: SurveyControlPartStatus;
+  readonly unit: "m" | "ft" | "ftUS" | null;
+  readonly received: { readonly easting: number; readonly northing: number; readonly elevation: number } | null;
+  readonly partModelMm: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly partSiteMm: { readonly easting: number; readonly northing: number; readonly elevation: number } | null;
+  readonly deltaMm: { readonly easting: number; readonly northing: number; readonly horizontal: number; readonly elevation: number } | null;
+  readonly reason: string | null;
 }
 export interface SurveyControlFrame { readonly crsCode: string; readonly horizontalDatum: string; readonly verticalDatum: string; readonly unit: "m" | "ft" | "ftUS" }
 export interface SurveyControlReview {
   readonly source: { readonly id: string; readonly revision: string | null };
+  readonly purpose: string | null; readonly recipient: string | null;
+  readonly csvDigest: SurveyControlCsvDigest;
   readonly site: SurveyControlFrame; readonly received: SurveyControlFrame;
   /** How the list's frame differs from the site's. While any is listed, no point is compared. */
   readonly frameProblems: readonly string[];
@@ -16099,6 +16488,8 @@ export interface SurveyControlReview {
   readonly counts: Readonly<Record<SurveyControlStatus, number>>;
   /** Saved benchmarks the list does not mention. */
   readonly notInList: readonly string[];
+  readonly partChecks: readonly SurveyControlPartCheck[];
+  readonly partCounts: Readonly<Record<SurveyControlPartStatus, number>>;
 }
 export interface SurfaceElevationSpec {
   readonly x: Measure; readonly y: Measure;
@@ -17988,7 +18379,7 @@ export interface CivilCadastralParcel {
   readonly grid: readonly { readonly easting: number; readonly northing: number }[];
   /** Model plan corners, mm. */
   readonly model: readonly { readonly x: number; readonly y: number }[];
-  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
+  readonly comparison?: { readonly zoneId: string; readonly toleranceMm: number; readonly maxGapMm: number; readonly maxEdgeGapMm: number; readonly class: "within_tolerance" | "outside_tolerance" };
   readonly proposedZone: { readonly type: "create_zone"; readonly zoneId: string; readonly name: string; readonly purpose: "civil.parcel"; readonly outline: { readonly levelId: string; readonly outline: readonly { readonly x: number; readonly y: number }[] } } | null;
   readonly note: string;
 }
@@ -18148,39 +18539,128 @@ export interface CivilYieldStudy {
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];
 }
 export type CivilEdgeRole = "front" | "side" | "rear";
-/** A setback with its source, or \`fromParcel: true\` for the feet value civil.setZoningRequirements stored on the parcel. */
+/** Explicit height measurement datum or basis (e.g. "grade", "datum", or ordinance text). */
+export type CivilHeightBasis = "grade" | "datum" | (string & {});
+/** A setback with its source, or \`fromParcel: true\` for the setback stored on the parcel (mm or legacy ft). */
 export type CivilSetbackControl =
   | { readonly value: Measure; readonly source: string; readonly verified?: boolean }
   | { readonly fromParcel: true; readonly source?: string; readonly verified?: boolean };
+/** Height cap Measure with explicit basis/datum, \`fromParcel: true\`, or \`{ none: true }\`. */
+export type CivilHeightCapControl =
+  | { readonly value: Measure; readonly basis: CivilHeightBasis; readonly source: string; readonly verified?: boolean }
+  | { readonly fromParcel: true; readonly basis?: CivilHeightBasis; readonly source?: string; readonly verified?: boolean }
+  | { readonly none: true; readonly source: string; readonly verified?: boolean };
+/** Maximum FAR ratio control, \`fromParcel: true\`, or \`{ none: true }\`. */
+export type CivilRatioControl =
+  | { readonly value: number; readonly source: string; readonly verified?: boolean }
+  | { readonly fromParcel: true; readonly source?: string; readonly verified?: boolean }
+  | { readonly none: true; readonly source: string; readonly verified?: boolean };
+/** Maximum lot coverage percentage (0–100), \`fromParcel: true\`, or \`{ none: true }\`. */
+export type CivilCoverageControl =
+  | { readonly value: number; readonly source: string; readonly verified?: boolean }
+  | { readonly fromParcel: true; readonly source?: string; readonly verified?: boolean }
+  | { readonly none: true; readonly source: string; readonly verified?: boolean };
+export type CivilZoningControlStatus = "verified" | "unverified" | "not_set" | "none";
+export type CivilZoningCheckResultCode = "pass" | "fail" | "not_checked" | "not_set";
+export interface CivilZoningEnvelopePoint3 { readonly x: Measure; readonly y: Measure; readonly z: Measure }
+export interface CivilZoningEnvelope3D {
+  readonly baseElevation: Measure; readonly topElevation: Measure; readonly heightCap: Measure;
+  readonly heightBasis: string; readonly baseElevationSource: string;
+  readonly maxEnvelopeVolume: Measure; readonly maxEnvelopeVolumeM3: number; readonly approximate: boolean;
+  readonly prism: {
+    readonly bottomRing: readonly CivilZoningEnvelopePoint3[];
+    readonly topRing: readonly CivilZoningEnvelopePoint3[];
+    readonly sideFaces: readonly (readonly [CivilZoningEnvelopePoint3, CivilZoningEnvelopePoint3, CivilZoningEnvelopePoint3, CivilZoningEnvelopePoint3])[];
+  };
+}
+export interface CivilZoningLotArea {
+  readonly drawn: Measure | null; readonly recorded: Measure | null; readonly used: Measure | null;
+  readonly basis: "recorded" | "drawn"; readonly basisNote: string;
+}
+export interface CivilZoningControlSummary {
+  readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string; readonly limit: string;
+  readonly numericLimit: number | null; readonly basis: string | null; readonly source: string | null;
+  readonly verified: boolean; readonly status: CivilZoningControlStatus;
+}
 export interface CivilZoningEnvelopeSpec {
   readonly display: "imperial" | "metric";
   /** One role per parcel edge, in outline order: edge 0 runs from the parcel's first point to its second. */
   readonly edges?: readonly CivilEdgeRole[];
   /** A setback for each role the edges use. A missing one gives not_checked naming it. */
   readonly setbacks?: { readonly front?: CivilSetbackControl; readonly side?: CivilSetbackControl; readonly rear?: CivilSetbackControl };
+  /** Optional height cap Measure (metric or imperial) with explicit measurement datum/basis. */
+  readonly heightCap?: CivilHeightCapControl;
+  /** Optional base elevation Measure for the 3D envelope. Defaults to the parcel's level elevation or 0. */
+  readonly baseElevation?: Measure;
+  /** Optional maximum FAR control. Unset reports not_set. */
+  readonly maxFar?: CivilRatioControl;
+  /** Optional maximum lot coverage percentage (0–100). Unset reports not_set. */
+  readonly maxLotCoverage?: CivilCoverageControl;
+  /** Optional deed/plat recorded lot area Measure. */
+  readonly recordedLotArea?: Measure;
+  /** Explicitly choose whether ratio checks use "recorded" or "drawn" lot area. */
+  readonly lotAreaBasis?: "recorded" | "drawn";
   /** The drawn setback zone to check. Left out: the one civil.setback zone inside the parcel, if exactly one. */
   readonly drawnZone?: string;
+}
+export interface CivilZoningCheckSpec extends CivilZoningEnvelopeSpec {
+  /** Optional massing option group id to check instead of the parcel's whole modeled building(s). */
+  readonly group?: string;
 }
 export interface CivilZoningEnvelope {
   readonly schema: "civil-zoning-envelope/1";
   readonly parcelId: string; readonly parcelName: string | null;
-  /** derived: every edge has a role and a verified setback. not_checked: missing (no footprint) or unverified (footprint shown). blocked: no parcel outline, or the offset can't be worked. */
+  /** derived: every edge has a role and every supplied control is verified. not_checked: missing or unverified control. blocked: no parcel outline, or the offset can't be worked. */
   readonly state: "derived" | "not_checked" | "blocked";
   /** exact (convex parcel) or approximate (concave: edges moved in, corners mitred). */
   readonly geometry: "exact" | "approximate" | null;
+  readonly approximate: boolean;
   readonly reasons: readonly string[]; readonly missing: readonly string[]; readonly unverified: readonly string[];
   readonly display: "imperial" | "metric";
   readonly parcelArea: Measure | null;
+  readonly lotArea: CivilZoningLotArea;
   /** Counter-clockwise. Empty when the setbacks leave nothing; null when not worked. */
   readonly footprint: readonly PlanPoint[] | null;
   readonly footprintArea: Measure | null;
+  /** 3D buildable envelope prism when heightCap is supplied and footprint is non-empty; null otherwise. */
+  readonly envelope3d: CivilZoningEnvelope3D | null;
   readonly edges: readonly { readonly index: number; readonly role: CivilEdgeRole | null; readonly from: PlanPoint; readonly to: PlanPoint; readonly length: Measure; readonly setback: Measure | null; readonly source: string | null; readonly verified: boolean }[];
+  readonly controls: readonly CivilZoningControlSummary[];
   /** The drawn setback zone against the footprint. outside: it reaches past a setback (stale or wrong). */
   readonly drawn: {
     readonly zoneId: string; readonly zoneName: string | null; readonly area: Measure;
     readonly fit: "matches" | "inside" | "outside"; readonly message: string;
     readonly breaches: readonly { readonly edge: number; readonly role: CivilEdgeRole; readonly over: Measure }[];
   } | null;
+}
+export interface CivilZoningCheckControlRow {
+  readonly control: "setbacks" | "height" | "coverage" | "far"; readonly label: string;
+  readonly value: string; readonly limit: string; readonly source: string | null;
+  readonly verified: boolean; readonly result: CivilZoningCheckResultCode; readonly detail: string;
+}
+export interface CivilZoningEncroachment {
+  readonly elementId: string; readonly area: Measure;
+  readonly vertices: readonly { readonly at: PlanPoint; readonly over: Measure | null }[];
+  readonly regions: readonly { readonly outline: readonly PlanPoint[]; readonly area: Measure }[];
+}
+export interface CivilZoningCheckBuildingSummary {
+  readonly floorIds: readonly string[]; readonly roofIds: readonly string[]; readonly highestElementId: string | null;
+  readonly unreadable: readonly { readonly id: string; readonly reason: string }[];
+  readonly footprint: Measure | null; readonly grossFloorArea: Measure | null;
+  readonly baseElevation: Measure | null; readonly topElevation: Measure | null;
+  readonly height: Measure | null; readonly heightBasis: string | null;
+  readonly coveragePct: number | null; readonly far: number | null;
+}
+export interface CivilZoningCheck {
+  readonly schema: "civil-zoning-check/1";
+  readonly parcelId: string; readonly parcelName: string | null; readonly groupId: string | null;
+  readonly display: "imperial" | "metric";
+  readonly overall: "pass" | "fail" | "not_checked" | "blocked";
+  readonly envelope: CivilZoningEnvelope; readonly lotArea: CivilZoningLotArea;
+  readonly building: CivilZoningCheckBuildingSummary;
+  readonly controls: readonly CivilZoningCheckControlRow[];
+  readonly encroachments: readonly CivilZoningEncroachment[];
+  readonly reasons: readonly string[];
 }
 /** One band of storeys for building.stackFloors. inset is measured from the outline, not the band below. */
 export interface MassingBandSpec { readonly storeys: number; readonly use: string; readonly floorToFloor: Measure; readonly inset?: Measure }
@@ -18924,12 +19404,19 @@ export interface CivilSitePlanGraphicsSpec {
   readonly finishedFloorSlabId?: string | null;
   /** "datum" reads a tied vertical datum. "project" (default) reads project elevations. */
   readonly elevations?: "datum" | "project";
+  /** Live derived buildable-envelope overlay drawn on site plans from per-edge setbacks and optional height cap. */
+  readonly zoningEnvelope?: {
+    readonly parcelId: string; readonly edges: readonly CivilEdgeRole[];
+    readonly setbacks: { readonly front?: CivilSetbackControl; readonly side?: CivilSetbackControl; readonly rear?: CivilSetbackControl };
+    readonly heightCap?: CivilHeightCapControl; readonly showEdgeLabels?: boolean;
+  };
 }
 export interface CivilZoningRequirementsSpec {
   readonly parcelNumber?: string; readonly zoningDistrict?: string; readonly deedRef?: string;
-  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
+  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number; readonly maxLotCoveragePct?: number;
   readonly iteLandUseCode?: string; readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number;
   readonly frontSetback?: Measure | number; readonly sideSetback?: Measure | number; readonly rearSetback?: Measure | number;
+  readonly heightCap?: Measure; readonly heightCapBasis?: string; readonly recordedLotArea?: Measure;
 }
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
@@ -21027,6 +21514,8 @@ export interface RateBreakdownGap {
   readonly unitRate: Money; readonly builtUp: Money | null; readonly gapMinor: number | null;
   readonly message: string;
 }
+export interface ConstructionCostRow { name: string; labor: number; material: number; other: number; unsplit: number }
+export interface ConstructionCostSummary { currency: string; rows: ConstructionCostRow[]; missing: number; warnings: number }
 export interface PricedTakeoff {
   readonly rateSnapshot?: string;
   /** The one phase priced. Absent: the whole job. */
@@ -22653,9 +23142,9 @@ export interface ResolvedSiteClimate {
   readonly source: SiteClimateSource;
   /** The built-in station the zone was taken from (weather_station / nearest_reference_station). */
   readonly stationRef?: string;
-  /** Distance from the site to that station, km. */
+  /** Distance, km, from the site to that station or, when the zone was authored, to the known station the site names. */
   readonly distanceKm?: number;
-  /** Set unless the zone was authored or overridden: show it beside every number that uses the zone. */
+  /** Set when the zone wasn't stated, or the site's own weather station is over 150 km away or can't be placed: show it beside every number that uses the climate. */
   readonly warning?: string;
 }
 export type EnvelopeCodeBasis = "ashrae_90_1_2019" | "iecc_2021";
@@ -23809,6 +24298,8 @@ export interface CreateMechanicalSchematicViewResult {
 /** One request per layout script. Supply UUIDs from the host, with a fresh requestId for each new save. */
 /** Delegated company cover managers use status and public cover with source auto only. */
 export type ShowcaseRequest =
+  | { action: "meetingLink"; requestId: string; organization?: string; title: string; preview: boolean; duration?: number }
+  | { action: "revokeMeetingLink"; id: string }
   | { action: "status" }
   | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
   | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
@@ -25116,6 +25607,7 @@ export function referenceMarkdown(): string {
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
     "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, set a cover image, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
+    "For a project booking page use rendering.meetingLink and the meeting-link example. Calendar consent and organization settings stay with the signed-in person.",
     "",
     "## Start here: whole example scripts",
     "",
