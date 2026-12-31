@@ -14070,6 +14070,105 @@ export type VectorMarkSearch =
     readonly modelNote?: string;
   }
   | { readonly status: "unavailable"; readonly reason: string };
+export type UnderlayTraceMode = "straight" | "polyline";
+export type UnderlayTraceStopReason = "endpoint" | "junction" | "angle" | "cap" | "loop";
+export type UnderlayTraceToleranceSpace = "model_mm" | "paper_mm";
+export interface UnderlayPolylineTraceSpec {
+  readonly underlayId: string;
+  readonly seed?: Vec2;
+  readonly from?: Vec2;
+  readonly to?: Vec2;
+  readonly mode?: UnderlayTraceMode;
+  readonly snapToleranceMm?: number;
+  readonly gapToleranceMm?: number;
+  readonly maxTurnDeg?: number;
+  readonly maxSegments?: number;
+  readonly layer?: string;
+  readonly regionId?: string;
+  readonly pageSize?: Vec2;
+}
+export type UnderlayTraceMeasurement =
+  | {
+      readonly status: "calibrated";
+      readonly quantity: Measure;
+      readonly lengthMm: number;
+      readonly lengthText: string;
+      readonly mmPerUnit: number;
+      readonly mmPerUnitY: number;
+      readonly stretched: boolean;
+      readonly scaleText: string;
+      readonly region?: { readonly id: string; readonly name: string };
+    }
+  | { readonly status: "uncalibrated"; readonly reason: string }
+  | { readonly status: "crosses_region"; readonly reason: string }
+  | { readonly status: "unmeasurable"; readonly reason: string };
+export type UnderlayPolylineTrace =
+  | {
+      readonly status: "traced";
+      readonly found: true;
+      readonly mode: UnderlayTraceMode;
+      readonly layer: string;
+      readonly points: readonly Vec2[];
+      readonly segments: readonly number[];
+      readonly segmentCount: number;
+      readonly stoppedAt: {
+        readonly start: UnderlayTraceStopReason;
+        readonly end: UnderlayTraceStopReason;
+      };
+      readonly closedLoopDetected: boolean;
+      readonly snapDistanceMm: number;
+      readonly toleranceSpace: UnderlayTraceToleranceSpace;
+      readonly measurement: UnderlayTraceMeasurement;
+      readonly modelPoints?: readonly { readonly x: number; readonly y: number; readonly z: number }[];
+      readonly sourceTruncated?: boolean;
+      readonly reason: string;
+    }
+  | { readonly status: "not_found"; readonly found: false; readonly reason: string }
+  | { readonly status: "unavailable"; readonly found: false; readonly reason: string };
+export type UnderlayTextMatchMode = "substring" | "word" | "exact";
+export interface UnderlayTextBounds {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+export interface UnderlayTextSearchSpec {
+  readonly underlayId: string;
+  readonly query: string;
+  readonly match?: UnderlayTextMatchMode;
+  readonly caseSensitive?: boolean;
+  readonly layer?: string;
+  readonly bounds?: UnderlayTextBounds;
+  readonly regionId?: string;
+  readonly limit?: number;
+}
+export interface UnderlayTextMatch {
+  readonly text: string;
+  readonly origin: Vec2;
+  readonly bounds: UnderlayTextBounds;
+  readonly height: number;
+  readonly rotationDeg: number;
+  readonly layer: string;
+  readonly textIndex: number;
+  readonly matchIndex: number;
+  readonly regionId?: string;
+  readonly regionName?: string;
+  readonly modelAt?: { readonly x: number; readonly y: number; readonly z: number };
+}
+export type UnderlayTextSearch =
+  | {
+      readonly status: "searched";
+      readonly hasTextLayer: boolean;
+      readonly query: string;
+      readonly match: UnderlayTextMatchMode;
+      readonly caseSensitive: boolean;
+      readonly matches: readonly UnderlayTextMatch[];
+      readonly totalMatches: number;
+      readonly truncated: boolean;
+      readonly sourceTruncated?: boolean;
+      readonly reason: string;
+    }
+  | { readonly status: "unavailable"; readonly hasTextLayer: false; readonly reason: string };
 export interface ReadDrawingScheduleSpec {
   /** Source units, as linked. Give strictly increasing x boundaries and exclude the header. */
   readonly edges: readonly number[];

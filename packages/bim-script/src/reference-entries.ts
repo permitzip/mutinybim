@@ -6246,6 +6246,22 @@ export default defineScript({
     topics: ["pdf", "vector", "symbol", "mark", "copy", "find", "search", "count", "count symbols", "region", "underlay"],
   },
   {
+    name: "documents.traceUnderlayPolyline",
+    summary: "Trace a straight segment or open polyline from stored vector linework on a calibrated or uncalibrated underlay starting at seed (or from, with an optional to hint). Chains contiguous segments bidirectionally within bounded snapToleranceMm, gapToleranceMm, maxTurnDeg and maxSegments (<= 500), stops cleanly at junctions, angles, loops or caps, merges collinear vertices, and computes calibrated length (honoring named reference regions and stretched X/Y scales) in display units. Read-only: review the candidate before recording via documents.recordReferenceMeasurement.",
+    signature: "traceUnderlayPolyline(ctx: ScriptContext, spec: UnderlayPolylineTraceSpec): UnderlayPolylineTrace",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const pdf = documents.linkCad(ctx, {\n      name: "A-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level },\n      vectors: { layers: [{ name: "PLAN" }], segments: [{ x1: 0, y1: 0, x2: 100, y2: 0, layer: "PLAN" }, { x1: 100, y1: 0, x2: 100, y2: 60, layer: "PLAN" }] },\n    });\n    const trace = documents.traceUnderlayPolyline(ctx, { underlayId: pdf, seed: { x: 40, y: 1 }, mode: "polyline" });\n    ctx.report("Traced polyline", trace);`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["pdf", "vector", "trace", "polyline", "straight", "linework", "snap", "measure", "length", "underlay", "takeoff"],
+    searchPhrases: ["trace vector polyline from pdf", "trace straight line on pdf underlay", "snap polyline on underlay linework"],
+  },
+  {
+    name: "documents.searchUnderlayText",
+    summary: "Search stored vector text runs on a vector underlay by substring (default), whole-word or exact match, with optional caseSensitive, layer, bounds, regionId and limit (<= 200). Returns deterministic reading-order matches with text, origin, bounding box, matchIndex, optional regionId/regionName and modelAt, or hasTextLayer: false when the underlay carries no text runs. Read-only.",
+    signature: "searchUnderlayText(ctx: ScriptContext, spec: UnderlayTextSearchSpec): UnderlayTextSearch",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const pdf = documents.linkCad(ctx, {\n      name: "A-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level },\n      vectors: { layers: [{ name: "TEXT" }], segments: [{ x1: 0, y1: 0, x2: 100, y2: 0, layer: "TEXT" }], texts: [{ x: 10, y: 20, text: "ROOM 102", height: 8, layer: "TEXT" }] },\n    });\n    const hits = documents.searchUnderlayText(ctx, { underlayId: pdf, query: "102", match: "word" });\n    ctx.report("Text matches", hits);`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["pdf", "vector", "text", "search", "find text", "search text", "label", "underlay", "takeoff"],
+    searchPhrases: ["search text on pdf underlay", "find text on linked pdf", "search underlay text runs"],
+  },
+  {
     name: "documents.reviewUnderlayControls",
     summary: "Check calibration control points and optional independent held-out check points (`heldOut`, `heldOutTolerance`) on a calibrated level-hosted CAD, vector PDF, or image underlay against saved site benchmarks without altering calibration. Reports per-point `deltaMm` (`dxMm`, `dyMm`, `dzMm`, `radialMm`, `distance3dMm`), held-out RMS and max residuals (`rmsRadialMm`, `rms3dMm`, `maxRadialMm`, `max3dMm`), pass/fail/incomplete status, and an exact saved-basis digest for stale rechecks. Refuses overlapping controls and held-out points.",
     signature: "reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview",

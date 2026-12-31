@@ -179,6 +179,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.openingFromCad`](#documentsopeningfromcad): Places one unfilled opening in a wall from one line of a linked DXF or DWG.
 - [`documents.reviewUnderlayVectorMarks`](#documentsreviewunderlayvectormarks): Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored.
 - [`documents.findUnderlayVectorMarks`](#documentsfindunderlayvectormarks): Find every copy of a chosen exemplar on a linked vector PDF page, or only inside a region (page points).
+- [`documents.traceUnderlayPolyline`](#documentstraceunderlaypolyline): Trace a straight segment or open polyline from stored vector linework on a calibrated or uncalibrated underlay starting at seed (or from, with an optional to hint).
+- [`documents.searchUnderlayText`](#documentssearchunderlaytext): Search stored vector text runs on a vector underlay by substring (default), whole-word or exact match, with optional caseSensitive, layer, bounds, regionId and limit (<= 200).
 - [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check calibration control points and optional independent held-out check points (`heldOut`, `heldOutTolerance`) on a calibrated level-hosted CAD, vector PDF, or image underlay against saved site benchmarks without altering calibration.
 - [`documents.readDrawingSchedule`](#documentsreaddrawingschedule): Read a calibrated vector plan schedule by source column edges (left inclusive, right exclusive) and inclusive y range without the header.
 - [`documents.readDrawingTags`](#documentsreaddrawingtags): Reads tags like WC-1 from a scaled plan linked on a level: mark, model position and layer of each, and a count per mark.
@@ -8062,6 +8064,74 @@ export default defineScript({
     const found = documents.findUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2] });
     ctx.report("Copies", found.status === "searched" ? { counted: found.copies.map((c) => c.at), needsOptIn: found.needsOptIn.length } : found.reason);
     ctx.report("Left half only", documents.findUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], region: { minX: 50, minY: -10, maxX: 160, maxY: 40 } }));
+  },
+});
+```
+
+</details>
+
+## documents.traceUnderlayPolyline
+
+Trace a straight segment or open polyline from stored vector linework on a calibrated or uncalibrated underlay starting at seed (or from, with an optional to hint). Chains contiguous segments bidirectionally within bounded snapToleranceMm, gapToleranceMm, maxTurnDeg and maxSegments (<= 500), stops cleanly at junctions, angles, loops or caps, merges collinear vertices, and computes calibrated length (honoring named reference regions and stretched X/Y scales) in display units. Read-only: review the candidate before recording via documents.recordReferenceMeasurement.
+
+```ts
+traceUnderlayPolyline(ctx: ScriptContext, spec: UnderlayPolylineTraceSpec): UnderlayPolylineTrace
+```
+
+Topics: pdf, vector, trace, polyline, straight, linework, snap, measure, length, underlay, takeoff
+
+Search phrases: trace vector polyline from pdf, trace straight line on pdf underlay, snap polyline on underlay linework
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      name: "A-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level },
+      vectors: { layers: [{ name: "PLAN" }], segments: [{ x1: 0, y1: 0, x2: 100, y2: 0, layer: "PLAN" }, { x1: 100, y1: 0, x2: 100, y2: 60, layer: "PLAN" }] },
+    });
+    const trace = documents.traceUnderlayPolyline(ctx, { underlayId: pdf, seed: { x: 40, y: 1 }, mode: "polyline" });
+    ctx.report("Traced polyline", trace);
+  },
+});
+```
+
+</details>
+
+## documents.searchUnderlayText
+
+Search stored vector text runs on a vector underlay by substring (default), whole-word or exact match, with optional caseSensitive, layer, bounds, regionId and limit (<= 200). Returns deterministic reading-order matches with text, origin, bounding box, matchIndex, optional regionId/regionName and modelAt, or hasTextLayer: false when the underlay carries no text runs. Read-only.
+
+```ts
+searchUnderlayText(ctx: ScriptContext, spec: UnderlayTextSearchSpec): UnderlayTextSearch
+```
+
+Topics: pdf, vector, text, search, find text, search text, label, underlay, takeoff
+
+Search phrases: search text on pdf underlay, find text on linked pdf, search underlay text runs
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const pdf = documents.linkCad(ctx, {
+      name: "A-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level },
+      vectors: { layers: [{ name: "TEXT" }], segments: [{ x1: 0, y1: 0, x2: 100, y2: 0, layer: "TEXT" }], texts: [{ x: 10, y: 20, text: "ROOM 102", height: 8, layer: "TEXT" }] },
+    });
+    const hits = documents.searchUnderlayText(ctx, { underlayId: pdf, query: "102", match: "word" });
+    ctx.report("Text matches", hits);
   },
 });
 ```

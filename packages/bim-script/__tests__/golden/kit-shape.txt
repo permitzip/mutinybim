@@ -808,6 +808,7 @@ documents.scheduleFields :: scheduleFields(ctx: ScriptContext, classes?: string 
 documents.scheduleRows :: scheduleRows(ctx: ScriptContext, schedule: string, window?: ScheduleRowsOptions): ScheduleRows
 documents.scheduleTemplates :: scheduleTemplates(ctx: ScriptContext): readonly { id: string; name: string; addon: string; description: string | null }[]
 documents.sealProjectTemplate :: sealProjectTemplate(input: unknown): { readonly schema: 'project-reference-template/v1'; readonly template: unknown; readonly sha256: string }
+documents.searchUnderlayText :: searchUnderlayText(ctx: ScriptContext, spec: UnderlayTextSearchSpec): UnderlayTextSearch
 documents.sectionView :: sectionView(ctx: ScriptContext, spec: VerticalViewSpec): string
 documents.setCalloutBoundary :: setCalloutBoundary(ctx: ScriptContext, calloutId: string, spec: CalloutBoundarySpec): void
 documents.setCamera3d :: setCamera3d(ctx: ScriptContext, view: string, camera: Camera3dSpec): void
@@ -862,6 +863,7 @@ documents.textStyle :: textStyle(ctx: ScriptContext, spec: { name: string; textS
 documents.titleBlockDefinition :: titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinitionRef
 documents.titleBlockFonts :: titleBlockFonts(ctx: ScriptContext): readonly TitleBlockFontFace[]
 documents.titleBlocksInUse :: titleBlocksInUse(ctx: ScriptContext): readonly { titleBlock: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef; sheetNumbers: readonly string[] }[]
+documents.traceUnderlayPolyline :: traceUnderlayPolyline(ctx: ScriptContext, spec: UnderlayPolylineTraceSpec): UnderlayPolylineTrace
 documents.underlays :: underlays(ctx: ScriptContext): readonly UnderlaySummary[]
 documents.unifiedStorybook :: unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult
 documents.updateCalcBlock :: updateCalcBlock(ctx: ScriptContext, itemId: string, changes: Pick<PlaceCalcBlockOptions, 'title' | 'subjectId' | 'useBuiltinFallback' | 'options'> & { readonly graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number } | null }): void
