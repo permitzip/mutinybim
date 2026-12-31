@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`schedule.assetRegister`](#scheduleassetregister): Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, its systems (joined runs' systems, and for a panel, transformer, switchboard or device the power feeder chain read up its served-from circuit and feeders: 'Power: MDP-2,4,6 > T-1'), manufacturer, model, warranty end, expected life and maintenance tasks.
 - [`schedule.assetHandover`](#scheduleassethandover): The asset register laid out as a handover workbook's sheets, for an owner's facilities team: Contents (rows per sheet and the register summary), then COBie-shaped Type (product, warranty length, expected life), Component (one row per placed asset: space, level, systems, warranty start and end, where each value came from), System (each run system and power supply chain with its assets), Job (maintenance tasks, frequency in months) and Gaps (each value the model doesn't hold, each part it can't read, each part not placed yet), plus an optional Procurement sheet when includeProcurement is enabled.
+- [`schedule.compareAssetRegisters`](#schedulecompareassetregisters): Compare an operations copy's asset register with an as-built baseline register (or any two schedule.assetRegister reads): pass { baseline, current } or omit current / pass current: "model" (with optional filter) to read the live model's register.
 - [`schedule.setInstallStatus`](#schedulesetinstallstatus): Record elements installed or inspected on a day (status, on YYYY-MM-DD, by: who recorded it), through the normal edit spine: synced, merged, in history, one undo step per 500 elements.
 - [`schedule.installStatus`](#scheduleinstallstatus): Each element's recorded installed status (not_started, installed, inspected) with each step's day and recorder, as of on (YYYY-MM-DD) when given: a step recorded after that day doesn't count.
 - [`schedule.progress`](#scheduleprogress): Progress against the 4D plan on a day (on, YYYY-MM-DD; never the clock): per construction stage the plan's state and share of its span, elements installed and inspected by then, % by count and by the stage's measured quantity (the takeoff's measure rules; null with mixed measures, see quantities), the stage's hand-entered percent beside it with disagreement when more than disagreeOver points apart (default 10; exactly that agrees), late elements (due done, not installed) and those recorded after the day. stages omitted reads all, empty none; unknown ids are refused.
@@ -269,6 +270,43 @@ export default defineScript({
     ctx.report("Handover workbook rows per sheet", handover.counts);
     const gaps = handover.sheets.find((s) => s.name === "Gaps");
     ctx.report("Handover gaps", gaps?.rows.map((row) => row.join(" | ")) ?? []);
+  },
+});
+```
+
+</details>
+
+## schedule.compareAssetRegisters
+
+Compare an operations copy's asset register with an as-built baseline register (or any two schedule.assetRegister reads): pass { baseline, current } or omit current / pass current: "model" (with optional filter) to read the live model's register. Classifies assets by stable elementId into added, removed, changed (field-by-field diff with before, after, beforeSource, afterSource across mark, type, level, space, system, manufacturer, model, warrantyStart, warrantyYears, warrantyEnd, expectedLifeYears, maintenance), rekeyed (unmatched removed+added pair sharing a unique non-empty mark, reported honestly when an element was replaced; ambiguous marks stay removed/added with a warning), and unchangedCount. Reports missing-field gap deltas (gaps.baselineMissing, gaps.currentMissing, gaps.delta, gaps.byField) so handover gap improvements or regressions show immediately, carries copy-role and revision provenance (as_built, operations, or unset) with expectRoles warnings and identical-snapshot warnings, and bounds lists with limit while keeping full counts. Strictly read-only.
+
+```ts
+compareAssetRegisters(ctx: ScriptContext, spec: CompareAssetRegistersSpec): AssetRegisterComparison
+```
+
+Topics: asset register, compare asset register, operations copy, operations, as built, as-built, handover, facilities, diff, asset changes, rekeyed, gaps, o&m, closeout
+
+Search phrases: compare asset registers, operations copy vs as-built, as-built vs operations asset register, asset register diff, compare operations and as-built asset register
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const baseline = schedule.assetRegister(ctx);
+    const current = schedule.assetRegister(ctx);
+    const diff = schedule.compareAssetRegisters(ctx, {
+      baseline,
+      current,
+      baselineRole: "as_built",
+      currentRole: "operations",
+      expectRoles: { baseline: "as_built", current: "operations" },
+    });
+    ctx.report("Operations vs As-Built", { counts: diff.counts, gaps: diff.gaps.totalDelta, warnings: diff.warnings });
   },
 });
 ```
