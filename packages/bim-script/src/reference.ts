@@ -19392,6 +19392,73 @@ export interface PlateHeatExchangerBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 
+export type DataCenterThermalClass = "recommended" | "A1" | "A2" | "A3" | "A4";
+export type DataCenterContainmentType =
+  | "hot_aisle_containment"
+  | "cold_aisle_containment"
+  | "open_aisle"
+  | "in_row";
+export type DataCenterCoolingSystemType = "crah_chw" | "crac_dx" | "in_row_chw";
+export type DataCenterRedundancyMode = "N" | "N+1" | "N+2" | "2N";
+
+/** Inputs for mechanical.dataCenterCooling (ASHRAE TC 9.9 / ASHRAE 90.4 / Uptime redundancy). */
+export interface DataCenterCoolingSpec {
+  readonly hallName?: string;
+  readonly basis?: string;
+  readonly itLoadKw: number;
+  readonly upsLossPct?: number;
+  readonly pduLossPct?: number;
+  readonly hallAreaSf?: number;
+  readonly rackCount?: number;
+  readonly lightingWPerSf?: number;
+  readonly occupantCount?: number;
+  readonly miscSensibleKw?: number;
+  readonly thermalClass?: DataCenterThermalClass;
+  /** Temperature Measure or finite number in degF. */
+  readonly supplyAirTemp?: Measure | number;
+  readonly supplyRhPct?: number;
+  /** Silver and copper coupon corrosion rates in angstroms/month (TC 9.9 Table 2.1 note n). */
+  readonly silverCorrosionAngstromPerMonth?: number;
+  readonly copperCorrosionAngstromPerMonth?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly supplyDewPoint?: Measure | number;
+  readonly containmentType?: DataCenterContainmentType;
+  readonly bypassFraction?: number;
+  readonly serverDeltaTF?: number;
+  /** Length Measure (e.g. units.ft(5280)) or finite number in ft. */
+  readonly altitude?: Measure | number;
+  readonly raisedFloor?: boolean;
+  readonly tileOpenAreaPct?: number;
+  readonly maxTileCfm?: number;
+  readonly installedTileCount?: number;
+  readonly coolingSystemType?: DataCenterCoolingSystemType;
+  readonly unitSensibleKw?: number;
+  readonly unitSensibleTons?: number;
+  readonly unitAirflowCfm?: number;
+  readonly redundancyMode?: DataCenterRedundancyMode;
+  readonly installedUnits?: number;
+  readonly chwDeltaTF?: number;
+  readonly coolingKwPerTon?: number;
+  readonly fanKw?: number;
+  readonly chillerOrDxKw?: number;
+  readonly pumpTowerKw?: number;
+  readonly miscFacilityKw?: number;
+  readonly targetPue?: number;
+  readonly targetMlc?: number;
+}
+
+/** Inputs for mechanical.dataCenterCoolingBlock: same as DataCenterCoolingSpec plus optional sheet mark. */
+export interface DataCenterCoolingBlockSpec extends DataCenterCoolingSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface DataCenterCoolingBlock {
+  readonly template: "mech.data_center_cooling";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
 export interface DuctAcousticsSpec {
   readonly title?: string;
   /** One path on its own, for its attenuation. */
@@ -21135,7 +21202,7 @@ export interface CivilClearVisionReview {
   readonly bandMm: { readonly bottom: number; readonly top: number };
   readonly findings: readonly CivilClearVisionFinding[];
   readonly unassessed: readonly { readonly id: string; readonly kind: string; readonly mark: string | null; readonly reason: CivilClearVisionGap }[];
-  /** Elements whose body couldn't be read, wherever they stand. */
+  /** Elements whose body couldn't be read, wherever they stand, except a fitting with no shape too far from the triangle for its size to reach it. */
   readonly unread: readonly string[];
   /** Standard trees and shrubs standing outside the triangle with no stored spread, so whether they reach in isn't known. They don't change the status. */
   readonly outsideNoSpread: readonly string[];
@@ -24493,6 +24560,12 @@ export interface PricingBaseline {
     /** Covers every other field. */
     readonly digest: string;
   }>>;
+  /** Work the price left out for want of a rate. Absent on older baselines. */
+  readonly unpriced?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly digest: string }[];
+  /** What the price did cover, by measure. Recorded with unpriced. */
+  readonly pricedBy?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly stageId: string | null; readonly group: string; readonly measures: readonly string[] }[];
+  /** The elements the price covered, by measure. Recorded with unpriced. Keep it if you save a baseline yourself: without it a later price reads notRecorded. */
+  readonly covered?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly stageId: string | null; readonly measures: readonly string[]; readonly elementIds: readonly string[] }[];
   readonly baselineDigest: string;
 }
 export interface AuditPricingIntegrityOptions {
@@ -24518,7 +24591,14 @@ export interface PricingIntegrityAudit {
   readonly visualDiff: { readonly addedIds: readonly string[]; readonly modifiedIds: readonly string[]; readonly deletedIds: readonly string[]; };
   readonly findings: readonly PricingIntegrityFinding[];
   /** Only with a reader, and only when the price is in the baseline's currency. */
-  readonly repriced?: { readonly previousTotal: Money; readonly currentTotal: Money; readonly costDelta: Money };
+  readonly repriced?: {
+    readonly previousTotal: Money; readonly currentTotal: Money;
+    /** Absent when notCompared or notRecorded says why it can't be given. */
+    readonly costDelta?: Money;
+    readonly notCompared?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly reason: "no_price_now" | "no_price_then" | "no_price_either" }[];
+    /** The baseline is from before baselines recorded what their price left out. Capture a new one. */
+    readonly notRecorded?: true;
+  };
 }
 export interface CompareCostSourcesOptions extends PriceTakeoffOptions {
   readonly referenceSourceId?: string;
