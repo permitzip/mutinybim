@@ -282,6 +282,10 @@ interface Props {
   readonly scalarHeatmap?: ScalarHeatmapOverlay | null
   /** Opt-in interactive plan overlay of design risk buckets (#2282). Floor plans only; off by default; never printed. */
   readonly riskOverlay?: { readonly open: boolean; readonly onToggle: () => void } | null
+  /** Reports whether the printed PDF preview is currently preparing or rasterizing. */
+  readonly onPreviewBusyChange?: (busy: boolean) => void
+  /** Reports whether the sheet note fonts are still loading. */
+  readonly onFontsLoadingChange?: (loading: boolean) => void
 }
 
 type ModelNudgeKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown'
@@ -385,7 +389,7 @@ interface PlacedFrame {
 }
 
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes, modelCoverage = 'visible-slice', privatePartPositionPreview, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onSheetKey, onEditSheet, linkedRecords, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printBackgrounds, backgroundNotice, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, pdfProject, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null, riskOverlay = null }: Props) {
+export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes, modelCoverage = 'visible-slice', privatePartPositionPreview, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onSheetKey, onEditSheet, linkedRecords, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printBackgrounds, backgroundNotice, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, pdfProject, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null, riskOverlay = null, onPreviewBusyChange, onFontsLoadingChange }: Props) {
   const [printStatus, setPrintStatus] = useState<HTMLDivElement | null>(null)
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -428,6 +432,10 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   /** Active graphics snap indicator while dragging callout grips, editing a boundary, or sketching a P-line. */
   const [activeSnap, setActiveSnap] = useState<GraphicsSnapHit | null>(null)
   const noteFonts = useNoteFonts()
+  useEffect(() => {
+    onFontsLoadingChange?.(noteFonts === 'loading')
+    return () => onFontsLoadingChange?.(false)
+  }, [noteFonts, onFontsLoadingChange])
   const [pdfDrop, setPdfDrop] = useState<{ file: File; at: Vec2; sheetId: string } | null>(null)
   const [dropHint, setDropHint] = useState(false)
   /** The viewport opened for editing in place on the sheet (double-click). If it leaves the sheet, sheet editing resumes. */
@@ -3005,6 +3013,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                   viewportRef={scrollRef}
                   paperRef={paperRef}
                   frame={`${zoomControl.paperStyle.left}:${zoomControl.paperStyle.top}:${zoomControl.paperStyle.width}`}
+                  onBusyChange={onPreviewBusyChange}
                 />
               </div>
             )}
