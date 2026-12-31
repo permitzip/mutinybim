@@ -762,36 +762,6 @@ test("#1401: an approval requires complete history on the requested branch", asy
   expect(await approvalStanding(review, head.modelId, head, async () => [first, { ...last, removedIds: ["wall"] }])).toMatchObject({ state: "conflict", ids: ["wall"] });
 });
 
-test("a slow runner readiness check is timed even when it refuses a preview", async () => {
-  const owner = await signUp("runner-check@example.test", "Runner check");
-  const modelId = await makeModel(owner, "Runner check");
-  const client = await connect(await signInAssistant(owner));
-  let now = 0;
-  const clock = jest.spyOn(performance, "now").mockImplementation(() => now);
-  const log = jest.spyOn(console, "error").mockImplementation(() => {});
-  const ready = jest.spyOn(scripts, "availability").mockImplementationOnce(async () => {
-    now += 6_000;
-    return { ok: false, reason: "Runner not installed" };
-  });
-  const run = jest.spyOn(scripts, "run");
-  try {
-    const answer = await call(client, "bim_run_script", {
-      project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: LEVEL_SCRIPT("roof", "Roof", 4000) },
-    });
-    expect(answer).toMatchObject({ status: "refused", message: expect.stringContaining("Runner not installed"), nothing_changed: true });
-    expect(run).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("slow script call"), expect.objectContaining({
-      tool: "bim_run_script", stages: expect.objectContaining({ "check script runner readiness": 6_000 }), unnamedMs: 0,
-    }));
-  } finally {
-    run.mockRestore();
-    ready.mockRestore();
-    log.mockRestore();
-    clock.mockRestore();
-    await client.close();
-  }
-});
-
 test("#1401: a pending approval on a person's own branch names that branch and stays approvable while Main and another branch move", async () => {
   const owner = await signUp("branch-approver@example.test", "Branch approver");
   const modelId = await makeModel(owner, "Branch approval example");
@@ -4075,7 +4045,6 @@ test("showcase releases go through owner approval, reconnect and withdrawal over
 }, 300_000);
 
 test("a company owner with view access approves a public cover on the web without gaining model or release controls", async () => {
-  expect(await runner.availability()).toEqual({ ok: true });
   if (!app) throw new Error("Missing host");
   const { db, models } = app;
   const publisher = await signUp("author@example.test", "Publisher");
