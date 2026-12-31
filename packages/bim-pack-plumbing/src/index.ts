@@ -54,6 +54,8 @@ export * from "./schedules/templates";
 export * from "./calc/plumbing/plugins";
 export * from "./calc/plumbing/fire-hydraulics";
 export * from "./calc/plumbing/fire-hydraulics-references";
+export * from "./calc/plumbing/sump-ejector-pump";
+export * from "./calc/plumbing/sump-ejector-pump-references";
 export * from "./calc/plumbing/code-calcs";
 export * from "./calc/plumbing/settings";
 export * from "./calc/plumbing/gas-system";

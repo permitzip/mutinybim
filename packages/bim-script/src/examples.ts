@@ -4649,6 +4649,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws two rooms with room tags on a floor plan, then swaps their numbers and renames one in place using building.editRoom so both keep their original IDs, outlines, and tags while tags and schedules update immediately.",
     topics: ["edit room", "rename room", "renumber room", "room number", "room name", "swap room numbers", "edit_room", "room tag"],
   },
+  {
+    name: "sump-ejector-pump-sizing",
+    title: "IPC §712 commercial sump & sewage ejector pit sizing, duplex pump TDH, and cycle time",
+    builds: "Sizes a commercial basement duplex sewage ejector basin (60 DFU, 3 in. Sch 40 PVC, 48 in. pit) and an ASME A17.1 duplex elevator pit clear-water sump (2 elevators at 50 gpm each, 2.5 in. Sch 40 steel, 36 in. pit), then places live IPC §712 calculation sheet blocks on sheet P-510.",
+    topics: ["sump pump", "sewage ejector", "IPC 712", "duplex pump", "TDH", "scouring velocity", "cycle time", "motor starts per hour", "detention storage", "elevator pit sump", "ASME A17.1", "P-510"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

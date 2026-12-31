@@ -184,6 +184,7 @@ describe("the catalogue", () => {
       "plumbing.size_gas",
       "plumbing.size_system",
       "plumbing.size_water",
+      "plumbing.sump_ejector_pump",
       "plumbing.water_friction",
       "plumbing.water_heater",
       "plumbing.water_meter",

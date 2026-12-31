@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **33/136 calcs** (91 cases, 28 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 5/17 (12 cases, 6 edge), `struct`: 14/64 (49 cases, 6 edge).
+Reference case coverage: **34/137 calcs** (95 cases, 29 edge-of-range) — `civil`: 4/17 (8 cases, 4 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 5/25 (13 cases, 8 edge), `plumbing`: 6/18 (16 cases, 7 edge), `struct`: 14/64 (49 cases, 6 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 4 / 17 | 8 | 4 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 5 / 25 | 13 | 8 |
-| `plumbing` | 5 / 17 | 12 | 6 |
+| `plumbing` | 6 / 18 | 16 | 7 |
 | `struct` | 14 / 64 | 49 | 6 |
-| **Total** | **33 / 136** | **91** | **28** |
+| **Total** | **34 / 137** | **95** | **29** |
 
 ## Calculations
 
@@ -90,6 +90,7 @@ Reference case coverage: **33/136 calcs** (91 cases, 28 edge-of-range) — `civi
 | `plumbing.size_gas` | Gas pipe sizing (IFGC 402.4) | plumbing | Refuses a drop that leaves a non-positive absolute outlet pressure. Sizes each gas segment for the load it carries by the longest length method (402.4.1) or the branch length method (402.4.2): from the matching Table 402.4(n) capacity table (code library or firm import) and from the 402.4 sizing equation, with their agreement. Natural gas or undiluted propane; Schedule 40, copper, CSST, PE. | none yet |
 | `plumbing.size_system` | Water, DHWR, sanitary, vent and storm system sizing (plumbing code) | plumbing | Sizes a drawn domestic water system (fixture units to gpm on its demand curve; friction within the pressure left after static head and the critical fixture over the developed length; velocity limit; Table 604.5 minimums), domestic hot water return (DHWR) loop (heat loss / ΔT or explicit gpm, velocity-limited sizing, loop head loss, recirc pump duty), sanitary system (DFU by Table 710.1(1) at slope for the building drain, 710.1(2) for branches and stacks, each stack by its total and by the most entering one branch interval, never smaller downstream or under half the stack's largest size), vent system (Table 906.1/906.2) or storm system (Table 1106.2/1106.3). Returns each pipe's needed size against the drawn size and findings. Proposes only; bim_size_pipes applies it, or auto-sizing when the system is set to auto. | none yet |
 | `plumbing.size_water` | Water pipe sizing (allowable friction) | plumbing | Sizes each water segment as the smallest pipe whose Hazen–Williams friction stays within the allowable loss per 100 ft (available pressure over developed length plus fittings) and whose velocity stays within the limit, with Table 604.5 minimum fixture branch sizes. Fixture units become gpm on the chosen Hunter curve. | none yet |
+| `plumbing.sump_ejector_pump` | Commercial sump & sewage ejector pit sizing, duplex pump TDH & cycle time (IPC §712) | plumbing | IPC 2021 §712, ASPE Vol. 2, Hydraulic Institute, and ASME A17.1 commercial sump and sewage ejector sizing: DFU/subsoil/elevator inflow demand, discharge scouring velocity, Hazen-Williams TDH and NEMA motor HP, basin working volume, simplex/duplex worst-case starts/hr, run time, detention storage, and §712 compliance checks. | 4 (4 hand; 1 edge) |
 | `plumbing.water_friction` | Water pipe friction (Hazen–Williams) | plumbing | Friction loss per 100 ft and velocity for a water flow in a pipe of a given inside diameter and C factor. The same equation the pipe hydraulics report uses. | 2 (2 hand; 1 edge) |
 | `plumbing.water_heater` | Water heater capacity check | plumbing | Hot water demand (gal/h, from fixtures × the firm's per-fixture gph × demand factor) against a tank heater's recovery at the rise, or peak hot gpm against a gas or electric tankless heater's flow at the rise. Reports required capacity and pass/fail; never names a product. | none yet |
 | `plumbing.water_meter` | Water meter pressure loss | plumbing | Pressure loss through a water meter at the design flow, from its loss curve or by the square law from its rated maximum flow and loss there (manufacturer / AWWA data the engineer gives). Feeds plumbing.pressure_report. | 2 (2 hand; 1 edge) |

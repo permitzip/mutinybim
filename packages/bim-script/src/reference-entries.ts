@@ -9053,6 +9053,21 @@ export default defineScript({
     topics: ["nfpa 13", "fire sprinkler calc block", "hydraulic calculation sheet", "sprinkler sheet block", "placeCalcBlock", "plumbing.fire_hydraulics", "water supply margin"],
   },
   {
+    name: "plumbing.sumpEjectorPump",
+    summary: "IPC 2021 §712, ASPE Vol. 2, Hydraulic Institute, and ASME A17.1 commercial sump and sewage ejector pit sizing, duplex pump GPM/TDH, detention storage, and motor starts/hour cycle-time calculator (`plumbing.sump_ejector_pump`). Converts DFU (ASPE/IPC Table E103.3), subsoil drainage area, and elevator pit count (50 gpm/elevator per ASME A17.1) to peak inflow, enforces 2.0–8.0 fps discharge scouring velocity for sewage ejectors, computes Hazen-Williams friction + K*V^2/(2g) TDH and NEMA motor HP/kW, evaluates basin working volume, simplex and duplex alternating worst-case starts/hr, minimum run time (>= 1.0 min), detention odor risk (> 30 min), and IPC §712.2/§712.3 compliance.",
+    signature: "sumpEjectorPump(ctx: ScriptContext, spec: SumpEjectorPumpSpec): SumpEjectorPumpResult",
+    example: layout(`    const calc = plumbing.sumpEjectorPump(ctx, {\n      service_type: "sewage_ejector",\n      drainage_fixture_units_dfu: 60,\n      pump_arrangement: "duplex",\n      discharge_pipe_in: 3,\n      discharge_material: "sch40_pvc",\n      static_lift_ft: 18,\n      discharge_length_ft: 65,\n      minor_loss_k_total: 5.0,\n      pit_diameter_in: 48,\n      inlet_invert_below_rim_ft: 3.0,\n      drawdown_depth_ft: 1.5,\n      bottom_dead_depth_ft: 1.0,\n    });\n    ctx.report("IPC 712 Ejector Sizing", { status: calc.status, peakInflowGpm: calc.peakInflowGpm, pumpDesignGpm: calc.pumpDesignGpm, velocityFps: calc.dischargeVelocityFps, tdhFt: calc.tdhFt, motorHp: calc.motorHp, startsPerHr: calc.worstCaseStartsPerHr });`, '{ levels: true, calc: ["plumbing.sump_ejector_pump"] }'),
+    topics: ["sump pump", "sewage ejector", "ejector pit", "duplex pump", "simplex pump", "IPC 712", "scouring velocity", "TDH", "total dynamic head", "basin volume", "motor starts per hour", "cycle time", "detention storage", "elevator pit sump", "ASME A17.1", "plumbing.sump_ejector_pump"],
+    searchPhrases: ["sewage ejector pit sizing", "commercial sump pump TDH and cycle time", "IPC 712 duplex sewage ejector"],
+  },
+  {
+    name: "plumbing.sumpEjectorPumpBlock",
+    summary: "Places a live IPC 2021 §712 & ASPE Vol. 2 commercial sump and sewage ejector sizing calculation sheet block (`plumbing.sump_ejector_pump`) on a sheet: pump hydraulics and NEMA motor selection, basin geometry and simplex/duplex cycle-time analysis, and IPC §712 compliance checks (`PASS`/`FAIL`).",
+    signature: "sumpEjectorPumpBlock(ctx: ScriptContext, spec: SumpEjectorPumpBlockSpec): SumpEjectorPumpBlockResult",
+    example: layout(`    const sheet = documents.sheet(ctx, { number: "P-510", name: "SUMP & SEWAGE EJECTOR CALCULATIONS", discipline: "plumbing" });\n    const placed = plumbing.sumpEjectorPumpBlock(ctx, {\n      sheet,\n      at: { x: units.mm(25), y: units.mm(25) },\n      mark: "SE-1",\n      inputs: {\n        service_type: "sewage_ejector",\n        drainage_fixture_units_dfu: 60,\n        pump_arrangement: "duplex",\n        discharge_pipe_in: 3,\n        discharge_material: "sch40_pvc",\n        static_lift_ft: 18,\n        discharge_length_ft: 65,\n        minor_loss_k_total: 5.0,\n        pit_diameter_in: 48,\n        inlet_invert_below_rim_ft: 3.0,\n        drawdown_depth_ft: 1.5,\n        bottom_dead_depth_ft: 1.0,\n      },\n    });\n    ctx.report("Placed IPC 712 block", { itemId: placed.itemId, status: placed.result.status, tdhFt: placed.result.tdhFt });`, '{ levels: true, kinds: ["sheet"], calc: ["plumbing.sump_ejector_pump"] }'),
+    topics: ["sump pump calc block", "sewage ejector sheet block", "IPC 712 calc sheet", "placeCalcBlock", "plumbing.sump_ejector_pump", "ejector basin schedule"],
+  },
+  {
     name: "plumbing.connectCombustionVent",
     summary: "Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.",
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",

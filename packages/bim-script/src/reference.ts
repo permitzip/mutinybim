@@ -17350,6 +17350,100 @@ export interface FireHydraulicsBlockResult {
   readonly result: FireHydraulicsResult;
 }
 
+export type SumpServiceType = "sewage_ejector" | "clear_water_sump";
+export type SumpPumpArrangement = "simplex" | "duplex";
+export type SumpDischargePipeIn = 1.5 | 2 | 2.5 | 3 | 4 | 6;
+export type SumpDischargeMaterial = "sch40_pvc" | "cast_iron" | "sch40_steel" | "copper_l";
+export interface SumpEjectorPumpSpec {
+  readonly service_type: SumpServiceType;
+  readonly inflow_gpm?: number;
+  readonly drainage_fixture_units_dfu?: number;
+  readonly subsoil_area_sf?: number;
+  readonly subsoil_rate_gpm_per_1000sf?: number;
+  readonly elevator_pit_count?: number;
+  readonly average_inflow_gpm?: number;
+  readonly pump_arrangement?: SumpPumpArrangement;
+  readonly pump_design_gpm?: number;
+  readonly serves_water_closet?: boolean;
+  readonly is_grinder_pump?: boolean;
+  readonly discharge_pipe_in: SumpDischargePipeIn;
+  readonly discharge_material?: SumpDischargeMaterial;
+  readonly static_lift_ft: number;
+  readonly discharge_length_ft: number;
+  readonly minor_loss_k_total?: number;
+  readonly pit_diameter_in?: number;
+  readonly inlet_invert_below_rim_ft: number;
+  readonly drawdown_depth_ft?: number;
+  readonly bottom_dead_depth_ft?: number;
+  readonly alarm_clearance_ft?: number;
+  readonly max_starts_per_hour?: number;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_check_valve?: boolean;
+  readonly has_isolation_valve?: boolean;
+  readonly has_gas_tight_cover?: boolean;
+  readonly has_dedicated_vent?: boolean;
+  readonly has_high_water_alarm?: boolean;
+}
+export interface SumpComplianceCheckOutput {
+  readonly code: string;
+  readonly label: string;
+  readonly citation: string;
+  readonly required: string;
+  readonly actual: string;
+  readonly status: "PASS" | "FAIL" | "WARN";
+  readonly message: string;
+}
+export interface SumpEjectorPumpResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceType: SumpServiceType;
+  readonly pumpArrangement: SumpPumpArrangement;
+  readonly peakInflowGpm: number;
+  readonly averageInflowGpm: number;
+  readonly pumpDesignGpm: number;
+  readonly dischargeVelocityFps: number;
+  readonly frictionLossFt: number;
+  readonly minorLossFt: number;
+  readonly tdhFt: number;
+  readonly hydraulicBhp: number;
+  readonly motorHp: number;
+  readonly electricalKw: number;
+  readonly pitDiameterIn: number;
+  readonly pitAreaSqft: number;
+  readonly workingVolumeGal: number;
+  readonly minWorkingVolumeGal: number;
+  readonly minWorkingVolumeSimplexGal: number;
+  readonly minWorkingVolumeDuplexGal: number;
+  readonly totalPitDepthFt: number;
+  readonly minCycleTimeSimplexMin: number;
+  readonly minCycleTimeDuplexMin: number;
+  readonly worstCaseStartsSimplexPerHr: number;
+  readonly worstCaseStartsDuplexPerHr: number;
+  readonly worstCaseStartsPerHr: number;
+  readonly minRunTimeMin: number;
+  readonly detentionMin: number;
+  readonly checks: readonly SumpComplianceCheckOutput[];
+  readonly failures: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface SumpEjectorPumpBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: SumpEjectorPumpSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface SumpEjectorPumpBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.sump_ejector_pump";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: SumpEjectorPumpResult;
+}
+
 export interface HotWaterLoopSpec {
   /** The water heater. */
   readonly heater: string;

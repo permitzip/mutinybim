@@ -26,6 +26,7 @@ describe("p12-calc-templates-listed", () => {
       ["plumbing.expansion_tank", "Expansion tank", ["part"]],
       ["plumbing.hot_water_loop", "Hot water loop", ["part"]],
       ["plumbing.fire_hydraulics", "NFPA 13 fire sprinkler hydraulics", undefined],
+      ["plumbing.sump_ejector_pump", "IPC §712 sump & sewage ejector sizing", undefined],
     ]);
     expect(calcSheetRowProblems(PLUMBING_CALC_SHEET_TEMPLATES)).toEqual([]);
   });

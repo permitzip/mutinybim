@@ -40,6 +40,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.serviceDemand`](#plumbingservicedemand): Water and sewer demand for a utility service-availability letter (`plumbing.service_demand`) from a unit mix (`{ "1BR": 120, "2BR": 80 }`, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total WSFU, peak gpm on a demand curve, average-day gpd, meter and service size, sewer average gpd by bedroom and use, peak factor and peak flow, every rate cited and overridable (the utility's rates govern). `table` places a Utility demand summary on a sheet.
 - [`plumbing.fireHydraulics`](#plumbingfirehydraulics): NFPA 13 (2022) Hazen-Williams fire sprinkler remote branch-line and feed-main hydraulic demand calculator (`plumbing.fire_hydraulics`).
 - [`plumbing.fireHydraulicsBlock`](#plumbingfirehydraulicsblock): Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary (`PASS`/`FAIL`).
+- [`plumbing.sumpEjectorPump`](#plumbingsumpejectorpump): IPC 2021 §712, ASPE Vol. 2, Hydraulic Institute, and ASME A17.1 commercial sump and sewage ejector pit sizing, duplex pump GPM/TDH, detention storage, and motor starts/hour cycle-time calculator (`plumbing.sump_ejector_pump`).
+- [`plumbing.sumpEjectorPumpBlock`](#plumbingsumpejectorpumpblock): Places a live IPC 2021 §712 & ASPE Vol. 2 commercial sump and sewage ejector sizing calculation sheet block (`plumbing.sump_ejector_pump`) on a sheet: pump hydraulics and NEMA motor selection, basin geometry and simplex/duplex cycle-time analysis, and IPC §712 compliance checks (`PASS`/`FAIL`).
 - [`plumbing.connectCombustionVent`](#plumbingconnectcombustionvent): Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.
 - [`plumbing.getCodeRules`](#plumbinggetcoderules): Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, trap to vent distance by trap size (IPC Table 909.1), back-to-back water closets and pumped-discharge restrictions on short-pattern double sanitary tees (IPC 706.3: backToBackWcMinIn, doubleSanitaryTeeProhibitPumped), dry vent rise above the flood level rim, air admittance valve limits, water velocities & PRV, drainage slopes).
 - [`plumbing.configureCodeRules`](#plumbingconfigurecoderules): Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards). venting takes the limits the venting lint rules read: trapToVentMaxFtByTrapIn (IPC Table 909.1; replaces the table whole), trapArmMaxFallDiameters (909.2), backToBackWcMinIn (706.3 exception: back-to-back water closets on a double sanitary tee; 0 for none), doubleSanitaryTeeProhibitPumped (706.3: prohibit pumped-discharge fixtures, appliances or lifted runs on a short-pattern double sanitary tee; default true), fixtureOutletToTrapMaxIn (1002.1), wetVentMaxUpstreamFixtures (912.2.1), dryVentMinRiseAboveFloodRimIn (905.4 / 905.5), aavMinAboveDrainIn, aavStackMinAboveFloodRimIn, aavRequireSameFloor and aavRequireOpenAirVent (918), ventUpsizeOverFt (906.2).
@@ -1813,6 +1815,94 @@ export default defineScript({
       },
     });
     ctx.report("Placed NFPA 13 block", { itemId: placed.itemId, status: placed.result.status, marginPsi: placed.result.pressureMarginPsi });
+  },
+});
+```
+
+</details>
+
+## plumbing.sumpEjectorPump
+
+IPC 2021 §712, ASPE Vol. 2, Hydraulic Institute, and ASME A17.1 commercial sump and sewage ejector pit sizing, duplex pump GPM/TDH, detention storage, and motor starts/hour cycle-time calculator (`plumbing.sump_ejector_pump`). Converts DFU (ASPE/IPC Table E103.3), subsoil drainage area, and elevator pit count (50 gpm/elevator per ASME A17.1) to peak inflow, enforces 2.0–8.0 fps discharge scouring velocity for sewage ejectors, computes Hazen-Williams friction + K*V^2/(2g) TDH and NEMA motor HP/kW, evaluates basin working volume, simplex and duplex alternating worst-case starts/hr, minimum run time (>= 1.0 min), detention odor risk (> 30 min), and IPC §712.2/§712.3 compliance.
+
+```ts
+sumpEjectorPump(ctx: ScriptContext, spec: SumpEjectorPumpSpec): SumpEjectorPumpResult
+```
+
+Topics: sump pump, sewage ejector, ejector pit, duplex pump, simplex pump, IPC 712, scouring velocity, TDH, total dynamic head, basin volume, motor starts per hour, cycle time, detention storage, elevator pit sump, ASME A17.1, plumbing.sump_ejector_pump
+
+Search phrases: sewage ejector pit sizing, commercial sump pump TDH and cycle time, IPC 712 duplex sewage ejector
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, calc: ["plumbing.sump_ejector_pump"] },
+  parameters: {},
+  run(ctx) {
+    const calc = plumbing.sumpEjectorPump(ctx, {
+      service_type: "sewage_ejector",
+      drainage_fixture_units_dfu: 60,
+      pump_arrangement: "duplex",
+      discharge_pipe_in: 3,
+      discharge_material: "sch40_pvc",
+      static_lift_ft: 18,
+      discharge_length_ft: 65,
+      minor_loss_k_total: 5.0,
+      pit_diameter_in: 48,
+      inlet_invert_below_rim_ft: 3.0,
+      drawdown_depth_ft: 1.5,
+      bottom_dead_depth_ft: 1.0,
+    });
+    ctx.report("IPC 712 Ejector Sizing", { status: calc.status, peakInflowGpm: calc.peakInflowGpm, pumpDesignGpm: calc.pumpDesignGpm, velocityFps: calc.dischargeVelocityFps, tdhFt: calc.tdhFt, motorHp: calc.motorHp, startsPerHr: calc.worstCaseStartsPerHr });
+  },
+});
+```
+
+</details>
+
+## plumbing.sumpEjectorPumpBlock
+
+Places a live IPC 2021 §712 & ASPE Vol. 2 commercial sump and sewage ejector sizing calculation sheet block (`plumbing.sump_ejector_pump`) on a sheet: pump hydraulics and NEMA motor selection, basin geometry and simplex/duplex cycle-time analysis, and IPC §712 compliance checks (`PASS`/`FAIL`).
+
+```ts
+sumpEjectorPumpBlock(ctx: ScriptContext, spec: SumpEjectorPumpBlockSpec): SumpEjectorPumpBlockResult
+```
+
+Topics: sump pump calc block, sewage ejector sheet block, IPC 712 calc sheet, placeCalcBlock, plumbing.sump_ejector_pump, ejector basin schedule
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.sump_ejector_pump"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "P-510", name: "SUMP & SEWAGE EJECTOR CALCULATIONS", discipline: "plumbing" });
+    const placed = plumbing.sumpEjectorPumpBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "SE-1",
+      inputs: {
+        service_type: "sewage_ejector",
+        drainage_fixture_units_dfu: 60,
+        pump_arrangement: "duplex",
+        discharge_pipe_in: 3,
+        discharge_material: "sch40_pvc",
+        static_lift_ft: 18,
+        discharge_length_ft: 65,
+        minor_loss_k_total: 5.0,
+        pit_diameter_in: 48,
+        inlet_invert_below_rim_ft: 3.0,
+        drawdown_depth_ft: 1.5,
+        bottom_dead_depth_ft: 1.0,
+      },
+    });
+    ctx.report("Placed IPC 712 block", { itemId: placed.itemId, status: placed.result.status, tdhFt: placed.result.tdhFt });
   },
 });
 ```

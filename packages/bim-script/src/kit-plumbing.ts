@@ -90,6 +90,25 @@ export type {
   FireSystemType,
   FireWaterSupplySpec,
 } from "./kit-fire-hydraulics";
+import {
+  sumpEjectorPump,
+  sumpEjectorPumpBlock,
+  type SumpEjectorPumpBlockResult,
+  type SumpEjectorPumpBlockSpec,
+  type SumpEjectorPumpResult,
+  type SumpEjectorPumpSpec,
+} from "./kit-sump-ejector-pump";
+export type {
+  SumpComplianceCheckOutput,
+  SumpDischargeMaterial,
+  SumpDischargePipeIn,
+  SumpEjectorPumpBlockResult,
+  SumpEjectorPumpBlockSpec,
+  SumpEjectorPumpResult,
+  SumpEjectorPumpSpec,
+  SumpPumpArrangement,
+  SumpServiceType,
+} from "./kit-sump-ejector-pump";
 import { READ_FIXTURE_SYMBOLS_OPTIONS, readFixtureSymbols, type FixtureSymbolRead, type ReadFixtureSymbolsSpec } from "./underlay-reads";
 export type { FixtureSymbol, FixtureSymbolRead, ReadFixtureSymbolsSpec } from "./underlay-reads";
 
@@ -3558,6 +3577,25 @@ export const plumbing = {
    */
   fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult {
     return fireHydraulicsBlock(ctx, spec);
+  },
+
+  /**
+   * Runs the IPC 2021 §712 & ASPE Vol. 2 commercial sump and sewage ejector
+   * pit sizing, duplex pump GPM/TDH, detention storage, and motor starts/hour
+   * cycle-time calculation (`plumbing.sump_ejector_pump`).
+   */
+  sumpEjectorPump(ctx: ScriptContext, spec: SumpEjectorPumpSpec): SumpEjectorPumpResult {
+    return sumpEjectorPump(ctx, spec);
+  },
+
+  /**
+   * Validates and places a live IPC 2021 §712 & ASPE Vol. 2 commercial sump
+   * and sewage ejector calculation block (`plumbing.sump_ejector_pump`) on a
+   * sheet: hydraulics, NEMA motor sizing, basin cycle-time analysis, and §712
+   * compliance checks.
+   */
+  sumpEjectorPumpBlock(ctx: ScriptContext, spec: SumpEjectorPumpBlockSpec): SumpEjectorPumpBlockResult {
+    return sumpEjectorPumpBlock(ctx, spec);
   },
 
   /**
