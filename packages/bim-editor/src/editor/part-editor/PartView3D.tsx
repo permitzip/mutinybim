@@ -6,7 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { TriangleMesh } from '@permitzip/bim-geometry'
 import { PORT_DRAG_TYPE, type SurfaceHit } from './quick-model'
 import { OrbitPorts, pickSurface } from './OrbitPorts'
-import { partMesh, resolveConnectors } from '@permitzip/bim-kernel'
+import { partMesh, workedOutConnectors } from '@permitzip/bim-kernel'
 import { MM_PER_IN, planes3d, sizedDefinition, type Draft, type Plane3D } from './draft'
 import { resizeHandles } from './resize-handles'
 import { OrbitHandles, orbitGrips, type OrbitProjection } from './OrbitHandles'
@@ -103,7 +103,7 @@ export function PartView3D({
       const definition = sizedDefinition(next)
       const candidate = partMesh(definition)
       if (!candidate.triangleCount) return false
-      setPendingResize({ base: draft, mesh: candidate, planes: planes3d(next), ports: resolveConnectors(definition) })
+      setPendingResize({ base: draft, mesh: candidate, planes: planes3d(next), ports: workedOutConnectors(definition) })
       return true
     } catch {
       // A combination of cuts and joins can have no valid solid at this size.

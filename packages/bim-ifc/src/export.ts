@@ -101,7 +101,9 @@ import {
   gridArcOf,
   primaryQuantityKeyOf,
   rawRegistryWords,
+  connectorFormulaFailures,
   resolveConnectors,
+  unlessFormulaFails,
   resolveGeometry,
   type ResolvedPrimitive,
   riserWidthAxis,
@@ -3302,21 +3304,28 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       if (!type) return;
       for (const c of resolveConnectors(type.definition, el.values)) {
         const def = type.definition.connectors.find((d) => d.id === c.id);
+        // What a formula can't give is left out of the file and said, and the rest of the part is written.
+        const [failed] = connectorFormulaFailures(c);
+        const position = unlessFormulaFails(() => c.position);
+        if (failed) warn(`${el.id}: its ${c.label} connector's ${position ? "size or rating" : "place"} can't be worked out (${failed.message}), so ${position ? "that isn't" : "the connector isn't"} in the file. Fix the part's values, then export again.`);
+        if (!position) continue;
+        const known = (read: () => number | undefined): number | undefined => unlessFormulaFails(read) ?? undefined;
+        const [stated, voltage] = [known(() => c.flow), known(() => c.voltage)];
         // In the part's own frame, as the part is mounted; the part's placement carries its position and plan rotation.
-        const [x, y, z] = mountPoint(el.mount, c.position);
+        const [x, y, z] = mountPoint(el.mount, position);
         const [dx, dy, dz] = mountPoint(el.mount, c.direction);
         const across = def?.widthAxis ? mountPoint(el.mount, def.widthAxis) : null;
         const placement = host.placement ? geo.placement(host.placement, geo.facing({ x, y, z }, { x: dx, y: dy, z: dz }, across ? { x: across[0], y: across[1], z: across[2] } : undefined)) : null;
         // A pipe connector's flow counts in its system's unit, as a pipe's on that system does (#1315): only gallons per
         // minute is a flow rate. Fixture units and a gas load go on the port in the property a pipe carries them in.
-        const pipeUnit = c.domain === "pipe" && c.flow !== undefined && c.flow > 0 ? pipeFlowUnitOf(c.systemKind, services) : null;
-        const flow = pipeUnit === null || pipeUnit === "GPM" ? c.flow : undefined;
-        const facts: PortFacts = c.shape === "rect" ? { width: c.width, height: c.height, flow, voltage: c.voltage, poles: c.poles } : { diameter: c.diameter, flow, voltage: c.voltage, poles: c.poles };
+        const pipeUnit = c.domain === "pipe" && stated !== undefined && stated > 0 ? pipeFlowUnitOf(c.systemKind, services) : null;
+        const flow = pipeUnit === null || pipeUnit === "GPM" ? stated : undefined;
+        const facts: PortFacts = c.shape === "rect" ? { width: known(() => c.width), height: known(() => c.height), flow, voltage, poles: c.poles } : { diameter: known(() => c.diameter), flow, voltage, poles: c.poles };
         const port = writePort(el.id, c.id, c.label, def?.flowDirection, c.domain, c.systemKind, placement, facts);
-        if (port && pipeUnit !== null && pipeUnit !== "GPM" && c.flow !== undefined) {
-          const load = pipeLoadProperty(pipeUnit, c.flow);
+        if (port && pipeUnit !== null && pipeUnit !== "GPM" && stated !== undefined) {
+          const load = pipeLoadProperty(pipeUnit, stated);
           if (load) sharePortSet(port, load.set, [load.prop]);
-          else warn(`${el.id}: its ${c.label} connector carries ${Math.round(c.flow * 100) / 100}, but its system (${serviceRoutingRules(c.systemKind, services).label}) doesn't say in what unit, so that number isn't in the file. To send it, put the connector on a system whose kind counts its flow, then export again.`);
+          else warn(`${el.id}: its ${c.label} connector carries ${Math.round(stated * 100) / 100}, but its system (${serviceRoutingRules(c.systemKind, services).label}) doesn't say in what unit, so that number isn't in the file. To send it, put the connector on a system whose kind counts its flow, then export again.`);
         }
         // Keep the standard single Voltage. Discrete nameplate ratings belong only to this port,
         // never the shared cable set reused by other connectors with the same voltage and poles.

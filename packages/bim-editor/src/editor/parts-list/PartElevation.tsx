@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
 import {
-  localBounds, partMaterial, resolveConnectors, resolveGeometry,
+  localBounds, partMaterial, workedOutConnectors, resolveGeometry,
   type Dim, type PartTypeDefinition as Definition,
 } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
@@ -170,7 +170,7 @@ function PortOffsets({ width, height, left, bottom, top, lx, ty, px, py, du, dv,
 function resolve(def: Definition) {
   try {
     const body = resolveGeometry(def)
-    const ports = resolveConnectors(def)
+    const ports = workedOutConnectors(def)
     const { min, max } = localBounds(body)
     if (![...min, ...max, ...ports.flatMap(c => c.position)].every(Number.isFinite)) return null
     return { min, max, ports, solids: body.map((g, index) => ({ ...localBounds([g]), index, g })) }

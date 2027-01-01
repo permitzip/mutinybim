@@ -177,6 +177,29 @@ or its choices change. Reread the reference to verify this connection.
   show eligible connections with this one selected, or `all` to preselect
   every connection shown. New connections never inherit the rule.
 
+### Check a linked project before creating a model
+
+Ask `bim_script_reference({ search: "linked projects" })` on the hosted
+server. Run the returned `linkedProjects.args` through `bim_run_script`.
+To match a project, use its exact source ID in `values.projectId`.
+
+```json
+{
+  "model_id": "new",
+  "script": { "key": "host.model-access", "version": "1" },
+  "values": { "action": "linkedProjects", "projectId": "sample-17" }
+}
+```
+
+Read each entry of `modelAccess.hosts` separately. For `ok`, use the
+returned local `model_id` and check `canEdit`. Request further pages with
+`values.page` set to `nextPage`. An empty list means no visible match.
+For `not_linked` or `reconnect`, give the person the host’s `connectUrl`
+for sign-in. The assistant remains connected. Retry `down` later. Providers
+in `unavailable` need server configuration. A lookup cannot transfer
+ownership, grant access or associate a native model with another project.
+Keep project selection open if the source cannot confirm the destination.
+
 ### Create a hosted model and manage company access
 
 With a confirmed account, connect to the hosted app and ask

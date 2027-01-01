@@ -211,6 +211,7 @@ function numbersIn(values: Readonly<Record<string, unknown>>): Map<string, numbe
 export interface HoleRules {
   readonly catalog: string;
   readonly record: string;
+  readonly digest: string;
   readonly family: WoodProductFamily;
   readonly product: string;
   /** The document and revision, then the table. */
@@ -253,5 +254,5 @@ export function holeRulesOf(elements: Elements, values: unknown, member: { reado
   if (!kept.length) return { state: "none", why: deep.length ? `The hole table of ${from.record} has no row for ${member.spanFt === undefined ? "a member whose span isn't given" : `a span of ${member.spanFt} ft`}.` : `The hole table of ${from.record} has no row for a depth of ${member.depthIn} in.` };
   const left = deep.length - kept.length;
   const notes = left ? [`${left} row${left > 1 ? "s hold" : " holds"} only up to a shorter span${member.spanFt === undefined ? ", and the member's span isn't given" : ""}.`] : [];
-  return { state: "stated", rules: { catalog: from.catalog, record: from.record, family: set.family, product: `${set.manufacturer} ${set.product}`, source: `${c.source.document}, ${c.source.revision}, ${r.holes.source}`, revision: c.source.revision, depthIn: member.depthIn, table, rows: kept, limitations: r.limitations ?? [], compared: r.verification.status === "compared_with_document", notes } };
+  return { state: "stated", rules: { catalog: from.catalog, record: from.record, digest: from.digest, family: set.family, product: `${set.manufacturer} ${set.product}`, source: `${c.source.document}, ${c.source.revision}, ${r.holes.source}`, revision: c.source.revision, depthIn: member.depthIn, table, rows: kept, limitations: r.limitations ?? [], compared: r.verification.status === "compared_with_document", notes } };
 }

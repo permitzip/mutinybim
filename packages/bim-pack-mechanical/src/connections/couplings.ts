@@ -11,6 +11,7 @@ import {
   paramValue,
   partNode,
   resolveConnectors,
+  unlessFormulaFails,
   type BimElement,
   type CouplingCarry,
   type ElementId,
@@ -310,7 +311,7 @@ function isLegacySingleStreamReheat(elements: Elements, part: PartInstance, def:
     air.every((c) => c.systemKind === "supply_air" && c.role === undefined && c.flow === undefined) &&
     air.some((c) => c.flowDirection === "in") &&
     air.some((c) => c.flowDirection === "out") &&
-    air.every((c) => declaredConnectorDemand(elements, part, c.id) === null);
+    air.every((c) => unlessFormulaFails(() => declaredConnectorDemand(elements, part, c.id) === null) === true);
 }
 
 export function airHydronicRoleFor(
@@ -389,8 +390,9 @@ function carryAirHydronicLoads({ elements, tree, systemKind, neighbours, own, al
     const targetNode = n === root ? findSupplyOutletInTree(elements, tree.order, n) : n;
     if (!targetNode || (own.get(targetNode) ?? 0) > 0) continue;
 
-    const gpm = coilConnectorGpm(elements, part, connId, systemKind);
-    if (gpm > 0) {
+    // One with no answer adds nothing, and its part is named by the model check that finds it.
+    const gpm = unlessFormulaFails(() => coilConnectorGpm(elements, part, connId, systemKind));
+    if (gpm !== null && gpm > 0) {
       own.set(targetNode, (own.get(targetNode) ?? 0) + gpm);
       trackRead(part.id);
       trackRead(part.typeId);
@@ -504,12 +506,8 @@ function sumComponentHydronicGpm(
     trackRead(p.typeId);
     // Through-flow on a valve or pump is not an additional downstream demand.
     if (connectorRoleOf(elements, p, cId) !== "load") continue;
-    if (isAirHydronicCoupler(elements, p)) {
-      total += coilConnectorGpm(elements, p, cId, outletSystemKind);
-    } else {
-      const resolved = resolveConnectors(pDef, p.values).find((x) => x.id === cId);
-      if (resolved?.flow !== undefined && resolved.flow > 0) total += resolved.flow;
-    }
+    const gpm = unlessFormulaFails(() => isAirHydronicCoupler(elements, p) ? coilConnectorGpm(elements, p, cId, outletSystemKind) : resolveConnectors(pDef, p.values, cId)[0]?.flow);
+    if (gpm && gpm > 0) total += gpm;
   }
   return Math.round(total * 100) / 100;
 }
@@ -576,8 +574,8 @@ function carryHydronicPlantLoads({ elements, tree, systemKind, neighbours, own, 
     }
     if (carried <= 0) {
       // Fallback to inlet connector rated design flow if secondary loads aren't routed yet
-      const resolvedIn = resolveConnectors(def, part.values).find((x) => x.id === connId);
-      if (resolvedIn?.flow !== undefined && resolvedIn.flow > 0) carried = resolvedIn.flow;
+      const rated = unlessFormulaFails(() => resolveConnectors(def, part.values, connId)[0]?.flow);
+      if (rated && rated > 0) carried = rated;
     }
     if (carried > 0) {
       own.set(targetNode, (own.get(targetNode) ?? 0) + Math.round(carried * 100) / 100);

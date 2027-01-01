@@ -81,8 +81,20 @@ Opening schedules, current weather and live HVAC are evaluated anew.
 Keep the EnergyPlus prefix identical and remeasure all fluxes before
 acceptance. The initial interval still uses the native operating point.
 
-Start the next refinement with the preceding grid's converged wall,
-opening air and equipment conditions for the same interval. Recompute
+After two accepted minutes, if all openings stayed closed and remain
+closed in the requested minute, forecast each signed heat rate separately.
+On the first grid add the last change to the most recent accepted rate.
+For example, 20 W then 23 W gives a 26 W initial guess. On a subsequent
+grid, add the preceding grid's change over the target interval to this
+grid's last accepted value. If that grid went from 21 to 22 W, start
+from 23 + 1 = 24 W. Do not extrapolate across a sign change or when the
+increment exceeds half the magnitude of the last accepted value. In either
+case keep that rate constant for the guess. Recompute the initial operating
+point in EnergyPlus and verify the accepted history. These estimates
+never enter the accepted energy ledger.
+
+Without a forecast, start the next refinement with the preceding grid's
+converged wall, opening air and equipment conditions for the same interval. Recompute
 all loads, flows and fields from the original case and that grid's own
 accepted history. Reject differing IDs, areas, clocks or parent runs.
 Every grid still requires at least two independent coupled trials.

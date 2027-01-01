@@ -21,7 +21,7 @@ import { withModelPacks } from "../packs/scope";
 import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
 import { lyingMesh } from "../part-lying";
-import { placedGeometry, placedIntakePrimitives } from "../part-placed";
+import { missingIntakes, placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { partVisual } from "../part-visual";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
 import { cleanRing2, mergeHolesIntoRing, signedArea2, triangulatePolygon2 } from "../drawing/cap-triangles";
@@ -863,6 +863,7 @@ function appendPartInstance(
     appendPrism(builder, outline, [], z + b.min[2] - el.curbMm, z + b.min[2]);
   }
 
+  for (const { label, reason } of missingIntakes(type, el)) warn(`${el.id}: the cover of "${label}" is left out, because the connector can't be worked out (${reason})`);
   // A part that takes a shape from a file this host hasn't loaded is left out, never written as a box in its place.
   if (partModelReady(type.definition) && !fileShapesLoaded(type.definition.model?.features)) {
     warn(`${el.id}: the file of its shape isn't loaded here, so it is left out`);

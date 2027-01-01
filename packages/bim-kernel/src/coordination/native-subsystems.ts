@@ -3,7 +3,7 @@ import { canonicalBytes, payloadDigest } from "../authorship/canonical";
 import { CONNECTOR_DOMAINS } from "../parts";
 import { PART_MOUNTS } from "../part-mount";
 import { integrityPortsOf, jointIntegrityIssues, type IntegrityPort, type PortProfile } from "../connections/integrity";
-import { connectorAccepts, dist3, len3, partConnector, portInfo, worldConnector, type PortInfo, type WorldConnector } from "../routing/geometry";
+import { connectorAccepts, dist3, len3, partConnector, portInfo, worldDirection, type PortInfo, type WorldConnector } from "../routing/geometry";
 import { connectorDomainOf, sameSize } from "../routing/rules";
 import { RUN_DOMAINS, type RunPoint, type RunSize } from "../routing/types";
 import type { ModelState, PartInstance } from "../types";
@@ -199,7 +199,7 @@ export function reviewNativeSubsystem(model: ModelState, input: NativeSubsystemR
         issue("connector_profile_missing", keyOf(ref));
       }
       const widthAxis = type.definition.connectors.find((connector) => connector.id === ref.port)?.widthAxis;
-      const widthDirection = widthAxis ? worldConnector(part, { ...world.connector, direction: widthAxis }).direction : undefined;
+      const widthDirection = widthAxis ? worldDirection(part, widthAxis) : undefined;
       const joint = {
         ref, atMm: jsonPoint({ ...world.position, z: world.position.z + level.elevationMm }),
         direction: jsonPoint(world.direction), elementVersion: part.version, domain: integrity.domain,
