@@ -4,6 +4,7 @@ import {
   INSTALL_SEQUENCE_SHEET_ID,
   installSequenceSheetOptions,
   installStepPictures,
+  installStepPageCommands,
   type InstallSequenceInput,
 } from "@permitzip/bim-kernel/calc-sheets";
 
@@ -54,7 +55,16 @@ export function showcaseInstallSheet(model: ModelState): readonly Command[] {
       hatchedElementIds: step.hatched,
     }),
   );
+  // M-732 to M-734: the same assembly, a full-size view and live instructions per step.
+  const guide = installStepPageCommands(model, INSTALL_SHEET_INPUT, INSTALL_SHEET_INPUT.steps.map((_, i) => ({
+    number: `M-${732 + i}`,
+    sheetId: `sheet-m${732 + i}-rtu`, blockId: `block-m${732 + i}-rtu`,
+    viewId: `view-m${732 + i}-rtu`, viewportId: `vp-m${732 + i}-rtu`,
+    lookFrom: i === 2 ? "north_east" : "south_west",
+  })));
+  if ("refused" in guide) throw new Error(`showcase: M-732 to M-734 ${guide.refused}`);
   return [
+    ...guide.commands,
     { type: "create_sheet", sheetId: INSTALL_SHEET, number: "M-730", name: "INSTALL SHEET: RTU-1 ON ITS CURB", discipline: "mechanical", group: "Mechanical", sortOrder: 445 },
     {
       // Live: the block stores the steps a person wrote, never the parts it read.

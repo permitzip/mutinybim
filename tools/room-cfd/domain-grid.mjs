@@ -8,8 +8,8 @@ import { patches } from "./room-faces.mjs";
 import { apertureBands } from "./dynamic-openings.mjs";
 import { compilePorts } from "./terminal-ports.mjs";
 
-function plateEdges(terminals,fit,openings) {
-  const edges = [[],[],[]];
+function plateEdges(terminals,fit,openings,turbulent) {
+  const edges = [[],[],[]], plates = [[],[],[]];
   for (const o of openings ?? []) {
     if (!o.wallM) throw Error("Rebuild the fitted opening from the room geometry.");
     for (const [x,y] of o.wallM) {
@@ -21,13 +21,16 @@ function plateEdges(terminals,fit,openings) {
   }
   if (fit) for (const t of terminals ?? []) {
     const axes = [0,1,2].filter(d => "xyz"[d]!==t.patch[0]);
-    for (const d of [0,1]) edges[axes[d]].push(t.fromM[d],t.toM[d]);
+    for (const d of [0,1]) {
+      if (turbulent) plates[axes[d]].push([t.fromM[d],t.toM[d]]);
+      else edges[axes[d]].push(t.fromM[d],t.toM[d]);
+    }
   }
-  return edges;
+  return [edges,plates];
 }
 
-export function domainCore(domain,maxCellM,terminals,fit,openings) {
-  return domainCounts(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings));
+export function domainCore(domain,maxCellM,terminals,fit,openings,turbulent) {
+  return domainCounts(domain.cutsM,maxCellM,...plateEdges(terminals,fit,openings,turbulent));
 }
 
 export function wallRatio(layers,operating) {
@@ -37,18 +40,40 @@ export function wallRatio(layers,operating) {
   return operating ? (layers===4 ? 2.25 : 1.5)**(1/(layers-1)) : layers===4 ? 2 : 1.6;
 }
 
-// Keep every compulsory plane. Reserve wall layers out of each end cell,
-// independent of its neighbours. Interior corners use the requested core spacing.
-function gradedAxis(spans,layers,operating) {
+// Keep every compulsory plane. Reserve wall layers out of each end cell.
+// Interior corners use the requested core spacing.
+function gradedAxis(spans,layers,operating,turbulent,vertical) {
   const widths = spans.flatMap(({length,cells})=>Array(cells).fill(length/cells));
   if (!layers) return widths;
   const ratio = wallRatio(layers,operating);
   function wall(i) {
-    const t = Math.min(operating ? 0.24 : 0.12,widths[i]/2);
+    // Give impinging jets more depth at the floor and lid. The review
+    // requires at least two core cells per axis, so each end has its
+    // own cell even when there are no intermediate construction cuts.
+    const t = operating && turbulent && vertical ? Math.min(0.30,0.6*widths[i])
+      : Math.min(operating ? 0.24 : 0.12,widths[i]/2);
     widths[i] -= t;
     return Array.from({length:layers},(_,k)=>t*ratio**k*(ratio-1)/(ratio**layers-1));
   }
   const left = wall(0), right = wall(widths.length-1);
+  // Keep the first layer and the next compulsory cut. Redistribute just
+  // the last layer and the remaining core cell so both growth ratios
+  // match, b/a = (total-b)/b. Avoid moving the jump into the next cell.
+  function transition(row,i,next) {
+    const a = row.at(-2), b = row.at(-1), total = b+widths[i];
+    const balanced = 2*total/(1+Math.sqrt(1+4*total/a));
+    if (balanced>b && next/(total-balanced)<=widths[i]/b) {
+      row[layers-1] = balanced;
+      widths[i] = total-balanced;
+    }
+  }
+  if (operating && turbulent) {
+    // On a two-cell core the ends are neighbours. Check both before
+    // redistributing either width so mirroring a room gives the same grid.
+    const second = widths[1], penultimate = widths.at(-2);
+    transition(left,0,second);
+    transition(right,widths.length-1,penultimate);
+  }
   return [...left,...widths,...right.reverse()];
 }
 
@@ -148,13 +173,18 @@ function containsBand(p,edge,z0,z1) {
   return start>=-1e-8 && end<=p.toM[0]+1e-8 && end>start;
 }
 
-export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapping,write=false,openings,box) {
+export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapping,write=false,openings,box,turbulent) {
   if (Boolean(domain.splitBox)!==Boolean(box)) throw Error("Match the wall partitions to the approved box grid.");
-  const core = box ? box.widths.map(row=>row.length-2*layers) : domainCore(domain,maxCellM,terminals,fit,openings);
+  const core = box ? box.widths.map(row=>row.length-2*layers) : domainCore(domain,maxCellM,terminals,fit,openings,turbulent);
   const budget = roomExchangeGrid(dimensionsM,core,layers);
   if ("refused" in budget) throw Error(budget.refused);
   const {counts,cells} = budget;
-  const widths = box?.widths ?? domainSpans(domain.cutsM,maxCellM,plateEdges(terminals,fit,openings)).map(axis=>gradedAxis(axis,layers,fit && terminals?.length));
+  // Moving a plane through a diagonal can create a thin triangular
+  // prism at the intersection. Only the vertical grading is independent
+  // of the clipped footprint. Orthogonal rooms can smooth all axes.
+  const angled = angledFootprint(domain);
+  const widths = box?.widths ?? domainSpans(domain.cutsM,maxCellM,...plateEdges(terminals,fit,openings,turbulent))
+    .map((axis,d)=>gradedAxis(axis,layers,fit && terminals?.length,turbulent && (!angled || d===2),d===2));
   const edges = widths.map((axis,d)=>{
     const xs = [0];
     for (const w of axis) xs.push(xs.at(-1)+w);
@@ -242,6 +272,6 @@ export function domainGrid(domain,dimensionsM,maxCellM,layers,terminals,fit,mapp
   }
   if (obstacleArea) solidAreas.obstacle = obstacleArea;
   return {widths,counts,ports,activeCells,volumes,centres,areas,solidAreas,columns,
-    ...(angledFootprint(domain) && {footprintM:domain.footprintM}),
+    ...(angled && {footprintM:domain.footprintM}),
     airVolumeM3:volumes.reduce((a,b)=>a+b,0),...(writer && {files:writer.finish()})};
 }

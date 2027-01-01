@@ -19,6 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.commissioningSummary`](#documentscommissioningsummary): Commissioning progress summary grouped by system: rolls up covered equipment and applicable checklist steps by each connected run system (mep_system) and served-from supply link (service_link), plus an explicit "Unassigned" bucket for equipment linked to no system (never drops unlinked units).
 - [`documents.commissioningChecklistBlock`](#documentscommissioningchecklistblock): A live commissioning checklist for a sheet (Showcase M-710).
 - [`documents.commissioningSummaryBlock`](#documentscommissioningsummaryblock): A live commissioning summary by system for a sheet (Showcase M-713).
+- [`documents.installStepSheets`](#documentsinstallstepsheets): Create one sheet per step for a reviewed assembly (Showcase M-732 to M-734).
 - [`documents.proposeInstallSequence`](#documentsproposeinstallsequence): Propose a deterministic, connection-based step-by-step install order for an assembly (supports and hosts before primary units and main runs, branches and fittings after mains, terminals last) for human review.
 - [`documents.installSequence`](#documentsinstallsequence): Read an assembly's install sequence against the model.
 - [`documents.installSheet`](#documentsinstallsheet): One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction, optional live inspection checkpoint status from #2286, and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing, unreadable and broken checkpoint links) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden.
@@ -226,6 +227,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.extractProjectTemplate`](#documentsextractprojecttemplate): Read a workspace's retained template only, rechecking its receipt.
 - [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
+- [`documents.walkDeck`](#documentswalkdeck): Read one Walk presentation slide from this revision with reads: { all: true }.
 - [`documents.designValue`](#documentsdesignvalue): A design value report, read-only: for each design decision you pick, what it changed.
 - [`documents.placeDesignValue`](#documentsplacedesignvalue): Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), with optional EN 15978 A1–A3 `carbon` factor source (`carbon1..N`), and opt-in `energyPrice` and/or `maintenance` rates (both refused without `showAmounts: true`; label made-up rates in sheet notes).
 - [`documents.placeOptionComparison`](#documentsplaceoptioncomparison): Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands.
@@ -283,7 +285,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.applyStarterRuleTable`](#documentsapplystarterruletable): Resolve a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) with optional caller overrides, stage a Storybook determination pinning `libraryTemplateRef` (`id`, `revision`, `contentHash`), and optionally stamp `set_element_basis` onto target `elementIds` (per-field via `elementKeyMap`, or record-level) as one atomic previewable edit.
 - [`documents.addCodeReference`](#documentsaddcodereference): Record a model-linked project Code Reference / Study (`rule`) in your own words (never third-party code text), anchored to elements/spaces and linked to Storybook decisions or RFIs.
 - [`documents.audienceWithheld`](#documentsaudiencewithheld): Before sharing, issuing or exporting, counts the private notes a reader would not see: every legacy `privateNote` and every other firm's `privateNotes`, across all record kinds.
-- [`documents.impactedSheets`](#documentsimpactedsheets): Lists every drawing sheet impacted by the script's staged edits (or a specific list of element ids), with paper-space highlight boxes (mm) for affected viewports, schedules, and sheet notes.
+- [`documents.impactedSheets`](#documentsimpactedsheets): Compare the authorized model at the start of the script with the staged edits.
 - [`documents.codeReferences`](#documentscodereferences): List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.
 - [`documents.scheduleFields`](#documentsschedulefields): Lists registered schedule classes (`mep.system`, `mep.pipe`, `mep.riser`, `mep.pipe_accessory`, `mep.load_point`) with populated `fields` (incl. `stack.level_range`, `stack.wsfu`, `stack.dfu`, `stack.vented_dfu`) and `relationships` (incl. `vents_stacks` / `vented_by` from vent stacks, 904.5 vent headers and VTRs to the drainage stacks they serve).
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`, and members tagged by mark: `beam`, `column`, `wall`, `slab`, `footing`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags, and on a plan clear of the words the plan prints on its own (an equipment mark, a panel's NEC 110.26 working space name, a member's or a run's size, a room name, a grid bubble): a tag that would sit on them moves to the next clear spot, and with a leader (`leaders` "always" or "when_away") further off on its leader; one with nowhere clear to go stays and lists the words in `crossing`.
@@ -2129,6 +2131,66 @@ export default defineScript({
     documents.placeCalcBlock(ctx, sheet, checklistBlock.template, { x: units.mm(19), y: units.mm(30) }, { title: "FAN FUNCTIONAL CHECKLIST (LIVE)", options: checklistBlock.options, textSize: units.mm(2.0) });
     documents.placeCalcBlock(ctx, sheet, summaryBlock.template, { x: units.mm(19), y: units.mm(155) }, { title: "COMMISSIONING SUMMARY BY SYSTEM (LIVE)", options: summaryBlock.options, textSize: units.mm(2.0) });
     ctx.label("Commissioning checklists, test results, system summary and live blocks on M-712");
+  },
+});
+```
+
+</details>
+
+## documents.installStepSheets
+
+Create one sheet per step for a reviewed assembly (Showcase M-732 to M-734). Pass assembly, members, steps and optional on as for documents.installSequence, plus numbers in step order (one unused sheet number each). Each page has its own live instruction, parts and checkpoint, assembly-wide CHECK and one large 3D view. Earlier parts are grey, current parts hatched. Later parts and nearby objects are hidden at creation. Recheck the crop and hidden list after adding or moving objects. lookFrom accepts one isometric corner or one per step (south_west by default, south_east, north_east, north_west). Use ARCH D (default), ANSI B (11 x 17), ISO A3 or larger. Needs reads: { all: true }.
+
+```ts
+installStepSheets(ctx: ScriptContext, spec: InstallStepSheetsSpec): InstallStepSheetsResult
+```
+
+Topics: one sheet per step, one page per step, installation guide, install steps, assembly instructions, large isometric, staged assembly, step pages, installStepSheets, M-732
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- step-pages. Three full-page views of a display stand. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example of one sheet per installation step, with a different viewing corner on the last page." },
+  run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const panel = (name: string, length: number, height: number) => {
+      const p = parts.part(name, { category: "generic", type: "Display stand" });
+      p.box({ length: mm(length), width: mm(600), height: mm(height) });
+      return p.build();
+    };
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.stand.shelf", definition: panel("Shelf", 1800, 50) },
+      { typeId: "example.stand.upright", definition: panel("Upright", 50, 900) },
+    ] });
+    const put = (type: string, x: number, z: number, mark: string) => equipment.place(ctx, {
+      level, type: "example.stand." + type, at: { x: mm(750000 + x), y: mm(600000) }, height: mm(z), mark,
+    }).id;
+    const base = put("shelf", 0, 0, "B1");
+    const pair = [put("upright", -875, 50, "U1"), put("upright", 875, 50, "U2")];
+    const top = put("shelf", 0, 950, "T1");
+    const guide = documents.installStepSheets(ctx, {
+      assembly: "Display stand",
+      members: [base, ...pair, top],
+      titleBlock: "ansi_b_mutinybim",
+      numbers: ["G-861", "G-862", "G-863"],
+      lookFrom: ["south_east", "south_east", "north_east"],
+      steps: [
+        { title: "Set the base", elements: [base], note: "Place B1 with the slots facing up." },
+        { title: "Seat the uprights", elements: pair, note: "Fit U1 at the left and U2 at the right. Check both ends are flush.", checkpoint: { label: "Both uprights seated" } },
+        { title: "Fit the top", elements: [top], note: "Lower T1 over the two uprights. Check the rear edge from the opposite side." },
+      ],
+    });
+    ctx.report("Pages", guide.pages);
+    ctx.label("Display stand guide G-861 to G-863");
   },
 });
 ```
@@ -11272,6 +11334,43 @@ export default defineScript({
 
 </details>
 
+## documents.walkDeck
+
+Read one Walk presentation slide from this revision with reads: { all: true }. Use ids for a view or selection, discipline for a trade, section for decisions, reports or parts, search for a title, source or ID. Advance index from zero to total minus one. Storybook uses recorded publicNote only. Reports render live sheet blocks. Check incomplete before presenting. Use ctx.decisions.record for new design intent.
+
+```ts
+walkDeck(ctx: ScriptContext, options?: WalkDeckOptions): WalkDeck
+```
+
+Topics: walk deck, walkthrough, meeting slides, design intent, presentation, equipment slides, present calculations
+
+Search phrases: walk deck, present design decisions, walkthrough presentation, meeting slides, presentation deck, design intent slides, equipment slides, present calculations
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
+  },
+});
+```
+
+</details>
+
 ## documents.designValue
 
 A design value report, read-only: for each design decision you pick, what it changed. Each decision is `{ recordId, label?, from, to }`: its Storybook record (a determination id; a record not in the model is named in `record: { found: false }` and the warnings, and its row is still read) and the two states it was chosen between, each `"model"` (the model as it stands) or a `ScenarioOverlay`. Per decision, from one model revision: `quantities` (to less from), `firstCost` (your own `CostSourceDef` on both sides, `deltaMinor`), `annualEnergy` (`thermal.compareScenarios`, value for value: `deltaKwh` with electricity/fuel splits and run sources), `annualEnergyCost` (your own `energyPrice: { currency, electricityPerKwh?, fuelPerKwh? }`, per year, major units), `payback` (`{ kind: "years", years }`, `{ kind: "no_saving" }`, or `{ kind: "no_extra_cost" }`), `carbon` (EN 15978 A1–A3 embodied carbon `deltaKgCo2e`, factor source, `coverage`, and `unfactoredShare` from your own `carbon: { source }` over material layers or element types/classes; like first cost, only what the job builds, with what was there before it counted in `existingElementCount`), and `annualMaintenanceCost` (`currency/yr` delta from `#2263` handover `maintenance_tasks` / `expected_life_years` priced with your own private `maintenance: { currency, source, rates }`). Any column that can't be read is in `notCompared` with its plain-language reason, never zero. `totals` add only compared decisions and list the rest in `leftOut` (and partial carbon rows in `partialRows`). Export the ledger in a performance metrics package via `documents.exportModel(ctx, { format: "metrics-json", metrics: set, designValue: { decisions, carbon?, ... } })`. No blended score; no private prices or rates are stored. Needs `reads: { all: true }`.
@@ -13984,13 +14083,13 @@ export default defineScript({
 
 ## documents.impactedSheets
 
-Lists every drawing sheet impacted by the script's staged edits (or a specific list of element ids), with paper-space highlight boxes (mm) for affected viewports, schedules, and sheet notes.
+Compare the authorized model at the start of the script with the staged edits. Lists new, changed and removed sheets with reasons and paper-space highlight boxes (mm) for affected viewports, schedules and sheet notes. Pass element ids to check those records as modified instead. Use reads: { all: true } to cover the entire drawing set.
 
 ```ts
 impactedSheets(ctx: ScriptContext, elementIds?: readonly string[]): readonly { readonly sheetId: string; readonly number: string; readonly name: string; readonly discipline: string; readonly changedElementIds: readonly string[]; readonly reasons: readonly string[]; readonly highlights: readonly { readonly elementId: string; readonly status: "added" | "modified" | "removed"; readonly label: string; readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number }; readonly viewportId?: string }[] }[]
 ```
 
-Topics: sheets, impact, diff, redline, review, viewport, schedule
+Topics: sheets, impact, diff, redline, review, viewport, schedule, changed sheets, staged changes, new sheets, affected drawings
 
 <details><summary>Example script</summary>
 
@@ -13998,11 +14097,12 @@ Topics: sheets, impact, diff, redline, review, viewport, schedule
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["sheet", "viewport", "part"] },
+  reads: { all: true },
   parameters: {},
   run(ctx) {
-    const sheets = documents.impactedSheets(ctx, ["dc-crah-1"]);
-    ctx.report("Impacted sheets", sheets.map((s) => s.number));
+    const id = documents.sheet(ctx, { number: "G-062", name: "Layout review" });
+    const sheets = documents.impactedSheets(ctx);
+    ctx.report("New sheet", sheets.find((s) => s.sheetId === id)?.reasons);
   },
 });
 ```

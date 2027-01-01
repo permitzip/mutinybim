@@ -16,7 +16,8 @@ import { z } from "zod";
 import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import { answerOnce, scriptErrorWords, scriptLineOf } from "./answer-once";
-import { kitExportMap } from "./kit-export-map";
+import { ctxEntriesJson } from "./ctx-entries";
+import { starExports } from "./kit-export-map";
 import { OPT_IN_ADDONS } from "./opt-in-packs";
 import { CATALOG_LINE, CTX_ENTRIES_LINE, KIT_EXPORTS_LINE, type ChildLine } from "./protocol";
 
@@ -135,12 +136,10 @@ export { scriptErrorWords, scriptLineOf };
 // Run as the bundled CommonJS entry only; an ES module import has no `require`.
 if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) {
   if (process.argv[2] === "--catalog") {
-    const ctxCalls = kit.ctxFirstKitCalls();
-    const ctxEntries = kit.KIT_ENTRIES.filter((entry) => ctxCalls.has(entry.name)).map(({ name, signature }) => ({ name, signature }));
-    const kitExports = kitExportMap();
+    const kitExports = { stars: starExports(), names: Object.keys(kit) };
     void import("./addons").then(async ({ lookupCatalog }) => {
-      const exportsLine = kitExports ? `${KIT_EXPORTS_LINE}${JSON.stringify(kitExports)}\n` : "";
-      process.stdout.write(`\n${CTX_ENTRIES_LINE}${JSON.stringify(ctxEntries)}\n${exportsLine}${CATALOG_LINE}${JSON.stringify(await lookupCatalog())}\n`);
+      const exportsLine = `${KIT_EXPORTS_LINE}${JSON.stringify(kitExports)}\n`;
+      process.stdout.write(`\n${CTX_ENTRIES_LINE}${ctxEntriesJson()}\n${exportsLine}${CATALOG_LINE}${JSON.stringify(await lookupCatalog())}\n`);
     });
   } else if (process.argv[2] !== "--warm-cache") answerOnce(runOnce, stoppedLine);
 }

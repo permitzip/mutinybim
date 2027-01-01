@@ -10557,6 +10557,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWindowTrimSheet(m));
   // A-1100 uses the saved camera and the existing main stair. No extra obstacles or quantities.
   m = runCmds(m, [
+    { type: "record_determination", determinationId: "deck-rooftop-intent", subject: { kind: "element", id: "rtu-1" },
+      key: "design_intent.rooftop", title: "RTU-1 and the east parapet", value: "East roof",
+      reasoning: "Screen the rooftop unit from the street.",
+      publicNote: "The east parapet screens RTU-1 from street level. Compare the roof placement with the sight lines on A-1090.",
+      decidedBy: "Showcase", confidence: "high" },
     { type: "create_sheet", sheetId: "sheet-a1100", number: "A-1100", name: "STAIR 1 WALKTHROUGH", discipline: "architecture", group: "Architectural", sortOrder: 1100, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-a1100", sheetId: "sheet-a1100", viewId: "view-3d-walkthrough-low-body", center: { x: 232, y: 135 }, scale: 32 },
     {
@@ -10565,7 +10570,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "STAIR 1   /   LOW BODY", bold: true }] },
         { runs: [{ text: "Open the saved 3D Walkthrough [Low body] view. Follow Scout, a robot, to both checkpoints with W. The body rolls at 1.5 m/s, can't jump, climb or fly, and stops before the first riser. The walk starts from behind, so you see the body that has to fit, in work clothes unless you chose an avatar. Press 2 for its eyes and Escape to leave." }] },
         { runs: [{ text: "WALK TOGETHER", bold: true }] },
-        { runs: [{ text: "Start Walk from above the whole building. Each person faces along a clear stretch of the room. Check your arrow on the corner map. Initials show others, with arrows for upstairs or downstairs. Try walk-map to compare two starts." }] },
+        { runs: [{ text: "Start Walk from above the whole building. Each person faces along a clear stretch of the room. Check your arrow on the corner map. Initials show others, with arrows for upstairs or downstairs. In Deck, find RTU-1 to see its design intent and selected type." }] },
         { runs: [{ text: "GUESTS", bold: true }] },
         { runs: [{ text: "Use Generate meeting link for booking with images, wireframe or a live tour. Click the total beside Meet for the trade and MEP breakdown. Only the host can share totals." }] },
         { runs: [{ text: "TRY A TAP", bold: true }] },
