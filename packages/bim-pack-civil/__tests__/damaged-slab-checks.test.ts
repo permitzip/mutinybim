@@ -1350,6 +1350,47 @@ describe("a failure that a slab in doubt can't undo", () => {
   const spaceAt = (levelId: string, min: Pt, max: Pt): Command => ({ type: "create_space", spaces: [{ spaceId: asElementId("sp"), number: "1", name: "Space", levelId: asElementId(levelId), outline: box(min, max) }] });
   const halfLost = (model: ModelState, min: Pt, max: Pt): ModelState => withBounds(model, "sp", box(min, max).slice(0, 2));
 
+  it("keeps every failure of a building with no damage when a total rounds down to its limit", () => {
+    // 1,000.05 ft2 reads 1,000.1 in floating point, and is over each limit by less than a tenth.
+    const ft = (x: number, y: number): Pt => [x * 304.8, y * 304.8], parking = { [P.stallCount]: 1, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 };
+    const lot = withLimits(withBounds(smallLot(slab("house", [0, 0], ft(28.25, 35.4)), zone("bay", SITE_LAYOUT_CLASS.parkingBay, ft(29, 0), ft(39, 20)), { type: "set_element_values", elementIds: [asElementId("bay")], values: parking }), "lot", box([0, 0], ft(40, 50))), { [P.maxFar]: 0.5, [P.maxImperviousPct]: 60, [P.minOpenSpacePct]: 40, [P.parkingRatioPer1000Sf]: 1 });
+    expect(statistics(lot).totalGfaSqFt).toBe(1_000.1);
+    expect(outcome(lot, false).found).toBe("FAR, impervious, open space, parking");
+  });
+
+  it("takes two decks over one basement away together", () => {
+    // In use, the basement makes both decks roofs, and the 40 m2 room gives the footprint. Otherwise both are floors, 25 m2.
+    const lot = smallLot(level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500]), slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("left", [0, 0], [2_500, 5_000]), slab("right", [2_500, 0], [5_000, 5_000]), room("shop", [10_000, 0], [18_000, 5_000]));
+    const found = (pct: number) => outcome(halfLost(withLimits(lot, coverOf(pct)), [500, 500], [4_500, 4_500]), false).found;
+    expect(found(5)).toBe("impervious, open space");
+    expect(found(5.6)).toBe("");
+  });
+
+  it("makes both landings of a slab pads or neither", () => {
+    // If the study slab is in use, both landings are pads and the 40 m2 shop gives the floor area. Otherwise they are floors, 20 m2.
+    const lot = smallLot(slab("tower", [0, 0], [10_000, 10_000]), slab("porch", [6_000, -4_000], [10_000, 0]), slab("stoop", [0, -2_000], [2_000, 0]), room("rm", [-4_000, 5_000], [400, 9_000]), room("shop", [15_000, 0], [23_000, 5_000]), ...study("tower"));
+    const lost = roomAs(lot, box([-4_000, 5_000], [400, 9_000]).map((p, i) => (i === 2 ? {} : p)));
+    expect(outcome(withLimits(lost, { [P.maxFar]: 19.9 / 450 }), false).found).toContain("FAR");
+  });
+
+  it.each([2, 9, 14])("keeps one of %s landings that a canopy over all of them needs", (count) => {
+    // The smallest landing in use, 3.2 m2, makes the canopy a roof. All the others are pads then.
+    const landings = Array.from({ length: count }, (_, i) => slab(`landing${i}`, [1_400 * i, -2_000], [1_400 * i + (i === 1 ? 1_100 : 1_300), 0]));
+    const lost = roomAs(smallLot(slab("low", [0, 0], [20_000, 5_000]), ...landings, slab("canopy", [0, -2_000], [20_000, 0], { levelId: "L2" }), room("rm", [0, 0], [20_000, 5_000])), [{ x: 0, y: 0 }, { x: 20_000, y: 0 }, {}, {}]);
+    const found = (areaM2: number) => outcome(withLimits(lost, { [P.maxFar]: areaM2 / 450 }), false).found;
+    expect(found(102.1)).toContain("FAR");
+    expect(found(102.3)).not.toContain("FAR");
+  });
+
+  it("counts a base and the plinth on it when a room can only be on both", () => {
+    // Both are within a metre of the room, so the canopy is a roof only if both are floors.
+    const lot = smallLot(slab("low", [0, 0], [4_000, 5_000]), slab("base", [4_000, 0], [6_000, 2_000], { offsetMm: -800 }), slab("plinth", [4_000, 0], [6_000, 2_000], { offsetMm: 800 }), slab("canopy", [4_000, -3_000], [6_000, 2_000], { levelId: "L2" }), room("rm", [0, 0], [6_000, 5_000]));
+    const lost = roomAs(lot, [{ x: 0, y: 0 }, {}, {}, { x: 0, y: 5_000 }]);
+    const found = (areaM2: number) => outcome(withLimits(lost, { [P.maxFar]: areaM2 / 450 }), false).found;
+    expect(found(27.9)).toContain("FAR");
+    expect(found(28.1)).not.toContain("FAR");
+  });
+
   it("keeps a failure whatever happened to a curb nearby", () => {
     const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
     const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));
@@ -1408,7 +1449,7 @@ describe("a failure that a slab in doubt can't undo", () => {
     // The landing is a pad only when it isn't in use. The canopy is a roof only when it is. So 24 m2 of floor is left at least.
     const lot = smallLot(slab("low", [0, 0], [4_000, 5_000]), slab("landing", [4_000, 0], [6_000, 2_000]), slab("canopy", [4_000, 0], [6_000, 2_000], { levelId: "L2" }), room("rm", [0, 0], [6_000, 5_000]));
     const lost = roomAs(lot, [{ x: 0, y: 0 }, { x: 6_000, y: 0 }, {}, {}]);
-    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe, d.needs?.map((s) => s.id)])).toEqual([["landing", "pad", ["low"]], ["canopy", "roof", ["landing"]]]);
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe])).toEqual([["landing", "pad"], ["canopy", "roof"]]);
     const found = (maxFar: number) => outcome(withLimits(lost, { [P.maxFar]: maxFar, [P.parkingRatioPer1000Sf]: 4 }), false).found;
     expect(found(23.9 / 450)).toContain("FAR, parking");
     expect(found(24.1 / 450)).not.toContain("FAR");
@@ -1440,7 +1481,7 @@ describe("a failure that a slab in doubt can't undo", () => {
     const ell = plan([0, 0], [8_000, 0], [8_000, 4_000], [4_000, 4_000], [4_000, 8_000], [0, 8_000]);
     const lot = smallLot(slab("low", [0, 0], [8_000, 8_000]), room("rm", [0, 0], [8_000, 8_000]), slab("landing", [4_100, 4_100], [6_100, 6_100]), slab("wing", [12_000, 0], [23_000, 4_000]));
     const lost = roomAs(bothStoredAs(lot, "low", []), ell.map((p, i) => (i === 3 ? {} : p)));
-    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe, d.because.length > 1, d.hosts?.length])).toEqual([["landing", "pad", true, 1]]);
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe, d.because.length > 1])).toEqual([["landing", "pad", true]]);
     const found = (maxFar: number) => outcome(withLimits(lost, { [P.maxFar]: maxFar }), false).found;
     expect(found(47.9 / 450)).toContain("FAR");
     expect(found(48.1 / 450)).not.toContain("FAR");

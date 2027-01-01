@@ -391,7 +391,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads, inDoubt = [], leastMm2 } = buildingSlabs(model);
+  const { floors, pads, inDoubt = [], links = [], surelyUsed, leastMm2 } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
     return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
@@ -576,8 +576,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   /** A slab that will add its own area once repaired. Any other damaged record adds none. */
   const addsArea = (el: BimElement): el is Slab => el.kind === "slab" && !inMassingStudy(model.elements, el);
   const isGroundFloor = (slab: Slab): boolean => addsArea(slab) && readOr(() => isOnGround(slab), false);
-  const doubted = new Set(inDoubt.map(({ slab }) => slab)), sure = new Set(floors.filter((slab) => !doubted.has(slab)));
-  const lostSlabs = inDoubt.length > 0 ? elementsOfKind(model.elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline) && isBuildingSlab(model.elements, slab) && addsArea(slab)) : [];
+  const isUsed = (slab: Slab): boolean => surelyUsed?.has(slab) ?? false;
+  const lostSlabs = links.length > 0 ? elementsOfKind(model.elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline) && isBuildingSlab(model.elements, slab) && addsArea(slab)) : [];
   let alone: { readonly gfaSqFt: number; readonly groundSqFt: number } | undefined;
   /** What the rooms and spaces give when no slab is a floor. Nothing for sure when one of them can't be read. */
   const roomsAlone = (): { readonly gfaSqFt: number; readonly groundSqFt: number } => alone ??= readOr(() => {
@@ -589,10 +589,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   // The same areas in another order can round the other way, so the sums are taken a little lower.
   const LOWER = 1e-6;
   const leastGfaSqFt = leastTotal({
-    doubts: inDoubt, isSure: (slab) => sure.has(slab), now: [allSlabSqFt, 0], roundingSqFt: LOWER,
+    links, isUsed, now: [allSlabSqFt, 0], before: totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0), roundingSqFt: LOWER,
     sizesOf: (slab) => ({ now: [counted.has(slab) ? areasOf(slab).floor : 0, 0], asFloor: [addsArea(slab) ? areasOf(slab).floor : 0, 0], asPad: [0, 0] }),
     leastOf: (host) => (addsArea(host) ? leastSqFtOf(host) : undefined),
-    totalOf: (floorSqFt) => (isAnyFloor(floorSqFt) ? Math.max(0, floorSqFt + leastLostSqFt - LOWER) : allSlabSqFt === 0 && floorSqFt === 0 ? totalGfaSqFt : lostSlabs.length > 0 ? leastLostSqFt : roomsAlone().gfaSqFt),
+    totalOf: (floorSqFt) => (isAnyFloor(floorSqFt) ? Math.max(0, floorSqFt + leastLostSqFt - LOWER) : allSlabSqFt === 0 ? totalGfaSqFt : lostSlabs.length > 0 ? leastLostSqFt : roomsAlone().gfaSqFt),
     keyOf: (floorSqFt) => String(isAnyFloor(floorSqFt)),
   });
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
@@ -608,8 +608,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const past = (areaSqFt: number): number => Math.round(areaSqFt * 1e7) % 1e6;
   /** The most that the building and its pads together can be over. `canMove` also lets a slab go from one to the other. */
   const mostCoverOver = (canMove: boolean): number => {
+    const before = round(groundSlabSqFt > 0 ? groundSlabSqFt : roomGroundSqFt, 1) + round(padSqFt, 1);
     const least = leastTotal({
-      doubts: inDoubt, isSure: (slab) => sure.has(slab), now: [groundSlabSqFt, padSqFt], totalOf: coverOf, roundingSqFt: 0.1 + LOWER,
+      links, isUsed, now: [groundSlabSqFt, padSqFt], before, totalOf: coverOf, roundingSqFt: 0.1 + LOWER,
       sizesOf: (slab) => {
         const { pad, floor } = isGroundFloor(slab) ? areasOf(slab) : { pad: 0, floor: 0 };
         const now: Sizes = counted.has(slab) ? [floor, 0] : countedPads.has(slab) ? [0, pad] : [0, 0], isCounted = now[0] + now[1] > 0;
@@ -618,7 +619,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       leastOf: (host) => (isGroundFloor(host) ? leastSqFtOf(host) : undefined),
       keyOf: (floorSqFt, padsSqFt) => `${isAnyFloor(floorSqFt)} ${past(floorSqFt)} ${past(padsSqFt)}`,
     });
-    return Math.max(0, round(groundSlabSqFt > 0 ? groundSlabSqFt : roomGroundSqFt, 1) + round(padSqFt, 1) - least);
+    return Math.max(0, before - least);
   };
   const isGfaInDoubt = totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0) - leastGfaSqFt > 2 * LOWER;
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
@@ -1547,7 +1548,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   },
   {
     id: "civil.parking_ada_compliance",
-    version: 3,
+    version: 4,
     pack: CIVIL_PACK_ID,
     severity: "warning",
     title: "Site parking or 2010 ADA accessible stall count below zoning/ADA minimum",
