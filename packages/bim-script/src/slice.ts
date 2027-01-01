@@ -10,6 +10,7 @@ import { sliceBranchQuestionsSchema, type SliceBranchQuestions } from "./branch-
 import { sliceCoordinationSchema, type SliceCoordination } from "./branch-coordination";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import {
+  branchRevisionStatusSchema, type BranchRevisionStatus,
   COMPARE_TO_BASE_CATEGORIES,
   metricsPackageSeriesIntact,
   modelDiffElementCounts, type ModelDiffElementCounts, type ModelDiffKindCounts,
@@ -466,6 +467,8 @@ export interface ModelSlice {
   readonly branch?: SliceBranchInfo | null;
   /** Hosted branches known on this model slice (undefined when server does not support branches). */
   readonly branches?: readonly SliceBranchInfo[];
+  /** Authoritative branch heads on a bounded, report-only read. */
+  readonly branchStatus?: readonly BranchRevisionStatus[];
   /** Authorized model review rows, only when explicitly requested and supported by the host. */
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`, as far as the caller may read. Absent on a host without branches or without this read. */
@@ -625,6 +628,8 @@ export interface SliceModelOptions {
   readonly branch?: SliceBranchInfo | null;
   /** Hosted branches known on the model when read from a branch-capable model server. */
   readonly branches?: readonly SliceBranchInfo[];
+  /** Authoritative branch heads on a bounded, report-only read. */
+  readonly branchStatus?: readonly BranchRevisionStatus[];
   /** Authorized model review rows, only when explicitly requested and supported by the host. */
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`: the elements its questions are pinned to that this model has join the slice, so a reply can be pinned to them. */
@@ -894,6 +899,7 @@ export const modelSliceSchema = z.object({
     byParty: z.record(z.string().min(1).max(120), z.object({ records: z.number().int().min(0), notes: z.number().int().min(0) })).optional(),
   }).optional(),
   branch: sliceBranchInfoSchema.nullable().optional(),
+  branchStatus: z.array(branchRevisionStatusSchema).max(16).optional(),
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
@@ -1567,7 +1573,8 @@ function sliceNow(
     ...(calcs.length > 0 ? { calcs: calcs.map((c) => c.id) } : {}),
     ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),
     ...(removedFloorPlans.length > 0 ? { removedFloorPlans } : {}),
-    ...(options.areaOnly ? { areaOnly: true as const } : {}),
+    // `complete` compares with the model given, which may itself be one area of a larger one.
+    ...(options.areaOnly || model.partialRead ? { areaOnly: true as const } : {}),
     ...(includePrivateNotes ? { includePrivateNotes: true } : {}),
     ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
@@ -1577,6 +1584,7 @@ function sliceNow(
     ...(reads.compareToBase?.metrics && options.compareToBaseSnapshots ? { compareToBaseSnapshots: options.compareToBaseSnapshots } : {}),
     ...(reads.optionCopies && options.optionCopies ? { optionCopies: options.optionCopies } : {}),
     ...(reads.savedVersionGuard && options.savedVersionGuard ? { savedVersionGuard: options.savedVersionGuard } : {}),
+    ...(options.branchStatus !== undefined ? { branchStatus: options.branchStatus } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
     ...(options.coordination !== undefined ? { coordination: options.coordination } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
@@ -1650,6 +1658,7 @@ export function sliceAsModel(slice: ModelSlice): ModelState {
     elements: slice.elements,
     connections: slice.connections,
     settings: slice.settings,
+    ...(slice.complete !== true || slice.areaOnly ? { partialRead: true as const } : {}),
     ...(runs.length > 0 ? { storedFlows: new Set<string>(runs.map((run) => run.id)) } : {}),
   };
 }
@@ -1716,7 +1725,7 @@ export interface LinkedWallSnapScriptOptions {
 
 /** What a script reads the model through. Beyond its reads: `ScriptReadError`. Elements its own edits made are always readable. */
 export interface SliceReader {
-  /** The element, or a plain error when it isn't in what the script reads. */
+  /** The element, or a plain error: what to add to `reads`, or, for a script that read the whole model, that there is no such element. */
   get(id: string): BimElement;
   /** The element when present in the slice, else undefined (no error: for "is it there yet?"). */
   find(id: string): BimElement | undefined;
@@ -1779,13 +1788,35 @@ function resolveLinkedStoreyUpperMm(
 }
 
 /**
+ * Why `get` has nothing for `id`. Only a script that asked for everything, and whose slice proves it was sent
+ * everything, hears that the model has no such element. With narrower reads the words are the same whether the model
+ * has the id or not, even where those reads happen to cover it all: that would tell the script nothing else exists.
+ */
+function absentWords(slice: ModelSlice, id: string, hadIt: boolean): string {
+  if (hadIt) return `"${id}" was removed earlier in this script. Read it before that edit, or use ctx.model.find to allow for it being gone.`;
+  if (!slice.reads.all) return `This script read ${id}, which isn't in what it reads. Add "${id}" to reads.ids, or its kind to reads.kinds.`;
+  if (slice.areaOnly) return `"${id}" isn't in what this run read. It read one level or zone, and the rest of the model may have it. Run again without that filter.`;
+  if (!slice.complete) return `"${id}" isn't in what this run was sent. It asked for the whole model, but nothing confirms it was all sent, so this run can't tell whether the model has it. Run the script again on a current server.`;
+  return `There is no element "${id}" in the model this script read (revision ${slice.revision}). Check the id: it may be mistyped, or the element deleted. Where an element may be missing, use ctx.model.find, which returns undefined.`;
+}
+
+/**
  * A reader over the working copy, which holds only the slice plus what the
- * script's own edits made: an id that isn't there was never sent, so the
- * error names what to add to `reads`.
+ * script's own edits made. An id that isn't there gets `absentWords`.
  */
 export function sliceReader(slice: ModelSlice, current: () => ModelState, packs?: PackSet): SliceReader {
   const reads = slice.reads;
   const sources = (): readonly LinkedSurfaceSource[] => slice.linkedSources ?? [];
+  // Ids this reader has handed out. Only the script's own edits change the working copy, so one that goes was removed by them.
+  const handedOut = new Set<string>();
+  const live = (id: string): BimElement | undefined => {
+    const elements = current().elements;
+    if (!Object.hasOwn(elements, id)) return undefined;
+    const el = elements[id];
+    if (!isLiveElement(el)) return undefined;
+    handedOut.add(id);
+    return el;
+  };
   function ofKind<K extends BimElement["kind"]>(kind: K): Extract<BimElement, { kind: K }>[];
   function ofKind(kind: string): BimElement[];
   function ofKind(kind: string): BimElement[] {
@@ -1795,14 +1826,11 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState, packs?
   return {
     revision: slice.revision,
     get(id) {
-      const el = current().elements[id];
-      if (isLiveElement(el)) return el;
-      throw new ScriptReadError(`This script read ${id}, which isn't in what it reads. Add "${id}" to reads.ids, or its kind to reads.kinds.`);
+      const el = live(id);
+      if (el) return el;
+      throw new ScriptReadError(absentWords(slice, id, handedOut.has(id) || isLiveElement(Object.hasOwn(slice.elements, id) ? slice.elements[id] : undefined)));
     },
-    find(id) {
-      const el = current().elements[id];
-      return isLiveElement(el) ? el : undefined;
-    },
+    find: live,
     ofKind,
     levels() {
       if (!reads.all && !reads.levels && !reads.kinds?.includes("level")) {

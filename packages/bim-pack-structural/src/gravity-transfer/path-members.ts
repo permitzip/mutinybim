@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
+import { beamSquareDepthMm, hasSolidRectangularSection, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { framingSetsByWall } from "../wall-material";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
-import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
+import { beamSectionBox, floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { readFramingSettings } from "../wood-framing/wall-framing-settings";
@@ -21,8 +21,8 @@ import { gravityTransferOf, type GravityTransferRead } from "./transfer-from-mod
  *   jack:<wall>/<opening>/<end>   the jacks at one jamb (start or end)
  *   king:<wall>/<opening>/<end>   the kings at one jamb
  *   stud:<wall>                   the wall's most loaded common stud
- *   post:<id>                     a post of the floor or roof framing
- *   beam:<id>                     a joist, header, girder, rafter, hip, valley, purlin or ridge beam
+ *   post:<id>                     a framing post or modeled timber column
+ *   beam:<id>                     a joist, header, girder, rafter, hip, valley, purlin, ridge beam or modeled carrying beam
  *
  * A sloped member is given along its own axis: each plan distance over cos θ, a line load w per plan foot as w cos² θ
  * and a point load as P cos θ, square to the member. Its moments are then those of the plan span under the plumb load.
@@ -87,7 +87,8 @@ function wallColumn(elements: Elements, read: GravityTransferRead, kind: "pack" 
   };
   if (kind === "pack") {
     const pack = wall.packs.find((p) => p.packId === second);
-    const members = framed.members.filter((m) => m.role === "pack_stud" && m.key.startsWith(`pack-${second}-`));
+    const members = framed.members.filter(m => (m.role === "pack_stud" && m.key.startsWith(`pack-${second}-`))
+      || (m.role === "pocket_stud" && m.key.startsWith(`${second}-`) && /-\d+$/.test(m.key)));
     if (!pack) return { refused: members.length ? `Stud pack ${second} in wall ${wallId} is under no concentrated load on this path.` : `Wall ${wallId}'s framing has no stud pack ${second}.` };
     return column(members, [pack.load], spacing, pack.offsetMm, [`Load from ${pack.from.join(", ")}`]);
   }
@@ -133,6 +134,16 @@ export function studLoads(wall: Pick<WallResult, "packs" | "pointLoads">, spacin
 }
 
 function sectionOf(elements: Elements, n: SpanNode, units?: UnitSystem): { readonly plies: number; readonly thicknessMm: number; readonly depthMm: number; readonly slope?: number } | Refused {
+  const member = elements[n.id];
+  if (n.role === "carrying_beam" && member?.kind === "beam" && member.placement?.kind === "line") {
+    if (!hasSolidRectangularSection(member)) return { refused: `Beam ${n.label} requires a solid rectangular section for this sizing method.` };
+    const box = beamSectionBox(member);
+    const depthMm = box && beamSquareDepthMm(member, box.depth);
+    const run = Math.hypot(member.end.x - member.start.x, member.end.y - member.start.y);
+    if (!box || !depthMm || !run) return { refused: `Check the length and section of beam ${n.label}.` };
+    const slope = Math.abs(member.placement.endOffsetMm - member.placement.startOffsetMm) / run;
+    return { plies: 1, thicknessMm: box.width, depthMm, slope };
+  }
   const set = elements[n.setId];
   const key = n.keys?.[0] ?? "";
   if (set && isRoofFraming(set)) {
@@ -156,6 +167,7 @@ function beam(elements: Elements, read: GravityTransferRead, id: string, units?:
   const res = read.result.spans.find((s) => s.id === id);
   if (!n || !res) return { refused: `${id} is not a member on this path.` };
   if (n.allToA) return { refused: `${n.label} leans on a ridge board: it is not a beam on two supports. structural.designRafterTies gives the tie force of its pair.` };
+  if (res.between.some(m => m.target.kind === "missing")) return { refused: `${n.label} has a missing intermediate bearing.` };
   if (res.supports.some((t) => t.kind === "missing")) return { refused: `${n.label} has an end on nothing, so it is not designed.` };
   const size = sectionOf(elements, n, units);
   if ("refused" in size) return size;
@@ -164,7 +176,7 @@ function beam(elements: Elements, read: GravityTransferRead, id: string, units?:
   const pieces = n.ownPieces ?? [];
   // The member's own ends, from its framing: the load can run past them onto a rim or a tail, and is kept at the end.
   // Inside the bearing itself there is no overhang: that load goes straight into the support.
-  const reach = (past: number) => (past > BEARING_REACH_MM ? past : 0);
+  const reach = (past: number) => (n.role === "carrying_beam" || past > BEARING_REACH_MM ? past : 0);
   // A cantilever's own length is the framing's: a wall can stand past the last of its area load.
   const [before, past] = n.overhang ?? [0, 0];
   const start = -reach(Math.max(before, -Math.min(0, ...pieces.map((p) => p.from))));

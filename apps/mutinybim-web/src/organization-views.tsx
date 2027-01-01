@@ -25,17 +25,21 @@ export function OrganizationInvites({ inbox }: Pick<Directory, "inbox">) {
   ))}</>;
 }
 
-export function Organizations({ directory, actor, confirmed, mail }: {
+export function Organizations({ directory, actor, confirmed, mail, inventory = [], recoveries = [] }: {
+  recoveries?: readonly import("./company-recovery").CompanyRecovery[];
+  inventory?: Awaited<ReturnType<typeof import("./company-access").companyInventory>>;
   directory: Directory; actor: string; confirmed: boolean; mail: boolean;
 }) {
   return <>
     <div className="flex flex-col gap-2">
       <h1 className="text-2xl font-semibold">Organizations</h1>
-      <p>Invite people once. Choose the organization in <a className="underline" href="/models#new-model">New model</a> or Share to give everyone access. Sharing one model leaves all others unchanged.</p>
+      <p>With one organization, <a className="underline" href="/models#new-model">New model</a> defaults to that company. With several, choose an owner each time. Choose Personal for private work.</p>
     </div>
     <OrganizationInvites inbox={directory.inbox} />
     {!confirmed && <NoticeRow>Confirm your email in <a className="underline" href="/settings">Settings</a> to create an organization, accept invitations or share models.</NoticeRow>}
     {directory.groups.map((g) => {
+      const recovery = recoveries.filter(r => r.organization === g.id);
+      const models = inventory.filter(m => m.organization === g.id);
       const delegated = directory.delegated.filter((d) => d.team === g.id);
       const pending = directory.pending.filter((i) => i.team === g.id);
       const members = directory.members.filter((m) => m.team === g.id);
@@ -45,6 +49,24 @@ export function Organizations({ directory, actor, confirmed, mail }: {
           <CardDescription>{count(g)} · You’re {g.role === "owner" ? "an owner" : can(g, "admin") ? "an admin" : g.role === "manager" ? "a manager" : "a member"}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
+          <section className={list}>
+            <h2 className="font-semibold">Company models ({models.length})</h2>
+            <p className={muted}>Members can edit. Owners and admins manage access. Sharing a personal model with this company does not transfer ownership. Its owner can move it from Share after granting the company edit access.</p>
+            {models.map(m => <div className={row} key={m.modelId}>
+              <a className="underline [overflow-wrap:anywhere]" href={`/m/${m.modelId}`}>{m.name}</a>
+              <Button asChild variant="outline" size="sm"><a href={`/models/${m.modelId}/share`}>{m.canManage ? "Manage access" : "Share"}</a></Button>
+            </div>)}
+          </section>
+          {recovery.length > 0 && <section className={list}>
+            <h2 className="font-semibold">Company recovery ({recovery.length})</h2>
+            <p className={muted}>For eligible legacy projects shared for editing at creation, two owners can confirm company ownership. One must be the primary owner.</p>
+            {recovery.map(r => <div className={row} key={r.modelId}>
+              <span className="[overflow-wrap:anywhere]">{r.name} · {r.state}</span>
+              <Button asChild variant="outline" size="sm"><a href={`/models/${r.modelId}/share#recovery`}>
+                {r.canDecide ? "Review recovery" : r.canRequest ? "Start recovery" : "View recovery"}
+              </a></Button>
+            </div>)}
+          </section>}
           {can(g, "admin") && <Button asChild variant="outline" size="sm"><a href={`/meet/settings?team=${g.id}`}>Meeting defaults and branding</a></Button>}
           {g.policy !== undefined && <RoleSettings group={g} confirmed={confirmed} hybrid={members.some(legacyPublisher)} />}
           {can(g, "invite") && confirmed && <form method="post" action="/organizations" className={list}>
@@ -264,17 +286,17 @@ function MemberFields({ member }: { member: Member }) {
 }
 
 export function NewModelAudience({ groups }: Pick<Directory, "groups">) {
-  if (!groups.length) return null;
+  const choices = groups.filter(g => g.role);
+  if (!choices.length) return <input type="hidden" name="audience" value="" />;
+  const single = choices.length === 1 ? choices[0] : undefined;
   return <Field>
-    <Label htmlFor="new-audience">Share with</Label>
-    <NativeSelect id="new-audience" name="audience" defaultValue="">
-      <option value="">Only me</option>
-      {groups.map((g) => <optgroup key={g.id} label={`${g.name} · ${g.owner} · ${count(g)}`}>
-        <option value={`view:${g.id}`}>{g.name} · View only</option>
-        <option value={`edit:${g.id}`}>{g.name} · Can edit</option>
-      </optgroup>)}
+    <Label htmlFor="new-audience">Model owner</Label>
+    <NativeSelect id="new-audience" name="audience" defaultValue={single ? `company:${single.id}` : "choose"} required>
+      {!single && <option disabled value="choose">Choose a company or personal account</option>}
+      {choices.map(g => <option key={g.id} value={`company:${g.id}`}>{g.name} · Company</option>)}
+      <option value="personal">Personal · Only me</option>
     </NativeSelect>
-    <p className={muted}>Includes future members. You keep ownership.</p>
+    <p className={muted}>Company members can edit. Company owners and admins control sharing.</p>
   </Field>;
 }
 

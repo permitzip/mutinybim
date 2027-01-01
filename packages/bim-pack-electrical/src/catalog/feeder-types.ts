@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseConductorSize } from "@permitzip/bim-calc";
 import { conductorSetSchema, catalogEntryOf, catalogKey, catalogRecords, elementValues, linkAdapterId, linkDesign, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 
 /**
@@ -62,8 +63,16 @@ export function feederTypeOf(elements: Elements, mark: string): FeederTypeEntry 
 
 export const feederTypes = (model: Pick<ModelState, "elements">) => catalogRecords(model, "feeder_type");
 
+/** Size token for print only. A stored "#2" already contains its prefix. */
+export function feederSizeToken(size: string): string {
+  return parseConductorSize(size) ?? size.replace(/^#(?=.)/, "");
+}
+
 /** As drawings write sizes: "#4/0", "250 kcmil". */
-const wire = (size: string) => (/^\d+$/.test(size) && Number(size) >= 250 ? `${size} kcmil` : `#${size}`);
+function wire(value: string): string {
+  const size = feederSizeToken(value);
+  return /^\d+$/.test(size) && Number(size) >= 250 ? `${size} kcmil` : `#${size}`;
+}
 
 /** Conductors as a feeder schedule prints them: "(2) sets of 4-#350, 1-#2 EGC Cu THHN". `hots` is how many hot conductors (poles). */
 export function conductorText(c: ConductorSet, hots: number, insulation?: string): string {
@@ -174,6 +183,26 @@ export function linkConstruction(elements: Elements, link: ServiceLink): LinkCon
     feederType: ft,
     missingFeederType: mark && !ft ? mark : null,
   };
+}
+
+/** Resolve the role before replacing a complete conductor set. A new link
+ * inherits from its named type. An edit starts from the active construction,
+ * including instance overrides. Changing types must not silently change a bond. */
+export function resolveConductorReplacement(
+  elements: Elements, link: ServiceLink | undefined, mark: string | null | undefined, next: ConductorSet,
+): { conductors: ConductorSet } | { missingType: string } | { conflictingRole: true } | { missingJumper: string | undefined } {
+  if (next.groundRole) return { conductors: next };
+  const current = link && linkConstruction(elements, link);
+  const type = mark ? feederTypeOf(elements, mark) : null;
+  if (mark && !type) return { missingType: mark };
+  if (current?.missingFeederType && !current.conductors) return { missingType: current.missingFeederType };
+  const saved = current ? current.conductors : type?.conductors;
+  if (current && type && (type.conductors.groundRole === "ssbj") !== (saved?.groundRole === "ssbj")) {
+    return { conflictingRole: true };
+  }
+  if (next.groundSize && saved?.groundRole) return { conductors: { ...next, groundRole: saved.groundRole } };
+  if (saved?.groundRole === "ssbj") return { missingJumper: saved.groundSize };
+  return { conductors: next };
 }
 
 /** Feeders name a feeder type by mark on the link. */

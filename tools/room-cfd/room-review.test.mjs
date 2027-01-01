@@ -56,6 +56,16 @@ test("accept occupied probes only as data on the trusted binding", t => {
   assert.throws(() => currentCase(file));
 });
 
+test("the protected case supplies clothing temperature but cannot inject a method",t => {
+  const {file,data,save} = fixture(t);
+  data.radiation = {clothingSurfaceK:306};
+  save();
+  assert.deepEqual(currentCase(file).radiation,data.radiation);
+  data.radiation.method = "override";
+  save();
+  assert.throws(() => currentCase(file));
+});
+
 test("reject missing, damaged, linked or oversized exports and script approval fields",async t => {
   const {file,plan} = fixture(t);
   await assert.rejects(localStudy(plan,file));
@@ -72,4 +82,25 @@ test("reject missing, damaged, linked or oversized exports and script approval f
 
 test("a pipeline cannot approve a local study",{skip:!!process.stdin.isTTY},async () => {
   await assert.rejects(terminalReview({},new AbortController().signal),/terminal/);
+});
+
+test("only the protected opening schedule can supply pressure and effective area",t=>{
+  const {file,data,save} = fixture(t);
+  data.openings = [{elementId:"east",dischargeCoefficient:0.6,
+    schedule:[{fraction:0.25,temperatureK:293.15,pressurePa:0.5}]}];
+  save();
+  assert.deepEqual(currentCase(file).openings,data.openings);
+  data.openings[0].schedule[0].approved=true;
+  save();
+  assert.throws(()=>currentCase(file));
+});
+
+test("the protected model-terminal binding accepts only approved size and temperature fields",t=>{
+  const {file,data,save}=fixture(t);
+  data.modelTerminals=[{id:"s",clearSizeM:[0.2,0.3],temperatureK:292},{id:"r",clearSizeM:[0.25,0.25]}];
+  save();
+  assert.deepEqual(currentCase(file).modelTerminals,data.modelTerminals);
+  data.modelTerminals[0].patch="zMax";
+  save();
+  assert.throws(()=>currentCase(file));
 });
