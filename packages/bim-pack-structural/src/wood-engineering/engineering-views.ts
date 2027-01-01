@@ -70,6 +70,7 @@ export function woodEngineeringSheet(model: ModelState, request: CalcSheetBuildR
         { title: "Straight member cuts", headers: ["Member", "Size", "Stock length", "Start angle", "End angle"], rows: fabrication.cuts.slice(0, 40).map((c) => [
           print(c.member), print(c.size), length(c.stockLengthIn), String(c.startAngleDeg), String(c.endAngleDeg),
         ]) },
+        ...(fabrication.bracing.length ? [{ title: "Bracing the lumber check counts on, put on where the truss stands", headers: ["Member", "Between", "Rows", "No further apart than", "From the member's first joint", "Force on each row"], rows: fabrication.bracing.slice(0, 40).map((b) => [print(b.member), `${print(b.from)} and ${print(b.to)}`, String(b.rows), length(b.atMostIn), b.atIn.map((x) => length(x)).join(", "), b.forceLb === null ? "not stated" : lb(b.forceLb)]) }] : []),
         { title: "Plate placement", headers: ["Joint", "Face", "Product", "Width", "Height"], rows: fabrication.plates.slice(0, 40).map((p) => [
           print(p.joint), p.face, print(p.product), length(p.width_in), length(p.height_in),
         ]) },

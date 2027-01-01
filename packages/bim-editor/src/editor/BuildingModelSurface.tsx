@@ -46,6 +46,7 @@ import { useAgentProposalQueue } from './proposals/use-agent-proposal-queue'
 import { usePendingMergeApprovals } from './checklist/usePendingMergeApprovals'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import { RoutePinProvider } from './schedules/pinned-routes'
 import { undrawnLoadHint } from './schedules/loads-list'
 import { BUILTIN_LIST_DESCRIPTIONS, BUILTIN_LIST_LABELS, LOAD_SCHEDULE_IDS, builtinListBlocked, builtinListCommand, findBuiltinListView, type BuiltinListId } from './schedules/builtin-lists'
 import type { EquipmentListDialog as EquipmentListDialogComponent, EquipmentListTrade } from './equipment-list/EquipmentListDialog'
@@ -6047,6 +6048,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               </ModelFromStore>
             </div>
           )}
+          <RoutePinProvider key={JSON.stringify([projectId, authorityModelId, pageBranch, userId, live !== null])}>
           {scheduleGridOpen && openView && (
             // Keys typed in the grid stay in the grid: the model's shortcuts (undo, delete, tools) must not also fire.
             <div className="absolute inset-y-0 left-0 bg-background" style={{ right: besidePropertiesRight(propertiesOpen, propertiesWidth) }} onKeyDown={(e) => e.stopPropagation()} data-testid="model-schedule-pane">
@@ -6087,6 +6089,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               </ModelFromStore>
             </div>
           )}
+          </RoutePinProvider>
           {phase && !loadError && !showDrawing && !scheduleGridOpen && open.kind !== 'hub' && open.kind !== 'pdf' && !(model !== null && loadingReferenceIds.size > 0) && (
             <div
               className={

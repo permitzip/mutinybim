@@ -1084,9 +1084,9 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.trussFabricationSchedule",
-    summary: "Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
-    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
-    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }",
+    summary: "Export cut, plate and bracing CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The bracing schedule lists the rows the lumber check counts on, with where they go and the force on each where the analysis states lateral_brace. State stock ({ longest_in, source }) in the input to be told which cuts are longer than any stick you can get. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
+    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "bracing schedule", "lateral brace", "stock length", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
+    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string }",
     example: kitExampleSource("wood-engineering-checks"),
   },
   {

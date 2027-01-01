@@ -1606,7 +1606,7 @@ structural.steelWalls :: steelWalls(ctx: ScriptContext): SteelWallInfo[]
 structural.suggestNetworkRoutes :: suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions
 structural.suggestServiceRoutes :: suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
 structural.tagMasonryLintels :: tagMasonryLintels(ctx: ScriptContext, id: string, options: { readonly view: string; readonly styleId?: string }): string[]
-structural.trussFabricationSchedule :: trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }
+structural.trussFabricationSchedule :: trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string }
 structural.trussReactions :: trussReactions(ctx: ScriptContext, spec: TrussReactionsSpec): Readonly<Record<string, readonly { readonly case: string; readonly verticalN: number; readonly horizontalN?: number }[]>>
 structural.unsaveFireBlocking :: unsaveFireBlocking(ctx: ScriptContext, id: string): void
 structural.unsaveFloorFraming :: unsaveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly deleted: number }

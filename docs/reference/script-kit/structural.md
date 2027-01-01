@@ -161,7 +161,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.checkWoodConnectedMember`](#structuralcheckwoodconnectedmember): Check the wood member at a connection with struct.wood_connected_member (NDS 2018 or 2024 11.1.2, ASD or LRFD), beside its fasteners.
 - [`structural.checkWoodEngineering`](#structuralcheckwoodengineering): Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have.
 - [`structural.woodEngineering`](#structuralwoodengineering): Keep a wood engineering check in the model (the same kinds and input as checkWoodEngineering), with a revision.
-- [`structural.trussFabricationSchedule`](#structuraltrussfabricationschedule): Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff.
+- [`structural.trussFabricationSchedule`](#structuraltrussfabricationschedule): Export cut, plate and bracing CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff.
 - [`structural.woodEngineeringOf`](#structuralwoodengineeringof): Read a saved wood engineering check as the model is now: status, governing check, every check in words, stale, findings, and a truss analysis's reactions by load set, joint and case in pounds.
 - [`structural.woodEngineerings`](#structuralwoodengineerings): Every saved wood engineering check in the model, read as it is now.
 - [`structural.trussReactions`](#structuraltrussreactions): Hand one load set's reactions of a saved truss analysis to a truss in the model, so the gravity load path carries them.
@@ -23113,7 +23113,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -23286,7 +23286,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -23328,13 +23328,13 @@ export default defineScript({
 
 ## structural.trussFabricationSchedule
 
-Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.
+Export cut, plate and bracing CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The bracing schedule lists the rows the lumber check counts on, with where they go and the force on each where the analysis states lateral_brace. State stock ({ longest_in, source }) in the input to be told which cuts are longer than any stick you can get. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.
 
 ```ts
-trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }
+trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string }
 ```
 
-Topics: structural, wood, truss, fabrication, cut list, plate schedule, CSV, shop drawing, struct.wood_truss_fabrication
+Topics: structural, wood, truss, fabrication, cut list, plate schedule, bracing schedule, lateral brace, stock length, CSV, shop drawing, struct.wood_truss_fabrication
 
 <details><summary>Example script</summary>
 
@@ -23459,7 +23459,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -23632,7 +23632,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -23805,7 +23805,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -23978,7 +23978,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -24151,7 +24151,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { intervalsAtMost } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import type { CalcStep, CalcValue, Check } from "../aci-concrete";
@@ -116,6 +117,11 @@ export type WoodTrussAnalysisParsed = z.output<typeof woodTrussAnalysisInputSche
 
 /** One support's reaction to one load case, unfactored. Down on the support is positive, and right. */
 export interface TrussReaction { readonly set: string; readonly joint: string; readonly case: LoadCase; readonly downLb: number; readonly rightLb: number }
+interface RestraintPanel {
+  readonly from: string; readonly to: string;
+  readonly startIn: number; readonly lengthIn: number; readonly rows: number;
+}
+
 export interface WoodTrussAnalysisResult {
   readonly members: readonly MemberForces[];
   readonly reactions: readonly TrussReaction[];
@@ -126,7 +132,7 @@ export interface WoodTrussAnalysisResult {
   readonly revision: string;
   readonly platesChecked: boolean;
   /** Members held sideways between their joints: how many rows, no further apart than their stated unbraced length, and the force on each where a share is stated. */
-  readonly restraints: readonly { readonly member: string; readonly lengthIn: number; readonly unbracedIn: number; readonly rows: number; readonly compressionLb: number; readonly forceLb: number | null }[];
+  readonly restraints: readonly { readonly member: string; readonly lengthIn: number; readonly unbracedIn: number; readonly rows: number; readonly panels: readonly RestraintPanel[]; readonly compressionLb: number; readonly forceLb: number | null }[];
 }
 
 export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussAnalysisResult> | string {
@@ -167,7 +173,7 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
   const open: string[] = [];
   const notes: string[] = [];
   const members: MemberForces[] = [];
-  const restraints: { member: string; lengthIn: number; unbracedIn: number; rows: number; compressionLb: number; forceLb: number | null }[] = [];
+  const restraints: WoodTrussAnalysisResult["restraints"][number][] = [];
   for (const m of i.members) {
     const list = parts.get(m.id) ?? [];
     const lumber = i.lumber[m.lumber];
@@ -184,11 +190,20 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
     members.push(o.forces);
     // Each joint is assumed restrained. The longest panel governs the member check,
     // but every panel that needs intermediate restraint contributes rows.
-    const rows = held && held !== "braced_by_sheathing"
-      ? list.reduce((sum, p) => sum + Math.max(0, Math.ceil(lengthOf(p.bar) / held.unbraced_length_in - 1e-6) - 1), 0)
-      : 0;
-    if (held && held !== "braced_by_sheathing" && rows > 0 && o.forces.compressionLb > 1)
-      restraints.push({ member: m.id, lengthIn: o.forces.lengthIn, unbracedIn: held.unbraced_length_in, rows, compressionLb: o.forces.compressionLb, forceLb: i.lateral_brace ? (i.lateral_brace.percent / 100) * o.forces.compressionLb : null });
+    if (held && held !== "braced_by_sheathing" && o.forces.compressionLb > 1) {
+      let startIn = 0, rows = 0;
+      const panels: RestraintPanel[] = [];
+      for (const p of list) {
+        const lengthIn = lengthOf(p.bar);
+        const intervals = intervalsAtMost(lengthIn, held.unbraced_length_in);
+        if (intervals === undefined || !Number.isSafeInteger(rows + (intervals - 1)))
+          return `${m.id}: check the unbraced length. The restraint count cannot be represented.`;
+        if (intervals > 1) panels.push({ from: p.from, to: p.to, startIn, lengthIn, rows: intervals - 1 });
+        rows += intervals - 1;
+        startIn += lengthIn;
+      }
+      if (rows > 0) restraints.push({ member: m.id, lengthIn: o.forces.lengthIn, unbracedIn: held.unbraced_length_in, rows, panels, compressionLb: o.forces.compressionLb, forceLb: i.lateral_brace ? (i.lateral_brace.percent / 100) * o.forces.compressionLb : null });
+    }
   }
 
   const every = (of: (r: FrameResponse) => number): number[] => models.flatMap((by) => combos.map((c) => combine(c.factors, Object.fromEntries([...by].map(([k, r]) => [k, of(r)])))));

@@ -49,3 +49,13 @@ export function wetMain(deg: number, lengthMm: number, branches: readonly Branch
 
 export const formOf = (kind: string): FormScheduleDefinition => ({ kind, elementId: "s", template: builtinFormTemplate(kind) });
 export const metric = (m: ModelState) => applyCommand(m, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+/** The same model with these outlets marked `mark`, as a repeated or renamed mark leaves them. */
+export const marked = (m: ModelState, mark: string, ids: readonly string[]): ModelState => {
+  const elements = { ...m.elements };
+  for (const id of ids) {
+    const part = elements[id];
+    if (part?.kind !== "part") throw Error("Missing part " + id);
+    elements[id] = { ...part, mark };
+  }
+  return { ...m, elements };
+};
