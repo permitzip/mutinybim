@@ -17,6 +17,7 @@ import {
   type Vec2,
 } from "@permitzip/bim-kernel";
 import { WALL_HEAD_SYSTEM } from "./showcase-wall-openings";
+import { LABEL_SYSTEMS } from "./showcase-label-off-pipe";
 import { RUN_PARTS_FAMILIES, RUN_PARTS_STORM_SYSTEM, RUN_PARTS_WATER_SYSTEMS } from "./showcase-run-parts";
 import { IRRIGATION, IRRIGATION_FAMILIES } from "./showcase-irrigation";
 import { STUDY_WATER_SYSTEMS } from "./showcase-study-valves";
@@ -49,7 +50,7 @@ import { DOUBLE_FITTINGS_SYSTEM, DOUBLE_FITTINGS_VENT_SYSTEM } from "./showcase-
 /** Standalone water examples belong on their own sheets, outside both the building riser and legend. */
 export const DEMO_WATER_SYSTEMS = [
   ...STUDY_WATER_SYSTEMS, IRRIGATION.systemId, ...SERVICE_COORDINATION_WATER, ...SERVICE_NETWORKS_WATER,
-  ...RUN_PARTS_WATER_SYSTEMS, WALL_HEAD_SYSTEM, HIDE_CATEGORIES_SYSTEM, IFC_IMPORT_CHECKS_RETURN_SYSTEM_ID, IFC_PIPE_CHOICES_HOT_WATER_SYSTEM,
+  ...RUN_PARTS_WATER_SYSTEMS, ...LABEL_SYSTEMS, WALL_HEAD_SYSTEM, HIDE_CATEGORIES_SYSTEM, IFC_IMPORT_CHECKS_RETURN_SYSTEM_ID, IFC_PIPE_CHOICES_HOT_WATER_SYSTEM,
 ];
 
 const IN = 25.4;

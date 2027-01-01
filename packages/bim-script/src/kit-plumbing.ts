@@ -2165,6 +2165,46 @@ export interface WetTreeReport {
   };
 }
 
+const WET_CASES_OPTIONS = knownOptionKeys<WetCasesSpec>({ systemId:true, cases:true, snapshotDigest:true });
+
+/** One case: the minimum pressures to try on this system's sprinkler types. Everything else stays as modeled. */
+export interface WetCaseSpec {
+  readonly label: string;
+  readonly minimums: readonly { readonly typeId: string; readonly minimumPsi: number }[];
+}
+
+export interface WetCasesSpec {
+  readonly systemId: string;
+  readonly cases: readonly WetCaseSpec[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
+export type WetCaseRow = { readonly label: string; readonly refused: string } | {
+  readonly label: string;
+  readonly report: WetTreeReport;
+  /** Change from the first row. Null on the first row, or when the first row refused. */
+  readonly delta: {
+    readonly entryPsi: number; readonly totalGpm: number;
+    readonly availablePsi: number | null; readonly marginPsi: number | null; readonly governingChanged: boolean;
+  } | null;
+  /** Change per psi, when one sprinkler's own type moved and nothing else did. */
+  readonly sensitivity: {
+    readonly headId: string; readonly typeId: string; readonly fromPsi: number; readonly toPsi: number;
+    readonly entryPsiPerPsi: number; readonly gpmPerPsi: number; readonly marginPsiPerPsi: number | null;
+  } | null;
+  /** Why there is no change per psi. OUT_OF_RANGE: the step was too small to measure, or the change per psi too large for a number. */
+  readonly withheld: "NO_MINIMUM_CHANGED" | "SHARED_TYPE" | "SEVERAL_CHANGES" | "BASELINE_REFUSED" | "OUT_OF_RANGE" | null;
+};
+
+export interface WetCasesReport {
+  readonly systemId: string;
+  /** The working model's digest. Each case's own is in its report. */
+  readonly snapshotDigest: string;
+  /** The model as it is, then each case in order. */
+  readonly rows: readonly WetCaseRow[];
+}
+
 export const plumbing = {
   ...boosterPump,
   ...firePump,
@@ -2197,6 +2237,12 @@ export const plumbing = {
   wetTree(ctx: ScriptContext, systemId: string): WetTreeReport {
     const study = ctx.read("fire_protection.hydraulic_pin", {systemId});
     return ctx.read<WetTreeReport>("fire_protection.hydraulic_schedule", study);
+  },
+
+  /** Solve the working snapshot again with other minimum pressures. Edits nothing. */
+  compareWetCases(ctx: ScriptContext, spec: WetCasesSpec): WetCasesReport {
+    assertKnownOptions(spec, WET_CASES_OPTIONS, "plumbing.compareWetCases");
+    return ctx.read<WetCasesReport>("fire_protection.compare_cases", spec);
   },
 
   /** Preview a rectangular gutter and a straight gravity downpipe on one selected roof eave. */
