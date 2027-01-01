@@ -40,7 +40,7 @@ afterEach(() => { jest.useRealTimers() })
 
 const liveCopy = {
   status: 'live', canEdit: true, modelId: 'model', authorityModelId: 'model',
-  pageBranch: 'copy', connectedBranch: 'copy',
+  pageBranch: 'copy', connectedBranch: 'copy', preparingModel: false,
 } as const
 
 it('keeps the read through startup and sync progress, stopping on denial or disconnect', () => {
@@ -57,6 +57,10 @@ it('keeps the read through startup and sync progress, stopping on denial or disc
 
 it.each(['live', 'degraded'] as const)('only follows the matching editable model once %s', (status) => {
   const copy = { ...liveCopy, status }
+  const arriving = { ...copy, preparingModel: true, canEdit: false, modelId: undefined }
+  expect(estimateAccess(arriving)).toBe('opening')
+  expect(estimateAccess({ ...arriving, connectedBranch: 'other' })).toBe('off')
+  expect(estimateAccess({ ...arriving, problem: 'no_access' })).toBe('off')
   expect(estimateAccess(copy)).toBe('ready')
   expect(estimateAccess({ ...copy, pageBranch: null, connectedBranch: null })).toBe('ready')
   expect(estimateAccess({ ...copy, canEdit: false })).toBe('off')
