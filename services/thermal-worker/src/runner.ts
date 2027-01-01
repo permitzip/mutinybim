@@ -305,6 +305,16 @@ export async function detectEnergyPlusBinary(
   }
 }
 
+// EnergyPlus may exit zero and print "Completed Successfully" after severe
+// warmup errors. Counts in the phase and final summaries can overlap.
+function reportedSevereCount(log: string | undefined): number {
+  if (!log) return 0;
+  let count = 0;
+  const summary = /^[ *\t]*EnergyPlus (?:Completed Successfully|Terminated|(?:Warmup|Sizing) Error Summary)\b[^\r\n]*?\b(\d+) Severe Errors?\b/gim;
+  for (const match of log.matchAll(summary)) count = Math.max(count, Number(match[1]));
+  return count;
+}
+
 async function readOptionalUtf8(filePath: string): Promise<string | undefined> {
   try {
     return await readFile(filePath, "utf8");
@@ -520,7 +530,10 @@ export async function runEnergyPlusEpJson(
       execFailure = classifyExecFailure(err, opts?.signal);
     }
 
-    const errText = await readOptionalUtf8(join(workDir, "eplusout.err"));
+    const [errText, endText] = await Promise.all([
+      readOptionalUtf8(join(workDir, "eplusout.err")),
+      readOptionalUtf8(join(workDir, "eplusout.end")),
+    ]);
     const parsedErr = errText ? parseEnergyPlusErrLog(errText) : { warnings: [], severeErrors: [], fatalErrors: [] };
 
     const rawJsonText =
@@ -544,8 +557,13 @@ export async function runEnergyPlusEpJson(
 
     const engineVersion = detectedVersion ?? parsedErr.programVersion ?? "26.1.0";
 
-    if (execFailure || parsedErr.fatalErrors.length > 0) {
-      const fatalMsg = parsedErr.fatalErrors[0] ?? parsedErr.severeErrors[0];
+    const severeCount = Math.max(parsedErr.severeErrors.length, reportedSevereCount(errText), reportedSevereCount(endText));
+    if (execFailure || parsedErr.fatalErrors.length > 0 || severeCount > 0) {
+      const detail = parsedErr.severeErrors[0];
+      const severe = severeCount > 0
+        ? `EnergyPlus reported ${severeCount} severe error${severeCount === 1 ? "" : "s"}. ${detail ?? "Check eplusout.err and eplusout.end before using these results."}`
+        : undefined;
+      const fatalMsg = parsedErr.fatalErrors[0] ?? severe;
       const error = fatalMsg
         ? execFailure
           ? `${fatalMsg} (${execFailure.message})`
@@ -555,15 +573,16 @@ export async function runEnergyPlusEpJson(
         ok: false,
         status: "failed",
         engine: "energyplus_native",
+        // HTTP clients may only display the first 500 characters of a failure.
+        code: execFailure?.code ?? "simulation_failed",
+        error,
         engineVersion,
         ...(summaryJson !== undefined ? { summaryJson } : {}),
         ...(tabularCsv !== undefined ? { tabularCsv } : {}),
         ...(errText !== undefined ? { errText } : {}),
         durationMs: elapsed(),
         warnings,
-        exitCode: execFailure?.exitCode ?? 1,
-        code: execFailure?.code ?? "simulation_failed",
-        error,
+        exitCode: execFailure ? execFailure.exitCode ?? 1 : 0,
       };
     }
 
