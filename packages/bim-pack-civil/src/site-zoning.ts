@@ -17,7 +17,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline, PAD_SHARE, type FloorInDoubt } from "./building-floors";
+import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline, PAD_SHARE, readOr, type FloorInDoubt } from "./building-floors";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -578,7 +578,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     floorsInDoubt: mayDropArea,
     footprintInDoubt: mayBeRoof.length > 0,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
-    splitCauses: named(split.flatMap(({ because }) => because.filter((el) => addsNoArea(el) || (el.kind === "slab" && !isOnGround(el))))),
+    splitCauses: named(split.flatMap(({ because }) => because.filter((el) => addsNoArea(el) || (el.kind === "slab" && !readOr(() => isOnGround(el), false))))),
     doubtCauses: named([...doubtful, ...mayBeRoof].flatMap(({ because }) => because)),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),

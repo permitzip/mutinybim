@@ -77,10 +77,11 @@ export function isWholeOutline(stored: readonly Vec2[]): boolean {
   return true;
 }
 
+type Pieces = readonly (readonly Vec2[])[];
 interface Shape {
   readonly outline: readonly Vec2[];
   readonly areaMm2: number;
-  readonly pieces: readonly (readonly Vec2[])[];
+  readonly pieces: Pieces;
 }
 interface Floor extends Shape {
   readonly slab: Slab;
@@ -134,7 +135,7 @@ const OVERLAP_SPLITS = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1];
 /** Where an outside corner is tried, as shares of the distance between the corners beside it: along that line and out from it. */
 const OUTSIDE_CORNERS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].flatMap((on) => [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 1, 2].map((out) => [on, out] as const));
 
-const areaOf = (rings: readonly (readonly Vec2[])[]): number => rings.reduce((sum, ring) => sum + Math.abs(signedPolygonArea(ring)), 0);
+const areaOf = (rings: Pieces): number => rings.reduce((sum, ring) => sum + Math.abs(signedPolygonArea(ring)), 0);
 
 /** What a convex piece shares with another. */
 function clipTo(piece: readonly Vec2[], other: readonly Vec2[]): readonly Vec2[] {
@@ -294,42 +295,42 @@ function limitsOf(stored: unknown): Limits | undefined {
 const FAR_MM = 1e8;
 
 /** The part of an area that a damaged outline could have covered. */
-function coverable(pieces: readonly (readonly Vec2[])[], stored: unknown): readonly (readonly Vec2[])[] {
+function coverable(pieces: Pieces, stored: unknown): Pieces {
   const limits = limitsOf(stored);
   if (!limits) return pieces;
   return pieces.flatMap((piece) => [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...limits.left.pieces.map((q) => clipTo(piece, q))]);
 }
 
 /** True when a damaged outline could have covered more of an area than the smallest overlap. */
-const mayCover = (pieces: readonly (readonly Vec2[])[], stored: unknown): boolean => areaOf(coverable(pieces, stored)) > MIN_OVERLAP_MM2;
+const mayCover = (pieces: Pieces, stored: unknown): boolean => areaOf(coverable(pieces, stored)) > MIN_OVERLAP_MM2;
 
 /** Everything a site can reach from a corner of it. Measured from there, since a site can lie far from the origin. */
 const siteAround = ({ x, y }: Vec2): readonly Vec2[] => [{ x: x - FAR_MM, y: y - FAR_MM }, { x: x + FAR_MM, y: y - FAR_MM }, { x: x + FAR_MM, y: y + FAR_MM }, { x: x - FAR_MM, y: y + FAR_MM }];
 
 /** All that two damaged outlines could have shared. */
-function shareable(a: readonly Vec2[], b: unknown): readonly (readonly Vec2[])[] {
+function shareable(a: readonly Vec2[], b: unknown): Pieces {
   const corner = [...a, ...(Array.isArray(b) ? Array.from<unknown>(b) : [])].find(hasCoordinates) ?? { x: 0, y: 0 };
   return coverable(coverable([siteAround(corner)], a), b);
 }
 
 /** True when, to within rounding, all of an area is in `shape`. */
-const isWithin = (area: readonly (readonly Vec2[])[], shape: Shape): boolean => areaOf(area.flatMap((ring) => shape.pieces.map((q) => clipTo(ring, q)))) >= areaOf(area) - 1;
+const isWithin = (area: Pieces, shape: Shape): boolean => areaOf(area.flatMap((ring) => shape.pieces.map((q) => clipTo(ring, q)))) >= areaOf(area) - 1;
 
-/** True when a wall could have run over a damaged slab, by `runsOver`. Along a side the slab still has, it never did. */
-function mayCarry(wall: StoreyWall, stored: unknown): boolean {
+/** Where a wall could have run over a damaged slab, by `runsOver`. Along a side the slab still has, it never did. */
+function carryable(wall: StoreyWall, stored: unknown): Vec2[] {
   const limits = limitsOf(stored);
   const corners = (Array.isArray(stored) ? Array.from<unknown>(stored) : []).map((c) => (hasCoordinates(c) ? c : undefined));
   // A gap ends a side. Where a list with no gap lost its corners isn't known, so none of its sides is either.
   const sides = (corners.includes(undefined) ? corners : []) as Vec2[];
   const within = (p: Vec2): boolean => !limits || limits.lines.every((line) => line(p) > EDGE_MM) || pointInOutline(p, limits.left.outline) || distanceToOutline(p, limits.side) <= EDGE_MM;
-  return wallPoints(wall).filter((p) => distanceToOutline(p, sides) > EDGE_MM && within(p)).length > 1;
+  return wallPoints(wall).filter((p) => distanceToOutline(p, sides) > EDGE_MM && within(p));
 }
 
-/** True when a damaged slab could have come within a pad's reach of an outline. */
-function mayAdjoin(outline: readonly Vec2[], stored: unknown): boolean {
+/** The part of an outline that a damaged slab could have come within a pad's reach of. */
+function adjoinable(outline: readonly Vec2[], stored: unknown): readonly Vec2[] {
   const limits = limitsOf(stored);
-  return !limits || beside(outline, limits.left.outline)
-    || limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, (p) => line(p) + PAD_REACH_MM), outline).length > 0;
+  return !limits || beside(outline, limits.left.outline) ? outline
+    : limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, (p) => line(p) + PAD_REACH_MM), outline);
 }
 
 /** Where a wall's centreline is checked against a slab. */
@@ -405,7 +406,7 @@ export interface BuildingSlabs {
 }
 
 /** What `read` gives, or `otherwise` when a damaged record can't be read at all. */
-function readOr<T>(read: () => T, otherwise: T): T {
+export function readOr<T>(read: () => T, otherwise: T): T {
   try {
     return read();
   } catch {
@@ -422,16 +423,16 @@ interface Climb {
 /** The climb to one thing, for a plane that rises by `slope` per mm in plan x and y. */
 type Reach = (slope: Vec2) => Climb;
 
-/** To overlap a shape by more than `MIN_OVERLAP_MM2`. */
-const toOverlap = (shape: Shape): Reach => (slope) => {
+/** To overlap an area by more than `MIN_OVERLAP_MM2`, or false when it is smaller. */
+const toOverlap = (pieces: Pieces): Reach | false => areaOf(pieces) > MIN_OVERLAP_MM2 && ((slope) => {
   const rise = (p: Vec2): number => p.x * slope.x + p.y * slope.y;
-  /** The shape's area between two heights on the slope. */
-  const between = (low: number, high: number): number => shape.pieces.reduce((sum, piece) =>
+  /** The area between two heights on the slope. */
+  const between = (low: number, high: number): number => pieces.reduce((sum, piece) =>
     sum + Math.abs(signedPolygonArea(clipConvexHalfPlane(clipConvexHalfPlane(piece, (p) => rise(p) - low), (p) => high - rise(p)))), 0);
-  const heights = shape.outline.map(rise);
+  const heights = pieces.flatMap((piece) => piece.map(rise));
   const lowest = Math.min(...heights);
   const highest = Math.max(...heights);
-  /** How far in from one end the shape's area passes the smallest overlap. */
+  /** How far in from one end the area passes the smallest overlap. */
   const depth = (area: (depth: number) => number): number => {
     let short = 0;
     let enough = highest - lowest;
@@ -446,44 +447,42 @@ const toOverlap = (shape: Shape): Reach => (slope) => {
   const slice = (highest - lowest) * 1e-6;
   const most = Math.max(...heights.flatMap((h) => [between(h - slice, h), between(h, h + slice)])) / slice;
   return { to: lowest + depth((d) => between(lowest, lowest + d)), from: highest - depth((d) => between(highest - d, highest)), span: MIN_OVERLAP_MM2 / most };
-};
+});
 
-/** To have a wall stand on it, by `runsOver`. */
-const toCarry = (wall: StoreyWall): Reach => (slope) => {
-  const heights = wallPoints(wall).map((p) => p.x * slope.x + p.y * slope.y).sort((a, b) => a - b);
+/** To have a wall stand on it at two of these points, by `runsOver`, or false when there is no second one. */
+const toCarry = (points: readonly Vec2[]): Reach | false => points.length > 1 && ((slope) => {
+  const heights = points.map((p) => p.x * slope.x + p.y * slope.y).sort((a, b) => a - b);
   const edge = EDGE_MM * Math.hypot(slope.x, slope.y);
   const [first = -Infinity, second = -Infinity] = heights;
-  return { to: second + edge, from: (heights.at(-2) ?? Infinity) - edge, span: heights.length > 1 ? second - first + 2 * edge : 0 };
-};
+  return { to: second + edge, from: (heights.at(-2) ?? Infinity) - edge, span: second - first + 2 * edge };
+});
 
-/** To have its middle in a space that walls enclose. */
-const toEnter = (outline: readonly Vec2[]): Reach => (slope) => {
-  const heights = outline.map((p) => p.x * slope.x + p.y * slope.y);
+/** To have its middle in an area. The middle is inside the slab, so any area will do, or false when there is none. */
+const toEnter = (pieces: Pieces): Reach | false => areaOf(pieces) > 1 && ((slope) => {
+  const heights = pieces.flatMap((piece) => piece.map((p) => p.x * slope.x + p.y * slope.y));
   return { to: Math.min(...heights), from: Math.max(...heights), span: 0 };
-};
+});
 
-/** To come within a pad's reach of an outline. */
-const toNeighbour = (outline: readonly Vec2[]): Reach => (slope) => {
-  const heights = outline.map((p) => p.x * slope.x + p.y * slope.y);
+/** To come within a pad's reach of these points, or false when there are none. */
+const toNeighbour = (points: readonly Vec2[]): Reach | false => points.length > 0 && ((slope) => {
+  const heights = points.map((p) => p.x * slope.x + p.y * slope.y);
   const reach = PAD_REACH_MM * Math.hypot(slope.x, slope.y);
   return { to: Math.min(...heights) - reach, from: Math.max(...heights) + reach, span: 0 };
-};
+});
 
-/** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. Without `reach`, where it is can't be read. */
+/** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. `reach` takes a damaged slab's stored outline, and gives false when that could not. Without it, where the use is can't be read. */
 interface Use {
   readonly fromMm: number;
   readonly toMm: number;
-  readonly reach?: Reach;
+  readonly reach?: (stored: unknown) => Reach | false;
   /** Its corners or ends, when they can be read. */
   readonly at?: readonly Vec2[];
-  /** True when a slab stored with this damaged outline could have reached it. */
-  readonly fits?: (stored: unknown) => boolean;
   /** The room or space, when its outline is damaged, and what is stored of that outline. */
   readonly damaged?: Room | Space;
   readonly stored?: readonly Vec2[];
 }
 /** A floor is in use within a step of `atMm`. A height that can't be read rules nothing out. */
-const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "fits" | "damaged" | "stored"> = {}): Use => ({
+const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "damaged" | "stored"> = {}): Use => ({
   ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, toMm: atMm + FLOOR_STEP_MM + SAME_HEIGHT_MM } : { fromMm: -Infinity, toMm: Infinity }), ...known,
 });
 
@@ -547,7 +546,7 @@ function enclosedUses(elements: Elements, walls: readonly StoreyWall[]): Use[] {
       const key = [...near].join();
       const outlines = traced.get(key) ?? enclosuresOf(elements, levelId, onLevel.filter((w) => near.has(w.id)));
       traced.set(key, outlines);
-      for (const outline of outlines) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: toEnter(outline), at: outline, fits: (stored) => mayCover([outline], stored) });
+      for (const outline of outlines) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: (stored) => toEnter(coverable([outline], stored)), at: outline });
     }
   }
   return uses;
@@ -560,6 +559,13 @@ interface DamagedTop {
   readonly lowestMm: (...reach: Reach[]) => number;
   /** The largest area it can have with its top no higher than this: a slope rises further the more it covers. */
   readonly largestMm2: (topMm: number) => number;
+}
+
+interface Lost {
+  readonly slab: Slab;
+  readonly top: DamagedTop;
+  /** How it can have reached something that shows a use: false when it can't, undefined when where that is can't be read. */
+  readonly to: (use: Use) => Reach | false | undefined;
 }
 
 function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
@@ -634,7 +640,10 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const [only] = slabs;
   if (!only || (slabs.length === 1 && shapeless.length === 0)) return { floors: slabs.map((s) => s.slab), pads: [] };
   // The only slab with a shape is a floor whatever else is there, so a damaged room, space or wall can't stop this.
-  const lower = (): Slab[] => shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(toOverlap(only)) < only.topMm - FLOOR_STEP_MM);
+  const lower = (): Slab[] => {
+    const deck = toOverlap(only.pieces);
+    return deck ? shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(deck) < only.topMm - FLOOR_STEP_MM) : [];
+  };
   const result: BuildingSlabs = slabs.length > 1 ? sortSlabs(model, slabs, shapeless) : {
     floors: [only.slab], pads: [],
     inDoubt: readOr(() => sortSlabs(model, slabs, shapeless).inDoubt, undefined) ?? [{ slab: only.slab, maybe: "roof" as const, because: lower() }].filter(({ because }) => because.length > 0),
@@ -657,8 +666,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const shape = shapeOf(stored);
     const whole = isWholeOutline(stored);
     rooms.push({ ...shape, floorMm, ...(whole ? {} : { damaged: { el, stored } }) });
-    if (!whole) uses.push(useAt(floorMm, { damaged: el, stored, at: shape.outline, fits: (slab) => areaOf(shareable(stored, slab)) > MIN_OVERLAP_MM2 }));
-    else if (areaOf(shape.pieces) > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, { reach: toOverlap(shape), at: shape.outline, fits: (slab) => mayCover(shape.pieces, slab) }));
+    if (!whole) uses.push(useAt(floorMm, { damaged: el, stored, at: shape.outline, reach: (slab) => toOverlap(shareable(stored, slab)) }));
+    else if (areaOf(shape.pieces) > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, { reach: (slab) => toOverlap(coverable(shape.pieces, slab)), at: shape.outline }));
   };
   for (const room of elementsOfKind(elements, "room")) {
     const floorMm = (): number => (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm;
@@ -712,18 +721,25 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   }
 
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
-  const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab) => ({ slab, top: topOfDamaged(elements, slab) }));
+  const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab): Lost => {
+    const reaches = new Map<Use, Reach | false | undefined>();
+    return { slab, top: topOfDamaged(elements, slab), to: (use) => {
+      if (!reaches.has(use)) reaches.set(use, use.reach?.(slab.outline));
+      return reaches.get(use);
+    } };
+  });
   /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
   const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
-  if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? { reach: toCarry(w), at: [w.a, w.b], fits: (stored) => mayCarry(w, stored) } : {}));
+  if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
   // Walls round a floor show a use though none of them runs over it.
   if (lost.length > 0) uses.push(...readOr(() => enclosedUses(elements, walls), []));
   /** True when every height `use` can have is near this top. */
   const isNearAll = (use: Use, topMm: number): boolean => topMm >= use.fromMm + SAME_HEIGHT_MM && topMm <= use.toMm - SAME_HEIGHT_MM && use.toMm - use.fromMm <= 2 * (FLOOR_STEP_MM + 2 * SAME_HEIGHT_MM);
   /** True when a damaged slab can be in use by `use` without `over` being in use by it too, reach `over`, and have its top from `fromMm` to where `fits` ends. */
-  const canStand = ({ slab, top }: { readonly slab: Slab; readonly top: DamagedTop }, use: Use, over: Floor, reach: Reach, fromMm: number, fits: (topMm: number) => boolean): boolean => {
-    if (use.fits?.(slab.outline) === false || (use.stored && isNearAll(use, over.topMm) && isWithin(shareable(use.stored, slab.outline), over))) return false;
-    const lowestMm = top.lowestMm(reach, ...(use.reach ? [use.reach] : []));
+  const canStand = ({ slab, top, to }: Lost, use: Use, over: Floor, reach: Reach, fromMm: number, fits: (topMm: number) => boolean): boolean => {
+    const used = to(use);
+    if (used === false || (use.stored && isNearAll(use, over.topMm) && isWithin(shareable(use.stored, slab.outline), over))) return false;
+    const lowestMm = top.lowestMm(reach, ...(used ? [used] : []));
     const topMm = Math.max(lowestMm, use.fromMm, fromMm);
     return fits(topMm) && topMm <= use.toMm && (top.mayRise || topMm === lowestMm);
   };
@@ -757,10 +773,12 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const mayRoof = (s: Floor): (Slab | Room | Space)[] => {
     if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
     const raised = s.raisedMm > FLOOR_STEP_MM;
-    const deck = toOverlap(s);
     const below = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
     const because = [
-      ...lost.filter((o) => mayCover(s.pieces, o.slab.outline) && (raised ? below(o.top.lowestMm(deck)) : uses.some((use) => canStand(o, use, s, deck, -Infinity, below)))).map((o) => o.slab),
+      ...lost.filter((o) => {
+        const deck = toOverlap(coverable(s.pieces, o.slab.outline));
+        return deck && (raised ? below(o.top.lowestMm(deck)) : uses.some((use) => canStand(o, use, s, deck, -Infinity, below)));
+      }).map((o) => o.slab),
       ...slabs.filter((o) => below(o.topMm) && overlaps(s, o)).flatMap((o) => mayUse(o, s)),
     ];
     if (raised || !readOr(() => coveredBy(s, isLiveElement), false)) return because;
@@ -773,9 +791,14 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   };
   /** The damaged records that hide whether `s` is a pad. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
   const mayPad = (s: Floor): (Slab | Room | Space)[] => {
-    const edge = toNeighbour(s.outline);
+    const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM;
     return [
-      ...lost.filter((o) => s.areaMm2 <= o.top.largestMm2(s.topMm + FLOOR_STEP_MM) * PAD_SHARE && mayAdjoin(s.outline, o.slab.outline) && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM))).map((o) => o.slab),
+      ...lost.filter((o) => {
+        const edge = toNeighbour(adjoinable(s.outline, o.slab.outline));
+        // The slab is no higher than what shows its use allows, and so no larger than its slope lets it be there.
+        return edge && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
+          && s.areaMm2 <= o.top.largestMm2(Math.min(highest, use.toMm)) * PAD_SHARE);
+      }).map((o) => o.slab),
       ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
     ];
   };

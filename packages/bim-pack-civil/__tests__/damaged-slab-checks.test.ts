@@ -878,6 +878,32 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(buildingSlabs(lot(ring.slice(0, 2))).inDoubt?.map((d) => d.slab.id)).toEqual(["deck"]);
     expect(withPackSet(SET, () => evaluateSiteStatistics(lot(ring.slice(0, 2)))).doubtCauses).toBeUndefined();
   });
+  it("reads a damaged slab whose stored level isn't text", () => {
+    const lot = roomy(smallLot(slab("low", [0, 0], [5_000, 5_000]), room("rm", [500, 500], [4_500, 4_500]), slab("stoop", [5_000, 0], [8_000, 2_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [7_000, 0], [8_000, 5_000])));
+    expect(outcome(store(damagedAs(lot, "low", "an empty list"), "low", () => ({ partition: { level: 1 } })), false).found).toBe("totals, unread");
+  });
+  // Each slab lost a corner. Where the corner can have been, its slope takes it too high for the use.
+  const WING = slab("wing", [19_000, 0], [21_000, 2_000]), EAST_SLOPE = { rise: 0.1, directionDeg: 0 };
+  it("still breaks an easement with a raised shed too large for a sloping apron at the height of the room on it", () => {
+    const lot = (shed: number) => store(roomy(smallLot(slab("apron", [0, 0], [4_000, 4_000]), room("rm", [500, 500], [3_500, 3_500]), slab("shed", [4_100, 0], [4_100 + shed, shed], { offsetMm: 500 }), zone("ease", SITE_LAYOUT_CLASS.easement, [4_500, 1_000], [6_000, 1_500]))), "apron", (el) => ({ placement: { ...el.placement, slope: { rise: 0.1, directionDeg: 45 } } }));
+    const without = (shed: number) => outcome(bothStoredAs(lot(shed), "apron", box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)))).found;
+    expect(without(4_000)).toContain("check: easement");
+    expect(without(3_700)).not.toContain("easement");
+  });
+  it.each([["wall", 0], ["wall", 400], ["room", 0], ["room", 400]] as const)("still fails for a deck over a ramp that only reaches the %s beside it %i mm too high", (kind, lower) => {
+    // The ramp can only have gone on to the north or east. The use begins 8 m east, where its top is at least 400 mm up on average.
+    const use = kind === "wall" ? wall("w", { x: 0, y: -4_000 }, { x: 12_000, y: 2_000 }, 3_000) : room("rm", [9_000, -3_000], [12_000, 1_000]);
+    const lot = store(roomy(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 700 - lower }), use, slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), WING), 0.05), "low", (el) => ({ placement: { ...el.placement, slope: EAST_SLOPE } }));
+    const damaged = bothStoredAs(lot, "low", box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)));
+    expect(outcome(damaged, false).found).toMatch(lower === 0 ? /^FAR, (totals, )?unread$/ : /^totals, unread$/);
+  });
+  it("counts no deck as proof over a slab in a narrow walled shaft that lost a corner", () => {
+    const ring = [[0, 0], [510, 0], [510, 400], [510, 510], [400, 510], [0, 510]].map(([x = 0, y = 0]) => ({ x, y }));
+    const shaft = box([0, 0], [510, 510]), walls = shaft.map((p, i) => wall(`w-${i}`, p, shaft[(i + 1) % 4] ?? p, 3_000));
+    const lot = bothStoredAs(roomy(smallLot(...walls, slab("low", [0, 0], [510, 510]), slab("deck", [310, 0], [10_310, 5_000], { levelId: "L2" }), WING), 0.05), "low", ring);
+    expect(outcome(lot, false).found).toBe("");
+    expect(outcome(bothStoredAs(lot, "low", ring.map((p, i) => (i === 3 ? {} : p))), false).found).toBe("totals, unread");
+  });
   it("reads a damaged room whose stored id isn't text", () => {
     const damaged = roomStored(roomy(smallLot(...HOME, ABOVE), 0.06), "rm", { outline: [{}, {}], id: { toString: null } });
     expect(outcome(damaged, false).found).toBe("totals");
