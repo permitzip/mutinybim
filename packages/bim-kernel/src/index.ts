@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./store";
 export * from "./geometry";
+export { buildPlanOutlineGrid, type PlanOutlineGrid, type PlanOutlineGridEntry } from "./plan-outline-grid";
 export * from "./math/affine-2d";
 export * from "./placement-counts";
 export * from "./display-units";
