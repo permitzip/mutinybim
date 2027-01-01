@@ -2,7 +2,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStep } from "@permitzip/bim-ifc";
+import { readStep, rootedEntities } from "@permitzip/bim-ifc";
+import { prepareIdsCheck, readIfcForIds, checkIdsOnIfc } from "@permitzip/bim-ifc/ids-check";
 import { checkPinnedIfcIds, MAX_PINNED_IDS_BYTES } from "../ifc-ids-check";
 import { issueSyntheticIfc } from "./ids-fixtures/issued-example";
 
@@ -22,6 +23,22 @@ it("checks a user-authored Name rule on the actual issued IFC and matches the ex
   });
   expect(check(issueSyntheticIfc(["Entrée & Est"]).bytes)).toMatchObject({ status: "pass", checked: 1, passed: 1, failed: 0, findings: [] });
   expect(check(issueSyntheticIfc([]).bytes)).toMatchObject({ status: "fail", checked: 0, failed: 0, reason: "no-required-objects" });
+});
+
+it("keeps a checked rule independent of the XML buffer and counts all failures across files", () => {
+  const xml = Uint8Array.from(ids);
+  const prepared = prepareIdsCheck(xml, { findingsLimit: 1 });
+  if ("status" in prepared) throw new Error(prepared.reason);
+  xml.fill(0);
+  const one = readIfcForIds(issueSyntheticIfc(["Entrée & Est"]).bytes);
+  const two = readIfcForIds(issueSyntheticIfc(["Other Door", "Another Door"]).bytes);
+  if ("status" in one || "status" in two) throw new Error("Expected two readable files");
+  expect(prepared.check(one)).toMatchObject({ status: "pass", checked: 1 });
+  const result = prepared.check(two);
+  expect(result).toMatchObject({ status: "fail", checked: 2, failed: 2 });
+  if (result.status !== "fail") throw new Error("Expected failures");
+  expect(result.findings).toHaveLength(1);
+  expect(prepared.check(one)).toMatchObject({ status: "pass", checked: 1 });
 });
 
 it("refuses a conflicting IDS encoding even when the UTF-8 bytes and both pins match", () => {
@@ -65,15 +82,19 @@ it("doesn't silently pass extra specifications, different cardinality, or unsupp
   if (!inside) throw new Error("expected a single authored specification");
   for (const outside of [
     text.replace("</specifications>", `${inside}</specifications>`),
-    text.replace('<attribute cardinality="required">', '<attribute cardinality="optional">'),
-    text.replace('minOccurs="1"', 'minOccurs="0"'),
+    text.replace('<attribute cardinality="required">', '<attribute cardinality="invalid">'),
+    text.replace('minOccurs="1"', 'minOccurs="-1"'),
     text.replace("<simpleValue>Name</simpleValue>", "<simpleValue>Description</simpleValue>"),
-    text.replace("<simpleValue>IFCDOOR</simpleValue>", "<simpleValue>IFCWALL</simpleValue>"),
+    text.replace("<simpleValue>IFCDOOR</simpleValue>", "<simpleValue>IFCCARTESIANPOINT</simpleValue>"),
     text.replace("IDS/1.0/ids.xsd", "IDS/0.9/ids.xsd"),
-    text.replace("<value>", '<value xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:restriction base="xs:string"><xs:pattern value=".*"/></xs:restriction>').replace("<simpleValue>Entrée &amp; Est</simpleValue>", ""),
+    text.replace("<value>", '<value xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:restriction base="xs:string"><xs:whiteSpace value="collapse"/></xs:restriction>').replace("<simpleValue>Entrée &amp; Est</simpleValue>", ""),
     text.replace("<ids ", '<!DOCTYPE ids SYSTEM "https://example.invalid/never-load.dtd"><ids '),
   ]) expect(check(bytes, encode(outside))).toMatchObject({ status: "not-checked", code: "unsupported-ids" });
   expect(check(bytes, encode('<ids xmlns="http://standards.buildingsmart.org/IDS">'))).toMatchObject({ status: "not-checked", code: "unreadable-ids" });
+  // Supported XSD pattern restriction and optional/numeric applicability cardinality evaluate cleanly
+  const patternIds = text.replace("<simpleValue>Entrée &amp; Est</simpleValue>", '<xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:string"><xs:pattern value="Entrée &amp; .*"/></xs:restriction>');
+  expect(check(bytes, encode(patternIds))).toMatchObject({ status: "pass", checked: 1, passed: 1 });
+  expect(check(issueSyntheticIfc([]).bytes, encode(text.replace('minOccurs="1"', 'minOccurs="0"')))).toMatchObject({ status: "pass", checked: 0, passed: 0 });
 });
 
 it("distinguishes a missing Name from an unreadable or ambiguous STEP record", () => {
@@ -86,6 +107,30 @@ it("distinguishes a missing Name from an unreadable or ambiguous STEP record", (
   expect(check(encode(text.replace(door, () => `${door}\n${door}`)))).toMatchObject({ status: "not-checked", code: "unreadable-ifc" });
   expect(check(encode(text.replace(door, () => `${door}\n${door.replace(/^#\d+/, "#99900")}`)))).toMatchObject({ status: "not-checked", code: "unreadable-ifc", reason: expect.stringContaining("GlobalId") });
   expect(check(encode(text.replace("FILE_SCHEMA(('IFC4X3_ADD2'))", "FILE_SCHEMA(('IFC4'))")))).toMatchObject({ status: "not-checked", code: "unsupported-ifc" });
+});
+
+it("counts a repeated GlobalId only on entities that carry one", () => {
+  const issued = issueSyntheticIfc(["Entrée & Est"]);
+  const globalId = issued.report.globalIds["door-0"];
+  if (!globalId) throw new Error("expected the door's GlobalId");
+  const add = (record: string) => encode(issued.text.replace(/^(#\d+=IFCDOOR\(.*;)$/m, (door) => `${door}\n${record}`));
+  // IfcMaterial starts with its Name, not a GlobalId, so a material named like the door is not a second door id.
+  expect(check(add(`#99910=IFCMATERIAL('${globalId}',$,$);`))).toMatchObject({ status: "pass", checked: 1, failed: 0 });
+  const material = add(`#99910=IFCMATERIAL('${globalId}',$,$);`);
+  const named = rootedEntities(readStep(new TextDecoder().decode(material))).filter((item) => item.globalId === globalId);
+  expect(named.map((item) => item.type)).toEqual(["IFCDOOR"]);
+  // A property set is an IfcRoot entity: the same GlobalId there makes the door ambiguous.
+  expect(check(add(`#99911=IFCPROPERTYSET('${globalId}',$,'Pset_Other',$,());`))).toMatchObject({ status: "not-checked", code: "unreadable-ifc", reason: expect.stringContaining("GlobalId") });
+});
+
+it("validates dropped geometry, including duplicate STEP ids, while checking just the door properties", () => {
+  const { text } = issueSyntheticIfc(["Entrée & Est"]);
+  const add = (record: string) => check(encode(text.replace("DATA;", () => "DATA;\n" + record + "\n")));
+  const point = "#99910=IFCCARTESIANPOINT((1.,2.,3.));";
+  expect(add(point)).toMatchObject({ status: "pass", checked: 1 });
+  for (const bad of [point + point, "#99910=IFCCARTESIANPOINT((1.,2.,3.);", "#99910=IFCDIRECTION((.BAD));"]) {
+    expect(add(bad)).toMatchObject({ status: "not-checked", code: "unreadable-ifc" });
+  }
 });
 
 it("refuses a second exchange or a repeated schema even when the matching door and both file pins are valid", () => {
@@ -219,12 +264,14 @@ describe("a literal text property requirement", () => {
     for (const outside of [
       source.replace(' dataType="IFCLABEL"', ""),
       source.replace('dataType="IFCLABEL"', 'dataType="IFCREAL"'),
-      source.replace('cardinality="required">', 'cardinality="optional">'),
+      source.replace('cardinality="required">', 'cardinality="maybe">'),
       source.replace("<property dataType", '<property uri="https://identifier.buildingsmart.org/uri/example" dataType'),
       source.replace("<value><simpleValue>NEW</simpleValue></value>", ""),
-      source.replace("<value><simpleValue>NEW</simpleValue></value>", '<value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:string"><xs:enumeration value="NEW"/></xs:restriction></value>'),
-      source.replace("</property>", "</property><attribute><name><simpleValue>Name</simpleValue></name><value><simpleValue>Entrée</simpleValue></value></attribute>"),
+      source.replace("<value><simpleValue>NEW</simpleValue></value>", '<value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:decimal"><xs:fractionDigits value="2"/></xs:restriction></value>'),
+      source.replace("</property>", "</property><attribute><name><simpleValue>Description</simpleValue></name><value><simpleValue>Entrée</simpleValue></value></attribute>"),
     ]) expect(checkStatus(bytes, encode(outside))).toMatchObject({ status: "not-checked", code: "unsupported-ids" });
+    const enumIds = source.replace("<value><simpleValue>NEW</simpleValue></value>", '<value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:string"><xs:enumeration value="NEW"/><xs:enumeration value="EXISTING"/></xs:restriction></value>');
+    expect(checkStatus(bytes, encode(enumIds))).toMatchObject({ status: "pass", checked: 1, passed: 1 });
 
     const { door, set, line } = statusLineOf(text, report.globalIds["door-0"]!);
     const property = /^#(\d+)/.exec(line)?.[1];
@@ -237,4 +284,14 @@ describe("a literal text property requirement", () => {
     const enumerated = line.replace("IFCPROPERTYSINGLEVALUE(", "IFCPROPERTYENUMERATEDVALUE(").replace("IFCLABEL('NEW')", "(IFCLABEL('NEW'))");
     expect(checkStatus(encode(text.replace(line, () => enumerated)))).toMatchObject({ status: "not-checked", code: "unsupported-ifc", reason: expect.stringContaining("single value") });
   });
+});
+
+it("shares a parsed IFC across requirements without sharing answers or finding limits", () => {
+  const issued = issueSyntheticIfc(["Entrée & Est", "Other Door"]);
+  const file = readIfcForIds(issued.bytes);
+  if ("status" in file) throw Error(file.reason);
+  const other = ids.toString("utf8").replace(">Entrée &amp; Est<", ">Other Door<");
+  expect(checkIdsOnIfc(file, ids, { findingsLimit: 0 })).toMatchObject({ failed: 1, findings: [] });
+  expect(checkIdsOnIfc(file, other)).toMatchObject({ failed: 1, findings: [{ globalId: issued.report.globalIds["door-0"] }] });
+  expect(checkIdsOnIfc(file, ids)).toMatchObject({ failed: 1, findings: [{ globalId: issued.report.globalIds["door-1"] }] });
 });

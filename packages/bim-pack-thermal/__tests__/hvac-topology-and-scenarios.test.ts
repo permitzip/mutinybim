@@ -462,6 +462,27 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(Object.keys(resA.objects["Chiller:Electric:EIR"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["ThermalStorage:ChilledWater:Stratified"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["Boiler:HotWater"] ?? {}).length).toBe(1);
+    // AFUE is a percent; a fraction stays as stated. A number that can't be used is left out, and said.
+    const boiler = (values: Record<string, number>) => {
+      const { objects, warnings } = compileHvacTopologyToEpJson(withAddedElements(model, [makePart("eq-blr-1", "pt-boiler", levelId, "B-1", { x: -2000, y: 2000 }, values)]), zones);
+      return [one(objects, "Boiler:HotWater")[1].nominal_thermal_efficiency, warnings.filter((w) => w.includes("boiler efficiency")).length];
+    };
+    const stated: Record<string, number>[] = [{ afue: 95 }, { thermal_efficiency: 95 }, { efficiency: 88 }, { afue: 0.95 }, { afue: 1 }, { afue: 100 }, {}, { afue: 8 }, { afue: 0 }, { afue: 950 }, { afue: 0.0001 }, { thermal_efficiency: 90, afue: 81 }];
+    expect(stated.map(boiler)).toEqual([[0.95, 0], [0.95, 0], [0.88, 0], [0.95, 0], [1, 0], [1, 0], [0.85, 0], [0.85, 1], [0.85, 1], [0.85, 1], [0.85, 1], [0.9, 0]]);
+    expect(boiler({ heating_efficiency: 87 })).toEqual([0.87, 0]);
+    expect(boiler({ afue: 95.35 })).toEqual(boiler({ afue: 0.9535 }));
+    // A fuel coil on the outdoor-air unit takes the same ratings as the plant.
+    const gas = makePartType("pt-doas", {
+      familyName: "DOAS Gas", typeName: "DOAS-100OA", category: "mechanical_equipment",
+      sections: [{ id: "furnace", name: "Gas Furnace", role: "furnace", order: 0 }],
+    });
+    const gasCoil = (afue: number) => {
+      const unit = makePart("eq-doas-1", "pt-doas", levelId, "DOAS-1", { x: 0, y: 0 }, { afue });
+      const { objects, warnings } = compileHvacTopologyToEpJson(withAddedElements(model, [gas, unit]), zones);
+      return [one(objects, "Coil:Heating:Fuel")[1].burner_efficiency, warnings.filter(w => w.includes("DOAS-1: burner efficiency")).length];
+    };
+    expect(gasCoil(94)).toEqual([0.94, 0]);
+    expect(gasCoil(8)).toEqual([0.82, 1]);
     expect(Object.keys(resA.objects["CoolingTower:SingleSpeed"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["Pump:VariableSpeed"] ?? {}).length).toBe(3);
 
@@ -638,6 +659,26 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     }
     // A placed unit on another level stays out of scope, even with a room parameter.
     expect(compile({ ...unit, values: { space_id: zone.spaceId } }, room.levelId).summary.equipment).toEqual([]);
+  });
+
+  it("keeps a fire area out of the air handler's served rooms", () => {
+    const base = freshShowcase("hvac-zone-purpose");
+    const { zones, levelId } = zoneInputsFromShowcase(base, 2);
+    const [local, remote] = [zones[0]!, zones[1]!];
+    const model = withAddedElements(withoutExistingHvac(base), [
+      makePartType("pt-air", { familyName: "Air handler", typeName: "Synthetic", category: "mechanical_equipment", typeValues: { heating_type: "electric_resistance" } }),
+      makePart("eq-air", "pt-air", levelId, "AHU-1", { x: 0, y: 0 }, { space_id: local.spaceId }),
+      makeZone("z-air", "Air", [local.spaceId], "eq-air"),
+    ]);
+    const extra = makeZone("z-extra", "Remote", [remote.spaceId], "eq-air");
+    const compile = (purpose: "fire_area" | "ventilation") =>
+      compileHvacTopologyToEpJson(withAddedElements(model, [{ ...extra, purpose }]), zones).summary;
+    const fire = compile("fire_area");
+    expect(fire.equipment[0]?.zoneNames).toEqual([local.zoneName]);
+    expect(fire.idealLoadsFallbackZones).toContain(remote.zoneName);
+    const ventilation = compile("ventilation");
+    expect(ventilation.equipment[0]?.zoneNames).toEqual(expect.arrayContaining([local.zoneName, remote.zoneName]));
+    expect(ventilation.idealLoadsFallbackZones).toEqual([]);
   });
 
   it("retains service evidence across level filters and discloses independently autosized zone units", () => {
@@ -1041,7 +1082,7 @@ describe("@permitzip/bim-pack-thermal Track B1: offline 8,760-hr EPW catalog, an
       },
       selectors: [
         {
-          where: { kind: "opening" },
+          where: { kind: "opening", classId: "arch.window" },
           values: {
             "architecture.thermal_transmittance": 1.35,
             "architecture.shgc": 0.24,

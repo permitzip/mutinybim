@@ -3,6 +3,7 @@ import { link, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { canonicalJson, drawingSetupOf, type ModelState } from "@permitzip/bim-kernel";
+import type { ForkPin } from "./fork-permissions";
 import type { Audience } from "./organizations";
 import type { CreationStart, ModelCreation, WebStore } from "./db";
 import { independentFork } from "./independent-fork";
@@ -23,8 +24,12 @@ function copyKey(parts: readonly (string | number)[]): string {
   return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20, 32)}`;
 }
 
-const forkKey = (nonce: string, modelId: string, revision: number): string =>
-  copyKey(["independent-fork/v1", nonce, modelId, revision]);
+const forkKey = (nonce: string, modelId: string, revision: number, permission?: string): string =>
+  permission ? copyKey(["shared-fork/v1", nonce, modelId, revision, permission])
+    : copyKey(["independent-fork/v1", nonce, modelId, revision]);
+
+const importKey = (nonce: string, digest: string): string =>
+  copyKey(["portable-import/v1", nonce, digest]);
 
 /** What a new template takes from the model it is made from. */
 export type TemplateKeeps = "setup" | "everything";
@@ -86,6 +91,13 @@ export class ModelCreator {
     return this.createPinned(owner, forkKey(nonce, source.modelId, source.revision), name, "blank", limit, (id) => independentFork(source, id));
   }
 
+  /** A direct share alone never grants the right to retain the design. */
+  async forkShared(owner: string, nonce: string, name: string, source: ModelState, limit: number, pin: ForkPin): Promise<CreateResult> {
+    if (!this.db.forks || owner !== pin.recipientId || source.modelId !== pin.modelId || source.revision !== pin.revision) return "conflict";
+    return this.createPinned(owner, forkKey(nonce, source.modelId, source.revision, pin.id), name, "blank", limit,
+      (id) => independentFork(source, id), undefined, pin);
+  }
+
   /** A new model holding everything its template holds. The template can change later without touching it. */
   async fromTemplate(owner: string, nonce: string, name: string, template: ModelState, limit: number, audience?: Audience): Promise<CreateResult> {
     // The same key as a starter from this form, so choosing another start can't make a second model.
@@ -110,14 +122,28 @@ export class ModelCreator {
     return result;
   }
 
-  forkReceipt(owner: string, nonce: string, sourceModelId: string, revision: number): Promise<ModelCreation | null> {
-    return this.db.creationByKey(owner, forkKey(nonce, sourceModelId, revision));
+  forkReceipt(owner: string, nonce: string, sourceModelId: string, revision: number, permission?: string): Promise<ModelCreation | null> {
+    return this.db.creationByKey(owner, forkKey(nonce, sourceModelId, revision, permission));
   }
 
-  private async createPinned(owner: string, key: string, name: string, starter: CreationStart, limit: number, build: (id: string) => ModelState, audience?: Audience): Promise<CreateResult> {
+  /**
+   * Creates a new private editable model owned solely by `owner` from a verified
+   * portable native package (#1000). Reuses the crash-safe reservation, staging,
+   * and quota machinery without carrying over source accounts or sharing grants.
+   */
+  async importPackage(owner: string, nonce: string, name: string, source: ModelState, digest: string, limit: number): Promise<CreateResult> {
+    return this.createPinned(owner, importKey(nonce, digest), name, "blank", limit, (id) => independentFork(source, id));
+  }
+
+  importReceipt(owner: string, nonce: string, digest: string): Promise<ModelCreation | null> {
+    return this.db.creationByKey(owner, importKey(nonce, digest));
+  }
+
+  private async createPinned(owner: string, key: string, name: string, starter: CreationStart, limit: number, build: (id: string) => ModelState, audience?: Audience, fork?: ForkPin): Promise<CreateResult> {
     const prior = await this.db.creationByKey(owner, key);
     if (prior) {
       if (prior.name !== name || prior.starter !== starter ||
+          !!prior.audience?.company_owned !== !!audience?.company_owned ||
           prior.audience?.organization_id !== audience?.organization_id ||
           prior.audience?.organization_role !== audience?.organization_role) return "conflict";
       if (prior.state !== "reserved") return this.resume(prior);
@@ -143,7 +169,7 @@ export class ModelCreator {
       let unused = false;
       try {
         const result = await this.db.reserveCreation({ owner_id: owner, creation_key: key, model_id: id,
-          name, starter, ...(audience ? { audience } : {}), starter_hash: hash(initial), state: "reserved" }, limit);
+          name, starter, ...(audience ? { audience } : {}), starter_hash: hash(initial), state: "reserved" }, limit, fork);
         if (result === "id_used") continue;
         // Only remove a privately created guard after definite refusal or another ID winning.
         // An ambiguous database failure must leave its guard in place for recovery.

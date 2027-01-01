@@ -44,6 +44,7 @@ const importedClassSchema = z.looseObject({
   entity: z.string().regex(/^ifc[a-z0-9]+$/i).transform(classKey),
   only: z.array(upper).optional(),
   except: z.array(upper).optional(),
+  unknownSystem: z.literal(true).optional(),
 });
 
 /**
@@ -157,6 +158,25 @@ export function disciplineOnDrawings(id: string, set?: PackSet): string {
   return disciplineLabel(id, set).replace(/(ect|uct)ure$/, "$1ural");
 }
 
+/** A drawing may name the discipline, its group, or a subject it publishes.
+ * Preserve class names on older models that lack an add-on's display rows. */
+export function isDrawingSubject(subject: string, set: PackSet = activePackSet()): boolean {
+  const key = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  const subjects = set.memo("kernel.discipline#drawingSubjects", () => {
+    const names = new Set(CLASS_DISCIPLINES.map((id) => key(disciplineOnDrawings(id, set))));
+    for (const row of listDisciplines(set)) {
+      names.add(key(row.label));
+      names.add(key(disciplineOnDrawings(row.id, set)));
+      if (row.group) names.add(key(row.group.label));
+      if (Array.isArray(row.drawingSubjects)) {
+        for (const name of row.drawingSubjects) if (typeof name === "string" && name.trim()) names.add(key(name));
+      }
+    }
+    return names;
+  });
+  return subjects.has(key(subject));
+}
+
 /** The disciplines a stored id is part of, nearest first (`fire_alarm` → [`fire_protection`]). Empty for an unknown id. */
 export function disciplineAncestors(id: string, set?: PackSet): readonly string[] {
   return table(set).ancestors.get(id) ?? [];
@@ -172,7 +192,7 @@ export function disciplineCovers(scope: string, id: string, set?: PackSet): bool
   return scope === id || disciplineAncestors(id, set).includes(scope);
 }
 
-/** Whether a view's list of disciplines (`showReferenceDisciplines`, `showInDisciplines`) takes in `id`: it lists `"all"`, the id itself or a parent. */
+/** Whether a view's list of disciplines (`showReferenceDisciplines`, `referenceLabels`, `showInDisciplines`) takes in `id`: it lists `"all"`, the id itself or a parent. */
 export function disciplineListCovers(list: readonly string[], id: string): boolean {
   return list.some((d) => d === "all" || disciplineCovers(d, id));
 }
@@ -186,10 +206,21 @@ const UNIDENTIFIED = "IFCBUILDINGELEMENTPROXY";
  * class that only says "an object". Empty for a class no discipline here names.
  */
 export function importedClassDisciplines(entity: string, subtype: string | null, set?: PackSet): readonly string[] {
-  const key = classKey(entity);
-  if (key === UNIDENTIFIED) return ["all"];
+  return classKey(entity) === UNIDENTIFIED ? ["all"] : disciplinesNaming(entity, subtype, false, set);
+}
+
+/** The disciplines whose own work wiring is: those that draw cables. */
+export const wiringDisciplines = (set?: PackSet): readonly string[] => importedClassDisciplines("IfcCableSegment", null, set);
+
+/** The disciplines an object of this class may also be when its system isn't known (`ImportedClass.unknownSystem`). */
+export function unknownSystemDisciplines(entity: string, subtype: string | null, set?: PackSet): readonly string[] {
+  return disciplinesNaming(entity, subtype, true, set);
+}
+
+function disciplinesNaming(entity: string, subtype: string | null, unknownSystem: boolean, set?: PackSet): readonly string[] {
   const own = subtype?.toUpperCase() ?? NO_SUBTYPE;
-  return (table(set).importedClasses.get(key) ?? []).filter(({ rule }) => (rule.only?.includes(own) ?? true) && !rule.except?.includes(own)).map(({ id }) => id);
+  return (table(set).importedClasses.get(classKey(entity)) ?? [])
+    .filter(({ rule }) => (rule.unknownSystem ?? false) === unknownSystem && (rule.only?.includes(own) ?? true) && !rule.except?.includes(own)).map(({ id }) => id);
 }
 
 /** The protocol feature a writer needs the peers to advertise before storing `id`; null for the six frozen ids. */

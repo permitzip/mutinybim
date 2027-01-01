@@ -9,9 +9,11 @@
  * - `collision`: two printed labels (tags, marks, space labels, dimension
  *   text, notes) land on top of each other (#718), or a sheet note covers
  *   a viewport title, north arrow, schedule text or words in a sheet table.
+ *   Full proof also reports overlapping sheet tables, once per pair.
  *   Their boxes cross by at least 1 mm both ways, or one is at least half
  *   covered. A sheet note also collides when the centerline of a printed
- *   line crosses at least 1 mm of a shaded 3D face. `tight`: two text boxes
+ *   line crosses at least 1 mm of a shaded 3D face. A solid horizontal
+ *   sheet line crossing at least 1 mm of a schedule word also collides. `tight`: two text boxes
  *   cross by 0.3 to 1 mm, touching rather than illegible. Text boxes are
  *   estimated from the kernel's glyph widths, not measured from a font, so a
  *   near miss can read as a hit and the other way round. A dimension whose
@@ -21,7 +23,8 @@
  * - `part_mark_omitted`: every candidate for an automatic part mark fell
  *   outside the annotation crop. Deliberately hidden marks are excluded.
  * - `label_off_host`: a space's or room's label prints outside its own
- *   outline (#746), unless a leadered tag points back to it.
+ *   outline (#746), unless a leadered tag points back to it. Or a tag names a
+ *   space on a level the plan doesn't show, with or without a leader.
  * - `value_mismatch`: a printed value disagrees with the model: an authored
  *   tag's text vs its host's mark, a tag printing "?" because its host has no
  *   value, a list-schedule cell the evaluated schedule holds but the paper
@@ -41,12 +44,17 @@
  *   title strip.
  * - `faces_unordered`: a shaded view has so many surfaces passing through each
  *   other that they could not all be put in order (`paint-order.ts`).
+ * - `moved_label_off_view`: a run's own label that a person moved doesn't
+ *   print, because it or its entire run is outside the view's crop.
  * - `viewport_overhang`: a viewport's printed frame runs past the sheet's
  *   drawing area (inside the border, left of the title block), the same rule
  *   and words as the warning an edit gets (`frameOverhang`).
  * - `viewport_overlap`: two viewports' printed frames overlap (by more than
  *   0.5 mm both ways), e.g. a schedule whose footer notes or grand total run
  *   down onto the schedule placed under it.
+ * - `schedule_overflow`: a split schedule has more rows than its sections
+ *   have room for (the last one prints them all, past its height), or a
+ *   section is too short for the headings and one row.
  *
  * Pure: it builds scenes and reads the model, and changes nothing.
  */
@@ -62,11 +70,14 @@ import { documentIndex } from "../commands/views";
 import { resolveViewElement, type DrawingItem, type Viewport } from "../documents";
 import { fineLengthText, unitSystemOf } from "../display-units";
 import { convexIntersection, signedPolygonArea } from "../placement/area-pieces";
-import { viewModelLevel } from "../levels";
+import { viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
+import { roomBody } from "../spaces/room-body";
+import { elementLevel } from "../surfaces/faces";
 import { elementsOfKind } from "../store";
 import { formatScheduleCell } from "../schedules/cell-links";
-import { scheduleV2Paper } from "../schedules/paper";
-import { scheduleTable, type ScheduleTable } from "../schedules/schedule";
+import type { ScheduleTable } from "../schedules/schedule";
+import { scheduleSectionProblems, scheduleViewportPaper } from "../schedules/sections";
+import { scheduleViewPaper } from "../schedules/view";
 import { spaceOutlines } from "../spaces/space-geometry";
 import { spacesOnLevel } from "../spaces/space-index";
 import type { BimElement, ModelState, Vec2, ViewElement } from "../types";
@@ -74,13 +85,13 @@ import { clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
 import { OutlineGrid } from "../outline-grid";
 import { modelFills, proofViewports, ProofViewports, tableCellLinesAt, viewportTextAt, withoutHiddenLines, type ProofViewport } from "./proof-viewports";
 import { sheetPaintOrder, type Primitive, type SheetScene } from "./sheet";
-import { estimatedTextBox } from "./printed-text";
+import { estimatedTextBox, printedTextWidthMm } from "./printed-text";
 import { draftingItemShown } from "../view-categories";
 import { calloutHead, HEAD_RADIUS_MM } from "../annotation/callouts";
 export { estimatedTextBox } from "./printed-text";
-import { buildSheetSceneFor, drawView, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
+import { buildSheetSceneFor, drawView, printedIntersection, sheetViewportOverhangs, sheetViewportOverlaps, frameForViewport, modelToPaper, paperToModel, movedRunLabels, planAutoPartMarks, sheetViewports, spaceLabelAnchorInView, spaceLabelLines, type SheetDrawOptions, type ViewFrame } from "./views";
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang" | "faces_unordered";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "schedule_overflow" | "note_overhang" | "faces_unordered" | "moved_label_off_view";
 
 /** Where an imperial string on a metric sheet came from. */
 export type UnitLeakSource = "generated" | "typed" | "nominal";
@@ -142,6 +153,8 @@ export interface SheetProofOptions extends Partial<Pick<SheetDrawOptions, "proje
   readonly preparePrint?: boolean;
   /** Only the label checks (collision, tight): skips schedule value checks, hosts and units. */
   readonly labelsOnly?: boolean;
+  /** With `labelsOnly`, also find a room or space label printed outside its own outline (`label_off_host`). */
+  readonly labelHosts?: boolean;
   /** Also list the callouts that print an unresolved head (`callouts`). Set-mode proof asks; merge checks don't. */
   readonly callouts?: boolean;
 }
@@ -325,6 +338,22 @@ function noteLabel(block: TextBlock, viewId: string | null, vp: number, item?: P
   return { ...label, poly, center: block.origin, box, lines: byTop };
 }
 
+const nameOfHost = (host: BimElement): string => ("name" in host && typeof host.name === "string" ? host.name : host.id);
+
+/** Whether a room or space is on the level a plan shows, or tall enough to reach it from below. One with no known level isn't judged. */
+function onViewFloor(model: ModelState, view: ViewElement, host: BimElement): boolean {
+  const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
+  const own = elementLevel(model.elements, host);
+  const name = own?.name ?? host.partition?.level;
+  if (!names || !name || names.has(name)) return true;
+  const shown = viewFloorMm(model, view.props?.level, view.props?.levelElevationMm);
+  if (!own || shown === null) return false;
+  const body = host.kind === "room" ? roomBody(host) : null;
+  const floor = own.elevationMm + (body?.floorOffsetMm ?? 0);
+  const height = host.kind === "space" ? host.ceilingHeightMm : body?.heightMm;
+  return height != null && floor <= shown && floor + height > shown;
+}
+
 const isPlan = (v: ViewElement) => v.viewType === "floor_plan" || v.viewType === "ceiling_plan";
 
 /** Imperial units in printed text, by family. */
@@ -400,6 +429,8 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
   // A frame already reported by Print Proof needs no second warning for its contents.
   const pastBorder = new Set(overhangs.filter(o => !o.at).map(o => o.viewportId));
   const hasSheetNotes = sheetItems.some(item => item.lines?.length);
+  const crossed = new Set<PrintedText>();
+  const checkRule = scheduleRules(index.itemsByOwner.get(sheet.id) ?? [], sheetItems, tol, findings, crossed);
 
   // A cached sheet has no per-viewport boundaries or original text blocks.
   function drawForProof(viewport: Viewport, rawView: ViewElement): ProofViewport {
@@ -432,13 +463,27 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
       findings.push({ kind: "faces_unordered", ids: [rawView.id], viewId: rawView.id, at: round(frame.center), message: `Too many surfaces in view ${rawView.id} pass through each other to put in order, so a far one may print over a near one. Hide the parts that overlap, crop the view tighter, or print it in the hidden line style.` });
     }
 
+    if (!opts.labelsOnly) {
+      for (const l of movedRunLabels(model, rawView, frame)) {
+        const run = l.result === "outside_crop" ? model.elements[l.runId] : undefined;
+        if (run?.kind !== "run_segment") continue;
+        const at = modelToPaper(frame, { x: (run.start.x + run.end.x) / 2, y: (run.start.y + run.end.y) / 2 });
+        findings.push({
+          kind: "moved_label_off_view", ids: [l.runId], viewId: rawView.id, at: round(at),
+          message: `The ${l.label === "size" ? "size" : `code${l.which === undefined || l.which === 1 ? "" : ` ${l.which}`}`} label of run ${run.id} doesn't print because the label or its run is outside the crop of view ${rawView.name}. Move it closer, put it back (documents.resetRunLabel), or widen the crop.`,
+        });
+      }
+    }
+
     if (view.viewType === "schedule") {
-      // Lint needs only printed ink, and only where a sheet note could cover it.
-      if (opts.labelsOnly && !hasSheetNotes) continue;
+      // Lint needs schedule ink only where a sheet note or rule could cover it.
+      if (opts.labelsOnly && !hasSheetNotes && !checkRule) continue;
+      const reported = new Set<string>();
       const rows = opts.labelsOnly ? [] : scheduleProof(model, view, frame, texts, findings);
       texts.forEach((t, i) => {
         const rowIds = rows[i];
         const cell = { ...printed(t, null, "view", view.id, vp), ...(rowIds ? { rowIds } : {}) };
+        checkRule?.(view, reported, t, cell);
         if (hasSheetNotes && t.text.trim()) sheetInk.push(cell);
         if (!opts.labelsOnly) allTexts.push(cell);
       });
@@ -469,8 +514,8 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
     }
 
     viewIds[vp] = view.id;
+    if (isPlan(view) && (!opts.labelsOnly || opts.labelHosts)) labelOffHost(model, view, frame, labels.filter((l) => l.vp === vp), findings);
     if (opts.labelsOnly) continue;
-    if (isPlan(view)) labelOffHost(model, frame, labels.filter((l) => l.vp === vp), findings);
     tagValueProof(model, view, labels.filter((l) => l.vp === vp), tags, findings);
   }
 
@@ -525,6 +570,7 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
   }
 
   const crowded = overlaps(labels, sheetInk, noteLines, tol, findings);
+  for (const cell of crossed) crowded.add(cell);
   if (shaded.length) {
     const hits = notesOnFaces(sheetItems, shaded, tol, findings);
     for (const label of labels) if (label.ownerKind === "note" && label.owner && hits.has(label.owner)) crowded.add(label);
@@ -583,6 +629,31 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
     for (const o of sheetViewportOverlaps(model, sheetId)) {
       findings.push({ kind: "viewport_overlap", ids: [...o.viewportIds, ...o.viewIds], at: round({ x: (o.box.min.x + o.box.max.x) / 2, y: (o.box.min.y + o.box.max.y) / 2 }), message: o.message });
     }
+    const split = new Map(sheetViewports(model, sheet).filter(({ viewport, view }) => viewport.scheduleSection && view.viewType === "schedule").map(({ view }) => [view.id, view]));
+    for (const view of split.values()) {
+      for (const problem of scheduleSectionProblems(model, view)) {
+        const vp = model.elements[problem.viewportId];
+        if (problem.sheetId !== sheetId || vp?.kind !== "viewport") continue;
+        findings.push({ kind: "schedule_overflow", ids: [problem.viewportId, view.id], at: round(vp.center), viewId: view.id, message: problem.message });
+      }
+    }
+    // A table fills its entire printed rectangle. Check the same footprints as
+    // inspectSheetLayout, even without sheet notes or coincident cell text.
+    const tables = sheetItems.filter(p => !p.text && p.item.shape === "field_block")
+      .sort((a, b) => a.box.min.x - b.box.min.x);
+    for (const [i, a] of tables.entries()) {
+      for (let j = i + 1; j < tables.length; j++) {
+        const b = tables[j];
+        if (!b || b.box.min.x >= a.box.max.x) break;
+        const hit = printedIntersection([a.box], [b.box], Math.max(0, tol));
+        if (!hit) continue;
+        findings.push({
+          kind: "collision", ids: [a.item.id, b.item.id],
+          at: round({ x: (hit.min.x + hit.max.x) / 2, y: (hit.min.y + hit.max.y) / 2 }),
+          message: `${blockName(a)} and ${blockName(b)} overlap on sheet ${sheet.number}. Move the tables apart.`,
+        });
+      }
+    }
     for (const printed of sheetItems) {
       const side = sidePast(printed.box, area);
       if (!side) continue;
@@ -595,7 +666,7 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
     }
   }
 
-  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0 };
+  const counts: Record<SheetProofKind, number> = { collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0, title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, schedule_overflow: 0, note_overhang: 0, faces_unordered: 0, moved_label_off_view: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return { sheetId, sheetNumber: sheet.number, findings, counts, crowdedLabels: crowded.size, views, ...(opts.callouts ? { callouts } : {}) };
 }
@@ -684,7 +755,7 @@ function attribute(
         if (!elementLook(model, view, space).visible) continue;
         const mid = spaceLabelAnchorInView(model, view, space);
         if (!mid) continue;
-        const lines = spaceLabelLines(model, space, mid, frame.scale, frame.rotationDeg).map((l) => ({ up: drawingCaps(l.text.trim()), at: toPaper(l.at) }));
+        const lines = spaceLabelLines(model, space, mid, frame.scale, frame.rotationDeg, view.props?.roomLabelFormat).map((l) => ({ up: drawingCaps(l.text.trim()), at: toPaper(l.at) }));
         if (lines.length > 0) spaceAt.push({ id: space.id, lines });
       }
     }
@@ -744,6 +815,68 @@ function coveredDimensions(model: ModelState, scene: SheetScene, findings: Sheet
       n.covered = true;
     }
   }
+}
+
+/** Sheet lines print over viewports at their stored paper coordinates. Index just solid horizontal
+ * drawing items so a schedule's own grid, a leader or a hatch can never become a rule here. */
+function scheduleRules(items: readonly DrawingItem[], printedItems: readonly PrintedSheetItem[], tol: number, findings: SheetProofFinding[], crossed: Set<PrintedText>) {
+  const rules = new OutlineGrid<{ outline: readonly Vec2[]; id: string; y: number; left: number; right: number }>(12, (poly, at) => pointInPolygon(at, poly));
+  let any = false;
+  for (const item of items) {
+    if (item.shape !== "line" || (item.lineStyle?.pattern ?? "solid") !== "solid" || item.lineStyle?.colour?.toLowerCase() === "#ffffff") continue;
+    const [a, b] = item.points;
+    if (!a || !b || a.y !== b.y || a.x === b.x) continue;
+    rules.add({ outline: [a, b], id: item.id, y: a.y, left: Math.min(a.x, b.x), right: Math.max(a.x, b.x) });
+    any = true;
+  }
+  if (!any) return;
+  const masks = items.filter(item => item.shape === "region" && item.fill?.masking).map(item => item.points);
+  for (const item of printedItems) if (item.text?.mask) masks.push(noteLabel(item.text, null, -1, item).poly);
+
+  const maskGrid = masks.length ? new OutlineGrid(12, (poly, at) => pointInPolygon(at, poly), masks.map(outline => ({ outline }))) : undefined;
+
+  // A mask can hide the midpoint but leave a substantial crossing on either side.
+  // Merge clipped spans from left to right and mark one continuous, visible stretch.
+  function crossing(left: number, right: number, y: number): Vec2 | undefined {
+    const a = { x: left, y }, b = { x: right, y };
+    const hidden = maskGrid?.candidates([a, b])
+      .flatMap(mask => clipSegmentToPolygon(a, b, mask.outline))
+      .sort(([p], [q]) => p.x - q.x);
+    let start = left;
+    if (hidden) for (const [from, to] of hidden) {
+      if (from.x - start > tol && from.x - start >= COLLISION_DEPTH_MM) return { x: (start + from.x) / 2, y };
+      start = Math.max(start, to.x);
+    }
+    if (right - start > tol && right - start >= COLLISION_DEPTH_MM) return { x: (start + right) / 2, y };
+    return undefined;
+  }
+
+  return (view: ViewElement, reported: Set<string>, t: TextPrim, cell: PrintedText) => {
+    if (t.rotate || !cell.text.trim()) return;
+    const { minX, maxX, minY, maxY } = cell.box;
+    for (const rule of rules.candidates(cell.poly)) {
+      if (rule.y <= minY + tol || rule.y >= maxY - tol || rule.right <= minX || rule.left >= maxX) continue;
+      // Keep whitespace between words usable. Locate the finding on the crossing itself.
+      let x = minX;
+      for (const part of cell.text.match(/\S+|\s+/g) ?? []) {
+        const left = Math.max(rule.left, x);
+        x += printedTextWidthMm(part, t.size, t.bold);
+        const right = Math.min(rule.right, x);
+        if (!part.trim() || right - left <= tol || right - left < COLLISION_DEPTH_MM) continue;
+        const at = crossing(left, right, rule.y);
+        if (!at) continue;
+        // Count each struck label for lint, while giving one repair per line and schedule.
+        crossed.add(cell);
+        if (reported.has(rule.id)) break;
+        findings.push({
+          kind: "collision", ids: [rule.id, view.id], at: round(at),
+          message: `A horizontal sheet line crosses "${cell.text}" in schedule "${view.name}". Move or shorten the line to clear the text.`,
+        });
+        reported.add(rule.id);
+        break;
+      }
+    }
+  };
 }
 
 /** Test the middle of each printed line against the actual clipped faces, including on a rotated note.
@@ -916,7 +1049,7 @@ function leakSource(t: PrintedText, authored: ReadonlySet<string>): UnitLeakSour
 }
 
 /** A space or room label printed outside its own outline (a leadered tag may sit outside on purpose). */
-function labelOffHost(model: ModelState, frame: ViewFrame, labels: readonly PrintedText[], findings: SheetProofFinding[]): void {
+function labelOffHost(model: ModelState, view: ViewElement, frame: ViewFrame, labels: readonly PrintedText[], findings: SheetProofFinding[]): void {
   const byOwner = new Map<string, PrintedText[]>();
   for (const l of labels) {
     if (!l.owner || (l.ownerKind !== "space_label" && l.ownerKind !== "tag" && l.ownerKind !== "part_mark")) continue;
@@ -926,17 +1059,26 @@ function labelOffHost(model: ModelState, frame: ViewFrame, labels: readonly Prin
   }
   for (const [owner, list] of byOwner) {
     const own = elementOf(model, owner);
-    let host = own;
-    if (own?.kind === "drawing_item") {
-      if (!own.tag || tagHasLeader(model, own.tag)) continue;
-      host = elementOf(model, own.tag.elementId);
-    }
+    const tag = own?.kind === "drawing_item" ? own.tag : undefined;
+    if (own?.kind === "drawing_item" && !tag) continue;
+    const host = tag ? elementOf(model, tag.elementId) : own;
     const outlines = hostOutlines(model, host);
     if (outlines.length === 0 || !host) continue;
     const c = centerOf(list.map((l) => l.center));
+    // A room on another floor can lie right under the tag on plan. Neither its place nor a leader makes it this plan's room.
+    if (tag && !onViewFloor(model, view, host)) {
+      findings.push({
+        kind: "label_off_host",
+        ids: [...new Set([owner, host.id])],
+        at: round(c),
+        message: `label of ${host.kind} ${nameOfHost(host)} (${list.map((l) => `"${l.text}"`).join(", ")}) prints on a plan of another level`,
+      });
+      continue;
+    }
+    if (tag && tagHasLeader(model, tag)) continue;
     const m = paperToModel(frame, c);
     if (outlines.some((o) => pointInPolygon(m, o, 1))) continue;
-    const name = "name" in host && typeof host.name === "string" ? host.name : host.id;
+    const name = nameOfHost(host);
     findings.push({
       kind: "label_off_host",
       ids: [...new Set([owner, host.id])],
@@ -976,18 +1118,14 @@ function tagValueProof(model: ModelState, view: ViewElement, labels: readonly Pr
   }
 }
 
-/** A list schedule as laid out on paper (v1 or v2): its evaluated rows and the cells' places; null for form schedules. */
-function scheduleLayout(model: ModelState, view: ViewElement): ScheduleTable | null {
+/** A list schedule (v1 or v2), or the section of it this frame holds, as laid out on paper: its evaluated rows and the cells' places; null for form schedules. */
+function scheduleLayout(model: ModelState, view: ViewElement, frame: ViewFrame): ScheduleTable | null {
   try {
-    if (view.props?.schedule) return scheduleTable(model, view.props.schedule, { phase: view.props });
-    if (view.props?.scheduleV2) {
-      const paper = scheduleV2Paper(model, view.props.scheduleV2, undefined, { phase: view.props });
-      return paper.kind === "list" ? paper.table : null;
-    }
+    const paper = frame.scheduleViewportId ? scheduleViewportPaper(model, view, frame.scheduleViewportId) : scheduleViewPaper(model, view.props);
+    return paper?.kind === "list" ? paper.table : null;
   } catch {
     return null;
   }
-  return null;
 }
 
 /** How far a printed line's anchor may sit outside its cell and still be read as in it, paper mm. */
@@ -1018,7 +1156,7 @@ export function spanIndex(v: number, spans: ReadonlyArray<readonly [number, numb
 export function scheduleTextProof(model: ModelState, view: ViewElement, frame: ViewFrame, texts: readonly TextPrim[]): { readonly owners: Array<readonly string[] | null>; readonly findings: SheetProofFinding[] } {
   const owners: Array<readonly string[] | null> = texts.map(() => null);
   const findings: SheetProofFinding[] = [];
-  const table = scheduleLayout(model, view);
+  const table = scheduleLayout(model, view, frame);
   if (!table) return { owners, findings };
   const ev = table.evaluated;
   const x0 = frame.center.x - frame.size.x / 2;

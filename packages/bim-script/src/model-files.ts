@@ -4,12 +4,21 @@
 import { isRegistryIdShape } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
+export const uploadAudience = z.enum(["all", "editors"]);
+export type UploadAudience = z.infer<typeof uploadAudience>;
+
 const file = z.object({
   id: z.uuid(), name: z.string().min(1).max(200), sizeBytes: z.number().int().positive().max(512 * 1024 ** 2),
-  category: z.enum(["drawing", "ifc", "media", "asset"]),
+  category: z.enum(["drawing", "ifc", "brief", "media", "asset"]),
+  audience: uploadAudience.default("all"),
 });
 export type ModelFile = z.infer<typeof file>;
 const pageSchema = z.object({ files: file.array().max(100), more: z.boolean() });
+const catalogPage = z.object({
+  page: z.int().nonnegative(), nextPage: z.int().positive().nullable(), canEdit: z.boolean(),
+  folders: z.array(z.object({ id: z.uuid(), name: z.string(), parentId: z.uuid().nullable(), audience: uploadAudience })).max(100),
+  files: z.array(file.extend({ parentId: z.uuid().nullable(), canOpenPdf: z.boolean(), audience: uploadAudience })).max(100),
+});
 const reservation = z.object({
   id: z.uuid(), url: z.string().min(1), headers: z.object({
     "content-type": z.literal("application/octet-stream"), "if-none-match": z.literal("*"),
@@ -24,6 +33,7 @@ export const ifcLink = z.object({
   fileId: z.uuid(), referenceId: z.uuid().optional(), label: z.string().trim().min(1).max(200),
   discipline: discipline.default("architecture"), disciplines: disciplines.optional(), contributor: contributor.optional(),
   suppliedByName: z.string().trim().max(200).optional(),
+  confirmSharedModel: z.boolean().optional(),
 });
 export const ifcPatch = z.object({
   currentVersionId: z.uuid().optional(), adjustment: adjustment.optional(),
@@ -96,6 +106,15 @@ export function modelFiles(origin: string, model: string, token: string) {
     updateIfc: (referenceId: string, patch: z.input<typeof ifcPatch>, signal?: AbortSignal) => change({ action: "update", referenceId, patch }, signal),
     unlinkIfc: (referenceId: string, signal?: AbortSignal) => change({ action: "unlink", referenceId }, signal),
     fragments: (versionId: string, signal?: AbortSignal) => request("/ifc/" + z.uuid().parse(versionId), signal),
+    /** Same visible folders, parent links and PDF eligibility as the editor. Follow nextPage until null.
+     * A scoped file token cannot organize folders. Use host.upload-folders for approved moves. */
+    async tree(page = 0, signal?: AbortSignal) {
+      z.int().min(0).max(999999).parse(page);
+      const result = catalogPage.parse(await (await request("?tree=1&page=" + page, signal)).json());
+      if (result.page !== page || (result.nextPage !== null && result.nextPage !== page + 1))
+        throw new Error("Unexpected file tree page.");
+      return result;
+    },
     async list(page = 0, signal?: AbortSignal) {
       z.number().int().min(0).max(999999).parse(page);
       return pageSchema.parse(await (await request("?page=" + page, signal)).json());
@@ -103,8 +122,17 @@ export function modelFiles(origin: string, model: string, token: string) {
     async download(id: string, signal?: AbortSignal) {
       return request("/" + z.uuid().parse(id) + "?download", signal);
     },
-    async upload(name: string, data: Blob, signal?: AbortSignal) {
-      const pending = await request("", signal, { name, size: data.size });
+    async setAudience(id: string, audience: UploadAudience, options?: { confirm?: boolean }, signal?: AbortSignal) {
+      const targetId = z.uuid().parse(id);
+      const reply = await request("/" + targetId + "/audience", signal, {
+        audience: uploadAudience.parse(audience),
+        ...(options?.confirm ? { confirm: true } : {}),
+      });
+      return z.object({ id: z.literal(targetId), audience: uploadAudience }).parse(await reply.json());
+    },
+    async upload(name: string, data: Blob, signal?: AbortSignal, options?: { audience?: UploadAudience }) {
+      const audience = options?.audience ? uploadAudience.parse(options.audience) : undefined;
+      const pending = await request("", signal, { name, size: data.size, ...(audience ? { audience } : {}) });
       const target = reservation.parse(await pending.json());
       const path = "/" + target.id;
       try {

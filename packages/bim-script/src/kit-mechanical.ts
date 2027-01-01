@@ -1,3 +1,4 @@
+import { serviceRoutes, type ServiceRoutesSpec, type ServiceRouteCandidate, type ServiceRouteSuggestions } from "./kit-service-routes";
 import { resolveStationMm, runPiece, type RunPieceRef } from "./run-piece";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
@@ -78,15 +79,144 @@ import { energyCodeValues, type EnergyCodeData, type HvacRatings } from "./kit-p
 import { levelOf } from "./levels";
 import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
-import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
+import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits, withWorkingPreview } from "./working";
+import { coolingTowerBlock, coolingTowerSizing, type CoolingTowerBlockOptions, type CoolingTowerBlockSpec, type CoolingTowerSizingResult, type CoolingTowerSizingSpec } from "./kit-cooling-tower";
+import { chillerPlantKit } from "./kit-chiller-plant";
+import {
+  boilerSizingKit,
+  type BoilerEfficiencyCheckStatus,
+  type BoilerEfficiencyMetric,
+  type BoilerSizingBlockOptions,
+  type BoilerSizingBlockSpec,
+  type BoilerSizingCheckResult,
+  type BoilerSizingDetail,
+  type BoilerSizingSpec,
+  type BoilerType,
+  type PlantRedundancyMode,
+} from "./kit-boiler-sizing";
 import { dryerExhaustLength, type DryerExhaustSpec } from "./kit-dryer-exhaust";
+import {
+  cleanroomIso14644,
+  cleanroomIso14644Block,
+  type CleanroomIso14644Block,
+  type CleanroomIso14644BlockSpec,
+  type CleanroomIso14644Spec,
+} from "./kit-cleanroom-iso14644";
+import {
+  condensationRisk,
+  condensationRiskBlock,
+  type CondensationRiskBlock,
+  type CondensationRiskBlockSpec,
+  type CondensationRiskSpec,
+} from "./kit-condensation-risk";
+import {
+  plateHeatExchanger,
+  plateHeatExchangerBlock,
+  type PlateHeatExchangerBlock,
+  type PlateHeatExchangerBlockSpec,
+  type PlateHeatExchangerSpec,
+} from "./kit-plate-heat-exchanger";
+import {
+  dataCenterCooling,
+  dataCenterCoolingBlock,
+  type DataCenterCoolingBlock,
+  type DataCenterCoolingBlockSpec,
+  type DataCenterCoolingSpec,
+} from "./kit-data-center-cooling";
+import { hydronicPumpHead, placeHydronicPumpHeadBlock, type HydronicPumpHeadBlockOptions, type HydronicPumpHeadSpec } from "./kit-hydronic-pump-head";
+import { ashrae901FanPowerKit } from "./kit-ashrae901-fan-power";
+import { chilledBeam, type ChilledBeamBlockResult, type ChilledBeamSizingResult, type ChilledBeamSizingSpec } from "./kit-chilled-beam";
+import {
+  kitchenHoodBlock,
+  kitchenHoodExhaust,
+  type KitchenHoodBlock,
+  type KitchenHoodBlockSpec,
+  type KitchenHoodExhaustSpec,
+} from "./kit-kitchen-hood";
+import {
+  stairwellPressurization,
+  stairwellPressurizationBlock,
+  type StairwellPressurizationBlock,
+  type StairwellPressurizationBlockSpec,
+  type StairwellPressurizationSpec,
+} from "./kit-stairwell-pressurization";
+import {
+  ashrae15RefrigerantRcl,
+  ashrae15RefrigerantRclBlock,
+  type Ashrae15RefrigerantRclBlock,
+  type Ashrae15RefrigerantRclBlockSpec,
+  type Ashrae15RefrigerantRclSpec,
+} from "./kit-ashrae15-refrigerant-rcl";
+import {
+  labFumeHoodExhaust,
+  labFumeHoodExhaustBlock,
+  type LabFumeHoodExhaustBlock,
+  type LabFumeHoodExhaustBlockSpec,
+  type LabFumeHoodExhaustSpec,
+} from "./kit-lab-fume-hood-exhaust";
 import { runFlowReadIssue, ScriptReadError, sliceHoldsAll } from "./slice";
 import { dwellingVentilation, type DwellingVentilationSpec } from "./kit-dwelling-ventilation";
+import { ashrae621Vrp, ashrae621VrpBlock, type Ashrae621VrpBlock, type Ashrae621VrpBlockSpec, type Ashrae621VrpSpec } from "./kit-ashrae621-vrp";
+import { ervSizing } from "./kit-erv-sizing";
+export type {
+  AshraeClimateZone,
+  ErvAirStateIp,
+  ErvCodeCheckResult,
+  ErvCodeComplianceStatus,
+  ErvDeviceType,
+  ErvFanBalanceResult,
+  ErvFrostResult,
+  ErvOverallStatus,
+  ErvPsychrometricBlockResult,
+  ErvPsychrometricSizingDetail,
+  ErvPsychrometricSizingResult,
+  ErvPsychrometricSizingSpec,
+  ErvSeasonConditionSpec,
+  ErvSeasonResult,
+} from "./kit-erv-sizing";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { ductCutList, exportDuctBlanks, saveDuctCutList, type DuctCutListReport, type DuctCutListSettings, type ExportDuctBlanksSpec, type SavedDuctCutList } from "./kit-duct-blanks";
 import { fabricDuct, fabricDuctOutlets, type FabricDuctOutletsResult, type FabricDuctOutletsSpec, type FabricDuctResult, type FabricDuctSpec } from "./kit-fabric-duct";
+import {
+  hydronicGlycolBlock,
+  hydronicGlycolDerating,
+  type HydronicGlycolBlockResult,
+  type HydronicGlycolDeratingResult,
+  type HydronicGlycolDeratingSpec,
+} from "./kit-glycol-derating";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
+import {
+  steamPipeKit,
+  type CondensateReturnResult,
+  type CondensateReturnType,
+  type FlashSteamResult,
+  type SaturatedSteamProperties,
+  type SteamPipeSchedule,
+  type SteamPipeSizingBlockOptions,
+  type SteamPipeSizingBlockSpec,
+  type SteamPipeSizingDetail,
+  type SteamPipeSizingResult,
+  type SteamPipeSizingSpec,
+  type SteamPressureRegime,
+  type SteamReturnDpGrade,
+  type SteamServiceType,
+} from "./kit-steam-pipe";
+export type {
+  CondensateReturnResult,
+  CondensateReturnType,
+  FlashSteamResult,
+  SaturatedSteamProperties,
+  SteamPipeSchedule,
+  SteamPipeSizingBlockOptions,
+  SteamPipeSizingBlockSpec,
+  SteamPipeSizingDetail,
+  SteamPipeSizingResult,
+  SteamPipeSizingSpec,
+  SteamPressureRegime,
+  SteamReturnDpGrade,
+  SteamServiceType,
+};
 
 /**
  * `mechanical`: cross-MEP HVAC scripting helpers for duct system design,
@@ -231,6 +361,28 @@ const SYSTEM_DESIGN_OPTIONS = knownOptionKeys<MechanicalSystemDesignSpec>({
 /** How many ducts a `sizeDucts` report line names before it counts the rest. */
 const MAX_DUCTS_NAMED = 10;
 
+export interface DuctSizeCheck {
+  readonly size: RunSize;
+  readonly airway: RunSize;
+  readonly areaFt2: number;
+  readonly velocityFpm: number;
+  readonly frictionInPer100Ft: number;
+  /** Limit minus actual. A negative margin exceeds the limit. */
+  readonly margin: { readonly velocityFpm: number; readonly frictionInPer100Ft: number; readonly aspectRatio: number | null };
+  readonly withinCriteria: boolean;
+}
+
+export interface DuctSizeComparison {
+  readonly segmentId: string;
+  readonly systemId: string;
+  readonly cfm: number;
+  readonly criteria: DuctSizeProposal["criteria"];
+  readonly basis: Omit<DuctSizingBasis, "material"> & { readonly material: DuctSizingSource | "segment"; readonly notCovered: readonly string[] };
+  readonly method: string;
+  readonly drawn: DuctSizeCheck;
+  readonly alternative: DuctSizeCheck;
+}
+
 export interface SizeDuctsSpec {
   /** Duct system id or name (sizes all segments carrying airflow in that system). */
   readonly system?: string;
@@ -356,6 +508,33 @@ export interface AirPressureStep {
   readonly cumulativeInWc: number;
 }
 
+export interface DuctRouteComparisonSpec {
+  readonly search: ServiceRoutesSpec;
+  /** Design case, including runs without a connected terminal. */
+  readonly cfm: number;
+  readonly equivalentLengthPerBend: Measure;
+  readonly costs: { readonly perFt: number; readonly perBend: number; readonly perHole: number };
+  readonly rankBy: "cost" | "pressure";
+}
+
+const DUCT_ROUTE_OPTIONS = knownOptionKeys<DuctRouteComparisonSpec>({
+  search: true, cfm: true, equivalentLengthPerBend: true, costs: true, rankBy: true,
+});
+const DUCT_RATE_OPTIONS = knownOptionKeys<DuctRouteComparisonSpec["costs"]>({ perFt: true, perBend: true, perHole: true });
+
+export interface DuctRouteComparison {
+  readonly search: ServiceRouteSuggestions;
+  readonly frictionInPer100Ft: number;
+  readonly options: readonly {
+    readonly route: ServiceRouteCandidate;
+    readonly lengthFt: number;
+    readonly equivalentFt: number;
+    readonly estimatedCost: number;
+    readonly estimatedLossInWc: number;
+  }[];
+  readonly limits: string;
+}
+
 export interface SetPressureDropSpec {
   /** Placed parts (ids or `equipment.place` results): dampers, attenuators, filters, coils, diffusers, grilles, registers, louvers. */
   readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
@@ -372,6 +551,17 @@ export interface SetPressureDropResult {
   readonly updated: Readonly<Record<string, number | null>>;
 }
 
+export type {
+  BoilerEfficiencyCheckStatus,
+  BoilerEfficiencyMetric,
+  BoilerSizingBlockOptions,
+  BoilerSizingBlockSpec,
+  BoilerSizingCheckResult,
+  BoilerSizingDetail,
+  BoilerSizingSpec,
+  BoilerType,
+  PlantRedundancyMode,
+};
 export type { DamperKind } from "@permitzip/bim-library";
 
 /** The Mechanical add-on's air pressure drop parameters (bim-pack-mechanical fields/air-pressure-drop.ts). */
@@ -394,6 +584,40 @@ function airPressureSteps(report: Record<string, unknown> | null): AirPressureSt
     steps.push({ elementId: s.elementId, label: typeof s.label === "string" ? s.label : s.elementId, kind: kind === "part" ? "part" : kind === "fitting" ? "fitting" : "duct", lossInWc: inWc(s.lossPa), cumulativeInWc: inWc(s.cumulativePa) });
   }
   return steps;
+}
+
+function ductPressure(ctx: ScriptContext, sysId: string, members?: Set<string>): NonNullable<AirBalanceResult["pressure"]> {
+  const espRes = ctx.calc({
+    calc: "mech.duct_system_pressure",
+    inputs: { system_id: sysId },
+  });
+  if (espRes.ok) {
+    const ev = (k: string) => espRes.run.values.find((v) => v.key === k)?.value ?? null;
+    const report = asRecord(espRes.run.detail);
+    // The pressure walk covers only one connected run, even when several use the same system id.
+    if (members && Array.isArray(report?.memberIds)) {
+      for (const id of report.memberIds as readonly unknown[]) if (typeof id === "string") members.add(id);
+    }
+    return {
+      systemId: sysId,
+      requiredEspInWc: typeof ev("required_esp_in_wc") === "number" ? (ev("required_esp_in_wc") as number) : null,
+      totalPa: typeof ev("total_pa") === "number" ? (ev("total_pa") as number) : null,
+      criticalEnd: typeof ev("critical_end") === "string" ? (ev("critical_end") as string) : null,
+      criticalPath: airPressureSteps(report),
+      partsWithoutDrop: partsWithoutDrop(report),
+      issues: espRes.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
+    };
+  } else {
+    return {
+      systemId: sysId,
+      requiredEspInWc: null,
+      totalPa: null,
+      criticalEnd: null,
+      criticalPath: [],
+      partsWithoutDrop: [],
+      issues: [{ severity: "error", message: espRes.reason }],
+    };
+  }
 }
 
 function partsWithoutDrop(report: Record<string, unknown> | null): { readonly elementId: string; readonly label: string }[] {
@@ -496,6 +720,23 @@ export interface ConnectDiffusersResult {
   readonly idPrefix: string;
   readonly connectedCount: number;
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
+}
+
+export interface AirflowChangeSpec extends SetTerminalAirflowSpec {
+  readonly system: string;
+}
+
+const AIRFLOW_CHANGE_OPTIONS = knownOptionKeys<AirflowChangeSpec>({ system: true, terminals: true });
+const AIRFLOW_TERMINAL_OPTIONS = knownOptionKeys<AirflowChangeSpec["terminals"][number]>({ id: true, cfm: true, port: true });
+
+export interface AirflowChangeImpact {
+  readonly systemId: string;
+  readonly terminals: SetTerminalAirflowResult["terminals"];
+  readonly changed: readonly { readonly segmentId: string; readonly beforeCfm: number; readonly afterCfm: number }[];
+  readonly sizing: SizeDuctsResult | null;
+  readonly before: NonNullable<AirBalanceResult["pressure"]>;
+  readonly after: NonNullable<AirBalanceResult["pressure"]>;
+  readonly limits: readonly string[];
 }
 
 export interface SetTerminalAirflowSpec {
@@ -1478,6 +1719,8 @@ function terminalAirflowEdit(m: ModelState, id: string, portId: string, cfm: num
 const TERMINAL_RUN_READS = ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"];
 
 export const mechanical = {
+  ...ashrae901FanPowerKit,
+  ...boilerSizingKit,
   /**
    * Configures design parameters on a duct system via `set_system_design`:
    * altitude, air temperature, duct material, friction method, wrap/liner
@@ -1585,6 +1828,16 @@ export const mechanical = {
     }
 
     return { systemId };
+  },
+
+  /** Evaluate the exact requested size, even if it misses every limit. Never stage a resize. */
+  compareDuctSize(ctx: ScriptContext, segment: string, alternative: RunSize): DuctSizeComparison {
+    const helper = "mechanical.compareDuctSize";
+    if (!segment || !alternative) throw new ScriptRunError(helper + " needs a segment id and a round or rectangular duct size.");
+    requireWholeRuns(ctx, helper, [segment]);
+    const report = ctx.read<DuctSizeComparison>("mechanical.duct_size", { element_id: segment, compare_size: alternative });
+    if (!report.alternative) throw new ScriptRunError("Update the mechanical add-on to compare duct sizes.");
+    return report;
   },
 
   /**
@@ -1936,33 +2189,7 @@ export const mechanical = {
     const { system } = spec;
     if (system) {
       const sysId = onWorking(ctx, "mechanical.airBalance:system", (m) => resolveDuctSystem(m, system).id);
-      const espRes = ctx.calc({
-        calc: "mech.duct_system_pressure",
-        inputs: { system_id: sysId },
-      });
-      if (espRes.ok) {
-        const ev = (k: string) => espRes.run.values.find((v) => v.key === k)?.value ?? null;
-        const report = asRecord(espRes.run.detail);
-        pressure = {
-          systemId: sysId,
-          requiredEspInWc: typeof ev("required_esp_in_wc") === "number" ? (ev("required_esp_in_wc") as number) : null,
-          totalPa: typeof ev("total_pa") === "number" ? (ev("total_pa") as number) : null,
-          criticalEnd: typeof ev("critical_end") === "string" ? (ev("critical_end") as string) : null,
-          criticalPath: airPressureSteps(report),
-          partsWithoutDrop: partsWithoutDrop(report),
-          issues: espRes.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
-        };
-      } else {
-        pressure = {
-          systemId: sysId,
-          requiredEspInWc: null,
-          totalPa: null,
-          criticalEnd: null,
-          criticalPath: [],
-          partsWithoutDrop: [],
-          issues: [{ severity: "error", message: espRes.reason }],
-        };
-      }
+      pressure = ductPressure(ctx, sysId);
     }
 
     const issues = pressRes.run.issues.map((i) => ({ severity: i.severity, message: i.message }));
@@ -2226,6 +2453,50 @@ export const mechanical = {
       return { idPrefix, connectedCount: joined.length, terminals };
     };
     return planned.some(({ edit }) => edit) ? withWorkingEdits(ctx, helper, connect) : connect();
+  },
+
+  /** One trial of a terminal batch. Keep the surrounding script's edits and undo state intact. */
+  previewAirflowChange(ctx: ScriptContext, spec: AirflowChangeSpec): AirflowChangeImpact {
+    const helper = "mechanical.previewAirflowChange";
+    assertKnownOptions(spec, AIRFLOW_CHANGE_OPTIONS, helper);
+    if (!spec?.system || !spec.terminals?.length || spec.terminals.length > 32) {
+      throw new ScriptRunError(helper + " needs a system and 1 to 32 terminals.");
+    }
+    spec.terminals.forEach((t, i) => assertKnownOptions(t, AIRFLOW_TERMINAL_OPTIONS, helper + ".terminals[" + i + "]"));
+    return onCompleteWorking(ctx, helper, (original) => {
+      const systemId = resolveDuctSystem(original, spec.system).id;
+      return withWorkingPreview(ctx, helper, () => {
+        const members = new Set<string>();
+        const before = ductPressure(ctx, systemId, members);
+        const { terminals } = mechanical.setTerminalAirflow(ctx, { terminals: spec.terminals });
+        const changed = onWorking(ctx, helper, (trial) => {
+          for (const t of terminals) {
+            const trunk = t.upstream && trial.elements[t.upstream.segmentId];
+            if (trunk?.kind !== "run_segment" || trunk.systemId !== systemId) {
+              throw new ScriptRunError(helper + ": " + t.id + " must be connected to a routed duct on " + systemId + ".");
+            }
+            if (!members.has(trunk.id)) {
+              throw new ScriptRunError(helper + ": " + t.id + " is outside the connected run covered by the pressure report on " + systemId + ".");
+            }
+          }
+          const rows: AirflowChangeImpact["changed"][number][] = [];
+          for (const seg of elementsOfKind(trial.elements, "run_segment")) {
+            const old = original.elements[seg.id];
+            if (seg.domain !== "duct" || old?.kind !== "run_segment" || old.flow === seg.flow) continue;
+            if (seg.systemId !== systemId) throw new ScriptRunError(helper + ": airflow also changed on " + seg.systemId + ". Check the system connections.");
+            if (!members.has(seg.id)) throw new ScriptRunError(helper + ": " + seg.id + " is outside the connected run covered by the pressure report.");
+            if (rows.length >= 80) throw new ScriptRunError(helper + ": more than 80 ducts changed. Try a smaller batch.");
+            rows.push({ segmentId: seg.id, beforeCfm: old.flow, afterCfm: seg.flow });
+          }
+          return rows;
+        });
+        const sizing = changed.length ? mechanical.sizeDucts(ctx, { segments: changed.map((row) => row.segmentId) }) : null;
+        return { systemId, terminals, changed, sizing, before, after: ductPressure(ctx, systemId), limits: [
+          "Both pressure reports use the drawn sizes. Sizing is advice only. Review missing part drops and any skipped ducts.",
+          "Terminal airflow is a design input. Check room loads, ventilation and fan capacity separately.",
+        ] };
+      });
+    });
   },
 
   /** Change design airflow in place. Read run flows only after the entire batch has been applied. */
@@ -2619,12 +2890,248 @@ export const mechanical = {
   },
 
   /**
+   * ASHRAE 62.1-2022 Ventilation Rate Procedure (VRP) outdoor air calculator for
+   * single-zone (§6.2.3), 100%-OA (§6.2.4), and multi-zone recirculating (§6.2.5
+   * and Normative Appendix A) systems. Edits nothing. Needs `mech.ashrae621_vrp`
+   * in `reads.calc`.
+   */
+  ashrae621Vrp(ctx: ScriptContext, spec: Ashrae621VrpSpec): RunResult {
+    return ashrae621Vrp(ctx, spec);
+  },
+
+  /**
+   * Builds `{ template: "mech.ashrae621_vrp", options }` for placing a live
+   * ASHRAE 62.1-2022 VRP calculation table on a sheet with `documents.placeCalcBlock`.
+   */
+  ashrae621VrpBlock(spec: Ashrae621VrpBlockSpec): Ashrae621VrpBlock {
+    return ashrae621VrpBlock(spec);
+  },
+
+  /**
    * One clothes dryer exhaust duct's developed length against the length the
    * basis you name allows. Edits nothing. Needs `mech.dryer_exhaust_length` in
    * reads.calc.
    */
+  coolingTowerSizing(ctx: ScriptContext, spec: CoolingTowerSizingSpec): CoolingTowerSizingResult {
+    return coolingTowerSizing(ctx, spec);
+  },
+
+  coolingTowerBlock(spec: CoolingTowerBlockSpec): CoolingTowerBlockOptions {
+    return coolingTowerBlock(spec);
+  },
+
   dryerExhaustLength(ctx: ScriptContext, spec: DryerExhaustSpec): RunResult {
     return dryerExhaustLength(ctx, spec);
+  },
+
+  /**
+   * ISO 14644-1 / IEST-RP-CC012 / ASHRAE Applications Ch. 19 cleanroom air
+   * changes (ACH), HEPA/ULPA FFU ceiling coverage, door-crack pressurization
+   * exfiltration, makeup air balance, and 100:1 particle recovery time. Edits
+   * nothing. Needs `mech.cleanroom_iso14644` in reads.calc.
+   */
+  cleanroomIso14644(ctx: ScriptContext, spec: CleanroomIso14644Spec): RunResult {
+    return cleanroomIso14644(ctx, spec);
+  },
+
+  /**
+   * Live cleanroom ISO 14644-1 ACH, HEPA FFU & pressurization calculation sheet
+   * block (`mech.cleanroom_iso14644`) ready to hand to `documents.placeCalcBlock`.
+   */
+  cleanroomIso14644Block(spec: CleanroomIso14644BlockSpec): CleanroomIso14644Block {
+    return cleanroomIso14644Block(spec);
+  },
+
+  /**
+   * ISO 13788 / ASHRAE Fundamentals Ch. 25 Glaser interstitial condensation,
+   * interior surface mold risk (`f_Rsi`, `φ_si >= 80%`), and dew-point profile
+   * across an ordered multi-layer wall or roof assembly. Edits nothing. Needs
+   * `mech.condensation_risk` in reads.calc.
+   */
+  condensationRisk(ctx: ScriptContext, spec: CondensationRiskSpec): RunResult {
+    return condensationRisk(ctx, spec);
+  },
+
+  /**
+   * Live Glaser condensation & dew-point profile calculation sheet block
+   * (`mech.condensation_risk`) ready to hand to `documents.placeCalcBlock`.
+   */
+  condensationRiskBlock(spec: CondensationRiskBlockSpec): CondensationRiskBlock {
+    return condensationRiskBlock(spec);
+  },
+
+  /**
+   * AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44
+   * counterflow plate-and-frame liquid-to-liquid heat exchanger
+   * thermal and hydraulic sizing. Edits nothing. Put
+   * `mech.plate_heat_exchanger` in `reads.calc`.
+   */
+  plateHeatExchanger(ctx: ScriptContext, spec: PlateHeatExchangerSpec): RunResult {
+    return plateHeatExchanger(ctx, spec);
+  },
+
+  /**
+   * Live AHRI 400 plate-and-frame heat exchanger sizing calculation sheet block
+   * (`mech.plate_heat_exchanger`) ready to hand to `documents.placeCalcBlock`.
+   */
+  plateHeatExchangerBlock(spec: PlateHeatExchangerBlockSpec): PlateHeatExchangerBlock {
+    return plateHeatExchangerBlock(spec);
+  },
+
+  /**
+   * ASHRAE TC 9.9 data center thermal envelope, CRAC/CRAH & hot/cold aisle
+   * containment cooling, Uptime Institute redundancy (N, N+1, N+2, 2N), and
+   * ASHRAE 90.4 MLC / partial design PUE calculation. Edits nothing. Needs
+   * `mech.data_center_cooling` in reads.calc.
+   */
+  dataCenterCooling(ctx: ScriptContext, spec: DataCenterCoolingSpec): RunResult {
+    return dataCenterCooling(ctx, spec);
+  },
+
+  /**
+   * Live data center cooling & PUE calculation sheet block
+   * (`mech.data_center_cooling`) ready to hand to `documents.placeCalcBlock`.
+   */
+  dataCenterCoolingBlock(spec: DataCenterCoolingBlockSpec): DataCenterCoolingBlock {
+    return dataCenterCoolingBlock(spec);
+  },
+
+  /**
+   * Closed-loop or open-loop hydronic pipe sizing, Darcy-Weisbach / Colebrook-White
+   * friction loss, Crane TP-410 fitting minor losses, TDH, WHP/BHP/kW, next NEMA
+   * motor HP, and optional elevation-adjusted NPSHa cavitation check. Needs
+   * `mech.hydronic_pump_head` in reads.calc.
+   */
+  hydronicPumpHead(ctx: ScriptContext, spec: HydronicPumpHeadSpec): RunResult {
+    return hydronicPumpHead(ctx, spec);
+  },
+
+  /**
+   * Places a live `mech.hydronic_pump_head` calculation sheet block onto a drawing
+   * sheet using the exact same ASHRAE / Crane TP-410 solver as `mechanical.hydronicPumpHead`.
+   */
+  placeHydronicPumpHeadBlock(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    spec: HydronicPumpHeadSpec,
+    options?: HydronicPumpHeadBlockOptions,
+  ): string {
+    return placeHydronicPumpHeadBlock(ctx, sheet, at, spec, options);
+  },
+
+  /**
+   * ASHRAE Fundamentals Ch. 31 & Systems Ch. 13/23 hydronic ethylene/propylene
+   * glycol solution properties, freeze/burst protection, coil capacity derating,
+   * hydraulic head correction, pump BHP penalty, and loop glycol charge.
+   * Read-only. Needs `mech.hydronic_glycol_derating` in reads.calc.
+   */
+  hydronicGlycolDerating(ctx: ScriptContext, spec: HydronicGlycolDeratingSpec): HydronicGlycolDeratingResult {
+    return hydronicGlycolDerating(ctx, spec);
+  },
+
+  /**
+   * Build a live `mech.hydronic_glycol_derating` calculation sheet block spec
+   * (`{ template, options }`) for `documents.placeCalcBlock`.
+   */
+  hydronicGlycolBlock(spec: HydronicGlycolDeratingSpec): HydronicGlycolBlockResult {
+    return hydronicGlycolBlock(spec);
+  },
+
+  /**
+   * ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam cooling/heating
+   * sizing, DOAS latent balance, dew-point condensation margin, induced air balance,
+   * and hydronic flow (`mech.chilled_beam_sizing`). Read-only.
+   */
+  chilledBeamSizing(ctx: ScriptContext, spec: ChilledBeamSizingSpec): ChilledBeamSizingResult {
+    return chilledBeam.chilledBeamSizing(ctx, spec);
+  },
+
+  /**
+   * Build a live `mech.chilled_beam_sizing` calculation sheet block spec
+   * (`{ template, title, options }`) for `documents.placeCalcBlock`.
+   */
+  chilledBeamBlock(spec: ChilledBeamSizingSpec): ChilledBeamBlockResult {
+    return chilledBeam.chilledBeamBlock(spec);
+  },
+
+  /**
+   * IMC 2021 §506–§508 / NFPA 96 / ASHRAE Applications Ch. 34 commercial
+   * kitchen exhaust hood, grease duct velocity & welded steel sizing, makeup
+   * air balance, 10 °F tempering compliance, and ASHRAE 90.1-2022 §6.5.7.1
+   * DCKV trigger calculation. Edits nothing. Needs `mech.kitchen_hood_exhaust`
+   * in reads.calc.
+   */
+  kitchenHoodExhaust(ctx: ScriptContext, spec: KitchenHoodExhaustSpec): RunResult {
+    return kitchenHoodExhaust(ctx, spec);
+  },
+
+  /**
+   * Live commercial kitchen hood exhaust & makeup air calculation sheet block
+   * (`mech.kitchen_hood_exhaust`) ready to hand to `documents.placeCalcBlock`.
+   */
+  kitchenHoodBlock(spec: KitchenHoodBlockSpec): KitchenHoodBlock {
+    return kitchenHoodBlock(spec);
+  },
+
+  /**
+   * NFPA 92-2024 & IBC 2021 §909.20 stairwell smoke-control pressurization,
+   * winter/summer stack effect, door opening force (Eq. 4.4.2.2), orifice
+   * leakage + open-door airflow, multiple-injection staging, and barometric
+   * relief damper sizing. Edits nothing. Needs
+   * `mech.stairwell_pressurization_nfpa92` in reads.calc.
+   */
+  stairwellPressurization(ctx: ScriptContext, spec: StairwellPressurizationSpec): RunResult {
+    return stairwellPressurization(ctx, spec);
+  },
+
+  /**
+   * Live NFPA 92 stairwell pressurization calculation sheet block
+   * (`mech.stairwell_pressurization_nfpa92`) ready to hand to
+   * `documents.placeCalcBlock`.
+   */
+  stairwellPressurizationBlock(spec: StairwellPressurizationBlockSpec): StairwellPressurizationBlock {
+    return stairwellPressurizationBlock(spec);
+  },
+
+  /**
+   * ASHRAE Standard 15-2022 & ASHRAE Standard 34-2022 VRF / direct-expansion
+   * occupied-space Refrigerant Concentration Limit (RCL / EDVC) check and
+   * chiller machinery room emergency exhaust ventilation sizing. Edits nothing.
+   * Needs `mech.ashrae15_refrigerant_rcl` in reads.calc.
+   */
+  ashrae15RefrigerantRcl(ctx: ScriptContext, spec: Ashrae15RefrigerantRclSpec): RunResult {
+    return ashrae15RefrigerantRcl(ctx, spec);
+  },
+
+  /**
+   * Live ASHRAE 15 / 34 refrigerant RCL & machinery room ventilation
+   * calculation sheet block (`mech.ashrae15_refrigerant_rcl`) ready to hand to
+   * `documents.placeCalcBlock`.
+   */
+  ashrae15RefrigerantRclBlock(spec: Ashrae15RefrigerantRclBlockSpec): Ashrae15RefrigerantRclBlock {
+    return ashrae15RefrigerantRclBlock(spec);
+  },
+
+  /**
+   * ANSI/ASSP Z9.5 / NFPA 45 / ASHRAE Laboratory Design Guide / IMC §510
+   * laboratory fume hood exhaust, VAV sash diversity, room negative
+   * pressurization makeup air offset, hazardous header duct transport velocity,
+   * rooftop stack exit velocity & Briggs momentum plume rise, and N+1 fan
+   * power calculation. Edits nothing. Needs `mech.lab_fume_hood_exhaust` in
+   * reads.calc.
+   */
+  labFumeHoodExhaust(ctx: ScriptContext, spec: LabFumeHoodExhaustSpec): RunResult {
+    return labFumeHoodExhaust(ctx, spec);
+  },
+
+  /**
+   * Live laboratory fume hood exhaust & rooftop stack plume calculation sheet
+   * block (`mech.lab_fume_hood_exhaust`) ready to hand to
+   * `documents.placeCalcBlock`.
+   */
+  labFumeHoodExhaustBlock(spec: LabFumeHoodExhaustBlockSpec): LabFumeHoodExhaustBlock {
+    return labFumeHoodExhaustBlock(spec);
   },
 
   /**
@@ -3108,6 +3615,44 @@ export const mechanical = {
     };
   },
 
+  /** Compare only routes that passed the existing geometry checks. Preserve their identities for review. */
+  compareDuctRoutes(ctx: ScriptContext, spec: DuctRouteComparisonSpec): DuctRouteComparison {
+    const helper = "mechanical.compareDuctRoutes";
+    if (spec) assertKnownOptions(spec, DUCT_ROUTE_OPTIONS, helper);
+    if (!spec?.search?.run || !Number.isFinite(spec.cfm) || spec.cfm <= 0) throw new ScriptRunError(helper + " needs a duct run and positive design CFM.");
+    if (spec.rankBy !== "cost" && spec.rankBy !== "pressure") throw new ScriptRunError(helper + ": rank by cost or pressure.");
+    const costs = spec.costs;
+    if (costs) assertKnownOptions(costs, DUCT_RATE_OPTIONS, helper + ".costs");
+    if (!costs || [costs.perFt, costs.perBend, costs.perHole].some((v) => !Number.isFinite(v) || v < 0)) {
+      throw new ScriptRunError(helper + ": supply non-negative costs per foot, bend and hole in one currency.");
+    }
+    const bendFt = spec.equivalentLengthPerBend?.kind === "length" ? measureIn(spec.equivalentLengthPerBend, "ft") : NaN;
+    if (!Number.isFinite(bendFt) || bendFt < 0) throw new ScriptRunError(helper + ": state a non-negative equivalent length per bend.");
+    const { frictionInPer100Ft } = onCompleteWorking(ctx, helper, (model) => {
+      const run = model.elements[spec.search.run];
+      if (run?.kind !== "run_segment" || run.domain !== "duct") throw new ScriptRunError(helper + ": select a duct segment.");
+      const system = model.elements[run.systemId];
+      if (system?.kind !== "mep_system") throw new ScriptRunError(helper + ": missing duct system.");
+      return ctx.read<{ frictionInPer100Ft: number }>("run_performance", {
+        flow: spec.cfm, size: run.size, insulation: run.insulation, design: system.design,
+      });
+    });
+    if (!Number.isFinite(frictionInPer100Ft) || frictionInPer100Ft < 0) throw new ScriptRunError(helper + ": check the airflow and duct friction.");
+    const search = serviceRoutes.suggestServiceRoutes(ctx, spec.search);
+    const options = search.suggestions.map((route) => {
+      const lengthFt = measureIn(route.length, "ft");
+      const equivalentFt = lengthFt + route.bends * bendFt;
+      const estimatedCost = lengthFt * costs.perFt + route.bends * costs.perBend + route.holes * costs.perHole;
+      const estimatedLossInWc = equivalentFt * frictionInPer100Ft / 100;
+      if (!Number.isFinite(estimatedCost) || !Number.isFinite(estimatedLossInWc)) throw new ScriptRunError(helper + ": check the airflow, lengths and rates.");
+      return { route, lengthFt, equivalentFt, estimatedCost, estimatedLossInWc };
+    });
+    const metric = spec.rankBy === "cost" ? "estimatedCost" : "estimatedLossInWc";
+    options.sort((a, b) => a[metric] - b[metric] || a.route.bends - b.route.bends || a.lengthFt - b.lengthFt);
+    return { search, frictionInPer100Ft, options,
+      limits: "Screening estimate for one run. Rate times equivalent length includes the stated bend allowance. Verify actual fittings, full fan pressure and costs before choosing. Search limits still apply." };
+  },
+
   /**
    * Enters the air pressure drop of placed parts on a duct system (inline
    * dampers, sound attenuators, filters, coils, and the diffuser, grille,
@@ -3416,4 +3961,8 @@ export const mechanical = {
       kind: spec.kind,
     };
   },
+
+  ...steamPipeKit,
+  ...chillerPlantKit,
+  ...ervSizing,
 };

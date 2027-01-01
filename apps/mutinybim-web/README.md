@@ -21,6 +21,18 @@ npm run web          # http://127.0.0.1:3100
 Sign up with any email and password, make a model, open it. Make a second
 account in a private window and share the model with it to edit together.
 
+## Private organization libraries
+
+The sheet dialog offers [organization libraries](../../docs/guide/organization-library.md)
+to signed-in members. SQLite creates the tables on startup. For Supabase, apply
+`db/migrations/20261230160000_organization_library.sql` after the organization
+permissions migration, then apply
+`db/migrations/20261231050000_organization_library_member_additions.sql`
+before deploying the web app to enable member additions. Only the server role
+can call the RPC. Include the database in private backups. Revisions hold the
+whole library item, including any inline pictures. Deleting an organization
+removes its library.
+
 ## What it does
 
 | Page | What a person does there |
@@ -31,11 +43,11 @@ account in a private window and share the model with it to edit together.
 | `/models` | Their models and the ones shared with them, each with its drawing. Finds one by name or owner; makes one (blank, the sample or one of their templates); makes templates; renames, forks or deletes from the **⋯** menu (asks first, and deletes the model's stored files with it); answers invitations and ownership offers. |
 | `/models/<model>/share` | Anyone with model access can invite by email up to their own role. The owner manages existing access and pending invitations. |
 | `/models/<model>/files` | The model's printed and issued drawing sets, newest first, each with a Download button. Anyone who can open the model sees the page and can download, view-only included. |
-| `/m/<model>` | The editor. The bar above it has the way back, the theme toggle, **Ask AI** and **Connect an assistant**; "View only" on a model shared to view. |
+| `/m/<model>` | The editor. The bar above it has the way back, the theme toggle and the model menu with **Ask AI** and **Connect an assistant**; "View only" on a model shared to view. |
 | `/settings` | Their name; password; linking a sign-in provider; **Your AI**: their own provider key, kept only in their browser. |
 | `/connect` | The address to paste into Claude, ChatGPT, Grok or Cursor (`<this app>/mcp`), the assistants they have signed in (and Sign out), and agent keys for a tool server on their own computer. |
 | `/oauth/authorize` | "Let “<assistant>” use your models?": Allow or Don't allow. |
-| `/approvals`, `/approvals/<id>` | Changes an assistant proposed when it couldn't ask the person itself: exactly what changes, Approve or Decline. The header's Approvals link counts what is waiting; every signed-in page and the editor show a notice with Approve / Decline while any wait. The editor and the header re-check `/api/hosted/approvals/waiting`, the signed-in person's own requests, every few seconds. A notice without Approve says why: the change is approved on its review page, or a later change touched the same items. Then nothing is saved, the assistant's `bim_apply_output` answers `stale_preview`, and only a new preview can be approved. Once a newer preview of the same script is saved, its older requests close and say so with the revision. |
+| `/approvals`, `/approvals/<id>` | Review the changes an assistant proposed and approve or decline them. The Approvals page and the account header cover all your requests. The editor, meeting and editor tab count show only requests for the open model and its branches. The editor and the header re-check `/api/hosted/approvals/waiting`, the signed-in person's own requests, every few seconds. Notices explain when to open the review page for approval. If a later edit touched the same items, nothing is saved, the assistant's `bim_apply_output` answers `stale_preview`, and only a new preview can be approved. Once a newer preview of the same script is saved, its older requests close and say so with the revision. |
 
 ### Bring your own AI
 
@@ -54,7 +66,7 @@ The app pays for no AI and has no AI account. Two ways to use one:
   the assistant (below). Or run the tool server on your own computer with
   an agent key (`mbk_…`, shown once, stored as a digest):
   `node packages/bim-mcp/bin/mutinybim-mcp.mjs --model-server "wss://<this app>/sync?key=mbk_…" --model <model id>`.
-  Every change the assistant proposes asks the person first.
+  By default, changes ask the person first.
 
 ### Outside assistants over the internet
 
@@ -84,7 +96,13 @@ by address and the person signs in; there is no key to paste.
   or working copy. This does not grant access to a named copy. A personal or
   team view/edit grant still cannot reveal internal notes. External model
   exports do not include them.
-- **Approval.** Every change asks the person: in the assistant's own approval
+- **Approval.** Under `/connect#assistant-permissions` a signed-in person
+  can authorize individual showcase, model access and booking actions for
+  one assistant connection. Each choice starts off. The hosted authority
+  stores these preferences in `assistant-permissions.sqlite` in the same
+  persistent data directory as showcases. Disconnecting ends the permission.
+  See [the rules and examples](../../docs/CONNECT-AN-AGENT.md#choose-when-a-hosted-assistant-asks).
+  When review is needed the host asks the person in the assistant's own approval
   box (MCP elicitation) when it has one; otherwise on `/approvals/<id>`
   (an assistant that can open links is asked to show it). The call waits
   about a minute; after that the change stays on the page for 30 minutes and
@@ -155,6 +173,91 @@ by address and the person signs in; there is no key to paste.
   room, so more can be open while they work, up to 30. The next one is then
   told to wait. Signing an assistant out closes its sessions at once.
 
+### Link a private estimate to Construction cost
+
+A connected assistant can set the signed-in person's active book on Main or an
+editable branch. Open **Construction cost** on that same model and branch.
+It retrieves your rates on opening and watches for changes. The kernel
+recalculates the takeoff, labor and costs as quantities change. Neither
+switching branches nor sharing a model gives another person your rates.
+
+Use the existing script tools. Discover this workflow with
+`bim_script_reference({ topic: "private-estimate" })`. For example, in a client
+where `call` returns the parsed tool answer and `modelId` is the native model ID:
+
+```js
+const target = {
+  model_id: modelId, branch: "main", // or the branch ID from branches.list(ctx)
+  script: { key: "host.private-estimate", version: "1" },
+}
+await call("bim_check_output", target)
+const status = await call("bim_run_script", { ...target, values: { action: "status" } })
+if (status.status !== "reported") throw new Error("Check model and branch access")
+const book = {
+  name: "Door package", currency: "USD", effectiveDate: "2026-01-01",
+  rates: [{
+    typeId: "door-a", // replace with the model's actual type ID
+    measure: "qto.count", per: "ea", unitRate: { minor: 25000, currency: "USD" },
+    provenance: { ownedBy: { party: "local" }, source: "Example", date: "2026-01-01" },
+  }],
+}
+const values = { action: "set", expectedRevision: status.revision }
+JSON.stringify(book).match(/.{1,400}/gs).forEach((part, i) => { values["part" + i] = part })
+const preview = await call("bim_run_script", { ...target, values })
+```
+
+Review the preview and submit `preview.apply_with.args` unchanged to
+`bim_apply_output` for approval. On your own model an eligible development
+branch follows the unattended rule while you can edit it, even after its parent
+merges. The preview shows `lands_without_approval` when this rule applies.
+Main and branches under a manually closed parent still ask. An owner cannot
+waive another account’s private estimate approval. Check status again from a fresh connection.
+It returns the new revision, active state and rate count only. Use the current
+revision on every replacement or removal. To clear, preview with
+`{ action: "clear", expectedRevision: status.revision }` and no parts.
+
+#### Read your saved rates and live totals without the editor
+
+Use the same authenticated hosted MCP connection and target. This example
+continues from the `target` and `call` above. A fresh connection works too.
+
+```js
+const read = values => call("bim_run_script", { ...target, values })
+const state = await read({ action: "status" })
+if (state.status !== "reported" || !state.active) throw new Error("Check the linked estimate")
+const expectedRevision = state.revision
+const live = await read({ action: "totals", expectedRevision })
+if (live.status !== "reported") throw new Error("Refresh the estimate status")
+const { summary, total, stages } = live.estimate
+// total.amount and the components use minor units of summary.currency.
+// Compare live.modelRevision to the saved revision shown in the editor.
+// Request this only if the client should receive private unit rates.
+const own = await read({ action: "rates", expectedRevision })
+if (own.status !== "reported") throw new Error("Refresh the estimate status")
+const bookToEdit = own.book
+```
+
+Call `totals` again after a model change. Each read prices the latest saved
+branch snapshot using the ribbon calculation. Check `summary.missing` and
+`summary.warnings` before quoting. `total.laborHours` is in hours. The stage
+rows include unassigned work. A cleared link returns `active: false` and
+a null estimate or book. Omit `expectedRevision` to read the current book,
+or supply it to refuse a concurrent replacement. Never log the book.
+
+These actions use the connected account and require edit access to that
+copy. Another editor sees their own book. A model-only CLI token and a
+standalone runner do not grant access to private account data. For a
+caller-supplied price source in BIMScript, use `cost.price` and
+`cost.constructionEstimate(ctx, priced)` without a hosted link.
+
+The hosted script accepts up to 128 KiB of private book JSON, split into at
+most 1,024 consecutive parts of up to 400 characters. Only submit rates your
+assistant and host are authorized to receive. Keep rates out of script source,
+shared model data, comments and version control. The preview expires after
+30 minutes or a server restart. A changed model head, stale estimate revision,
+revoked access or changed grant requires a new preview. Approved changes
+persist outside model undo history and have no effect on other branches.
+
 ### The sealed script box
 
 The scripts run by the open runner (`@permitzip/bim-script-runner`, the same
@@ -197,6 +300,8 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_ORIGIN` | `http://127.0.0.1:<port>` | The public address, e.g. `https://app.example.com`. Cookies are `Secure` when it is https. |
 | `MUTINYBIM_WEB_DATA` | `./mutinybim-web-data` | Folder for `accounts.sqlite`, `models/` and the editor build. Put it on a persistent disk. |
 | `MUTINYBIM_WEB_MODEL_LIMIT` | `25` | Models one account may own. |
+| `MUTINYBIM_WEB_UNLIMITED_MODEL_OWNERS` | unset | Comma-separated account IDs exempt from model slot limits. Storage limits still apply. |
+| `MUTINYBIM_WEB_UNLIMITED_MODEL_ORGANIZATIONS` | unset | Comma-separated organization IDs. Current members have unlimited model slots on their accounts, including private models. Invitations and model access alone do not qualify. Leaving restores the account limit unless another exemption applies. Existing models stay available and storage limits still apply. |
 | `MUTINYBIM_WEB_OPENING_SHEET` | empty | Optional comma-separated `modelId:branchId:sheetNumber` defaults for model cards. Use `main` for Main, `ifc` for a linked 3D view or `level` for a level-only plan. Example `m-example:main:A-101`. Model cards check branch access when opened. People without access open the plan on Main. Direct links and permissions stay unchanged. |
 | `MUTINYBIM_WEB_SIGNUP` | `open` | `closed` stops new email sign-ups. |
 | `MUTINYBIM_WEB_PROVIDERS` | none | JSON array of sign-in providers, below. |
@@ -545,12 +650,14 @@ inviter's access leaves those shares in place. Only the link's digest is stored.
   any of them. Other senders can replace their own invitations. Their
   invitations leave existing personal roles unchanged.
 - Owners can see **Who can open this model** on the Share page. The card
-  lists the owner, personal shares and the role and date of each organization
-  grant. It omits organization names and members. It counts stored files and
-  shows the most recent invitation outcome for up to 20 addresses the owner
-  invited. Removed shares and role changes have no history in the records.
-  To try it, share a demo model with another account, then open **Share** as
-  the owner.
+  lists the owner, personal shares (with a **Remove** button for each direct
+  share) and the role and date of each organization grant. It omits
+  organization names and members, and keeps team grants read-only (managed on
+  **Organizations**). It counts stored files, lists up to 20 recent personal
+  share grants, role changes and removals newest first, and shows the most
+  recent invitation outcome for up to 20 addresses the owner invited. To try
+  it, share a demo model with another account, then open **Share** as the
+  owner.
 - Shares made before invitations keep working. Changing a share's role needs
   no invitation.
 
@@ -603,18 +710,45 @@ email you can create an organization and paste up to 30 email addresses at
 once. People join from My models using the invited, confirmed email address.
 They have seven days to accept. With email off, tell them to check My models.
 
-Open **Permissions** next to a member to delegate any combination of these tasks.
+In **Roles and permissions**, everyone can compare the four roles. A confirmed
+owner can change the checkboxes and save for current and future members.
+Each organization has its own settings. Owners always have full organization access.
 
-- **Invite people** includes viewing pending addresses and cancelling invitations.
-  Losing this permission cancels outstanding invitations sent by that person.
-- **Remove ordinary members** applies only to members without delegated powers.
-  Selecting just this permission and invitations gives the existing manager role.
-- **Manage delegated model shares** applies only to the shares described below.
+On hosted PostgreSQL, a database operator can designate another owner by
+adding an existing membership to `organization_co_owners` using the exact
+`team_id` and `user_id`. Both owners can configure roles and appoint admins.
+Either confirmed owner can set the primary owner shown on invitations
+under **Organizations → Organization owners**. Choosing a primary owner does not
+transfer models, change model access, or duplicate the membership. Only a
+database operator can revoke that designation. Deleting the matching row
+restores the underlying role and individual permissions. Removing a membership
+also clears its designation, so rejoining never restores ownership.
 
-The organization owner can also choose **Make admin**. Admins have all three
-powers and may assign individual permissions or remove non-admin members.
-Only the owner can appoint, demote or remove an admin. Returning an admin to
-ordinary membership clears all permissions. Leaving clears delegated rights.
+| Permission | Admin by default | Manager by default | Member by default |
+| --- | --- | --- | --- |
+| Invite people and cancel invitations | Yes | Yes | No |
+| Remove members | Yes | Yes | No |
+| Manage delegated model shares | Yes | No | No |
+| Publish showcases for the organization | No | Yes | No |
+| Manage covers for published company showcases | No | No | No |
+
+Only owners can appoint, demote or remove admins. Owners and admins manage
+other role assignments and can revise library items. All members can add new items. With removal enabled,
+admins can remove non-admins. Others with removal can remove ordinary members
+without extra permissions. Losing invitation rights cancels pending invitations
+sent by that person.
+
+Open **Permissions** beside a name to assign a role. Applying a role clears
+individual extras. Members can have extra invitation, removal and delegated
+sharing permissions. Extras survive role policy edits. Giving someone both
+invitation and removal access here never makes them a manager.
+
+The publish checkbox covers models the person owns and shares with this
+organization. It does not publish anything by itself. Turning it off hides
+existing releases, including direct embeds. Re-enabling it can restore them.
+Withdraw a release to retire its link permanently. Until the first policy
+save, an existing manager who also holds admin rights keeps publishing.
+Check the admin publishing box before saving to retain it for admins.
 
 In **New model**, leave **Only me** selected for a personal model, or select
 an organization and its access level. On an existing model, use **Share** to
@@ -625,21 +759,22 @@ Leaving removes only the access you got that way. Models you shared with the
 organization remain shared until you stop sharing them.
 
 To let someone else adjust an existing organization share, the model owner
-chooses **Share → Delegate sharing** for that organization. Its owner, admins
-and sharing delegates can then use **Organizations → Delegated model shares**
+chooses **Share → Delegate sharing** for that organization. Its owner and people with
+permission to manage delegated shares can then use **Organizations → Delegated model shares**
 to allow editing, limit everyone to viewing, or stop the share. These controls
 apply to current and future members. **Revoke delegation** keeps current model
 access in place. Stopping the share, leaving the organization as model owner,
 or transferring the model ends the delegation. Private models stay private.
 
-See the [owner’s permission controls](docs/organization-permissions-light.png)
-and [a delegate’s sharing controls](docs/organization-delegation-dark.png).
+See the [owner’s role settings](docs/organization-roles-light.png),
+[an admin’s view](docs/organization-roles-dark.png) and
+[a delegate’s sharing controls](docs/organization-delegation-dark.png).
 
-Each organization uses one team roster. For Supabase, apply
-`20261229000000_organizations.sql` and then
-`20261229220000_organization_permissions.sql` before updating the web server. SQLite
-upgrades on startup. Run `db/tests/organizations.sql` on a disposable
-PostgreSQL database after the migrations.
+Each organization uses one team roster. Apply Supabase migrations in order
+through `20261231010000_organization_role_settings.sql`. Replace all web
+readers before saving a policy. Older readers ignore custom publishing rules.
+SQLite upgrades on startup. Run `db/tests/organizations.sql` and
+`db/tests/organization-role-settings.sql` on a disposable PostgreSQL database.
 
 Run the access matrix with `npm test -- --runInBand --runTestsByPath apps/mutinybim-web/__tests__/team-access.test.ts`.
 To exercise the same cases on a migrated disposable PostgREST stack, set
@@ -863,6 +998,99 @@ copies and persists through **Update file** on the same link. Check alignment
 again if the replacement has a different origin. To revert, preview the old
 values against the current link revision and request approval again.
 
+#### Organize source documents
+
+On an upload-enabled host, open **My models → Files** on Main. **All files**
+shows the location of each original. **Unfiled** includes older uploads.
+Create a folder such as Architecture, then open it to make subfolders, choose
+several files, or drop PDFs from your computer. Select a folder to rename,
+move or delete it. Delete works only on empty folders. Drag a file or folder
+onto a destination or use **Move** and choose the full path. The limit is
+200 folders per model and eight levels including the top folder.
+
+The owner and editors organize uploads. Each top-level folder is visible
+to all model readers or only to the owner and editors. Subfolders and files
+must match. To widen access to one file, use the separate sharing control and
+confirm. Changing access returns the file to **Unfiled**. Viewers can browse
+and download shared files. Folder access does not hide text or geometry that
+someone has copied into the model.
+
+Folder names and parent IDs live in the database. Renaming or moving an item
+keeps the same upload ID, object key, backend, quota charge and content, even
+after a storage provider change. The original upload finishes before filing.
+If filing fails, check **All files** before retrying. Apply the migration
+`20261231000000_upload_folders.sql` to enable folders. Older databases still
+show the flat list.
+
+In the editor, expand **Files** under **Drawings** or search for a file by
+name. Open a PDF up to 32 MiB by clicking it, dragging it onto the tab strip
+or canvas, or following `/m/<model>?pdf=<upload-id>`. Other files download.
+Use the folder controls or drag to move files and folders. Dropping a local
+file into a folder uploads it with that folder's audience. Root uploads are
+shared with all readers. Moving a file preserves its audience and ID.
+
+PDF markups live on the current branch. In a model script, use
+`markups.listPdf(ctx, { assetRef: id })` to find the same review questions
+by upload ID. Use `markups.addPdf`, `markups.updatePdf` and `markups.removePdf`
+to edit them. Match the content digest and page before overlaying a region.
+
+To organize uploaded files, call `bim_script_reference({topic:"upload-folders"})`.
+The hosted script lists the same uploads and folders as **Files**. Run it
+on Main, since the result applies to all branches.
+
+```js
+const target = {
+  model_id, branch: "main", script: { key: "host.upload-folders", version: "1" },
+};
+await bim_check_output(target);
+const list = await bim_run_script(target);
+const preview = await bim_run_script({
+  ...target,
+  values: { action: "create", name: "Drawings", parentId: "root", audience: "all" },
+});
+// Show preview.summary and preview.reasons before requesting approval.
+const saved = await bim_apply_output(preview.apply_with.args);
+const contents = await bim_run_script({ ...target, values: { folderId: saved.id } });
+```
+
+Omit `folderId` to list all visible items, set it to `"root"` for the top
+level, or supply a folder ID to list direct children. If `nextPage` is a
+number, repeat with that number in `values.page` and the same filter. Each
+page returns up to 100 folders and 100 files. Only editors can make changes.
+For `rename` and `remove`, supply the folder `id` and current `expectedName`.
+For `move` (folder) or `file` (upload), supply `id`, `expectedParentId` and
+destination `parentId`. Use `"root"` where the listing reports a null parent.
+Moves preserve the audience, which must match the destination folder.
+Only empty folders can be removed. Each change requires approval.
+
+To link an IFC file that is already on the model's **Files** page without
+re-uploading it, use the built-in `host.ifc-link` script on Main. Get examples
+with `bim_script_reference({topic:"ifc-link"})`:
+
+```js
+const target = {
+  model_id, branch: "main", script: { key: "host.ifc-link", version: "1" },
+};
+await bim_check_output(target);
+const { files } = await bim_run_script(target);
+const chosen = files.find(f => !f.linked && f.linkable);
+const preview = await bim_run_script({
+  ...target,
+  values: { fileId: chosen.fileId, label: chosen.name, discipline: "architecture" },
+});
+await bim_apply_output(preview.apply_with.args);
+```
+
+Viewers can list IFC files and see which are already linked; linking requires
+edit access and human approval every time. Scripts pass only a `fileId` from
+the list and never read file bytes. Linking converts the IFC file for viewing
+through the same service as **Link a model** and `mutiny files ifc-link` (one
+conversion at a time, up to 10 minutes). Long conversions return
+`status: "pending"` (`waiting_for: "converting"`) so the assistant can poll
+with the exact same `apply_with.args` or list files again; concurrent
+conversions and invalid IFC files return clear refusals. Adding a new version
+to an existing link and unlinking stay in **Linked models** and the CLI.
+
 For personal storage, configure the linked-host encryption key. Under
 **Settings → Storage → Bring your own bucket**, connect a private AWS S3,
 Cloudflare R2 or Supabase S3 bucket. Grant read, write and delete within
@@ -899,14 +1127,24 @@ To try direct signed uploads on a **fresh, disposable** installation:
    rollback. There is no automatic import. Removing the option hides uploaded
    files and returns to the disk catalog. Keep the database and bucket together.
 
-A model owner or editor spends their own quota. Readers can download only
-while they have access to the model. Private copies have separate file lists.
+A model owner or editor spends their own quota. Each uploaded file has an
+audience: `all` (default, visible to all model readers including view-only
+collaborators) or `editors` (visible only to the model owner and editors).
+Readers can download only while they have access to the model and the file's
+audience allows their current role. Plain-text briefs (`.txt`, up to 1 MiB,
+validated as UTF-8 text without binary bytes) are stored as download-only
+references (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`),
+kept out of CAD and IFC pickers, and never executed as instructions. Linking
+geometry from a restricted drawing or IFC, or copying text into the shared
+model, can reveal restricted content and requires deliberate confirmation.
+Restricting a file prevents future viewer reads but cannot recall copies
+already downloaded. Private copies have separate file lists.
 The account is created on the first reservation. Each account starts with
-10 GiB. Uploaded IFC files are limited to 150 MiB and other model files to
-512 MiB. Personal library blobs use the same balance, once per uploader and
-hash, with their existing format and size checks. Native models, versions,
-branches, issued sheets and generated exports are outside this allowance.
-These limits do not change the disk-only library policy.
+10 GiB. Uploaded IFC files are limited to 150 MiB, plain-text briefs to 1 MiB,
+and other model files to 512 MiB. Personal library blobs use the same balance,
+once per uploader and hash, with their existing format and size checks. Native
+models, versions, branches, issued sheets and generated exports are outside
+this allowance. These limits do not change the disk-only library policy.
 
 The exact shapes of imported objects ([mesh files](#imported-3d-shapes)) are
 kept with these uploads. They go where the model's owner stores model files:
@@ -917,29 +1155,35 @@ owner from then on. If that puts them over their quota, they can't store
 anything more there until there is room. Files in the earlier owner's bucket
 stay there, and are readable only while that person's credentials work.
 
-The browser posts `{name, size}` to `/api/models/<model>/uploads`, PUTs a Blob
-to the returned URL with the returned headers and posts to
+The browser posts `{name, size, audience?}` to `/api/models/<model>/uploads`,
+PUTs a Blob to the returned URL with the returned headers and posts to
 `/api/models/<model>/uploads/<id>/commit`. The signed URL is private and
-expires in 15 minutes. The host rechecks length and access before publishing.
-A cancelled PUT can finish, so cancellation prevents publication immediately
-and the reservation expires after 30 minutes. A periodic worker releases
-expired reservations and deletes stale model objects after a grace period.
-Deleting a model removes its upload rows and releases their charges. Library
-objects are shared by hash and have separate retention.
+expires in 15 minutes. The host rechecks length, plain-text UTF-8 validity (for
+`.txt` briefs), and edit access before publishing. An editor can change a
+committed file's audience via `POST /api/models/<model>/uploads/<id>/audience`
+with `{audience: "editors"}` or `{audience: "all", confirm: true}`. A cancelled
+PUT can finish, so cancellation prevents publication immediately and the
+reservation expires after 30 minutes. A periodic worker releases expired
+reservations and deletes stale model objects after a grace period. Deleting a
+model removes its upload rows and releases their charges. Library objects are
+shared by hash and have separate retention.
 
-GET the collection with `?page=0` for the first 100 entries and a `more`
-flag. The stable URL for playback is `/api/models/<model>/uploads/<id>`.
-Use `?download` for an attachment. An IFC upload preserves the source file.
-Conversion and linking are separate operations. The CAD dialog can read
-drawings up to 150 MiB from the most recent page through its vector parser.
-Saving a render to model files is opt-in. Sharing it grants all current model
-readers access.
+GET the collection with `?page=0` for the first 100 entries visible to the
+caller's current role (filtered before pagination) and a `more` flag. The stable
+URL for playback is `/api/models/<model>/uploads/<id>`. Use `?download` for an
+attachment; plain-text briefs (`.txt`) are always served as `text/plain;
+charset=utf-8` attachments with `X-Content-Type-Options: nosniff`. An IFC upload
+preserves the source file. Conversion and linking are separate operations. The
+CAD dialog can read drawings up to 150 MiB from the most recent page through its
+vector parser. Saving a render to model files is opt-in. Sharing it grants all
+current model readers access.
 
 Run the database checks against a disposable database with the migrations
 applied, from the repository root:
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f apps/mutinybim-web/db/tests/hosted-uploads.sql
+psql -X -v ON_ERROR_STOP=1 -f apps/mutinybim-web/db/tests/upload-folders.sql
 psql -X -v ON_ERROR_STOP=1 -f apps/mutinybim-web/db/tests/model-mesh-files.sql
 ```
 
@@ -996,16 +1240,19 @@ leave the linked check unverified. The host accepts up to eight references,
 
 An open proposal reads the same geometry from Main's links, for edits and
 reports alike. It may be made from Main or from another open proposal, as
-long as every copy up to Main is an open proposal. The assistant needs edit
-access to the proposal and current access to Main. A script declares
-`reads: { linked: true }` and needs no revisions copied by hand. Its preview
-returns `linked_revisions`, `apply_with.args` carries them, and
-`bim_apply_output` refuses and names the current revisions when a file,
-version or placement changed after the preview. The check runs again after
-the person approves. To hold a run to one registration, put the complete
-array from `branch-ifc-revisions` in `reads.linkedRevisions`. A private
-working copy, a copy below a closed or private one, and a CLI grant receive
-no projected geometry through this provider.
+long as every copy up to Main is an open proposal. Edits, sheet cuts and
+unpinned `reads: { linked: true }` require edit access to the proposal and
+current access to Main. Its preview returns `linked_revisions`,
+`apply_with.args` carries them, and `bim_apply_output` refuses and names the
+current revisions when a file, version or placement changed after the preview.
+The check runs again after the person approves. View-only readers of an open
+proposal (without branch write permission) may still run report-only clash
+and point-sample scripts by supplying the complete array from
+`branch-ifc-revisions` in `reads.linkedRevisions`; edits, renders, exports,
+analyses and review actions are refused in that mode, and admission, grant,
+open-proposal status and unchanged Main link versions are rechecked before
+returning results. A private working copy, a copy below a closed or private
+one, and a CLI grant receive no projected geometry through this provider.
 
 A CLI file grant covers a single Main model. It permits downloads and, with
 edit access, immediate uploads shared with model readers. Each model edit still
@@ -1036,7 +1283,12 @@ runner's slice, output and time budgets also apply. Use the editor for larger
 drawings. Upload and download work for every supported file type.
 
 Trusted automation can import `modelFiles` from `@permitzip/bim-script/model-files`.
-Call `modelFiles(origin, modelId, token)` with the scoped file grant, then
+Call `modelFiles(origin, modelId, token).tree(0)` for the same catalog the
+editor uses. Follow `nextPage` until null. Each folder and file has a
+`parentId` (null at the root). Files have a `canOpenPdf` flag. File grants
+can read the catalog. Folder edits use the hosted script above.
+
+The same client also offers
 `list(page)`, `metadata(id)`, `upload(name, blob)` or `download(id)`. The last
 returns a streaming Response. Run this code on the client. The sealed script
 receives only the parsed drawing and its reference. Keep credentials, storage
@@ -1112,8 +1364,9 @@ go, once its file holds every change, and read again when next asked for. Above
 has used for 90 seconds go at once, the one used longest ago first. When a large
 model is waiting for room, or the heap is 90 % full, the 90 seconds don't count.
 Files over 8 MB are read one
-after another. A large one that doesn't fit waits up to 20 seconds, and then the
-page or assistant hears that the server is full. No file is taken to need more
+after another. A large one that doesn't fit waits about 20 seconds, up to 28 while
+memory is still being collected, and then the page or assistant hears that the
+server is full. That memory is collected in steps beside other work. No file is taken to need more
 than half the heap before it is read, so a very large one can still open; if it
 turns out not to fit, reading stops with the same message. The log says when a model is
 let go, when memory fills up and when a model is refused, with sizes and counts
@@ -1199,6 +1452,13 @@ Operator commands run as the app's user:
 
 ### Diagnosing web timeouts
 
+For a slow Approvals page, inspect the `Server-Timing` response header on
+`GET /approvals` in the browser's Network panel. `assistant` measures the
+assistant queue in milliseconds. When configured, `checkpoints` measures the
+host's list call and validation. On a partial 503, `read failed` means the
+call threw and `invalid response` means the returned list failed validation.
+These timings exclude the final session check, page rendering and network transit.
+
 The web process checks its own event loop once a second after it starts listening.
 If a tick runs at least two seconds late, look for `[mutinybim-web] event loop delayed`
 in the web logs. The warning appears **when the loop resumes**. Compare the interval
@@ -1223,7 +1483,9 @@ and methods are named only when the code lists them, and `other` stands for the 
 A script preview or apply that takes over five seconds, not counting a person's approval,
 writes `[bim-mcp] a slow script call` when it ends, even if the loop was never late:
 
-- `stages` is where its time went: reading the model and linked models, waiting for a script
+- `stages` includes `check script runner readiness`, which measures the availability check.
+  On a local server this can include waiting for the first script bundle to finish building.
+  The hosted image already includes that bundle. Other stages cover reading models, waiting for a script
   turn, handing the script to the script machine and waiting for its answer, waiting for
   another clash check, checking, approval, saving, and comparing the save with its preview.
   Each has its own time, without the stages inside it. Two stages can run at once.
@@ -1328,8 +1590,11 @@ the web process's own work, and holds it for up to 3 s on a branch that size.
   way to the machine: they don't start unless the machine has
   3 GB free (2 GB for them and 1 GB to spare), or 2 GB for a branch that changes
   at most 100 elements and 25 sheets (measured at 0.65 to 0.8 GB). They stop if
-  less than 1 GB is left, whatever took it. The answer is then "The server is
-  short of memory, so it couldn't check the branch."
+  less than 1 GB is left, whatever took it. Large checks give other jobs up
+  to five seconds to free 2 GB in the child budget before asking for the
+  usual 1 GB starting share. The share grows with the worker. The 1 GB kept
+  spare on the machine is separate. The answer when memory runs short is
+  "The server is short of memory, so it couldn't check the branch."
 - **Time.** 10 minutes for one run (`checkTimeoutMs`), not counting its wait
   for a turn. People who ask about the same branch head share one run. A PDF
   asked for behind a very long check can run out of time waiting, as it can
@@ -1543,6 +1808,30 @@ build twice changes nothing. Updating three Fly apps at the same moment is
 not something this repository can do, so a short difference during a release
 is expected.
 
+## Answers cut off by a restart
+
+An assistant's tool call can still be waiting when the app stops for a release
+or its session is closed. The app answers it in words instead of letting the
+connection end empty:
+
+- Calls about to end get two seconds to answer for themselves.
+- The rest are told the server restarted, what to do for that tool, and a
+  reference. Retry a read or a preview. Check the branch first if a script
+  proposed, merged or commented. For an ordinary model edit, sending the same
+  `bim_apply_output` arguments checks available history first and may try
+  to save again. Check the model before retrying after a delay or a change
+  of sign-in or branch. Check requested files or analyses separately, since
+  the model history cannot confirm those. A call the app hadn't started is
+  told so and won't start later.
+- `fly logs --app mutinybim-web --no-tail | grep "ended before its answer"` shows
+  the reference, the reason and the tool names, never arguments or model data.
+
+A process that is killed, runs out of memory or loses its network can't answer
+anything. The script machine's client says which it saw: no connection, an
+empty reply, one cut off partway, or one without the machine's signature.
+A dropped connection before the first response header can still follow a
+complete request. In that case the client says the outcome is unknown.
+
 ## Embedded storage backends
 
 An embedded host can also supply `records: (config) => WebStore` independently
@@ -1714,19 +2003,20 @@ prints Showcase M-101. For another sheet, set its number explicitly in the scrip
 
 ```ts
 documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } });
+documents.exportModel(ctx, { format: "pdf", scope: { view: "Floor Plan - Level 1" } });
+documents.renderSheet(ctx, "M-101", { includeMarkups: true, save: true, fileName: "M-101-review.png" });
+documents.renderView(ctx, "Floor Plan - Level 1", { save: true, fileName: "level-1-plan.png" });
 ```
 
-This writes one review PDF per request in **Files → Sheet PDFs**. Download it
-while signed in to the model. No revision or issue mark is added. For a script
-that edits the model, the export follows the approved save.
+This writes one review file per request in **Files → Sheet PDFs**, **Files → View PDFs**, or **Files → Drawing PNGs** (previews without `save: true` remain transient and create no Files entry). Download it while signed in to the model. No revision or issue mark is added. For a script that edits the model, the export follows the approved save.
 
-For a saved sheet on an open proposal, run `branch-ifc-revisions` on Main
+For a saved sheet or view on an open proposal, run `branch-ifc-revisions` on Main
 first. With edit access to the proposal, use the complete revision array as
 `reads.linkedRevisions` on the branch. The proposal may be made from Main or
 from another open proposal. A read-only script can call
-`documents.renderSheet` or export a sheet PDF. The web assistant reads the
-saved proposal views, cuts Main's current IFC and keeps the PDF with the
-proposal. A pinned script may edit the model instead. Export the sheet in a
+`documents.renderSheet`, `documents.renderView`, or export a sheet/view PDF or PNG. The web assistant reads the
+saved proposal views, cuts Main's current IFC and keeps the exported file with the
+proposal. A pinned script may edit the model instead. Export the sheet or view in a
 separate script after the edit is saved. Other exports also require a
 separate script. Refresh the revisions if a file or placement changes: the
 refusal names the current ones.
@@ -1735,8 +2025,9 @@ Plan and reflected ceiling plan viewports use the same authorized IFC cuts as
 the web plan renderer. A missing or ambiguous storey must be resolved before
 printing. Check the returned linked plan count and print notes. Section and 3D
 viewports print native geometry only. Keep the original sheet and linked
-sources for coordination. The legacy single-sheet pack tool stores a local
-file and does not use this route.
+sources for coordination. Hosted legacy single-sheet/view PDF prints and kept PNGs
+(`bim_print_sheet_pdf`, `bim_print_view_pdf`, `bim_render_sheet_image` / `bim_render_view_image`
+with `keep_copy: true`) reuse this same hosted export storage (disk or S3) and Files access checks.
 
 ## Guests
 
@@ -1748,6 +2039,21 @@ The owner can let people without an account walk, play and talk in a building. I
 - **Taking someone out.** Removing a guest from the meeting puts them out of the building too, and the link lets nobody else in. Copy a new one to invite more people. Guests type their own names and nobody checks them, so they always say "guest". Never use one to approve anything.
 - **Voice.** It is encrypted as it is for members ([CRYPTOGRAPHY.md](../../docs/CRYPTOGRAPHY.md#exception-project-meeting-voice)). With a relay ([Meetings](#meetings)), a guest and the people they talk to never learn each other's internet address. With no connection settings, voice connects browsers directly and the pages say so. If the server has only STUN discovery addresses or cannot provision its configured relay, guests keep chat access while voice waits for TURN.
 - **Where they start.** The 3D view the owner has open, else a view with the ID `guest-start` (`rendering.walkthroughPreset` can make one), else the 3D model as everyone opens it. A link tied to a view stops sending copies if the view disappears, becomes private or loses its template. Choose a shared 3D view and open a new link. While a link is open, copying it from a plan or a sheet gives the same link. Copying it from another 3D view is refused, so nobody shares one view and sends another: end the link first.
+
+### Upload a showcase cover through hosted MCP
+
+Call `bim_script_reference({search:"cover-upload"})` and follow the
+[custom cover example](../../docs/CONNECT-AN-AGENT.md#upload-a-custom-showcase-cover).
+This works with the existing showcase store, including on hosts without shared
+file uploads. Model owners can change their own releases. People with the
+company cover permission can change an active listing using its public ID.
+
+One request carries up to 2 MiB of PNG data. The web host keeps only the
+960 × 540 crop in memory for up to 30 minutes, with three previews per person
+and 16 per host. Restarting the host clears these previews. A reconnect using
+the same grant can still use the file ID. The approval page loads the picture
+through an authenticated route. Applying checks the grant, release, permissions
+and current versions again, then saves the approved image beside the walk.
 
 ### Share a PDF through hosted MCP
 
@@ -1794,12 +2100,274 @@ check Files before retrying. The host keeps the bytes in memory. Start again aft
 Use the browser's Files page for larger PDFs. File extension and header/trailer
 checks do not certify that a PDF is safe or that its contents are correct.
 
+## Hosted model creation and sharing
+
+**Company model rollout.** Apply the company models, company personal shares,
+company partner offers, company model recovery and company owner settings
+migrations in timestamp order before deploying
+the web server. They leave existing model ownership and grants untouched.
+SQLite installs the tables on open. The original account in `teams.owner_id`
+holds the company’s storage and model slots. Changing the primary owner
+updates the directory and invitations without moving those resources. A company binding keeps the creator’s attribution and protects
+the company edit grant. Owners and admins manage shares from Organizations
+or Share. Membership alone never authorizes an independent copy.
+
+With one company, New model selects it automatically. With several, choose
+the owner. Choose Personal for private work. To move an existing personal
+model, its owner grants company edit access and selects **Move to** on Share.
+Resolve pending invitations, transfers, delegated access, direct grants to
+the custodian and fork rights first. Independent copies and models with
+fork history stay separate. Package imports and forks retain their existing
+ownership rules.
+
+**Legacy company recovery.** Under Organizations, open **Company recovery**
+or go to Share on an eligible project. Record the basis for company ownership.
+By default, a second owner reviews it in My models and can approve or decline
+within seven days. The requester can cancel. One signer must be the owner
+who holds the company’s model slots.
+Approval preserves the model ID, history and existing shares. The creator
+keeps member access and attribution. Company owners and admins control access.
+Verify the contractual basis before requesting or approving a transfer.
+The audit retains the reason, actor IDs and timestamps even after deletion.
+
+Recovery applies only to projects created before 2027-01-01 03:43:27 UTC
+with a creation receipt and uninterrupted original edit grant to one company.
+The creator and participating owners must have continuous memberships predating the
+project and confirmed addresses on the same work domain. Common personal
+mail providers are excluded. The co-owner designation must already exist
+when the request starts. Prior transfers, fork records, incompatible grants,
+pending invitations or a full company quota can prevent recovery. Later
+shares and privately created projects still require the individual owner.
+
+**Direct recovery.** An operator can enroll a verified company by adding
+its team ID to `organization_owner_recovery_access`. Existing organizations
+start unenrolled. After enrollment, a confirmed owner can enable **Allow
+one eligible owner** under **Organizations → Organization owners**. An owner
+can revert to two-owner review. Admins and delegated managers cannot change
+these settings. Removing enrollment disables direct recovery and invalidates
+previous previews. Settings changes do not transfer projects.
+
+For enrolled companies with the setting enabled, **Share → Company recovery**
+offers a direct transfer with a recorded reason. Either eligible owner can act.
+The eligibility checks above still apply. Direct recovery excludes models
+held by another organization owner, previous declines and other owners’
+pending requests. If the acting owner already requested review, confirmation
+withdraws that exact request and records a separate direct transfer in one
+transaction. Audit records distinguish direct transfers from reviewed ones.
+
+The [model-access guide](../../docs/CONNECT-AN-AGENT.md#create-a-hosted-model-and-manage-company-access) covers creating a model from an empty account, checking company grants and removing a share. The hosted script uses the same creation receipts, quota and organization transactions as My models. It requires a confirmed account and personal approval of each change. The sealed script runner only prepares arguments.
+
+Apply the exact preview within 30 minutes on the same assistant grant. Previews are held in memory. After a host restart, recheck status and request a new preview. Reuse the original creation UUID and values to recover a saved model. Retrying creation never restores removed grants.
+
 ## Showcase releases
 
 Use **My models → Share → Manage releases** as the confirmed owner. Save a private copy of Main, open the preview and check the walk and the entire PDF before publishing. The server accepts only a printed, issued or exported PDF from this model and revision. Check title blocks, addresses and signatures. The guest projection includes all shared game views. A view crop is not a confidentiality boundary. Never publish a building that must remain confidential.
 
 Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect the private guest projection and missing assets in a script. The example `showcase-snapshot` reports counts. The host rebuilds from the saved revision and accepts no scene bytes from a script. Choose a starting room with `rendering.walkthroughPreset(ctx, { id: "guest-start", roomId })`.
 
-An unlisted public link works for anyone who has it. Copy the iframe into an HTTPS page. The Mutiny gallery and the organization portfolio are separate opt-ins. Company credit requires a current owner or manager of a shared organization. A portfolio site can fetch `/api/showcases?organization=<organization UUID>` without credentials and optionally pass a project slug in `slug`. The general gallery uses `/api/showcases`. Both return at most 24 releases, newest first. Build links from the app origin and `/showcase/<id>`. Check authority by organization ID, never by name. Withdrawal retires the URL, including its PDF and shape routes. It cannot recall downloaded copies.
+In **Manage releases**, find the saved release and select a JPG, PNG or WebP
+(up to 20 MB) under **Showcase cover**. A screenshot from Walk works too.
+Or select a saved PNG render or exported view from the same Main revision.
+Review the 16:9 crop before saving. Uploads send only the visible 960 × 540
+pixels, without the source file or its metadata. Keep private details out of
+the picture. A private cover stays private. **Save public cover** changes
+the image at the existing link and in the selected galleries on their next
+load, without replacing the walk or drawings.
+
+The organization owner can enable **Manage covers for published company showcases**
+for a role in **Organizations → Roles and permissions**. A confirmed teammate
+with that role can open **My models → Share → Manage showcase covers**, even
+with view access. They can upload an image or generate one from the public
+walk. Only listings attributed to that organization in either gallery qualify.
+The model must remain shared with the organization. In the `showcase-release`
+script, delegated status returns the public link key as both `id` and `link`.
+Use it with the returned `coverVersion` and explicit consent to generate a cover.
+Private snapshots, unlisted links, saved renders and publishing controls stay
+with the model owner. Accepting an ownership transfer removes existing releases.
+
+Use **Generate automatic cover** for an older release without a picture.
+**Restore automatic cover** removes a custom image and attempts to render
+the pinned guest model again. If the scene cannot be rendered the release
+will have no image. After changing a private cover, refresh the release ID
+before publishing. An earlier approval no longer applies to the new picture.
+
+For the connected assistant workflow, use [showcase-release](../../docs/CONNECT-AN-AGENT.md#publish-a-read-only-walkthrough-from-hosted-main). Use Connect to grant standing permission for individual actions such as replacing covers. Model and company rights still apply.
+
+For a gallery, load one active walkthrough in a lazy iframe. Switch its
+source when a visitor picks another project. When a feed row includes
+`hasPoster: true`, use `/showcase/<id>/poster` for the thumbnail. The viewer
+also shows that image while the 3D model loads. Use the URL directly so the
+server can recheck publication on each request. Avoid image caches and proxies
+that would keep a withdrawn preview online.
+
+New private snapshots can include a 720 × 450 PNG rendered from geometry
+in the saved guest copy. This never reads the latest editor thumbnail.
+The image counts toward snapshot storage and follows the same public link
+and organization checks as the walk. Legacy releases, unsupported scenes
+and snapshots that exceed the rendering budget can omit the image. Their
+walkthroughs still work. There is no need to grant access to the source model.
+
+An unlisted public link works for anyone who has it. Copy the iframe into an HTTPS page. The Mutiny gallery and the organization portfolio are separate opt-ins. Company credit requires a current member with showcase publishing permission and a model share to that organization. A portfolio site can fetch `/api/showcases?organization=<organization UUID>` without credentials and optionally pass a project slug in `slug`. The general gallery uses `/api/showcases`. Both return at most 24 releases, newest first. Build links from the app origin and `/showcase/<id>`. Check authority by organization ID, never by name. Withdrawal retires the URL, including its PDF and shape routes. It cannot recall downloaded copies.
 
 Back up `showcases.sqlite` on the same persistent volume as the single web authority. It holds immutable compressed guest scenes and their shape bytes. The chosen PDF remains in the existing file store, pinned by file ID, revision and content hash. The limits are 32 snapshots and 256 MiB per owner, 64 MiB per walk with shapes, 96 MiB of raw scene JSON and 1 GiB of snapshot payload per installation. Replicated hosts need shared release storage before enabling these routes.
+
+## Scheduled project meetings
+
+Run this on the same single web authority and persistent data volume as the
+project, with the editor enabled. Enable the Google Calendar API and create
+a Google OAuth web application. Register the exact external origin followed
+by `/meet/google/callback` as an authorized redirect URI. Use HTTPS outside
+localhost. Set these server secrets before starting the web app.
+
+| Variable | Purpose |
+| --- | --- |
+| `MUTINYBIM_GOOGLE_CALENDAR_ID` | OAuth web client ID |
+| `MUTINYBIM_GOOGLE_CALENDAR_SECRET` | Its client secret |
+| `MUTINYBIM_WEB_LINK_KEY` | A stable random secret of at least 32 characters. Use the existing value if linked hosts are already configured. |
+
+An operator may need Google verification for a public OAuth app. During
+testing, add the host to the test users. Google sign-in alone gives no
+calendar access. Each host goes to **Meet → Meeting settings and links**,
+connects Google Calendar, and grants free/busy and owned-event permissions.
+This integration queries the primary calendar and creates a primary-calendar
+event with the visitor as an attendee. Google sends the invitation.
+Disconnect removes the stored credential. To withdraw the Google grant
+itself, also remove it from the Google account's third-party connections.
+
+Organization owners and admins open **Organizations → Meeting defaults and
+branding**. Set a name, accent color, logo or photo, time zone, weekly
+windows, days off, duration, start interval, buffers, minimum notice,
+booking horizon and daily limit. Add several ranges to split a day.
+Hosts can override the whole weekly policy in their own settings. A link
+can override the duration alone. Working hours use the host's clock,
+including daylight saving. Guests see slots in their own selected zone.
+The daily limit counts bookings made here, across all of the host's links.
+A missing connection or an error reading busy times closes availability.
+
+As the model owner, choose **Generate meeting link** in Meet or in the
+project's invitation panel. The latter uses the current branch. Select
+an organization, title and duration. Add up to three project images, select a
+3D option, or leave both off for scheduling alone. Only share 3D with
+people who may see all future guest-visible changes. An empty project
+is enough to schedule and share concept images.
+Copy the address when shown. The owner can revoke the link under Meet.
+The address lasts 90 days. Revocation closes its appointment lobbies too.
+Booking and appointment secrets travel after the hash and in POST bodies.
+Keep these addresses private. Never record request bodies or OAuth codes
+in proxy logs.
+
+The optional tour uses the guest projection of the current model and its
+approved mesh files. Open pages check for a change every 30 seconds.
+A visitor can pause, switch views or walk without reserving a time.
+The automatic interior camera needs a visible floor or room. The same
+size limits as a showcase apply. Recipients can retain what they receive.
+Neither the booking link nor its tour admits anyone to a call.
+
+The host opens the Google event's Mutiny Meet address while signed in and
+selects **Start Mutiny Meet** within five minutes of the start or during
+the appointment. This authorizes only that appointment in the project room.
+The guest uses that same address, enters a display
+name and joins only while the host is present, from five minutes before
+the appointment until its end. Treat this as a bearer invitation. Guest
+names are self-entered. Use a dedicated project or branch for meetings
+that need to be isolated from other participants in a project room.
+
+The server keeps schedules, hashed link secrets, encrypted refresh tokens
+and time reservations in `bookings.sqlite` beside the other web records.
+Back it up with the web data. Use the linked-host key rotation procedure.
+There is no independent multi-writer deployment. The server serializes
+reservations by host and rechecks Google at confirmation. Google does not
+provide an atomic free/busy-and-insert operation against other writers.
+Changing or deleting a Google event outside Mutiny does not move or cancel
+the local reservation. For a withdrawn invitation, revoke its booking
+link as well. Existing appointments on that link will need new invitations.
+
+### Choosing the preview for an RFP
+
+Use **Meet → Meeting settings and links → My meeting links → Replace
+preview** to change the images and 3D option together. This preserves
+the original URL, expiry and bookings. The next check refreshes open
+pages. Removing a preview cannot recall copies people have already saved.
+
+| What the firm has ready | What guests see |
+| --- | --- |
+| No material approved for sharing | Booking only |
+| One to three pictures | Swipe or use the arrows. Label each AI concept, rendering or photograph and optionally add a caption. No public scene or revision is requested. |
+| A shell with doors and windows | Optional images followed by an interactive wireframe. Visitors can orbit and zoom. |
+| A detailed model | Optional images followed by a live tour and **Walk through**. Without images, the tour opens immediately. |
+
+**Wireframe is a display setting.** Both 3D options deliver the guest
+projection. Use a dedicated shell model or branch if that is all a visitor
+should receive. Images with 3D keep that scene unloaded until requested.
+Choosing images alone never grants access to the model on the booking page.
+A confirmed appointment still leads to the shared project room.
+
+### Connecting an intake agent
+
+Keep lead scores, contact history, spend limits and source imagery in the
+firm's intake system. A host-side integration can use the pure
+`planPresentation(ceiling, ready, album?)` helper in
+`src/booking-contract.ts`. Both levels are `none`, `wireframe` or `tour`.
+The lower level wins. An optional album precedes the model. For example,
+a high-priority proposal with only images ready uses
+`planPresentation("tour", "none", album)`. When a shell is ready, use
+`planPresentation("tour", "wireframe", album)` after review. A host can
+choose a different presentation manually. A model edit alone never turns
+image sharing into 3D sharing.
+
+The hosted UI calls same-origin `POST /api/booking` as the signed-in owner.
+The integration boundary is the following sequence.
+
+1. Stage images using `{action:"album", model, slides}`. A slide has
+   `image` (a JPEG, PNG or WebP data URL up to 600,000 characters),
+   `caption` (up to 100 characters) and `label` (`AI concept`, `Rendering`
+   or `Photograph`). The browser resizes uploads locally. An integration
+   should also remove location metadata. Use approved sources and retain
+   any required attribution. The server never fetches remote images.
+2. Pass the returned album UUID to the helper. Send the resulting
+   `presentation` with the ordinary `create` request. The explicit
+   `preview` permission must agree with `presentation.model !== "none"`.
+   On hosted Main, the owner's assistant can also propose a
+   `rendering.meetingLink` request with that presentation and a fresh
+   request UUID. Approval is required before the assistant receives a URL.
+3. To replace media in place, send `{action:"present", id, presentation}`
+   as the owner, using the booking link ID. Omitting the album removes
+   the old gallery. To remove all media use `{model:"none"}`.
+   Staged albums are private to the project and owner. Unreferenced
+   albums become eligible for cleanup after one day.
+
+This release supplies the presentation controls and handoff. Sourcing
+pictures from an address, generating concepts, qualifying leads and
+building the model are upstream jobs. Never send session cookies to an
+external agent or put lead details in the public title or caption.
+
+### Construction cost during a review
+
+Click **Add estimate** beside **Meet** in the project editor. Once priced,
+the button shows the included total, even with the panel closed. Click
+the amount to reopen it. The alert icon flags partial scope or a warning. This is a private
+working view. Its allowance entries last while the project stays open.
+The estimate does not appear on the booking link, in the lobby, in the
+saved model or on a sheet.
+
+- With a host price book, choose a readable source. The panel prices
+  work after Existing and groups matching CSI divisions and UniFormat
+  systems. Unmatched quantities are excluded. Unsupported or inconsistent
+  splits stay unallocated. A rate or duplicate-pricing warning blocks sharing.
+- For early scope, enter USD allowances for labor, materials and other
+  costs by trade, either as lump sums or rates per square foot or square
+  metre. The area defaults to gross floors when available. Override it
+  for a partial renovation. Blank cells contribute nothing. Switching
+  the basis keeps separate inputs. Do not add both methods together.
+- Expand **MEP** to see mechanical, electrical and plumbing separately.
+  Expand a trade to review its components. **Show in Meet** sends the
+  current breakdown only to people in the room. The host can refresh
+  or stop the shared view. Closing the private panel does not retract a
+  shared estimate. New arrivals need a fresh share. No price book,
+  unit rates or model references travel with the snapshot. People can
+  keep what they see.
+
+For example, the host might say “This is our early estimate for the
+scope shown. What did you include in your budget that we might have
+missed?” Confirm project location, date, scope and exclusions before
+relying on a figure. No fee or qualification decision is calculated.

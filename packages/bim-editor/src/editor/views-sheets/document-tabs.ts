@@ -12,7 +12,7 @@ export function tabStillThere(
   item: OpenItem,
   index: { readonly views: readonly { readonly id: string }[]; readonly sheets: readonly { readonly id: string }[] } | null,
 ): boolean {
-  if (item.kind === 'model' || item.kind === 'hub' || index === null) return true
+  if (item.kind === 'model' || item.kind === 'hub' || item.kind === 'pdf' || index === null) return true
   if (item.kind === 'view') return index.views.some((view) => view.id === item.id)
   return index.sheets.some((sheet) => sheet.id === item.id)
 }
@@ -102,9 +102,11 @@ export function documentTabText(
   item: OpenItem,
   index: {
     readonly views: readonly { readonly id: string; readonly name: string }[]
-    readonly sheets: readonly { readonly id: string; readonly number: string; readonly title: string }[]
+    readonly sheets: readonly { readonly id: string; readonly number: string; readonly title: string; readonly props?: { readonly numberingScope?: string } }[]
   } | null,
+  pdfName?: string,
 ): DocumentTabText {
+  if (item.kind === 'pdf') return { kindLabel: 'PDF', label: pdfName || 'PDF', title: pdfName || 'PDF' }
   if (item.kind === 'model') {
     const label = item.mode === 'plan' ? 'Top-down plan' : '3D model'
     return { kindLabel: 'Model', label, title: label }
@@ -130,6 +132,7 @@ export function documentTabText(
   }
   const sheet = index?.sheets.find((candidate) => candidate.id === item.id)
   if (!sheet) return { kindLabel: 'Sheet', label: 'Sheet', title: 'Sheet' }
-  const title = `${sheet.number} ${sheet.title}`.trim()
+  const scope = sheet.props?.numberingScope?.trim()
+  const title = scope ? `${sheet.number} [${scope}] ${sheet.title}`.trim() : `${sheet.number} ${sheet.title}`.trim()
   return { kindLabel: 'Sheet', label: sheet.number, title }
 }

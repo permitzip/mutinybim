@@ -42,14 +42,14 @@ export type SpaceBounds =
   | { readonly kind: "bounded"; readonly levelId: ElementId; readonly seed: Vec2; readonly outline: readonly Vec2[]; readonly boundary: readonly BoundaryRef[]; readonly open?: BoundedOpen };
 
 /**
- * Set when an edit left the seed in no closed region: the space keeps its
- * last outline, and this says where it opened. Cleared when the walls close
- * around the seed again.
+ * Set when an edit left the seed in no closed region, or inside a wall: the
+ * space keeps its last outline, and this says where it opened. Cleared when
+ * the walls close around the seed again.
  */
 export interface BoundedOpen {
-  /** Model mm: the loose end nearest the seed, else the middle of the element that changed. */
+  /** Model mm: the loose end nearest the seed, else the middle of the element that changed; the seed itself when a wall covers it. */
   readonly near: Vec2;
-  /** The bounding element that changed or left the gap. */
+  /** The bounding element that changed, left the gap or covers the seed. */
   readonly elementId?: ElementId;
 }
 
@@ -224,10 +224,50 @@ export interface UnderlaySource {
   readonly sourceDigest?: string;
   /** SHA-256 of exact original file bytes at intake, not a rendered PDF page or extracted vectors. */
   readonly sourceFileDigest?: string;
+  /** Drawing series identifier shared across revisions of the same drawing (`underlays:revision_metadata`). */
+  readonly drawingKey?: string;
+  /** Revision label on this issued drawing (e.g. `"A"`, `"B"`, `"1"`, `"2"`, `"Rev 2"`, `"2026-03-15"`). */
+  readonly revision?: string;
+  /** ISO calendar date (`YYYY-MM-DD`) when this revision was issued. */
+  readonly revisionDate?: string;
+  /** Prior `drawing_underlay` element id directly superseded by this revision. */
+  readonly supersedes?: ElementId;
 }
 
 export type ReferenceMeasurementKind = "count" | "length" | "area";
 export type ReferenceMeasurementReview = "pending" | "accepted" | "omitted";
+
+/** Identifies one reference measurement on one linked drawing underlay. */
+export interface ReferenceMeasurementRef {
+  readonly underlayId: ElementId;
+  readonly measurementId: string;
+}
+
+/** Explicit human choice for two overlapping reference measurements across different registered sheets. */
+export type ReferenceDuplicateChoice = "count_primary" | "exclude_duplicate" | "keep_both";
+
+/**
+ * Recorded human decision for an overlapping cross-sheet pair (`spaces:reference-duplicates`).
+ * Stored on the canonically first underlay (`a.underlayId`). Becomes stale when either sheet's
+ * source, registration, host plane, or measurement geometry changes from `basisDigest`.
+ */
+export interface ReferenceDuplicateDecision {
+  /** Canonical pair endpoints, sorted by `(underlayId, measurementId)`. */
+  readonly a: ReferenceMeasurementRef;
+  readonly b: ReferenceMeasurementRef;
+  readonly decision: ReferenceDuplicateChoice;
+  /** Measurement kept active when `decision` is `"count_primary"` or `"exclude_duplicate"`. */
+  readonly primary?: ReferenceMeasurementRef;
+  /** Measurement excluded from active handoff totals when `decision` is `"count_primary"` or `"exclude_duplicate"`. */
+  readonly excluded?: ReferenceMeasurementRef;
+  readonly reason: string;
+  /** Caller-supplied reviewer label (not a host-verified signature). */
+  readonly decidedBy?: string;
+  /** Optional reference or citation note. */
+  readonly citation?: string;
+  /** Deterministic sha256 fingerprint of both sheets' registration/frames/sources and both measurements' geometry. */
+  readonly basisDigest: string;
+}
 
 /** Separate evidence, not native model quantities. Page coordinates are points with y up. */
 export interface ReferenceMeasurement {
@@ -249,14 +289,52 @@ export interface ReferenceMeasurement {
   readonly quantity: import("@permitzip/bim-units").Measure;
   readonly review: ReferenceMeasurementReview;
   readonly reviewNote?: string;
+  /** Set when every point sat inside a named region of the page: the region and the scale it was measured at. */
+  readonly region?: ReferenceRegionPin;
+}
+
+/** A rectangle on a page, in page units with y up. */
+export interface PageRect {
+  readonly min: Vec2;
+  readonly max: Vec2;
+}
+
+/**
+ * A named part of a reference PDF page drawn at its own scale, such as a 1:20 detail on a 1:100 plan
+ * (`spaces:reference-regions`). A measurement wholly inside it uses its scale, not the page's.
+ */
+export interface ReferenceRegion {
+  readonly id: string;
+  readonly name: string;
+  readonly rect: PageRect;
+  /** Model mm per page unit along X (and along Y when `mmPerUnitY` is absent). */
+  readonly mmPerUnit: number;
+  /** Optional model mm per page unit along Y for stretched scans (`spaces:reference-stretched-scale`). Absent means equal to `mmPerUnit`. */
+  readonly mmPerUnitY?: number;
+  readonly a: Vec2;
+  readonly b: Vec2;
+  readonly distanceMm: number;
+  /** Optional Y-axis calibration picks for a stretched region (`spaces:reference-stretched-scale`). */
+  readonly calibrationY?: { readonly a: Vec2; readonly b: Vec2; readonly distanceMm: number };
+}
+
+/** What a measurement keeps of the region it was taken in, to tell when the region changed. */
+export interface ReferenceRegionPin {
+  readonly id: string;
+  readonly name: string;
+  readonly rect: PageRect;
+  readonly mmPerUnit: number;
+  readonly mmPerUnitY?: number;
 }
 
 export interface UnderlayCalibration {
   /** A point in source units and where it lands in the model (mm). */
   readonly sourceOrigin: Vec2;
   readonly modelOrigin: Vec2;
-  /** Model mm per source unit (from two picked points and a typed distance, or a stated scale). */
+  /** Model mm per source unit along X (and along Y when `mmPerUnitY` is absent). */
   readonly mmPerUnit: number;
+  /** Optional model mm per source unit along Y for stretched scans (`spaces:reference-stretched-scale`). Absent means equal to `mmPerUnit`. */
+  readonly mmPerUnitY?: number;
   readonly rotationDeg: number;
   /** How it was set, for the properties panel ("1/8" = 1'-0"", "two points, 24'-0""). */
   readonly method: "two_points" | "stated_scale" | "cad_units";
@@ -347,6 +425,10 @@ export interface UnderlayVectorData {
   readonly sourceVersion?: string;
   /** Count of external drawing declarations in the primary CAD block table. No referenced files were opened. */
   readonly externalDrawingCount?: number;
+  /** Count of valid vector segments omitted because the reader reached the segment cap. Omitted when 0. */
+  readonly droppedSegments?: number;
+  /** Count of valid text annotations omitted because the reader reached the text cap. Omitted when 0. */
+  readonly droppedTexts?: number;
 }
 
 export interface DrawingUnderlay extends SpatialElementBase {
@@ -361,6 +443,10 @@ export interface DrawingUnderlay extends SpatialElementBase {
   readonly hidden?: boolean;
   /** Preserved across a source or calibration change to show what was measured before. */
   readonly referenceMeasurements?: readonly ReferenceMeasurement[];
+  /** Named parts of the page drawn at their own scale (`spaces:reference-regions`). They never overlap or touch. */
+  readonly referenceRegions?: readonly ReferenceRegion[];
+  /** Reviewed cross-sheet duplicate decisions whose canonically first underlay is this underlay (`spaces:reference-duplicates`). */
+  readonly referenceDuplicateDecisions?: readonly ReferenceDuplicateDecision[];
   /**
    * 3D plane host (`underlays:cad_3d_placement`): horizontal level, vertical reference
    * plane, section/elevation view plane, or explicit 3D plane. Absent: horizontal on `levelId`.
@@ -374,7 +460,13 @@ export interface DrawingUnderlay extends SpatialElementBase {
   readonly colorMode?: UnderlayColorMode;
   /** CAD layer names switched off on this linked underlay. */
   readonly hiddenLayers?: readonly string[];
-  /** Extracted vector linework and text in source units. */
+  /**
+   * Content digest of an `underlay_vectors` record holding this drawing's
+   * immutable vector linework (`underlays:vector_records`). Read through
+   * `resolveUnderlayVectors` / `underlayVectorsOf`.
+   */
+  readonly vectorsDigest?: string;
+  /** Legacy inline extracted vector linework and text in source units. Read through `resolveUnderlayVectors`. */
   readonly vectors?: UnderlayVectorData;
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { CAMPUS_KEY_PLAN } from "./showcase-campus-labels";
 import {
+  asElementId,
   costReportDigest,
   elementValues,
   isReadonlyArray,
@@ -103,6 +104,11 @@ export function showcaseBudgetReview(model: ModelState): readonly Command[] {
   // 1. Live in-memory 5D pricing directly from the Showcase 3D model's QTO
   const livePriced = priceTakeoff(model, campusPriceBook.id, party.id, { sources: [campusPriceBook] });
 
+  // Hypothetical only: a pad footing without the type that states its thickness. It is priced at an assumed one, and the price says so.
+  const [pad] = active.flatMap((el) => (el.id === "ftg-1a" && el.kind === "component" ? [{ ...el, typeId: undefined, classification: [{ system: "firm:csi_2018", code: "03 30 00" }] }] : []));
+  const padPrice = pad && priceTakeoff({ ...model, elements: { [pad.id]: pad } }, campusPriceBook.id, party.id, { sources: [campusPriceBook] });
+  const padAssumed = padPrice?.assumed?.[0];
+
   // Hypothetical removal only. Measure this header without changing the campus estimate.
   const headerId = "show-hall-supply-s1";
   const withoutHeader = { ...model.elements };
@@ -112,17 +118,37 @@ export function showcaseBudgetReview(model: ModelState): readonly Command[] {
   const credit = change.coverage.status === "complete" && change.lines.length ? fmtUsd(change.total.minor) : "UNPRICED";
 
   // The book rates cold-water pipe by its system, not by a code. The change says which system it is in, so that rate applies.
+  // The tees cut into the main go with it. The budget's book has no rate for fittings, so this change uses one that does.
   const mainId = "dcw-main-s4";
+  const withFittings: CostSourceDef = {
+    ...campusPriceBook,
+    rates: () => [
+      ...campusPriceBook.rates(),
+      { classId: "mep.run_fitting", systemKind: "domestic_cold_water", measure: "qto.count", per: "ea", unitRate: usd(4_500), provenance: { ownedBy: { party: party.id }, source: "campus-ref-2026", date: "2026-12-01" } },
+    ],
+  };
+  const removedIds = [mainId, ...active.flatMap((el) => (el.kind === "run_fitting" && el.host?.segmentId === mainId ? [el.id] : []))];
   const withoutMain = { ...model.elements };
-  delete withoutMain[mainId];
-  const mainRemoval = quantityDeltasBetween(model.elements, withoutMain, [mainId], { system: "firm:csi_2018", explain: true });
-  const mainChange = priceQuantityDeltas(mainRemoval, activePackSet(), campusPriceBook.id, party.id, [campusPriceBook]);
-  const mainCredit = mainChange.coverage.status === "complete" && mainChange.lines.length ? fmtUsd(mainChange.total.minor) : "UNPRICED";
+  for (const id of removedIds) delete withoutMain[id];
+  const mainRemoval = quantityDeltasBetween(model.elements, withoutMain, removedIds, { system: "firm:csi_2018", explain: true });
+  const mainChange = priceQuantityDeltas(mainRemoval, activePackSet(), campusPriceBook.id, party.id, [withFittings]);
+  const mainPart = (measure: string) => ({
+    what: mainRemoval.filter((d) => d.measure === measure).map((d) => d.label).join(", ") || "quantity unavailable",
+    credit: mainChange.coverage.status === "complete" ? fmtUsd(mainChange.lines.filter((l) => l.measure === measure).reduce((sum, l) => sum + l.amount.minor, 0)) : "UNPRICED",
+  });
+  const mainPipe = mainPart("qto.length");
+  const mainFittings = mainPart("qto.count");
 
-  // Hypothetical code only: nothing measures a fitting, so a price names one that carries a cost code.
-  const elbow = active.find((el) => el.kind === "run_fitting" && el.systemId === "sys-dcw");
-  const codedElbow = elbow && { ...elbow, classification: [{ system: "firm:csi_2018", code: "22 30 00" }] };
-  const elbowGap = codedElbow && priceTakeoff({ ...model, elements: { [codedElbow.id]: codedElbow } }, campusPriceBook.id, party.id, { sources: [campusPriceBook] }).unpriced[0];
+  // Hypothetical code only: nothing measures a conduit bend, so a price names one that carries a cost code.
+  const bend = active.find((el) => el.kind === "run_fitting" && el.domain === "conduit");
+  const codedBend = bend && { ...bend, classification: [{ system: "firm:csi_2018", code: "26 24 00" }] };
+  const bendGap = codedBend && priceTakeoff({ ...model, elements: { [codedBend.id]: codedBend } }, campusPriceBook.id, party.id, { sources: [campusPriceBook] }).unpriced[0];
+
+  // Hypothetical code and height only: a wall and a copy of it without the height its volume needs. A price names the copy beside the one it can price.
+  const [wall] = active.flatMap((el) => (el.kind === "wall" && !el.bodyProfile ? [{ ...el, classification: [{ system: "firm:csi_2018", code: "03 30 00" }] }] : []));
+  const flatWall = wall && { ...wall, id: asElementId(`${wall.id}-no-height`), height: 0 };
+  const wallPrice = wall && flatWall && priceTakeoff({ ...model, elements: { [wall.id]: wall, [flatWall.id]: flatWall } }, campusPriceBook.id, party.id, { sources: [campusPriceBook] });
+  const wallGap = wallPrice?.lines.length ? wallPrice.unpriced.find((l) => l.elementIds?.includes(flatWall?.id ?? "")) : undefined;
 
   const budgetWorkbookDigest = payloadDigest(utf8Bytes("campus-approved-budget-xlsx:r2"));
   const estimateWorkbookDigest = payloadDigest(utf8Bytes("campus-live-qto-priced:r5"));
@@ -259,9 +285,12 @@ export function showcaseBudgetReview(model: ModelState): readonly Command[] {
           "Section: Live 5D Pipeline Governance Summary",
           "Approved Budget | Live QTO Estimate | Live Priced Total | Pricing Coverage | Variances | Net Scope Ruling",
           `${report.budget.id} (${report.budget.revision}) | ${report.estimate.id} (${report.estimate.revision}) | ${fmtUsd(livePriced.total.minor)} | ${livePriced.coverage.status.toUpperCase()} (${livePriced.coverage.pricedCount} priced / ${livePriced.coverage.unpricedCount} unpriced) | ${report.overall.materialLines} | ${report.overall.netStatus === "incomplete" ? "INCOMPLETE SCOPE — NET WITHHELD" : statusLabel[report.overall.netStatus]}`,
+          `Assumed quantity example — Price a 5 ft pad footing with no thickness 03 30 00 · ${padPrice && padAssumed ? `${fmtUsd(padPrice.total.minor)}, ASSUMED: ${padAssumed.basis}` : "footing unavailable"} · Excluded from the budget above`,
           `Change order example — Remove chilled-water header (${removal[0]?.label ?? "quantity unavailable"}) · ${credit} · Excluded from the budget above`,
-          `Change order example — Remove cold-water main (${mainRemoval[0]?.label ?? "quantity unavailable"}) · ${mainCredit} at the book's domestic cold water rate · Excluded from the budget above`,
-          `Unmeasured item example — Code one cold-water fitting 22 30 00 · ${elbowGap ? `UNPRICED: ${elbowGap.reason}` : "fitting unavailable"} · Excluded from the budget above`,
+          `Change order example — Remove cold-water main (${mainPipe.what}) · ${mainPipe.credit} at the book's domestic cold water rate · Excluded from the budget above`,
+          `Fitting example — The tees on that main go with it (${mainFittings.what}) · ${mainFittings.credit} at ${fmtUsd(4_500)} a fitting · Excluded from the budget above`,
+          `Unmeasured item example — Code one conduit bend 26 24 00 · ${bendGap ? `UNPRICED: ${bendGap.reason}` : "bend unavailable"} · Excluded from the budget above`,
+          `Missing measurement example — Code two like walls 03 30 00, one with no height · ${wallGap ? `ONE PRICED, ONE UNPRICED: ${wallGap.reason}` : "walls unavailable"} · Excluded from the budget above`,
           "INFO: Detailed Estimate rows above are priced LIVE from the 3D model's CSI 2018 + native class/system QTO via priceTakeoff() -> pricedTakeoffToCostReport(). Open Schedules -> Campus Quantity Takeoff -> Price with... to inspect Material/Labor/Crew breakdown & Contractor Bid Leveling.",
         ].join("\n"),
       },

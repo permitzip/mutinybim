@@ -1,12 +1,13 @@
-import { instanceValueIssues } from "../../parts";
+import { instanceValueIssues, livePartType } from "../../parts";
+import { lockOf } from "../../elements/read";
 import { instancesOfType } from "../../elements/types";
 import { quantityValues } from "../../elements/quantity-values";
 import { fromSI } from "@permitzip/bim-units";
 import { parseCommand } from "../../command-core";
 import type { Command } from "../../commands";
 import { organizationLocksForWrite } from "../../organization/rules";
-import { draftElements, elementsOfKind } from "../../store";
-import type { BimElement } from "../../types";
+import { draftElements, elementsOfKind, isLiveElement } from "../../store";
+import { asElementId, type BimElement } from "../../types";
 import type { Elements, FieldType, FieldWriteTarget } from "./fields";
 import type { CellValue, ColumnId, RowKey } from "./types";
 
@@ -53,6 +54,7 @@ const TARGET_ARGUMENT: Readonly<Record<string, (el: BimElement) => string>> = {
   // `loadId` takes every load id, `lp:` ones included (`loadPointId` is its old name, still accepted by the command).
   edit_load_point: (el) => (el.kind === "load_point" ? "loadId" : "partId"),
   edit_service_link: () => "linkId",
+  edit_room: () => "roomId",
   edit_space: () => "spaceId",
   edit_zone: () => "zoneId",
   resize_run: () => "segmentId",
@@ -89,10 +91,12 @@ function modelValue(type: FieldType, value: CellValue): { ok: true; value: Json 
   return { ok: true, value: text };
 }
 
+const MISSING_PART_TYPE_REFUSAL = "This part type is missing or deleted. Restore it or assign another type before editing.";
+
 function typeName(elements: Elements, typeId: string): string {
   const t = elements[typeId];
   if (t?.kind === "element_type") return t.name || typeId;
-  return t?.kind === "part_type" ? t.definition.typeName || t.definition.familyName : typeId;
+  return t?.kind === "part_type" && isLiveElement(t) ? t.definition.typeName || t.definition.familyName : typeId;
 }
 
 function commandFor(target: FieldWriteTarget, el: BimElement, value: Json, scope: "instance" | "type"): { ok: true; command: Command } | { ok: false; reason: string } {
@@ -152,6 +156,9 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
       if (!c.ok) return c;
       commands.push(c.command);
     }
+    const affectedElementIds = ids.flatMap((id) => instancesOfType(elements, id).map((el) => el.id));
+    const refusal = typeEditRefusal(elements, affectedElementIds);
+    if (refusal) return refusal;
     if (draft) {
       // Stage only stored values. Never execute a command or change the model in a preview.
       const pending = draft.pending ??= draftElements(elements);
@@ -169,7 +176,6 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
         }
       }
     }
-    const affectedElementIds = ids.flatMap((id) => instancesOfType(elements, id).map((el) => el.id));
     const typeLabel = ids.map((id) => typeName(elements, id)).join(", ");
     const n = affectedElementIds.length;
     const confirm = n > 0 || ids.length > 1 ? `Changes ${typeLabel}, used by ${n} instance${n === 1 ? "" : "s"}` : null;
@@ -183,6 +189,7 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
     if (typeIds.length === 0) return { ok: false, reason: `"${type.label}" belongs to a part type, and this row has no part.` };
     const commands: Command[] = [];
     for (const typeId of typeIds) {
+      if (!livePartType(elements, { typeId })) return { ok: false, reason: MISSING_PART_TYPE_REFUSAL, writeRefusal: true };
       const representative = rowElements.find((el) => (el.kind === "part" && el.typeId === typeId) || (el.kind === "part_type" && el.id === typeId));
       if (!representative) continue;
       const c = commandFor(target, representative, v.value, "type");
@@ -190,6 +197,8 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
       commands.push(c.command);
     }
     const affected = partsAffectedByTypeEdit(elements, typeIds);
+    const refusal = typeEditRefusal(elements, affected);
+    if (refusal) return refusal;
     const names = typeIds.map((t) => typeName(elements, t)).join(", ");
     const confirm =
       affected.length > 1 || (affected.length > 0 && typeIds.length > 1)
@@ -209,11 +218,13 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
   const commands: Command[] = [];
   for (const el of open) {
     // Use the same parameter rules as set_parameters, after conversion from SI.
-    if (target.kind === "parameter" && el.kind === "part" && typeof v.value !== "object") {
-      const partType = elements[el.typeId];
-      if (partType?.kind !== "part_type") return { ok: false, reason: "The part type is missing.", writeRefusal: true };
-      const issue = instanceValueIssues(partType.definition, { [target.name]: v.value }).find((i) => i.field === target.name);
-      if (issue) return { ok: false, reason: issue.message, writeRefusal: true };
+    if (target.kind === "parameter" && el.kind === "part") {
+      const partType = livePartType(elements, el);
+      if (!partType) return { ok: false, reason: MISSING_PART_TYPE_REFUSAL, writeRefusal: true };
+      if (typeof v.value !== "object") {
+        const issue = instanceValueIssues(partType.definition, { [target.name]: v.value }).find((i) => i.field === target.name);
+        if (issue) return { ok: false, reason: issue.message, writeRefusal: true };
+      }
     }
     const c = commandFor(target, el, v.value, "instance");
     if (!c.ok) return c;
@@ -232,4 +243,14 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
 function lockedOf(elements: Elements, rowElements: readonly BimElement[]): Set<string> {
   const locks = organizationLocksForWrite(elements, rowElements.map((el) => el.id));
   return new Set(locks.map((lock) => lock.elementId));
+}
+
+/** Unlike instance edits, a shared change cannot leave any held members out. Check the full type before staging. */
+function typeEditRefusal(elements: Elements, ids: readonly string[]): CellEditPlan | null {
+  const held = new Set(organizationLocksForWrite(elements, ids.map(asElementId)).map((lock) => lock.elementId));
+  for (const id of ids) if (lockOf(elements[id])) held.add(asElementId(id));
+  if (!held.size) return null;
+  const count = ids.length === 1 ? "1 instance" : `${ids.length} instances`;
+  const locked = held.size === 1 ? "1 is locked" : `${held.size} are locked`;
+  return { ok: false, reason: `This type edit affects ${count}. ${locked}. Unlock them before changing the type.`, writeRefusal: true };
 }

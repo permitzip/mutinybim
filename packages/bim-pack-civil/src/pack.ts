@@ -1,5 +1,6 @@
 import { BUCKET_CUT_COMMAND } from "./bucket-cut";
-import { MANNING_CAPACITY_REFERENCES } from "./reference-cases";
+import { ADD_CAD_SURVEY_PIPE_COMMAND } from "./cad-survey-new-pipe";
+import { MANNING_CAPACITY_REFERENCES, RATIONAL_RUNOFF_REFERENCES } from "./reference-cases";
 import { qty, to } from "@permitzip/bim-units";
 import { CALC_POINT, CHART_KIND_POINT, CLASS_PLAN_GRAPHICS_POINT, CLASS_POINT, COMMAND_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PACK_READ_POINT, PARAMETER_SET_POINT, BLOCK_DEPENDENCY_POINT, SERVICE_POINT, ZONE_PURPOSE_POINT, EXISTING_CONDITIONS_POINT, contribute, defineCalc, definePack, type BimElement, type Pack, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { FORM_SCHEDULE_POINT, MATERIAL_POINT, PART_TYPE_POINT, MEASURE_RULE_POINT, slabClassMeasureRule, PIPE_MATERIAL_POINT, VIEW_GRAPHICS_POINT, unitSystemOf, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
@@ -13,7 +14,10 @@ import { MASSING_FIT_SHEET } from "./massing-fit-sheet";
 import { MASSING_COMPARE_SHEET } from "./massing-compare-sheet";
 import { ZONING_ENVELOPE_SHEET } from "./zoning-envelope-sheet";
 import { SLOPE_TIE_IN_SHEET } from "./slope-tie-in";
+import { SLOPE_STABILITY_CALC, SLOPE_STABILITY_SHEET } from "./slope-stability";
 import { FEATURE_LINE_EXCHANGE_SHEET } from "./feature-line-exchange";
+import { ROADWAY_SIGHT_DISTANCE_CALC } from "./roadway-sight-distance";
+import { ROADWAY_SIGHT_DISTANCE_SHEET } from "./roadway-sight-distance-sheet";
 import { IMPORT_LANDXML_SURFACES_COMMAND, SURFACE_CUT_FILL_CALC } from "./grading-command";
 import { GRADING_SURFACE_KIND_ROW } from "./surfaces";
 import { CREATE_FEATURE_LINE_COMMAND, FEATURE_LINE_KIND_ROW } from "./feature-lines";
@@ -24,8 +28,12 @@ import { LAYOUT_POOL_COMMAND, POOL_CLASSES, POOL_CUT_GRAPHICS, POOL_KIND_ROW, PO
 import { POOL_SHEET } from "./pool-report";
 import { GRADE_ROAD_COMMAND, ROAD_GRADING_LINT_RULES, ROAD_GROUND_SHEET } from "./road-grading";
 import { ROAD_JUNCTION_SHEET } from "./road-junction-report";
+import { SANITARY_LIFT_STATION_CALC } from "./sanitary-lift-station";
+import { SANITARY_LIFT_STATION_SHEET } from "./sanitary-lift-station-sheet";
 import { LAYOUT_JUNCTION_COMMAND, ROAD_CORNER_KIND_ROW, ROAD_JUNCTION_KIND_ROW, ROAD_JUNCTION_LINT_RULES, ROAD_JUNCTION_MEASURE_RULE } from "./road-junctions";
 import { ROAD_LINT_RULES, ROAD_QUANTITIES_SHEET, ROAD_STRIP_MEASURE_RULE } from "./road-report";
+import { SOIL_CONSOLIDATION_CALC } from "./soil-consolidation";
+import { SOIL_CONSOLIDATION_SHEET } from "./soil-consolidation-sheet";
 import { BUILD_GRADING_SURFACE_COMMAND } from "./tin-builder";
 import { CREATE_SPOT_ELEVATION_COMMAND, SPOT_ELEVATION_KIND_ROW } from "./spot-elevations";
 import { GRADING_LINT_RULES } from "./grading-checks";
@@ -36,6 +44,13 @@ import { HEC22_HGL_CALC, HYDRAULIC_LINT_RULES } from "./hec22";
 import { INLET_CAPACITY_CALC, INLET_CAPACITY_CHART_KIND } from "./inlets";
 import { DESIGN_STORM_CALC } from "./design-storm";
 import { DETENTION_ROUTING_CALC } from "./detention";
+import { BIORETENTION_BASIN_CALC } from "./bioretention-basin";
+import { BIORETENTION_BASIN_SHEET } from "./bioretention-basin-sheet";
+import { createCulvertHydraulicsCalc } from "./culvert-hydraulics";
+import { CULVERT_HYDRAULICS_REFERENCES } from "./culvert-hydraulics-references";
+import { CULVERT_HYDRAULICS_SHEET } from "./culvert-hydraulics-sheet";
+import { WEIR_ORIFICE_SPILLWAY_CALC } from "./weir-orifice-spillway";
+import { WEIR_ORIFICE_SPILLWAY_SHEET } from "./weir-orifice-spillway-sheet";
 import {
   CIVIL_UTILITY_CLASSES,
   CIVIL_UTILITY_PARAMETER_SETS,
@@ -56,6 +71,14 @@ import { SITE_STATISTICS_CALC, SITE_ZONING_LINT_RULES } from "./site-zoning";
 import { ESC_LINT_RULES, ESC_QUANTITIES_CALC } from "./esc";
 import { LANDSCAPE_COMPLIANCE_CALC, LANDSCAPE_LINT_RULES } from "./landscaping";
 import { SWEPT_PATH_CALC, SWEPT_PATH_LINT_RULES } from "./swept-path";
+import { SHEET_PILE_WALL_CALC } from "./sheet-pile-wall";
+import { SHEET_PILE_WALL_SHEET } from "./sheet-pile-wall-sheet";
+import { AASHTO_PAVEMENT_DESIGN_CALC } from "./pavement-design";
+import { AASHTO_PAVEMENT_SHEET } from "./pavement-design-sheet";
+import { DEEP_FOUNDATION_PILE_CALC } from "./deep-foundation-pile";
+import { DEEP_FOUNDATION_PILE_SHEET } from "./deep-foundation-pile-sheet";
+import { GRAVITY_SEWER_CALC } from "./gravity-sewer";
+import { GRAVITY_SEWER_SHEET } from "./gravity-sewer-sheet";
 import { MANNING_CAPACITY_EXAMPLE, manningCapacityInput, RATIONAL_RUNOFF_EXAMPLE, rationalRunoffInput, runManningCapacity, runRationalRunoff } from "./calcs";
 import { inletOverloadFindings, INLET_OVERLOADED_RULE, rimGradeFindings, RIM_GRADE_MISMATCH_RULE, slopeFindings, SLOPE_BELOW_MINIMUM_RULE, type CivilFinding } from "./checks";
 import { CIVIL_CLASSES, CIVIL_PIPE_MATERIALS, CIVIL_STORM_SERVICE_ROW } from "./classes";
@@ -177,6 +200,7 @@ export const RATIONAL_RUNOFF_CALC = defineCalc({
   needsModel: false,
   input: rationalRunoffInput,
   example: RATIONAL_RUNOFF_EXAMPLE,
+  references: RATIONAL_RUNOFF_REFERENCES,
   run: (input) => runRationalRunoff(input),
 });
 
@@ -193,6 +217,8 @@ export const MANNING_CAPACITY_CALC = defineCalc({
   references: MANNING_CAPACITY_REFERENCES,
   run: (input) => runManningCapacity(input),
 });
+
+export const CULVERT_HYDRAULICS_CALC = createCulvertHydraulicsCalc(CULVERT_HYDRAULICS_REFERENCES);
 
 export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
   contribute(CLASS_POINT, [...CIVIL_CLASSES, ...CIVIL_UTILITY_CLASSES, ...CIVIL_SITE_LAYOUT_CLASSES, ...ROAD_CLASSES, ...POOL_CLASSES]),
@@ -242,19 +268,31 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
     HEC22_HGL_CALC,
     INLET_CAPACITY_CALC,
     DETENTION_ROUTING_CALC,
+    WEIR_ORIFICE_SPILLWAY_CALC,
     DESIGN_STORM_CALC,
+    CULVERT_HYDRAULICS_CALC,
     FIRE_FLOW_CALC,
     UTILITY_DEMAND_CALC,
     PRESSURE_HYDRAULICS_CALC,
     SANITARY_HYDRAULICS_CALC,
+    SANITARY_LIFT_STATION_CALC,
     SITE_STATISTICS_CALC,
     ESC_QUANTITIES_CALC,
     LANDSCAPE_COMPLIANCE_CALC,
     SWEPT_PATH_CALC,
+    SHEET_PILE_WALL_CALC,
+    BIORETENTION_BASIN_CALC,
+    AASHTO_PAVEMENT_DESIGN_CALC,
+    ROADWAY_SIGHT_DISTANCE_CALC,
+    SLOPE_STABILITY_CALC,
+    DEEP_FOUNDATION_PILE_CALC,
+    SOIL_CONSOLIDATION_CALC,
+    GRAVITY_SEWER_CALC,
   ]),
   contribute(COMMAND_POINT, [
     IMPORT_LANDXML_SURFACES_COMMAND,
     BUCKET_CUT_COMMAND,
+    ADD_CAD_SURVEY_PIPE_COMMAND,
     IMPORT_LANDXML_PIPE_NETWORKS_COMMAND,
     LAYOUT_STORM_COMMAND,
     CREATE_FEATURE_LINE_COMMAND,
@@ -273,6 +311,30 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
   contribute(FORM_SCHEDULE_POINT, CIVIL_FORM_SCHEDULES),
   contribute(PACK_READ_POINT, CIVIL_PACK_READS),
   contribute(EXPORT_TARGET_POINT, [CIVIL_LANDXML_EXPORT_TARGET]),
-  contribute(CALC_SHEET_POINT, [SITE_YIELD_SHEET, MASSING_FIT_SHEET, MASSING_COMPARE_SHEET, ZONING_ENVELOPE_SHEET, FEATURE_LINE_EXCHANGE_SHEET, ROAD_QUANTITIES_SHEET, POOL_SHEET, STREET_REFERENCE_SHEET, PLANT_LIST_SHEET, SLOPE_TIE_IN_SHEET, ROAD_GROUND_SHEET, ROAD_JUNCTION_SHEET]),
+  contribute(CALC_SHEET_POINT, [
+    SITE_YIELD_SHEET,
+    MASSING_FIT_SHEET,
+    MASSING_COMPARE_SHEET,
+    ZONING_ENVELOPE_SHEET,
+    FEATURE_LINE_EXCHANGE_SHEET,
+    ROAD_QUANTITIES_SHEET,
+    POOL_SHEET,
+    STREET_REFERENCE_SHEET,
+    PLANT_LIST_SHEET,
+    SLOPE_TIE_IN_SHEET,
+    SLOPE_STABILITY_SHEET,
+    ROAD_GROUND_SHEET,
+    ROAD_JUNCTION_SHEET,
+    SHEET_PILE_WALL_SHEET,
+    BIORETENTION_BASIN_SHEET,
+    CULVERT_HYDRAULICS_SHEET,
+    AASHTO_PAVEMENT_SHEET,
+    SANITARY_LIFT_STATION_SHEET,
+    ROADWAY_SIGHT_DISTANCE_SHEET,
+    DEEP_FOUNDATION_PILE_SHEET,
+    WEIR_ORIFICE_SPILLWAY_SHEET,
+    SOIL_CONSOLIDATION_SHEET,
+    GRAVITY_SEWER_SHEET,
+  ]),
   contribute(BLOCK_DEPENDENCY_POINT, [PARCEL_YIELD_BLOCK_DEPENDENCY]),
 ]);

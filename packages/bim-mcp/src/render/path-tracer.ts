@@ -15,7 +15,7 @@ import { sampleFinish, type FinishSample } from "./finish-sample";
  *   string-light bulb, a fire's glow. A glowing surface draws at its emissive
  *   radiance (the colour times the intensity the 3D viewer reads) and lights
  *   what it faces: each diffuse hit samples one glowing triangle, picked by
- *   its power, and weighs it against the bounce ray that could also find it
+ *   its power and distance, and weighs it against the bounce ray that could also find it
  *   (multiple importance sampling, power heuristic).
  * - Surfaces: Lambertian diffuse with the base color or built-in scan; metallic
  *   surfaces reflect a roughness-blurred mirror lobe; a see-through material
@@ -54,6 +54,11 @@ export interface TraceMesh {
    * material glows.
    */
   readonly emission?: Float32Array;
+  /**
+   * The diagonal of the whole model these triangles were taken from, mm, when some were left out.
+   * Rays start off a surface by a share of it, so a cropped mesh shades as the whole one does.
+   */
+  readonly wholeDiagonalMm?: number;
 }
 
 export interface TraceCropBox {
@@ -87,6 +92,8 @@ export interface TraceLighting {
   readonly ground: readonly [number, number, number];
   /** Linear exposure multiplier applied before tone mapping. */
   readonly exposure: number;
+  /** Per-frame multiplier for luminous surfaces only. Shared geometry keeps its authored radiance. */
+  readonly emitterDimmer?: number;
 }
 
 export interface TraceSettings {
@@ -324,7 +331,7 @@ export function buildTraceScene(mesh: TraceMesh, options: { readonly shared?: bo
     triGeom[o + 3] = (pos[b] ?? NaN) - ax; triGeom[o + 4] = (pos[b + 1] ?? NaN) - ay; triGeom[o + 5] = (pos[b + 2] ?? NaN) - az;
     triGeom[o + 6] = (pos[c] ?? NaN) - ax; triGeom[o + 7] = (pos[c + 1] ?? NaN) - ay; triGeom[o + 8] = (pos[c + 2] ?? NaN) - az;
   }
-  const diagonalMm = triCount > 0 ? Math.hypot(sMaxX - sMinX, sMaxY - sMinY, sMaxZ - sMinZ) : 1;
+  const diagonalMm = mesh.wholeDiagonalMm ?? (triCount > 0 ? Math.hypot(sMaxX - sMinX, sMaxY - sMinY, sMaxZ - sMinZ) : 1);
   return { mesh, nodeBounds, nodeData, nodeCount: triCount > 0 ? nodeCount : 0, triGeom, triOrder: order, diagonalMm, lights: buildLights(mesh, triGeom, order, cMin, cMax, options.shared === true) };
 }
 
@@ -695,7 +702,10 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
   const g = scene.triGeom;
   const sky = new Float64Array(3);
   const invPi = 1 / Math.PI;
-  const emission = scene.mesh.emission;
+  // A common multiplier cancels out of every selection probability, including
+  // the reverse PDF on a bounce. Scale only the two radiance contributions.
+  const dimmer = lighting.emitterDimmer ?? 1;
+  const emission = dimmer === 0 ? undefined : scene.mesh.emission;
   const lights = scene.lights;
   const pick = { index: 0, cache: new Float64Array(lights?.bounds ? lights.bounds.length / 3 : 0) };
   let rowsDone = 0;
@@ -812,7 +822,8 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
                 const lightPdf = cosL > 1e-6 ? scale * (luminance(er, eg, eb) / lights.power) * hitT * hitT / cosL : 0;
                 mis = (bouncePdf * bouncePdf) / (bouncePdf * bouncePdf + lightPdf * lightPdf);
               }
-              lr += tr * er * mis; lg += tg * eg * mis; lb += tb * eb * mis;
+              const weight = mis * dimmer;
+              lr += tr * er * weight; lg += tg * eg * weight; lb += tb * eb * weight;
             }
           }
           const px0 = hx + gx * eps, py0 = hy + gy * eps, pz0 = hz + gz * eps;
@@ -857,7 +868,11 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
           }
           // Next-event estimation toward one glowing triangle, picked by power and distance, a point uniform on it.
           if (!specular && lights && emission) {
-            const scale = spatialLight(lights, px0, py0, pz0, rand(), -1, pick);
+            // Nearby lamps are neighbours in the CDF. At the first diffuse surface
+            // seen by the camera, jitter one draw in each of the pixel's equal strata.
+            // Together they cover [0, 1) uniformly, so both MIS densities stay unchanged.
+            const u = depth === 0 ? (s + rand()) / samples : rand();
+            const scale = spatialLight(lights, px0, py0, pz0, u, -1, pick);
             const lt = lights.tris[pick.index] ?? NaN;
             const r1 = rand(), r2 = rand();
             const su = Math.sqrt(r1);
@@ -892,7 +907,7 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
                   // The bounce ray may find this light too unless the path ends here.
                   const bsdfPdf = depth < bounces ? cos * invPi : 0;
                   const mis = (lightPdf * lightPdf) / (lightPdf * lightPdf + bsdfPdf * bsdfPdf);
-                  const k = (cos * invPi * mis) / lightPdf;
+                  const k = (cos * invPi * mis) / lightPdf * dimmer;
                   lr += tr * ar * er * k;
                   lg += tg * ag * eg * k;
                   lb += tb * ab * eb * k;

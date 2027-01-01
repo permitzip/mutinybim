@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { CONDUCTOR_MATERIALS, catalogEntryOf, catalogKey, catalogRecords, elementValues, linkAdapterId, linkDesign, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { parseConductorSize } from "@permitzip/bim-calc";
+import { conductorSetSchema, catalogEntryOf, catalogKey, catalogRecords, elementValues, linkAdapterId, linkDesign, serviceLinkName, type BimElement, type CatalogEntryTypeRow, type CatalogEntryUse, type ConductorSet, type ElectricalLinkDesign, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 
 /**
  * Feeder types (moved from the kernel's catalog in round 12, stored bytes
@@ -14,15 +15,10 @@ type Elements = Readonly<Record<string, BimElement>>;
 const text = (max: number) => z.string().trim().max(max);
 const key = (max: number) => z.string().trim().min(1).max(max);
 
-const conductorSchema = z.object({
-  sets: z.number().int().min(1).max(20),
-  phaseSize: key(12),
-  neutralSize: key(12).optional(),
+const conductorSchema = conductorSetSchema.safeExtend({
   /** Explicit phase-only inventory. A blank neutral size alone is inconclusive. */
   neutralCount: z.literal(0).optional(),
-  groundSize: key(12).optional(),
-  material: z.enum(CONDUCTOR_MATERIALS),
-});
+}).strip();
 
 const raceway = z.object({
   /** "emt", "pvc40", "pvc80", or what the engineer writes ("RMC"). */
@@ -67,13 +63,21 @@ export function feederTypeOf(elements: Elements, mark: string): FeederTypeEntry 
 
 export const feederTypes = (model: Pick<ModelState, "elements">) => catalogRecords(model, "feeder_type");
 
+/** Size token for print only. A stored "#2" already contains its prefix. */
+export function feederSizeToken(size: string): string {
+  return parseConductorSize(size) ?? size.replace(/^#(?=.)/, "");
+}
+
 /** As drawings write sizes: "#4/0", "250 kcmil". */
-const wire = (size: string) => (/^\d+$/.test(size) && Number(size) >= 250 ? `${size} kcmil` : `#${size}`);
+function wire(value: string): string {
+  const size = feederSizeToken(value);
+  return /^\d+$/.test(size) && Number(size) >= 250 ? `${size} kcmil` : `#${size}`;
+}
 
 /** Conductors as a feeder schedule prints them: "(2) sets of 4-#350, 1-#2 EGC Cu THHN". `hots` is how many hot conductors (poles). */
 export function conductorText(c: ConductorSet, hots: number, insulation?: string): string {
   const neutral = c.neutralSize ? `, 1-${wire(c.neutralSize)} N` : "";
-  const ground = c.groundSize ? `, 1-${wire(c.groundSize)} EGC` : "";
+  const ground = c.groundSize ? `, 1-${wire(c.groundSize)} ${c.groundRole === "ssbj" ? "SSBJ" : "EGC"}` : "";
   return `${c.sets > 1 ? `(${c.sets}) sets of ` : ""}${hots}-${wire(c.phaseSize)}${neutral}${ground} ${c.material === "cu" ? "Cu" : "Al"}${insulation ? ` ${insulation}` : ""}`;
 }
 
@@ -139,6 +143,9 @@ export interface LinkConstruction {
   readonly missingFeederType: string | null;
 }
 
+/** The limits a link edit has (kernel `edit_service_link`), for records that skipped it. */
+const inRange = (n: unknown, max: number) => n === undefined || (typeof n === "number" && n > 0 && n <= max);
+
 /** Electrical adapter data supersedes the original fields, including after a clear.
  * Load estimates can also supply just a design, without a stored link. */
 export function electricalLinkDesign(link: ServiceLink | Pick<ServiceLink, "electrical" | "design">): ElectricalLinkDesign | undefined {
@@ -152,9 +159,9 @@ export function electricalLinkDesign(link: ServiceLink | Pick<ServiceLink, "elec
   const cls = e.loadClass;
   const validMark = mark === undefined || (typeof mark === "string" && mark.trim() !== "");
   const validClass = cls === undefined || typeof cls === "string";
-  const validRating = e.ratingA === undefined || Number.isFinite(e.ratingA);
-  const validFrame = e.frameA === undefined || Number.isFinite(e.frameA);
-  const validLength = e.lengthFt === undefined || Number.isFinite(e.lengthFt);
+  const validRating = inRange(e.ratingA, 10_000);
+  const validFrame = inRange(e.frameA, 10_000);
+  const validLength = inRange(e.lengthFt, 100_000);
   if (validMark && validClass && validRating && validFrame && validLength) return e;
   const clean = { ...e };
   if (!validMark) delete clean.feederType;
@@ -176,6 +183,26 @@ export function linkConstruction(elements: Elements, link: ServiceLink): LinkCon
     feederType: ft,
     missingFeederType: mark && !ft ? mark : null,
   };
+}
+
+/** Resolve the role before replacing a complete conductor set. A new link
+ * inherits from its named type. An edit starts from the active construction,
+ * including instance overrides. Changing types must not silently change a bond. */
+export function resolveConductorReplacement(
+  elements: Elements, link: ServiceLink | undefined, mark: string | null | undefined, next: ConductorSet,
+): { conductors: ConductorSet } | { missingType: string } | { conflictingRole: true } | { missingJumper: string | undefined } {
+  if (next.groundRole) return { conductors: next };
+  const current = link && linkConstruction(elements, link);
+  const type = mark ? feederTypeOf(elements, mark) : null;
+  if (mark && !type) return { missingType: mark };
+  if (current?.missingFeederType && !current.conductors) return { missingType: current.missingFeederType };
+  const saved = current ? current.conductors : type?.conductors;
+  if (current && type && (type.conductors.groundRole === "ssbj") !== (saved?.groundRole === "ssbj")) {
+    return { conflictingRole: true };
+  }
+  if (next.groundSize && saved?.groundRole) return { conductors: { ...next, groundRole: saved.groundRole } };
+  if (saved?.groundRole === "ssbj") return { missingJumper: saved.groundSize };
+  return { conductors: next };
 }
 
 /** Feeders name a feeder type by mark on the link. */

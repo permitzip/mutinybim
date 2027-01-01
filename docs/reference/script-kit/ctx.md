@@ -13,7 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.model.linkedWalls`](#ctxmodellinkedwalls): Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run.
 - [`ctx.model.linkedOpenings`](#ctxmodellinkedopenings): Lists doors, windows, and wall openings extracted from linked IFC/architectural models attached to the run.
 - [`ctx.model.linkedSpaces`](#ctxmodellinkedspaces): Lists linked rooms: `number` (IfcSpace Name), `name` (LongName, else Name), `storey`, stated `occupancyType` and `occupants`, and plan geometry. `footprintSource` identifies the basis of `polygon`, `holes` and `areaM2` (m²): `mesh` is the room's own outline, read from its body (an L-shaped room is its six corners), simplified to 64 corners a ring; `hull` and `bounding_box` are fallbacks that can overstate room area, so check `footprintSource` before using an area for loads.
-- [`ctx.model.linkedElements`](#ctxmodellinkedelements): Lists raw elements from linked IFC/architectural models attached to the run, optionally filtered by `ifcClass`, `kind`, `levelId`, `elevationMm`, `toleranceMm`, or `modelId`. `name` is the element's name in the file (its IFC class when it has none). `kind` is what it is read as: `roof` is an IfcRoof, a slab the file types ROOF, or any slab of an IfcRoof that has no body of its own, each with its own `ifcClass`.
+- [`ctx.model.linkedElements`](#ctxmodellinkedelements): Lists raw elements from linked IFC/architectural models attached to the run, optionally filtered by `ifcClass`, `discipline`, `kind`, `levelId`, `elevationMm`, `toleranceMm`, or `modelId`. `name` is the element's name in the file (its IFC class when it has none). `kind` is what it is read as: `roof` is an IfcRoof, a slab the file types ROOF, or any slab of an IfcRoof that has no body of its own, each with its own `ifcClass`.
 - [`ctx.model.snapToLinkedWall`](#ctxmodelsnaptolinkedwall): Snaps a plan point (mm) to the nearest finish face of a linked architectural wall, returning `{ wall, host, pointOnFace, normal, rotationDeg, distanceMm, stationMm, side }`.
 - [`ctx.id`](#ctxid): A new id, the same on every run with the same script, values and model revision.
 - [`ctx.random`](#ctxrandom): Seeded randomness in [0, 1): use it, never Math.random, so every run gives the same result.
@@ -30,7 +30,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.render`](#ctxrender): Queues a sheet or view PNG image (up to 6 per run) to be rasterized by the host and attached directly to bim_run_script's response so a vision-capable agent can inspect rendered sheets and human markups.
 - [`ctx.export`](#ctxexport): Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format).
 - [`ctx.parts.define`](#ctxpartsdefine): Part scripts only (kind: "part"): one part type (one size of the part) saved under its type id.
-- [`ctx.calcs`](#ctxcalcs): The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018), seismic base shear (ASCE 7-22 equivalent lateral force).
+- [`ctx.calcs`](#ctxcalcs): The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018), seismic base shear (ASCE 7-22 equivalent lateral force), wind MWFRS directional pressures (ASCE 7-22 Ch. 27), diaphragm unit shear and chord force, shear wall unit shear and hold-down tension, and geotechnical shallow-foundation bearing capacity, primary consolidation settlement and immediate elastic settlement.
 - [`ctx.calc`](#ctxcalc): Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't.
 - [`ctx.editSteps`](#ctxeditsteps): Sends a plan's edit as an add-on read or proposer returned it (one edit, or a batch such as a room template's circuits or a rebalance's moves), step by step.
 - [`ctx.reads`](#ctxreads): The computed reads the model's add-ons offer, by id: panel loads (`electrical.loads`), the electrical check (`electrical.check`), feeder sizing (`electrical.feeder_proposal`), rebalance and room-template plans, the electrical and plumbing catalogues, duct size advice (`mechanical.duct_size`). `electrical.loads`, `electrical.check`, and `electrical.feeder_proposal` resolve NEC demand rules in unified code-of-record order: explicit `nec_edition` -> model's active `code_of_record.electrical` determination -> model's active `jurisdiction` adoption -> connected-load-only fallback (`electrical.feeder_proposal` requires an NEC edition from one of the first three sources).
@@ -50,13 +50,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## ctx.model
 
-The model as far as the script's reads go. Elements: `ctx.model.ofKind("part")` lists the parts declared in reads.kinds. TypeScript preserves a literal kind on each result. Check unknown add-on fields before use. Pick a part with find or filter, for example `ctx.model.ofKind("part").find((p) => p.mark === "LP-1")`. Note: view tags created by `documents.tag` / `documents.autoTag` are stored under `kind: "drawing_item"` (`shape: "tag"`, with `tag.elementId`), not `kind: "tag"`. To list view or sheet annotations, filter drawing items by exact `ownerId` as in the `view-annotations` example. One element by id: `get(id)` (stops the run when it isn't there) or `find(id)` (undefined). Also `levels()`, `selection()`, `partTypes(pattern)`, and linked architectural/IFC readers `linkedWalls()`, `linkedOpenings()`, `linkedSpaces()`, `linkedElements()`, and `snapToLinkedWall()`. There is no `ctx.model.elements`. Edits the script made are visible to later reads.
+The model as far as the script's reads go. Elements: `ctx.model.ofKind("part")` lists the parts declared in reads.kinds. TypeScript preserves a literal kind on each result. Check unknown add-on fields before use. Pick a part with find or filter, for example `ctx.model.ofKind("part").find((p) => p.mark === "LP-1")`. Note: view tags created by `documents.tag` / `documents.autoTag` are stored under `kind: "drawing_item"` (`shape: "tag"`, with `tag.elementId`), not `kind: "tag"`. To list view or sheet annotations, filter drawing items by exact `ownerId` as in the `view-annotations` example. One element by id: `get(id)` (stops the run when it isn't there) or `find(id)` (undefined). With `reads: { all: true }` the stop says the model has no such element; with narrower reads it says what to add to `reads`, whether or not the model has the id. Also `levels()`, `selection()`, `partTypes(pattern)`, and linked architectural/IFC readers `linkedWalls()`, `linkedOpenings()`, `linkedSpaces()`, `linkedElements()`, and `snapToLinkedWall()`. There is no `ctx.model.elements`. Edits the script made are visible to later reads.
 
 ```ts
 readonly model: SliceReader
 ```
 
-Topics: read, model, model elements, levels, selection, find, ofKind, of kind, elements, all elements, elements of a kind, query, filter, get, by id, linked, linked walls, snapToLinkedWall
+Topics: read, model, model elements, levels, selection, find, ofKind, of kind, elements, all elements, elements of a kind, query, filter, get, by id, missing element, no such element, deleted element, linked, linked walls, snapToLinkedWall
 
 <details><summary>Example script</summary>
 
@@ -104,7 +104,7 @@ export default defineScript({
 
 ## ctx.model.linkedModels
 
-Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. On an open proposal in MutinyBIM Web, made from Main or from another open proposal, reads.linked reads the linked models Main registers, for edits and reports alike (example branch-linked-register). The preview returns linked_revisions, apply_with.args carries them, and bim_apply_output refuses and names the current revisions once a link, version or placement changes. Requires edit access to the copy and current Main access. To pin a run to one registration, collect every host revision on Main (example branch-ifc-revisions) and supply that complete array in reads.linkedRevisions on the copy. Sheet pictures and sheet PDFs on the copy draw Main's linked plans without pins. With pins they draw only that registration. Run other exports of a pinned run separately. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.
+Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. On an open proposal in MutinyBIM Web, made from Main or from another open proposal, reads.linked reads the linked models Main registers, for edits and reports alike (example branch-linked-register). The preview returns linked_revisions, apply_with.args carries them, and bim_apply_output refuses and names the current revisions once a link, version or placement changes. Edits and unpinned reads require edit access to the copy and current Main access. View-only readers of an open proposal (without branch writes) can run report-only clash and point-sample scripts by supplying the complete Main array in reads.linkedRevisions (example branch-ifc-revisions); edits, renders, exports and review actions remain refused in that mode. Sheet pictures and sheet PDFs on an editable copy draw Main's linked plans without pins, or only the pinned registration with pins. Run other exports of a pinned run separately. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.
 
 ```ts
 model.linkedModels(): readonly LinkedModelSummary[]
@@ -157,7 +157,7 @@ export default defineScript({
 
 ## ctx.model.linkedWalls
 
-Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run. Each wall carries what the file states: `name`, `typeName`, `isExternal` (Pset_WallCommon) and `uValueWPerM2K` (ThermalTransmittance, W/(m²·K)); a field the file does not state is absent, which is not "interior". Use `cutZMm` to require an exact mesh cut. Filter by `levelId` (level id or exact name), `elevationMm`, `toleranceMm`, or `modelId`.
+Lists wall centerlines, thicknesses, and local room-facing normals extracted from linked IFC/architectural models attached to the run. Each wall carries what the file states: `name`, `typeName`, `isExternal` (Pset_WallCommon) and `uValueWPerM2K` (ThermalTransmittance, W/(m²·K)); a field the file does not state is absent, which is not "interior". Use `cutZMm` to require an exact mesh cut. Filter by `levelId` (level id or exact name), `elevationMm`, `toleranceMm`, or `modelId`. To query openings, spaces and elements in the same placement, filter by `modelId: wall.linkedModelId`. A source model ID matches all placements that share it. Hosted IFC references each have their own model ID.
 
 ```ts
 model.linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[]
@@ -238,13 +238,13 @@ export default defineScript({
 
 ## ctx.model.linkedElements
 
-Lists raw elements from linked IFC/architectural models attached to the run, optionally filtered by `ifcClass`, `kind`, `levelId`, `elevationMm`, `toleranceMm`, or `modelId`. `name` is the element's name in the file (its IFC class when it has none). `kind` is what it is read as: `roof` is an IfcRoof, a slab the file types ROOF, or any slab of an IfcRoof that has no body of its own, each with its own `ifcClass`. Walls, curtain walls, doors, windows, slabs, roofs and rooms also carry what the file states where the host read it: `typeName`, `storey`, `isExternal`, `uValueWPerM2K`, `shgc`, `hostGlobalId`.
+Lists raw elements from linked IFC/architectural models attached to the run, optionally filtered by `ifcClass`, `discipline`, `kind`, `levelId`, `elevationMm`, `toleranceMm`, or `modelId`. `name` is the element's name in the file (its IFC class when it has none). `kind` is what it is read as: `roof` is an IfcRoof, a slab the file types ROOF, or any slab of an IfcRoof that has no body of its own, each with its own `ifcClass`. Walls, curtain walls, doors, windows, slabs, roofs and rooms also carry what the file states where the host read it: `typeName`, `storey`, `isExternal`, `uValueWPerM2K`, `shgc`, `hostGlobalId`. `disciplines` lists whose work each one is, from its class, its type's class (`typeClass`), its subtype (`predefinedType`) and the systems it is in (`systems`, the file's own or Revit's system properties): a floor is `architecture` and `structure`, a sprinkler head `fire_protection`, and an object the file doesn't tell of `["all"]`. `systems` is there only when every system named is of a known kind: a pipe with it and two disciplines is in both, one without it is in a system the file doesn't tell, so it is listed for each discipline it may be. Equipment keeps its class's disciplines and gains its systems'; a pipe, fitting or valve is its systems' alone when every one of them is known. Wiring alone says nothing of what a pipe carries: a valve on a power system gains `electrical` and is still listed for each discipline it may be. A pipe, pump or tank in no known system may be `fire_protection` too. `discipline` keeps those that may be one's, with the ones nobody can place: a part of a discipline (`fire_alarm`) also takes in what the file only says is `fire_protection`.
 
 ```ts
 model.linkedElements(filter?: LinkedElementsFilter): readonly LinkedModelElement[]
 ```
 
-Topics: linked, linked elements, linked roof, IfcRoof, roof slab, ifc, ifcClass, architecture, linkedElements
+Topics: linked, linked elements, linked roof, IfcRoof, roof slab, ifc, ifcClass, architecture, linkedElements, discipline, trade, whose work, IfcDistributionSystem, predefined type
 
 <details><summary>Example script</summary>
 
@@ -820,7 +820,7 @@ Topics: part, custom part, family, part type, equipment type
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -837,7 +837,7 @@ export default defineScript({
 
 ## ctx.calcs
 
-The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018), seismic base shear (ASCE 7-22 equivalent lateral force). Each has an id, a title, whether it reads the model, and `references`: how many reference cases check it against a value worked out some other way, by kind (`published` worked example, `hand` calculation, `other_tool`), or `{ count: 0, kinds: {} }` when none yet. Tell the person which it is. A reference case shows agreement on one input, not that the calc is right everywhere. Example `calc-reference-cases`.
+The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018), seismic base shear (ASCE 7-22 equivalent lateral force), wind MWFRS directional pressures (ASCE 7-22 Ch. 27), diaphragm unit shear and chord force, shear wall unit shear and hold-down tension, and geotechnical shallow-foundation bearing capacity, primary consolidation settlement and immediate elastic settlement. Each has an id, a title, whether it reads the model, and `references`: how many reference cases check it against a value worked out some other way, by kind (`published` worked example, `hand` calculation, `other_tool`), or `{ count: 0, kinds: {} }` when none yet. Tell the person which it is. A reference case shows agreement on one input, not that the calc is right everywhere. Example `calc-reference-cases`.
 
 ```ts
 calcs(): readonly { id: string; title: string; domain: string; summary: string; readsModel: boolean; references: { count: number; kinds: { published?: number; hand?: number; other_tool?: number } } }[]
@@ -872,7 +872,7 @@ Runs one calculation on the model as the script has it so far, and returns its v
 calc(request: { calc: string; inputs: unknown; necEdition?: "2020" | "2023"; nec_edition?: "2020" | "2023"; plumbingEdition?: string; plumbing_edition?: string; fuelGasEdition?: string; fuel_gas_edition?: string; editions?: Record<string, string>; jurisdiction?: string; state?: string }): { ok: true; run: CalcRun } | { ok: false; reason: string }
 ```
 
-Topics: calculation, calculate, code edition, NEC edition, plumbing edition, fuel gas edition, size a drain, pipe size, duct size, voltage drop, service size, pressure, calc, code has no tables, Canadian Electrical Code
+Topics: calculation, calculate, code edition, NEC edition, plumbing edition, fuel gas edition, size a drain, pipe size, duct size, voltage drop, service size, pressure, calc, code has no tables, Canadian Electrical Code, bearing capacity, consolidation settlement, immediate settlement, geotechnical
 
 <details><summary>Example script</summary>
 
@@ -910,7 +910,7 @@ Topics: apply a plan, send the plan, batch, rebalance, room template
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });
@@ -959,13 +959,13 @@ export default defineScript({
 
 ## ctx.read
 
-Reads the current model through an add-on. Refusal stops the script and explains why. Apply plan commands with ctx.editSteps. For `electrical.loads`, `electrical.check` and `electrical.feeder_proposal`, omit `nec_edition` to follow `code_of_record.electrical`, then `jurisdiction` adoption. A different explicit edition adds an override note. Without a verified NEC basis, report connected load only. A panel profile with a reason is advisory. For incomplete loads, `electrical.load_inventory` with `{ panel }` lists recorded VA and missing evidence. Never size from a subtotal. `electrical.check` covers the whole model unless given a `panel` mark, name or id. Then it checks that panel and its downstream nodes, excludes loads without circuits and returns `scope: { panel, nodes }`. The three design reads accept `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`, default all others) for lighting demand. The `dwelling_optional` method (220.82, one dwelling) requires positive floor area and hasn't been compared with the code book. Pass the answer's `rules.id` as `rules` to documents.formSchedule. Showcase E-204 compares `ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })` with `occupancy: "hospital"`. Confirm both `loadBasis.sizingVa` (profile) and `loadBasis.feederSizingVa` (125% continuous) with an engineer. They can differ on the optional profile. See `loadBasis.notes`. For `profile` (saved name or profile) and `facts` (`{ floor_area: 250 }`), see electrical.saveDemandProfile for rules and load classes and electrical.setDemandProfile for panel facts and served area. Copy `bim_script_reference({ example: "demand-profile" })`. `ctx.read("electrical.conduit_fill", { segmentId })` checks modeled EMT and supported FMC fill with recorded NEC and assigned individual conductors. It identifies missing evidence.
+Reads the current model through an add-on. Refusal stops the script and explains why. Apply plan commands with ctx.editSteps. For `electrical.loads`, `electrical.check` and `electrical.feeder_proposal`, omit `nec_edition` to follow `code_of_record.electrical`, then `jurisdiction` adoption. A different explicit edition adds an override note. Without a verified NEC basis, report connected load only. A panel profile with a reason is advisory. For incomplete loads, `electrical.load_inventory` with `{ panel }` lists recorded VA and missing evidence. Never size from a subtotal. `electrical.check` covers the whole model unless given a `panel` mark, name or id. Then it checks that panel and its downstream nodes, excludes loads without circuits and returns `scope: { panel, nodes }`. The three design reads accept `occupancy` (`dwelling`, `hospital`, `hotel`, `warehouse`, default all others) for lighting demand. The `dwelling_standard` (220.52-220.55) and `dwelling_optional` (220.82) methods require positive floor area and are unverified. The panel, feeder and transformer reads refuse an option or a given profile's field they don't know, and name it. Omit `rules` on documents.formSchedule to follow the recorded code, or pass `rules.id` to pin it. Showcase E-204 compares `ctx.read("electrical.loads", { panel: "HP-1", nec_edition: "2023" })` with `occupancy: "hospital"`, and E-210 compares following vs pinned schedules. Confirm both `loadBasis.sizingVa` (profile) and `loadBasis.feederSizingVa` (125% continuous). For `profile` (saved name or profile) and `facts` (`{ floor_area: 250 }`), see electrical.saveDemandProfile and electrical.setDemandProfile. Copy `bim_script_reference({ example: "demand-profile" })`. `ctx.read("electrical.conduit_fill", { segmentId })` checks modeled EMT and supported FMC fill with recorded NEC and assigned conductors.
 
 ```ts
 read<T = unknown>(id: string, input?: unknown): T
 ```
 
-Topics: duct size, suggest duct size, panel loads, phase totals, read, computed, catalogue, feeder size, electrical.loads, electrical.check, electrical.feeder_proposal, code_of_record, nec_edition, check one panel, check panel and downstream, occupancy, dwelling, hospital lighting, E-204, HP-1, demand method, dwelling_optional, demand factors, demand profile, profile, facts, 220.82, load calculation, conduit fill, raceway fill, installed conduit, electrical.conduit_fill, conductor area, shared raceway, NEC Chapter 9, EMT fill
+Topics: duct size, suggest duct size, panel loads, phase totals, read, computed, catalogue, feeder size, electrical.loads, electrical.check, electrical.feeder_proposal, code_of_record, nec_edition, check one panel, check panel and downstream, occupancy, dwelling, hospital lighting, E-204, E-210, HP-1, demand method, dwelling_standard, dwelling_optional, demand factors, demand profile, profile, facts, 220.82, 220.52, 220.55, following schedule, pinned schedule, load calculation, conduit fill, raceway fill, installed conduit, electrical.conduit_fill, conductor area, shared raceway, NEC Chapter 9, EMT fill
 
 <details><summary>Example script</summary>
 
@@ -1029,7 +1029,7 @@ Topics: receptacles, receptacle spacing, outlets, nec 210.52, propose devices, c
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });
@@ -1060,7 +1060,7 @@ Topics: accept, place proposed, keep some, receptacles
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "part_type"] },
   parameters: {},
   run(ctx) {
     building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });

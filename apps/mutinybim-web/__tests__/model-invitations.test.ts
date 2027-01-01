@@ -69,8 +69,8 @@ async function signUpOwner(email: string, name: string): Promise<string> {
   return cookie;
 }
 
-async function makeModel(cookie: string, name: string): Promise<string> {
-  const response = await post("/models", { name, start: "blank" }, cookie);
+async function makeModel(cookie: string, name: string, audience?: string): Promise<string> {
+  const response = await post("/models", { name, start: "blank", ...(audience && { audience }) }, cookie);
   const id = response.headers.get("location")?.match(/^\/m\/([a-z0-9-]+)/)?.[1];
   if (!id) throw new Error(`making ${name} answered ${response.status}`);
   return id;
@@ -857,6 +857,31 @@ test("an invitation email keeps names out of the subject and on one line in the 
 });
 
 describe("organization membership and model access", () => {
+  test("the private catalog checks the session, origin and organization even for a model editor", async () => {
+    const { db } = await start({}, { mailer: recordingMailer() });
+    const owner = await signUpOwner("owner@example.test", "Owner");
+    const guest = await signUpOwner("guest@example.test", "Guest");
+    const ownerId = await idOf("owner@example.test");
+    const guestId = await idOf("guest@example.test");
+    await post("/organizations", { action: "create", name: "Studio" }, owner);
+    const team = (await db.organizations.read(ownerId)).groups[0]!.id;
+    await post("/models", { name: "Studio plan", creation_key: randomUUID(), audience: `edit:${team}` }, owner);
+    const model = (await db.modelsOf(ownerId))[0]!.id;
+    await db.share({ modelId: model, userId: guestId, role: "edit", invitedBy: ownerId });
+    expect(await db.accessTo(guestId, model)).toMatchObject({ access: "edit" });
+    const catalog = (cookie: string, actor: string, origin = base) => fetch(base + "/api/organization-library", {
+      method: "POST", headers: { cookie, origin, "content-type": "application/json", "x-library-user": actor },
+      body: JSON.stringify({ action: "catalog", team }),
+    });
+    expect((await catalog("", ownerId)).status).toBe(401);
+    expect((await catalog(owner, ownerId, "https://other.example.test")).status).toBe(403);
+    expect((await catalog(guest, ownerId)).status).toBe(403);
+    expect((await catalog(guest, guestId)).status).toBe(403);
+    const response = await catalog(owner, ownerId);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({ canPublish: true, entries: [] });
+  });
+
   test("one batch, confirmed recipients only, dynamic access and independent personal shares", async () => {
     const mailer = recordingMailer();
     const { db } = await start({}, { mailer });
@@ -869,7 +894,7 @@ describe("organization membership and model access", () => {
     const org = (cookie: string, form: Record<string, string>) => post("/organizations", form, cookie);
     expect((await org(owner, { action: "create", name: "Studio" })).status).toBe(303);
     const team = (await db.organizations.read(ownerId)).groups[0]!.id;
-    expect(await (await get("/models", owner)).text()).toContain(`edit:${team}`);
+    expect(await (await get("/models", owner)).text()).toContain(`company:${team}`);
     expect((await org(cam, { action: "invite", team, emails: "outsider@example.test" })).status).toBe(409);
     expect((await org(owner, { action: "invite", team, emails: "bea@example.test, broken" })).status).toBe(400);
     expect((await org(owner, { action: "invite", team, emails: "Bea@example.test, bea@example.test\ncam@example.test" })).status).toBe(303);
@@ -901,7 +926,7 @@ describe("organization membership and model access", () => {
     expect((await post(`/models/${id}/share`, personal, bea)).status).toBe(200);
     const [pending] = await db.invitations.inbox(personal.email);
     expect(pending).toMatchObject({ model_id: id, invited_by: beaId, role: "edit" });
-    const privateId = await makeModel(bea, "Personal");
+    const privateId = await makeModel(bea, "Personal", "personal");
     expect(await db.accessTo(ownerId, privateId)).toBeNull();
     const route = `/models/${privateId}/organizations`;
     const share = { team, grant: "view", previous: "" };
@@ -930,6 +955,46 @@ describe("organization membership and model access", () => {
     expect((await post("/models", request, owner)).status).toBe(409);
     expect((await db.organizations.read(ownerId, id)).groups[0]?.grant).toBeNull();
     expect(await db.modelsOf(ownerId)).toHaveLength(1);
+  }, 30_000);
+
+  test("the roles form validates all columns, saves unchecked boxes and rejects stale changes", async () => {
+    const { db } = await start();
+    const owner = await signUpOwner("owner@example.test", "Owner");
+    const peer = await signUpOwner("member@example.test", "Member");
+    const ownerId = await idOf("owner@example.test");
+    const person = await idOf("member@example.test");
+    const org = async (cookie: string, data: Record<string, string> | URLSearchParams) =>
+      (await post("/organizations", data, cookie)).status;
+    expect(await org(owner, { action: "create", name: "Workshop Studio" })).toBe(303);
+    const team = (await db.organizations.read(ownerId)).groups[0]!.id;
+    expect(await org(owner, { action: "invite", team, emails: "member@example.test" })).toBe(303);
+    expect(await org(peer, { action: "accept", id: (await db.organizations.read(person)).inbox[0]!.id })).toBe(303);
+    const roles = new URLSearchParams({ action: "roles", team, previous: "null", admin: "publish" });
+    roles.append("admin", "share");
+    roles.append("includedRole", "admin");
+    roles.append("includedRole", "manager");
+    expect(await org(owner, roles)).toBe(400);
+    roles.append("includedRole", "member");
+    expect(await org(owner, roles)).toBe(400); // Previous form has no cover checkbox.
+    for (const task of ["invite", "remove", "share", "publish"]) roles.append("includedCapability", task);
+    expect(await org(owner, roles)).toBe(400);
+    roles.append("includedCapability", "covers");
+    roles.append("manager", "covers");
+    expect(await org(peer, roles)).toBe(409);
+    expect(await org(owner, roles)).toBe(303);
+    expect(await org(owner, roles)).toBe(409);
+    const { members } = await db.organizations.read(ownerId, undefined, true);
+    const member = members.find(m => m.id === person)!;
+    expect(member.policy).toEqual({ admin: ["publish", "share"], manager: ["covers"], member: [] });
+    const older = new URLSearchParams(roles);
+    older.set("previous", JSON.stringify(member.policy));
+    older.delete("manager");
+    older.delete("includedCapability");
+    expect(await org(owner, older)).toBe(400);
+    const assign = { action: "assignRole", team, person, since: member.since, previous: "member:", role: "admin" };
+    expect(await org(owner, { ...assign, policy: "null" })).toBe(409);
+    expect(await org(owner, { ...assign, policy: JSON.stringify(member.policy) })).toBe(303);
+    expect(await (await get("/organizations", peer)).text()).toContain("You’re an admin");
   }, 30_000);
 
   test("admin delegation is scoped, versioned and independent of the model owner's consent", async () => {
@@ -963,7 +1028,7 @@ describe("organization membership and model access", () => {
     expect(await org(cam, { ...fields(beaId), action: "remove" })).toBe(409);
     expect(await org(cam, { action: "invite", team, emails: "test@example.test" })).toBe(303);
     expect((await roster(camId)).pending).toHaveLength(1);
-    const model = await makeModel(owner, "Plan");
+    const model = await makeModel(owner, "Plan", "personal");
     const route = `/models/${model}/organizations`;
     const delegate = { team, action: "delegate", previous: "view" };
     expect((await post(route, delegate, owner)).status).toBe(409);

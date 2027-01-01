@@ -212,6 +212,22 @@ describe("bim-script branches kit (#672)", () => {
     });
   });
 
+  it("emits an exact-id reopen and refuses Main, display names and composite ids", async () => {
+    const reopen = (target: string) => runScript(
+      defineScript({ kind: "layout", reads: {}, parameters: {}, run: ctx => branches.reopen(ctx, { target }) }),
+      { slice: sliceModel(baseModel(5), {}, [], [], {}, { branch: null, branches: KNOWN_BRANCHES }), values: {}, scriptHash: "sha256:branch-reopen" },
+    );
+    const result = await reopen(" br-opt-a ");
+    expect(parseScriptOutput(result)).toEqual({
+      kind: "branch_action", label: 'Reopen branch "br-opt-a"', branchAction: { action: "reopen", target: "br-opt-a" },
+    });
+    for (const target of ["MAIN", "other~br-opt-a", "Option A"]) {
+      await expect(reopen(target)).rejects.toThrow(/closed branch id/i);
+      expect(() => parseScriptOutput({ ...result, branchAction: { action: "reopen", target } })).toThrow();
+    }
+    expect(searchReference("reopen branch", 3).map(h => h.name)).toContain("branches.reopen");
+  });
+
   describe("branches.close (#1244)", () => {
     const slice = () => sliceModel(baseModel(5), {}, [], [], {}, { branch: null, branches: KNOWN_BRANCHES });
     const closeScript = (spec: Parameters<typeof branches.close>[1]) =>
@@ -290,8 +306,32 @@ describe("bim-script branches kit (#672)", () => {
     await runBad((ctx) => branches.checkout(ctx, { target: "" }));
     await runBad((ctx) => branches.checkout(ctx, { target: "bad\tbranch" }));
     await runBad((ctx) => branches.proposeMerge(ctx, { summary: "   " }));
+    await runBad((ctx) => branches.proposeMerge(ctx, { target: "   " }));
+    await runBad((ctx) => branches.proposeMerge(ctx, { target: "bad\nname" }));
     await runBad((ctx) => branches.rebaseFromMain(ctx, { summary: "   " }));
     await runBad((ctx) => branches.rebaseFromMain(ctx, { summary: "bad\nline" }));
+  });
+
+  it("supports an explicit sibling destination target on branches.proposeMerge (#1436)", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        branches.proposeMerge(ctx, { target: "  Option B  ", summary: "Sync Option A into Option B" });
+      },
+    });
+    const out = await runScript(script, {
+      slice: sliceModel(baseModel(5), {}, [], [], {}, { branch: KNOWN_BRANCHES[0], branches: KNOWN_BRANCHES }),
+      values: {},
+      scriptHash: "sha256:propose-sibling",
+    });
+    expect(out).toMatchObject({
+      kind: "branch_action",
+      branchAction: { action: "propose_merge", target: "Option B", summary: "Sync Option A into Option B" },
+    });
+    expect(parseScriptOutput(out)).toEqual(out);
+    expect(checkScriptOutput(baseModel(5), out)).toMatchObject({ kind: "branch_action", ok: true, problems: [] });
   });
 
   it("enforces mutual exclusion between branch actions and model edits, and allows at most one branch action per script", async () => {
@@ -357,7 +397,11 @@ describe("bim-script branches kit (#672)", () => {
   });
 
   it("surfaces branches kit functions and recipe in reference search and kitDeclarations", () => {
-    const hits = searchReference("branch", 20).map((h) => h.name);
+    // A namespace search lists its functions first. Ask for one more hit for the recipe.
+    const functions = searchReference("branches.*").map(hit => hit.name);
+    const hits = searchReference("branch", functions.length + 1).map(hit => hit.name);
+    expect(hits.slice(0, functions.length).sort()).toEqual(functions.sort());
+    expect(hits[functions.length]).toBe("Hosted model branching");
     expect(hits).toEqual(
       expect.arrayContaining([
         "branches.current",
@@ -366,7 +410,7 @@ describe("bim-script branches kit (#672)", () => {
         "branches.checkout",
         "branches.proposeMerge",
         "branches.rebaseFromMain",
-        "Hosted model branching",
+        "branches.modelAccess",
       ]),
     );
     expect(searchReference("close branch", 3).map((h) => h.name)).toContain("branches.close");
@@ -377,5 +421,91 @@ describe("bim-script branches kit (#672)", () => {
     expect(dts).toContain("BranchRebaseFromMainSpec");
     expect(dts).toContain("BranchCloseSpec");
     expect(dts).toContain("close(ctx: ScriptContext, spec: BranchCloseSpec): void;");
+    expect(dts).toContain("BranchReviewRulesSpec");
+    expect(dts).toContain("setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void;");
+  });
+
+  it("requires a separate Main change to include unattended merges and pins the current setting", async () => {
+    const model = { ...baseModel(), settings: { ...DEFAULT_SETTINGS, branchApprovals: "none" as const } };
+    const setScript = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        ctx.report("before", branches.approvals(ctx));
+        branches.setApprovals(ctx, { approvals: "none_including_merges" });
+      },
+    });
+    const run = (branch: SliceBranchInfo | null) => runScript(setScript, {
+      slice: sliceModel(model, {}, [], [], {}, { branch, branches: KNOWN_BRANCHES }),
+      values: {},
+      scriptHash: "sha256:merge-approvals",
+    });
+    const output = await run(null);
+    expect(output).toMatchObject({
+      kind: "edits",
+      report: [{ label: "before", value: "none" }],
+      batches: [{ commands: [{ type: "set_branch_approvals", approvals: "none_including_merges", expected: "none" }] }],
+    });
+    await expect(run(KNOWN_BRANCHES[0]!)).rejects.toThrow("the rule is set on Main");
+    expect(kitDeclarations()).toContain('"none_including_merges"');
+    expect(searchReference("yolo merge")[0]?.name).toBe("branches.setApprovals");
+  });
+
+  it("supports branches.reviewRules, branches.setReviewRules, confirm on proposeMerge, and rank 1-2 discovery (#4417)", async () => {
+    const mainSlice = sliceModel(baseModel(), {}, [], [], {}, { branch: null, branches: KNOWN_BRANCHES });
+    const setScript = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        ctx.report("before", branches.reviewRules(ctx));
+        branches.setReviewRules(ctx, { autoSubmitBranches: ["agent/*", "Option ?"] });
+      },
+    });
+    const setOut = await runScript(setScript, { slice: mainSlice, values: {}, scriptHash: "sha256:rev-rules" });
+    expect(setOut.kind).toBe("edits");
+    expect(setOut.report).toEqual([{ label: "before", value: { autoSubmitBranches: [] } }]);
+    if (setOut.kind === "edits") {
+      expect(setOut.batches[0]?.commands).toEqual([
+        { type: "set_branch_review_rules", autoSubmitBranches: ["agent/*", "Option ?"], expected: [] },
+      ]);
+    }
+
+    // Refused on a branch
+    const branchSlice = sliceModel(baseModel(), {}, [], [], {}, {
+      branch: { id: "br-1", name: "agent/one", state: "open", baseRevision: 1 },
+      branches: KNOWN_BRANCHES,
+    });
+    await expect(runScript(setScript, { slice: branchSlice, values: {}, scriptHash: "sha256:rev-branch" })).rejects.toThrow(
+      "the rule is set on Main",
+    );
+
+    // confirm: true on proposeMerge is preserved in branchAction output
+    const confirmPropose = defineScript({
+      kind: "layout",
+      reads: {},
+      parameters: {},
+      run(ctx) {
+        branches.proposeMerge(ctx, { summary: "Ask first", confirm: true });
+      },
+    });
+    const proposeOut = await runScript(confirmPropose, { slice: branchSlice, values: {}, scriptHash: "sha256:confirm" });
+    expect(proposeOut).toMatchObject({
+      kind: "branch_action",
+      branchAction: { action: "propose_merge", summary: "Ask first", confirm: true },
+    });
+
+    // Natural queries find branches.setReviewRules at rank 1-2
+    for (const query of [
+      "auto submit branch review",
+      "automatic review submission",
+      "branch review rules",
+      "update review automatically",
+      "submit review without confirmation",
+    ]) {
+      const top2 = searchReference(query, 2).map((h) => h.name);
+      expect(top2).toContain("branches.setReviewRules");
+    }
   });
 });

@@ -1,5 +1,7 @@
 import { STARTER_WALL_BOX_GEOMETRY, STARTER_WALL_BOX_PARAMS } from "@permitzip/bim-kernel";
 import type { ClearanceZone, Dim, ParamDef, PartConnector, PartPrimitive, PartTypeDefinition, SymbolPrimitive, LibraryEntry } from "@permitzip/bim-kernel";
+import { dimmerModifier } from "./dimmer-modifier";
+import { sourcePortTypes } from "./source-ports";
 import { DISCONNECT_STOCK } from "./disconnect-stock";
 import { ELECTRICAL_MATERIAL } from "../materials";
 import { dedicatedSpaceZone } from "../calc/working-space";
@@ -135,23 +137,27 @@ function duplexSymbol(subscript?: string): SymbolPrimitive[] {
 
 /** Paper-mm offset (in the switch's local frame, +y into room) of a switch's small letter from the centre of its "S": 3 and 4 sit low (subscript). */
 const SWITCH_SUBSCRIPT_OFFSET: readonly [number, number] = [1.15, -0.75];
-/** Paper-mm offset of the dimmer's "D" from the centre of its "S": raised so the D reads as a superscript, its baseline above the S's middle. */
-const SWITCH_SUPERSCRIPT_OFFSET: readonly [number, number] = [1.15, 0.85];
 
 /**
  * ANSI/NEC paper-scaled wall-mounted switch ($): perpendicular stem touches wall face (y = 0) and the entire
  * switch symbol (stem, "S", slash, and optional modifier letter) rotates as one unit with the part so wall-hosted
- * switches orient cleanly on every wall angle while preserving real text glyphs. `position` puts the letter low
- * (3-way, 4-way) or high (dimmer).
+ * switches orient cleanly on every wall angle while preserving real text glyphs. The dimmer D sits high and the 3 and 4 sit low.
  */
-function switchSymbol(letter?: string, position: "subscript" | "superscript" = "subscript"): SymbolPrimitive[] {
-  const offset = position === "superscript" ? SWITCH_SUPERSCRIPT_OFFSET : SWITCH_SUBSCRIPT_OFFSET;
-  return [
+function switchSymbol(letter?: "3" | "4" | "D"): SymbolPrimitive[] {
+  const symbol: SymbolPrimitive[] = [
     { kind: "line", from: [0, 0], to: [0, 1.45], pen: "medium", units: "paper" },
     { kind: "text", at: [0, 3.0], text: "S", heightMm: 2.5, mask: true, orientation: "with_part", units: "paper" },
     { kind: "line", from: [0.32, 1.65], to: [-0.32, 4.35], pen: "medium", units: "paper" },
-    ...(letter ? [{ kind: "text" as const, at: [0, 3.0] as [number, number], uprightOffset: [offset[0], offset[1]] as [number, number], text: letter, heightMm: 1.4, anchor: "start" as const, orientation: "with_part" as const, units: "paper" as const }] : []),
   ];
+  if (letter === "D") {
+    symbol.push(dimmerModifier(3, "with_part"));
+  } else if (letter) {
+    symbol.push({
+      kind: "text", at: [0, 3], uprightOffset: [...SWITCH_SUBSCRIPT_OFFSET], text: letter,
+      heightMm: 1.4, anchor: "start", orientation: "with_part", units: "paper",
+    });
+  }
+  return symbol;
 }
 
 const CONTROL_PROTOCOLS = ["line_voltage", "0-10v", "dali", "low_voltage"];
@@ -185,6 +191,12 @@ function equipmentConnections(version: string, revision: 1 | 2): LibraryEntry[] 
 }
 
 export function electricalStarterTypes(version: string): LibraryEntry[] {
+  const starters = originalStarters(version);
+  const current = sourcePortTypes(starters);
+  return [...starters.filter(t => !current.replaced.has(t.id)), ...current.entries];
+}
+
+function originalStarters(version: string): LibraryEntry[] {
   const SWITCH: LibraryEntry = {
     id: "builtin:switch-single-pole@1",
     definition: {
@@ -251,7 +263,7 @@ export function electricalStarterTypes(version: string): LibraryEntry[] {
       instanceParams: [text("circuit", "Circuit"), text("switch_leg", "Controls"), controlTypeParam("0-10v")],
       connectors: [wallBoxPower(p("voltage"), 1, 0)],
       geometry: STARTER_WALL_BOX_GEOMETRY,
-      symbol: switchSymbol("D", "superscript"),
+      symbol: switchSymbol("D"),
       tagFields: ["circuit"],
       source: source(version),
     },
@@ -420,7 +432,9 @@ function makeupAirUnit(version: string): LibraryEntry {
 export function supersededElectricalStarterTypes(version: string): LibraryEntry[] {
   const original = cabinetV1Types(version);
   const stacks = distributionTypes(version, 1).filter(t => t.id.startsWith("builtin:meter-stack-"));
-  return [makeupAirUnitV1(version), ...original, ...original.map((t) => mountedCabinet(t, 2)), ...equipmentConnections(version, 1), ...stacks];
+  const previous = originalStarters(version);
+  const { replaced } = sourcePortTypes(previous);
+  return [makeupAirUnitV1(version), ...original, ...original.map((t) => mountedCabinet(t, 2)), ...equipmentConnections(version, 1), ...stacks, ...previous.filter(t => replaced.has(t.id))];
 }
 
 const choice = (name: string, label: string, choices: string[]): ParamDef => ({ name, label, kind: "choice", choices });
@@ -634,7 +648,7 @@ function distributionTypes(version: string, stackRevision: 1 | 2 = 2): LibraryEn
     id,
     definition: {
       familyName: fused ? "Disconnect switch, fused" : "Disconnect switch, non-fused",
-      typeName: `${amps}A 600V 3P${fused ? `, ${fuseA}A fuses` : ""}, ${enclosure}${voltage === 208 ? ", 208Y/120V system" : ""}`,
+      typeName: `${amps}A 600V 3P${fused ? `, ${fuseA}A fuses` : ""}, ${enclosure}${voltage === 208 ? ", 208Y/120V system" : voltage === 400 ? ", 400Y/230V system" : ""}`,
       category: "electrical_equipment",
       typeParams: [length("width", "Width"), length("height", "Height"), length("depth", "Depth"), num("bus_rating", "Switch rating", "a"), num("voltage", "System voltage", "v"), choice("phases", "Phases", ["1", "3"]), choice("enclosure", "Enclosure", ["NEMA 1", "NEMA 3R", "NEMA 4X"]), ...(fused ? [num("fuse_rating", "Fuses", "a")] : [])],
       typeValues: { width: 8 * IN, height: 14 * IN, depth: 5 * IN, bus_rating: amps, voltage, phases: "3", enclosure, ...(fused && fuseA !== null ? { fuse_rating: fuseA } : {}) },
@@ -727,6 +741,7 @@ function distributionTypes(version: string, stackRevision: 1 | 2 = 2): LibraryEn
   return [
     panel("builtin:panelboard-225-mcb@1", "Panelboard, surface", "225A 208Y/120V 42 circuit, main breaker", 208, "3", 42, 225, "225A MCB", [20, 60, 5.75]),
     panel("builtin:panelboard-225-480-mcb@1", "Panelboard, surface", "225A 480Y/277V 42 circuit, main breaker", 480, "3", 42, 225, "225A MCB", [20, 60, 5.75]),
+    panel("builtin:panelboard-250-400-mcb@1", "Panelboard, surface", "250A 400Y/230V 36 circuit, main breaker", 400, "3", 36, 250, "250A MCB", [20, 60, 5.75]),
     panel("builtin:panelboard-125-208-1ph@1", "Panelboard, load center", "125A 120/208V 1-phase 3-wire 30 circuit, main breaker", 208, "1", 30, 125, "125A MCB", [14.25, 30, 4]),
     SWBD_SECTIONS,
     meterStack(4, 400, [18, 64, 8]),

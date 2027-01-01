@@ -4,15 +4,28 @@ import { z } from "zod";
 import { managedUploadTarget } from "./upload-target";
 import type { ObjectRange, ObjectStore } from "@permitzip/bim-object-store";
 import { valueOrThrow } from "@permitzip/bim-object-store/result";
+import type { ModelAccess } from "./db";
+import { canReadUpload, missingFolderSchema, uploadAudience, uploadFolders, type UploadAudience } from "./upload-folders";
 import type { PersonalBuckets } from "./personal-buckets";
 import type { ManagedFiles } from "./managed-files";
 import { RestError, type WebRest } from "./db-supabase";
 import { bytesOf, eachOnce, isContentDigest, matching, type ContentFile, type ContentKept, type ModelContent } from "./model-content";
 import type { StoredLibraryBlob } from "./library-asset-store";
 
-export const categories = { ifc: "IFC files", drawing: "CAD & PDF drawings", media: "Flythroughs & audio", asset: "3D assets & images" };
+export const MAX_UPLOAD_BYTES = 512 * 1024 ** 2;
+export const MAX_IFC_BYTES = 150 * 1024 ** 2;
+export const MAX_BRIEF_BYTES = 1 * 1024 ** 2;
+
+export const categories = {
+  ifc: "IFC files",
+  drawing: "CAD & PDF drawings",
+  brief: "Plain-text briefs",
+  media: "Flythroughs & audio",
+  asset: "3D assets & images",
+};
 const formats = {
   ifc: "ifc", dwg: "drawing", dxf: "drawing", pdf: "drawing",
+  txt: "brief",
   webm: "media", mp4: "media", ogg: "media", mp3: "media",
   exr: "asset", png: "asset", jpg: "asset", jpeg: "asset", webp: "asset", glb: "asset",
 } as const;
@@ -21,22 +34,45 @@ const extension = (name: string) => name.split(".").at(-1)?.toLowerCase() ?? "";
 export const mediaType = (name: string) => playable.get(extension(name));
 export const acceptUploads = Object.keys(formats).map(ext => "." + ext).join(",");
 const bytes = z.number().int().nonnegative();
-const categoryNames = ["ifc", "drawing", "media", "asset"] as const;
+const categoryNames = ["ifc", "drawing", "brief", "media", "asset"] as const;
+export { canReadUpload, uploadAudience, type UploadAudience };
+export const uploadAudienceChange = z.object({ audience: uploadAudience, confirm: z.boolean().optional() });
+/** Plain-text briefs must be non-empty UTF-8 within the brief limit and free of NUL or binary control bytes. */
+export function isValidPlainText(data: Uint8Array): boolean {
+  if (data.byteLength === 0 || data.byteLength > MAX_BRIEF_BYTES) return false;
+  for (const byte of data) {
+    if (byte === 0x00 || (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0c && byte !== 0x0d) || byte === 0x7f) {
+      return false;
+    }
+  }
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(data);
+    return true;
+  } catch {
+    return false;
+  }
+}
 const usage = z.object({ quota: bytes.positive(), used: bytes, reserved: bytes, categories: z.partialRecord(z.enum(categoryNames), bytes) });
 export type Usage = z.infer<typeof usage> & { destination?: string | null };
 const row = z.object({
   id: z.uuid(), model_id: z.string(), size_bytes: bytes.positive(), name: z.string(),
   category: z.enum(categoryNames), storage_backend_id: z.string(), committed: z.boolean(),
+  audience: uploadAudience.default("all"), folder_id: z.uuid().nullable().optional(),
 });
 export type Upload = z.infer<typeof row>;
 export const uploadInput = z.object({
   name: z.string().trim().min(1).max(200).regex(/^[^/\\\x00-\x1f\x7f]+\.[a-z0-9]+$/i),
-  size: bytes.positive().max(512 * 1024 ** 2),
-}).transform(({ name, size }) => {
+  size: bytes.positive().max(MAX_UPLOAD_BYTES),
+  audience: uploadAudience.default("all"),
+}).transform(({ name, size, audience }) => {
   const ext = extension(name);
   const category = Object.entries(formats).find(([key]) => key === ext)?.[1];
-  return { name, size, category };
-}).refine(({ category, size }) => category && (category !== "ifc" || size <= 150 * 1024 ** 2));
+  return { name, size, category, audience };
+}).refine(({ category, size }) =>
+  category
+  && (category !== "ifc" || size <= MAX_IFC_BYTES)
+  && (category !== "brief" || size <= MAX_BRIEF_BYTES),
+);
 
 /** A malformed, multiple or unsatisfiable range gets a 416, never the whole object. */
 export function byteRange(header: string, total: number): ObjectRange | null {
@@ -55,7 +91,7 @@ export type UploadBackend = {
 } & ({ store: ObjectStore; managed?: never } | { managed: ManagedFiles; store?: never });
 export type HostedUploads = ReturnType<typeof createUploads>;
 /** What the web routes use. A host's own uploads needn't keep the files a model's records name. */
-export type WebUploads = Omit<HostedUploads, "content" | "contentReady" | "savePdf"> & Partial<Pick<HostedUploads, "savePdf">>;
+export type WebUploads = Omit<HostedUploads, "content" | "contentReady" | "savePdf" | "folders"> & Partial<Pick<HostedUploads, "savePdf" | "folders">>;
 /** What `web_reserve_model_content` names every file a model's records name, so it is never taken for an upload. No upload can have it: theirs have a dot. */
 const NOT_CONTENT = "neq.model-content";
 /** PostgREST's answers for a function, and a column, that the database doesn't have. */
@@ -73,11 +109,12 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
     if (!store) throw new Error("The original upload backend is unavailable.");
     return store;
   }
-  async function reserve(user: string, model: string | null, name: string, size: number, category: string, blob?: string, backendId = current.id) {
+  async function reserve(user: string, model: string | null, name: string, size: number, category: string, blob?: string, backendId = current.id, audience: UploadAudience = "all") {
     const id = randomUUID();
     const result = await db.rpc("web_reserve_upload", {
       p_id: id, p_user: user, p_model: model, p_backend: backendId,
       p_name: name, p_size: size, p_category: category, p_blob: blob ?? null,
+      p_audience: audience,
     });
     return { id, result };
   }
@@ -195,6 +232,7 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
   };
   return {
     content,
+    folders: uploadFolders(db),
     /** Whether the database can hold files a model's records name. When it can't, the log says what to do. */
     contentReady: () => orOff(false, async () => { await db.selectRows("storage_uploads", { select: "content_digest", limit: "1" }); return true; }),
     open,
@@ -204,23 +242,51 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
       const [stats, bucket] = await Promise.all([db.rpc("web_upload_usage", { p_user: user }), personal?.active(user)]);
       return { ...usage.parse(stats), destination: personal ? bucket?.label ?? null : undefined };
     },
-    async list(model: string, page = 0) {
-      return row.array().parse(await db.selectRows("storage_uploads", {
-        model_id: "eq." + model, committed: "is.true", name: NOT_CONTENT, order: "created_at.desc,id", limit: "101", offset: String(page * 100),
-      }));
+    // Undefined keeps the existing flat catalogue used by file pickers. Null is the root.
+    async list(model: string, access: ModelAccess, page = 0, folderId?: string | null) {
+      const scope = folderId == null ? folderId : z.uuid().parse(folderId);
+      const query = {
+        model_id: "eq." + model,
+        committed: "is.true",
+        name: NOT_CONTENT,
+        ...(access === "view" ? { audience: "eq.all" } : {}),
+        order: "created_at.desc,id",
+        limit: "101",
+        offset: String(page * 100),
+      };
+      let rows: readonly unknown[];
+      try {
+        rows = await db.selectRows("storage_uploads", scope === undefined ? query : {
+          ...query, folder_id: scope === null ? "is.null" : "eq." + scope,
+        });
+      } catch (error) {
+        if (scope === undefined || !missingFolderSchema(error)) throw error;
+        if (scope !== null) return [];
+        rows = await db.selectRows("storage_uploads", query);
+      }
+      return row.array().parse(rows).filter(item => canReadUpload(item.audience, access)
+        && (scope === undefined || (item.folder_id ?? null) === scope));
     },
-    async find(model: string, id: string, uploader?: string) {
-      const item = await db.selectOne("storage_uploads", { id: "eq." + id, model_id: "eq." + model, name: NOT_CONTENT,
-        ...(uploader ? { user_id: "eq." + uploader } : { committed: "is.true" }) });
-      return item ? row.parse(item) : null;
+    async find(model: string, id: string, access: ModelAccess, uploader?: string) {
+      if (uploader && access === "view") return null;
+      const item = await db.selectOne("storage_uploads", {
+        id: "eq." + id,
+        model_id: "eq." + model,
+        name: NOT_CONTENT,
+        ...(uploader ? { user_id: "eq." + uploader } : { committed: "is.true" }),
+        ...(access === "view" ? { audience: "eq.all" } : {}),
+      });
+      if (!item) return null;
+      const parsed = row.parse(item);
+      return canReadUpload(parsed.audience, access) ? parsed : null;
     },
     /** Publish already approved PDF bytes without ever handing the assistant a signed storage URL. */
-    async savePdf(user: string, model: string, name: string, bytes: Uint8Array, authorized: () => Promise<boolean>) {
-      const input = uploadInput.parse({ name, size: bytes.byteLength });
+    async savePdf(user: string, model: string, name: string, bytes: Uint8Array, authorized: () => Promise<boolean>, audience: UploadAudience = "all") {
+      const input = uploadInput.parse({ name, size: bytes.byteLength, audience });
       if (!/\.pdf$/i.test(input.name) || input.category !== "drawing" || !await authorized()) return null;
       const bucket = await personal?.active(user);
       const selected = bucket ? await backend("personal-" + bucket.id) : current;
-      const { id, result } = await reserve(user, model, input.name, input.size, input.category, undefined, selected.id);
+      const { id, result } = await reserve(user, model, input.name, input.size, input.category, undefined, selected.id, input.audience);
       if (result !== "reserved") return result === "full" ? "full" as const : null;
       let saved = false;
       try {
@@ -242,7 +308,7 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
       if (!input.category) return null;
       const bucket = await personal?.active(user);
       const selected = bucket ? await backend("personal-" + bucket.id) : current;
-      const { id, result } = await reserve(user, model, input.name, input.size, input.category, undefined, selected.id);
+      const { id, result } = await reserve(user, model, input.name, input.size, input.category, undefined, selected.id, input.audience);
       if (result !== "reserved") return result === "full" ? "full" : null;
       if (selected.managed) return managedUploadTarget(model, id);
       if (!selected.store.signPutUrl) throw new Error("This file storage can't make upload links. Connect storage that can sign uploads.");
@@ -261,12 +327,28 @@ export function createUploads(db: WebRest, current: UploadBackend, previous: rea
       if (!managed || size !== item.size_bytes) return false;
       return managed.put(id, size, body, async () => !!await lookup() && await authorized());
     },
-    async finish(user: string, item: Upload, authorized: () => Promise<boolean>) {
+    async finish(user: string, item: Upload, authorized: () => Promise<boolean>): Promise<"ok" | "invalid_text" | "refused"> {
       const { store, managed } = await backend(item.storage_backend_id);
       const complete = managed ? await managed.complete(item.id, item.size_bytes)
         : valueOrThrow(await store.head(item.id))?.sizeBytes === item.size_bytes;
-      if (!complete || !await authorized()) return false;
-      return commit(user, item.id, item.storage_backend_id, item.size_bytes);
+      if (!complete || !await authorized()) return "refused";
+      if (item.category === "brief") {
+        const bytes = await contentBytes(item);
+        if (!bytes || bytes.byteLength !== item.size_bytes || !isValidPlainText(bytes)) return "invalid_text";
+        if (!await authorized()) return "refused";
+      }
+      return (await commit(user, item.id, item.storage_backend_id, item.size_bytes)) ? "ok" : "refused";
+    },
+    async setAudience(user: string, model: string, id: string, audience: UploadAudience, authorized: () => Promise<boolean>) {
+      if (!await authorized()) return "denied" as const;
+      const found = await db.selectOne("storage_uploads", {
+        id: "eq." + id, model_id: "eq." + model, name: NOT_CONTENT, committed: "is.true",
+      });
+      if (!found) return "missing" as const;
+      if (!await authorized()) return "denied" as const;
+      return z.enum(["updated", "missing", "denied"]).parse(await db.rpc("web_set_upload_audience", {
+        p_id: id, p_user: user, p_model: model, p_audience: audience,
+      }));
     },
     async cancel(user: string, model: string, id: string) {
       // A cancelled browser PUT can still complete. Hold its charge until the

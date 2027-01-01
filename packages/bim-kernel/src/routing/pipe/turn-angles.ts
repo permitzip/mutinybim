@@ -119,8 +119,11 @@ export function isSlopeAt(v: RunPoint, angles: readonly number[]): boolean {
   return angles.some((a) => a > 0 && a < 90 && Math.abs(Math.abs(v.z) - plan * Math.tan((a * Math.PI) / 180)) < 0.01 * Math.max(1, plan / 1000));
 }
 
+/** A leg at one of the slopes elbows are usually made for (`OFFSET_SLOPES`), which every app version takes. */
+export const isListedSlope = (v: RunPoint): boolean => isSlopeAt(v, OFFSET_SLOPES);
+
 /** "45° or 90°", "22½°, 45°, 60° or 90°". */
 export function turnAnglesWords(angles: readonly number[]): string {
-  const w = angles.map((a) => (a === 22.5 ? "22½°" : `${a}°`));
+  const w = angles.map((a) => (a % 1 === 0.5 ? `${Math.floor(a)}½°` : `${a}°`));
   return w.length <= 1 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} or ${w[w.length - 1]}`;
 }

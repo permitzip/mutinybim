@@ -20,7 +20,8 @@ import { PROPOSE_WORDS, type ImportReportView, type ProposeProgress, type Propos
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { fetchProposalProgressFrom, fetchProposeStateFrom, startProposalFrom, stopProposalFrom } from './propose-api'
 import { ImportPreview } from './ImportPreview'
-import { ImportObjectEvidence } from './ImportObjectEvidence'
+import { rememberImportUndo } from '../model-session'
+import { ImportObjectEvidence, type ImportPlacementRepairPort } from './ImportObjectEvidence'
 import { PipeMaterialChoices } from './PipeMaterialChoices'
 import type { ProposalObjectFocus } from './proposal-object-focus'
 
@@ -69,7 +70,7 @@ export function ProposeChangesDialog({
 }
 
 function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { readonly projectId: string; readonly reference: { readonly id: string; readonly label: string }; readonly set?: PackSet; readonly onClose: () => void; readonly onInspectObject?: (target: ProposalObjectFocus) => void }) {
-  const ifcImport = useEditorHost().data.ifcImport
+  const { data: { ifcImport }, identity: { userId } } = useEditorHost()
   const { router, pathname, searchParams } = useEditorNavigation()
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
   const [accepted, setAccepted] = useState(false)
@@ -113,6 +114,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
         .then((progress) => {
           if (cancelled) return
           setPollError(null)
+          if (progress.status === 'done' && progress.report?.firstSave) rememberImportUndo(progress.report.firstSave, userId, progress.report.source.label)
           setPhase((p) => {
             if (p.kind !== 'running' || p.runId !== runId) return p
             if (p.offers && progress.report && p.offers.source.id !== progress.report.source.id) {
@@ -134,7 +136,7 @@ function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { 
       cancelled = true
       clearTimeout(timer)
     }
-  }, [ifcImport, live, tick, projectId, reference.id, runId, jobId])
+  }, [ifcImport, live, tick, projectId, reference.id, runId, jobId, userId])
 
   async function start(state: ProposeState, retry?: ReviewSelection) {
     const report = running?.progress?.report
@@ -406,9 +408,9 @@ function noteSentences(notes: readonly string[]) {
 }
 
 /** What converted and what stays as the linked model, by kind, with the reasons. */
-export function ImportReport({ report, focus, retrySizes }: { readonly report: ImportReportView; readonly retrySizes?: PipeSizeRetry; readonly focus?: {
+export function ImportReport({ report, focus, retrySizes, repair }: { readonly report: ImportReportView; readonly retrySizes?: PipeSizeRetry; readonly focus?: {
   readonly branchId: string; readonly inspect: (target: ProposalObjectFocus) => void
-} }) {
+}; readonly repair?: ImportPlacementRepairPort }) {
   const left = report.classes.filter((c) => c.linked.length > 0)
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="propose-report">
@@ -463,7 +465,7 @@ export function ImportReport({ report, focus, retrySizes }: { readonly report: I
           )}
         </section>
       )}
-      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} focus={focus ? { ...focus, sourceVersion: report.source.id } : undefined} />}
+      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} focus={focus ? { ...focus, sourceVersion: report.source.id } : undefined} repair={repair} />}
     </div>
   )
 }

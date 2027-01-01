@@ -145,7 +145,8 @@ jobs:
     # most people run, and the Main CI report opens an issue when that fails.
     # To go back to x64 everywhere, make this line `runs-on: ubuntu-latest`. The workers follow.
     runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || 'ubuntu-26.04-arm' }}
-    timeout-minutes: 30
+    # x64 is slower, and a shard that is cut off can never report a pass or a failure.
+    timeout-minutes: ${{ github.event_name == 'push' && 60 || 30 }}
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
@@ -153,7 +154,7 @@ jobs:
         # refresh it with `node tools/jest/durations.cjs --from-ci`).
         # The "Unit tests" job below passes only when every shard passed, whatever their number.
         # Recent x64 runs on main had about 700 minutes of suites, two workers per runner.
-        # Leave room for cold compilation, setup and variation under the 30-minute limit.
+        # Leave room for cold compilation, setup and variation under the time limit above.
         # PRs use the same split to read the compiled code that main saves for each shard.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     env:
@@ -342,6 +343,39 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  headless-image:
+    name: Headless image (Docker build, CLI, Showcase, MCP stdio)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI_JOB_KEY: headless-image
+      CI_JOB_NAME: Headless image (Docker build, CLI, Showcase, MCP stdio)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install
+        run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
+      - name: "Docker build: download the base image"
+        run: $REPORT --kind lines --name "Download the base image" -- bash .github/scripts/pull-base-image.sh packages/bim-cli/Dockerfile
+      - name: Docker build (not pushed)
+        run: $REPORT --kind lines --name "Docker build" -- docker build $BASE_IMAGE_ARGS --progress=plain -f packages/bim-cli/Dockerfile -t mutinybim-headless:ci .
+      - name: Smoke test headless image (CLI, Showcase check & example, MCP stdio)
+        run: $REPORT --kind lines --name "Headless image smoke test" -- node packages/bim-cli/scripts/smoke-headless-image.mjs mutinybim-headless:ci
+      - name: Upload the full log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-logs-${{ env.CI_JOB_KEY }}
+          path: ${{ runner.temp }}/ci-artifacts
+          retention-days: 14
+          if-no-files-found: ignore
+
   energyplus:
     name: EnergyPlus smoke run (epJSON HVAC)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -502,7 +536,7 @@ jobs:
 
   summary:
     name: CI summary
-    needs: [lint, typecheck, test, model-server, script-runner, energyplus, secret-scan]
+    needs: [lint, typecheck, test, model-server, script-runner, headless-image, energyplus, secret-scan]
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5

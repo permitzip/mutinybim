@@ -228,6 +228,7 @@ function ConnectionTypesTab({ model, canEdit, editBlocked, submit, selectedDevic
 
 const EMPTY_FT = {
   mark: '', ratingA: '', poles: '3', sets: '1', phaseSize: '', neutralSize: '', noNeutral: false, groundSize: '', material: 'cu' as 'cu' | 'al',
+  groundRole: undefined as FeederTypeEntry['conductors']['groundRole'],
   insulation: 'THHN', conduitType: 'emt', conduitSize: '', description: '',
   conduitBelowGrade: null as FeederTypeEntry['conduitBelowGrade'], basis: undefined as FeederTypeEntry['basis'],
 }
@@ -235,7 +236,7 @@ const EMPTY_FT = {
 function formFromFeeder(e: FeederTypeEntry): typeof EMPTY_FT {
   return {
     mark: e.mark, ratingA: String(e.ratingA), poles: String(e.poles), ...e.conductors, sets: String(e.conductors.sets),
-    neutralSize: e.conductors.neutralSize ?? '', noNeutral: e.conductors.neutralCount === 0, groundSize: e.conductors.groundSize ?? '', insulation: e.insulation,
+    neutralSize: e.conductors.neutralSize ?? '', noNeutral: e.conductors.neutralCount === 0, groundSize: e.conductors.groundSize ?? '', groundRole: e.conductors.groundRole, insulation: e.insulation,
     conduitType: e.conduit?.type ?? 'emt', conduitSize: e.conduit?.tradeSize ?? '', description: e.description,
     conduitBelowGrade: e.conduitBelowGrade, basis: e.basis,
   }
@@ -248,8 +249,9 @@ function formFromLinks(model: ModelState, mark: string): typeof EMPTY_FT {
   const link = first ? model.elements[first] : null
   if (!row || link?.kind !== 'service_link') return { ...EMPTY_FT, mark }
   const poles = feederRowPoles(model.elements, row)
+  const draft = row.conductors ?? row.suggestedConductors
   return {
-    ...EMPTY_FT, mark, ...row.conductors, sets: String(row.conductors?.sets ?? 1),
+    ...EMPTY_FT, mark, ...draft, sets: String(draft?.sets ?? 1),
     ratingA: String(electricalLinkDesign(link)?.ratingA ?? ''), poles: String(poles ?? ''),
   }
 }
@@ -279,7 +281,8 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
   const [form, setForm] = useState(() => initial ? formFromFeeder(initial) : initialMark ? formFromLinks(model, initialMark) : EMPTY_FT)
   const [editing, setEditing] = useState<string | null>(initial?.mark ?? null)
   const sourceMark = editing ?? initialMark
-  const count = sourceMark ? feederTypeByMark(model.elements, sourceMark)?.feederIds.length ?? 0 : null
+  const sourceRow = sourceMark ? feederTypeByMark(model.elements, sourceMark) : null
+  const count = sourceMark ? sourceRow?.feederIds.length ?? 0 : null
   const [sizeFor, setSizeFor] = useState('')
   const [lengthFt, setLengthFt] = useState('')
   const [sizing, setSizing] = useState<string | null>(null)
@@ -293,14 +296,14 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
     mark: existing?.mark ?? form.mark,
     ratingA: numOrNull(form.ratingA) ?? 0,
     poles: Number(form.poles),
-    conductors: { sets: numOrNull(form.sets) ?? 1, phaseSize: form.phaseSize, ...(form.noNeutral ? { neutralCount: 0 } : form.neutralSize.trim() ? { neutralSize: form.neutralSize } : {}), ...(form.groundSize.trim() ? { groundSize: form.groundSize } : {}), material: form.material },
+    conductors: { sets: numOrNull(form.sets) ?? 1, phaseSize: form.phaseSize, ...(form.noNeutral ? { neutralCount: 0 } : form.neutralSize.trim() ? { neutralSize: form.neutralSize } : {}), ...(form.groundSize.trim() ? { groundSize: form.groundSize, ...(form.groundRole && { groundRole: form.groundRole }) } : {}), material: form.material },
     insulation: form.insulation,
     conduit: form.conduitSize.trim() ? { type: form.conduitType, tradeSize: form.conduitSize } : null,
     conduitBelowGrade: form.conduitBelowGrade,
     description: form.description,
     ...(form.basis ? { basis: form.basis } : {}),
   }
-  const sizeBlocked = !edition ? 'Choose the NEC edition first (in the panel view, or record it in the Code Study).' : sizeFor === '' ? 'Choose the panel the feeder serves.' : null
+  const sizeBlocked = form.groundRole === 'ssbj' ? 'Size the supply-side bonding jumper separately. Automatic feeder sizing chooses an equipment ground.' : !edition ? 'Choose the NEC edition first (in the panel view, or record it in the Code Study).' : sizeFor === '' ? 'Choose the panel the feeder serves.' : null
   const sizeIt = () => {
     const part = model.elements[sizeFor]
     const info = part?.kind === 'part' ? distributionOf(model.elements, part) : null
@@ -308,9 +311,9 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
     if (refused) return setSizing(refused)
     if (!edition || !info || !report) return
     const per = vaPerAmp(info.supply)
-    const s = proposeFeederType(edition, PERMITZIP_DESIGN_CRITERIA, { system: info.supply, continuousA: report.demand.continuousVa / per, noncontinuousA: Math.max(0, report.demand.demandVa - report.demand.continuousVa) / per, ...(numOrNull(lengthFt) ? { lengthFt: numOrNull(lengthFt) as number } : {}) })
+    const s = proposeFeederType(edition, PERMITZIP_DESIGN_CRITERIA, { system: info.supply, report, continuousA: report.demand.continuousVa / per, noncontinuousA: Math.max(0, report.demand.demandVa - report.demand.continuousVa) / per, ...(numOrNull(lengthFt) ? { lengthFt: numOrNull(lengthFt) as number } : {}) })
     if (!s.entry) return setSizing(s.refusal)
-    setSizing(`For ${info.name}: ${feederTypeText(s.entry)}. ${s.entry.description}.`)
+    setSizing(`For ${info.name}: ${feederTypeText(s.entry)}. ${s.entry.description}.${s.phaseNote ? ` ${s.phaseNote}` : ''}`)
     setForm(formFromFeeder(s.entry))
     setEditing(null)
   }
@@ -383,6 +386,13 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
           {count} {count === 1 ? 'feeder uses' : 'feeders use'} {sourceMark}. Individual conductor overrides are kept.
         </FieldDescription>
       )}
+      {sourceRow?.conflictingConductors && (
+        <FieldDescription role="alert">
+          {sourceRow.suggestedConductors
+            ? 'Some feeders have no conductor sizes. Check the suggested set before saving this shared type.'
+            : 'Linked feeders have different conductors. Choose a set for this shared type before saving.'}
+        </FieldDescription>
+      )}
       {poleWarning && <FieldDescription role="alert">{poleWarning}</FieldDescription>}
       {sizing && <FieldDescription data-testid="ft-sizing">{sizing}</FieldDescription>}
       <FieldGroup className="grid grid-cols-4 gap-2">
@@ -400,7 +410,15 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
             </Field>
           )}
         </div>
-        <TextField id="ft-ground" label="Ground size" value={form.groundSize} placeholder="4" onChange={(v) => set({ groundSize: v })} />
+        <div className="flex flex-col gap-1">
+          <TextField id="ft-ground" label="Ground size" value={form.groundSize} placeholder="4"
+            onChange={(v) => set({ groundSize: v })} />
+          {form.groundSize.trim() && (
+            <Choice id="ft-ground-role" label="Ground role" value={form.groundRole ?? 'legacy'}
+              options={[{ value: 'legacy', label: 'G (legacy)' }, { value: 'egc', label: 'EGC – Equipment ground' }, { value: 'ssbj', label: 'SSBJ – Supply-side bonding jumper' }]}
+              onChange={(v) => set({ groundRole: v === 'legacy' ? undefined : v })} />
+          )}
+        </div>
         <Choice id="ft-material" label="Material" value={form.material} options={[{ value: 'cu', label: 'Copper' }, { value: 'al', label: 'Aluminum' }]} onChange={(v) => set({ material: v })} />
         <TextField id="ft-insulation" label="Insulation" value={form.insulation} onChange={(v) => set({ insulation: v })} />
         <Choice id="ft-conduit-type" label="Conduit" value={form.conduitType} options={racewayOptions(form.conduitType)} onChange={(v) => set({ conduitType: v })} />

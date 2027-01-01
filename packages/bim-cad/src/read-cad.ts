@@ -47,9 +47,11 @@ import {
   type UnderlayVectorSegment,
   type UnderlayVectorSegment3d,
   type UnderlayVectorText,
+  affineDeterminant2D, applyAffine2D, applyAffineVector2D, composeAffine2D, type Affine2D,
   textWidth,
 } from "@permitzip/bim-kernel";
 import { CAD_LINE_PITCH, CAP_PER_EM } from "./cad-text";
+import { keepBlockBasePointsApart } from "./dxf-block-base-points";
 
 export interface ReadCadOptions {
   /** Override format auto-detection (`"dwg"` or `"dxf"`). */
@@ -82,14 +84,9 @@ export interface CadAnnotationCoverage {
   readonly sampleHandle?: string;
 }
 
-interface Transform3 {
-  readonly tx: number;
-  readonly ty: number;
+interface Transform3 extends Affine2D {
   readonly tz: number;
-  readonly sx: number;
-  readonly sy: number;
   readonly sz: number;
-  readonly rotRad: number;
 }
 
 /** The longest label an underlay keeps. */
@@ -106,32 +103,11 @@ function labelPieces(words: string): string[] {
   return [...pieces, rest];
 }
 
-const IDENTITY_TRANSFORM: Transform3 = { tx: 0, ty: 0, tz: 0, sx: 1, sy: 1, sz: 1, rotRad: 0 };
+const IDENTITY_TRANSFORM: Transform3 = { tx: 0, ty: 0, tz: 0, a: 1, b: 0, c: 0, d: 1, sz: 1 };
 
-function applyTransform(p: { readonly x: number; readonly y: number; readonly z: number }, t: Transform3): { x: number; y: number; z: number } {
-  const x = p.x * t.sx;
-  const y = p.y * t.sy;
-  const z = p.z * t.sz;
-  const c = Math.cos(t.rotRad);
-  const s = Math.sin(t.rotRad);
-  return {
-    x: t.tx + x * c - y * s,
-    y: t.ty + x * s + y * c,
-    z: t.tz + z,
-  };
-}
-
-function composeTransform(parent: Transform3, child: Transform3): Transform3 {
-  const origin = applyTransform({ x: child.tx, y: child.ty, z: child.tz }, parent);
-  return {
-    tx: origin.x,
-    ty: origin.y,
-    tz: origin.z,
-    sx: parent.sx * child.sx,
-    sy: parent.sy * child.sy,
-    sz: parent.sz * child.sz,
-    rotRad: parent.rotRad + child.rotRad,
-  };
+function applyTransform(p: { readonly x: number; readonly y: number; readonly z: number }, t: Transform3) {
+  const xy = applyAffine2D(t, p);
+  return { x: xy.x, y: xy.y, z: t.tz + p.z * t.sz };
 }
 
 function detectFormat(bytes: Uint8Array, opts: ReadCadOptions): "dwg" | "dxf" {
@@ -305,6 +281,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   try {
     const config = format === "dwg" ? new DwgReaderConfiguration() : new DxfReaderConfiguration();
     config.keepUnknownEntities = true;
+    if (format === "dxf") keepBlockBasePointsApart();
     doc = config instanceof DwgReaderConfiguration
       ? DwgReader.readFromStreamWithConfig(new Uint8Array(bytes).buffer, config)
       : DxfReader.readFromStreamWithConfig(bytes, config);
@@ -365,10 +342,12 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     coverage.set(key, { kind, status, occurrences: (existing?.occurrences ?? 0) + 1, ...(sampleHandle ? { sampleHandle } : {}) });
   };
   let has3d = false;
-  let truncatedSegments = false;
-  let truncatedTexts = false;
+  let droppedSegments = 0;
+  let droppedTexts = 0;
   let skippedFillPaths = 0;
   let skippedStackedLabels = 0;
+  const tooDeepInserts = new Set<Insert>();
+  const blocklessInserts = new Set<Insert>();
 
   let minX = Infinity;
   let minY = Infinity;
@@ -389,14 +368,14 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   };
 
   const addSeg = (aRaw: { x: number; y: number; z: number }, bRaw: { x: number; y: number; z: number }, layerIdx: number, xform: Transform3) => {
-    if (segments2d.length + segments3d.length >= maxSegments) {
-      truncatedSegments = true;
-      return;
-    }
     const a = applyTransform(aRaw, xform);
     const b = applyTransform(bRaw, xform);
     if (!Number.isFinite(a.x + a.y + a.z + b.x + b.y + b.z)) return;
     if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) < 1e-6) return;
+    if (segments2d.length + segments3d.length >= maxSegments) {
+      droppedSegments++;
+      return;
+    }
     track(a.x, a.y, a.z);
     track(b.x, b.y, b.z);
     if (Math.abs(a.z) > 1e-3 || Math.abs(b.z) > 1e-3) {
@@ -407,18 +386,20 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   };
 
   const addText = (posRaw: { x: number; y: number; z: number }, words: string, height: number, rotRad: number, layerIdx: number, xform: Transform3) => {
-    if (texts.length >= maxTexts) {
-      truncatedTexts = true;
-      return;
-    }
     const [cleaned] = labelPieces(words);
     if (!cleaned) return;
     const pos = applyTransform(posRaw, xform);
     if (!Number.isFinite(pos.x + pos.y + pos.z)) return;
-    // In meters, a note's height is a few hundredths.
-    const scaledH = Math.abs(height) * Math.max(Math.abs(xform.sx), Math.abs(xform.sy)) || 0.1;
+    if (texts.length >= maxTexts) {
+      droppedTexts++;
+      return;
+    }
     track(pos.x, pos.y, pos.z);
-    const deg = (((rotRad + xform.rotRad) * 180) / Math.PI) % 360;
+    const { x: dx, y: dy } = applyAffineVector2D(xform, { x: Math.cos(rotRad), y: Math.sin(rotRad) });
+    const deg = Math.atan2(dy, dx) * 180 / Math.PI;
+    // Area divided by baseline length gives the perpendicular height, even under shear or reflection.
+    const areaScale = Math.abs(affineDeterminant2D(xform));
+    const scaledH = Math.abs(height) * (areaScale / Math.hypot(dx, dy)) || 0.1;
     texts.push({
       x: roundCoord(pos.x),
       y: roundCoord(pos.y),
@@ -637,6 +618,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       const block = ent.block;
       if (!block) {
         if (ent instanceof TableEntity) noteCoverage(ent, "table", "not-read");
+        else blocklessInserts.add(ent);
         return;
       }
       const before = segments2d.length + segments3d.length + texts.length;
@@ -646,22 +628,24 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       const sy = Number(ent.yScale ?? 1) || 1;
       const sz = Number(ent.zScale ?? 1) || 1;
       const rotRad = Number(ent.rotation ?? 0);
+      // The block turns about its base point, which stands on the insert's own point.
+      const cos = Math.cos(rotRad);
+      const sin = Math.sin(rotRad);
+      const frame = { a: sx * cos, b: -sy * sin, c: sx * sin, d: sy * cos, tx: 0, ty: 0 };
+      const base = applyAffine2D(frame, origin);
       const rows = Math.max(1, Math.min(100, Number(ent.rowCount ?? 1)));
       const cols = Math.max(1, Math.min(100, Number(ent.columnCount ?? 1)));
       const rowSpace = Number(ent.rowSpacing ?? 0);
       const colSpace = Number(ent.columnSpacing ?? 0);
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const local: Transform3 = {
-            tx: ins.x + c * colSpace - origin.x * sx,
-            ty: ins.y + r * rowSpace - origin.y * sy,
-            tz: ins.z - origin.z * sz,
-            sx,
-            sy,
-            sz,
-            rotRad,
-          };
-          const combined = composeTransform(xform, local);
+          // INSERT array spacing follows the insert axes, independent of block scale.
+          const xy = composeAffine2D(xform, {
+            ...frame,
+            tx: ins.x + cos * c * colSpace - sin * r * rowSpace - base.x,
+            ty: ins.y + sin * c * colSpace + cos * r * rowSpace - base.y,
+          });
+          const combined: Transform3 = { ...xy, tz: xform.tz + (ins.z - origin.z * sz) * xform.sz, sz: xform.sz * sz };
           for (const child of block.entities) {
             visitEntity(child, combined, layerIdx, depth + 1);
           }
@@ -672,6 +656,10 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       }
     } else if (ent instanceof TableEntity) {
       noteCoverage(ent, "table", "not-read");
+    } else if (ent instanceof Insert) {
+      if (!ent.block) blocklessInserts.add(ent);
+      // An empty block, such as an external drawing that wasn't opened, leaves nothing out.
+      else if (ent.block.entities.count > 0) tooDeepInserts.add(ent);
     }
   };
 
@@ -681,13 +669,15 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   if (onPaper.length > 0) warnings.push("This file has nothing in model space, so its sheet was read instead, at its printed size.");
   for (const ent of [...inModel, ...onPaper]) visitEntity(ent, IDENTITY_TRANSFORM, 0, 0);
 
-  if (truncatedSegments) {
-    warnings.push(`CAD file exceeded ${maxSegments.toLocaleString("en-US")} vector segments; remaining segments were truncated.`);
+  if (droppedSegments > 0) {
+    warnings.push(`CAD file exceeded ${maxSegments.toLocaleString("en-US")} vector segments; ${droppedSegments.toLocaleString("en-US")} remaining ${droppedSegments === 1 ? "segment was" : "segments were"} truncated.`);
   }
   if (skippedFillPaths) warnings.push(`Skipped ${skippedFillPaths} solid fill ${skippedFillPaths === 1 ? "outline" : "outlines"}. Only closed polygons are supported. Check the source drawing.`);
   if (skippedStackedLabels) warnings.push(`Skipped ${skippedStackedLabels} ${skippedStackedLabels === 1 ? "label" : "labels"} with stacked text. Check fractions and tolerances in the source drawing.`);
-  if (truncatedTexts) {
-    warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; remaining texts were truncated.`);
+  if (tooDeepInserts.size) warnings.push(`Skipped ${tooDeepInserts.size} block ${tooDeepInserts.size === 1 ? "insert" : "inserts"} past the limit of 8 nested blocks, with everything inside. Check the source drawing for what is missing.`);
+  if (blocklessInserts.size) warnings.push(`Skipped ${blocklessInserts.size} block ${blocklessInserts.size === 1 ? "insert" : "inserts"} whose block could not be read. Check the source drawing for what is missing.`);
+  if (droppedTexts > 0) {
+    warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; ${droppedTexts.toLocaleString("en-US")} remaining ${droppedTexts === 1 ? "text was" : "texts were"} truncated.`);
   }
   const annotationCoverage = [...coverage].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row);
   const annotationNames: Record<CadAnnotationCoverage["kind"], string> = {
@@ -726,6 +716,8 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     ...(cadUnit ? { cadUnit } : {}),
     sourceVersion,
     ...(externalDrawingCount !== undefined ? { externalDrawingCount } : {}),
+    ...(droppedSegments > 0 ? { droppedSegments } : {}),
+    ...(droppedTexts > 0 ? { droppedTexts } : {}),
   };
 
   return {

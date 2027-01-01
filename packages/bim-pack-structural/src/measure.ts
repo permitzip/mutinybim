@@ -1,8 +1,9 @@
+import { STEEL_JOIST_CLASSES } from "./steel-joist";
 import { rectangularTube } from "./hss-designation";
-import { beamDepthScale, catalogueSectionOf, columnVerticalSpan, lineLengthsMm, elementsOfKind, memberSectionAreaMm2, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, sectionProperties, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
+import { beamDepthScale, catalogueSectionOf, columnSectionOf, columnVerticalSpan, lineLengthsMm, elementsOfKind, memberSectionAreaMm2, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, sectionProperties, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { footingButtReads, footingFootprintMm2, footingMeasuredAreaMm2, footingThicknessMm, footingVolumeMm3, pedestalHeightMm, pedestalIsRound, pileLengthMm, precastBlockoutsOf, precastSectionOf, statedFootingThicknessMm } from "./bodies";
+import { assumedFootingVolume, footingButtReads, footingFootprintMm2, footingMeasuredAreaMm2, footingThicknessMm, footingVolumeMm3, pedestalHeightMm, pedestalIsRound, pileLengthMm, precastBlockoutsOf, precastSectionOf, statedFootingThicknessMm } from "./bodies";
 import { blockedOutVolumeMm3 } from "./blockouts";
 import { sectionNameOf, steelSectionOf, STANDARD_GRAVITY } from "./frame";
 import { wideFlangeOutline } from "./sections-stated";
@@ -23,7 +24,7 @@ import { wideFlangeOutline } from "./sections-stated";
  * - Precast beams and columns: volume = catalogue profile area × plan span or height (the
  *   same outline the 3D body extrudes), weight = volume × the row's unit weight. A
  *   precast beam's blockouts (`struct.blockouts`) come off both, as the body leaves them out.
- * - Pad footings: volume = width × depth × thickness.
+ * - Pad footings: volume = width × depth × thickness, said to be assumed when no thickness is stated.
  * - Other footings: the same, from a stated thickness only.
  *
  * A type's own `qto.mass_per_length` / `qto.unit_mass` still wins for weight.
@@ -97,6 +98,18 @@ function measureSectionedBeam(el: BimElement, elements: Elements): Readonly<Reco
   return out;
 }
 
+// A clash envelope gives no material section. Keep its length and count only.
+const JOIST_MEASURE_RULE: MeasureRuleDef = {
+  id: "struct.joist_envelope",
+  label: "Open-web steel joists and joist girders",
+  classes: STEEL_JOIST_CLASSES.map(c => c.id),
+  measures: [{ key: "qto.length", kind: "length", unit: "m", from: "centreline length of coordination envelope", label: "Length", primary: true }, COUNT],
+  measure(el): Readonly<Record<string, number>> {
+    if (el.kind !== "beam") return {};
+    return { "qto.length": lineLengthsMm(el).lengthMm / MM_PER_M, "qto.count": 1 };
+  },
+};
+
 export const SECTIONED_BEAM_MEASURE_RULE: MeasureRuleDef = {
   id: "struct.beam_section",
   label: "Steel and precast beams",
@@ -136,7 +149,7 @@ export const SECTIONED_COLUMN_MEASURE_RULE: MeasureRuleDef = {
     const length = span.heightMm / MM_PER_M;
     const out: Record<string, number> = { "qto.count": 1, "qto.length": length };
     const sec = sectionAreaAndMass(elements, el);
-    const areaM2 = sec?.areaM2 ?? (el.size.x > 0 && el.size.y > 0 ? (el.size.x * el.size.y) / MM2_PER_M2 : null);
+    const areaM2 = sec?.areaM2 ?? (!columnSectionOf(el, elements).unresolvedName && el.size.x > 0 && el.size.y > 0 ? (el.size.x * el.size.y) / MM2_PER_M2 : null);
     if (areaM2 !== null && length > 0) out["qto.volume"] = areaM2 * length;
     const unit = num(elementTypeValue(elements, el, QTO_UNIT_MASS_KEY));
     if (unit !== null) out["qto.mass"] = unit;
@@ -145,6 +158,11 @@ export const SECTIONED_COLUMN_MEASURE_RULE: MeasureRuleDef = {
   },
 };
 
+function assumedFootingQuantities(el: BimElement, elements: Elements): Readonly<Record<string, string>> {
+  const basis = assumedFootingVolume(elements, el);
+  return basis === null ? {} : { "qto.volume": basis };
+}
+
 export const PAD_FOOTING_MEASURE_RULE: MeasureRuleDef = {
   id: "struct.pad_footing",
   label: "Pad footings",
@@ -152,10 +170,11 @@ export const PAD_FOOTING_MEASURE_RULE: MeasureRuleDef = {
   measures: [
     { ...COUNT, primary: true },
     { key: "qto.area", kind: "area", unit: "m2", from: "plan footprint", label: "Footprint" },
-    { key: "qto.volume", kind: "volume", unit: "m3", from: `plan footprint (width × depth, or the exact outline area) × thickness (struct.footing_thickness_mm, else 18 in.); a stepped bottom is the sum of its depth slabs; a strip that butts to pads counts only the concrete outside them`, label: "Volume" },
+    { key: "qto.volume", kind: "volume", unit: "m3", from: `plan footprint (width × depth, or the exact outline area) × thickness (struct.footing_thickness_mm, else an assumed 18 in.); a stepped bottom is the sum of its depth slabs; a strip that butts to pads counts only the concrete outside them`, label: "Volume" },
     { key: "qto.mass", kind: "mass", unit: "kg", from: `count × the type's unit weight (${QTO_UNIT_MASS_KEY})`, label: "Weight" },
   ],
   reads: (el, elements) => footingButtReads(elements, el),
+  assumed: assumedFootingQuantities,
   measure(el, elements) {
     if (el.kind !== "component") return {};
     const footprint = footingFootprintMm2(el);
@@ -233,6 +252,7 @@ export const FOOTING_MEASURE_RULE: MeasureRuleDef = {
     { key: "qto.mass", kind: "mass", unit: "kg", from: `count × the type's unit weight (${QTO_UNIT_MASS_KEY})`, label: "Weight" },
   ],
   reads: (el, elements) => footingButtReads(elements, el),
+  assumed: assumedFootingQuantities,
   measure(el, elements) {
     if (el.kind !== "component") return {};
     const footprint = footingFootprintMm2(el);
@@ -246,4 +266,4 @@ export const FOOTING_MEASURE_RULE: MeasureRuleDef = {
   },
 };
 
-export const STRUCTURAL_MEASURE_RULES: readonly MeasureRuleDef[] = [SECTIONED_BEAM_MEASURE_RULE, NAMED_SECTION_BEAM_MEASURE_RULE, SECTIONED_COLUMN_MEASURE_RULE, PAD_FOOTING_MEASURE_RULE, FOOTING_MEASURE_RULE, PILE_MEASURE_RULE, PEDESTAL_MEASURE_RULE];
+export const STRUCTURAL_MEASURE_RULES: readonly MeasureRuleDef[] = [JOIST_MEASURE_RULE, SECTIONED_BEAM_MEASURE_RULE, NAMED_SECTION_BEAM_MEASURE_RULE, SECTIONED_COLUMN_MEASURE_RULE, PAD_FOOTING_MEASURE_RULE, FOOTING_MEASURE_RULE, PILE_MEASURE_RULE, PEDESTAL_MEASURE_RULE];

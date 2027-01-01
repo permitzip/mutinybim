@@ -86,15 +86,19 @@ import { loadRunSchema, solved } from './load-run-answer'
 import { ventilationEngine } from './pack'
 import type { RailSectionProps } from '../contributions/types'
 import { VelocityPlaybackPanel } from './VelocityPlaybackPanel'
+import { RoomFieldPanel } from './RoomFieldPanel'
 
 const LazyScenarioComparePanel = lazy(() =>
   import('./ScenarioComparePanel').then((m) => ({ default: m.ScenarioComparePanel })),
+)
+const LazyPvStoragePanel = lazy(() =>
+  import('./PvStoragePanel').then((m) => ({ default: m.PvStoragePanel })),
 )
 const LazyPerformanceLibraryPanel = lazy(() =>
   import('./PerformanceLibraryPanel').then((m) => ({ default: m.PerformanceLibraryPanel })),
 )
 
-export interface ThermalLoadsPanelProps extends Pick<RailSectionProps, 'viewRequest' | 'vectorViewer' | 'scalarViewer' | 'onOpenModel3d'> {
+export interface ThermalLoadsPanelProps extends Pick<RailSectionProps, 'viewRequest' | 'fieldModelId' | 'vectorViewer' | 'scalarViewer' | 'onOpenModel3d'> {
   /** Null while the model is loading. */
   readonly model: ModelState | null
   readonly error?: string | null
@@ -694,6 +698,7 @@ function computeSpaceDesignDayLoads(
     roomHeatingW: envHeatW,
     outdoorAirM3PerS: oaM3PerS,
     airDensityKgPerM3: 1 / indoorCooling.specificVolumeM3PerKg,
+    heatingAirDensityKgPerM3: 1 / indoorHeating.specificVolumeM3PerKg,
     roomCoolingTempC: indoorCooling.dryBulbC,
     roomHeatingTempC: indoorHeating.dryBulbC,
   })
@@ -1203,6 +1208,7 @@ export function buildThermalLoadCommands(model: ModelState, snapshot: ThermalPan
  * preview + external solver hook), coil check, and ASHRAE 62.1 multi-zone Ev.
  */
 export function ThermalLoadsPanel({
+  fieldModelId,
   vectorViewer,
   scalarViewer,
   onOpenModel3d,
@@ -1578,14 +1584,19 @@ export function ThermalLoadsPanel({
         </p>
       ) : null}
 
-      <VelocityPlaybackPanel key={viewRequest?.nonce} model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
+      <RoomFieldPanel rooms={snapshot.spaces} fieldModelId={fieldModelId} key={viewRequest?.nonce} model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d}>
+        <VelocityPlaybackPanel model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
+      </RoomFieldPanel>
       <Tabs defaultValue="loads" className="flex flex-col gap-3">
-        <TabsList className="grid h-auto w-full grid-cols-3 [&>button]:h-full [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:px-0.5" aria-label="Thermal analysis views">
+        <TabsList className="grid h-auto w-full grid-cols-4 [&>button]:h-full [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:px-0.5" aria-label="Thermal analysis views">
           <TabsTrigger value="loads" className="text-xs" data-testid="thermal-tab-loads">
             Loads &amp; Envelope
           </TabsTrigger>
           <TabsTrigger value="scenarios" className="text-xs" data-testid="thermal-tab-scenarios">
             Scenarios
+          </TabsTrigger>
+          <TabsTrigger value="pv" className="text-xs" data-testid="thermal-tab-pv-storage">
+            PV &amp; Storage
           </TabsTrigger>
           <TabsTrigger value="library" className="text-xs" data-testid="thermal-tab-library">
             Curves &amp; Schedules
@@ -2207,6 +2218,12 @@ export function ThermalLoadsPanel({
         <TabsContent value="scenarios" className="flex flex-col gap-3" data-testid="thermal-scenarios-tab-content">
           <Suspense fallback={<Skeleton className="h-32 w-full" />}>
             <LazyScenarioComparePanel model={model} canEdit={canEdit} blockedReason={blockedReason} onDispatch={onCommand} />
+          </Suspense>
+        </TabsContent>
+
+        <TabsContent value="pv" className="flex flex-col gap-3" data-testid="thermal-pv-tab-content">
+          <Suspense fallback={<Skeleton className="h-32 w-full" />}>
+            <LazyPvStoragePanel model={model} />
           </Suspense>
         </TabsContent>
 

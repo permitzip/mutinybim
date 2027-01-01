@@ -7,7 +7,7 @@
  */
 import { asRevision, CEILINGS_FEATURE, DEFAULT_SETTINGS, executeCommand, generateAssetBasis, withUpgradePolicy, type AssetDesignBasis, type ModelState } from "@permitzip/bim-kernel";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
-import { building, defineScript, runScript, sliceModel, units, type ScriptContext } from "../src";
+import { building, civil, defineScript, runScript, sliceModel, units, type ScriptContext } from "../src";
 import { ScriptRunError } from "../src/context";
 
 const FEATURES = [...SERVER_FEATURES, CEILINGS_FEATURE];
@@ -82,4 +82,25 @@ describe.each([["dropped before", DROPPED], ["refused already", REFUSED_BEFORE]]
     await expect(stopped).rejects.toBeInstanceOf(ScriptRunError);
     await expect(stopped).rejects.toThrow(`"${typo}" (did you mean "${meant}"?)`);
   });
+});
+
+it.each([
+  [{ roofPitchDeg: 0.5, liftType: "follow_roof" }, "roofPitchDeg"],
+  [{ backroom: units.mm(-1) }, "Backroom must be positive"],
+  [{ liftType: "vertical_lift", operator: "trolley" }, "vertical lift"],
+  [{ liftType: "high_lift", highLift: ft(10) }, "High lift must leave"],
+  [{ typeId: level }, "overhead door type"],
+  [{ hoodDepth: inch(18) }, "hoodDepth applies only to rolling"],
+  [{ kind: "rolling", liftType: "standard" }, "liftType applies only to sectional"],
+] as const)("refuses an overhead door option that cannot be represented (%j)", async (option, message) => {
+  await expect(run(building.overheadDoor, {
+    wall: "wall", along: ft(8), width: ft(10), height: ft(10), ...Object.assign({ kind: "sectional" }, option),
+  })).rejects.toThrow(message);
+});
+
+it("says which add-on a soil boring needs, not which commands exist", async () => {
+  const log = { name: "B-1" };
+  await expect(run(civil.soilBoring, { level, at: at(0, 0), log })).rejects.toThrow("@permitzip/bim-pack-geotech");
+  await expect(run(civil.reviseSoilBoring, { boring: "b1", log })).rejects.toThrow("@permitzip/bim-pack-geotech");
+  await expect(run(civil.readDiggs, { diggs: "<Diggs/>" })).rejects.toThrow("@permitzip/bim-pack-geotech");
 });

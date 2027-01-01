@@ -2,12 +2,18 @@
  * Inspect model pull requests on a hosted model. The first run lists visible
  * requests. Replace true in reads with one returned id (in quotes) to open
  * its discussion with the discussion step. Choose one optional publication step after reading it.
- * A person confirms the exact post in MutinyBIM. No step approves a review,
+ * Run on the review’s own branch for unattended work. Check lands_without_approval
+ * before applying. Main and requests for review still ask. For a screenshot, pass
+ * image with alt text and a PNG or JPEG dataUrl alongside body in the comment,
+ * reply or finding below. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
  *
  * The inspect step includes destination merge roles when available. An
  * owner can configure them in Pull requests under Branch rules. The flags
  * describe the rule only. Check the current approvals and access in the editor.
+ *
+ * In the discussion step, read again later if checksRunning is true.
+ * If checks.complete is false, look for checks.checks to see which checks ran.
  *
  * Step "conflicts" (with one id in reads, as for the discussion step)
  * answers a request whose blocker says "Resolve the merge conflicts on the
@@ -51,7 +57,10 @@ export default defineScript({
     }
     const pull = pullRequests.get(ctx);
     if (step === "discussion") {
-      ctx.report("Review", pull ? { title: pull.title, version: pull.version, checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5) } : "No model review service.");
+      ctx.report("Review", pull ? {
+        title: pull.title, version: pull.version, checksRunning: pull.checksRunning ?? null,
+        checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5),
+      } : "No model review service.");
       return;
     }
     if (step === "conflicts") {

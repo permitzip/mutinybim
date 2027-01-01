@@ -4,8 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import {
   branchCreator,
+  branchRevisionStatus,
+  type BranchRevisionStatus,
   buildHistoryGraph,
   collapseHistoryRows,
+  defaultReversalBranchName,
   HISTORY_MAIN_LINEAGE_ID,
   type BranchRef,
   type HistoryCommitSummary,
@@ -27,16 +30,21 @@ import {
   GitPullRequestArrow,
   Plus,
   RefreshCw,
+  RotateCcw,
   Tag,
   User,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
 import { Input } from '../../ui/input'
+import { Label } from '../../ui/label'
 import { Spinner } from '../../ui/spinner'
+import { Textarea } from '../../ui/textarea'
 import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
-import { ask, branchParent, isOpenBranch, type BranchChannel } from '../branches/useBranches'
+import { ask, branchParent, isOpenBranch, type BranchChannel, type BranchReverseMergeReply } from '../branches/useBranches'
 
 export interface BranchHistoryGraphProps {
   readonly model: ModelState | null
@@ -51,15 +59,32 @@ export interface BranchHistoryGraphProps {
   readonly onCompareBranch?: (branchId: string) => void
   readonly onProposeMerge?: () => void
   readonly onCreateBranchFrom?: (revision: number, versionName?: string) => void
+  readonly onReversalBranchCreated?: (result: BranchReverseMergeReply) => void
   readonly onShowInModel: (ids: readonly string[], label?: string) => void
   readonly onOpenVersionsDialog?: () => void
 }
 
 interface HistoryLogPayload {
   readonly hasOlder?: boolean
+  readonly branchStatus?: readonly BranchRevisionStatus[]
+  readonly rebaseReparents?: true
   readonly mainHead: number
   readonly mainCommits: readonly HistoryCommitSummary[]
   readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>
+}
+
+function statusLabel(row: BranchRevisionStatus | undefined): string {
+  if (!row) return 'Status unavailable'
+  const ahead = row.ahead === null ? '' : `+${row.ahead} ahead · `
+  switch (row.status) {
+    case 'closed': return 'Closed'
+    case 'merged': return 'Merged'
+    case 'parent_merged': return ahead + 'Parent merged · review update'
+    case 'parent_closed': return ahead + 'Parent closed'
+    case 'protected': return ahead + 'Parent closed · return restricted to that parent'
+    case 'unknown': return ahead + 'Status unavailable'
+    default: return ahead + `${row.behind} behind` + (row.parentOnly ? ' · Parent only' : '')
+  }
 }
 
 const ROW_H = 52
@@ -137,6 +162,7 @@ function HistoryBrowser({
   onCompareBranch,
   onProposeMerge,
   onCreateBranchFrom,
+  onReversalBranchCreated,
   onShowInModel,
   onOpenVersionsDialog,
 }: BranchHistoryGraphProps) {
@@ -152,6 +178,14 @@ function HistoryBrowser({
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
   const [trace, setTrace] = useState<{ source: string, target: string, landing: string } | null>(null)
+  const [reversalRev, setReversalRev] = useState<number | null>(null)
+  const [reversalPreview, setReversalPreview] = useState<BranchReverseMergeReply | null>(null)
+  const [reversalLoading, setReversalLoading] = useState(false)
+  const [reversalError, setReversalError] = useState<string | null>(null)
+  const [reversalBranchName, setReversalBranchName] = useState('')
+  const [reversalSummary, setReversalSummary] = useState('')
+  const [reversalSubmitting, setReversalSubmitting] = useState(false)
+  const reversalRequestSeq = useRef(0)
   const pendingTrace = useRef<string | null>(null)
   const pendingJump = useRef<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -265,7 +299,7 @@ function HistoryBrowser({
     setTrace(null)
     setHistoryLimit(HISTORY_LIMIT)
     const lanes = z.array(z.string()).parse(JSON.parse(pageKey)).map(branchId => ({ branchId }))
-    ask(channel, { type: 'history_log', limit: HISTORY_LIMIT, lanes }, 'history_log_result')
+    ask(channel, { type: 'history_log', includeStatus: true, limit: HISTORY_LIMIT, lanes }, 'history_log_result')
       .then(res => { if (generation === generationRef.current) setLog(res) })
       .catch((err: unknown) => {
         if (generation !== generationRef.current) return
@@ -287,7 +321,7 @@ function HistoryBrowser({
     try {
       if (!Object.hasOwn(log.branchCommits, source) && source !== rootId) {
         const res = await ask(channel, {
-          type: 'history_log', limit: HISTORY_LIMIT, mainBefore: 0, lanes: [{ branchId: source }],
+          type: 'history_log', includeStatus: true, limit: HISTORY_LIMIT, mainBefore: 0, lanes: [{ branchId: source }],
         }, 'history_log_result')
         if (generation !== requestGeneration.current || pendingTrace.current !== node.id) return
         if (res.mainHead !== log.mainHead) { refresh(); return }
@@ -298,6 +332,9 @@ function HistoryBrowser({
         const retained = Object.entries(log.branchCommits).filter(([id]) => keep.has(id))
         setLog({
           ...log, hasOlder: log.hasOlder === undefined ? undefined : log.hasOlder || res.hasOlder,
+          branchStatus: log.branchStatus && [
+            ...log.branchStatus.filter(row => keep.has(row.branchId)), ...(res.branchStatus ?? []),
+          ],
           branchCommits: { ...Object.fromEntries(retained), [source]: commits },
         })
       }
@@ -322,7 +359,7 @@ function HistoryBrowser({
       const ids = new Set([...pageBranches, ...visibleBranches].map(b => b.branchId))
       const lanes = [...ids].map(branchId => ({ branchId, before: log.branchCommits[branchId]?.[0]?.revision ?? 0 }))
       const res = await ask(channel, {
-        type: 'history_log', limit: MAX_HISTORY_LIMIT,
+        type: 'history_log', includeStatus: true, limit: MAX_HISTORY_LIMIT,
         ...(log.hasOlder !== undefined ? { mainBefore: log.mainCommits[0]?.revision ?? 0, lanes } : { lanes: lanes.map(({ branchId }) => ({ branchId })) }),
       }, 'history_log_result')
       if (generation !== requestGeneration.current) return
@@ -437,7 +474,25 @@ function HistoryBrowser({
   const selectedLane = selectedNode ? laneMap.get(selectedNode.lineageId) ?? null : null
   const parentId = selectedLane?.parentLineageId
   const parentName = parentId && parentId !== HISTORY_MAIN_LINEAGE_ID ? branchLabels.get(parentId) ?? 'Parent branch' : 'Main'
-  const parentVisible = parentId && laneMap.has(parentId)
+  const statuses = useMemo(() => {
+    const rows = new Map<string, BranchRevisionStatus>()
+    if (!log || !connected) return rows
+    for (const row of log.branchStatus ?? []) {
+      const branch = branchById.get(row.branchId)
+      if (branch?.baseRevision === row.baseRevision && (branch.parentBranchId ?? null) === row.parentBranchId) rows.set(row.branchId, row)
+    }
+    // Older peers report only the active session's parent head. Other lanes
+    // cannot be inferred from a truncated or inaccessible history window.
+    if (!log.branchStatus && currentBranch && model?.modelId === currentBranch.modelId) {
+      const active = branchById.get(currentBranch.branchId)
+      if (active) rows.set(active.branchId, branchRevisionStatus(active, Number(model.revision),
+        active.parentBranchId ? branchById.get(active.parentBranchId) : undefined, log.mainHead))
+    }
+    return rows
+  }, [log, connected, currentBranch, branchById, model?.modelId, model?.revision])
+  const selectedStatus = selectedLane ? statuses.get(selectedLane.lineageId) : undefined
+  const restack = selectedStatus?.status === 'parent_merged' && log?.rebaseReparents
+  const parentEnded = selectedStatus && ['parent_closed', 'parent_merged', 'protected'].includes(selectedStatus.status)
   const selectedBranch = selectedNode && selectedNode.lineageId !== HISTORY_MAIN_LINEAGE_ID
     ? branchById.get(selectedNode.lineageId) ?? null
     : null
@@ -537,6 +592,76 @@ function HistoryBrowser({
       toast.error(err instanceof Error ? err.message : `Could not update branch from ${rootName}.`)
     } finally {
       setRebasing(false)
+    }
+  }
+
+  async function loadReversalPreview(revision: number) {
+    if (!channel || !connected) return
+    const seq = ++reversalRequestSeq.current
+    setReversalLoading(true)
+    setReversalError(null)
+    try {
+      const reply = await ask(
+        channel,
+        { type: 'branch_reverse_merge', revision, preview: true },
+        'branch_reverse_merge_result',
+      )
+      if (seq !== reversalRequestSeq.current) return
+      setReversalPreview(reply)
+      setReversalBranchName(defaultReversalBranchName(reply.target, reply.sourceBranchName))
+    } catch (err) {
+      if (seq !== reversalRequestSeq.current) return
+      setReversalPreview(null)
+      setReversalError(err instanceof Error ? err.message : 'Could not preview merge reversal.')
+    } finally {
+      if (seq === reversalRequestSeq.current) setReversalLoading(false)
+    }
+  }
+
+  function openReversalDialog(revision: number) {
+    setReversalRev(revision)
+    setReversalPreview(null)
+    setReversalError(null)
+    setReversalSummary('')
+    setReversalBranchName('')
+    void loadReversalPreview(revision)
+  }
+
+  async function handleConfirmReversal() {
+    if (!channel || !connected || !canEdit || reversalRev === null || !reversalPreview || reversalPreview.status !== 'preview' || reversalSubmitting) return
+    const name = reversalBranchName.trim()
+    if (!name) return
+    setReversalSubmitting(true)
+    setReversalError(null)
+    try {
+      const summary = reversalSummary.trim()
+      const reply = await ask(
+        channel,
+        {
+          type: 'branch_reverse_merge',
+          revision: reversalRev,
+          preview: false,
+          name,
+          ...(summary ? { summary } : {}),
+          expectMainHead: reversalPreview.mainHead,
+        },
+        'branch_reverse_merge_result',
+      )
+      if (reply.status !== 'created' || !reply.branch) {
+        setReversalPreview(reply)
+        setReversalError(reply.message)
+        return
+      }
+      setReversalRev(null)
+      setReversalPreview(null)
+      setReversalError(null)
+      toast.success(reply.message)
+      refresh()
+      onReversalBranchCreated?.(reply)
+    } catch (err) {
+      setReversalError(err instanceof Error ? err.message : 'Could not create the reversal proposal branch.')
+    } finally {
+      setReversalSubmitting(false)
     }
   }
 
@@ -681,9 +806,7 @@ function HistoryBrowser({
                     <span className="mt-0.5 block text-[11px] font-normal whitespace-normal text-muted-foreground tabular-nums">
                       {lane.laneIndex === 0 ? `Revision ${lane.headRevision}` :
                         lane.state === 'closed' || lane.state === 'merged' ? lane.state === 'merged' ? 'Merged' : 'Closed' :
-                        lane.parentLineageId && !laneMap.has(lane.parentLineageId)
-                          ? `From ${branchLabels.get(lane.parentLineageId) ?? 'Main'} · r${lane.baseRevision}`
-                          : `+${lane.headRevision - (lane.baseRevision ?? 0)} ahead · ${lane.behindCount} behind`}
+                        statusLabel(statuses.get(id))}
                       {lane.state === 'merge_proposed' && ' · In review'}
                     </span>
                   </span>
@@ -931,16 +1054,8 @@ function HistoryBrowser({
                 {selectedLane.laneIndex > 0 ? (
                   <div className="rounded border border-border bg-muted/40 p-2 text-[11px] text-muted-foreground">
                     Forked from <strong className="text-foreground">{parentName} Rev {selectedLane.baseRevision}</strong> ·{' '}
-                    <span className="font-mono text-foreground">+{selectedLane.headRevision - (selectedLane.baseRevision ?? 0)} ahead</span>
-                    {!parentVisible ? (
-                      <> · {parentName} outside this view</>
-                    ) : selectedLane.behindCount > 0 ? (
-                      <>
-                        {' '}· <span className="font-mono text-warning-700 dark:text-warning-400">-{selectedLane.behindCount} behind {parentName}</span>
-                      </>
-                    ) : (
-                      <> · up to date with {parentName}</>
-                    )}
+                    <span className="font-mono text-foreground">{statusLabel(selectedStatus)}</span>
+                    {selectedStatus?.parentRevision != null && <> · {parentName} now at Rev {selectedStatus.parentRevision}</>}
                   </div>
                 ) : null}
 
@@ -970,7 +1085,7 @@ function HistoryBrowser({
               </div>
 
               <div className="flex flex-col gap-1.5 border-t border-border pt-2.5 [&_button]:h-auto [&_button]:min-h-7 [&_button]:max-w-full [&_button]:whitespace-normal">
-                {selectedBranch && isOpenBranch(selectedBranch) && currentBranch?.branchId === selectedBranch.branchId && selectedLane.behindCount > 0 && canEdit ? (
+                {selectedBranch && isOpenBranch(selectedBranch) && currentBranch?.branchId === selectedBranch.branchId && (restack || (selectedStatus?.behind ?? 0) > 0) && canEdit ? (
                   <Button
                     type="button"
                     size="sm"
@@ -980,11 +1095,11 @@ function HistoryBrowser({
                     data-testid="graph-inspect-rebase"
                   >
                     {rebasing ? <Spinner /> : <GitPullRequestArrow className="mr-1.5 size-3.5" aria-hidden />}
-                    {rebasing ? `Updating from ${rootName}…` : `Update from ${rootName} (-${selectedLane.behindCount} behind)`}
+                    {rebasing ? 'Updating…' : restack ? 'Rebase onto next open ancestor' : `Update from ${rootName} (-${selectedStatus?.behind} behind)`}
                   </Button>
                 ) : null}
 
-                {selectedBranch && isOpenBranch(selectedBranch) && currentBranch?.branchId === selectedBranch.branchId && onProposeMerge && canEdit ? (
+                {selectedBranch && isOpenBranch(selectedBranch) && currentBranch?.branchId === selectedBranch.branchId && !parentEnded && onProposeMerge && canEdit ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1029,6 +1144,21 @@ function HistoryBrowser({
                   >
                     <GitBranch className="mr-1.5 size-3.5" aria-hidden />
                     Switch back to Main
+                  </Button>
+                ) : null}
+
+                {selectedNode.isMergeCommit && selectedLane.isMain && channel?.reverseMergeAvailable?.() ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!canEdit || !connected}
+                    title={!canEdit ? 'Edit access is required to propose a merge reversal.' : `Propose a reviewed reversal of merge Rev ${selectedNode.revision}`}
+                    onClick={() => openReversalDialog(selectedNode.revision)}
+                    data-testid="graph-inspect-reverse-merge"
+                  >
+                    <RotateCcw className="mr-1.5 size-3.5" aria-hidden />
+                    Reverse this merge…
                   </Button>
                 ) : null}
 
@@ -1089,6 +1219,213 @@ function HistoryBrowser({
         )}
         {!mergesOnly && expandedGroups.size > 0 && <Button size="xs" variant="ghost" onClick={() => setExpandedGroups(new Set())}>Collapse groups</Button>}
       </div>
+
+      <Dialog
+        open={reversalRev !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            reversalRequestSeq.current += 1
+            setReversalRev(null)
+            setReversalPreview(null)
+            setReversalError(null)
+            setReversalSubmitting(false)
+          }
+        }}
+      >
+        <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto" data-testid="reverse-merge-dialog">
+          <DialogHeader>
+            <DialogTitle>Propose merge reversal · Rev {reversalRev}</DialogTitle>
+            <DialogDescription>
+              Compute a three-way reversal of this merge against Main without changing Main directly.
+            </DialogDescription>
+          </DialogHeader>
+
+          {reversalLoading && (
+            <p role="status" className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
+              <Spinner /> Computing reversal against current Main…
+            </p>
+          )}
+
+          {reversalError && (
+            <Alert variant="destructive" data-testid="reverse-merge-error">
+              <AlertTitle>Reversal could not be prepared</AlertTitle>
+              <AlertDescription>{reversalError}</AlertDescription>
+            </Alert>
+          )}
+
+          {reversalPreview && !reversalLoading && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-md border border-border bg-muted/30 p-3 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    Merge Rev {reversalPreview.target.revision}
+                    {reversalPreview.sourceBranchName ? ` · ${reversalPreview.sourceBranchName}` : ''}
+                  </span>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    Main head r{reversalPreview.mainHead}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground">
+                  {reversalPreview.target.label} · originally merged by {reversalPreview.target.actorName}
+                </p>
+              </div>
+
+              {reversalPreview.status === 'conflict' && (
+                <Alert variant="destructive" data-testid="reverse-merge-conflicts">
+                  <AlertTitle>Conflicting later changes on Main</AlertTitle>
+                  <AlertDescription className="space-y-2">
+                    <p>{reversalPreview.message}</p>
+                    <ul className="list-disc pl-4 space-y-1">
+                      {reversalPreview.conflicts.slice(0, 8).map((c, idx) => (
+                        <li key={`${c.elementId}-${idx}`}>
+                          <code className="font-mono">{c.elementId}</code>: {c.words}
+                        </li>
+                      ))}
+                    </ul>
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {reversalPreview.status === 'already_reversed' && (
+                <Alert data-testid="reverse-merge-already-reversed">
+                  <AlertTitle>Nothing remains to reverse</AlertTitle>
+                  <AlertDescription>{reversalPreview.message}</AlertDescription>
+                </Alert>
+              )}
+
+              <div className="rounded-md border border-border p-3 space-y-2" data-testid="reverse-merge-changes">
+                <p className="font-semibold">What would change on Main once approved</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge variant={reversalPreview.deletes.length > 0 ? 'destructive' : 'secondary'}>
+                    −{reversalPreview.deletes.length} removed
+                  </Badge>
+                  <Badge variant={reversalPreview.edits.length > 0 ? 'default' : 'secondary'}>
+                    {reversalPreview.edits.length} reverted
+                  </Badge>
+                  <Badge variant={reversalPreview.creates.length > 0 ? 'default' : 'secondary'}>
+                    +{reversalPreview.creates.length} restored
+                  </Badge>
+                  {reversalPreview.connectionCounts && (
+                    <Badge variant="outline">
+                      {reversalPreview.connectionCounts.added + reversalPreview.connectionCounts.removed} connections
+                    </Badge>
+                  )}
+                  {reversalPreview.changedSettingsKeys && reversalPreview.changedSettingsKeys.length > 0 && (
+                    <Badge variant="outline">settings: {reversalPreview.changedSettingsKeys.join(', ')}</Badge>
+                  )}
+                </div>
+                {(reversalPreview.deletes.length > 0 || reversalPreview.edits.length > 0 || reversalPreview.creates.length > 0) && (
+                  <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto pt-1">
+                    {reversalPreview.deletes.slice(0, 24).map((id) => (
+                      <code key={`del-${id}`} className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px]">−{id}</code>
+                    ))}
+                    {reversalPreview.edits.slice(0, 24).map((id) => (
+                      <code key={`ed-${id}`} className="rounded bg-muted px-1.5 py-0.5 text-[10px]">~{id}</code>
+                    ))}
+                    {reversalPreview.creates.slice(0, 24).map((id) => (
+                      <code key={`cr-${id}`} className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px]">+{id}</code>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-md border border-border p-3 space-y-1.5" data-testid="reverse-merge-kept-later">
+                <p className="font-semibold">
+                  Later work that stays ({reversalPreview.keptLaterRevisions.length})
+                </p>
+                {reversalPreview.keptLaterRevisions.length === 0 ? (
+                  <p className="text-muted-foreground">No later revisions were saved on Main after Rev {reversalPreview.target.revision}.</p>
+                ) : (
+                  <ul className="max-h-28 space-y-1 overflow-y-auto">
+                    {reversalPreview.keptLaterRevisions.map((kept) => (
+                      <li key={kept.revision} className="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1">
+                        <span className="min-w-0 truncate">
+                          <span className="font-mono font-medium">r{kept.revision}</span> · {kept.summary}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">{kept.actorName}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {reversalPreview.status === 'preview' && (
+                <>
+                  <p className="rounded-md border border-border bg-muted/30 p-2.5 text-[11px] text-muted-foreground">
+                    Main stays unchanged at Rev {reversalPreview.mainHead}. Creating this reversal opens a branch so you can inspect branch comparison (3D + affected drawings) and send it through the same access, checks, and review rules as any other merge.
+                  </p>
+                  <div className="space-y-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="reverse-merge-branch-name" className="text-xs">Reversal branch name</Label>
+                      <Input
+                        id="reverse-merge-branch-name"
+                        data-testid="reverse-merge-branch-name"
+                        maxLength={80}
+                        value={reversalBranchName}
+                        onChange={(e) => setReversalBranchName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="reverse-merge-summary" className="text-xs">Reason for reversal (optional)</Label>
+                      <Textarea
+                        id="reverse-merge-summary"
+                        data-testid="reverse-merge-summary"
+                        maxLength={400}
+                        rows={2}
+                        placeholder="Explain why this merge should be reversed."
+                        value={reversalSummary}
+                        onChange={(e) => setReversalSummary(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={reversalSubmitting}
+              onClick={() => setReversalRev(null)}
+            >
+              Cancel
+            </Button>
+            {reversalRev !== null && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={reversalLoading || reversalSubmitting || !connected}
+                onClick={() => void loadReversalPreview(reversalRev)}
+                data-testid="reverse-merge-refresh"
+              >
+                <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+                Refresh preview
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                !canEdit ||
+                !connected ||
+                reversalLoading ||
+                reversalSubmitting ||
+                reversalPreview?.status !== 'preview' ||
+                !reversalBranchName.trim()
+              }
+              onClick={() => void handleConfirmReversal()}
+              data-testid="reverse-merge-confirm"
+            >
+              {reversalSubmitting ? <Spinner /> : <RotateCcw className="mr-1.5 size-3.5" aria-hidden />}
+              {reversalSubmitting ? 'Creating reversal…' : 'Create reversal proposal'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

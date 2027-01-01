@@ -1,21 +1,39 @@
 import { refuse, type AuthoredWrite } from "../command-core";
 import { lockedRefusal } from "../elements/lock-words";
-import { cross, dot, length, round, sub, unit } from "../geometry";
-import { hostLineOf, openingCutOf, openingHoleSpan } from "../hosting/rows";
+import { length, round, stationAxisMoved, sub } from "../geometry";
+import { JAMB_AT_END_MM, hostLineOf, openingCutOf, openingHoleSpan } from "../hosting/rows";
 import { kindRowOf } from "../kinds/rows";
 import type { TrackedReader } from "../model";
-import { lockRefusal, organizationLocksForWrite, organizationLockWords } from "../organization/rules";
+import { organizationLocksForWrite, organizationLockWords } from "../organization/rules";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, type BimElement, type ElementId, type Opening } from "../types";
 import { slidLines } from "./slid-lines";
 
-/** Keep the full hole inside the wall. Centre it when both 50 mm margins cannot fit. */
-export function movedOpeningOffset(o: Opening, elements: Readonly<Record<string, BimElement>>, requested: number, span: number): number {
+/** Ask only about the item itself here. A locked child needs its own motion check and advice below. */
+function directLock(elements: Readonly<Record<string, BimElement>>, id: ElementId): string | undefined {
+  const lock = organizationLocksForWrite(elements, [id])[0];
+  return lockedRefusal(elements[id]) ?? (lock && organizationLockWords(lock));
+}
+
+/** A door or window moved toward an end of its wall stops this far short, where the frame still has wall to sit in. */
+const FILL_MARGIN_MM = 50;
+
+/**
+ * Where a moved opening lands: what was asked for, with the full hole kept inside the wall. A plain opening has no
+ * frame, so it can go right up to either end. A door or window stops `FILL_MARGIN_MM` short of an end, unless it was
+ * asked to stand exactly at that end or stood nearer already. Centred when both margins cannot fit.
+ * `was`: the wall's length before this edit.
+ */
+export function movedOpeningOffset(o: Opening, elements: Readonly<Record<string, BimElement>>, requested: number, span: number, was: number): number {
   const cut = openingCutOf(o, elements);
   const left = o.width / 2 + cut.start;
   const right = o.width / 2 + cut.end;
-  const margin = Math.min(50, (span - left - right) / 2);
-  return round(Math.max(left + margin, Math.min(span - right - margin, requested)));
+  const filled = o.openingType === "door" || o.openingType === "window";
+  const most = filled ? Math.min(FILL_MARGIN_MM, (span - left - right) / 2) : Math.min(0, (span - left - right) / 2);
+  const margin = (gapNow: number, gapAsked: number): number => (Math.abs(gapAsked) <= JAMB_AT_END_MM ? Math.min(most, 0) : Math.min(most, Math.max(0, gapNow)));
+  const atStart = left + margin(o.offset - left, requested - left);
+  const atEnd = span - right - margin(was - right - o.offset, span - right - requested);
+  return round(Math.max(atStart, Math.min(atEnd, requested)));
 }
 
 /** Ends and offsets are stored to 0.001 mm, so a door hard against an end can come out this far past it. */
@@ -58,7 +76,7 @@ export function keepOpeningsInPlace(
   const base = reader.model.elements;
   const slides = slidLines(base, working, followed, moved);
   if (slides.size === 0) return;
-  const lockOn = (id: ElementId): string | null | undefined => (working[id] === base[id] ? null : (lockedRefusal(base[id]) ?? lockRefusal(reader.model, working, [id])?.message));
+  const lockOn = (id: ElementId): string | null | undefined => (working[id] === base[id] ? null : directLock(base, id));
   // A locked wall refuses the move itself, in `finish`, before anything about its doors.
   if (Array.from(moved?.keys() ?? [], asElementId).some(lockOn)) return;
   /** Where the command already wrote an opening's offset (a door selected with the neighbour): one value stands. */
@@ -77,13 +95,13 @@ export function keepOpeningsInPlace(
       // Recover the requested station before applying the margin to the longer wall.
       const requested = requestedOffsets?.get(o.id);
       const offset = requested !== undefined && slide.span > slide.was
-        ? movedOpeningOffset(o, working, requested - slide.shift, slide.span)
+        ? movedOpeningOffset(o, working, requested - slide.shift, slide.span, slide.was)
         : slide.shift === 0 ? o.offset : clearOfRounding(round(o.offset - slide.shift), o.width / 2, slide.span);
       // Only the end that came closer can cut an opening off.
-      const cuts = (a: number, b: number, slack: number): boolean => (slide.shift > 0 && a < -slack) || (slide.shift === 0 && slide.span < slide.was && b > slide.span + slack);
-      if (slide.flipped || cuts(offset - o.width / 2, offset + o.width / 2, 0)) refuse("invalid_value", `${what} would no longer fit in ${follows}; ${advice}`, [hostId, o.id]);
+      const cuts = (a: number, b: number): boolean => (slide.shift > 0 && a < -JAMB_AT_END_MM) || (slide.shift === 0 && slide.span < slide.was && b > slide.span + JAMB_AT_END_MM);
+      if (slide.flipped || cuts(offset - o.width / 2, offset + o.width / 2)) refuse("invalid_value", `${what} would no longer fit in ${follows}; ${advice}`, [hostId, o.id]);
       const hole = openingHoleSpan(o, working, { offset });
-      if (cuts(hole.a, hole.b, 0.5)) refuse("invalid_value", `The hole around ${what} would run past the end of ${follows}; ${advice}`, [hostId, o.id]);
+      if (cuts(hole.a, hole.b)) refuse("invalid_value", `The hole around ${what} would run past the end of ${follows}; ${advice}`, [hostId, o.id]);
       if (offset === o.offset) continue;
       working[id] = { ...o, offset };
       const locked = lockOn(o.id);
@@ -116,27 +134,25 @@ export function checkHostedMotion(reader: TrackedReader, working: Record<string,
     const newLine = sub(to.end, to.start);
     const span = length(newLine);
     const shorter = span < length(oldLine);
-    const moved = from.start.x !== to.start.x || from.start.y !== to.start.y ||
-      Math.abs(cross(unit(oldLine), unit(newLine))) > 1e-12 || dot(oldLine, newLine) <= 0;
+    const moved = stationAxisMoved(from, to);
     if (!moved && !shorter) continue;
     // Leave a refusal on the wall itself to finish, before checking its openings.
-    if (lockedRefusal(before) || lockRefusal(reader.model, working, [id])) return;
+    if (directLock(base, id)) return;
     for (const raw of hostedIds(base, id)) {
       const o = working[raw];
       if (o?.kind !== "opening" || o.hostId !== id) continue;
       reader.get(o.id);
       if (moved && base[raw] === o) {
-        const lock = organizationLocksForWrite(base, [o.id])[0];
-        const why = lockedRefusal(o) ?? (lock && organizationLockWords(lock));
+        const why = directLock(base, o.id);
         if (why) refuse("locked", `Moving ${lineNameOf(host)} would move ${openingNameOf(o)}. ${why}`, [o.id, id]);
       }
-      if (shorter && o.offset + o.width / 2 <= span) {
+      if (shorter && o.offset + o.width / 2 <= span + JAMB_AT_END_MM) {
         const beyond = openingHoleSpan(o, working).b - span;
-        if (beyond <= 0.5) continue;
+        if (beyond <= JAMB_AT_END_MM) continue;
         // A slide at the start need not worsen an existing overrun at the far jamb.
         const prior = base[raw];
         const was = prior?.kind === "opening" ? openingHoleSpan(prior, base).b - length(oldLine) : 0;
-        if (was > 0.5 && beyond <= was + ROUNDING_MM) continue;
+        if (was > JAMB_AT_END_MM && beyond <= was + ROUNDING_MM) continue;
         refuse("invalid_value", `The hole around ${openingNameOf(o)} would run past the end of ${lineNameOf(host)}; move it less far or move the opening first`, [id, o.id]);
       }
     }

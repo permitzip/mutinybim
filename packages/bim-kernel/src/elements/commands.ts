@@ -1,10 +1,12 @@
 import { organizationOf, phasesCoexist } from "../organization/model";
 import { openEndValueRefusal } from "../connections/open-end-values";
+import { runLineCodeRefusal } from "../routing/run-line-code";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
+import { authoredFieldValue, finish, guard, PLACE_PREFIX, refuse, sameValue, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { fineLengthText, lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
+import { geometryAt } from "../math/geometry-index";
 import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
 import { recognizes } from "../registry/recognition";
@@ -15,6 +17,7 @@ import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm, store
 import { fieldValueProblem, withPackParameters, yieldingValueRefusal } from "../fields/pack-parameters";
 import { PACK_PARAMETER_KEY, PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_PACK_VALUES_FEATURE } from "../parts";
 import { KEYNOTE_FIELD } from "../annotation/keynotes";
+import { LAYOUT_POINT_NAME_ALIAS_KEY, LAYOUT_POINT_NAME_KEY, layoutPointNameValueRefusal } from "../datums/layout-points";
 import { glazingMaterialProblem, isKernelMaterialValueKey, validateKernelMaterialValue } from "../materials";
 import { runLabel } from "../routing/run-label";
 import type { RunFitting } from "../routing/types";
@@ -38,13 +41,19 @@ import "../placement/anchor-follow";
 import "../part-model/unit-gate";
 import { anchorCommandSchemas, executeAnchorCommand, isAnchorCommand } from "../placement/anchor-commands";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
-import { SLABS_EDGE_THICKENING_FEATURE, WALLS_CUTS_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
+import { BEAMS_END_CUTS_FEATURE, COLUMNS_HEAD_CUT_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_CUTS_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "../contract-features";
+import { BEAM_END_CUT_MAX_DEG, beamEndCutProblem, roundBeamEndCutDeg } from "./beam-prism";
+import { roundColumnHeadCut, validateColumnHeadCut } from "./column-prism";
+import { resolvedColumnSpan } from "../placement/top-tie";
+import { elementLevel } from "../surfaces/faces";
+import { COLUMN_NOTCH_SIDES } from "../types";
 import { EDGE_THICKENINGS_MAX, edgeThickeningDimensionProblem, readSlabEdgeThickenings, rebindEdgeThickenings, runFromStoredEdges } from "../placement/slab-edge-thickening";
 import { executeLineEndCommand, isLineEndCommand, lineEndCommandSchemas } from "../joins/end-commands";
 import { recessesOnPlacement } from "../joins/keep-recesses";
 import { wallWithCut } from "../hosting/wall-cut-command";
 import { currentSchemaVersion } from "../schema-version/registry";
-import { draftElements, elementsOfKind } from "../store";
+import { draftElements, elementsOfKind, isLiveElement } from "../store";
+import { outlineCrossesItself } from "../spaces/space-geometry";
 import { strictCommands } from "../strict-commands";
 import { disciplineSchema, GLOBAL_PARTITION } from "../partition";
 import { disciplineLabel, disciplineWriteProblem } from "../disciplines/registry";
@@ -54,18 +63,19 @@ import { voidAboveWallTop } from "../hosting/voids";
 import { DRIVE_USE_ID } from "../part-model/drive";
 import { isTieSetting, settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
 import { usablesOf } from "../use/usable";
-import { OPENING_COMBINE_KEY, OPENING_CUT_KEYS, OPENING_PAST_TOP_KEY, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, openingArrangementProblem, openingRunsPastTop, openingsCombine, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHolesOverlap, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
+import { OPENING_COMBINE_KEY, OPENING_CUT_KEYS, OPENING_PAST_TOP_KEY, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, openingArrangementProblem, openingRunsPastTop, openingStationInWall, openingsCombine, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHolesOverlap, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type Component, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type SlabEdgeThickening, type Vec2 } from "../types";
 import { GRIDS_ARC_FEATURE } from "./create-feature";
 import { gridArcOf, gridArcOfPath, gridArcProblem } from "../datums/grid-curve";
 import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, FITTING_FINISH_FEATURE, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
-import { ARC_GRID_OLDER_SERVER, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
+import { ARC_GRID_OLDER_SERVER, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, FLOOR_CROSSES_ITSELF, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
 import { sectionParameterDetailedBy, sectionParameterFor } from "./section-parameter-point";
-import { ELEMENTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
+import { ELEMENTS_LINKED_COPY_FEATURE, PARTS_LINKED_COPY_FEATURE } from "../reference-geometry/linked-copy-feature";
 import { storedField, storedFields } from "../stored-record";
+import { basisTable, KNOWN_BASIS_SOURCE_KINDS, valueBasisSchema, VALUES_BASIS_FEATURE } from "../basis/types";
 
 /**
  * Typed-element commands: set an element's class, type, values or geometric
@@ -79,6 +89,10 @@ import { storedField, storedFields } from "../stored-record";
 const idSchema = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
 const paramKey = z.string().max(REGISTRY_ID_MAX_LENGTH).regex(REGISTRY_ID_PATTERN, "a parameter key (zz.section, material.layer_set)");
+/** A value key on a record: a native field (`height`, `widthMm`) or a stored value (`zz.risers`). */
+const BASIS_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]*(?:[.:][a-zA-Z0-9_]+)*$/;
+/** At most this many value entries on one record. */
+const MAX_VALUE_BASIS = 256;
 const paramValue = z.union([z.number().finite(), z.string().max(PARAM_TEXT_LONG_MAX), z.boolean()]);
 /** One element edit (`set_element_values`, `set_element_type`, locks) names at most this many elements; a caller with more sends several. */
 export const MAX_ELEMENT_IDS_PER_EDIT = 500;
@@ -170,6 +184,14 @@ export const elementCommandSchemas = strictCommands([
     typeId: idSchema.nullable(),
   }),
   z.object({
+    type: z.literal("set_element_basis"),
+    elementId: idSchema,
+    /** One value's key as the record stores it (`height`, `zz.risers`). Omit for the whole record. */
+    key: z.string().max(REGISTRY_ID_MAX_LENGTH).regex(BASIS_KEY_PATTERN, "a value key (height, zz.risers)").optional(),
+    /** Null clears this entry only. */
+    basis: valueBasisSchema.nullable(),
+  }),
+  z.object({
     type: z.literal("set_element_values"),
     elementIds: z.array(idSchema).min(1).max(MAX_IDS),
     /** By parameter key; null removes the value. Optional when `textReplace` is given. */
@@ -241,6 +263,33 @@ export const elementCommandSchemas = strictCommands([
       .nullable(),
   }),
   z.object({
+    type: z.literal("set_column_head_cut"),
+    columnId: idSchema,
+    /** Explicit top-end bevel or shoulder notch in the column's local turned frame. Null restores a flat square head. */
+    headCut: z
+      .discriminatedUnion("kind", [
+        z
+          .object({
+            kind: z.literal("bevel"),
+            offsetMm: z.number().finite().optional(),
+            riseX: z.number().finite(),
+            riseY: z.number().finite(),
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal("notch"),
+            side: z.enum(COLUMN_NOTCH_SIDES),
+            widthMm: z.number().finite().positive(),
+            depthMm: z.number().finite().positive(),
+            seatRiseX: z.number().finite().optional(),
+            seatRiseY: z.number().finite().optional(),
+          })
+          .strict(),
+      ])
+      .nullable(),
+  }),
+  z.object({
     type: z.literal("set_element_thickness"),
     /** Floors (slabs) and walls. A floor's top stays on its level and its underside moves; what runs to that underside follows. */
     elementIds: z.array(idSchema).min(1).max(MAX_IDS),
@@ -254,6 +303,15 @@ export const elementCommandSchemas = strictCommands([
     measured: z.enum(BEAM_DEPTH_MEASURES).optional(),
     /** The stated depth, mm, of a rectangular beam. A beam with a catalogue section or an outline takes its depth from that. Absent: unchanged. */
     depthMm: z.number().positive().max(20_000).optional(),
+  }),
+  z.object({
+    type: z.literal("set_beam_end_cuts"),
+    /** Rectangular beams whose plan end-mitre angles are updated in place. */
+    elementIds: z.array(idSchema).min(1).max(MAX_IDS),
+    /** Plan mitre angle at the start end, degrees from square ([-60, 60]; null or 0 restores square; absent leaves unchanged). */
+    startCutDeg: z.number().finite().min(-BEAM_END_CUT_MAX_DEG).max(BEAM_END_CUT_MAX_DEG).nullable().optional(),
+    /** Plan mitre angle at the end, degrees from square ([-60, 60]; null or 0 restores square; absent leaves unchanged). */
+    endCutDeg: z.number().finite().min(-BEAM_END_CUT_MAX_DEG).max(BEAM_END_CUT_MAX_DEG).nullable().optional(),
   }),
   z.object({
     type: z.literal("set_opening_size"),
@@ -305,7 +363,27 @@ export const elementCommandSchemas = strictCommands([
         z
           .object({
             elementId: idSchema,
-            stamp: z.object({ linkId: idSchema, globalId: z.string().min(1).max(100), version: z.string().min(1).max(300), fingerprint: z.string().min(1).max(64) }).strict().nullable(),
+            stamp: z
+              .object({
+                linkId: idSchema,
+                globalId: z.string().min(1).max(100),
+                version: z.string().min(1).max(300),
+                fingerprint: z.string().min(1).max(64),
+                snapshot: z
+                  .object({
+                    center: vec2Schema,
+                    baseMm: z.number().finite().min(-100_000).max(1_000_000),
+                    topMm: z.number().finite().min(-100_000).max(1_000_000),
+                    rotationDeg: z.number().finite().min(-360).max(360),
+                    ifcClass: z.string().min(1).max(80),
+                    typeName: z.string().max(255).optional(),
+                    name: z.string().max(255).optional(),
+                  })
+                  .strict()
+                  .optional(),
+              })
+              .strict()
+              .nullable(),
           })
           .strict(),
       )
@@ -431,6 +509,9 @@ function packPartValueRefusal(model: ModelState, part: PartInstance, key: string
     if (typeof value !== "string") return "Keynote must be text";
     return value.length <= 24 ? null : "Keynote must be at most 24 characters";
   }
+  if (key === LAYOUT_POINT_NAME_KEY || key === LAYOUT_POINT_NAME_ALIAS_KEY) {
+    return layoutPointNameValueRefusal(value);
+  }
   if (isKernelMaterialValueKey(key)) {
     return validateKernelMaterialValue(key, value);
   }
@@ -458,6 +539,14 @@ const SLAB_THICKNESS_KEYS = new Set(["thickness", "thicknessMm", "thickness_mm",
  * any pack-kind `validateValues` guard registered on `kernel.element_kind`.
  */
 function geometryValueRefusal(el: BimElement, incoming: Readonly<Record<string, ParamValue | null>>, elements: Readonly<Record<string, BimElement>>): string | null {
+  if (LAYOUT_POINT_NAME_KEY in incoming) {
+    const why = layoutPointNameValueRefusal(incoming[LAYOUT_POINT_NAME_KEY]);
+    if (why) return why;
+  }
+  if (LAYOUT_POINT_NAME_ALIAS_KEY in incoming) {
+    const why = layoutPointNameValueRefusal(incoming[LAYOUT_POINT_NAME_ALIAS_KEY]);
+    if (why) return why;
+  }
   const keys = Object.keys(incoming);
   if (el.kind === "opening") {
     for (const k of keys) {
@@ -482,6 +571,8 @@ function geometryValueRefusal(el: BimElement, incoming: Readonly<Record<string, 
   }
   const openEnd = openEndValueRefusal(el, incoming, elements);
   if (openEnd) return openEnd;
+  const lineCode = runLineCodeRefusal(el, incoming);
+  if (lineCode) return lineCode;
   return kindRowOf(el.kind)?.validateValues?.(el, incoming, elements) ?? null;
 }
 
@@ -704,7 +795,7 @@ function checkResizedOpening(opening: Opening, nextWidth: number, nextHeight: nu
   const units = unitSystemOf(model);
   const what = opening.openingType.replace(/_/g, " ");
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
-  if (opening.offset - nextWidth / 2 < 0 || opening.offset + nextWidth / 2 > len) {
+  if (openingStationInWall(opening.offset, nextWidth, len) === null) {
     refuse("invalid_value", `The ${what} would be ${lengthText(nextWidth, units)} wide and wouldn't fit on its wall (${lengthText(len, units)} long). Move it along the wall or pick a narrower type`, [opening.id, host.id]);
   }
   const { sillMm: newLo, problem } = openingWallFit(opening, working, {
@@ -934,6 +1025,9 @@ function placed(el: CoreElement, p: GeometricPlacement): CoreElement {
   }
 }
 
+/** The same corners in the same order, as they are stored. */
+const sameOutline = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.length === b.length && a.every((p, i) => sameVec(roundVec(p), roundVec(geometryAt(b, i))));
+
 function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlacement): void {
   const allowed = PLACEMENT_KINDS[el.kind];
   const name = coreElementName(el);
@@ -962,6 +1056,8 @@ function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlac
       if (a && b && b.stationMm <= a.stationMm) refuse("invalid_value", `${name}'s profile stations must go up along the path (${lengthText(b.stationMm, unitSystemOf(reader.model))} comes after ${lengthText(a.stationMm, unitSystemOf(reader.model))})`, [el.id]);
     }
   }
+  // A floor saved crossed before this was refused can still be raised or sloped: only a new outline is checked.
+  if (p.kind === "area" && el.kind === "slab" && !sameOutline(p.outline, el.outline) && outlineCrossesItself(p.outline)) refuse("invalid_value", FLOOR_CROSSES_ITSELF, [el.id]);
   if (p.kind === "area" && areaOf(p).planAreaMm2 <= 0) refuse("invalid_value", `${name}'s outline, less its holes, has no area`, [el.id]);
   if (p.kind === "area") {
     const holeProblem = areaHolesProblem(p.outline, p.holes);
@@ -1069,6 +1165,58 @@ function createElementType(reader: TrackedReader, working: Record<string, BimEle
   return finish(reader, working, [id], [], () => [], { summary: [`Made the type ${command.name}`] });
 }
 
+/** The fields a command sets on purpose, and those it may also change on the way (a type brings its thickness). */
+function fieldsChosenBy(command: ElementCommand): { readonly set: readonly string[]; readonly carried?: readonly string[] } {
+  switch (command.type) {
+    case "set_element_class":
+      return { set: ["classId"] };
+    case "set_element_type":
+      return { set: ["typeId"], carried: ["thickness", "depthMm", "width", "height"] };
+    case "set_element_thickness":
+      return { set: ["thickness"] };
+    case "set_element_placement":
+      return { set: ["placement"], carried: ["start", "end", "height"] };
+    case "set_beam_depth":
+      return { set: [...(command.depthMm === undefined ? [] : ["depthMm"]), ...(command.measured === undefined ? [] : ["depthMeasured"])] };
+    default:
+      return { set: [] };
+  }
+}
+
+/** The fields an add-on's own move changed on its record: a roof's outline and holes, a stair's ends and tread. */
+function fieldsMovedBy(was: BimElement, now: BimElement): string[] {
+  const before = storedFields(was), after = storedFields(now);
+  const differs = (a: unknown, b: unknown): boolean => canonicalJson(a ?? null) !== canonicalJson(b ?? null);
+  const names = (a: object, b: object): string[] => [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
+  const moved = names(before, after).flatMap((name) => {
+    if (name === "version" || name === "authoredRev" || !differs(before[name], after[name])) return [];
+    if (name !== "values") return [`${PLACE_PREFIX}${name}`];
+    const a = storedFields(before.values ?? {}), b = storedFields(after.values ?? {});
+    return names(a, b).filter((key) => differs(a[key], b[key])).map((key) => `values.${key}`);
+  });
+  // A value that would put the record somewhere else belongs to the move, even one the record doesn't have yet.
+  return moved.length === 0 ? moved : [...new Set([...moved, ...(kindRowOf(now.kind)?.create?.placeValues ?? []).map((key) => `values.${key}`)])];
+}
+
+/** Values that would replace what this command chose: a beam's named section brings a depth of its own. */
+function valuesOverriding(command: ElementCommand, el: BimElement): string[] {
+  return command.type === "set_beam_depth" && command.depthMm !== undefined ? memberSectionFields(el).map((key) => `values.${key}`) : [];
+}
+
+/** What this command chose, as saved: a competing choice on the same field then conflicts instead of replacing it. */
+function choicesOf(command: ElementCommand, before: ModelState["elements"], after: ModelState["elements"], ids: readonly string[]): AuthoredWrite[] {
+  const { set, carried = [] } = fieldsChosenBy(command);
+  return ids.flatMap((id) => {
+    const was = before[id], now = after[id];
+    if (!was || !now) return [];
+    if (command.type === "set_element_placement" && !isCoreElement(now)) {
+      return fieldsMovedBy(was, now).map((field) => ({ elementId: now.id, field, value: authoredFieldValue(now, field) ?? null }));
+    }
+    const changed = carried.filter((field) => !sameValue(authoredFieldValue(was, field), authoredFieldValue(now, field)));
+    return [...set, ...changed, ...valuesOverriding(command, now)].map((field) => ({ elementId: now.id, field, value: authoredFieldValue(now, field) ?? null }));
+  });
+}
+
 export function executeElementCommand(model: ModelState, command: ElementCommand, context: ElementCommandContext = {}): ExecuteResult {
   return guard(() => {
     const reader = new TrackedReader(model);
@@ -1160,6 +1308,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
       const edit = { elementId: slab.id, field: `edgeThickenings.${command.thickeningId}`, value: canonicalJson(next) };
       return finish(reader, working, touched, [edit], () => [{ kind: "field_equals", ...edit }], { summary: [summary] });
     }
+    if (command.type === "set_element_basis") return setElementBasis(reader, working, command);
     if (command.type === "set_wall_cut") {
       const wall = requireKind(reader.get(asElementId(command.wallId)), "wall");
       writable(wall);
@@ -1169,10 +1318,45 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
       // No intent: dragging the wall's start measures its recesses again, and that must not read as undoing this.
       return finish(reader, working, touched, [{ elementId: wall.id, field: `cuts.${command.cutId}`, value: canonicalJson(cut) }], () => [], { summary: [summary] });
     }
+    if (command.type === "set_column_head_cut") {
+      const col = requireKind(reader.get(asElementId(command.columnId)), "column");
+      writable(col);
+      if (!peerReads(COLUMNS_HEAD_CUT_FEATURE)) refuse("invalid_value", "Column head cuts can't be saved yet: the model server, or a page open on this model, is an older version. Try again once it is updated", [col.id]);
+      const base = current(col);
+      if (command.headCut === null) {
+        const { headCut: _drop, ...withoutCut } = base;
+        write(col, withoutCut);
+        return finish(reader, working, touched, [{ elementId: col.id, field: "headCut", value: "null" }], () => [], {
+          summary: [`Cleared the head cut on column ${col.id}`],
+        });
+      }
+      if (base.sectionOutline && base.sectionOutline.length >= 3) {
+        refuse("invalid_value", `Column ${col.id} uses a custom cross-section outline; head bevels and notches apply to rectangular columns.`, [col.id]);
+      }
+      if (base.classId === "struct.column_steel" || base.material === "steel") {
+        refuse("invalid_value", `Column ${col.id} is a profiled steel column; head bevels and notches apply to solid rectangular columns.`, [col.id]);
+      }
+      const level = elementLevel(model.elements, base);
+      const span = level ? resolvedColumnSpan(model.elements, base, level.elevationMm) : null;
+      if (!span) {
+        refuse("invalid_value", `Cannot resolve the height of column ${col.id} to apply a head cut.`, [col.id]);
+      }
+      const problem = validateColumnHeadCut(base, span, command.headCut, unitSystemOf(model));
+      if (problem) refuse("invalid_value", problem, [col.id]);
+      const rounded = roundColumnHeadCut(command.headCut);
+      write(col, { ...base, headCut: rounded });
+      const label = rounded.kind === "bevel"
+        ? `Beveled the head of column ${col.id}`
+        : `Notched the ${rounded.side} side of column ${col.id} head (${fineLengthText(rounded.widthMm, unitSystemOf(model))} × ${fineLengthText(rounded.depthMm, unitSystemOf(model))})`;
+      return finish(reader, working, touched, [{ elementId: col.id, field: "headCut", value: canonicalJson(rounded) }], () => [], { summary: [label] });
+    }
     if (command.type === "set_element_linked_copy") {
       if (!peerReads(ELEMENTS_LINKED_COPY_FEATURE)) refuse("invalid_value", "Copies of the linked model's elements can't be kept in step yet: the model server this model is open on is an older version. Try again once it is updated");
       for (const { elementId, stamp } of command.stamps) {
-        const el = coreTarget(reader, elementId);
+        const el = classTarget(reader, elementId);
+        if ((!isCoreElement(el) || stamp?.snapshot !== undefined) && !peerReads(PARTS_LINKED_COPY_FEATURE)) {
+          refuse("invalid_value", "Linked-copy provenance on parts and snapshots can't be saved yet: the model server this model is open on is an older version. Try again once it is updated", [el.id]);
+        }
         const base = current(el);
         const { linkedCopy: _drop, ...rest } = base.provenance ?? {};
         const provenance = stamp ? { ...rest, ifcGlobalId: stamp.globalId, linkedCopy: stamp } : rest;
@@ -1474,6 +1658,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             reader.find(member.id);
             writable(member);
             write(member, current(next));
+            // The section reaches this beam through its type, so it conflicts with a depth someone else gave the beam itself.
+            if (next.kind === "beam" && member.kind === "beam" && next.depthMm !== member.depthMm) valueWrites.push({ elementId: next.id, field: "depthMm", value: next.depthMm ?? null });
           }
         }
         // Removing an override may expose an incompatible inherited weight. Check
@@ -1557,8 +1743,8 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         const p = toPlacement(command.placement);
         checkPlacement(reader, el, p);
         const tied = withTopOrHeight(reader, placed(base, p), command.heightMm, base);
-        // Unbound now: the body profile its surfaces gave goes with them.
-        const next = tied.kind === "wall" && tied.bodyProfile !== undefined && !surfaceBoundPlacement(tied) ? withoutProfile(tied) : tied;
+        // Unbound now: the body profile its surfaces or level tie gave goes with them.
+        const next = tied.kind === "wall" && tied.bodyProfile !== undefined && !surfaceBoundPlacement(tied) && !topTieOf(tied) ? withoutProfile(tied) : tied;
         write(el, next.kind === "wall" && base.kind === "wall" ? recessesOnPlacement(base, next) : next);
         summary = p.kind === "line" && p.topSurface ? `${coreElementName(el)}'s top now runs to ${surfaceBindingWords(p.topSurface)}` : (p.kind === "line" || p.kind === "point") && p.topLevelId !== undefined ? `${coreElementName(el)} now runs up to ${levelName(reader, p.topLevelId)}` : command.heightMm !== undefined ? `${coreElementName(el)} is now ${next.kind === "component" && next.height !== undefined ? fineLengthText(next.height, unitSystemOf(model)) : lengthText(Math.round(command.heightMm), unitSystemOf(model))} tall${el.kind === "component" ? "" : ", not tied to a level"}` : `Placed ${coreElementName(el)} as ${p.kind === "area" ? "an area" : `a ${p.kind}`}`;
         break;
@@ -1601,6 +1787,32 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         summary = targets.length === 1 && first ? `${coreElementName(first)}'s depth: ${what}` : `Set the depth of ${plural(targets.length, "beam")}: ${what}`;
         break;
       }
+      case "set_beam_end_cuts": {
+        if (command.startCutDeg === undefined && command.endCutDeg === undefined) {
+          refuse("invalid_value", "Give startCutDeg, endCutDeg, or both");
+        }
+        if (!peerReads(BEAMS_END_CUTS_FEATURE)) {
+          refuse("invalid_value", "Beam plan end cuts require every connected peer to support beams:end_cuts. Nothing changed.");
+        }
+        const targets = core();
+        for (const el of targets) {
+          const base = current(el);
+          if (base.kind !== "beam") refuse("wrong_kind", `${coreElementName(el)} isn't a beam; set_beam_end_cuts changes beams only`, [el.id]);
+          const nextStart = command.startCutDeg === undefined ? roundBeamEndCutDeg(base.startCutDeg) : roundBeamEndCutDeg(command.startCutDeg);
+          const nextEnd = command.endCutDeg === undefined ? roundBeamEndCutDeg(base.endCutDeg) : roundBeamEndCutDeg(command.endCutDeg);
+          const problem = beamEndCutProblem(base, working, nextStart, nextEnd);
+          if (problem) refuse("invalid_value", problem, [el.id]);
+          const { startCutDeg: _s, endCutDeg: _e, ...rest } = base;
+          write(el, {
+            ...rest,
+            ...(nextStart !== undefined ? { startCutDeg: nextStart } : {}),
+            ...(nextEnd !== undefined ? { endCutDeg: nextEnd } : {}),
+          });
+        }
+        const first = targets[0];
+        summary = targets.length === 1 && first ? `Updated end cuts on ${coreElementName(first)}` : `Updated end cuts on ${plural(targets.length, "beam")}`;
+        break;
+      }
       case "set_opening_size": {
         if (command.widthMm === undefined && command.heightMm === undefined) refuse("invalid_value", "Give the new width, the new height, or both");
         const units = unitSystemOf(model);
@@ -1621,7 +1833,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           if (!host || !line) refuse(host ? "wrong_kind" : "element_not_found", `The ${what} needs a wall before it can be resized`, [el.id]);
           const hostName = isCoreElement(host) || isClassifiedElement(host) ? elementName(host) : "its wall";
           const wallLength = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
-          if (base.offset - width / 2 < -0.5 || base.offset + width / 2 > wallLength + 0.5) refuse("invalid_value", `The ${what} would be ${len(width)} wide, which runs past the end of ${hostName} (${len(wallLength)} long). Move it along the wall first or make it narrower`, [el.id]);
+          if (openingStationInWall(base.offset, width, wallLength) === null) refuse("invalid_value", `The ${what} would be ${len(width)} wide, which runs past the end of ${hostName} (${len(wallLength)} long). Move it along the wall first or make it narrower`, [el.id]);
           const { problem } = openingWallFit(base, working, { what, heightMm: height, hostName, hostHeightMm: host.kind === "wall" ? host.height : null, units });
           if (problem) refuse("invalid_value", problem, [el.id]);
           if (command.widthMm !== undefined) authored.push({ elementId: el.id, field: "width", value: width });
@@ -1651,8 +1863,52 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         return withLockChange(touched, () => finish(reader, working, touched, [], () => [], { summary: [summary] }));
       }
     }
-    return finish(reader, working, touched, valueWrites, () => [], { summary: [summary] });
+    return finish(reader, working, touched, [...valueWrites, ...choicesOf(command, model.elements, working, ids)], () => [], { summary: [summary] });
   });
+}
+
+type BasisCommand = Extract<ElementCommand, { type: "set_element_basis" }>;
+
+/**
+ * Record or clear where one value, or a whole record, came from (#2315): `valueBasis[key]` or
+ * `provenance.basis`. Clearing one entry leaves the others, the record's own basis and the geometry as
+ * they were. Only to peers that store the value basis, only registered rungs and known source kinds.
+ */
+function setElementBasis(reader: TrackedReader, working: Record<string, BimElement>, command: BasisCommand): ExecuteResult {
+  const { elementId, key, basis } = command;
+  const el = reader.get(asElementId(elementId));
+  if (!isLiveElement(el)) refuse("element_not_found", `Element ${elementId} was removed.`, [asElementId(elementId)]);
+  const addOn = !isCoreElement(el) && !isClassifiedElement(el);
+  if (addOn && !(el.kind.includes(".") && kindRowOf(el.kind))) refuse("wrong_kind", `${elementId} is a ${el.kind.replace(/_/g, " ")}; where a value came from is recorded on building elements, zones, spaces, systems, runs, parts and add-on elements`, [el.id]);
+  const name = addOn ? `${el.kind.split(".").pop()?.replace(/_/g, " ") ?? el.kind} ${el.id}` : elementName(el as CoreElement | ClassifiedElement);
+  if (!addOn) writable(el as CoreElement | ClassifiedElement);
+  if (!peerReads(VALUES_BASIS_FEATURE)) refuse("invalid_value", `Where ${name}'s values came from can't be recorded yet: the model server this model is open on is an older version. Try again once it is updated`, [el.id]);
+  if (basis && !basisTable().row(basis.maturity)) refuse("invalid_value", `"${basis.maturity}" isn't a rung this model knows. Use one of: ${basisTable().rows.map((r) => r.id).join(", ")}`, [el.id]);
+  if (basis?.source && !KNOWN_BASIS_SOURCE_KINDS.includes(basis.source.kind)) refuse("invalid_value", `"${basis.source.kind}" isn't a known source. Use one of: ${KNOWN_BASIS_SOURCE_KINDS.join(", ")}`, [el.id]);
+  const base: BimElement = addOn ? el : current(el as CoreElement | ClassifiedElement);
+  const stored = base as BimElement & { readonly valueBasis?: Readonly<Record<string, unknown>>; readonly provenance?: Readonly<Record<string, unknown>> };
+  let next: BimElement;
+  let field: string;
+  if (key !== undefined) {
+    const entries: Record<string, unknown> = { ...stored.valueBasis };
+    if (basis) entries[key] = basis;
+    else delete entries[key];
+    if (Object.keys(entries).length > MAX_VALUE_BASIS) refuse("invalid_value", `${name} already records where ${MAX_VALUE_BASIS} values came from`, [el.id]);
+    const { valueBasis: _was, ...rest } = stored;
+    next = (Object.keys(entries).length ? { ...rest, valueBasis: entries } : rest) as BimElement;
+    field = `valueBasis.${key}`;
+  } else {
+    const { basis: _was, ...other } = stored.provenance ?? {};
+    const provenance = basis ? { ...other, basis } : other;
+    const { provenance: _before, ...rest } = stored;
+    next = (Object.keys(provenance).length ? { ...rest, provenance } : rest) as BimElement;
+    field = "provenance.basis";
+  }
+  working[el.id] = next;
+  const what = key !== undefined ? `${name} ${key}` : name;
+  const summary = basis ? `Recorded ${what} as ${basisTable().row(basis.maturity)?.label.toLowerCase() ?? basis.maturity}${basis.source ? ` (${basis.source.kind}${basis.source.ref ? `: ${basis.source.ref}` : ""})` : ""}` : `Cleared where ${what} came from`;
+  const edit = { elementId: el.id, field, value: canonicalJson(basis) };
+  return finish(reader, working, [el.id], [edit], () => [{ kind: "field_equals", ...edit }], { summary: [summary] });
 }
 
 /** For callers that hold a record, not a model: whether it carries any element-core field. */

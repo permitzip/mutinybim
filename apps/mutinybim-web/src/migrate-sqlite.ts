@@ -19,6 +19,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { rolePolicy } from "./organization-permissions";
 import type { Fetch } from "./oauth";
 
 export interface MigrateOptions {
@@ -123,6 +124,19 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
 
   const sqlite = new DatabaseSync(options.sqlitePath, { readOnly: true });
   try {
+    // Importing only the custodian and grant would silently turn company
+    // models into personal models and let the custodian transfer them away.
+    if (sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='company_models'").get() &&
+        (sqlite.prepare("SELECT 1 FROM company_models LIMIT 1").get() ||
+         sqlite.prepare("SELECT 1 FROM model_creations WHERE company_custodian IS NOT NULL LIMIT 1").get())) {
+      throw new Error("This importer cannot preserve company ownership. Nothing has been copied.");
+    }
+    if (["organization_co_owners", "company_model_recoveries", "organization_owner_settings",
+      "organization_owner_events", "organization_owner_recovery_access", "company_owner_recoveries"].some(table =>
+      sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table) &&
+      sqlite.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) {
+      throw new Error("This importer cannot preserve company co-owners or recovery history. Nothing has been copied.");
+    }
     // Read these before anything is written, so a damaged row can't leave a copy half done.
     const assistantClients = readJsonTable(sqlite, "assistant_clients", "client_id", "redirect_uris", []);
     const keptScripts = readJsonTable(sqlite, "assistant_kept_scripts", "id", "body", {});
@@ -278,6 +292,20 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
         })),
     );
 
+    counts.model_share_events = await upsertBatch(
+      "model_share_events",
+      "id",
+      readTable(sqlite, "model_share_events")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)))
+        .sort((a, b) => Number(a.seq ?? 0) - Number(b.seq ?? 0))
+        .map(({ seq: _seq, ...r }) => ({
+          ...r,
+          target_user_id: r.target_user_id === null || r.target_user_id === undefined ? null : remapOrNullIfSkipped(r.target_user_id),
+          actor_user_id: r.actor_user_id === null || r.actor_user_id === undefined ? null : remapOrNullIfSkipped(r.actor_user_id),
+          recorded_at: asIsoOrNull(r.recorded_at) ?? nowIso,
+        })),
+    );
+
     counts.model_transfers = await upsertBatch(
       "model_transfers",
       "id",
@@ -310,6 +338,29 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
         })),
     );
 
+    // Recipient-specific issued sheet grants keep their token digests and linked source revisions.
+    counts.issued_sheet_shares = await upsertBatch(
+      "issued_sheet_shares",
+      "id",
+      readTable(sqlite, "issued_sheet_shares")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !isSkippedUser(r.granted_by))
+        .map((r) => {
+          let linked: unknown = [];
+          if (typeof r.linked_source_revisions === "string") {
+            try { linked = JSON.parse(r.linked_source_revisions) as unknown; }
+            catch { linked = []; }
+          } else if (Array.isArray(r.linked_source_revisions)) {
+            linked = r.linked_source_revisions;
+          }
+          return {
+            ...r,
+            linked_source_revisions: linked,
+            granted_by: remap(userIdMap, r.granted_by),
+            revoked_by: r.revoked_by === null || r.revoked_by === undefined ? null : remapOrNullIfSkipped(r.revoked_by),
+          };
+        }),
+    );
+
     const teamsToInsert: Row[] = [];
     for (const r of readTable(sqlite, "teams")) {
       if (isSkippedUser(r.owner_id) || isSkippedUser(r.created_by)) {
@@ -330,6 +381,12 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
       members.map((r) => ({
         ...r, user_id: remap(userIdMap, r.user_id), added_by: remap(userIdMap, r.added_by),
       })),
+    );
+    counts.organization_role_settings = await upsertBatch(
+      "organization_role_settings", "team_id",
+      readTable(sqlite, "organization_role_settings")
+        .filter((r) => !skippedTeamIds.has(String(r.team_id)))
+        .map((r) => ({ ...r, policy: rolePolicy.parse(JSON.parse(String(r.policy))) })),
     );
     counts.organization_permissions = await upsertBatch(
       "organization_permissions", "team_id,user_id,permission",

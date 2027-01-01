@@ -20,6 +20,7 @@ import {
   Unlock,
 } from 'lucide-react'
 import {
+  writtenQuestionAnswer,
   constructionStages,
   currentCodesFor,
   divergencesIn,
@@ -53,7 +54,7 @@ import { CodesGovernanceHubSection } from './CodesGovernanceHubSection'
 import { useHubRead } from './HubRead'
 import { BranchHistoryGraph } from './BranchHistoryGraph'
 import { PullRequestDesk, type PullRequestActions } from '../pull-requests/PullRequestDesk'
-import type { BranchChannel } from '../branches/useBranches'
+import type { BranchChannel, BranchReverseMergeReply } from '../branches/useBranches'
 
 export type HubDialogRequest =
   | 'phases'
@@ -94,6 +95,7 @@ interface Props extends PullRequestActions {
   readonly onCompareBranch?: (branchId: string) => void
   readonly onProposeMerge?: () => void
   readonly onCreateBranchFrom?: (revision: number, versionName?: string) => void
+  readonly onReversalBranchCreated?: (result: BranchReverseMergeReply) => void
 }
 
 interface SubmittalRecord {
@@ -194,6 +196,7 @@ function ProjectRecords({
   onCompareBranch,
   onProposeMerge,
   onCreateBranchFrom,
+  onReversalBranchCreated,
 }: Props) {
   const host = useEditorHost()
   const stages = useMemo(() => (model ? constructionStages(model.elements) : []), [model])
@@ -440,6 +443,8 @@ function ProjectRecords({
             onOpenDialog={(dlg) => onOpenDialog(dlg)}
             onShowInModel={onShowInModel}
             onFocusRecord={handleFocusRecord}
+            g902={g902}
+            onOpenSheet={onOpenSheet}
           />
         )}
 
@@ -477,6 +482,7 @@ function ProjectRecords({
               onCompareBranch={onCompareBranch}
               onProposeMerge={onProposeMerge}
               onCreateBranchFrom={onCreateBranchFrom}
+              onReversalBranchCreated={onReversalBranchCreated}
               onShowInModel={onShowInModel}
               onOpenVersionsDialog={() => onOpenDialog('versions')}
             />
@@ -578,7 +584,8 @@ function CoordinationHubSection({
   const [boardMessage, setBoardMessage] = useState<string | null>(null)
 
   const promoteRfiToDecision = (q: Question) => {
-    if (!canEdit) return
+    const value = writtenQuestionAnswer(q)
+    if (!canEdit || !value) return
     const detId = newId('det')
     const anchorEl = q.anchor.elementIds?.[0]
     const err = submit(
@@ -588,11 +595,13 @@ function CoordinationHubSection({
         subject: anchorEl ? { kind: 'element', id: anchorEl } : { kind: 'model' },
         key: `rfi.${q.number.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
         title: `Decision from ${q.number}`,
-        value: q.answer?.trim() || 'Coordinated per RFI resolution',
+        fromAnswer: { questionId: q.id, version: q.version },
+        inputs: [{ key: 'question.answer', elementId: q.id, value }],
+        value,
         reasoning: q.text,
-        publicNote: `Promoted from ${q.number} (${q.askOf}).`,
+        publicNote: `Promoted from ${q.number}.`,
         links: [{ target: { kind: 'question', id: q.id }, relation: 'decided_from', note: `Promoted from ${q.number}` }],
-        decidedBy: q.askOf,
+        decidedBy: 'Not recorded',
         decidedAt: new Date().toISOString(),
         confidence: 'high',
       },
@@ -838,6 +847,7 @@ function CoordinationHubSection({
             </TableHeader>
             <TableBody>
               {questions.map((q) => {
+                const answer = writtenQuestionAnswer(q)
                 const ids = q.anchor.elementIds ?? []
                 const { live, orphaned } = splitIds(ids)
                 const focused = focusRecordId === q.id
@@ -872,8 +882,8 @@ function CoordinationHubSection({
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={!canEdit}
-                          title={canEdit ? 'Promote this RFI into a linked Storybook engineering decision' : blockedReason}
+                          disabled={!canEdit || !answer}
+                          title={!canEdit ? blockedReason : answer ? 'Promote this RFI into a linked Storybook engineering decision' : undefined}
                           onClick={() => promoteRfiToDecision(q)}
                         >
                           <BookOpen className="size-3.5" data-icon="inline-start" />
@@ -886,6 +896,7 @@ function CoordinationHubSection({
                           </Button>
                         )}
                       </div>
+                      {canEdit && !answer && <div className="mt-1 text-xs text-muted-foreground">A decision needs an answer.</div>}
                     </TableCell>
                   </TableRow>
                 )

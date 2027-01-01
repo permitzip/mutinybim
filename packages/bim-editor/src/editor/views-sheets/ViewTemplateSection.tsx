@@ -44,6 +44,7 @@ import {
   VISUAL_STYLE_LABEL,
   viewDisciplineChoices,
   type QuickProps,
+  ROOM_LABEL_FORMAT_LABELS,
 } from './ViewPropertyFields'
 import { VIEW_TYPE_LABEL, newId, type SubmitCommand } from './types'
 
@@ -58,11 +59,11 @@ export const TEMPLATE_LOCK_LABELS: Readonly<Record<ViewTemplateLockKey, string>>
 }
 
 export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> = {
-  view_range: 'Top plane, cut height, bottom, view depth, and RCP underlay.',
+  view_range: 'Top plane, cut height, bottom, view depth, equipment below the bottom, and RCP underlay.',
   category_overrides: 'Category visibility, halftones, pens, and drafting categories.',
   detail_level: 'Detail level, scale, graphics profile, symbol size, line codes, stacked-run offsets, and cut pattern.',
   visual_style: 'Visual style, surface colors and hidden-line display.',
-  discipline: 'Discipline, browser group, and reference disciplines.',
+  discipline: 'Discipline, browser group, reference disciplines and their labels.',
   annotations: 'Clearance outlines, labels and repetitive device marks.',
   pack_props: 'Add-on graphics, overlays, and custom view properties.',
 }
@@ -77,6 +78,7 @@ const NULLABLE_TEMPLATE_KEYS = [
   'viewTopRef',
   'browserGroup',
   'sortOrder',
+  'referenceLabels',
   'atmosphere',
 ] as const
 
@@ -279,6 +281,8 @@ function summarizeGroupProps(props: ViewProps, group: ViewTemplateLockKey, units
       if (props.hideDeviceMarks) parts.push('Hide device marks')
       if (props.partMarkFilter) parts.push('Some parts marked')
       if (props.typeMarkFallback === false) parts.push('Blank marks stay blank')
+      if (props.roomLabelFormat && props.roomLabelFormat !== 'two_lines') parts.push(`Room labels: ${ROOM_LABEL_FORMAT_LABELS[props.roomLabelFormat].toLowerCase()}`)
+      if (props.hideUnplacedMarks) parts.push('Hide unplaced marks')
       if (props.showClearanceOutlines === false) parts.push('No clearance outlines')
       else if (props.showClearanceLabels === false) parts.push('No clearance labels')
       return parts.length > 0 ? parts.join(' · ') : 'Default'

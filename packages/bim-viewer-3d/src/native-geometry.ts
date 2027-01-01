@@ -16,8 +16,11 @@ import {
   uprightSectionMesh,
   componentBaseMm,
   componentHeightMm,
+  flatFinishSkin,
+  hasBeamEndCuts,
   rectangularBeamPrism,
   rolledBeamMesh,
+  columnSolidBlocks,
   columnVerticalSpan,
   slabTop,
   FITTING_FAMILY_POINT,
@@ -598,7 +601,7 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
   const base = { elementId: el.id, version: el.version };
   const group = surfaceGroupOfRun(el);
   if (model && el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return [];
-  if (model && el.kind === "run_segment" && el.branches.length) {
+  if (model && el.kind === "run_segment") {
     const cut = faceOpeningMesh(model.elements, el, { splitCreases: true });
     if (cut) {
       const solid = meshSolid(el, cut, el.start, levelElevationMm, group);
@@ -638,6 +641,13 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
         const solid = meshSolid(el, fittingMesh({ family: null, tubes, plates: [], faces: {}, takeoffs: {} }), el.start, levelElevationMm, group);
         return solid ? [solid] : [];
       }
+    }
+    // The cylinder shortcut would turn a flat oval round when its lock or last register is removed.
+    if (el.size.shape === "oval") {
+      const { start, end } = segmentRings(model?.elements ?? {}, el);
+      const mesh = fittingMesh({ family: null, tubes: [{ rings: [start, end], faceted: false }], plates: [], faces: {}, takeoffs: {} });
+      const solid = meshSolid(el, mesh, el.start, levelElevationMm, group);
+      return solid ? [solid] : [];
     }
     const width = drawnWidth(el.size);
     const round = el.size.shape !== "rect";
@@ -1018,8 +1028,8 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const hasExplicitTopOffset = (el.placement?.kind === "point" || el.placement?.kind === "line") && el.placement.topOffsetMm !== undefined && el.placement.topOffsetMm !== 0;
       const isLevelTiedOrInferred = span !== null && span.topLevelId !== null;
       const topZ = baseZ + colH;
-      // Stop cleanly at the underside of an overhead slab at the column's top level when level-tied/inferred and no explicit top offset already accounts for it.
-      if (model && isLevelTiedOrInferred && !hasExplicitTopOffset) {
+      // Stop cleanly at the underside of an overhead slab at the column's top level when level-tied/inferred and no explicit top offset or head cut already accounts for it.
+      if (model && isLevelTiedOrInferred && !hasExplicitTopOffset && !el.headCut) {
         for (const slab of elementsOfKind(model.elements, "slab")) {
           if (Math.abs(floorOf(slab, rules, model) - topZ) > 50) continue;
           const xs = slab.outline.map((q) => q.x);
@@ -1036,6 +1046,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const ownMesh = ownPlan && uprightSectionMesh(ownPlan, baseZ, baseZ + colH, columnSectionHolePlan(el));
       const ownSolid = ownMesh && kindShapeSolids(el, { form: "mesh", ...ownMesh, category: "structure", role: "architecture" }, "structure")[0];
       if (ownSolid) return [{ ...ownSolid, planFootprint: { halfLength: (el.size.x / 2) * MM, halfWidth: (el.size.y / 2) * MM, yaw: ((rotDeg ?? 0) * Math.PI) / 180 } }];
+      if (el.headCut) {
+        const blocks = columnSolidBlocks(model?.elements ?? {}, el, floor, rules.floorToFloorMm, colH);
+        const solid = blocks.length > 0 ? prismsSolid(el.id, el.version, "structure", blocks) : null;
+        if (solid) return [{ ...solid, planFootprint: { halfLength: (el.size.x / 2) * MM, halfWidth: (el.size.y / 2) * MM, yaw: ((rotDeg ?? 0) * Math.PI) / 180 } }];
+      }
       return [
         {
           ...base,
@@ -1072,12 +1087,17 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
         };
         return [{ ...solid, planFootprint: { halfLength: (planLen + span(dx, dy)) * MM / 2, halfWidth: span(-dy, dx) * MM / 2, yaw } }];
       }
-      if (p && Math.abs(p.endOffsetMm - p.startOffsetMm) > 1e-6) {
-        // Pitching a box would rotate the end faces and change the vertical depth.
+      if ((p && Math.abs(p.endOffsetMm - p.startOffsetMm) > 1e-6) || hasBeamEndCuts(el)) {
+        // Pitching a box would rotate the end faces and change the vertical depth; mitred ends are not a box.
         const block = rectangularBeamPrism(el, { elements: model?.elements ?? {}, floorMm: floor });
         const solid = block && prismsSolid(el.id, el.version, "structure", [block]);
-        // A mesh has no footprint in the plan pick. State the beam's, so it is found like a level beam's box.
-        return solid ? [{ ...solid, planFootprint: { halfLength: (planLen / 2) * MM, halfWidth: (width / 2) * MM, yaw } }] : [];
+        if (!solid || !block) return [];
+        // A mesh has no footprint in the plan pick. State the beam's, covering any mitred corners.
+        const u = { x: dx / planLen, y: dy / planLen };
+        const midX = (el.start.x + el.end.x) / 2;
+        const midY = (el.start.y + el.end.y) / 2;
+        const halfLength = Math.max(planLen / 2, ...block.outline.map((q) => Math.abs((q.x - midX) * u.x + (q.y - midY) * u.y)));
+        return [{ ...solid, planFootprint: { halfLength: halfLength * MM, halfWidth: (width / 2) * MM, yaw } }];
       }
       const hasExplicitSize = el.widthMm !== undefined || el.depthMm !== undefined;
       const h = p || hasExplicitSize ? depth : 600;
@@ -1111,6 +1131,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       ];
     }
     case "component": {
+      const skin = flatFinishSkin(el, floor);
+      if (skin) {
+        const solid = prismsSolid(el.id, el.version, "furnishing", [skin]);
+        return solid ? [solid] : [];
+      }
       const height = componentHeightMm(el);
       if (height === null) return [];
       const z = el.category === "ceiling" ? rules.ceilingAboveFloorMm : el.category === "floor_finish" ? 0 : componentBaseMm(el) + height / 2;

@@ -6,6 +6,7 @@ import {
   DEFAULT_CUT_HEIGHT_MM,
   DRAFTING_CATEGORIES,
   LAYER_JOINT_MAX_SCALE,
+  ROOM_LABEL_FORMATS,
   SURFACE_COLORS,
   VISUAL_STYLES,
   activeCategoryRegistry,
@@ -21,6 +22,7 @@ import {
   type DraftingCategory,
   type Level,
   type ModelState,
+  type RoomLabelFormat,
   type SurfaceColors,
   type ViewElement,
   type ViewProps,
@@ -114,17 +116,28 @@ export const DRAFTING_LABEL: Record<DraftingCategory, string> = {
   clouds: 'Revision clouds',
 }
 
+export const ROOM_LABEL_FORMAT_LABELS: Record<RoomLabelFormat, string> = {
+  two_lines: 'Name, number below',
+  one_line: 'Name and number on one line',
+  name_only: 'Name only',
+  number_only: 'Number only',
+}
+
 /** The on/off settings that tick at once: they show the new value before the view redraws. */
 export type QuickProps = Partial<
   Pick<
     ViewPropsPatch,
     | 'hiddenCategories'
     | 'hiddenElementIds'
+    | 'halftoneElementIds'
+    | 'fullInkElementIds'
     | 'showClearanceOutlines'
     | 'showClearanceLabels'
     | 'hideDeviceMarks'
     | 'partMarkFilter'
     | 'typeMarkFallback'
+    | 'roomLabelFormat'
+    | 'hideUnplacedMarks'
     | 'embeddedBeyond'
     | 'hiddenDraftingCategories'
     | 'showHiddenLines'
@@ -710,10 +723,25 @@ export function HeightRangeFields({
           label="Depth below bottom (ft)"
           value={(props.viewDepthMm ?? 0) / FT}
           disabled={!canEdit}
-          description={props.viewBottomMm === undefined ? 'Sets the bottom at the level too.' : 'Seen past the bottom.'}
+          description={props.viewBottomMm === undefined ? 'Sets the bottom at the level too.' : `Seen past the bottom: down to ${lowestFt(props.viewBottomMm - (props.viewDepthMm ?? 0))} from the level.`}
           onCommit={(ft) => set({ viewDepthMm: ft * FT, ...(props.viewBottomMm === undefined ? { viewBottomMm: 0 } : {}) }, 'change how far below the bottom the view sees')}
         />
       </div>
+      {view.viewType === 'floor_plan' && (props.viewBottomMm !== undefined || props.equipmentBelowBottom === true) && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-equipment-below`}
+            data-testid={`${idPrefix}-equipment-below`}
+            checked={props.equipmentBelowBottom === true}
+            disabled={!canEdit}
+            onCheckedChange={(v) => set({ equipmentBelowBottom: v === true }, v === true ? 'show equipment below the bottom of the view' : 'stop equipment at the bottom of the view')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-equipment-below`}>Show this level's equipment below the bottom</FieldLabel>
+            <FieldDescription className="text-xs">A sump under the slab, say. Nothing from the floors below comes with it.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
       {showUnderlay && (
         <Field orientation="horizontal">
           <Checkbox
@@ -732,6 +760,8 @@ export function HeightRangeFields({
     </FieldSet>
   )
 }
+
+const lowestFt = (mm: number) => `${Math.round((mm / FT) * 100) / 100} ft`
 
 /** The parts a view's mark filter names, in words: "Plumbing parts", or the view's own discipline before one is set. */
 function partMarkFilterText(props: ViewProps): string {
@@ -789,6 +819,35 @@ export function AnnotationsFields({
         </FieldContent>
       </Field>
       {showDeviceMarks && (
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-room-labels`} className="font-normal">
+            Room labels
+          </FieldLabel>
+          <Select
+            value={props.roomLabelFormat ?? 'two_lines'}
+            disabled={!canEdit}
+            onValueChange={(v) => {
+              const roomLabelFormat = ROOM_LABEL_FORMATS.find((f) => f === v)
+              if (roomLabelFormat) setQuick({ roomLabelFormat }, `set room labels to ${ROOM_LABEL_FORMAT_LABELS[roomLabelFormat].toLowerCase()}`)
+            }}
+          >
+            <SelectTrigger id={`${idPrefix}-room-labels`} size="sm" data-testid={`${idPrefix}-room-labels`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {ROOM_LABEL_FORMATS.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {ROOM_LABEL_FORMAT_LABELS[f]}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription className="text-xs">How this plan prints each room&apos;s own name and number. Placed tags keep their own format.</FieldDescription>
+        </Field>
+      )}
+      {showDeviceMarks && (
         <Field orientation="horizontal">
           <Checkbox
             id={`${idPrefix}-hide-device-marks`}
@@ -836,6 +895,23 @@ export function AnnotationsFields({
               Leave blank marks blank
             </FieldLabel>
             <FieldDescription className="text-xs">A part with no mark of its own prints none, instead of its type mark.</FieldDescription>
+          </FieldContent>
+        </Field>
+      )}
+      {showDeviceMarks && (
+        <Field orientation="horizontal">
+          <Checkbox
+            id={`${idPrefix}-hide-unplaced-marks`}
+            checked={props.hideUnplacedMarks === true}
+            disabled={!canEdit}
+            data-testid={`${idPrefix}-hide-unplaced-marks`}
+            onCheckedChange={(v) => setQuick({ hideUnplacedMarks: v === true }, v === true ? 'hide unplaced section and elevation marks' : 'show unplaced section and elevation marks')}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor={`${idPrefix}-hide-unplaced-marks`} className="font-normal">
+              Hide unplaced section &amp; elevation marks
+            </FieldLabel>
+            <FieldDescription className="text-xs">Hides section and elevation marks on this plan for views that are not placed on a sheet.</FieldDescription>
           </FieldContent>
         </Field>
       )}

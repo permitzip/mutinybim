@@ -9,8 +9,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.setAssetCare`](#partssetassetcare): Store handover care on a part type in the model: warrantyStart (YYYY-MM-DD), warrantyYears (whole months), expectedLifeYears and maintenance tasks ({ task, intervalMonths, reference }).
 - [`parts.setWarrantyStart`](#partssetwarrantystart): Set one placed unit's own warranty start (YYYY-MM-DD), by part id or mark.
 - [`parts.setLeadTime`](#partssetleadtime): Store a lead time on a part type in the model: weeks from order to delivery, where the figure came from (required: a lead time with no source is refused), and optionally its basis rung.
+- [`parts.setProductSelection`](#partssetproductselection): Store an explicit product selection state on a part type in the model: { state: "allowance" } marks an allowance item ("Allowance, not selected") clearly distinct from unselected generic items and selected manufacturers without fabricating vendor or model numbers; { state: "generic" } clears it.
 - [`parts.previewTypeReload`](#partspreviewtypereload): Review one explicitly selected instance before replacing its current project part type with a supplied native library definition.
 - [`parts.typeChangeImpact`](#partstypechangeimpact): Before changing a part type's values (`set_parameters` with `scope: "type"`): every placed part of the type, with each parameter and connector flow, voltage or size that part would read differently, and the parts that would read the same.
+- [`parts.addFpInlet`](#partsaddfpinlet): Gives a sprinkler head type that has no ports its fire protection inlet, so a branch can end on it and the wet reads count it.
 - [`parts.fpDeviceType`](#partsfpdevicetype): Declare a pipe accessory with a single fire protection load inlet.
 - [`parts.part`](#partspart): Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components.
 - [`parts.unitAirPath`](#partsunitairpath): A packaged rooftop unit's or air handler's air path, for `parts.part(name, { …, assembly: parts.unitAirPath({ … }) })`: outdoor air hood and damper, return air and damper, relief (`barometric` or `powered`), economizer mixing box, filter (`filterMerv`), supply fan before or after the coil (`fan: "blow_through" | "draw_through"`), DX coil, `reheat` coil (`hot_gas` or `electric`), `heat` (`electric` or `gas`) and `smokeDetectors` (`supply`, `return`). `damperActuators` is `linked` (one motor on both economizer dampers) or `separate`; left out, no motor is drawn and the drawing says it isn't stated. `coolingStages` is the number of compressor stages. `economizerHighLimitF` and `economizerHighLimitBtuLb` are the outdoor conditions the economizer closes above; the energy export and the sequence of operation both read them. `connectors` names the unit's supply and return duct connectors (default `sa`, `ra`), and its `outdoor` and `relief` ones when it has them: the coil load needs the outdoor air connector. `mechanical.createSchematicView` with kind `hvac_system_schematic` draws the cutaway from it; `mechanical.selectUnit` with `saveToUnit` adds numbered air states and airflows.
@@ -344,6 +346,115 @@ export default defineScript({
 
 </details>
 
+## parts.setProductSelection
+
+Store an explicit product selection state on a part type in the model: { state: "allowance" } marks an allowance item ("Allowance, not selected") clearly distinct from unselected generic items and selected manufacturers without fabricating vendor or model numbers; { state: "generic" } clears it. Refused when the type already names a manufacturer or model. Read by schedule.billOfMaterials, schedule.longLeadTimeline and their live schedules.
+
+```ts
+setProductSelection(ctx: ScriptContext, partTypeRef: string, input: ProductSelectionInput): { readonly typeId: string }
+```
+
+Topics: allowance, product selection, selection state, bill of materials, bom, long lead, procurement, part type, generic
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Long-lead timeline with staged runs (busway and cable tray), per-size run
+ * products, and an explicit "allowance" product selection state.
+ *
+ * A busway system carries two sizes with distinct products (8"x5" selected,
+ * 10"x5" marked as an explicit allowance with its own budgetary quote); a
+ * switchboard part type is also marked as an allowance with a quoted lead
+ * time. Each item is assigned to a 4D construction stage so
+ * `schedule.longLeadTimeline(..., { runs })` and
+ * `documents.longLeadTimelineSchedule(..., { runs })` report earliest
+ * order-by dates, total lengths and counts, and keep allowance items clearly
+ * distinguished from selected and generic items without fabricating vendor
+ * or model numbers.
+ */
+import { building, defineScript, documents, equipment, parts, routes, schedule, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "submittal", "construction_stage", "run_segment", "mep_system"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: long-lead timeline including staged busway runs with per-size products and explicit allowance selection states." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+
+    // An allowance equipment type: no manufacturer or model is fabricated.
+    const board = parts.part("Switchboard", { category: "electrical_equipment", type: "2500 A, allowance" });
+    board.box({ length: units.mm(1500), width: units.mm(600), height: units.mm(2200) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.switchboard-allowance", definition: board.build() }] });
+    parts.setProductSelection(ctx, "example.switchboard-allowance", { state: "allowance" });
+    parts.setLeadTime(ctx, "example.switchboard-allowance", { weeks: 28, source: "Synthetic allowance quote AQ-2285-1 (example)", basis: "rule_of_thumb" });
+
+    const sb1 = equipment.place(ctx, { level, type: "example.switchboard-allowance", at: { x: units.mm(0), y: units.mm(0) }, mark: "SB-A1" });
+
+    // One busway system with two nominal sizes, each carrying its own product and lead time.
+    ctx.edit({
+      type: "route_run", idPrefix: "example-bus-8", levelId: level, domain: "profile", elevationMm: 3150,
+      system: { id: "example-busway-main", kind: "electrical.busway_path", name: "Main busway" },
+      size: { shape: "rect", width: 203.2, height: 127 },
+      points: [{ x: 0, y: 2_000 }, { x: 12_000, y: 2_000 }],
+    });
+    ctx.edit({
+      type: "route_run", idPrefix: "example-bus-10", levelId: level, domain: "profile", elevationMm: 3150,
+      system: { id: "example-busway-main", kind: "electrical.busway_path", name: "Main busway" },
+      size: { shape: "rect", width: 254, height: 127 },
+      points: [{ x: 0, y: 4_000 }, { x: 8_000, y: 4_000 }],
+    });
+
+    routes.setSystemProduct(ctx, "example-busway-main", {
+      size: '8"x5"',
+      manufacturer: "Example Busway Co",
+      model: "XB-4000",
+      cutSheet: "cut-sheet:example-xb-4000",
+      leadTime: { weeks: 34, source: "Synthetic quote SQ-2285-8 (example)", basis: "selected" },
+    });
+    routes.setSystemProduct(ctx, "example-busway-main", {
+      size: '10"x5"',
+      selectionState: "allowance",
+      leadTime: { weeks: 22, source: "Synthetic allowance quote AQ-2285-10 (example)", basis: "rule_of_thumb" },
+    });
+
+    schedule.addStage(ctx, {
+      name: "Example early power",
+      plannedStart: "2027-01-04",
+      plannedFinish: "2027-02-26",
+      elementIds: [sb1.id, "example-bus-8-s1", "example-bus-10-s1"],
+    });
+
+    const kinds = ["electrical.busway_path", "electrical.data_tray"];
+    const timeline = schedule.longLeadTimeline(ctx, { longLeadOver: { weeks: 12 }, runs: { systemKinds: kinds }, on: "2026-06-01" });
+    ctx.report(
+      "Long-lead timeline (parts & runs)",
+      timeline.rows.map((r) => ({
+        kind: r.kind,
+        label: r.label,
+        selectionState: r.selectionState,
+        product: r.product,
+        quantity: r.quantity,
+        unit: r.measure.unit,
+        leadTimeWeeks: r.leadTime.weeks,
+        stage: r.stage?.name ?? null,
+        needBy: r.needBy,
+        orderBy: r.orderBy,
+        daysToOrder: r.daysToOrder,
+        late: r.late,
+      })),
+    );
+
+    const view = documents.longLeadTimelineSchedule(ctx, { name: "Long-lead timeline (parts & runs)", longLeadOver: { weeks: 12 }, runs: { systemKinds: kinds } });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
 ## parts.previewTypeReload
 
 Review one explicitly selected instance before replacing its current project part type with a supplied native library definition. Reports changed defaults, which stored instance overrides still apply, resolved connector changes and known route/service references. Unread or unconfirmed links are marked and the native connected-run refusal is shown when known. This is selected-instance evidence, not a whole-model save verdict, and stages nothing.
@@ -416,9 +527,68 @@ export default defineScript({
 
 </details>
 
+## parts.addFpInlet
+
+Gives a sprinkler head type that has no ports its fire protection inlet, so a branch can end on it and the wet reads count it. Heads already placed keep their id, mark, place and values. `at` is the end of the head's thread in the part's own frame, `facing` looks toward its pipe (`"top"` for a pendent, `"bottom"` for an upright). Ratings left out stay unknown. Refused: a type that has a port already or isn't a pipe accessory; change those heads to a library type with equipment.changeType. New heads need none of this: place `builtin:fp-sprinkler-pendent@1`, `-upright@1` or `-sidewall@1`.
+
+```ts
+addFpInlet(ctx: ScriptContext, partTypeRef: string, spec: FpInletSpec): { readonly typeId: string }
+```
+
+Topics: sprinkler head, generic sprinkler, no connector, missing connector, pendent, upright, sidewall, sprinkler inlet, fire protection, FP-611
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Joins a wet branch to generic sprinkler heads. A pendent hangs below its
+ * pipe, an upright stands on it and a sidewall's pipe comes from behind it.
+ * The fourth head is an older type with no port: it gets its inlet where it
+ * stands, then its branch. Generic shapes, with no rating, spacing or listing.
+ */
+import { building, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch, mm } = units;
+const at = (x: number, y: number) => ({ x: mm(330_000 + x * 304.8), y: mm(262_000 + y * 304.8) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Joins generic sprinkler heads to a wet main at their inlets, including one older head that had none." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wet = { system: { id: "ex-heads-wet", kind: "fire_protection_wet", name: "Wet sample heads" }, domain: "pipe", level, height: ft(10) } as const;
+    const main = routes.along(ctx, { ...wet, id: "ex-heads-main", size: routes.pipe(inch(2), "black_steel"), points: [at(0, 0), at(24, 0)] }).segment(1);
+
+    const heads = [
+      { mark: "SP-1", type: "builtin:fp-sprinkler-pendent@1", height: ft(9), x: 4 },
+      { mark: "SP-2", type: "builtin:fp-sprinkler-upright@1", height: ft(11), x: 10 },
+      { mark: "SP-3", type: "builtin:fp-sprinkler-sidewall@1", height: ft(10), x: 16 },
+    ];
+    // An older head, drawn before the library had one: a body and no port.
+    const old = parts.part("Older sprinkler head", { category: "pipe_accessory", type: "Pendent, no port" });
+    old.cylinder({ diameter: inch(1.1), height: mm(56) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "ex.older-head", definition: old.build() }] });
+    heads.push({ mark: "SP-4", type: "ex.older-head", height: ft(9), x: 22 });
+
+    const placed = heads.map((h) => ({ ...h, id: equipment.place(ctx, { level, type: h.type, mark: h.mark, at: at(h.x, 5), height: h.height, discipline: "fire_protection" }).id }));
+    // Its pipe reaches the top of its body, 56 mm above its origin.
+    parts.addFpInlet(ctx, "SP-4", { kind: "sprinkler", at: [mm(0), mm(0), mm(56)], facing: "top", size: inch(0.5) });
+    for (const h of placed) {
+      routes.branch(ctx, { ...wet, id: `ex-heads-${h.mark}`, size: routes.pipe(inch(1), "black_steel"), trunk: main, points: h.mark === "SP-3" ? [at(h.x, 0)] : [at(h.x, 0), at(h.x, 5)], to: routes.atConnector(h.id, "inlet") });
+    }
+    ctx.report("Heads joined to the wet main", placed.map((h) => h.mark));
+  },
+});
+```
+
+</details>
+
 ## parts.fpDeviceType
 
-Declare a pipe accessory with a single fire protection load inlet. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.
+Declare a pipe accessory with a single fire protection load inlet. A library head (`builtin:fp-sprinkler-pendent@1`) takes its ratings this way. Pass K and minimum pressure as measures. Missing ratings stay unknown. Use documents.formSchedule with kind fp_minimum_demand bound to the wet system for per-outlet flow from stored links. No system balancing or physical fit check.
 
 ```ts
 fpDeviceType(base: PartTypeDefinition, kind: FpDeviceKind, k?: Measure, pressure?: Measure): PartTypeDefinition
@@ -477,7 +647,7 @@ Topics: component, assembly, internal port, section links, equipment-assembly, p
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -767,7 +937,7 @@ Topics: face, connector, side
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -796,7 +966,7 @@ Topics: profile, rectangle, rounded corners, fillet, chamfer
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -824,7 +994,7 @@ Topics: profile, circle, round, tank
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -852,7 +1022,7 @@ Topics: profile, polygon, outline, custom shape, hood
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -909,7 +1079,7 @@ Topics: view, plane, orientation, which way
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1009,7 +1179,7 @@ Topics: skin, ring, outline, section, smooth surface, place
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1042,7 +1212,7 @@ Topics: skin, mirror, other side, left and right, symmetry, character
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1075,7 +1245,7 @@ Topics: interactive parts, hand, grip, handle, walk, interaction, lever, knob
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1153,12 +1323,12 @@ Lists the exact registered `systemKind` IDs accepted by connectors, routes, and 
 systemKinds(domain?: string): readonly RegisteredSystemKind[]
 ```
 
-Topics: steam, steam supply, steam condensate return, mechanical.steam_supply, mechanical.steam_condensate_return, transfer air, mechanical.transfer_air, systemKind, system kind, system kinds, services, compressed_air, vacuum, process_water, connector, parts.systemKinds
+Topics: refrigerant, suction, liquid, discharge, steam, steam supply, steam condensate return, mechanical.steam_supply, mechanical.steam_condensate_return, transfer air, mechanical.transfer_air, systemKind, system kind, system kinds, services, compressed_air, vacuum, process_water, connector, parts.systemKinds
 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1177,15 +1347,15 @@ export default defineScript({
 
 ## parts.starterTypes
 
-Check the reference legend, schedule and plan before selecting a symbol. Search the starter library before authoring a custom type. A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try "wall switches", "lighting control" or "ceiling sensors". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.
+Check the reference legend, schedule and plan before selecting a symbol. Search the starter library before authoring a custom type. Find plumbing fixtures by family (water closet: `builtin:plumbing-wc-flush-tank@1` / `WC-FT` public 4 DFU, `builtin:plumbing-wc-flush-tank-private@1` / `WC-FT-PRIV` private 3 DFU per IPC Table 709.1) or model (Kohler K-3999). A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try "wall switches", "lighting control" or "ceiling sensors". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.
 
 ```ts
 starterTypes(ctx: ScriptContext, words?: string): readonly StarterType[]
 ```
 
-Topics: starter library, part types, built-in parts, catalogue, panelboard, receptacle type
+Topics: starter library, part types, built-in parts, catalogue, panelboard, receptacle type, WC-FT, WC-FT-PRIV, private water closet, public water closet, flush tank water closet, IPC Table 709.1
 
-Search phrases: switch, switches, wall switch, wall switches, place wall switches, lighting control, lighting controls, native switches, single pole switch
+Search phrases: switch, switches, wall switch, wall switches, place wall switches, lighting control, lighting controls, native switches, single pole switch, fixture catalog, fixture catalogue, plumbing fixture, water closet, private water closet, public water closet, WC-FT-PRIV, Kohler K-3999
 
 <details><summary>Example script</summary>
 

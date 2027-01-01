@@ -4,12 +4,14 @@ import { z } from "zod";
 import { branchModelId, buildClassIndex, builtinRegistry, storybookIndex, summarizeLinkedModels, type BranchRef, type Discipline, type LinkedSurfaceSource, type ModelState, type Registry } from "@permitzip/bim-kernel";
 import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questions/draft-email";
 import { elementKindRefusal, inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { evaluateModelSavedOperations, modelHasSavedOperations, savedOperationMessage } from "@permitzip/bim-lint";
 import { explain, failure, text } from "../answers";
 import { READ_ONLY_TOOL } from "../annotations";
 import { validateBranchModelArgs, withBranchRouting } from "../branches";
 import type { ReadToolHost, RequirementsBinding } from "../host";
 import { BRANCH_ARG, PROJECT_SCHEMAS, area, type CoreSchemas } from "../schemas";
 import { readBranchQuestions, SUMMARY_BRANCH_QUESTION_LIMITS } from "../branch-questions";
+import { readCoordinationForSession, summaryCoordinationBlock } from "../branch-coordination";
 import { notPlacedYet, otherBranchQuestions, questionsList, servedFromLinks, withDesignFacts } from "./design-reads";
 import { agentImpactOfRemoving, agentWhy } from "./graph";
 import { waitForRequests } from "./asked";
@@ -127,6 +129,7 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
             const cur = s.branch();
             let elsewhere: ReturnType<typeof otherBranchQuestions> | undefined;
             let branches: readonly BranchRef[] | undefined;
+            let coordinationSummary: Record<string, unknown> | undefined;
             try {
               const ans = await s.request({ type: "branch_list" });
               if (ans.type === "branches") {
@@ -139,9 +142,17 @@ export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadTool
             } catch {
               // Listing branches is advisory on summary; never fail summary if offline/unsupported.
             }
+            try {
+              const coordState = await readCoordinationForSession(s);
+              if (coordState) coordinationSummary = summaryCoordinationBlock(coordState);
+            } catch {
+              // Advisory: a failed read never fails the summary, but it is not an empty board either.
+              coordinationSummary = { unchecked: true };
+            }
             branchBlock = {
               ...summaryBranches(cur, branches),
               ...(elsewhere ? { questions_on_other_branches: elsewhere } : {}),
+              ...(coordinationSummary ? { coordination: coordinationSummary } : {}),
             };
           }
           const includePrivateNotes = (await host.reads?.includePrivateNotes?.(extra, args.project_id, model.modelId)) === true;
@@ -294,7 +305,35 @@ export function registerBimNetworkReadTools(server: McpServer, rawHost: ReadTool
     async (args, extra) => {
       try {
         const targetArgs = validateBranchModelArgs(args);
-        return await host.withArea(extra, targetArgs, async (s, level) => text(validationIssues(s.model(), args.limit, level === undefined ? "whole-model" : "visible-slice")));
+        return await host.withArea(extra, targetArgs, async (s, level) => {
+          const model = s.model();
+          const coverage = level === undefined ? "whole-model" : "visible-slice";
+          const limit = Math.max(1, Math.min(args.limit ?? 50, 500));
+          const base = validationIssues(model, limit, coverage);
+          if (!modelHasSavedOperations(model)) return text(base);
+          const opResults = evaluateModelSavedOperations(model, { partial: coverage !== "whole-model" });
+          const opIssues = opResults
+            .filter((r) => r.status !== "clear")
+            .map((r) => {
+              const ids = new Set<string>([r.partId]);
+              const stepBlockers = r.blockedStepIndex !== null
+                ? (r.steps[r.blockedStepIndex]?.blockers ?? r.blockers)
+                : r.blockers;
+              for (const b of stepBlockers) if (b.elementId) ids.add(b.elementId);
+              return {
+                code: r.status === "blocked" ? "saved_operation_blocked" : "saved_operation_unchecked",
+                message: savedOperationMessage(r),
+                elementIds: [...ids],
+              };
+            });
+          if (opIssues.length === 0) return text(base);
+          const combined = [...base.issues, ...opIssues];
+          return text({
+            ...base,
+            total: base.total + opIssues.length,
+            issues: combined.slice(0, limit),
+          });
+        });
       } catch (err) {
         return explain(err, "bim_validation_issues");
       }

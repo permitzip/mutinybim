@@ -37,9 +37,12 @@ it.each([
   { args: ["version"], exit: 2, stderr: /^There is no command "version"\.\n\nusage: mutiny/ },
   { args: ["examples"], exit: 0, stdout: /small-office/ },
   { args: ["template", "help"], exit: 0, stdout: /^mutiny template/ },
+  { args: ["mcp", "help"], exit: 0, stdout: /^usage: mutiny mcp/ },
+  { args: ["mcp", "--help"], exit: 0, stdout: /^usage: mutiny mcp/ },
   { args: ["variants", "help"], exit: 0, stdout: /^mutiny variants pin/ },
   { args: ["intake", "help"], exit: 0, stdout: /^mutiny intake/ },
   { args: ["schedule", "gantt"], exit: 1, stderr: /^Usage: mutiny schedule gantt/ },
+  { args: ["evidence", "help"], exit: 0, stdout: /^usage: mutiny evidence/ },
   { args: ["info", "--model", "bad/target", "--server", "https://example.org"], exit: 2, stderr: /^Give a model ID from mutiny model list\./ },
   { args: ["auth", "nothing"], exit: 2, stderr: /^Use auth login, status, token or logout\.\n$/ },
 ])("mutiny $args answers without loading the model code", ({ args, exit, stdout = /^$/, stderr = /^$/ }) => {

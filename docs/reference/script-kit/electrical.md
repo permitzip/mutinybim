@@ -11,6 +11,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.powerScenario`](#electricalpowerscenario): Review declared PV, inverter, storage, generator, transfer, grid and load interfaces with saved source pins.
 - [`electrical.loadBasis`](#electricalloadbasis): An electrical load basis for an engineering handoff, one row per listed consumer: a part and its electrical connector in the model, a source that declares its facts, or both.
 - [`electrical.utilityBoundary`](#electricalutilityboundary): A utility service boundary for an engineering handoff.
+- [`electrical.transformerCandidates`](#electricaltransformercandidates): Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model.
+- [`electrical.transformerSizing`](#electricaltransformersizing): Size primary and secondary overcurrent protection (NEC Table 450.3(B), §240.6(A)), primary and secondary phase conductors (Table 310.16, §110.14(C), §240.4, §240.21(C), parallel sets per §310.10(G)), Grounding Electrode Conductor (Table 250.66) and System Bonding Jumper (Table 250.102(C)(1), including the 12.5% Note 1 rule) for a transformer rated 1000 V nominal or less (`electrical.transformer_sizing`).
+- [`electrical.transformerSizingBlock`](#electricaltransformersizingblock): Build a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`) for `documents.placeCalcBlock`.
 - [`electrical.officeReceptacleMinimum2020`](#electricalofficereceptacleminimum2020): Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K).
 - [`electrical.schoolLightingMinimum2020`](#electricalschoollightingminimum2020): Check the NEC 2020 Table 220.12 general lighting minimum for a school or university.
 - [`electrical.racewayProduct`](#electricalracewayproduct): Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing.
@@ -18,7 +21,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.reviewEquipmentSupply`](#electricalreviewequipmentsupply): Compare a named source's modeled supply to one equipment part and 1–99 distinct candidate parts by ID.
 - [`electrical.deviceLoadVa`](#electricaldeviceloadva): Read a device's effective circuit load as a power_apparent Measure, including its connection type.
 - [`electrical.loadScenarios`](#electricalloadscenarios): Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together?
-- [`electrical.placeLoadScenarios`](#electricalplaceloadscenarios): Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before.
+- [`electrical.placeLoadScenarios`](#electricalplaceloadscenarios): Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals (including per-phase circuit totals excluding unassigned starting VA) are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before.
+- [`electrical.recordLoadScenarioDraft`](#electricalrecordloadscenariodraft): Saves one resolved declared simultaneous-load scenario on a panel as a status: "draft" decision record (ctx.decisions.record, key "electrical.load_scenario", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model.
+- [`electrical.lightningNfpa780`](#electricallightningnfpa780): Runs NFPA 780-2023 Annex L simplified lightning risk assessment (equivalent collection area Ae, annual strike frequency Nd, tolerable frequency Nc, risk ratio Nd/Nc, and whether an LPS is required) and Chapter 4 Lightning Protection System sizing & compliance check: Class I (height <= 75 ft) vs Class II (height > 75 ft), rolling-sphere radius (150 ft standard, 100 ft hazardous) and penetration sag, air terminal height (>= 10 in), perimeter/mid-roof spacing and edge setback, minimum perimeter down-conductors max(2, ceil(perimeter/100)), minimum copper/aluminum main conductor circular mils, and §4.18/§4.20 SPD & bonding advisories.
+- [`electrical.lightningNfpa780Block`](#electricallightningnfpa780block): Builds a live NFPA 780-2023 lightning risk assessment & Chapter 4 LPS sizing calculation sheet block (`electrical.lightning_nfpa780`) for `documents.placeCalcBlock`.
 - [`electrical.setLuminaireIes`](#electricalsetluminaireies): Attaches a built-in IES profile id (troffer_2x4_led, downlight_6_led, linear_pendant_led, exit_combo_wall_pack, exterior_wall_pack_led) or custom IES LM-63 text (optionally saved once in the photometric_profile catalog), plus emergency driver/battery and LLF metadata and the emergency role (emergencyRole: "luminaire", "emergency_heads" or "exit_sign", which wins over a guess from the fixture's name), to one or more placed luminaires or all instances of a luminaire part type.
 - [`electrical.saveDemandProfile`](#electricalsavedemandprofile): Keeps a demand profile with the project as a demand_profile catalog record named by the profile's id, and returns the id.
 - [`electrical.applyLibraryDemandProfile`](#electricalapplylibrarydemandprofile): Saves a copy of a firm library's demand profile item (type demand_profile) in this project, recording the library item id and revision it came from.
@@ -26,24 +32,54 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.setDemandProfile`](#electricalsetdemandprofile): Makes a panel, switchboard or transformer name its own demand profile (a rules id or a saved name), with the required reason and optionally the facts the profile reads; profile: null clears it.
 - [`electrical.runPhotometrics`](#electricalrunphotometrics): Runs point-by-point IES LM-63 normal illuminance, 4-bounce spatially-resolved diffuse patch radiosity, optional CIE daylighting, and ASHRAE 90.1 LPD across active spaces/rooms on the script's live working model.
 - [`electrical.runDaylightAnalysis`](#electricalrundaylightanalysis): Runs a CIE Sky Dome + direct solar beam daylighting and Daylight Factor (DF%) study across active spaces/rooms with 4-bounce diffuse patch radiosity, glazing visible transmittance (T_vis), and 3D wall/ceiling/roof/furniture occlusion (skyModel: "cie_overcast" | "cie_clear" | "cie_intermediate").
+- [`electrical.annualDaylightStudy`](#electricalannualdaylightstudy): Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution.
+- [`electrical.generatorSizing`](#electricalgeneratorsizing): Sizes or verifies a standby or prime diesel/natural-gas generator per NFPA 110, NEC Articles 700-702, IEEE Std 446 (Orange Book), and ISO 8528 (`electrical.generator_sizing`).
+- [`electrical.generatorSizingBlock`](#electricalgeneratorsizingblock): Builds flat live calculation sheet block options (`template`, `title`, `options`) for `electrical.generator_sizing`, automatically chunking `steps_json` over 400 characters.
+- [`electrical.harmonicDistortionCheck`](#electricalharmonicdistortioncheck): Evaluates PCC harmonic distortion and transformer derating (`electrical.harmonic_distortion_ieee519`): IEEE Std 519-2022 Table 1 voltage distortion (<=1 kV, 1–69 kV, 69–161 kV, >161 kV), Table 2 current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (120 V–69 kV, even harmonics at 25% of odd), IEEE C57.110-2018 transformer K-factor, harmonic loss factor F_HL, standard K-rating tier (K-1 through K-40), eddy-current derating I_max_pu and derated kVA, and 3-phase 4-wire wye triplen neutral current (flagging >100% neutral oversizing).
+- [`electrical.harmonicDistortionBlock`](#electricalharmonicdistortionblock): Builds flat options (`{ template, title, options }`) for placing a live `electrical.harmonic_distortion_ieee519` calculation sheet block via `documents.placeCalcBlock`.
+- [`electrical.powerFactorCapacitor`](#electricalpowerfactorcapacitor): Sizes a three-phase shunt capacitor bank per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.power_factor_capacitor`).
+- [`electrical.powerFactorCapacitorBlock`](#electricalpowerfactorcapacitorblock): Builds a live `electrical.power_factor_capacitor` calculation sheet block payload (`{ template, options }`) for `documents.placeCalcBlock`.
 - [`electrical.exportRadiance`](#electricalexportradiance): Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs.
 - [`electrical.exportRadianceFile`](#electricalexportradiancefile): Queues a downloadable LBNL Radiance scene `.zip` archive (`target: "radiance"` on `EXPORT_TARGET_POINT`) written by the host from the saved model and returned in `exported_files`.
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
 - [`electrical.runExteriorPhotometrics`](#electricalrunexteriorphotometrics): Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`).
 - [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off).
 - [`electrical.branchWireSettings`](#electricalbranchwiresettings): Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent.
+- [`electrical.setRacewayInstallation`](#electricalsetracewayinstallation): Declare above or below grade and PVC schedule on one conduit segment for every linked feeder.
 - [`electrical.setBranchWireSettings`](#electricalsetbranchwiresettings): Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%.
 - [`electrical.reviewBranchWires`](#electricalreviewbranchwires): Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }.
 - [`electrical.setBranchWire`](#electricalsetbranchwire): Set a single-set branch wire size for voltage drop.
 - [`electrical.compareRacewayCosts`](#electricalcompareracewaycosts): Compare installed cost of splitting conduit runs vs upsizing wire.
-- [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT or FMC segment.
+- [`electrical.conduitReview`](#electricalconduitreview): Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment.
 - [`electrical.setExtraConductors`](#electricalsetextraconductors): Replace all extra wires on one electrical link, or clear with [].
 - [`electrical.wirewayFill`](#electricalwirewayfill): Screen one metal wireway or sheet metal auxiliary gutter cross section under NEC 376 or 366.
+- [`electrical.arcFlashIeee1584`](#electricalarcflashieee1584): Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations.
+- [`electrical.arcFlashIeee1584Block`](#electricalarcflashieee1584block): Validate IEEE Std 1584-2018 arc-flash inputs and return `{ template: "electrical.arc_flash_ieee1584", title, options }` ready for `documents.placeCalcBlock`.
 - [`electrical.boxFill`](#electricalboxfill): Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition).
+- [`electrical.groundGridIeee80`](#electricalgroundgridieee80): Evaluate an AC substation or commercial grounding grid per IEEE Std 80-2013 (`electrical.ground_grid_ieee80`): surface layer derating Cs (Eq. 27), tolerable touch and step voltages (Eq. 29-34 for 50 kg or 70 kg), Onderdonk minimum conductor area (Eq. 37 / Table 1), Sverak grid resistance Rg (Eq. 57), ground potential rise GPR, and mesh (Em) and step (Es) voltages (Section 16.5, Eq. 85-97).
+- [`electrical.groundGridIeee80Block`](#electricalgroundgridieee80block): Build a live `electrical.ground_grid_ieee80` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock`, printing IEEE Std 80-2013 Sverak grid resistance Rg, GPR, tolerable vs computed touch/step voltages, Onderdonk conductor thermal check, and transferred potential advisories directly on a sheet.
 - [`electrical.supplyFromHost`](#electricalsupplyfromhost): Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`).
 - [`electrical.insertDisconnect`](#electricalinsertdisconnect): Places a local NEMA 3R/1 disconnect switch beside an equipment load (NEC 440.14 / 430.102) and routes its circuit through the switch.
 - [`electrical.removeDisconnect`](#electricalremovedisconnect): Removes a dedicated inline disconnect and restores the equipment connector to the existing panel circuit.
 - [`electrical.setDisconnectRequirement`](#electricalsetdisconnectrequirement): Marks whether a piece of equipment requires a local disconnect switch (set required: false for integral factory disconnects or lockable breakers per NEC 430.102(B) Exception to silence equipment-missing-disconnect warnings).
+- [`electrical.supplyStandard`](#electricalsupplystandard): Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V).
+- [`electrical.setSupplyStandard`](#electricalsetsupplystandard): Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record.
+- [`electrical.lpdCompliance`](#electricallpdcompliance): Runs ASHRAE 90.1-2022, 90.1-2019, or IECC 2021 Interior Lighting Power Density (LPD) compliance (`electrical.lpd_compliance`) via Building-Area Method (Table 9.5.1) or Space-by-Space Method (Table 9.5.2.1-1 / 9.6.1 / C405.3.2(2)), with fixture lists, explicit allowance overrides, space-by-space trade-off accounting, RCR review flags, and optional Control PAF credits (Table 9.6.3).
+- [`electrical.lpdComplianceBlock`](#electricallpdcomplianceblock): Validates inputs with `electrical.lpdCompliance` and places a live `electrical.lpd_compliance` calculation table block on a drawing sheet (`documents.placeCalcBlock`) showing edition, method, per-space allowed vs connected lighting power, and building compliance totals.
+- [`electrical.solarPvSizing`](#electricalsolarpvsizing): Size and verify a commercial solar PV array per NEC 2023 Articles 690 & 705 (`electrical.solar_pv_nec690`): cold-temperature maximum string Voc and max modules/string (690.7(A)(1)), hot-cell minimum and cold-ambient maximum string Vmp against the inverter MPPT window and min modules/string, array DC/AC inverter loading ratio (ILR), DC string and combined circuit ampacity (1.5625 x Isc) and Table 240.6(A) OCPD sizing with 3+ parallel string series-fuse check (690.8, 690.9), inverter AC output circuit at 125% (690.8(A)(3), 705.28), and load-side 120% opposite-end / sum-of-breakers or supply-side tap compliance (705.12(B)(3), 705.11).
+- [`electrical.solarPvSizingBlock`](#electricalsolarpvsizingblock): Build a live `electrical.solar_pv_nec690` calculation sheet block spec (`{ template, options }`) for NEC 2023 Articles 690 & 705 commercial solar PV string sizing, DC/AC circuits, and 120% busbar interconnection to pass into `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+- [`electrical.batteryUpsIeee485`](#electricalbatteryupsieee485): Sizes or verifies a stationary DC battery bank (IEEE Std 485-2020 VLA flooded or VRLA AGM, IEEE Std 1115 Ni-Cd) or commercial AC UPS battery system (including LiFePO4).
+- [`electrical.batteryUpsIeee485Block`](#electricalbatteryupsieee485block): Builds flat scalar options `{ template: "electrical.battery_ups_ieee485", options }` for placing a live IEEE 485-2020 battery bank & commercial UPS calculation block onto a drawing sheet via `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+- [`electrical.motorStartingVd`](#electricalmotorstartingvd): Runs the IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 three-phase induction motor starting voltage dip, locked-rotor inrush, effective starting torque, and reduced-voltage starter sizing calculation (`electrical.motor_starting_vd`).
+- [`electrical.motorStartingVdBlock`](#electricalmotorstartingvdblock): Validates and runs `electrical.motor_starting_vd` (IEEE Std 399 / NEC Table 430.7(B) / NEMA MG 1) and places the live `electrical.motor_starting_vd` calculation sheet block onto a sheet: motor FLA and locked-rotor kVA, complex impedance breakdown, eight-starter reduced-voltage comparison table, and compliance recommendation.
+- [`electrical.evseEmsNec625`](#electricalevseemsnec625): Run the NFPA 70 (NEC 2023) Article 625 & Article 750 EVSE load management (EMS), Level 2 AC and DC Fast Charger branch/feeder sizing, voltage drop, and existing service headroom calculation (`electrical.evse_ems_nec625`).
+- [`electrical.evseEmsNec625Block`](#electricalevseemsnec625block): Build a live `electrical.evse_ems_nec625` calculation sheet block specification (`{ template, title, options }`) for `documents.placeCalcBlock`, printing NEC 625 / 750 EVSE branch sizing, unmanaged vs EMS managed feeder comparison, service headroom, Chapter 9 Table 9 voltage drop, and dwell-time charging performance on an electrical sheet.
+- [`electrical.cableTrayNec392`](#electricalcabletraynec392): Sizes and checks a cable tray under NFPA 70 (NEC 2023) Article 392 and NEMA VE 1 (`electrical.cable_tray_nec392`): evaluates Table 392.22(A) multiconductor fill (including Column 2 / Column 4 mixed 4/0+ and <4/0 formulas and 50%/40% control/signal-only rules), Table 392.22(B) single-conductor fill (1/0 AWG and larger, including Column 2 mixed 1000+ & 250-900 kcmil), §392.20 voltage separation barriers, §392.80 ampacity adjustment with 0.95 solid unventilated cover derating, future spare capacity sizing, and NEMA VE 1 working load class (`8A`–`20C`).
+- [`electrical.cableTrayNec392Block`](#electricalcabletraynec392block): Validates and places a live NFPA 70 (NEC 2023) Article 392 cable tray fill & NEMA VE 1 load class calculation sheet block (`electrical.cable_tray_nec392`) on a sheet via `documents.placeCalcBlock`.
+- [`electrical.nacVoltageDrop`](#electricalnacvoltagedrop): Runs NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop (`electrical.nac_voltage_drop`), end-of-line minimum operating voltage (UL 864/464/1971 20.4 V discharged battery to 16.0 V regulated minimum), NEC Chapter 9 Table 8 DC copper resistance with optional ambient temperature adjustment, Class B radial or Class A open-fault return loop evaluation (point-to-point segments or lumped end-of-line), automatic minimum copper AWG recommendation (18–10 AWG), AHJ spare current margin check (default 20%), and NFPA 72 §10.6.7.2 secondary 24-hour standby + alarm battery sizing.
+- [`electrical.nacVoltageDropBlock`](#electricalnacvoltagedropblock): Validates and runs `electrical.nac_voltage_drop`, encodes chunked calc-block options, and places a live NFPA 72-2022 fire alarm NAC voltage drop and secondary battery sizing calculation block (`electrical.nac_voltage_drop`) onto a sheet via `documents.placeCalcBlock`.
+- [`electrical.selectiveCoordination`](#electricalselectivecoordination): Runs `electrical.selective_coordination` (NEC 2023 §§700.32 Emergency, 701.32 Legally Required Standby, 708.54 COPS, 517.31(G) Health Care 0.10 s threshold, and IEEE Std 242 Buff Book) for an upstream/downstream OCPD pair in series at a given bolted fault current `availableFaultKa`.
+- [`electrical.selectiveCoordinationBlock`](#electricalselectivecoordinationblock): Builds a live NEC 700/701/708/517 & IEEE Std 242 OCPD selective coordination calculation sheet block payload (`{ template: "electrical.selective_coordination", options }`) for `documents.placeCalcBlock`.
 
 ## electrical.placeConduitBox
 
@@ -288,6 +324,109 @@ export default defineScript({
 
 </details>
 
+## electrical.transformerCandidates
+
+Compare transformer types with what a board needs: its demand under the rules you name, its voltage and phases, and its source's voltage when you give one. types takes library ids or ids in the model; leave it out to compare every transformer type in the model. Each type comes back with its loading as a percent of its kVA, full-load amps each side, its %Z when the type gives one, the fault current at its secondary terminals when the source's is known, a result (matches, differs or not_known) and the reasons. A result of matches covers only the checks made: with no source, checks.primary stays not_known. Read only. It picks none, adds no spare capacity and doesn't size the overcurrent protection; unresolved lists what is still open. A board with incomplete loads, or none, comes back as { refused }.
+
+```ts
+transformerCandidates(ctx: ScriptContext, spec: TransformerCandidatesSpec): TransformerCandidatesResult
+```
+
+Topics: transformer selection, transformer candidates, transformer size, transformer kVA, step-down transformer, impedance, percent Z, secondary fault current, full-load amps, transformer loading
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Transformer candidates for a board (Showcase sheet G-942, fourth table). Read-only: nothing is edited.
+ *
+ * Compares the 45, 75 and 112.5 kVA transformers in the parts library with what LP-1 needs, fed from MDP: demand,
+ * voltage, phases, full-load amps, and the fault current at the secondary where a product gives its %Z. It picks
+ * none and doesn't size the overcurrent protection; the report lists what is still open.
+ *
+ * Run it: `npm run example -- transformer-candidates --showcase`.
+ */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "level", "room", "space", "zone", "determination", "view"] },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.find("lp-1")?.kind !== "part") {
+      ctx.report("Not compared", "Open the Showcase model, which has panel LP-1 on sheet G-942.");
+      return;
+    }
+    const answer = electrical.transformerCandidates(ctx, {
+      panel: "LP-1", source: "MDP", necEdition: "2023",
+      types: ["45kva-square-d-exn45t3h", "75kva-square-d-exn75t3h", "112_5kva-square-d-exn112t3h"].map((s) => `builtin:transformer-${s}@1`),
+    });
+    if (answer.refused !== undefined) return ctx.report("Not compared", answer.refused);
+    ctx.report("What LP-1 needs", answer.basis);
+    ctx.report("Candidates", answer.candidates);
+    ctx.report("Still open", answer.unresolved);
+  },
+});
+```
+
+</details>
+
+## electrical.transformerSizing
+
+Size primary and secondary overcurrent protection (NEC Table 450.3(B), §240.6(A)), primary and secondary phase conductors (Table 310.16, §110.14(C), §240.4, §240.21(C), parallel sets per §310.10(G)), Grounding Electrode Conductor (Table 250.66) and System Bonding Jumper (Table 250.102(C)(1), including the 12.5% Note 1 rule) for a transformer rated 1000 V nominal or less (`electrical.transformer_sizing`). Applies Table 450.3(B) current thresholds (< 2 A, 2–9 A, >= 9 A), Note 1 next-size-up vs strict round-down ceilings, reports recommended 125% primary minimum OCPD under primary_and_secondary, warns per §240.21(C)(1) under primary_only, and computes an optional upper-bound infinite-bus bolted secondary fault current when impedancePct (%Z) is given (or null / Not checked when omitted). Read only.
+
+```ts
+transformerSizing(ctx: ScriptContext, spec: TransformerSizingSpec): RunResult
+```
+
+Topics: transformer OCPD, transformer sizing, NEC 450.3, Table 450.3(B), primary OCPD, secondary OCPD, transformer breaker, transformer conductor, GEC, SBJ, Table 250.66, Table 250.102(C)(1), separately derived system, electrical.transformer_sizing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.transformerSizing(ctx, { kva: 75, phases: 3, primaryVoltageV: 480, secondaryVoltageV: 208, protectionMethod: "primary_and_secondary", conductorMaterial: "copper", insulationTempC: 75, necEdition: "2023" });
+    ctx.report("Transformer sizing", res);
+  },
+});
+```
+
+</details>
+
+## electrical.transformerSizingBlock
+
+Build a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`) for `documents.placeCalcBlock`. Validates NEC Table 450.3(B) inputs upfront and stores flat options on the sheet block so editing any option redraws the OCPD, conductor, GEC, SBJ, and fault-current tables.
+
+```ts
+transformerSizingBlock(spec: TransformerSizingBlockSpec): TransformerSizingBlock
+```
+
+Topics: transformer sizing block, transformer calc sheet, NEC 450.3 sheet block, electrical.transformer_sizing, live calculation block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "E-602", name: "Transformer Sizing" });
+    const block = electrical.transformerSizingBlock({ mark: "T-1", kva: 75, phases: 3, primaryVoltageV: 480, secondaryVoltageV: 208, impedancePct: 4.5, necEdition: "2023" });
+    documents.placeCalcBlock(ctx, sh, block.template, { x: units.mm(45), y: units.mm(45) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
 ## electrical.officeReceptacleMinimum2020
 
 Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K). Give the positive area served and the actual count of ordinary single or duplex yokes. Count each duplex once. The higher of 1 VA/ft² and 180 VA per yoke sets minimumVa. Use only where the office building rule applies and all general receptacles use this yoke rate. Verify scope and adopted rates. This check leaves connected loads, schedules and demand unchanged.
@@ -492,13 +631,13 @@ export default defineScript({
 
 ## electrical.loadScenarios
 
-Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together? Each scenario is { name, circuits, coincidence, inrushVa?, basis }: circuits by id or by the name the schedule prints ("LP-1-3"), coincidence the declared share of their connected load that runs at once (0 to 1, both ends allowed), inrushVa a declared extra starting load (VA or a power measure), basis where the assumptions come from. Up to 6 scenarios of up to 84 circuits. Each row gives connectedVa, simultaneousVa (connected x coincidence + starting) and simultaneousA (an equivalent line current at the panel's voltage, not a phase current or a rating); largest names the biggest (null on a tie, with largestCandidates). A circuit that is missing, listed twice, ambiguous by name, lacking load evidence or serving something with no load to count leaves its scenario unresolved: null totals and the reasons, never a partial total. Same as ctx.read("electrical.loads", { panel, scenarios: [{ name, circuits, coincidence, inrush_va, basis }] }). Needs every part, part_type, service_link, service_catalog, organization and load_point record in the reads; a partial or area-only read is refused. Totals of declared assumptions, not a code demand calculation: no rating is chosen and no on-site source is subtracted. Read only.
+Totals declared simultaneous-load scenarios on one panel's circuits: what if these circuits run together? Each scenario is { name, circuits, coincidence, inrushVa?, basis }: circuits by id or by the name the schedule prints ("LP-1-3"), coincidence the declared share of their connected load that runs at once (0 to 1, both ends allowed), inrushVa a declared extra starting load (VA or a power measure), basis where the assumptions come from. Up to 6 scenarios of up to 84 circuits. Each row gives connectedVa, simultaneousVa (connected x coincidence + starting), simultaneousA (an equivalent line current at the panel's voltage, not a phase current or a rating), and perPhase (per-phase connectedVa, simultaneousVa and simultaneousA from each named circuit's panel phase assignments at coincidence, excluding any unassigned inrushVa); largest names the biggest (null on a tie, with largestCandidates). A circuit that is missing, listed twice, ambiguous by name, lacking load evidence or serving something with no load to count leaves its scenario unresolved: null totals (including perPhase: null) and the reasons, never a partial total. Same as ctx.read("electrical.loads", { panel, scenarios: [{ name, circuits, coincidence, inrush_va, basis }] }). Needs every part, part_type, service_link, service_catalog, organization and load_point record in the reads; a partial or area-only read is refused. Totals of declared assumptions, not a code demand calculation: no rating is chosen and no on-site source is subtracted. Read only.
 
 ```ts
 loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 ```
 
-Topics: load scenario, load scenarios, simultaneous load, coincidence, coincident load, starting load, inrush, what if circuits run together, declared assumptions, equivalent line current, electrical.loads scenarios
+Topics: load scenario, load scenarios, simultaneous load, coincidence, coincident load, starting load, inrush, what if circuits run together, declared assumptions, equivalent line current, per-phase load scenario, phase totals, electrical.loads scenarios
 
 <details><summary>Example script</summary>
 
@@ -509,16 +648,20 @@ Topics: load scenario, load scenarios, simultaneous load, coincidence, coinciden
  * Each scenario names a panel's circuits, the share of their connected load
  * that runs at once (its coincidence), an optional extra starting load and
  * where those assumptions come from. electrical.loadScenarios totals each one
- * from the circuits (connected VA x coincidence + starting VA, and the
- * equivalent line current) and names the largest; a missing circuit, or one
- * with nothing to count, leaves its scenario unresolved with the reason.
+ * from the circuits (connected VA x coincidence + starting VA, the equivalent
+ * line current, and per-phase circuit totals excluding unassigned starting VA)
+ * and names the largest; a missing circuit, or one with nothing to count,
+ * leaves its scenario unresolved with the reason.
  * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
- * block that reprints when a circuit changes.
+ * block that reprints when a circuit changes. Pass `recordDraft: true` to
+ * save the largest scenario as a `status: "draft"` decision record on the
+ * panel via `electrical.recordLoadScenarioDraft` so the assumption and basis
+ * travel with the model (an edit to preview and approve).
  *
  * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
- * prints) and changes nothing. On any other model it builds a small sample
- * panel with two receptacle circuits and places the live block on sheet
- * E-171.
+ * prints) and changes nothing unless `recordDraft` is enabled. On any other
+ * model it builds a small sample panel with two receptacle circuits and places
+ * the live block on sheet E-171.
  *
  * Totals of declared assumptions, not a code demand calculation: no rating
  * is chosen and no on-site source is subtracted.
@@ -532,10 +675,12 @@ const BASIS = "Example assumption, not an engineer's review.";
 export default defineScript({
   kind: "layout",
   // A total needs every part, part type, circuit and catalog record: a partial read is refused.
-  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
-  parameters: {},
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"] },
+  parameters: {
+    recordDraft: { type: "boolean", default: false, label: "Save the largest scenario as a draft decision record (an edit to preview and approve)" },
+  },
   notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
-  run(ctx) {
+  run(ctx, { recordDraft }) {
     const showcase = ctx.model.find("lp-1");
     if (showcase?.kind === "part") {
       // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
@@ -544,8 +689,17 @@ export default defineScript({
         { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
       ];
       const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
-      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
       ctx.report("Largest", result.largest ?? "none named");
+      if (recordDraft) {
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
+        const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
+        ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+        ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
+        return;
+      }
       ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
       return;
     }
@@ -563,11 +717,17 @@ export default defineScript({
       { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
     ];
     const result = electrical.loadScenarios(ctx, panel, scenarios);
-    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
 
     // The same scenarios as a live block: totals are worked out each time the sheet draws.
     const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
     electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    if (recordDraft) {
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+      const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
+      ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+    }
     ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
   },
 });
@@ -577,13 +737,13 @@ export default defineScript({
 
 ## electrical.placeLoadScenarios
 
-Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before. An unresolved scenario prints UNRESOLVED with the reason. Checks the scenarios with electrical.loadScenarios first; a name, basis or circuit list over 400 characters, or a circuit with ";" in it, can't be stored on a block and is refused. Returns the block's id.
+Places the same declared scenarios on a sheet as a live calculation block (electrical.load_scenarios), for one panel: the scenarios are stored on the block and the totals (including per-phase circuit totals excluding unassigned starting VA) are worked out from the circuits each time the sheet draws, so a load edit reprints them and an undo prints them as before. An unresolved scenario prints UNRESOLVED with the reason. Checks the scenarios with electrical.loadScenarios first; a name, basis or circuit list over 400 characters, or a circuit with ";" in it, can't be stored on a block and is refused. Returns the block's id.
 
 ```ts
 placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
 ```
 
-Topics: load scenario on a sheet, live load scenarios, simultaneous load sheet, electrical.load_scenarios, calculation block, coincidence
+Topics: load scenario on a sheet, live load scenarios, simultaneous load sheet, electrical.load_scenarios, calculation block, coincidence, per-phase
 
 <details><summary>Example script</summary>
 
@@ -594,16 +754,20 @@ Topics: load scenario on a sheet, live load scenarios, simultaneous load sheet, 
  * Each scenario names a panel's circuits, the share of their connected load
  * that runs at once (its coincidence), an optional extra starting load and
  * where those assumptions come from. electrical.loadScenarios totals each one
- * from the circuits (connected VA x coincidence + starting VA, and the
- * equivalent line current) and names the largest; a missing circuit, or one
- * with nothing to count, leaves its scenario unresolved with the reason.
+ * from the circuits (connected VA x coincidence + starting VA, the equivalent
+ * line current, and per-phase circuit totals excluding unassigned starting VA)
+ * and names the largest; a missing circuit, or one with nothing to count,
+ * leaves its scenario unresolved with the reason.
  * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
- * block that reprints when a circuit changes.
+ * block that reprints when a circuit changes. Pass `recordDraft: true` to
+ * save the largest scenario as a `status: "draft"` decision record on the
+ * panel via `electrical.recordLoadScenarioDraft` so the assumption and basis
+ * travel with the model (an edit to preview and approve).
  *
  * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
- * prints) and changes nothing. On any other model it builds a small sample
- * panel with two receptacle circuits and places the live block on sheet
- * E-171.
+ * prints) and changes nothing unless `recordDraft` is enabled. On any other
+ * model it builds a small sample panel with two receptacle circuits and places
+ * the live block on sheet E-171.
  *
  * Totals of declared assumptions, not a code demand calculation: no rating
  * is chosen and no on-site source is subtracted.
@@ -617,10 +781,12 @@ const BASIS = "Example assumption, not an engineer's review.";
 export default defineScript({
   kind: "layout",
   // A total needs every part, part type, circuit and catalog record: a partial read is refused.
-  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet"] },
-  parameters: {},
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"] },
+  parameters: {
+    recordDraft: { type: "boolean", default: false, label: "Save the largest scenario as a draft decision record (an edit to preview and approve)" },
+  },
   notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
-  run(ctx) {
+  run(ctx, { recordDraft }) {
     const showcase = ctx.model.find("lp-1");
     if (showcase?.kind === "part") {
       // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
@@ -629,8 +795,17 @@ export default defineScript({
         { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
       ];
       const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
-      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
       ctx.report("Largest", result.largest ?? "none named");
+      if (recordDraft) {
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
+        const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
+        ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+        ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
+        return;
+      }
       ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
       return;
     }
@@ -648,12 +823,227 @@ export default defineScript({
       { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
     ];
     const result = electrical.loadScenarios(ctx, panel, scenarios);
-    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, unresolved: r.unresolved })));
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
 
     // The same scenarios as a live block: totals are worked out each time the sheet draws.
     const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
     electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    if (recordDraft) {
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+      const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
+      ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+    }
     ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
+  },
+});
+```
+
+</details>
+
+## electrical.recordLoadScenarioDraft
+
+Saves one resolved declared simultaneous-load scenario on a panel as a status: "draft" decision record (ctx.decisions.record, key "electrical.load_scenario", anchored to the panel), recording its circuits, coincidence, optional starting load, per-phase circuit totals and basis as structured inputs so the assumption travels with the model. Refuses unresolved scenarios, partial reads, a blank decidedBy or a draft exceeding 50 inputs. Each circuit needs one input in addition to the scenario and phase values. Always records as draft (never promotes to recorded). Returns the determination id.
+
+```ts
+recordLoadScenarioDraft(ctx: ScriptContext, panel: string | PlacedPart, scenario: LoadScenarioSpec, opts: RecordLoadScenarioDraftOptions): string
+```
+
+Topics: draft decision, save load scenario, record load scenario, load scenario decision, simultaneous load draft, decision record, declared assumptions
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Declared panel load scenarios: "what if these circuits run together?"
+ *
+ * Each scenario names a panel's circuits, the share of their connected load
+ * that runs at once (its coincidence), an optional extra starting load and
+ * where those assumptions come from. electrical.loadScenarios totals each one
+ * from the circuits (connected VA x coincidence + starting VA, the equivalent
+ * line current, and per-phase circuit totals excluding unassigned starting VA)
+ * and names the largest; a missing circuit, or one with nothing to count,
+ * leaves its scenario unresolved with the reason.
+ * electrical.placeLoadScenarios puts the same scenarios on a sheet as a live
+ * block that reprints when a circuit changes. Pass `recordDraft: true` to
+ * save the largest scenario as a `status: "draft"` decision record on the
+ * panel via `electrical.recordLoadScenarioDraft` so the assumption and basis
+ * travel with the model (an edit to preview and approve).
+ *
+ * On the Showcase it reads panel LP-1's saved circuits (the ones sheet E-170
+ * prints) and changes nothing unless `recordDraft` is enabled. On any other
+ * model it builds a small sample panel with two receptacle circuits and places
+ * the live block on sheet E-171.
+ *
+ * Totals of declared assumptions, not a code demand calculation: no rating
+ * is chosen and no on-site source is subtracted.
+ *
+ * Run it: `npm run example -- panel-load-scenarios`.
+ */
+import { building, defineScript, documents, electrical, equipment, units, type LoadScenarioSpec } from "@permitzip/bim-script";
+
+const BASIS = "Example assumption, not an engineer's review.";
+
+export default defineScript({
+  kind: "layout",
+  // A total needs every part, part type, circuit and catalog record: a partial read is refused.
+  reads: { levels: true, kinds: ["part", "part_type", "service_link", "service_catalog", "organization", "load_point", "sheet", "determination"] },
+  parameters: {
+    recordDraft: { type: "boolean", default: false, label: "Save the largest scenario as a draft decision record (an edit to preview and approve)" },
+  },
+  notes: { publicNote: "Declared load scenarios on a sample panel, placed as a live block on sheet E-171." },
+  run(ctx, { recordDraft }) {
+    const showcase = ctx.model.find("lp-1");
+    if (showcase?.kind === "part") {
+      // Showcase: LP-1's saved circuits, by id and by the name its schedule prints.
+      const scenarios: LoadScenarioSpec[] = [
+        { name: "Receptacles with EF-1 starting", circuits: ["ckt-lp-gfci", "ckt-lp-rec", "ckt-lp-ef1"], coincidence: 0.75, inrushVa: 600, basis: `${BASIS} Three in four at once, plus EF-1 starting.` },
+        { name: "Reception receptacles only", circuits: ["LP-1-3"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
+      ];
+      const result = electrical.loadScenarios(ctx, "LP-1", scenarios);
+      ctx.report("Declared load scenarios on LP-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
+      ctx.report("Largest", result.largest ?? "none named");
+      if (recordDraft) {
+        const picked = scenarios.find((s) => s.name === result.largest);
+        if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+        ctx.note({ publicNote: "Draft a declared load scenario on LP-1 for review. No equipment rating is chosen." });
+        const determinationId = electrical.recordLoadScenarioDraft(ctx, "LP-1", picked, { decidedBy: "Example engineer" });
+        ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+        ctx.label(`Record draft load scenario "${picked.name}" on LP-1 (without choosing a rating)`);
+        return;
+      }
+      ctx.label("Read declared load scenarios on LP-1, without choosing a rating");
+      return;
+    }
+
+    // Any other model: a sample 120/208 V panel with two receptacle circuits.
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@3", at: { x: units.ft(0), y: units.ft(0) }, mark: "SC-1" });
+    const circuits = ["sample-circuit-1", "sample-circuit-3"];
+    for (const [i, linkId] of circuits.entries()) {
+      const outlets = [0, 1].map((j) => equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: { x: units.ft(4 + i * 6 + j * 2), y: units.ft(0) }, mark: `SC-R${i * 2 + j + 1}` }));
+      ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [i * 2 + 1], electrical: { ratingA: 20 }, description: `Sample receptacles ${i + 1}`, members: outlets.map((o) => ({ elementId: o.id })) });
+    }
+    const scenarios: LoadScenarioSpec[] = [
+      { name: "Both circuits", circuits, coincidence: 0.75, inrushVa: 300, basis: `${BASIS} Overlap with a starting allowance.` },
+      { name: "First circuit only", circuits: ["SC-1-1"], coincidence: 1, basis: `${BASIS} One circuit, all on.` },
+    ];
+    const result = electrical.loadScenarios(ctx, panel, scenarios);
+    ctx.report("Declared load scenarios on SC-1", result.rows.map((r) => ({ name: r.name, simultaneousVa: r.simultaneousVa, simultaneousA: r.simultaneousA, perPhase: r.perPhase, unresolved: r.unresolved })));
+
+    // The same scenarios as a live block: totals are worked out each time the sheet draws.
+    const sheet = documents.sheet(ctx, { number: "E-171", name: "Declared load scenarios" });
+    electrical.placeLoadScenarios(ctx, sheet, panel, scenarios, { x: units.mm(40), y: units.mm(30) });
+    if (recordDraft) {
+      const picked = scenarios.find((s) => s.name === result.largest);
+      if (!picked) throw new Error("No unique largest scenario. Resolve missing circuits or ties before saving a draft.");
+      const determinationId = electrical.recordLoadScenarioDraft(ctx, panel, picked, { decidedBy: "Example engineer" });
+      ctx.report("Draft decision", { determinationId, status: "draft", panelId: result.panelId, scenario: picked.name });
+    }
+    ctx.label(`Declared load scenarios on SC-1: largest ${result.largest ?? "none named"}`);
+  },
+});
+```
+
+</details>
+
+## electrical.lightningNfpa780
+
+Runs NFPA 780-2023 Annex L simplified lightning risk assessment (equivalent collection area Ae, annual strike frequency Nd, tolerable frequency Nc, risk ratio Nd/Nc, and whether an LPS is required) and Chapter 4 Lightning Protection System sizing & compliance check: Class I (height <= 75 ft) vs Class II (height > 75 ft), rolling-sphere radius (150 ft standard, 100 ft hazardous) and penetration sag, air terminal height (>= 10 in), perimeter/mid-roof spacing and edge setback, minimum perimeter down-conductors max(2, ceil(perimeter/100)), minimum copper/aluminum main conductor circular mils, and §4.18/§4.20 SPD & bonding advisories. Calls `electrical.lightning_nfpa780` with `reads: { calc: ["electrical.lightning_nfpa780"] }`. Read-only; edits nothing.
+
+```ts
+lightningNfpa780(ctx: ScriptContext, spec: LightningNfpa780Spec): RunResult
+```
+
+Topics: electrical, lightning, lightning protection, NFPA 780, Annex L, LPS, risk assessment, rolling sphere, air terminal, down conductor, strike frequency, tolerable frequency, SPD, electrical.lightning_nfpa780
+
+Search phrases: NFPA 780 lightning risk assessment, rolling sphere air terminal down conductor sizing, lightning protection system calculation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.lightning_nfpa780"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.lightningNfpa780(ctx, {
+      structureName: "Central Florida Healthcare Pavilion",
+      length: units.ft(200),
+      width: units.ft(120),
+      height: units.ft(40),
+      flashDensityNg: 12.0,
+      locationClass: "isolated",
+      constructionClass: "reinforced_concrete",
+      contentsClass: "high_value_combustible",
+      occupancyClass: "difficult_to_evacuate",
+      consequenceClass: "continuity_required",
+      lpsProvided: true,
+      systemClass: "class_i",
+      conductorMaterial: "copper",
+      conductorSizeCmil: 65300,
+      downConductorsProvided: 8,
+      airTerminalHeight: units.in(12),
+      perimeterTerminalSpacing: units.ft(20),
+      midRoofTerminalSpacing: units.ft(45),
+      edgeSetback: units.ft(1.5),
+      spdProvided: true,
+      potentialEqualizationBonded: true,
+    });
+    ctx.report("NFPA 780", res);
+  },
+});
+```
+
+</details>
+
+## electrical.lightningNfpa780Block
+
+Builds a live NFPA 780-2023 lightning risk assessment & Chapter 4 LPS sizing calculation sheet block (`electrical.lightning_nfpa780`) for `documents.placeCalcBlock`. Validates dimensions, flash density, Annex L coefficients, and Chapter 4 options upfront. Pass the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+lightningNfpa780Block(spec: LightningNfpa780BlockSpec): LightningNfpa780Block
+```
+
+Topics: electrical, lightning, lightning protection, NFPA 780, Annex L, LPS, calc block, live block, sheet, placeCalcBlock, electrical.lightning_nfpa780
+
+Search phrases: place NFPA 780 lightning calc block on sheet, lightning risk assessment sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-707", name: "Lightning Protection Risk Assessment" });
+    const block = electrical.lightningNfpa780Block({
+      mark: "PAVILION-1",
+      structureName: "Central Florida Healthcare Pavilion",
+      length: units.ft(200),
+      width: units.ft(120),
+      height: units.ft(40),
+      flashDensityNg: 12.0,
+      locationClass: "isolated",
+      constructionClass: "reinforced_concrete",
+      contentsClass: "high_value_combustible",
+      occupancyClass: "difficult_to_evacuate",
+      consequenceClass: "continuity_required",
+      lpsProvided: true,
+      systemClass: "class_i",
+      conductorMaterial: "copper",
+      conductorSizeCmil: 65300,
+      downConductorsProvided: 8,
+      airTerminalHeight: units.in(12),
+      perimeterTerminalSpacing: units.ft(20),
+      edgeSetback: units.ft(1.5),
+      spdProvided: true,
+      potentialEqualizationBonded: true,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```
@@ -860,6 +1250,681 @@ export default defineScript({
 
 </details>
 
+## electrical.annualDaylightStudy
+
+Runs a climate-based annual daylight study (sDA 300/50%, ASE 1000,250h, and annual occupied illuminance per IES LM-83-12 / LM-83-23) from caller-supplied hourly sky/weather data: either standard EnergyPlus Weather text (`epw`) or explicit hourly `{ month, day, hour, dniWm2, dhiWm2 }` records (`hourly`), with explicit `source` / `location` attribution. Reuses the model's room sensor grids, exterior/roof/borrowed glazing apertures, 4-bounce diffuse daylight factors, and 3D occlusion (walls, overhangs, roofs, skylights) with NOAA solar position respecting site latitude, longitude, timezone, and `trueNorthDeg`. Fails closed on missing site coordinates or empty/malformed weather data; reports unstudied rooms honestly in `unstudied` with reasons and states blinds-off assumptions explicitly. Strictly read-only. Declare `reads: { all: true }`.
+
+```ts
+annualDaylightStudy(ctx: ScriptContext, spec: AnnualDaylightStudySpec): AnnualDaylightStudyResult
+```
+
+Topics: annual daylight, sDA, ASE, sDA 300/50, ASE 1000, IES LM-83, LM-83, EPW, weather file, climate-based daylight, daylight autonomy, annual sunlight exposure, DNI, DHI, LEED daylight, glare, occupied hours
+
+Search phrases: annual daylight sDA ASE, compute sDA 300/50 and ASE 1000 250h from EPW weather file, climate-based annual daylight study IES LM-83
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const hourly = Array.from({ length: 365 }, (_, d) => Array.from({ length: 10 }, (_, i) => ({ month: Math.min(12, Math.floor(d / 30.44) + 1), day: Math.min(28, (d % 28) + 1), hour: 8 + i, dniWm2: 500, dhiWm2: 120 }))).flat();
+    const res = electrical.annualDaylightStudy(ctx, { level: "Level 1", hourly, source: "Caller hourly sky profile", site: { latitudeDeg: 37.54, longitudeDeg: -77.44, tzOffsetHours: -5 } });
+    ctx.report("Annual daylight (sDA / ASE)", { summary: res.summary, rooms: res.rooms.map((r) => ({ room: r.number, sdaPct: r.sdaPct, asePct: r.asePct, meanLux: r.meanOccupiedLux })) });
+  },
+});
+```
+
+</details>
+
+## electrical.generatorSizing
+
+Sizes or verifies a standby or prime diesel/natural-gas generator per NFPA 110, NEC Articles 700-702, IEEE Std 446 (Orange Book), and ISO 8528 (`electrical.generator_sizing`). Computes ISO 8528-1 site altitude and ambient derating, ordered multi-step cumulative running kW/kVA and peak starting skVA (with NEMA MG 1 / NEC Table 430.7(B) locked-rotor code letters and reduced-voltage/VFD multipliers), nonlinear UPS harmonic thermal oversizing, alternator subtransient voltage dip (`X''_d`), ISO 8528-5 frequency dip screening, and NFPA 110 diesel tank / natural gas runtime sizing. Read only.
+
+```ts
+generatorSizing(ctx: ScriptContext, spec: GeneratorSizingSpec): GeneratorSizingCheckResult
+```
+
+Topics: generator, generator sizing, standby generator, emergency generator, nfpa 110, ieee 446, iso 8528, step loading, motor starting, locked rotor, nema code letter, voltage dip, subtransient reactance, ups harmonics, diesel tank, fuel runtime, electrical.generator_sizing
+
+Search phrases: size standby emergency generator NFPA 110, generator step loading motor starting voltage dip IEEE 446, diesel generator fuel tank runtime sizing ISO 8528 derating
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Standby & emergency generator sizing (NFPA 110 / NEC Articles 700-702 /
+ * IEEE Std 446 / ISO 8528) via `electrical.generatorSizing` and
+ * `electrical.generatorSizingBlock`, placing a live calculation sheet block
+ * on a new sheet.
+ *
+ * Demonstrates:
+ * 1. 3-step healthcare standby generator (across-the-line fire pump, 6-pulse
+ *    UPS with harmonic oversizing, VFD chiller, 24-hr diesel tank).
+ * 2. High-altitude (6,000 ft) + 115 degF ambient ISO 8528 derating.
+ * 3. 125 HP chiller motor across-the-line voltage dip failure vs VFD mitigation
+ *    with a 48-hr NFPA 110 diesel tank check.
+ * 4. Placing the live `electrical.generator_sizing` calculation block on a sheet.
+ *
+ * Run it: `npm run example -- generator-sizing-nfpa110`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-701", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Standby & emergency generator sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run NFPA 110 / IEEE 446 / ISO 8528 standby generator sizing via electrical.generatorSizing on a 3-step healthcare load schedule, demonstrate high-altitude derating and VFD voltage-dip mitigation, and place the live calculation block on a new sheet.",
+    });
+
+    const healthcareSpec = {
+      voltage_v: 480,
+      phases: 3 as const,
+      duty: "standby" as const,
+      fuel: "diesel" as const,
+      rated_pf: 0.8,
+      max_voltage_dip_pct: 20,
+      max_freq_dip_pct: 10,
+      xd_double_prime_pu: { value: 0.15, source: "Alternator datasheet (500 kW healthcare standby basis)" },
+      altitude_ft: 500,
+      ambient_temp_f: 90,
+      spare_capacity_pct: 10,
+      selected_gen_kw: 500,
+      runtime_hours: 24,
+      selected_tank_gal: 750,
+      steps: [
+        {
+          label: "Step 1: Life Safety & Fire Pump",
+          loads: [
+            { id: "egress_ltg", label: "Emergency Egress Lighting", load_kind: "resistive_lighting" as const, running_kw: 40, running_pf: 1.0 },
+            { id: "fire_pump", label: "75 HP Fire Pump", load_kind: "motor" as const, hp: 75, motor_efficiency: 0.9, running_pf: 0.85, nema_code_letter: "G" as const, starting_method: "across_the_line" as const, starting_pf: 0.4 },
+          ],
+        },
+        {
+          label: "Step 2: Critical UPS",
+          loads: [
+            { id: "icu_ups", label: "ICU 6-Pulse UPS", load_kind: "ups_nonlinear" as const, running_kw: 120, running_pf: 0.95, harmonic_oversize_factor: 1.25 },
+          ],
+        },
+        {
+          label: "Step 3: HVAC Chiller & Standby",
+          loads: [
+            { id: "chiller_1", label: "100 HP VFD Chiller", load_kind: "motor" as const, hp: 100, motor_efficiency: 0.92, running_pf: 0.88, nema_code_letter: "G" as const, starting_method: "vfd" as const, starting_pf: 0.9 },
+            { id: "gen_standby", label: "General Standby Branch", load_kind: "general_kva" as const, running_kw: 50, running_pf: 0.85 },
+          ],
+        },
+      ],
+    };
+
+    const healthcare = electrical.generatorSizing(ctx, healthcareSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.generator_sizing")?.references.count ?? 0;
+
+    ctx.report("Healthcare 3-step standby generator (NFPA 110 / IEEE 446)", {
+      passes: healthcare.passes,
+      governing_criterion: healthcare.governingCriterion,
+      site_derate_factor: healthcare.detail.siteDerateFactor,
+      total_running_kw: healthcare.detail.totalRunningKw,
+      required_nameplate_kw: healthcare.detail.requiredNameplateKw,
+      selected_gen_kw: healthcare.detail.selectedGenKw,
+      max_voltage_dip_pct: healthcare.detail.maxVoltageDipActualPct,
+      required_gross_tank_gal: healthcare.detail.fuelSizing.requiredGrossTankGal,
+      fuel_tank_pass: healthcare.detail.fuelSizing.fuelTankPass,
+      reference_cases: checked,
+    });
+
+    // Compare across-the-line vs VFD starting for a 125 HP chiller on a 250 kW generator.
+    const chillerBase = {
+      voltage_v: 480,
+      phases: 3 as const,
+      duty: "standby" as const,
+      fuel: "diesel" as const,
+      rated_pf: 0.8,
+      max_voltage_dip_pct: 20,
+      xd_double_prime_pu: { value: 0.18, source: "Alternator datasheet (250 kW unit)" },
+      selected_gen_kw: 250,
+      runtime_hours: 48,
+      selected_tank_gal: 600,
+    };
+
+    const atlFail = electrical.generatorSizing(ctx, {
+      ...chillerBase,
+      steps: [
+        { label: "Step 1: Lighting", loads: [{ id: "ltg", label: "Emergency Lighting", load_kind: "resistive_lighting", running_kw: 40 }] },
+        { label: "Step 2: 125 HP Chiller (ATL)", loads: [{ id: "chiller", label: "125 HP Chiller", load_kind: "motor", hp: 125, motor_efficiency: 0.91, nema_code_letter: "G", starting_method: "across_the_line" }] },
+      ],
+    });
+    const vfdPass = electrical.generatorSizing(ctx, {
+      ...chillerBase,
+      steps: [
+        { label: "Step 1: Lighting", loads: [{ id: "ltg", label: "Emergency Lighting", load_kind: "resistive_lighting", running_kw: 40 }] },
+        { label: "Step 2: 125 HP Chiller (VFD)", loads: [{ id: "chiller", label: "125 HP Chiller", load_kind: "motor", hp: 125, motor_efficiency: 0.91, nema_code_letter: "G", starting_method: "vfd" }] },
+      ],
+    });
+
+    ctx.report("125 HP motor voltage dip mitigation (ATL vs VFD)", {
+      atl_passes: atlFail.passes,
+      atl_voltage_dip_pct: atlFail.detail.maxVoltageDipActualPct,
+      vfd_passes: vfdPass.passes,
+      vfd_voltage_dip_pct: vfdPass.detail.maxVoltageDipActualPct,
+      vfd_gross_tank_48hr_gal: vfdPass.detail.fuelSizing.requiredGrossTankGal,
+    });
+
+    const block = electrical.generatorSizingBlock({ ...healthcareSpec, mark: "GEN-1 (500 kW)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "EMERGENCY GENERATOR SIZING (NFPA 110)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.generatorSizingBlock
+
+Builds flat live calculation sheet block options (`template`, `title`, `options`) for `electrical.generator_sizing`, automatically chunking `steps_json` over 400 characters. Pass directly to `documents.placeCalcBlock`.
+
+```ts
+generatorSizingBlock(spec: GeneratorSizingBlockSpec): GeneratorSizingBlockOptions
+```
+
+Topics: generator, generator sizing, calc block, sheet block, nfpa 110, ieee 446, iso 8528, electrical.generator_sizing, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Standby & emergency generator sizing (NFPA 110 / NEC Articles 700-702 /
+ * IEEE Std 446 / ISO 8528) via `electrical.generatorSizing` and
+ * `electrical.generatorSizingBlock`, placing a live calculation sheet block
+ * on a new sheet.
+ *
+ * Demonstrates:
+ * 1. 3-step healthcare standby generator (across-the-line fire pump, 6-pulse
+ *    UPS with harmonic oversizing, VFD chiller, 24-hr diesel tank).
+ * 2. High-altitude (6,000 ft) + 115 degF ambient ISO 8528 derating.
+ * 3. 125 HP chiller motor across-the-line voltage dip failure vs VFD mitigation
+ *    with a 48-hr NFPA 110 diesel tank check.
+ * 4. Placing the live `electrical.generator_sizing` calculation block on a sheet.
+ *
+ * Run it: `npm run example -- generator-sizing-nfpa110`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-701", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Standby & emergency generator sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run NFPA 110 / IEEE 446 / ISO 8528 standby generator sizing via electrical.generatorSizing on a 3-step healthcare load schedule, demonstrate high-altitude derating and VFD voltage-dip mitigation, and place the live calculation block on a new sheet.",
+    });
+
+    const healthcareSpec = {
+      voltage_v: 480,
+      phases: 3 as const,
+      duty: "standby" as const,
+      fuel: "diesel" as const,
+      rated_pf: 0.8,
+      max_voltage_dip_pct: 20,
+      max_freq_dip_pct: 10,
+      xd_double_prime_pu: { value: 0.15, source: "Alternator datasheet (500 kW healthcare standby basis)" },
+      altitude_ft: 500,
+      ambient_temp_f: 90,
+      spare_capacity_pct: 10,
+      selected_gen_kw: 500,
+      runtime_hours: 24,
+      selected_tank_gal: 750,
+      steps: [
+        {
+          label: "Step 1: Life Safety & Fire Pump",
+          loads: [
+            { id: "egress_ltg", label: "Emergency Egress Lighting", load_kind: "resistive_lighting" as const, running_kw: 40, running_pf: 1.0 },
+            { id: "fire_pump", label: "75 HP Fire Pump", load_kind: "motor" as const, hp: 75, motor_efficiency: 0.9, running_pf: 0.85, nema_code_letter: "G" as const, starting_method: "across_the_line" as const, starting_pf: 0.4 },
+          ],
+        },
+        {
+          label: "Step 2: Critical UPS",
+          loads: [
+            { id: "icu_ups", label: "ICU 6-Pulse UPS", load_kind: "ups_nonlinear" as const, running_kw: 120, running_pf: 0.95, harmonic_oversize_factor: 1.25 },
+          ],
+        },
+        {
+          label: "Step 3: HVAC Chiller & Standby",
+          loads: [
+            { id: "chiller_1", label: "100 HP VFD Chiller", load_kind: "motor" as const, hp: 100, motor_efficiency: 0.92, running_pf: 0.88, nema_code_letter: "G" as const, starting_method: "vfd" as const, starting_pf: 0.9 },
+            { id: "gen_standby", label: "General Standby Branch", load_kind: "general_kva" as const, running_kw: 50, running_pf: 0.85 },
+          ],
+        },
+      ],
+    };
+
+    const healthcare = electrical.generatorSizing(ctx, healthcareSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.generator_sizing")?.references.count ?? 0;
+
+    ctx.report("Healthcare 3-step standby generator (NFPA 110 / IEEE 446)", {
+      passes: healthcare.passes,
+      governing_criterion: healthcare.governingCriterion,
+      site_derate_factor: healthcare.detail.siteDerateFactor,
+      total_running_kw: healthcare.detail.totalRunningKw,
+      required_nameplate_kw: healthcare.detail.requiredNameplateKw,
+      selected_gen_kw: healthcare.detail.selectedGenKw,
+      max_voltage_dip_pct: healthcare.detail.maxVoltageDipActualPct,
+      required_gross_tank_gal: healthcare.detail.fuelSizing.requiredGrossTankGal,
+      fuel_tank_pass: healthcare.detail.fuelSizing.fuelTankPass,
+      reference_cases: checked,
+    });
+
+    // Compare across-the-line vs VFD starting for a 125 HP chiller on a 250 kW generator.
+    const chillerBase = {
+      voltage_v: 480,
+      phases: 3 as const,
+      duty: "standby" as const,
+      fuel: "diesel" as const,
+      rated_pf: 0.8,
+      max_voltage_dip_pct: 20,
+      xd_double_prime_pu: { value: 0.18, source: "Alternator datasheet (250 kW unit)" },
+      selected_gen_kw: 250,
+      runtime_hours: 48,
+      selected_tank_gal: 600,
+    };
+
+    const atlFail = electrical.generatorSizing(ctx, {
+      ...chillerBase,
+      steps: [
+        { label: "Step 1: Lighting", loads: [{ id: "ltg", label: "Emergency Lighting", load_kind: "resistive_lighting", running_kw: 40 }] },
+        { label: "Step 2: 125 HP Chiller (ATL)", loads: [{ id: "chiller", label: "125 HP Chiller", load_kind: "motor", hp: 125, motor_efficiency: 0.91, nema_code_letter: "G", starting_method: "across_the_line" }] },
+      ],
+    });
+    const vfdPass = electrical.generatorSizing(ctx, {
+      ...chillerBase,
+      steps: [
+        { label: "Step 1: Lighting", loads: [{ id: "ltg", label: "Emergency Lighting", load_kind: "resistive_lighting", running_kw: 40 }] },
+        { label: "Step 2: 125 HP Chiller (VFD)", loads: [{ id: "chiller", label: "125 HP Chiller", load_kind: "motor", hp: 125, motor_efficiency: 0.91, nema_code_letter: "G", starting_method: "vfd" }] },
+      ],
+    });
+
+    ctx.report("125 HP motor voltage dip mitigation (ATL vs VFD)", {
+      atl_passes: atlFail.passes,
+      atl_voltage_dip_pct: atlFail.detail.maxVoltageDipActualPct,
+      vfd_passes: vfdPass.passes,
+      vfd_voltage_dip_pct: vfdPass.detail.maxVoltageDipActualPct,
+      vfd_gross_tank_48hr_gal: vfdPass.detail.fuelSizing.requiredGrossTankGal,
+    });
+
+    const block = electrical.generatorSizingBlock({ ...healthcareSpec, mark: "GEN-1 (500 kW)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "EMERGENCY GENERATOR SIZING (NFPA 110)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.harmonicDistortionCheck
+
+Evaluates PCC harmonic distortion and transformer derating (`electrical.harmonic_distortion_ieee519`): IEEE Std 519-2022 Table 1 voltage distortion (<=1 kV, 1–69 kV, 69–161 kV, >161 kV), Table 2 current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (120 V–69 kV, even harmonics at 25% of odd), IEEE C57.110-2018 transformer K-factor, harmonic loss factor F_HL, standard K-rating tier (K-1 through K-40), eddy-current derating I_max_pu and derated kVA, and 3-phase 4-wire wye triplen neutral current (flagging >100% neutral oversizing). Accepts a representative load_preset (`vfd_6_pulse`, `vfd_12_pulse`, `vfd_18_pulse`, `smps_data_center`, `linear`) or an explicit current_harmonics array (`{ order, amps }` or `{ order, pct_of_fundamental }`), plus optional voltage_harmonics. Read only.
+
+```ts
+harmonicDistortionCheck(ctx: ScriptContext, spec: HarmonicDistortionCheckSpec): HarmonicDistortionCheckResult
+```
+
+Topics: harmonic distortion, IEEE 519, IEEE 519-2022, THD, TDD, total demand distortion, voltage THD, current TDD, K-factor, IEEE C57.110, transformer derating, F_HL, triplen neutral, neutral oversizing, VFD harmonics, electrical.harmonic_distortion_ieee519
+
+Search phrases: IEEE 519 harmonic distortion THD TDD check, transformer K-factor and IEEE C57.110 derating, triplen harmonic neutral current 3-phase 4-wire wye
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 519-2022 harmonic distortion (Table 1 voltage THD, Table 2 current
+ * TDD and odd/even harmonic limits across I_SC/I_L tiers) and IEEE C57.110-2018
+ * transformer K-factor, F_HL derating, and 3-phase 4-wire wye triplen neutral
+ * current (`electrical.harmonic_distortion_ieee519`) via
+ * `electrical.harmonicDistortionCheck` and `electrical.harmonicDistortionBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Representative presets (6-pulse / 12-pulse / 18-pulse VFD, SMPS data center)
+ * are illustrative engineering baselines; verify against manufacturer harmonic
+ * data or field measurements before permit issue.
+ *
+ * Run it: `npm run example -- harmonic-distortion-ieee519`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-703", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 519-2022 harmonic distortion & K-factor derating on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run IEEE 519-2022 Table 1/2 voltage THD and current TDD checks plus IEEE C57.110-2018 K-factor transformer derating via electrical.harmonicDistortionCheck on synthetic PCC inputs, compare 6-pulse vs 18-pulse VFD and SMPS triplen neutral oversizing, and place the live calculation block on a new sheet.",
+    });
+
+    const vfd18Inputs = {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 400,
+      short_circuit_current_a: 24000,
+      system_type: "3ph_4w_wye" as const,
+      load_preset: "vfd_18_pulse" as const,
+      voltage_harmonics: [
+        { order: 17, pct_of_fundamental: 0.8 },
+        { order: 19, pct_of_fundamental: 0.6 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 500,
+    };
+
+    const passing = electrical.harmonicDistortionCheck(ctx, vfd18Inputs);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.harmonic_distortion_ieee519")?.references.count ?? 0;
+
+    ctx.report("18-pulse VFD PCC study (IEEE 519-2022 / C57.110-2018)", {
+      status: passing.status,
+      governing_limit: passing.governingLimit,
+      isc_il_ratio: passing.detail.iscIlRatio,
+      tdd_pct: passing.detail.tddPct,
+      tdd_limit_pct: passing.detail.currentTier.tddLimitPct,
+      thd_v_pct: passing.detail.thdVPct,
+      k_factor: passing.detail.kFactor,
+      f_hl: passing.detail.harmonicLossFactorFhl,
+      recommended_k_rating: passing.detail.recommendedKRating,
+      i_max_pu: passing.detail.iMaxPu,
+      derated_kva: passing.detail.transformerDeratedKva,
+      reference_cases: checked,
+    });
+
+    const vfd6 = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 500,
+      short_circuit_current_a: 7500,
+      system_type: "3ph_4w_wye",
+      load_preset: "vfd_6_pulse",
+      voltage_harmonics: [
+        { order: 5, pct_of_fundamental: 3.2 },
+        { order: 7, pct_of_fundamental: 2.1 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 750,
+    });
+
+    const smps = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 208,
+      max_demand_load_current_a: 200,
+      fundamental_current_a: 150,
+      short_circuit_current_a: 12000,
+      system_type: "3ph_4w_wye",
+      current_harmonics: [
+        { order: 2, amps: 6 },
+        { order: 3, amps: 90 },
+        { order: 5, amps: 60 },
+        { order: 9, amps: 15 },
+      ],
+      eddy_current_loss_factor: 0.1,
+    });
+
+    ctx.report("Nonlinear load comparison (6-pulse VFD vs SMPS triplen neutral)", {
+      vfd_6_pulse: {
+        status: vfd6.status,
+        tdd_pct: vfd6.detail.tddPct,
+        k_factor: vfd6.detail.kFactor,
+        k_rating: vfd6.detail.recommendedKRating,
+        derated_kva: vfd6.detail.transformerDeratedKva,
+        governing_limit: vfd6.governingLimit,
+      },
+      smps_triplen_neutral: {
+        status: smps.status,
+        tdd_pct: smps.detail.tddPct,
+        thd_i_pct: smps.detail.thdIPct,
+        triplen_neutral_a: smps.detail.triplenNeutralCurrentA,
+        neutral_to_phase_pct: smps.detail.neutralToPhasePct,
+        neutral_oversizing_required: smps.detail.neutralOversizingRequired,
+        failing_orders: smps.detail.failingCurrentHarmonicOrders,
+      },
+    });
+
+    // Place the live calculation sheet block via electrical.harmonicDistortionBlock + documents.placeCalcBlock.
+    const block = electrical.harmonicDistortionBlock({ ...vfd18Inputs, mark: "MDP-1 18-Pulse VFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HARMONIC DISTORTION & K-FACTOR (SYNTHETIC)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.harmonicDistortionBlock
+
+Builds flat options (`{ template, title, options }`) for placing a live `electrical.harmonic_distortion_ieee519` calculation sheet block via `documents.placeCalcBlock`. Validates through the exact same schema as `electrical.harmonicDistortionCheck`, chunking long harmonic arrays automatically so script and sheet outputs cannot diverge. Pure helper.
+
+```ts
+harmonicDistortionBlock(spec: HarmonicDistortionBlockSpec): HarmonicDistortionBlockOptions
+```
+
+Topics: harmonic distortion, IEEE 519, K-factor, calc block, sheet block, transformer derating, electrical.harmonic_distortion_ieee519, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 519-2022 harmonic distortion (Table 1 voltage THD, Table 2 current
+ * TDD and odd/even harmonic limits across I_SC/I_L tiers) and IEEE C57.110-2018
+ * transformer K-factor, F_HL derating, and 3-phase 4-wire wye triplen neutral
+ * current (`electrical.harmonic_distortion_ieee519`) via
+ * `electrical.harmonicDistortionCheck` and `electrical.harmonicDistortionBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Representative presets (6-pulse / 12-pulse / 18-pulse VFD, SMPS data center)
+ * are illustrative engineering baselines; verify against manufacturer harmonic
+ * data or field measurements before permit issue.
+ *
+ * Run it: `npm run example -- harmonic-distortion-ieee519`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-703", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 519-2022 harmonic distortion & K-factor derating on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run IEEE 519-2022 Table 1/2 voltage THD and current TDD checks plus IEEE C57.110-2018 K-factor transformer derating via electrical.harmonicDistortionCheck on synthetic PCC inputs, compare 6-pulse vs 18-pulse VFD and SMPS triplen neutral oversizing, and place the live calculation block on a new sheet.",
+    });
+
+    const vfd18Inputs = {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 400,
+      short_circuit_current_a: 24000,
+      system_type: "3ph_4w_wye" as const,
+      load_preset: "vfd_18_pulse" as const,
+      voltage_harmonics: [
+        { order: 17, pct_of_fundamental: 0.8 },
+        { order: 19, pct_of_fundamental: 0.6 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 500,
+    };
+
+    const passing = electrical.harmonicDistortionCheck(ctx, vfd18Inputs);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.harmonic_distortion_ieee519")?.references.count ?? 0;
+
+    ctx.report("18-pulse VFD PCC study (IEEE 519-2022 / C57.110-2018)", {
+      status: passing.status,
+      governing_limit: passing.governingLimit,
+      isc_il_ratio: passing.detail.iscIlRatio,
+      tdd_pct: passing.detail.tddPct,
+      tdd_limit_pct: passing.detail.currentTier.tddLimitPct,
+      thd_v_pct: passing.detail.thdVPct,
+      k_factor: passing.detail.kFactor,
+      f_hl: passing.detail.harmonicLossFactorFhl,
+      recommended_k_rating: passing.detail.recommendedKRating,
+      i_max_pu: passing.detail.iMaxPu,
+      derated_kva: passing.detail.transformerDeratedKva,
+      reference_cases: checked,
+    });
+
+    const vfd6 = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 500,
+      short_circuit_current_a: 7500,
+      system_type: "3ph_4w_wye",
+      load_preset: "vfd_6_pulse",
+      voltage_harmonics: [
+        { order: 5, pct_of_fundamental: 3.2 },
+        { order: 7, pct_of_fundamental: 2.1 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 750,
+    });
+
+    const smps = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 208,
+      max_demand_load_current_a: 200,
+      fundamental_current_a: 150,
+      short_circuit_current_a: 12000,
+      system_type: "3ph_4w_wye",
+      current_harmonics: [
+        { order: 2, amps: 6 },
+        { order: 3, amps: 90 },
+        { order: 5, amps: 60 },
+        { order: 9, amps: 15 },
+      ],
+      eddy_current_loss_factor: 0.1,
+    });
+
+    ctx.report("Nonlinear load comparison (6-pulse VFD vs SMPS triplen neutral)", {
+      vfd_6_pulse: {
+        status: vfd6.status,
+        tdd_pct: vfd6.detail.tddPct,
+        k_factor: vfd6.detail.kFactor,
+        k_rating: vfd6.detail.recommendedKRating,
+        derated_kva: vfd6.detail.transformerDeratedKva,
+        governing_limit: vfd6.governingLimit,
+      },
+      smps_triplen_neutral: {
+        status: smps.status,
+        tdd_pct: smps.detail.tddPct,
+        thd_i_pct: smps.detail.thdIPct,
+        triplen_neutral_a: smps.detail.triplenNeutralCurrentA,
+        neutral_to_phase_pct: smps.detail.neutralToPhasePct,
+        neutral_oversizing_required: smps.detail.neutralOversizingRequired,
+        failing_orders: smps.detail.failingCurrentHarmonicOrders,
+      },
+    });
+
+    // Place the live calculation sheet block via electrical.harmonicDistortionBlock + documents.placeCalcBlock.
+    const block = electrical.harmonicDistortionBlock({ ...vfd18Inputs, mark: "MDP-1 18-Pulse VFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HARMONIC DISTORTION & K-FACTOR (SYNTHETIC)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.powerFactorCapacitor
+
+Sizes a three-phase shunt capacitor bank per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.power_factor_capacitor`). Computes required reactive power `Q_req`, auto-selects a standard commercial 3-phase bank (15–3000 kvar) or evaluates an explicit `providedKvar` override, checks corrected power factor with a leading over-correction guard, reports released kVA capacity, line current reduction, and feeder I²R loss reduction, screens parallel harmonic resonance `h_r = sqrt(MVA_sc / MVAR_cap)` against characteristic harmonics (3, 5, 7, 11, 13) with detuning reactor tuning order `h_t` and capacitor voltage rise `V_cap = V_sys / (1 - p)`, evaluates steady-state bus voltage rise, and sizes NEC §460.8(A) 135% conductors, §460.8(B)/§240.6(A) standard OCPD, §460.8(C) 135% disconnect, and §460.6/§460.28 discharge timing. Read-only. Put `electrical.power_factor_capacitor` in reads.calc.
+
+```ts
+powerFactorCapacitor(ctx: ScriptContext, spec: PowerFactorCapacitorSpec): PowerFactorCapacitorResult
+```
+
+Topics: power factor, capacitor bank, kvar, reactive power, harmonic resonance, detuning reactor, IEEE 1036, IEEE 519, NEC 460, VFD, capacitors, electrical.power_factor_capacitor
+
+Search phrases: size a power factor correction capacitor bank, check capacitor harmonic resonance and detuning reactor, NEC 460 capacitor conductor and OCPD sizing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.power_factor_capacitor"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.powerFactorCapacitor(ctx, {
+      mark: "CAP-MDP-1",
+      realPowerKw: 600,
+      existingPf: 0.78,
+      targetPf: 0.95,
+      systemVoltageV: 480,
+      transformerKva: 1500,
+      transformerZPct: 5.75,
+      nonlinearLoadPct: 35,
+      detuningReactorPct: 7,
+    });
+    ctx.report("Capacitor bank", { status: res.status, selectedKvar: res.detail.selectedKvar, actualPf: res.detail.actualPf, seriesTunedOrder: res.detail.seriesTunedOrder, standardOcpdA: res.detail.standardOcpdA });
+  },
+});
+```
+
+</details>
+
+## electrical.powerFactorCapacitorBlock
+
+Builds a live `electrical.power_factor_capacitor` calculation sheet block payload (`{ template, options }`) for `documents.placeCalcBlock`. Validates all IEEE Std 1036-2020 & NEC 2023 Article 460 inputs upfront so script and sheet outputs cannot diverge. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+powerFactorCapacitorBlock(spec: PowerFactorCapacitorSpec): PowerFactorCapacitorBlock
+```
+
+Topics: power factor, capacitor bank, calc block, live block, sheet, placeCalcBlock, IEEE 1036, NEC 460, harmonic resonance, electrical.power_factor_capacitor
+
+Search phrases: place power factor capacitor bank calc block on sheet, capacitor sizing calculation sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-708", name: "Power Factor Capacitor Bank", discipline: "electrical" });
+    const block = electrical.powerFactorCapacitorBlock({
+      mark: "CAP-MDP-1",
+      realPowerKw: 600,
+      existingPf: 0.78,
+      targetPf: 0.95,
+      systemVoltageV: 480,
+      transformerKva: 1500,
+      transformerZPct: 5.75,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
 ## electrical.exportRadiance
 
 Exports the script's live working model into LBNL Radiance scene text inside the script (`materialsRad`, `geometryRad`, `luminairesRad`, `skyRad`, `sensorGridPts`, `iesFiles`, and `oconv`/`rtrace`/`rpict`/`evalglare` commands) using exact kernel.material LRV/T_vis and luminaire IES webs. For a downloadable `.zip` archive written by the host from the saved model without `ctx.report` size limits, use `electrical.exportRadianceFile` (or `documents.exportModel` with `format: "radiance"`).
@@ -1051,6 +2116,72 @@ export default defineScript({
 
 </details>
 
+## electrical.setRacewayInstallation
+
+Declare above or below grade and PVC schedule on one conduit segment for every linked feeder. Omit a field to keep it, pass null to clear it. Split at grade changes. Does not determine burial depth, fill or route completeness.
+
+```ts
+setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void
+```
+
+Topics: raceway grade, conduit grade, below grade, above grade, PVC schedule, schedule 40, schedule 80, underground conduit, feeder raceway
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Run npm run example -- service-runs --showcase on a disposable Showcase.
+ * Inspect first, then preview clearing or restoring the overhead EMT span.
+ * No drops, complete route, fill or code compliance are inferred.
+ */
+import { defineScript, electrical, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: {
+      type: "choice", label: "Feeder assignment", default: "inspect",
+      choices: [
+        { value: "inspect", label: "Inspect assigned segments" },
+        { value: "schedule", label: "Declare Schedule 40 on E-104 duct bank way R1C1" },
+        { value: "clear", label: "Clear the HP-1 assignment" },
+        { value: "restore", label: "Assign the HP-1 span" },
+      ],
+    },
+  },
+  run(ctx, { step }) {
+    const feeder = "fdr-hp1";
+    const segment = "hp1-raceway-s1";
+    if (!ctx.model.find(feeder) || !ctx.model.find(segment) || !ctx.model.find("fdr-t1")) {
+      if (step !== "inspect") throw new Error("Use a disposable Showcase with the HP-1 span.");
+      ctx.report("Service runs", "Open Showcase to inspect HP-1 and T-1.");
+      return;
+    }
+    if (step === "schedule") {
+      ctx.note({ publicNote: "Record below-grade Schedule 40 PVC on both segments of duct bank way R1C1 on E-104." });
+      for (const id of ["db-1-r1c1-s1", "db-1-r1c1-s2"]) {
+        electrical.setRacewayInstallation(ctx, id, { grade: "below", pvcSchedule: "40" });
+        const run = ctx.model.get(id);
+        if (run.kind === "run_segment") ctx.report(id, run.values ?? {});
+      }
+    }
+    if (step === "clear" || step === "restore") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the HP-1 span assignment for coordination review. Keep the physical raceway."
+        : "Restore the HP-1 overhead span assignment for coordination. Drops remain unmodeled." });
+      routes.assignServiceRuns(ctx, feeder, step === "clear" ? [] : [segment]);
+    }
+    ctx.report("Assigned spans only", {
+      hp1: routes.serviceRuns(ctx, feeder),
+      transformer: routes.serviceRuns(ctx, "fdr-t1"),
+    });
+  },
+});
+```
+
+</details>
+
 ## electrical.setBranchWireSettings
 
 Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.
@@ -1147,7 +2278,7 @@ export default defineScript({
 
 ## electrical.setBranchWire
 
-Set a single-set branch wire size for voltage drop. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.
+Set a single-set branch wire size for voltage drop. Includes a matching neutral on a connected one-pole panel circuit with line-to-neutral supply. Preserves an independently sized neutral. Keeps the breaker, sizes the equipment grounding conductor by NEC 250.122(B) from the breaker minimum and preserves a larger ground. For an existing circuit include its link, panel and members in reads. Give necEdition or also read determinations and views for the code basis. Check installation conditions separately. To return to breaker defaults, clear conductors with edit_service_link.
 
 ```ts
 setBranchWire(ctx: ScriptContext, spec: { linkId: string; phaseSize: string; necEdition?: "2020" | "2023" }): BranchWireResult
@@ -1175,7 +2306,7 @@ export default defineScript({
     ctx.edit({ type: "create_service_link", linkId, sourceId: panel.id, positions: [1], members: [{ elementId: outlet.id, connector: "power" }], electrical: { ratingA: 20 } });
     // A design choice for the example. Check the actual voltage drop separately.
     const result = electrical.setBranchWire(ctx, { linkId, phaseSize: "10", necEdition: "2020" });
-    ctx.report("20 A branch with #10 copper and #10 equipment ground", result);
+    ctx.report("20 A branch with #10 copper phase, neutral and equipment ground", result);
     ctx.label("Upsize branch wire and equipment ground for voltage drop");
   },
 });
@@ -1242,13 +2373,13 @@ export default defineScript({
 
 ## electrical.conduitReview
 
-Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.
+Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment. PVC requires Schedule 40 or 80 on the segment itself. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. Pass thermal {ambientC, terminalC} for installed ampacity against explicit link trips, with shared ambient (-40 to 85 °C) and lowest terminal rating (60 or 75 °C). Inspect ampacity.links for phase and 1P return deficits and protection limits. Unknown neutral duty or short-run eligibility leaves ampacity absent. No load check, exceptions or final compliance verdict.
 
 ```ts
-conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview
+conduitReview(ctx: ScriptContext, segmentId: string, thermal?: ConduitThermal): ConduitReview
 ```
 
-Topics: conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, short EMT, nipple, ordinaryScreen, ordinary fill, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
+Topics: installed ampacity, breaker deficit, adjusted ampacity, conductor ampacity by circuit, ambient correction, terminal rating, conduit fill, current carrying conductors, CCC, conduit derating, shared raceway, ampacity adjustment, neutral duty, phase only, no neutral, zero neutrals, neutralCount, phaseOnlyLinkIds, short EMT, nipple, ordinaryScreen, ordinary fill, 310.15(C)(1), EMT, FMC, FMC fill, flexible metal conduit, flexible conduit fill, nec.conduit_fill, electrical.conduit_fill
 
 <details><summary>Example script</summary>
 
@@ -1268,7 +2399,13 @@ export default defineScript({
     const sample = ctx.calc({ calc: "nec.conduit_fill", necEdition: "2023",
       inputs: { conduit: "fmc", conductors: [{ size: "10", count: 6 }] } });
     ctx.report("FMC fill example (NEC 2023)", sample.ok ? sample.run.values : sample.reason);
-    const review = electrical.conduitReview(ctx, segmentId);
+    // Example conditions only. Replace with the ambient and lowest termination rating for this span.
+    const review = electrical.conduitReview(ctx, segmentId, { ambientC: 30, terminalC: 60 });
+    if (review.status !== "unverified" && review.ampacity) {
+      ctx.report("Installed ampacity by circuit", review.ampacity);
+    } else {
+      ctx.report("Installed ampacity", "Unverified. Resolve the assignment and neutral duty before comparing trips.");
+    }
     ctx.report("Assigned circuits and fill", { segmentId, links: review.linkIds, fill: review.status, edition: review.edition });
     ctx.report("Current-carrying conductors", review.adjustment);
     // Short EMT can still show the ordinary comparison. Confirm full length
@@ -1329,7 +2466,7 @@ export default defineScript({
     ctx.edit({ type: "edit_service_link", linkId, electrical: { feederType: "LT20" }, realizedBy: [first, second] });
     // Count both for fill and takeoff. This example assumes one energized at a time.
     electrical.setExtraConductors(ctx, linkId, [{ segmentId: second, role: "traveler", count: 2, currentCarrying: 1 }]);
-    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id));
+    for (const id of [first, second]) ctx.report(id, electrical.conduitReview(ctx, id, { ambientC: 30, terminalC: 60 }));
   },
 });
 ```
@@ -1367,6 +2504,234 @@ export default defineScript({
       if (!answer.ok) throw new Error(answer.reason);
       ctx.report(enclosure, Object.fromEntries(answer.run.values.map(v => [v.key, v.value])));
     }
+  },
+});
+```
+
+</details>
+
+## electrical.arcFlashIeee1584
+
+Run an IEEE Std 1584-2018 / NFPA 70E-2024 three-phase AC arc-flash hazard calculation (`electrical.arc_flash_ieee1584`) for 0.208–15 kV systems across VCB, VCBB, HCB, VOA, and HOA electrode configurations. Computes intermediate & interpolated arcing current I_arc (Table 1, Eq. 1/16–18/25), reduced arcing current variation I_arc_min via VarCf (Table 2, Eq. 2), typical/shallow enclosure size correction factor CF (Tables 6–7), incident energy (cal/cm² and J/cm²), and 1.2 cal/cm² arc-flash boundary (Tables 3–5) at both nominal I_arc and reduced I_arc_min, reporting the governing hazard and NFPA 70E-2024 incident-energy-based minimum arc rating. Fails closed outside IEEE 1584-2018 §4.2 validity bounds and warns when reduced_arc_duration_ms is omitted. Read only.
+
+```ts
+arcFlashIeee1584(ctx: ScriptContext, spec: ArcFlashIeee1584Spec): ArcFlashIeee1584Result
+```
+
+Topics: arc flash, arc-flash, IEEE 1584, IEEE 1584-2018, NFPA 70E, NFPA 70E-2024, incident energy, cal/cm2, arc flash boundary, AFB, minimum arc rating, arcing current, VarCf, enclosure correction factor, VCB, VCBB, HCB, VOA, HOA, electrical.arc_flash_ieee1584
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
+ * reduced arcing current variation (VarCf), enclosure size correction factor
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
+ * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
+ * plus live calculation blocks placed on a new electrical sheet.
+ *
+ * Run it: `npm run example -- arc-flash-ieee1584`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-702", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 1584-2018 arc-flash hazard calculations on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate 480 V LV MCC (VCB) and 4.16 kV MV switchgear (HCB) arc-flash incident energy and boundaries per IEEE Std 1584-2018 / NFPA 70E-2024 via electrical.arcFlashIeee1584 and place live calculation blocks on a new sheet.",
+    });
+
+    const lvMccSpec = {
+      equipment_label: "MCC-1",
+      v_oc_kv: 0.48,
+      i_bf_ka: 22,
+      electrode_config: "VCB" as const,
+      gap_mm: 25,
+      working_distance_mm: 455,
+      enclosure_height_mm: 508,
+      enclosure_width_mm: 508,
+      enclosure_depth_mm: 508,
+      arc_duration_ms: 50,
+      reduced_arc_duration_ms: 80,
+    };
+
+    const mvSwgrSpec = {
+      equipment_label: "MV-SWGR-4.16kV",
+      v_oc_kv: 4.16,
+      i_bf_ka: 20,
+      electrode_config: "HCB" as const,
+      gap_mm: 104,
+      working_distance_mm: 910,
+      enclosure_height_mm: 914.4,
+      enclosure_width_mm: 914.4,
+      enclosure_depth_mm: 914.4,
+      arc_duration_ms: 200,
+      reduced_arc_duration_ms: 240,
+    };
+
+    const lvMcc = electrical.arcFlashIeee1584(ctx, lvMccSpec);
+    const mvSwgr = electrical.arcFlashIeee1584(ctx, mvSwgrSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.arc_flash_ieee1584")?.references.count ?? 0;
+
+    ctx.report("Arc-flash study summary (IEEE 1584-2018 / NFPA 70E-2024)", {
+      reference_cases: checked,
+      lv_mcc: {
+        equipment: lvMcc.detail.equipmentLabel,
+        i_arc_ka: Number(lvMcc.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(lvMcc.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
+        governing_case: lvMcc.governingCase,
+        incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
+      },
+      mv_switchgear: {
+        equipment: mvSwgr.detail.equipmentLabel,
+        i_arc_ka: Number(mvSwgr.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(mvSwgr.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
+        governing_case: mvSwgr.governingCase,
+        incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ARC-FLASH HAZARD ANALYSIS (IEEE 1584-2018)" });
+    const lvBlock = electrical.arcFlashIeee1584Block({ ...lvMccSpec, mark: "MCC-1 (480V VCB)" });
+    const mvBlock = electrical.arcFlashIeee1584Block({ ...mvSwgrSpec, mark: "MV-SWGR (4.16kV HCB)" });
+
+    documents.placeCalcBlock(ctx, sheet, lvBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: lvBlock.title,
+      options: lvBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, mvBlock.template, { x: units.mm(25), y: units.mm(235) }, {
+      title: mvBlock.title,
+      options: mvBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## electrical.arcFlashIeee1584Block
+
+Validate IEEE Std 1584-2018 arc-flash inputs and return `{ template: "electrical.arc_flash_ieee1584", title, options }` ready for `documents.placeCalcBlock`. Renders a live calculation sheet block sharing the exact schema and solver with `electrical.arc_flash_ieee1584`.
+
+```ts
+arcFlashIeee1584Block(spec: ArcFlashIeee1584BlockSpec): ArcFlashIeee1584BlockOptions
+```
+
+Topics: arc flash, arc-flash, calc block, sheet block, IEEE 1584, IEEE 1584-2018, NFPA 70E, incident energy, arc flash boundary, electrical.arc_flash_ieee1584, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
+ * reduced arcing current variation (VarCf), enclosure size correction factor
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
+ * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
+ * plus live calculation blocks placed on a new electrical sheet.
+ *
+ * Run it: `npm run example -- arc-flash-ieee1584`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-702", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 1584-2018 arc-flash hazard calculations on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate 480 V LV MCC (VCB) and 4.16 kV MV switchgear (HCB) arc-flash incident energy and boundaries per IEEE Std 1584-2018 / NFPA 70E-2024 via electrical.arcFlashIeee1584 and place live calculation blocks on a new sheet.",
+    });
+
+    const lvMccSpec = {
+      equipment_label: "MCC-1",
+      v_oc_kv: 0.48,
+      i_bf_ka: 22,
+      electrode_config: "VCB" as const,
+      gap_mm: 25,
+      working_distance_mm: 455,
+      enclosure_height_mm: 508,
+      enclosure_width_mm: 508,
+      enclosure_depth_mm: 508,
+      arc_duration_ms: 50,
+      reduced_arc_duration_ms: 80,
+    };
+
+    const mvSwgrSpec = {
+      equipment_label: "MV-SWGR-4.16kV",
+      v_oc_kv: 4.16,
+      i_bf_ka: 20,
+      electrode_config: "HCB" as const,
+      gap_mm: 104,
+      working_distance_mm: 910,
+      enclosure_height_mm: 914.4,
+      enclosure_width_mm: 914.4,
+      enclosure_depth_mm: 914.4,
+      arc_duration_ms: 200,
+      reduced_arc_duration_ms: 240,
+    };
+
+    const lvMcc = electrical.arcFlashIeee1584(ctx, lvMccSpec);
+    const mvSwgr = electrical.arcFlashIeee1584(ctx, mvSwgrSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.arc_flash_ieee1584")?.references.count ?? 0;
+
+    ctx.report("Arc-flash study summary (IEEE 1584-2018 / NFPA 70E-2024)", {
+      reference_cases: checked,
+      lv_mcc: {
+        equipment: lvMcc.detail.equipmentLabel,
+        i_arc_ka: Number(lvMcc.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(lvMcc.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
+        governing_case: lvMcc.governingCase,
+        incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
+      },
+      mv_switchgear: {
+        equipment: mvSwgr.detail.equipmentLabel,
+        i_arc_ka: Number(mvSwgr.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(mvSwgr.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
+        governing_case: mvSwgr.governingCase,
+        incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ARC-FLASH HAZARD ANALYSIS (IEEE 1584-2018)" });
+    const lvBlock = electrical.arcFlashIeee1584Block({ ...lvMccSpec, mark: "MCC-1 (480V VCB)" });
+    const mvBlock = electrical.arcFlashIeee1584Block({ ...mvSwgrSpec, mark: "MV-SWGR (4.16kV HCB)" });
+
+    documents.placeCalcBlock(ctx, sheet, lvBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: lvBlock.title,
+      options: lvBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, mvBlock.template, { x: units.mm(25), y: units.mm(235) }, {
+      title: mvBlock.title,
+      options: mvBlock.options,
+    });
   },
 });
 ```
@@ -1424,6 +2789,155 @@ export default defineScript({
         issues: answer.run.issues.map((i) => i.message),
       });
     }
+  },
+});
+```
+
+</details>
+
+## electrical.groundGridIeee80
+
+Evaluate an AC substation or commercial grounding grid per IEEE Std 80-2013 (`electrical.ground_grid_ieee80`): surface layer derating Cs (Eq. 27), tolerable touch and step voltages (Eq. 29-34 for 50 kg or 70 kg), Onderdonk minimum conductor area (Eq. 37 / Table 1), Sverak grid resistance Rg (Eq. 57), ground potential rise GPR, and mesh (Em) and step (Es) voltages (Section 16.5, Eq. 85-97). Flags transferred potential when GPR exceeds Etouch and Rg > 5 ohm. Read only.
+
+```ts
+groundGridIeee80(ctx: ScriptContext, spec: GroundGridIeee80Spec): GroundGridIeee80CheckResult
+```
+
+Topics: grounding grid, ground grid, IEEE 80, IEEE Std 80-2013, substation grounding, touch voltage, step voltage, mesh voltage, ground potential rise, GPR, Sverak, Onderdonk, soil resistivity, surface layer derating, ground rods, electrical.ground_grid_ieee80
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, electrical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.groundGridIeee80(ctx, {
+      mark: "SUB-MAT-1",
+      lx_m: 20,
+      ly_m: 15,
+      d_m: 2.5,
+      h_m: 0.6,
+      n_rods: 8,
+      lr_m: 3.0,
+      rho_ohm_m: 100,
+      rho_s_ohm_m: 3000,
+      hs_m: 0.15,
+      if_a: 2500,
+      sf: 0.7,
+      xr_ratio: 15,
+      tf_s: 0.5,
+      body_weight: "50kg",
+      conductor_material: "copper_annealed",
+      cond_area_mm2: 107.2,
+      d_cond_mm: 13.4,
+    });
+    ctx.report("Grounding grid check", { status: res.status, rgOhm: res.detail.rgOhm, gprV: res.detail.gprV, emV: res.detail.emV, etouchV: res.detail.etouchV });
+  },
+});
+```
+
+</details>
+
+## electrical.groundGridIeee80Block
+
+Build a live `electrical.ground_grid_ieee80` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock`, printing IEEE Std 80-2013 Sverak grid resistance Rg, GPR, tolerable vs computed touch/step voltages, Onderdonk conductor thermal check, and transferred potential advisories directly on a sheet.
+
+```ts
+groundGridIeee80Block(spec: GroundGridIeee80Spec): GroundGridIeee80BlockResult
+```
+
+Topics: grounding grid block, ground grid sheet, IEEE 80 sheet, substation grounding calc block, touch and step voltage sheet, GPR calculation block, electrical.ground_grid_ieee80
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * IEEE Std 80-2013 substation & commercial grounding grid safety study.
+ *
+ * Evaluates a synthetic 20 m x 15 m commercial unit-substation grounding mat
+ * with eight 3.0 m perimeter rods and 0.15 m crushed-rock surfacing via
+ * `electrical.groundGridIeee80`, and places a live `electrical.ground_grid_ieee80`
+ * calculation block onto sheet E-705 via `electrical.groundGridIeee80Block` and
+ * `documents.placeCalcBlock`.
+ *
+ * Synthetic demonstration inputs only; verify field soil resistivity (IEEE Std 81)
+ * and utility fault studies before issue.
+ *
+ * Run it: `npm run example -- ground-grid-ieee80`.
+ */
+import { defineScript, documents, electrical, units, type GroundGridIeee80Spec } from "@permitzip/bim-script";
+
+const GRID_SPEC: GroundGridIeee80Spec = {
+  mark: "SUB-MAT-1",
+  lx_m: 20,
+  ly_m: 15,
+  d_m: 2.5,
+  h_m: 0.6,
+  n_rods: 8,
+  lr_m: 3.0,
+  rho_ohm_m: 100,
+  rho_s_ohm_m: 3000,
+  hs_m: 0.15,
+  if_a: 2500,
+  sf: 0.7,
+  xr_ratio: 15,
+  freq_hz: 60,
+  tf_s: 0.5,
+  cp: 1.0,
+  body_weight: "50kg",
+  conductor_material: "copper_annealed",
+  cond_area_mm2: 107.2,
+  d_cond_mm: 13.4,
+  ta_c: 40,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "viewport"] },
+  parameters: {},
+  notes: { publicNote: "Place live IEEE Std 80-2013 grounding grid calculation block on sheet E-705." },
+  run(ctx) {
+    const check = electrical.groundGridIeee80(ctx, GRID_SPEC);
+    const d = check.detail;
+    ctx.report("IEEE Std 80-2013 grounding grid", {
+      mark: d.mark,
+      status: check.status,
+      rgOhm: Number(d.rgOhm.toFixed(4)),
+      gprV: Number(d.gprV.toFixed(1)),
+      emV: Number(d.emV.toFixed(1)),
+      etouchV: Number(d.etouchV.toFixed(1)),
+      touchUtilization: Number(d.touchUtilization.toFixed(3)),
+      esV: Number(d.esV.toFixed(1)),
+      estepV: Number(d.estepV.toFixed(1)),
+      stepUtilization: Number(d.stepUtilization.toFixed(3)),
+      amm2Min: Number(d.amm2Min.toFixed(2)),
+      condAreaMm2: d.condAreaMm2,
+      conductorOk: d.conductorOk,
+      advisories: d.advisories,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: "E-705",
+      name: "GROUNDING GRID CALCULATION (IEEE 80)",
+      discipline: "electrical",
+    });
+    const block = electrical.groundGridIeee80Block(GRID_SPEC);
+    const blockId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      {
+        title: "SUB-MAT-1 GROUNDING GRID SAFETY (IEEE STD 80-2013)",
+        caption: "Live IEEE 80-2013 Sverak Rg, GPR, mesh & step voltage check",
+        options: block.options,
+      },
+    );
+    ctx.report("Sheet block", { sheetNumber: "E-705", blockId, template: block.template });
+    ctx.label(`Place IEEE 80-2013 grounding grid calc block on E-705 (${check.status})`);
   },
 });
 ```
@@ -1579,6 +3093,853 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const ef = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "EF-1" });
     electrical.setDisconnectRequirement(ctx, ef, false, "Factory integral disconnect");
+  },
+});
+```
+
+</details>
+
+## electrical.supplyStandard
+
+Reads the project's saved electrical supply voltage standard: `"north_american"` (default: 120/208, 277/480, 120/240 V) or `"iec_400_230"` (400Y/230 V three-phase four-wire, where 380/220 and 415/240 V nameplates map to 400/230 V). Include `"service_catalog"` in `reads.kinds`.
+
+```ts
+supplyStandard(ctx: ScriptContext): ElectricalSupplyStandard
+```
+
+Topics: supply standard, voltage standard, 400/230 V, 400Y/230, IEC, European, electrical_supply_standard, three-phase 400V
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const standard = electrical.supplyStandard(ctx);
+    ctx.report("Supply standard", { standard });
+  },
+});
+```
+
+</details>
+
+## electrical.setSupplyStandard
+
+Sets the project's electrical supply voltage standard (`"north_american"` or `"iec_400_230"`) by saving the `electrical_supply_standard` catalog record. Under `"iec_400_230"`, 400 V line-to-line and 230 V line-to-neutral (including 380/220 and 415/240 V nameplates) are the standard voltages: 230 V single-pole loads go on one phase and neutral, 400 V three-pole loads go on three phases, service layout and planned panels offer `400Y/230`, and `builtin:panelboard-250-400-mcb@1` provides a starter 400Y/230 V panelboard. See the network-400-230v example.
+
+```ts
+setSupplyStandard(ctx: ScriptContext, standard: ElectricalSupplyStandard): ElectricalSupplyStandard
+```
+
+Topics: supply standard, set supply standard, voltage standard, 400/230 V, 400Y/230, 230V single-pole, 400V three-phase, IEC, European, network-400-230v
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    electrical.setSupplyStandard(ctx, "iec_400_230");
+  },
+});
+```
+
+</details>
+
+## electrical.lpdCompliance
+
+Runs ASHRAE 90.1-2022, 90.1-2019, or IECC 2021 Interior Lighting Power Density (LPD) compliance (`electrical.lpd_compliance`) via Building-Area Method (Table 9.5.1) or Space-by-Space Method (Table 9.5.2.1-1 / 9.6.1 / C405.3.2(2)), with fixture lists, explicit allowance overrides, space-by-space trade-off accounting, RCR review flags, and optional Control PAF credits (Table 9.6.3). Read-only; edits nothing.
+
+```ts
+lpdCompliance(ctx: ScriptContext, spec: LpdComplianceSpec): RunResult
+```
+
+Topics: LPD, lighting power density, ASHRAE 90.1, ASHRAE 90.1-2022, IECC 2021, Table 9.5.1, Table 9.5.2.1-1, Table 9.6.1, Table 9.6.3, space-by-space, building area, PAF, power adjustment factor, lighting energy code, lighting wattage budget, electrical.lpd_compliance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.lpdCompliance(ctx, {
+      edition: "ashrae_90_1_2022",
+      method: "space_by_space",
+      projectName: "North Office Suite",
+      spaces: [
+        { id: "S-101", name: "Open Office", spaceType: "office_open_plan", area: units.of("area", 2000, "ft2"), fixtures: [{ label: "2x4 LED Troffer", count: 30, wattsEach: 32 }] },
+        { id: "S-102", name: "Conference", spaceType: "conference_meeting", area: 400, connectedWatts: 390 },
+        { id: "S-103", name: "Corridor", spaceType: "corridor", area: 500, connectedWatts: 168 },
+      ],
+    });
+    if (!res.ok) throw new Error(res.reason);
+    ctx.report("LPD compliance", res.run.values);
+  },
+});
+```
+
+</details>
+
+## electrical.lpdComplianceBlock
+
+Validates inputs with `electrical.lpdCompliance` and places a live `electrical.lpd_compliance` calculation table block on a drawing sheet (`documents.placeCalcBlock`) showing edition, method, per-space allowed vs connected lighting power, and building compliance totals. Returns the placed block id.
+
+```ts
+lpdComplianceBlock(ctx: ScriptContext, spec: LpdComplianceBlockSpec): string
+```
+
+Topics: LPD compliance block, LPD schedule, lighting power density sheet, ASHRAE 90.1 sheet block, IECC lighting schedule, electrical.lpd_compliance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-501", name: "LIGHTING COMPLIANCE" });
+    const blockId = electrical.lpdComplianceBlock(ctx, {
+      sheet,
+      at: { x: units.mm(40), y: units.mm(40) },
+      edition: "ashrae_90_1_2022",
+      method: "building_area",
+      projectName: "Office Building",
+      buildingType: "office",
+      area: 10000,
+      connectedWatts: 5400,
+    });
+    ctx.report("Placed LPD block", { blockId });
+  },
+});
+```
+
+</details>
+
+## electrical.solarPvSizing
+
+Size and verify a commercial solar PV array per NEC 2023 Articles 690 & 705 (`electrical.solar_pv_nec690`): cold-temperature maximum string Voc and max modules/string (690.7(A)(1)), hot-cell minimum and cold-ambient maximum string Vmp against the inverter MPPT window and min modules/string, array DC/AC inverter loading ratio (ILR), DC string and combined circuit ampacity (1.5625 x Isc) and Table 240.6(A) OCPD sizing with 3+ parallel string series-fuse check (690.8, 690.9), inverter AC output circuit at 125% (690.8(A)(3), 705.28), and load-side 120% opposite-end / sum-of-breakers or supply-side tap compliance (705.12(B)(3), 705.11). Read-only.
+
+```ts
+solarPvSizing(ctx: ScriptContext, spec: SolarPvSizingSpec): SolarPvSizingResult
+```
+
+Topics: electrical, solar, solar pv, photovoltaic, pv array, string sizing, nec 690, nec 705, 690.7, 690.8, 690.9, 705.12, 120% rule, busbar interconnection, mppt, inverter loading ratio, electrical.solar_pv_nec690
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, electrical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.solarPvSizing(ctx, {
+      mark: "PV-1",
+      module_pmax_w: 450,
+      module_voc_v: 49.5,
+      module_vmp_v: 41.5,
+      module_isc_a: 11.4,
+      module_imp_a: 10.85,
+      voc_temp_coeff_pct_per_c: -0.27,
+      module_max_series_fuse_a: 20,
+      min_ambient_temp_c: -10,
+      max_ambient_temp_c: 38,
+      inverter_max_dc_v: 1000,
+      mppt_min_v: 250,
+      mppt_max_v: 850,
+      inverter_ac_kw: 50,
+      inverter_ac_voltage_v: 480,
+      inverter_phases: 3,
+      modules_per_string: 16,
+      parallel_strings_per_inverter: 8,
+      panel_busbar_rating_a: 400,
+      main_breaker_rating_a: 400,
+      interconnection_method: "120_pct_opposite_end",
+    });
+    ctx.report("Solar PV sizing", { status: res.status, stringVocMaxV: res.detail.stringVocMaxV, pvAcOcpdA: res.detail.pvAcOcpdA, maxPvBreakerA: res.detail.maxPvBreakerA });
+  },
+});
+```
+
+</details>
+
+## electrical.solarPvSizingBlock
+
+Build a live `electrical.solar_pv_nec690` calculation sheet block spec (`{ template, options }`) for NEC 2023 Articles 690 & 705 commercial solar PV string sizing, DC/AC circuits, and 120% busbar interconnection to pass into `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+solarPvSizingBlock(spec: SolarPvSizingSpec): SolarPvSizingBlockResult
+```
+
+Topics: electrical, solar pv, solar pv block, calc sheet, calculation block, nec 690, nec 705, 120% busbar rule, electrical.solar_pv_nec690, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = electrical.solarPvSizingBlock({
+      mark: "PV-1",
+      module_pmax_w: 450,
+      module_voc_v: 49.5,
+      module_vmp_v: 41.5,
+      module_isc_a: 11.4,
+      module_imp_a: 10.85,
+      voc_temp_coeff_pct_per_c: -0.27,
+      module_max_series_fuse_a: 20,
+      min_ambient_temp_c: -10,
+      max_ambient_temp_c: 38,
+      inverter_max_dc_v: 1000,
+      mppt_min_v: 250,
+      mppt_max_v: 850,
+      inverter_ac_kw: 50,
+      inverter_ac_voltage_v: 480,
+      inverter_phases: 3,
+      modules_per_string: 16,
+      parallel_strings_per_inverter: 8,
+      panel_busbar_rating_a: 400,
+      main_breaker_rating_a: 400,
+      interconnection_method: "120_pct_opposite_end",
+    });
+    const sheet = documents.sheet(ctx, { number: "E-704", name: "Solar PV Sizing", discipline: "electrical" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## electrical.batteryUpsIeee485
+
+Sizes or verifies a stationary DC battery bank (IEEE Std 485-2020 VLA flooded or VRLA AGM, IEEE Std 1115 Ni-Cd) or commercial AC UPS battery system (including LiFePO4). Computes voltage-window cell bounds (n_cells_min..n_cells_max, flagging conflicts), Peukert C8 rate-adjusted multi-section duty-cycle capacity (IEEE 485 Sec. 6.2), temperature correction Kt (32-120 F), design margin and aging derating (Sec. 6.3), parallel-string advisory (>4 strings), IEEE 946 battery charger sizing with recharge heat rejection (BTU/h), and NEC 480 / IEEE 1635 hydrogen dilution ventilation advisory. Read-only.
+
+```ts
+batteryUpsIeee485(ctx: ScriptContext, spec: BatteryUpsIeee485Spec): BatteryUpsIeee485CheckResult
+```
+
+Topics: IEEE 485, IEEE 485-2020, IEEE 1115, IEEE 946, NEC 480, IEEE 1635, stationary battery, battery bank sizing, UPS autonomy, UPS battery, VRLA AGM, VLA flooded, Ni-Cd, LiFePO4, Peukert, duty cycle, battery charger sizing, hydrogen ventilation, electrical.battery_ups_ieee485
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with: npm run example -- battery-ups-ieee485
+ * Sizes a 125 V DC substation VLA flooded battery bank (3-period IEEE 485 duty
+ * cycle) and a 150 kW AC data-center VRLA AGM UPS battery bank, then places
+ * both live IEEE 485-2020 calculation blocks on sheet E-706.
+ */
+import { defineScript, documents, electrical, units, type BatteryUpsIeee485Spec } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+const SUBSTATION_BANK: BatteryUpsIeee485Spec = {
+  mark: "BATT-SUB-125",
+  mode: "dc_stationary",
+  chemistry: "vla_flooded",
+  nominal_v: 125,
+  min_system_v: 105,
+  max_system_v: 140,
+  periods: [
+    { duration_min: 1, load_a: 120 },
+    { duration_min: 59, load_a: 30 },
+    { duration_min: 120, load_a: 15 },
+  ],
+  ambient_temp_f: 65,
+  design_margin: 1.1,
+  aging_factor: 1.25,
+  recharge_hours: 8,
+  continuous_dc_load_a: 15,
+  parallel_strings: 1,
+  provided_ah_per_string: 125,
+};
+
+const UPS_BANK: BatteryUpsIeee485Spec = {
+  mark: "UPS-DC-150",
+  mode: "ac_ups",
+  chemistry: "vlra_agm",
+  ups_load_kw: 150,
+  ups_load_pf: 0.9,
+  inverter_efficiency: 0.94,
+  dc_bus_v: 480,
+  max_system_v: 540,
+  float_v_per_cell: 2.25,
+  runtime_min: 15,
+  ambient_temp_f: 77,
+  design_margin: 1.1,
+  aging_factor: 1.25,
+  recharge_hours: 8,
+  parallel_strings: 2,
+  provided_ah_per_string: 150,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["electrical.battery_ups_ieee485"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the calculation sheet", default: "E-706", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size 125 V DC substation VLA flooded battery bank and 150 kW AC data-center VRLA AGM UPS bank per IEEE Std 485-2020 and IEEE Std 946, and place live calculation blocks on sheet E-706.",
+    });
+    const subCheck = electrical.batteryUpsIeee485(ctx, SUBSTATION_BANK);
+    const upsCheck = electrical.batteryUpsIeee485(ctx, UPS_BANK);
+
+    ctx.report("125 V DC Substation Bank (IEEE 485)", {
+      status: subCheck.status,
+      cells: subCheck.detail.nCellsSelected,
+      governingSection: subCheck.detail.governingSection,
+      ahRequired: Number(subCheck.detail.ahRequired.toFixed(2)),
+      recommendedAhPerString: subCheck.detail.recommendedAhPerString,
+      chargerStandardA: subCheck.detail.chargerStandardA,
+      qVentCfm: Number(subCheck.detail.qVentCfm.toFixed(2)),
+    });
+    ctx.report("150 kW AC UPS Bank (IEEE 485 / IEEE 946)", {
+      status: upsCheck.status,
+      cells: upsCheck.detail.nCellsSelected,
+      iDcA: Number(upsCheck.detail.iDcA.toFixed(2)),
+      ahRequired: Number(upsCheck.detail.ahRequired.toFixed(2)),
+      ahPerStringRequired: Number(upsCheck.detail.ahPerStringRequired.toFixed(2)),
+      recommendedAhPerString: upsCheck.detail.recommendedAhPerString,
+      chargerStandardA: upsCheck.detail.chargerStandardA,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BATTERY BANK & UPS SIZING (IEEE 485)" });
+    const subBlock = electrical.batteryUpsIeee485Block(SUBSTATION_BANK);
+    const upsBlock = electrical.batteryUpsIeee485Block(UPS_BANK);
+
+    documents.placeCalcBlock(ctx, sheet, subBlock.template, { x: mm(25), y: mm(25) }, {
+      title: "BATT-SUB-125: 125 V DC SUBSTATION BATTERY BANK (IEEE 485-2020)",
+      options: subBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, upsBlock.template, { x: mm(440), y: mm(25) }, {
+      title: "UPS-DC-150: 150 kW AC UPS BATTERY BANK & CHARGER (IEEE 485 / 946)",
+      options: upsBlock.options,
+    });
+
+    ctx.label(`Placed IEEE 485-2020 battery & UPS calculation blocks on ${params.sheet}`);
+  },
+});
+```
+
+</details>
+
+## electrical.batteryUpsIeee485Block
+
+Builds flat scalar options `{ template: "electrical.battery_ups_ieee485", options }` for placing a live IEEE 485-2020 battery bank & commercial UPS calculation block onto a drawing sheet via `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+batteryUpsIeee485Block(spec: BatteryUpsIeee485Spec): BatteryUpsIeee485BlockResult
+```
+
+Topics: IEEE 485, battery bank sheet block, UPS calculation block, electrical.battery_ups_ieee485, placeCalcBlock, battery charger schedule
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with: npm run example -- battery-ups-ieee485
+ * Sizes a 125 V DC substation VLA flooded battery bank (3-period IEEE 485 duty
+ * cycle) and a 150 kW AC data-center VRLA AGM UPS battery bank, then places
+ * both live IEEE 485-2020 calculation blocks on sheet E-706.
+ */
+import { defineScript, documents, electrical, units, type BatteryUpsIeee485Spec } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+const SUBSTATION_BANK: BatteryUpsIeee485Spec = {
+  mark: "BATT-SUB-125",
+  mode: "dc_stationary",
+  chemistry: "vla_flooded",
+  nominal_v: 125,
+  min_system_v: 105,
+  max_system_v: 140,
+  periods: [
+    { duration_min: 1, load_a: 120 },
+    { duration_min: 59, load_a: 30 },
+    { duration_min: 120, load_a: 15 },
+  ],
+  ambient_temp_f: 65,
+  design_margin: 1.1,
+  aging_factor: 1.25,
+  recharge_hours: 8,
+  continuous_dc_load_a: 15,
+  parallel_strings: 1,
+  provided_ah_per_string: 125,
+};
+
+const UPS_BANK: BatteryUpsIeee485Spec = {
+  mark: "UPS-DC-150",
+  mode: "ac_ups",
+  chemistry: "vlra_agm",
+  ups_load_kw: 150,
+  ups_load_pf: 0.9,
+  inverter_efficiency: 0.94,
+  dc_bus_v: 480,
+  max_system_v: 540,
+  float_v_per_cell: 2.25,
+  runtime_min: 15,
+  ambient_temp_f: 77,
+  design_margin: 1.1,
+  aging_factor: 1.25,
+  recharge_hours: 8,
+  parallel_strings: 2,
+  provided_ah_per_string: 150,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["electrical.battery_ups_ieee485"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the calculation sheet", default: "E-706", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size 125 V DC substation VLA flooded battery bank and 150 kW AC data-center VRLA AGM UPS bank per IEEE Std 485-2020 and IEEE Std 946, and place live calculation blocks on sheet E-706.",
+    });
+    const subCheck = electrical.batteryUpsIeee485(ctx, SUBSTATION_BANK);
+    const upsCheck = electrical.batteryUpsIeee485(ctx, UPS_BANK);
+
+    ctx.report("125 V DC Substation Bank (IEEE 485)", {
+      status: subCheck.status,
+      cells: subCheck.detail.nCellsSelected,
+      governingSection: subCheck.detail.governingSection,
+      ahRequired: Number(subCheck.detail.ahRequired.toFixed(2)),
+      recommendedAhPerString: subCheck.detail.recommendedAhPerString,
+      chargerStandardA: subCheck.detail.chargerStandardA,
+      qVentCfm: Number(subCheck.detail.qVentCfm.toFixed(2)),
+    });
+    ctx.report("150 kW AC UPS Bank (IEEE 485 / IEEE 946)", {
+      status: upsCheck.status,
+      cells: upsCheck.detail.nCellsSelected,
+      iDcA: Number(upsCheck.detail.iDcA.toFixed(2)),
+      ahRequired: Number(upsCheck.detail.ahRequired.toFixed(2)),
+      ahPerStringRequired: Number(upsCheck.detail.ahPerStringRequired.toFixed(2)),
+      recommendedAhPerString: upsCheck.detail.recommendedAhPerString,
+      chargerStandardA: upsCheck.detail.chargerStandardA,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BATTERY BANK & UPS SIZING (IEEE 485)" });
+    const subBlock = electrical.batteryUpsIeee485Block(SUBSTATION_BANK);
+    const upsBlock = electrical.batteryUpsIeee485Block(UPS_BANK);
+
+    documents.placeCalcBlock(ctx, sheet, subBlock.template, { x: mm(25), y: mm(25) }, {
+      title: "BATT-SUB-125: 125 V DC SUBSTATION BATTERY BANK (IEEE 485-2020)",
+      options: subBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, upsBlock.template, { x: mm(440), y: mm(25) }, {
+      title: "UPS-DC-150: 150 kW AC UPS BATTERY BANK & CHARGER (IEEE 485 / 946)",
+      options: upsBlock.options,
+    });
+
+    ctx.label(`Placed IEEE 485-2020 battery & UPS calculation blocks on ${params.sheet}`);
+  },
+});
+```
+
+</details>
+
+## electrical.motorStartingVd
+
+Runs the IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 three-phase induction motor starting voltage dip, locked-rotor inrush, effective starting torque, and reduced-voltage starter sizing calculation (`electrical.motor_starting_vd`). Computes complex utility + transformer + feeder + locked-rotor motor impedance voltage division for MCC bus voltage dip, motor terminal voltage during start (checking the 80% NEMA contactor dropout threshold), effective starting torque ratio `(V_term_pu)^2 * k_torque`, and compares DOL, part-winding, autotransformer (80%/65%/50%), soft starter, wye-delta, and VFD starters to recommend the lightest compliant option.
+
+```ts
+motorStartingVd(ctx: ScriptContext, spec: MotorStartingVdSpec): MotorStartingVdResult
+```
+
+Topics: motor starting, voltage dip, locked rotor, inrush, IEEE 399, Brown Book, NEC 430.7(B), NEMA code letter, reduced voltage starter, autotransformer, soft starter, wye delta, VFD, contactor dropout, starting torque, electrical.motor_starting_vd, motor-starting-voltage-dip
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.motorStartingVd(ctx, {
+      motor_label: "CHWP-1 75 HP Chiller Pump",
+      motor_hp: 75,
+      system_voltage_v: 480,
+      nema_code_letter: "G",
+      starter_type: "dol",
+      transformer_kva: 1500,
+      transformer_z_pct: 5.75,
+      transformer_xr_ratio: 6.0,
+      feeder_length_ft: 120,
+      feeder_r_ohm_per_kft: 0.1,
+      feeder_x_ohm_per_kft: 0.054,
+    });
+    ctx.report("Motor starting dip", { status: res.status, busDipPct: res.busVoltageDipPct, termPct: res.terminalVoltagePct, recommended: res.recommendedStarter });
+  },
+});
+```
+
+</details>
+
+## electrical.motorStartingVdBlock
+
+Validates and runs `electrical.motor_starting_vd` (IEEE Std 399 / NEC Table 430.7(B) / NEMA MG 1) and places the live `electrical.motor_starting_vd` calculation sheet block onto a sheet: motor FLA and locked-rotor kVA, complex impedance breakdown, eight-starter reduced-voltage comparison table, and compliance recommendation.
+
+```ts
+motorStartingVdBlock(ctx: ScriptContext, spec: MotorStartingVdBlockSpec): MotorStartingVdBlockResult
+```
+
+Topics: motor starting block, motor starting sheet, voltage dip sheet, reduced voltage starter, IEEE 399, NEC 430.7(B), calc block, electrical.motor_starting_vd, E-709
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-709", name: "MOTOR STARTING VOLTAGE DIP", discipline: "electrical" });
+    const placed = electrical.motorStartingVdBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "CHWP-1",
+      inputs: { motor_hp: 75, system_voltage_v: 480, nema_code_letter: "G", starter_type: "dol", transformer_kva: 1500, transformer_z_pct: 5.75, feeder_length_ft: 120, feeder_r_ohm_per_kft: 0.1, feeder_x_ohm_per_kft: 0.054 },
+    });
+    ctx.report("Placed motor starting block", { itemId: placed.itemId, status: placed.result.status });
+  },
+});
+```
+
+</details>
+
+## electrical.evseEmsNec625
+
+Run the NFPA 70 (NEC 2023) Article 625 & Article 750 EVSE load management (EMS), Level 2 AC and DC Fast Charger branch/feeder sizing, voltage drop, and existing service headroom calculation (`electrical.evse_ems_nec625`). Sizes 125% continuous branch circuits and feeders (625.41, 240.6(A), Table 310.16, Table 250.122), checks NEC 625.43 disconnecting means (> 60 A or > 150 V to ground), compares NEC 220.57 unmanaged demand against NEC 625.42(A)/750.30 static or dynamic EMS setpoints, verifies SAE J1772 6 A floor and project minimum per-charger current, checks Chapter 9 Table 9 voltage drop (<= 3% feeder, <= 5% total), and reports dwell-time charging performance. Read-only.
+
+```ts
+evseEmsNec625(ctx: ScriptContext, spec: EvseEmsNec625Spec): EvseEmsNec625CheckResult
+```
+
+Topics: evse, ev charger, ev charging, ems, load management, energy management system, nec 625, nec 750, nec 220.57, level 2 charger, dc fast charger, dcfc, service headroom, sae j1772, power sharing, electrical.evse_ems_nec625, evseEmsNec625
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, electrical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = electrical.evseEmsNec625(ctx, {
+      mark: "EV-L2",
+      service_voltage_v: 208,
+      phase: 3,
+      level: "level_2_ac",
+      charger_count: 24,
+      charger_output_amps: 48,
+      ems_mode: "static_setpoint",
+      ems_setpoint_amps: 320,
+      min_guaranteed_amps: 16,
+      feeder_length_ft: 80,
+    });
+    ctx.report("EVSE EMS check", { status: res.status, managedOcpdA: res.detail.managedOcpdA, savingsPct: res.detail.feederCapacitySavingsPct, minAmpsPerCharger: res.detail.minAmpsPerCharger });
+  },
+});
+```
+
+</details>
+
+## electrical.evseEmsNec625Block
+
+Build a live `electrical.evse_ems_nec625` calculation sheet block specification (`{ template, title, options }`) for `documents.placeCalcBlock`, printing NEC 625 / 750 EVSE branch sizing, unmanaged vs EMS managed feeder comparison, service headroom, Chapter 9 Table 9 voltage drop, and dwell-time charging performance on an electrical sheet.
+
+```ts
+evseEmsNec625Block(spec: EvseEmsNec625BlockSpec): EvseEmsNec625BlockResult
+```
+
+Topics: evse, ev charger, ems, load management, nec 625, nec 750, calc block, calculation sheet, level 2 charger, dc fast charger, dcfc, electrical.evse_ems_nec625, evseEmsNec625Block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = electrical.evseEmsNec625Block({
+      mark: "EV-L2",
+      service_voltage_v: 208,
+      phase: 3,
+      level: "level_2_ac",
+      charger_count: 24,
+      charger_output_amps: 48,
+      ems_mode: "static_setpoint",
+      ems_setpoint_amps: 320,
+      min_guaranteed_amps: 16,
+      feeder_length_ft: 80,
+    });
+    const sheet = documents.sheet(ctx, { number: "E-710", name: "EVSE LOAD MANAGEMENT (NEC 625 / 750)", discipline: "electrical" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(24), y: units.mm(22) }, { title: block.title, options: block.options });
+    ctx.report("EVSE block placed", { template: block.template, title: block.title });
+  },
+});
+```
+
+</details>
+
+## electrical.cableTrayNec392
+
+Sizes and checks a cable tray under NFPA 70 (NEC 2023) Article 392 and NEMA VE 1 (`electrical.cable_tray_nec392`): evaluates Table 392.22(A) multiconductor fill (including Column 2 / Column 4 mixed 4/0+ and <4/0 formulas and 50%/40% control/signal-only rules), Table 392.22(B) single-conductor fill (1/0 AWG and larger, including Column 2 mixed 1000+ & 250-900 kcmil), §392.20 voltage separation barriers, §392.80 ampacity adjustment with 0.95 solid unventilated cover derating, future spare capacity sizing, and NEMA VE 1 working load class (`8A`–`20C`). Read-only.
+
+```ts
+cableTrayNec392(ctx: ScriptContext, spec: CableTrayNec392Spec): CableTrayNec392Result
+```
+
+Topics: electrical, cable tray, cable tray fill, NEC 392, Article 392, Table 392.22(A), Table 392.22(B), 392.80, 392.20, voltage separation barrier, ampacity adjustment, NEMA VE 1, load class, ladder tray, solid bottom tray, ventilated trough, ventilated channel, electrical.cable_tray_nec392
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.cable_tray_nec392"] },
+  parameters: {},
+  run(ctx) {
+    const tray = electrical.cableTrayNec392(ctx, {
+      mark: "CT-1",
+      tray_type: "ladder",
+      tray_width_in: 18,
+      tray_depth_in: 4,
+      future_spare_pct: 20,
+      support_span_ft: 12,
+      cables: [
+        { label: "3/C 250 kcmil Cu TC", cable_category: "multiconductor_4_0_and_larger", count: 4, outer_diameter_in: 1.65, weight_lb_per_ft: 2.95, voltage_class: "power_600v" },
+        { label: "4/C #10 AWG Cu TC", cable_category: "multiconductor_smaller_than_4_0", count: 24, outer_diameter_in: 0.56, weight_lb_per_ft: 0.25, voltage_class: "power_600v" },
+      ],
+    });
+    ctx.report("NEC 392 cable tray", { status: tray.status, fillPct: tray.fillUtilizationPct, sparePct: tray.spareCapacityPct, ampacityFactor: tray.ampacityAdjustmentFactor, nemaClass: tray.requiredNemaLoadClass, recommendedWidthIn: tray.recommendedTrayWidthIn });
+  },
+});
+```
+
+</details>
+
+## electrical.cableTrayNec392Block
+
+Validates and places a live NFPA 70 (NEC 2023) Article 392 cable tray fill & NEMA VE 1 load class calculation sheet block (`electrical.cable_tray_nec392`) on a sheet via `documents.placeCalcBlock`. Prints the tray design basis, cable schedule, NEC 392.22 / 392.20 / 392.80 compliance summary, and NEMA VE 1 load class.
+
+```ts
+cableTrayNec392Block(ctx: ScriptContext, spec: CableTrayNec392BlockSpec): CableTrayNec392BlockResult
+```
+
+Topics: electrical, cable tray, cable tray fill, NEC 392, Article 392, NEMA VE 1, calc block, live block, sheet, placeCalcBlock, electrical.cable_tray_nec392
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["electrical.cable_tray_nec392"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-710", name: "CABLE TRAY CALCULATIONS", discipline: "electrical" });
+    const placed = electrical.cableTrayNec392Block(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "CT-1",
+      inputs: {
+        tray_type: "ladder",
+        tray_width_in: 18,
+        tray_depth_in: 4,
+        future_spare_pct: 20,
+        support_span_ft: 12,
+        cables: [
+          { label: "3/C 250 kcmil Cu TC", cable_category: "multiconductor_4_0_and_larger", count: 4, outer_diameter_in: 1.65, weight_lb_per_ft: 2.95, voltage_class: "power_600v" },
+          { label: "4/C #10 AWG Cu TC", cable_category: "multiconductor_smaller_than_4_0", count: 24, outer_diameter_in: 0.56, weight_lb_per_ft: 0.25, voltage_class: "power_600v" },
+        ],
+      },
+    });
+    ctx.report("Placed NEC 392 block", { itemId: placed.itemId, status: placed.result.status, fillPct: placed.result.fillUtilizationPct, nemaClass: placed.result.requiredNemaLoadClass });
+  },
+});
+```
+
+</details>
+
+## electrical.nacVoltageDrop
+
+Runs NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop (`electrical.nac_voltage_drop`), end-of-line minimum operating voltage (UL 864/464/1971 20.4 V discharged battery to 16.0 V regulated minimum), NEC Chapter 9 Table 8 DC copper resistance with optional ambient temperature adjustment, Class B radial or Class A open-fault return loop evaluation (point-to-point segments or lumped end-of-line), automatic minimum copper AWG recommendation (18–10 AWG), AHJ spare current margin check (default 20%), and NFPA 72 §10.6.7.2 secondary 24-hour standby + alarm battery sizing. Returns structured PASS/FAIL results without throwing on non-compliant circuits.
+
+```ts
+nacVoltageDrop(ctx: ScriptContext, spec: NacVoltageDropSpec): NacVoltageDropResult
+```
+
+Topics: fire alarm, nac, notification appliance circuit, nfpa 72, fire alarm voltage drop, nac voltage drop, end of line voltage, ul 864, ul 1971, ul 464, class a, class b, fire alarm battery sizing, secondary power supply, horn strobe, voice evacuation, electrical.nac_voltage_drop
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.nac_voltage_drop"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.nacVoltageDrop(ctx, {
+      mark: "NAC-1",
+      circuit_class: "class_b",
+      wire_awg: "14",
+      segments: [
+        { label: "FACP to Zone 1", distance_from_prev_ft: 100, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 1 to Zone 2", distance_from_prev_ft: 90, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 2 to Zone 3", distance_from_prev_ft: 80, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 3 to Zone 4 (EOL)", distance_from_prev_ft: 80, appliance_count: 3, current_per_appliance_a: 0.15 },
+      ],
+      standby_current_a: 0.2,
+    });
+    ctx.report("Fire alarm NAC voltage drop", { status: res.status, vdV: res.worstCaseVdV, eolV: res.eolVoltageV, recommendedAwg: res.recommendedWireAwg, requiredAh: res.battery.requiredBatteryAh });
+  },
+});
+```
+
+</details>
+
+## electrical.nacVoltageDropBlock
+
+Validates and runs `electrical.nac_voltage_drop`, encodes chunked calc-block options, and places a live NFPA 72-2022 fire alarm NAC voltage drop and secondary battery sizing calculation block (`electrical.nac_voltage_drop`) onto a sheet via `documents.placeCalcBlock`. Returns `{ itemId, template, options, result }`.
+
+```ts
+nacVoltageDropBlock(ctx: ScriptContext, spec: NacVoltageDropBlockSpec): NacVoltageDropBlockResult
+```
+
+Topics: fire alarm, nac, nac calc block, fire alarm calc sheet, nfpa 72, notification appliance circuit, voltage drop sheet, battery sizing block, electrical.nac_voltage_drop
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["electrical.nac_voltage_drop"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-710", name: "FIRE ALARM NAC CALCULATIONS", discipline: "electrical" });
+    const placed = electrical.nacVoltageDropBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "NAC-1",
+      inputs: {
+        circuit_class: "class_b",
+        wire_awg: "14",
+        segments: [
+          { label: "FACP to Zone 1", distance_from_prev_ft: 100, appliance_count: 3, current_per_appliance_a: 0.15 },
+          { label: "Zone 1 to Zone 2 (EOL)", distance_from_prev_ft: 120, appliance_count: 4, current_per_appliance_a: 0.15 },
+        ],
+        standby_current_a: 0.2,
+      },
+    });
+    ctx.report("Placed fire alarm NAC calc block", { itemId: placed.itemId, status: placed.result.status, eolV: placed.result.eolVoltageV });
+  },
+});
+```
+
+</details>
+
+## electrical.selectiveCoordination
+
+Runs `electrical.selective_coordination` (NEC 2023 §§700.32 Emergency, 701.32 Legally Required Standby, 708.54 COPS, 517.31(G) Health Care 0.10 s threshold, and IEEE Std 242 Buff Book) for an upstream/downstream OCPD pair in series at a given bolted fault current `availableFaultKa`. Checks published generic fuse selectivity ratios (2:1 Class J/RK1/L, 4:1 Class RK5), breaker magnetic instantaneous pickup overlap versus fault current, and time-current clearing margins at overload (6x), intermediate, and maximum bolted fault currents against the required coordinating time interval (CTI), returning pass/fail status and corrective actions. Read-only. Put `electrical.selective_coordination` in `reads.calc`.
+
+```ts
+selectiveCoordination(ctx: ScriptContext, spec: ElectricalSelectiveCoordinationSpec): RunResult
+```
+
+Topics: electrical, selective coordination, OCPD, NEC 700.32, NEC 701.32, NEC 708.54, NEC 517.31, IEEE 242, Buff Book, fuse selectivity ratio, Class J fuse, Class RK1, Class L, Class RK5, MCCB, LSIG, ICCB, instantaneous overlap, short-time delay, CTI, clearing margin, emergency system, healthcare essential, electrical.selective_coordination
+
+Search phrases: selective coordination study NEC 700.32, OCPD selective coordination fuse ratio and breaker instantaneous overlap, check NEC 517.31 health care selective coordination 0.1 second, IEEE 242 Buff Book breaker clearing margin CTI, emergency generator feeder selective coordination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.selective_coordination"] },
+  parameters: {},
+  run(ctx) {
+    const res = electrical.selectiveCoordination(ctx, {
+      systemClass: "emergency_700",
+      availableFaultKa: 35,
+      systemVoltageV: 480,
+      upstreamDeviceType: "fuse_class_j",
+      upstreamRatingA: 400,
+      downstreamDeviceType: "fuse_class_j",
+      downstreamRatingA: 200,
+      mark: "SC-EM-01",
+    });
+    if (res.ok) ctx.report("Selective coordination", res.run.values);
+  },
+});
+```
+
+</details>
+
+## electrical.selectiveCoordinationBlock
+
+Builds a live NEC 700/701/708/517 & IEEE Std 242 OCPD selective coordination calculation sheet block payload (`{ template: "electrical.selective_coordination", options }`) for `documents.placeCalcBlock`. Validates system class, fault current, fuse/breaker pair types, and trip settings upfront so sheet output matches `electrical.selectiveCoordination` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+selectiveCoordinationBlock(spec: ElectricalSelectiveCoordinationBlockSpec): ElectricalSelectiveCoordinationBlock
+```
+
+Topics: electrical, selective coordination, calc block, live block, sheet, placeCalcBlock, NEC 700.32, IEEE 242, electrical.selective_coordination
+
+Search phrases: place selective coordination calc block on sheet, selective coordination calculation sheet block NEC 700
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "E-711", name: "SELECTIVE COORDINATION STUDY", discipline: "electrical" });
+    const block = electrical.selectiveCoordinationBlock({
+      systemClass: "emergency_700",
+      availableFaultKa: 35,
+      upstreamDeviceType: "fuse_class_j",
+      upstreamRatingA: 400,
+      downstreamDeviceType: "fuse_class_j",
+      downstreamRatingA: 200,
+      mark: "SC-EM-01",
+    });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+    ctx.report("Selective coordination block", { itemId, template: block.template });
   },
 });
 ```

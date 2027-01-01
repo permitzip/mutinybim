@@ -701,15 +701,19 @@ describe("availability", () => {
     const e = engineFor(new Model().head);
     const off = e.availability(config({ ruleset: "issue" })).filter((r) => !r.available);
     expect(off.map((r) => r.rule).sort()).toEqual([
+      "architecture.fall_hazard",
       "clearance-intrusion",
       "envelope-missing-thermal-data",
       "envelope-missing-thermal-zone",
       "level-name-mismatch",
+      "linked-copy-delta",
       "no-host",
       "off-linked-drawing",
+      "saved-operation-blocked",
       "stack-base-branch-too-close",
       "stale-print-before-issue",
     ]);
+    expect(off.find((r) => r.rule === "saved-operation-blocked")?.reason).toBe("No part in this model has saved operations yet");
     for (const r of off) expect(r.reason).toBeTruthy();
   });
 });

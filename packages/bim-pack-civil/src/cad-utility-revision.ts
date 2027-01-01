@@ -5,6 +5,7 @@ import {
   isLiveElement,
   parseLengthText,
   resolveUnderlayFrame,
+  resolveUnderlayVectors,
   stockSizeText,
   underlayHostLevelId,
   underlayPointToModel3d,
@@ -14,6 +15,7 @@ import {
   type ModelState,
   type RunPoint,
   type RunSegment,
+  type UnderlayVectorData,
 } from "@permitzip/bim-kernel";
 import { END_INVERT_KEY, evaluateRunCoverDepth, START_INVERT_KEY, type PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
@@ -155,7 +157,8 @@ function unitOf(mmPerUnit: number, model: ModelState): string {
 /** A linked CAD drawing read for survey heights. */
 export interface Drawing {
   readonly basis: CadRevisionDrawing;
-  readonly underlay: DrawingUnderlay & { readonly calibration: NonNullable<DrawingUnderlay["calibration"]>; readonly vectors: NonNullable<DrawingUnderlay["vectors"]> };
+  readonly underlay: DrawingUnderlay & { readonly calibration: NonNullable<DrawingUnderlay["calibration"]> };
+  readonly vectors: UnderlayVectorData;
   readonly frame: NonNullable<ReturnType<typeof resolveUnderlayFrame>>;
 }
 
@@ -166,14 +169,17 @@ export function readDrawing(model: ModelState, underlayId: string, unit: CadUnit
     throw new Error(`${underlayId} is not a linked drawing in what the script reads. Include drawing_underlay in reads.kinds.`);
   }
   if (el.source.format !== "dwg" && el.source.format !== "dxf") throw new Error(`${underlayId} is not a linked DWG or DXF. Only CAD lines carry heights.`);
-  if (!el.vectors) throw new Error(`${underlayId} has no stored linework. Reload it from its file.`);
+  const resolved = resolveUnderlayVectors(model.elements, el);
+  if (resolved.status === "missing") throw new Error(resolved.reason);
+  if (resolved.status === "none") throw new Error(`${underlayId} has no stored linework. Reload it from its file.`);
+  const vectors = resolved.vectors;
   if (!isCalibrated(el) || !finite(el.calibration.mmPerUnit) || el.calibration.method !== "cad_units") {
     throw new Error(`${underlayId} is not scaled by its CAD units, so its heights have no unit. Link it with the drawing's unit.`);
   }
   const linked = unitOf(el.calibration.mmPerUnit, model);
   if (linked !== unit) throw new Error(`${underlayId} is linked in ${linked}, not ${unit} as stated. Check the drawing's unit.`);
-  if (el.vectors.cadUnit !== undefined && el.vectors.cadUnit !== unit) {
-    throw new Error(`${underlayId}'s file header says ${el.vectors.cadUnit}, not ${unit} as stated. Check the drawing's unit.`);
+  if (vectors.cadUnit !== undefined && vectors.cadUnit !== unit) {
+    throw new Error(`${underlayId}'s file header says ${vectors.cadUnit}, not ${unit} as stated. Check the drawing's unit.`);
   }
   // A missing level defaults to zero in drawing previews. Survey elevations need its actual datum.
   if (!el.placement || el.placement.kind === "level") {
@@ -191,13 +197,15 @@ export function readDrawing(model: ModelState, underlayId: string, unit: CadUnit
   return {
     basis: { underlayId, name: el.source.name, version: el.version },
     underlay: el as Drawing["underlay"],
+    vectors,
     frame,
   };
 }
 
 /** Every line on one layer, ignoring presentation (hidden drawing, layers switched off). */
 function layerLines(drawing: Drawing, layer: string): { readonly found: boolean; readonly flat: number; readonly lines: readonly (readonly [RunPoint, RunPoint])[] } {
-  const { vectors, calibration } = drawing.underlay;
+  const { vectors } = drawing;
+  const { calibration } = drawing.underlay;
   const want = layer.trim().toUpperCase();
   const indices = new Set<number>();
   vectors.layers.forEach((l, i) => { if (l.name.trim().toUpperCase() === want) indices.add(i); });
@@ -269,6 +277,30 @@ export function readSavedPipe(model: ModelState, segmentId: string, elevationAt:
   };
 }
 
+/** Result of reading a single 3D line from one named layer of a linked CAD drawing. */
+export type SingleSurveyLineRead =
+  | { readonly state: "not_read"; readonly reason: Exclude<CadRevisionLineSkip, "cannot_orient">; readonly lines: number; readonly message: string }
+  | { readonly state: "read"; readonly ends: readonly [RunPoint, RunPoint] };
+
+/** Reads the sole 3D line on one named layer in a linked CAD drawing, refusing missing, multiple, or 2D lines. */
+export function readSingleSurveyLine(drawing: Drawing, layer: string): SingleSurveyLineRead {
+  const { found, flat, lines } = layerLines(drawing, layer);
+  const total = flat + lines.length;
+  const skip = (reason: Exclude<CadRevisionLineSkip, "cannot_orient">, message: string): SingleSurveyLineRead => ({
+    state: "not_read",
+    reason,
+    lines: total,
+    message,
+  });
+  const where = `${drawing.basis.name}`;
+  if (!found) return skip("no_line", `${where} has no layer named ${layer}.`);
+  if (total === 0) return skip("no_line", `Layer ${layer} in ${where} holds no line.`);
+  if (total > 1) return skip("several_lines", `Layer ${layer} in ${where} holds ${total} lines. Bind each pipe to a layer with one line.`);
+  const line = lines[0];
+  if (!line) return skip("flat_line", `The line on ${layer} in ${where} has no height: it is 2D, or its Z is 0 at both ends.`);
+  return { state: "read", ends: line };
+}
+
 /** One drawing's line on a layer, matched to the saved pipe's ends. Cover is null where `groundAt` gives none. */
 export function reviewLine(
   drawing: Drawing,
@@ -277,21 +309,20 @@ export function reviewLine(
   saved: SavedPipe,
   groundAt: (x: number, y: number) => number | null,
 ): CadRevisionLine {
-  const { found, flat, lines } = layerLines(drawing, layer);
-  const total = flat + lines.length;
-  const skip = (reason: CadRevisionLineSkip, message: string): CadRevisionLine => ({ state: "not_read", reason, lines: total, message });
+  const single = readSingleSurveyLine(drawing, layer);
+  if (single.state === "not_read") return single;
   const where = `${drawing.basis.name}`;
-  if (!found) return skip("no_line", `${where} has no layer named ${layer}.`);
-  if (total === 0) return skip("no_line", `Layer ${layer} in ${where} holds no line.`);
-  if (total > 1) return skip("several_lines", `Layer ${layer} in ${where} holds ${total} lines. Bind each pipe to a layer with one line.`);
-  const line = lines[0];
-  if (!line) return skip("flat_line", `The line on ${layer} in ${where} has no height: it is 2D, or its Z is 0 at both ends.`);
   const { start, end } = saved.segment;
-  const [a, b] = line;
+  const [a, b] = single.ends;
   const forward = plan(a, start) < plan(a, end) && plan(b, end) < plan(b, start);
   const backward = plan(a, end) < plan(a, start) && plan(b, start) < plan(b, end);
   if (forward === backward) {
-    return skip("cannot_orient", `Neither end of the line on ${layer} in ${where} is clearly nearer one end of ${saved.segment.id}.`);
+    return {
+      state: "not_read",
+      reason: "cannot_orient",
+      lines: 1,
+      message: `Neither end of the line on ${layer} in ${where} is clearly nearer one end of ${saved.segment.id}.`,
+    };
   }
   const [ps, pe] = forward ? [a, b] : [b, a];
   const lengthMm = plan(ps, pe);

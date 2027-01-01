@@ -8,6 +8,9 @@ import { runInNewContext } from "node:vm";
 import { API, ModuleKind, ScriptTarget } from "@typescript/native/sync";
 import { kitExampleSource } from "../src/example-source";
 import { DEFAULT_SETTINGS, PART_HOSTING_MODES, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { bindModelPacks, installedFirstPartyPacks, modelPackSet, PackSet, unbindModelPacks } from "@permitzip/bim-kernel/packs";
+import { GEOTECH_PACK } from "../../bim-pack-geotech/src/pack";
+import { OHDOOR_PACK } from "../../bim-pack-ohdoor/src/pack";
 import * as kit from "@permitzip/bim-script";
 // Hosts load the IFC writer onto the kernel's export point; ifc.exportReport's example reads it.
 import "@permitzip/bim-ifc";
@@ -26,7 +29,10 @@ const NEEDS_MODEL_CONTENT = new Set([
   // These read a linked point cloud, which only a host sends (#2272): the scan-to-walls example runs them.
   "building.scanSlice",
   "building.fitWalls",
+  "building.fitHorizontalPlanes",
+  "building.fitWallOpenings",
   "building.scanDeviation",
+  "building.compareScanToModel",
   "routes.atConnector",
   "routes.connectInto",
   "equipment.place",
@@ -74,6 +80,28 @@ describe("kit reference declarations and examples", () => {
     expect(() => dynamic("wall")).toThrow(kit.ScriptReadError);
   });
 
+  it("declares shared FF&E tags, library parts, long-lead flags, finish legend and procurement totals", () => {
+    const files = new Map<string, string>([
+      ["/kit/bim-script.d.ts", kitDeclarations()],
+      ["/ex/ffe-vendor.ts", `
+        import { building, documents, units, type ScriptContext, type FfeSourceKind, type FfeSourceStatus, type FfeFinishLegendResult } from "@permitzip/bim-script";
+        declare const ctx: ScriptContext;
+        const schedule = building.ffeSchedule(ctx, { current: [{ source: "Quote", revision: "B" }], longLeadOver: units.of("time", 8, "wk") });
+        const items: number | undefined = schedule.sharedTags[0]?.items;
+        const stale: number = schedule.procurement.stale;
+        const longLeadCount: number = schedule.procurement.longLead;
+        const missingLead: number = schedule.procurement.missing.leadTime;
+        const status: FfeSourceStatus | undefined = schedule.rows[0]?.procurement.sourceStatus;
+        const isLongLead: boolean | undefined = schedule.rows[0]?.procurement.longLead;
+        const kind: FfeSourceKind | undefined = schedule.rows[0]?.sourceKind;
+        const legend: FfeFinishLegendResult = building.ffeFinishLegend(ctx, { rooms: ["201"] });
+        const viewId: string = documents.ffeSchedule(ctx, { procurement: true, longLeadOver: units.of("time", 8, "wk") });
+        void [items, stale, longLeadCount, missingLead, status, isLongLead, kind, legend.missingFinishQuantity, viewId];
+      `],
+    ]);
+    expect(typeCheck(files)).toEqual([]);
+  }, 120_000);
+
   it("declares bid comparison by phase with either a package definition or a previous split", () => {
     const files = new Map<string, string>([
       ["/kit/bim-script.d.ts", kitDeclarations()],
@@ -89,6 +117,18 @@ describe("kit reference declarations and examples", () => {
         const split = cost.bidPackages(ctx, [scope]);
         const again = cost.compareBids(ctx, bids, reader, { scope: split.packages[0] });
         const selected: readonly string[] | undefined = again.scope?.elementIds;
+        const role: string | undefined = again.scope?.splitRole;
+        const splits = cost.bidPackages(ctx, [
+          { id: "BP-F", system: "firm:csi_2018", codes: ["03"], splitRole: "furnish" },
+          { id: "BP-I", system: "firm:csi_2018", codes: ["03"], splitRole: "install" },
+        ]);
+        const firstSplit: string | undefined = splits.deliberateSplits[0]?.packages[0]?.packageId;
+        const bundle = cost.bidPackageScope(ctx, splits.packages[0]!, { discipline: "structural" });
+        const sheetNum: string | undefined = bundle.sheets[0]?.sheetNumber;
+        const openQ: string | undefined = bundle.openQuestions[0]?.number;
+        const coverBlock = cost.bidPackageScopeBlock(splits.packages[0]!, { discipline: "structural" });
+        const tpl: string = coverBlock.template;
+        void role; void firstSplit; void sheetNum; void openQ; void tpl;
       `],
     ]);
     expect(typeCheck(files)).toEqual([]);
@@ -297,17 +337,28 @@ describe("kit reference declarations and examples", () => {
     const api = new API();
     for (const e of [...KIT_ENTRIES, ...KIT_RECIPES]) {
       if (NEEDS_MODEL_CONTENT.has(e.name) || ("needsModelContent" in e && e.needsModelContent)) continue;
+      // These entries are runnable examples for a host that selected the add-on.
+      // Only this model gets its extra classes, during both recording and replay.
+      const addOn = e.name === "building.overheadDoor" ? OHDOOR_PACK : /^civil\.((revise)?soilBoring|readDiggs)$/i.test(e.name) ? GEOTECH_PACK : undefined;
+      const packs = addOn && PackSet.create([...installedFirstPartyPacks(), addOn]);
+      const model = packs ? { ...m, modelId: `kit-ref-guard-${addOn.manifest.id}` } : m;
+      if (packs) bindModelPacks(model.modelId, packs);
       try {
         const slot: { default?: kit.ScriptDefinition } = {};
         runInNewContext(scriptAsPlainCode(api, e.example), { __kit: kit, __exports: slot }, { filename: "script.ts" });
         const definition = slot.default;
         if (!definition) throw new Error("no default export");
         const output = await kit.runScript(definition, {
-          slice: kit.sliceModel(m, definition.manifest.reads, [], features),
+          slice: kit.sliceModel(model, definition.manifest.reads, [], features),
+          ...(packs ? { packs } : {}),
           values: kit.resolveValues(definition.manifest),
           scriptHash: "sha256:ref-guard",
         });
-        const check = kit.checkScriptOutput(m, output, { features, pictures: false });
+        const check = kit.checkScriptOutput(model, output, { features, pictures: false });
+        if (packs) {
+          expect(output.kind).toBe("edits");
+          expect(kit.sliceModel(m, definition.manifest.reads, [], features).addOns?.map((a) => a.id)).not.toContain(addOn.manifest.id);
+        }
         if (!check.ok) {
           failures.push({
             name: e.name,
@@ -322,6 +373,11 @@ describe("kit reference declarations and examples", () => {
         }
       } catch (err) {
         failures.push({ name: e.name, error: err instanceof Error ? err.message : String(err) });
+      } finally {
+        if (packs) {
+          unbindModelPacks(model.modelId);
+          expect(modelPackSet(model.modelId)).toBeNull();
+        }
       }
     }
     api.close();

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, metricSetDigest, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, metricSetDigest, parseBranchModelId, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { RENDER_QUALITY_TIER, flythroughFrameCount, type PresentationRenderJob, type ScriptExportRequest } from "@permitzip/bim-script";
+import { BRANCH_REBASED, sessionBranchStart } from "../branches";
 import type { ModelAccess, ModelArgs, PinnedSheetAccess, ScriptExportedFile, ScriptToolHost } from "../host";
-import { defaultExportProjectId, exportScriptRequests } from "./export-files";
+import { defaultExportProjectId, exportFileDigest, exportScriptRequests } from "./export-files";
 
 type ExportTarget = { readonly project_id: string; readonly model_id?: string };
 type ExportBasis = Pick<ModelState, "revision" | "modelId">;
@@ -44,6 +45,13 @@ export function scriptExportManifest(
         ...(r.target === "bcf" ? (r.findings ? { findings: { count: r.findings.length, rules: [...new Set(r.findings.map((f) => f.rule))].sort().slice(0, 12) } } : { questions: r.questions ?? "all" }) : {}),
         // A metrics package names its set and how many metrics; the values are computed from the saved revision.
         ...(r.metrics === undefined ? {} : { metrics: { set: r.metrics.id, count: r.metrics.metrics.length, set_digest: metricSetDigest(r.metrics) } }),
+        ...(r.image === undefined ? {} : {
+          ...(r.image.dpi === undefined ? {} : { dpi: r.image.dpi }),
+          ...(r.image.maxPx === undefined ? {} : { max_px: r.image.maxPx }),
+          ...(r.image.longEdgePx === undefined ? {} : { long_edge_px: r.image.longEdgePx }),
+          ...(r.image.includeMarkups === undefined ? {} : { include_markups: r.image.includeMarkups }),
+          ...(r.image.monochromeSheet === undefined ? {} : { monochrome_sheet: r.image.monochromeSheet }),
+        }),
       },
       ...(r.render ? { render: renderSettings(r.render) } : {}),
     })),
@@ -81,7 +89,11 @@ export function describeScriptExports(requests: readonly ScriptExportRequest[]):
       : `${r.scope.ids.length} named element(s)`;
     const settings = [r.schema === "IFC4" && "bounded IFC4 profile", r.include4d && "construction schedule with planned dates and element assignments", r.zip && "ZIP with embedded pictures and PDF pages, including content outside visual crops", r.version, r.mode, r.detail, r.unit, r.upAxis && `${r.upAxis}-up`, r.centerAtOrigin !== undefined && (r.centerAtOrigin ? "centred" : "not centred"), r.points && `${r.points.length} points`, r.columns?.replace("_", ", "), r.zones && `${r.zones.length} zones`,
       r.target === "bcf" && (r.findings ? `${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}` : r.questions ? `questions ${r.questions.slice(0, 8).join(", ")}${r.questions.length > 8 ? ` and ${r.questions.length - 8} more` : ""}` : "every question"),
-      r.metrics && `metric set ${r.metrics.id}, ${r.metrics.metrics.length} metrics`].filter(Boolean);
+      r.metrics && `metric set ${r.metrics.id}, ${r.metrics.metrics.length} metrics`,
+      r.image?.includeMarkups && "with markups",
+      r.image?.monochromeSheet && "monochrome",
+      r.image?.dpi && `${r.image.dpi} dpi`,
+      r.image?.longEdgePx && `${r.image.longEdgePx} px long edge`].filter(Boolean);
     return `Export ${JSON.stringify(r.label)} as ${r.target} (${[scope, ...settings].join(", ")})${r.fileName ? ` to ${JSON.stringify(r.fileName)}` : ""}.`;
   });
 }
@@ -89,21 +101,25 @@ export function describeScriptExports(requests: readonly ScriptExportRequest[]):
 export function exportedFileFields(files: readonly ScriptExportedFile[]): Record<string, unknown> {
   if (files.length === 0) return {};
   return {
-    exported_files: files.map((f, index) => ({
-      index: index + 1,
-      label: f.label,
-      target: f.target,
-      file_name: f.fileName,
-      mime: f.mime,
-      size_bytes: f.sizeBytes,
-      sha256: f.sha256,
-      revision: f.revision,
-      scope: f.scope,
-      ...(f.downloadUrl ? { download_url: f.downloadUrl } : {}),
-      ...(f.downloadAuth ? { download_auth: f.downloadAuth } : {}),
-      ...(f.filePath ? { file_path: f.filePath } : {}),
-      ...(f.metadata ? { metadata: f.metadata } : {}),
-    })),
+    exported_files: files.map((f, index) => {
+      const digest = exportFileDigest(f);
+      return {
+        index: index + 1,
+        label: f.label,
+        target: f.target,
+        file_name: f.fileName,
+        mime: f.mime,
+        size_bytes: f.sizeBytes,
+        ...(digest ? { digest } : {}),
+        sha256: f.sha256,
+        revision: f.revision,
+        scope: f.scope,
+        ...(f.downloadUrl ? { download_url: f.downloadUrl } : {}),
+        ...(f.downloadAuth ? { download_auth: f.downloadAuth } : {}),
+        ...(f.filePath ? { file_path: f.filePath } : {}),
+        ...(f.metadata ? { metadata: f.metadata } : {}),
+      };
+    }),
   };
 }
 
@@ -132,12 +148,15 @@ export function exportSourceArgs(args: ExportTarget & { readonly branch?: string
   return { project_id: args.project_id, model_id: sourceModelId, ...(!copy ? { branch: "main" } : {}) };
 }
 
-/** Load the full authorized saved model, never a partial slice or a replay of proposed edits. */
+/**
+ * Load the full authorized saved model, never a partial slice or a replay of proposed edits. `branchStart` is where the
+ * branch's numbers started when `basis` was read: once a rebase moved it, the same revision number is other work.
+ */
 export async function confirmedExportModel(
   helpers: ScriptToolHost,
   extra: unknown,
   args: ModelArgs,
-  basis: { readonly modelId: string; readonly revision: number },
+  basis: { readonly modelId: string; readonly revision: number; readonly branchStart?: string | null | undefined },
 ): Promise<ModelState> {
   const source = exportSourceArgs(args, basis.modelId);
   return helpers.withModel(extra, { project_id: args.project_id, model_id: source.model_id ?? args.model_id, ...(source.branch ? { branch: source.branch } : {}) }, async (session) => {
@@ -145,8 +164,30 @@ export async function confirmedExportModel(
     if (model.revision !== basis.revision || model.modelId !== basis.modelId) {
       throw new Error("The exact saved revision is no longer the current model. Preview the export again.");
     }
+    if (basis.branchStart !== undefined && await sessionBranchStart(session) !== basis.branchStart) throw new Error(BRANCH_REBASED);
     return model;
   });
+}
+
+/**
+ * Files take time to write, and a rebase can land meanwhile. They hold the revision that was read, so they are right, but
+ * their revision number now means other work. This says so, or that it couldn't be checked. Null when nothing moved.
+ */
+export async function rebasedWhileWriting(
+  helpers: Pick<ScriptToolHost, "withModel">,
+  extra: unknown,
+  args: ModelArgs,
+  basis: { readonly modelId: string; readonly revision: number; readonly branchStart?: string | null | undefined },
+): Promise<string | null> {
+  if (!basis.branchStart) return null;
+  const holds = `The files hold revision ${basis.revision} as it was read before they were written.`;
+  try {
+    const source = exportSourceArgs(args, basis.modelId);
+    const now = await helpers.withModel(extra, { project_id: args.project_id, model_id: source.model_id ?? args.model_id, ...(source.branch ? { branch: source.branch } : {}) }, sessionBranchStart);
+    return now === basis.branchStart ? null : `${holds} The branch was rebased meanwhile, so revision ${basis.revision} is other work now.`;
+  } catch {
+    return `${holds} The branch couldn't be read again to check that it wasn't rebased meanwhile.`;
+  }
 }
 
 /**
@@ -177,7 +218,7 @@ export async function writeScriptExports(
   model: ModelState,
   requests: readonly ScriptExportRequest[],
   approvedWrite: boolean,
-  { pinnedSheet, signal: callerSignal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly signal?: AbortSignal } = {},
+  { pinnedSheet, linkedSources, signal: callerSignal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly linkedSources?: readonly LinkedSurfaceSource[]; readonly signal?: AbortSignal } = {},
 ): Promise<readonly ScriptExportedFile[]> {
   // Approval commits the export independently of the caller's connection.
   const signal = approvedWrite ? undefined : callerSignal;
@@ -186,8 +227,8 @@ export async function writeScriptExports(
   const issue = helpers.exportDestinationIssue?.(target);
   if (issue) throw new Error(issue);
   return helpers.exportFiles
-    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}), ...(signal ? { signal } : {}) })
-    : exportScriptRequests(model, requests, signal ? { signal } : {});
+    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}), ...(linkedSources?.length ? { linkedSources } : {}), ...(signal ? { signal } : {}) })
+    : exportScriptRequests(model, requests, { ...(linkedSources?.length ? { linked3d: linkedSources } : {}), ...(signal ? { signal } : {}) });
 }
 
 /** An optional effect of the existing apply. Never export a rebase, a predicted revision, or the newer head. */
@@ -196,6 +237,7 @@ export function exportsAfterSave(
   extra: unknown,
   args: ModelArgs,
   basis: ExportBasis,
+  branchStart: string | null,
   requests: readonly ScriptExportRequest[],
   drawingEngine: () => Promise<void>,
 ): Parameters<ModelAccess["edit"]>[5] {
@@ -206,8 +248,10 @@ export function exportsAfterSave(
     }
     try {
       await drawingEngine();
-      const model = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
-      return exportedFileFields(await writeScriptExports(helpers, extra, args, model, requests, true));
+      const read = { modelId: basis.modelId, revision: saved.revision, branchStart };
+      const files = await writeScriptExports(helpers, extra, args, await confirmedExportModel(helpers, extra, args, read), requests, true);
+      const moved = await rebasedWhileWriting(helpers, extra, args, read);
+      return { ...exportedFileFields(files), ...(moved ? { export_note: moved } : {}) };
     } catch (error) {
       return { export_note: `The edit was saved, but file export did not finish: ${error instanceof Error ? error.message : String(error)}` };
     }

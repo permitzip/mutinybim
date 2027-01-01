@@ -1,4 +1,5 @@
-import { assignedMaterialId, materialIn, type MaterialDef } from "@permitzip/bim-kernel";
+import { isSteelJoist } from "./steel-joist";
+import { assignedMaterialId, materialIn, registeredMaterialById, type MaterialDef } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { memberSectionOf, sectionNameOf } from "./frame";
 import { isPrecastSection, type MemberSection } from "./sections";
@@ -58,6 +59,15 @@ function materialFamily(text: string): { readonly family: Family; readonly preca
 
 const UNREGISTERED_WORDS = new Set(["steel", "concrete", "precast", "precast concrete", "timber", "wood", "masonry"]);
 
+/** Whether `el` (or its type) names a non-builtin project material ID that must be resolved from `service_catalog`. */
+export function referencesProjectMaterial(elements: ModelState["elements"], el: BimElement): boolean {
+  const raw = assignedMaterialId(elements, el) ?? (el as { readonly material?: unknown }).material;
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  const trimmed = raw.trim();
+  if (UNREGISTERED_WORDS.has(trimmed.toLowerCase())) return false;
+  return registeredMaterialById(trimmed) === null;
+}
+
 /** The material as stated on the member, its type or its own `material` field. An unregistered word ("steel") still counts. */
 function statedMaterial(elements: ModelState["elements"], el: BimElement): { readonly text: string; readonly shown: string } | null {
   const raw = assignedMaterialId(elements, el) ?? (el as { readonly material?: unknown }).material;
@@ -72,7 +82,7 @@ function statedMaterial(elements: ModelState["elements"], el: BimElement): { rea
 export function memberMaterial(model: Pick<ModelState, "elements">, el: BimElement): MaterialReading {
   const found: { family: Family; precast: boolean; cast: boolean; says: string }[] = [];
   const classId = "classId" in el && typeof el.classId === "string" ? el.classId : "";
-  if (classId === "struct.beam_steel" || classId === "struct.column_steel") found.push({ family: "steel", precast: false, cast: false, says: `class ${classId}` });
+  if (isSteelJoist(classId) || classId === "struct.beam_steel" || classId === "struct.column_steel") found.push({ family: "steel", precast: false, cast: false, says: `class ${classId}` });
   if (classId === "struct.beam_precast" || classId === "struct.column_precast") found.push({ family: "concrete", precast: true, cast: false, says: `class ${classId}` });
 
   const section = sectionNameOf(model.elements, el);
@@ -90,7 +100,7 @@ export function memberMaterial(model: Pick<ModelState, "elements">, el: BimEleme
   if (family === "steel") return { material: "steel", statements: [] };
   if (family === "concrete") {
     if (found.some((f) => f.precast)) return { material: "precast", statements: [] };
-    return { material: found.some((f) => f.cast) ? "other" : "unstated", statements: [] };
+    return { material: found.some((f) => f.cast) ? "other" : "unstated", family, statements: [] };
   }
   return { material: "other", family, statements: [] };
 }

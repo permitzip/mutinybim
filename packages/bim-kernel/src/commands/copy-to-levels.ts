@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import { withInstallRecord } from "../construction/install-status";
+import { withCommissioningResults } from "../commissioning/results";
 import { finish, guard, refuse, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { CEILINGS_NOT_YET, ceilingsWritable } from "../ceilings/feature";
 import type { Ceiling } from "../ceilings/types";
@@ -28,6 +29,7 @@ import { hostedIds } from "../qto/hosted";
 import type { Opening, Wall } from "../types";
 import { documentIndex } from "./views";
 import { lineJoinsOf, lineMeetingsOf } from "../joins/solve";
+import type { WallFaceSide } from "../spatial";
 import type { EndCleanup } from "../joins/contract";
 
 /**
@@ -141,7 +143,7 @@ export interface CopyRejoined {
 /** A reference a copy drops because it names something on the source level. */
 export interface CopyDetached {
   readonly copyId: string;
-  readonly field: "host" | "planeId" | "spaceId" | "supportedRunId" | "castInId" | "straightSlider" | "endAttachment";
+  readonly field: "host" | "planeId" | "spaceId" | "supportedRunId" | "castInId" | "straightSlider" | "savedOperations" | "endAttachment";
   readonly was: string;
 }
 
@@ -177,8 +179,8 @@ export interface CopiedMountedPart {
   /** `wall_face`: flush on one finish face. `element`: standing on the wall's line. */
   readonly mount: "wall_face" | "element";
   readonly stationMm: number;
-  /** The face it is on, for a `wall_face` mount: 1 the left face, -1 the right. */
-  readonly side?: 1 | -1;
+  /** The face it is on, for a `wall_face` mount: 1 the left face, -1 the right, or `"start"` / `"end"`. */
+  readonly side?: WallFaceSide;
   /** Its height above its own level, mm. */
   readonly offsetMm: number;
 }
@@ -512,13 +514,13 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
     const levelStart = records.length;
     for (const original of sources) {
       // A typical floor repeats its design, never the evidence of work on another floor.
-      const src = withInstallRecord(original, null);
+      const src = withCommissioningResults(withInstallRecord(original, null), null);
       const newId = asElementId(map.get(src.id) as string);
       const fresh = { id: newId, version: 0, authoredRev: {}, levelId: level.id, ...partition(src) };
       switch (src.kind) {
         case "part": {
           // Served by nothing and feeding nothing; the typed text that stands in for those links goes too.
-          const { links, served: _s, feeds: _f, host, planeId, supportedRunId, castInId, straightSlider, provenance: _p, locked: _l, ...rest } = src as PartInstance & { locked?: unknown };
+          const { links, served: _s, feeds: _f, host, planeId, supportedRunId, castInId, straightSlider, savedOperations, provenance: _p, locked: _l, ...rest } = src as PartInstance & { locked?: unknown };
           const values = unlinkedCopyValues(src.values);
           const nextLinks: Record<string, PortRef> = {};
           for (const [connector, link] of Object.entries(links ?? {})) {
@@ -534,6 +536,7 @@ export function planCopyToLevels(model: ModelState, command: CopyToLevels, reade
           if (planeId) detached.push({ copyId: newId, field: "planeId", was: planeId });
           // Like copy_elements, a new part starts without a parked relationship, even when both parts are copied.
           if (straightSlider) detached.push({ copyId: newId, field: "straightSlider", was: straightSlider.parent.partId });
+          if (savedOperations?.length) detached.push({ copyId: newId, field: "savedOperations", was: savedOperations.map((o) => o.id).join(",") });
           const supportedCopy = supportedRunId && map.get(supportedRunId);
           if (supportedRunId && !supportedCopy) detached.push({ copyId: newId, field: "supportedRunId", was: supportedRunId });
           const castInCopy = castInId && map.get(castInId);

@@ -1,9 +1,24 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, Download, Plus, Printer, Stamp, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, Download, Plus, Printer, ShieldCheck, Stamp, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { elementsOfKind, scaleLabel, unitSystemOf, setOrder, sheetPaperSize, type ModelState, type Sheet, type SheetRevision } from '@permitzip/bim-kernel'
+import {
+  checkRecordSetSource,
+  duplicatePrintedSheetNumberMessage,
+  elementsOfKind,
+  scaleLabel,
+  setOrder,
+  sheetHoldsRecordSetCheck,
+  sheetNumberingScopeOf,
+  sheetPaperSize,
+  unitSystemOf,
+  type ModelState,
+  type RecordSetSigningMode,
+  type RecordSetSource,
+  type Sheet,
+  type SheetRevision,
+} from '@permitzip/bim-kernel'
 import {
   Badge, Dialog as SetDialog, DialogContent as SetDialogContent, DialogDescription as SetDialogDescription,
   DialogFooter as SetDialogFooter, DialogHeader as SetDialogHeader, DialogTitle as SetDialogTitle,
@@ -21,6 +36,7 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 import { usePortalContainer } from '../../ui/overlay-boundary'
 import { nextRevisionNumber, revisionTableProblem, sheetLayoutCommand } from '../../contracts/building-model/sheet-commands'
+import { printBrowserSetPdf, type BrowserSetSource } from './print-sheet'
 import type { SetSheetPage } from '../../contracts/bim/drawing-set-results'
 import type { IssuedSet, PrintedSet } from './drawing-set-answers'
 import { fetchSetStatusFrom, issueSetFrom, printSetFrom, type SetStatus } from './drawing-set-client'
@@ -203,18 +219,70 @@ export function RevisionsDialog({ sheet, allSheets, onCancel, submit }: { sheet:
 
 // ── Shared: which sheets, and saving first ──────────────────────────────────
 
-function SheetPicker({ sheets, picked, disabled, onChange }: { sheets: readonly Sheet[]; picked: ReadonlySet<string>; disabled?: boolean; onChange: (next: Set<string>) => void }) {
-  let page = 0
+function SheetPicker({ sheets, picked, disabled, onChange, download }: { download?: boolean; sheets: readonly Sheet[]; picked: ReadonlySet<string>; disabled?: boolean; onChange: (next: Set<string>) => void }) {
+  const [filter, setFilter] = useState('')
   const inches = (mm: number) => Math.round(mm / IN * 100) / 100
+  const selectedCount = sheets.filter((s) => picked.has(s.id)).length
+  const duplicateNumber = duplicatePrintedSheetNumberMessage(sheets.filter((s) => picked.has(s.id)))
+  const query = filter.trim().toLowerCase()
+  const pageById = useMemo(() => {
+    const map = new Map<string, number>()
+    let page = 0
+    for (const s of sheets) if (picked.has(s.id)) map.set(s.id, ++page)
+    return map
+  }, [sheets, picked])
+  const visible = useMemo(() => {
+    if (!query) return sheets
+    return sheets.filter((s) => `${s.number} ${s.title}`.toLowerCase().includes(query))
+  }, [sheets, query])
   return (
     <FieldSet>
-      <FieldLegend variant="label">Sheets ({sheets.filter((s) => picked.has(s.id)).length} of {sheets.length}, in printed order)</FieldLegend>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FieldLegend variant="label">Sheets ({selectedCount} of {sheets.length}, in printed order)</FieldLegend>
+        {sheets.length > 10 && (
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={disabled || selectedCount === sheets.length}
+              onClick={() => onChange(new Set(sheets.map((s) => s.id)))}
+              data-testid="set-sheet-select-all"
+            >
+              Select all
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={disabled || selectedCount === 0}
+              onClick={() => onChange(new Set())}
+              data-testid="set-sheet-clear"
+            >
+              Clear
+            </Button>
+          </div>
+        )}
+      </div>
+      {sheets.length > 10 && (
+        <Input
+          aria-label="Filter sheets"
+          placeholder="Filter sheets by number or title…"
+          value={filter}
+          disabled={disabled}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-8 text-xs"
+          data-testid="set-sheet-filter"
+        />
+      )}
       <div className="flex max-h-44 flex-col gap-1.5 overflow-y-auto rounded-md border p-2" data-testid="set-sheet-picker">
-        {sheets.map((s) => {
+        {visible.map((s) => {
           const included = picked.has(s.id)
           const paper = sheetPaperSize(s)
           const paperLabel = isoSheetPaperLabel(s) ?? `${inches(paper.x)} × ${inches(paper.y)} in`
-          const position = included ? `Planned page ${++page}` : 'Not selected'
+          const page = pageById.get(s.id)
+          const position = page !== undefined ? `Planned page ${page}` : 'Not selected'
+          const scope = sheetNumberingScopeOf(s)
           return <Field key={s.id} orientation="horizontal">
             <Checkbox
               id={`set-sheet-${s.id}`}
@@ -228,13 +296,20 @@ function SheetPicker({ sheets, picked, disabled, onChange }: { sheets: readonly 
               }}
             />
             <FieldLabel htmlFor={`set-sheet-${s.id}`} className="min-w-0 flex-col items-start gap-0 font-normal">
-              <span className="break-words"><span className="font-medium">{s.number}</span> {s.title}</span>
+              <span className="flex flex-wrap items-center gap-1.5 break-words">
+                <span className="font-medium">{s.number}</span>
+                {scope && <Badge variant="outline" className="px-1 py-0 text-[10px] font-normal text-muted-foreground">{scope}</Badge>}
+                <span>{s.title}</span>
+              </span>
               <span className="text-xs text-muted-foreground">{position} · {paperLabel}</span>
             </FieldLabel>
           </Field>
         })}
       </div>
-      <FieldDescription>This is the sheet selection, not a finished PDF. The receipt shows the pages actually returned.</FieldDescription>
+      {duplicateNumber && <FieldError data-testid="set-duplicate-number-error">{duplicateNumber}</FieldError>}
+      <FieldDescription>
+        {download ? 'Choose Print set to save the selected pages to your browser’s downloads.' : 'This is the sheet selection, not a finished PDF. The receipt shows the pages actually returned.'}
+      </FieldDescription>
     </FieldSet>
   )
 }
@@ -299,7 +374,7 @@ export interface PrePrintQualityReport {
   readonly warnings: ReadonlyArray<{ readonly id: string; readonly severity: string; readonly message: string }>
 }
 
-/** Run the live model lint engine inside the model's pinned packs for pre-print / pre-issue QA. */
+/** Run the live model lint engine inside the model's pinned packs for pre-print / pre-issue QA. Null: the check stopped part way, so nothing is known. */
 export function runPrePrintQualityGate(model: ModelState): PrePrintQualityReport | null {
   try {
     const findings = requireAddOns().host.withPinnedPacks(model, () => {
@@ -311,9 +386,24 @@ export function runPrePrintQualityGate(model: ModelState): PrePrintQualityReport
       errors: findings.filter((f) => f.severity === 'error'),
       warnings: findings.filter((f) => f.severity === 'warning'),
     }
-  } catch {
+  } catch (err) {
+    console.error('[PrePrintQualityGate] the model check failed', err)
     return null
   }
+}
+
+/** An error as it was shown to the person. The same finding with other words (another load, another size) is a new one. */
+const errorShown = (f: PrePrintQualityReport['errors'][number]) => JSON.stringify([f.id, f.message])
+
+/**
+ * What the person accepted before issuing: the errors they saw, or a check that didn't finish at one revision.
+ * Kept as what was seen, not as a yes, so it never covers an error that came later. Fixing one leaves the rest accepted.
+ */
+type QualityAcceptance = { readonly errors: ReadonlySet<string> } | { readonly unfinishedAt: number } | null
+
+function qualityAccepted(report: PrePrintQualityReport | null, revision: number, accepted: QualityAcceptance): boolean {
+  if (!report) return accepted !== null && 'unfinishedAt' in accepted && accepted.unfinishedAt === revision
+  return report.errors.every((f) => accepted !== null && 'errors' in accepted && accepted.errors.has(errorShown(f)))
 }
 
 /** Format pre-print QA findings as plain-text checklist lines for review notes or clipboard export. */
@@ -329,18 +419,30 @@ export function formatPrePrintQualityReport(report: PrePrintQualityReport): stri
 function PrePrintQualityGate({
   model,
   report: externalReport,
-  errorsAccepted,
-  onErrorsAcceptedChange,
+  acceptance,
 }: {
   readonly model: ModelState
   readonly report?: PrePrintQualityReport | null
-  readonly errorsAccepted?: boolean
-  readonly onErrorsAcceptedChange?: (checked: boolean) => void
+  /** Issue set only: the box that lets the set be issued with errors, or with no finished check. */
+  readonly acceptance?: { readonly accepted: boolean; readonly disabled: boolean; readonly onChange: (accepted: boolean) => void }
 }) {
   const [expanded, setExpanded] = useState(false)
   const [copied, setCopied] = useState(false)
   const computed = useMemo(() => (externalReport !== undefined ? externalReport : runPrePrintQualityGate(model)), [model, externalReport])
-  if (!computed) return null
+  if (!computed) {
+    return (
+      <Alert className="border-warning-300 bg-warning-50" data-testid="preprint-quality-unfinished">
+        <AlertTitle>The model check couldn&apos;t finish</AlertTitle>
+        <AlertDescription>The model may have errors that aren&apos;t shown here. This is not a clean result.</AlertDescription>
+        {acceptance && (
+          <Field orientation="horizontal" className="mt-2">
+            <Checkbox id="is-accept-unfinished" disabled={acceptance.disabled} checked={acceptance.accepted} onCheckedChange={(c) => acceptance.onChange(c === true)} data-testid="issue-accept-unfinished" />
+            <FieldLabel htmlFor="is-accept-unfinished" className="font-normal">Issue without a finished model check</FieldLabel>
+          </Field>
+        )}
+      </Alert>
+    )
+  }
   const { errors, warnings } = computed
   const total = errors.length + warnings.length
   const top = [...errors, ...warnings].slice(0, 8)
@@ -413,13 +515,14 @@ function PrePrintQualityGate({
           {total > top.length && <li className="opacity-75">…and {total - top.length} more in Manage › Coordination.</li>}
         </ul>
       )}
-      {errors.length > 0 && onErrorsAcceptedChange && (
+      {errors.length > 0 && acceptance && (
         <div className="mt-2 border-t border-current/15 pt-2">
           <Field orientation="horizontal">
             <Checkbox
               id="is-accept-errors"
-              checked={errorsAccepted === true}
-              onCheckedChange={(c) => onErrorsAcceptedChange(c === true)}
+              disabled={acceptance.disabled}
+              checked={acceptance.accepted}
+              onCheckedChange={(c) => acceptance.onChange(c === true)}
               data-testid="issue-accept-errors"
             />
             <FieldLabel htmlFor="is-accept-errors" className="text-[11px] font-normal">
@@ -434,7 +537,7 @@ function PrePrintQualityGate({
 
 // ── Print set ────────────────────────────────────────────────────────────────
 
-export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { projectId: string; modelId: string; model: ModelState; save: SaveState; onCancel: () => void }) {
+export function PrintSetDialog({ projectId, modelId, model, save, onCancel, browser }: { browser?: BrowserSetSource | null; projectId: string; modelId: string; model: ModelState; save: SaveState; onCancel: () => void }) {
   const drawingSets = useEditorHost().data.drawingSets
   const portal = usePortalContainer()
   const sheets = useMemo(() => setOrder(elementsOfKind(model.elements, 'sheet').filter((e) => !e.deleted)), [model])
@@ -452,6 +555,12 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
       const notSaved = await saveFirst(save)
       if (notSaved) return setError(notSaved)
       setBusy('Drawing the set…')
+      if (browser && !drawingSets) {
+        const result = await printBrowserSetPdf(browser, selected.map((sheet) => sheet.id))
+        toast.success(`Printed ${result.pages.length} sheet${result.pages.length === 1 ? '' : 's'} from Rev ${result.revision} (${result.fileName})`)
+        onCancel()
+        return
+      }
       const result = await printSetFrom(drawingSets, projectId, modelId, { sheets: list })
       if (result.status === 'refused') return setError(result.message)
       setSubmitted(selected.map((s) => s.number))
@@ -469,7 +578,11 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
       <SetDialogContent container={portal} className="max-h-[90vh] max-w-lg overflow-y-auto" data-testid="print-set-dialog">
         <SetDialogHeader>
           <SetDialogTitle>Print the set</SetDialogTitle>
-          <SetDialogDescription>One vector PDF at true scale, a page per sheet, from the last saved revision. Printing doesn&apos;t issue; Issue set checks against this print.</SetDialogDescription>
+          <SetDialogDescription>
+            {browser && !drawingSets
+              ? 'Download one PDF at true scale from the saved model. This review copy stays on your device and does not issue the set.'
+              : 'One vector PDF at true scale, a page per sheet, from the last saved revision. Printing doesn’t issue. Issue set checks against this print.'}
+          </SetDialogDescription>
         </SetDialogHeader>
         {sheets.length === 0 ? (
           <p className="text-sm">This model has no sheets yet. Make one with + in Views and sheets.</p>
@@ -490,7 +603,7 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
         ) : (
           <div className="flex flex-col gap-3">
             <PrePrintQualityGate model={model} />
-            <SheetPicker sheets={sheets} picked={picked} disabled={busy !== null} onChange={setPicked} />
+            <SheetPicker download={!!browser && !drawingSets} sheets={sheets} picked={picked} disabled={busy !== null} onChange={setPicked} />
           </div>
         )}
         {save.pending > 0 && !printed && <p className="text-xs text-muted-foreground">{save.pending} of your changes {save.pending === 1 ? "isn't" : "aren't"} saved yet; the set prints once they are.</p>}
@@ -498,7 +611,7 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
         <SetDialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={busy !== null}>{printed ? 'Done' : 'Cancel'}</Button>
           {!printed && (
-            <Button onClick={() => void run()} disabled={busy !== null || selected.length === 0} data-testid="print-set-confirm">
+            <Button onClick={() => void run()} disabled={busy !== null || selected.length === 0 || duplicatePrintedSheetNumberMessage(selected) !== null} data-testid="print-set-confirm">
               {busy ? <Spinner data-icon="inline-start" /> : <Printer data-icon="inline-start" />}
               {busy ?? 'Print set'}
             </Button>
@@ -538,13 +651,23 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
   const sheets = useMemo(() => setOrder(elementsOfKind(model.elements, 'sheet').filter((e) => !e.deleted)), [model])
   const [picked, setPicked] = useState<Set<string>>(() => new Set(sheets.map((s) => s.id)))
   const [issueError, setIssueError] = useState<string | null>(null)
+  const [purpose, setPurpose] = useState<'standard' | 'decision' | 'record'>('standard')
+  const [recordSourceKind, setRecordSourceKind] = useState<'as_built' | 'version'>('as_built')
+  const [recordVersionName, setRecordVersionName] = useState('')
+  const [signingMode, setSigningMode] = useState<RecordSetSigningMode>('ml-dsa-87')
   const [name, setName] = useState('Issued for permit')
   const [addRow, setAddRow] = useState(true)
   const [revNumber, setRevNumber] = useState(() => nextRevisionNumber(sheets))
   const [revDate, setRevDate] = useState(today)
   const [revText, setRevText] = useState('ISSUED FOR PERMIT')
+  const nameEdited = useRef(false)
+  const revTextEdited = useRef(false)
   const [accepted, setAccepted] = useState(false)
   const qualityReport = useMemo(() => runPrePrintQualityGate(model), [model])
+  const [qualityAcceptance, setQualityAcceptance] = useState<QualityAcceptance>(null)
+  const qualityOk = qualityAccepted(qualityReport, model.revision, qualityAcceptance)
+  const acceptQuality = (yes: boolean) =>
+    setQualityAcceptance(!yes ? null : qualityReport ? { errors: new Set(qualityReport.errors.map(errorShown)) } : { unfinishedAt: model.revision })
   const [issued, setIssued] = useState<IssuedSet | null>(null)
   const [submitted, setSubmitted] = useState<readonly string[]>([])
   const [verifyIssue, setVerifyIssue] = useState<string | null>(null)
@@ -595,6 +718,10 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
         setFailure(null)
         setAnswer({ status: next, request })
         if (!revTyped.current) setRevNumber(check.nextRevision)
+        const firstSavedVersion = check.sourceInfo?.savedVersions[0]?.name
+        if (firstSavedVersion) {
+          setRecordVersionName((prev) => prev || firstSavedVersion)
+        }
         setAccepted(false)
       } catch (err) {
         console.error('[IssueSetDialog] checking the set failed', err)
@@ -616,6 +743,51 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
   const error = checkError ?? issueError
   const loading = current || checkError || selected.length === 0 ? null : pending > 0 ? 'Waiting for your edits to save…' : 'Checking the set…'
   const differs = ready && ready.comparison.status !== 'matches_print'
+  const isRecordSet = purpose === 'record'
+  const isDecisionIssue = purpose === 'decision'
+  const recordSetSource = useMemo<RecordSetSource>(
+    () => (recordSourceKind === 'as_built' ? { kind: 'as_built' } : { kind: 'version', name: recordVersionName.trim() }),
+    [recordSourceKind, recordVersionName],
+  )
+  const recordSourceCheck = useMemo(() => {
+    if (!isRecordSet || !ready) return null
+    if (recordSourceKind === 'version' && !recordVersionName.trim()) {
+      return { ok: false, status: 'version_not_found' as const, reason: 'Select or enter a saved version name to issue a record set from.' }
+    }
+    if (!ready.sourceInfo) {
+      return { ok: false, status: 'unverified' as const, reason: 'This host did not report copy provenance; record sets require an as-built copy or verified saved version.' }
+    }
+    return checkRecordSetSource(recordSetSource, {
+      lineageRole: ready.sourceInfo.lineageRole,
+      lineageName: ready.sourceInfo.lineageName,
+      savedVersions: ready.sourceInfo.savedVersions,
+      modelRevision: ready.revision,
+    })
+  }, [isRecordSet, ready, recordSourceKind, recordVersionName, recordSetSource])
+  const recordCheckSheet = useMemo(
+    () => (isRecordSet ? selected.find((s) => sheetHoldsRecordSetCheck(model, s.id)) ?? null : null),
+    [isRecordSet, selected, model],
+  )
+  const recordSigningUnavailable = isRecordSet && ready?.recordSetSigningAvailable === false
+    ? 'This host runtime cannot produce ML-DSA-87 signatures (requires Node 24.7+).'
+    : null
+  const switchPurpose = (next: 'standard' | 'decision' | 'record') => {
+    setPurpose(next)
+    setIssueError(null)
+    if (!nameEdited.current) {
+      setName(next === 'record' ? 'As-built record set' : next === 'decision' ? 'Issued for decision' : 'Issued for permit')
+    }
+    if (!revTextEdited.current) {
+      setRevText(next === 'record' ? 'AS-BUILT RECORD SET' : next === 'decision' ? 'ISSUED FOR DECISION' : 'ISSUED FOR PERMIT')
+    }
+    if (next === 'record') {
+      setPicked((prev) => {
+        const filtered = [...prev].filter((id) => !sheetHoldsRecordSetCheck(model, id))
+        if (filtered.length === prev.size || filtered.length === 0) return prev
+        return new Set(filtered)
+      })
+    }
+  }
   const issue = async () => {
     if (!ready || !current || busy || reason !== null) return
     setBusy(true)
@@ -627,6 +799,7 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
         ...(list ? { sheets: list } : {}),
         ...(addRow ? { addRevision: { number: revNumber.trim(), date: revDate.trim(), description: revText.trim() } } : {}),
         ...(differs ? { acceptChangesSincePrint: accepted } : {}),
+        ...(isRecordSet ? { purpose: 'record' as const, recordSet: { source: recordSetSource, signingMode } } : isDecisionIssue ? { purpose: 'decision' as const } : {}),
       })
       if (result.status === 'issued' || result.status === 'already_issued') {
         setSubmitted(ready.sheets.map((s) => s.number))
@@ -646,7 +819,15 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
   }
   const rowMissing = addRow && (!revNumber.trim() || !revDate.trim() || !revText.trim())
   const codeBlocked = status?.codeCheck && !status.codeCheck.ok ? status.codeCheck.words : null
-  const reason = !canIssue ? blockedReason : !ready ? null : selected.length === 0 ? 'Pick at least one sheet.' : codeBlocked ? `${codeBlocked}. Each signer opens the sheet and chooses Re-check and sign, or Override with a reason.` : !name.trim() ? 'Name the issue.' : rowMissing ? 'The revision row needs a number, a date and a description.' : differs && !accepted ? 'Print the set again, or confirm you checked the sheets that changed.' : null
+  const recordBlocked = isRecordSet
+    ? (recordSigningUnavailable
+      ?? (recordCheckSheet ? `Sheet ${recordCheckSheet.number} holds a record set check table; uncheck it before issuing a record set.` : null)
+      ?? (recordSourceCheck && !recordSourceCheck.ok ? recordSourceCheck.reason : null))
+    : null
+  const qualityBlocked = qualityOk ? null : !qualityReport
+    ? "The model check couldn't finish. Tick the box under that message to issue anyway."
+    : `The model check found ${qualityReport.errors.length} ${qualityReport.errors.length === 1 ? 'error' : 'errors'}. Fix or review ${qualityReport.errors.length === 1 ? 'it' : 'them'}, then tick the box under the quality gate to issue anyway.`
+  const reason = !canIssue ? blockedReason : !ready ? null : selected.length === 0 ? 'Pick at least one sheet.' : codeBlocked ? `${codeBlocked}. Each signer opens the sheet and chooses Re-check and sign, or Override with a reason.` : recordBlocked ? recordBlocked : qualityBlocked ? qualityBlocked : !name.trim() ? 'Name the issue.' : rowMissing ? 'The revision row needs a number, a date and a description.' : differs && !accepted ? 'Print the set again, or confirm you checked the sheets that changed.' : null
   /** A reason from the last answer keeps its line while the next is worked out, so a scrolled dialog doesn't shift. */
   const reasonHidden = canIssue && selected.length > 0 && !current
 
@@ -662,20 +843,102 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
           </SetDialogDescription>
         </SetDialogHeader>
         {issued ? (
-          <div className="flex flex-col gap-2 text-sm" data-testid="issue-set-result">
+          <div className="flex flex-col gap-3 text-sm" data-testid="issue-set-result">
             <p>{issued.message}</p>
             <SetPages action="Issued" revision={issued.revision} pages={issued.sheets} requested={submitted} />
-            <Button asChild variant="outline" className="self-start">
-              <a href={issued.downloadUrl} target="_blank" rel="noopener noreferrer" data-testid="issue-set-download">
-                <Download data-icon="inline-start" />
-                Open the issued PDF
-              </a>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" size="sm">
+                <a href={issued.downloadUrl} target="_blank" rel="noopener noreferrer" data-testid="issue-set-download">
+                  <Download data-icon="inline-start" />
+                  Open the issued PDF
+                </a>
+              </Button>
+              {issued.recordSet && (
+                <>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={issued.recordSet.manifestUrl} target="_blank" rel="noopener noreferrer" data-testid="record-set-manifest-download">
+                      <Download data-icon="inline-start" />
+                      Record manifest (JSON)
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={issued.recordSet.signatureUrl} target="_blank" rel="noopener noreferrer" data-testid="record-set-signature-download">
+                      <Download data-icon="inline-start" />
+                      Signature envelope
+                    </a>
+                  </Button>
+                </>
+              )}
+            </div>
+            {issued.recordSet && (
+              <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3 text-xs" data-testid="record-set-signed-receipt">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="default" data-testid="record-set-signed-badge">
+                    <ShieldCheck className="mr-1 size-3.5" aria-hidden />
+                    {issued.recordSet.verified ? 'Signed' : 'Unverified'} · {issued.recordSet.alg.toUpperCase()}
+                  </Badge>
+                  <span className="font-medium">{issued.recordSet.signer.displayName ?? issued.recordSet.signer.subject}</span>
+                  <span className="text-muted-foreground">{when(issued.recordSet.signedAt)}</span>
+                </div>
+                <p className="font-mono text-[11px] text-muted-foreground break-all" title={issued.recordSet.manifestDigest} data-testid="record-set-manifest-digest">
+                  Manifest digest: {issued.recordSet.manifestDigest.slice(0, 32)}…
+                </p>
+                {issued.recordSet.deliverableRows.length > 0 && (
+                  <div className="flex flex-col gap-1 pt-1" data-testid="deliverable-matrix-signed-rows">
+                    <p className="font-medium text-foreground">Deliverable matrix</p>
+                    <Table>
+                      <TableCaption className="sr-only">Deliverable matrix signed record set rows</TableCaption>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="h-7 px-2 text-[11px]">Sheet</TableHead>
+                          <TableHead className="h-7 px-2 text-[11px]">Standing</TableHead>
+                          <TableHead className="h-7 px-2 text-[11px]">Algorithm</TableHead>
+                          <TableHead className="h-7 px-2 text-[11px]">Digest</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {issued.recordSet.deliverableRows.map((row) => (
+                          <TableRow key={`${row.phase}:${row.discipline}:${row.deliverable}`}>
+                            <TableCell className="px-2 py-1 text-[11px] font-medium">{row.sheetNumber ?? row.label}</TableCell>
+                            <TableCell className="px-2 py-1 text-[11px]">
+                              <Badge variant={row.status === 'signed' ? 'default' : 'outline'} className="text-[10px]">
+                                {row.status === 'signed' ? 'Signed' : row.status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="px-2 py-1 text-[11px]">{row.alg ? row.alg.toUpperCase() : '—'}</TableCell>
+                            <TableCell className="px-2 py-1 font-mono text-[10px] text-muted-foreground">
+                              {row.manifestDigest ? `${row.manifestDigest.slice(0, 19)}…` : '—'}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </div>
+            )}
+            {issued.sheetFiles && issued.sheetFiles.length > 0 && (
+              <div className="flex flex-col gap-1.5" data-testid="issued-sheet-pdfs">
+                <p className="text-xs font-medium text-muted-foreground">Per-sheet PDFs ({issued.sheetFiles.length})</p>
+                <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto rounded-md border p-2 text-xs">
+                  {issued.sheetFiles.map((sf) => (
+                    <li key={sf.sheetId} className="flex flex-wrap items-center justify-between gap-2">
+                      <a className="font-medium underline" href={sf.downloadUrl} target="_blank" rel="noopener noreferrer">
+                        {sf.number} — {sf.title}
+                      </a>
+                      <span className="font-mono text-[10px] text-muted-foreground" title={`sha512:${sf.sha512}`}>
+                        sha512:{sf.sha512.slice(0, 12)}…
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {/* V10: each sheet's Verify page and own PDF. */}
             {IssuedSheetLinks ? (
               <IssuedSheetLinks modelRef={projectId} issueId={issued.issueId} />
             ) : (
-              <p className="text-xs text-muted-foreground" data-testid="issued-sheet-links-unavailable">{NO_ISSUED_SHEET_LINKS}</p>
+              !issued.sheetFiles?.length && <p className="text-xs text-muted-foreground" data-testid="issued-sheet-links-unavailable">{NO_ISSUED_SHEET_LINKS}</p>
             )}
           </div>
         ) : loading && !ready && !failure ? (
@@ -685,6 +948,7 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
             <PrePrintQualityGate
               model={model}
               report={qualityReport}
+              acceptance={{ accepted: qualityOk, disabled: busy, onChange: acceptQuality }}
             />
             {/* The last answer keeps its space while the next one is worked out, so the sheet list below doesn't move under the pointer. */}
             <div className="relative" aria-busy={loading !== null}>
@@ -729,8 +993,113 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
               </div>
             </div>
             <Field>
+              <FieldLabel>Issue purpose</FieldLabel>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={purpose}
+                disabled={busy}
+                onValueChange={(v) => (v === 'standard' || v === 'decision' || v === 'record') && switchPurpose(v)}
+                data-testid="issue-purpose-toggle"
+              >
+                <ToggleGroupItem value="standard" data-testid="issue-purpose-standard">Standard issue</ToggleGroupItem>
+                <ToggleGroupItem value="decision" data-testid="issue-purpose-decision">Issued for decision</ToggleGroupItem>
+                <ToggleGroupItem value="record" data-testid="issue-purpose-record">As-built record set</ToggleGroupItem>
+              </ToggleGroup>
+              <FieldDescription>
+                {isRecordSet
+                  ? 'Issues per-sheet PDFs with sha512 digests and signs the record-set manifest on the host (never the live model, never by an agent).'
+                  : isDecisionIssue
+                    ? 'Issues a go/no-go decision record (such as a site summary) through the drawing-set flow, recorded in issue history as Issued for decision.'
+                    : 'Standard drawing-set issue for review, bid, or permit.'}
+              </FieldDescription>
+            </Field>
+            {isRecordSet && (
+              <div className="flex flex-col gap-3 rounded-md border bg-muted/20 p-3" data-testid="record-set-source-section">
+                <Field>
+                  <FieldLabel>Record set source</FieldLabel>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={recordSourceKind}
+                    disabled={busy}
+                    onValueChange={(v) => (v === 'as_built' || v === 'version') && setRecordSourceKind(v)}
+                    data-testid="record-set-source-toggle"
+                  >
+                    <ToggleGroupItem value="as_built" data-testid="record-source-as-built">As-built copy</ToggleGroupItem>
+                    <ToggleGroupItem value="version" data-testid="record-source-version">Named saved version</ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
+                {recordSourceKind === 'version' && (
+                  <Field>
+                    <FieldLabel htmlFor="is-record-version">Saved version</FieldLabel>
+                    {ready.sourceInfo && ready.sourceInfo.savedVersions.length > 0 ? (
+                      <select
+                        id="is-record-version"
+                        disabled={busy}
+                        value={recordVersionName}
+                        onChange={(e) => setRecordVersionName(e.target.value)}
+                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs"
+                        data-testid="record-version-select"
+                      >
+                        {ready.sourceInfo.savedVersions.map((v) => (
+                          <option key={`${v.name}:${v.revision}`} value={v.name}>
+                            {v.name} (Rev {v.revision})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Input
+                        id="is-record-version"
+                        disabled={busy}
+                        value={recordVersionName}
+                        placeholder="Saved version name"
+                        onChange={(e) => setRecordVersionName(e.target.value)}
+                        data-testid="record-version-input"
+                      />
+                    )}
+                  </Field>
+                )}
+                {recordSourceCheck && (
+                  <Alert
+                    variant={recordSourceCheck.ok ? 'default' : 'destructive'}
+                    data-testid="record-set-source-check"
+                    data-status={recordSourceCheck.status}
+                  >
+                    <AlertTitle>{recordSourceCheck.ok ? 'Source provenance verified' : 'As-built source check blocked'}</AlertTitle>
+                    <AlertDescription>
+                      {recordSourceCheck.ok
+                        ? recordSourceKind === 'as_built'
+                          ? `Verified as-built copy${ready.sourceInfo?.lineageName ? ` ("${ready.sourceInfo.lineageName}")` : ''}.`
+                          : `Verified saved version "${recordVersionName.trim()}" at Rev ${ready.revision}.`
+                        : recordSourceCheck.reason}
+                    </AlertDescription>
+                  </Alert>
+                )}
+                <Field>
+                  <FieldLabel>Signature algorithm (human host signing)</FieldLabel>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={signingMode}
+                    disabled={busy}
+                    onValueChange={(v) => (v === 'ml-dsa-87' || v === 'es384+ml-dsa-87') && setSigningMode(v)}
+                    data-testid="record-set-signing-mode"
+                  >
+                    <ToggleGroupItem value="ml-dsa-87" data-testid="record-alg-mldsa">ML-DSA-87 (CNSA 2.0)</ToggleGroupItem>
+                    <ToggleGroupItem value="es384+ml-dsa-87" data-testid="record-alg-interim">Interim P-384 + ML-DSA-87</ToggleGroupItem>
+                  </ToggleGroup>
+                  <FieldDescription>
+                    {signingMode === 'ml-dsa-87'
+                      ? 'Preferred CNSA 2.0 host signature with NIST FIPS 204 ML-DSA-87.'
+                      : 'CNSA 1.0 interim P-384 (ES384) signature paired with a mandatory server-side ML-DSA-87 counter-signature.'}
+                  </FieldDescription>
+                </Field>
+              </div>
+            )}
+            <Field>
               <FieldLabel htmlFor="is-name">Issue</FieldLabel>
-              <Input id="is-name" disabled={busy} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+              <Input id="is-name" disabled={busy} value={name} maxLength={120} onChange={(e) => { nameEdited.current = true; setName(e.target.value) }} />
               <FieldDescription>Prints as the PDF title, e.g. Issued for permit, Bid set, Addendum 1.</FieldDescription>
             </Field>
             <Field orientation="horizontal">
@@ -749,7 +1118,7 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="is-desc">Description</FieldLabel>
-                  <Input id="is-desc" disabled={busy} value={revText} maxLength={80} onChange={(e) => setRevText(e.target.value)} />
+                  <Input id="is-desc" disabled={busy} value={revText} maxLength={80} onChange={(e) => { revTextEdited.current = true; setRevText(e.target.value) }} />
                 </Field>
               </div>
             )}
@@ -763,11 +1132,32 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
             {status && status.history.issues.length > 0 && (
               <FieldSet>
                 <FieldLegend variant="label">Earlier issues</FieldLegend>
-                <ul className="flex flex-col gap-1 text-xs" data-testid="issue-history">
+                <ul className="flex flex-col gap-1.5 text-xs" data-testid="issue-history">
                   {status.history.issues.map((i) => (
-                    <li key={i.issueId}>
+                    <li key={i.issueId} className="flex flex-wrap items-center gap-1.5">
                       <a className="underline" href={i.downloadUrl} target="_blank" rel="noopener noreferrer">{i.name}</a>, Rev {i.modelRevision}, {when(i.issuedAt)}
                       {i.issuedByName ? ` by ${i.issuedByName}` : ''} ({i.sheets.length} sheet{i.sheets.length === 1 ? '' : 's'})
+                      {i.purpose === 'decision' && (
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]" data-testid="history-decision-issue-badge">
+                          Issued for decision
+                        </Badge>
+                      )}
+                      {i.recordSet && (
+                        <>
+                          <Badge variant="default" className="px-1.5 py-0 text-[10px]" data-testid="history-record-set-badge">
+                            {i.recordSet.verified ? 'Signed' : 'Unverified'} · {i.recordSet.alg.toUpperCase()}
+                          </Badge>
+                          <span className="font-mono text-[10px] text-muted-foreground" title={i.recordSet.manifestDigest}>
+                            {i.recordSet.manifestDigest.slice(0, 19)}…
+                          </span>
+                          {i.recordSetManifestUrl && (
+                            <a className="underline text-muted-foreground" href={i.recordSetManifestUrl} target="_blank" rel="noopener noreferrer">Manifest</a>
+                          )}
+                          {i.recordSetSignatureUrl && (
+                            <a className="underline text-muted-foreground" href={i.recordSetSignatureUrl} target="_blank" rel="noopener noreferrer">Signature</a>
+                          )}
+                        </>
+                      )}
                       {/* V10: the issue's Verify pages, on demand. */}
                       {IssuedSheetLinks && (
                         <Button variant="link" size="sm" onClick={() => setVerifyIssue(verifyIssue === i.issueId ? null : i.issueId)} aria-expanded={verifyIssue === i.issueId} data-testid="issue-history-verify">
@@ -796,8 +1186,8 @@ function ModelIssueSetDialog({ projectId, modelId, model, save, canIssue, blocke
           <Button variant="outline" onClick={onCancel} disabled={busy}>{issued ? 'Done' : 'Cancel'}</Button>
           {!issued && (
             <Button onClick={() => void issue()} disabled={busy || !current || !ready || reason !== null} title={reasonHidden ? undefined : reason ?? undefined} data-testid="issue-set-confirm">
-              {busy ? <Spinner data-icon="inline-start" /> : <Stamp data-icon="inline-start" />}
-              {busy ? 'Issuing…' : 'Issue set'}
+              {busy ? <Spinner data-icon="inline-start" /> : isRecordSet ? <ShieldCheck data-icon="inline-start" /> : <Stamp data-icon="inline-start" />}
+              {busy ? 'Issuing…' : isRecordSet ? 'Issue & sign record set' : 'Issue set'}
             </Button>
           )}
         </SetDialogFooter>

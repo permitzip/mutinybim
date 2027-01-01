@@ -50,6 +50,8 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     models = startInMemoryModelServer({ branches: true, seededModelsOnly: true, merges: MERGE_REVIEWS });
     await models.seed(starterModel(model_id));
     const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+    // Build the isolated runner before the first time-limited MCP call.
+    expect(await local.runner({}).availability()).toMatchObject({ ok: true });
     // The shipped elicitation gate, with a person who says yes and is counted.
     const inner = elicitationApproval();
     const gate: ApprovalGate = {
@@ -107,6 +109,27 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
   let onA = "";
   let onB = "";
 
+  it("binds an unattended Main merge to its own grant, source, project and action", async () => {
+    const merge: ApprovalProposal = {
+      tool: "bim_apply_output", tier: "ask_every_time", summary: "Land roof changes",
+      projectId: "p", modelId: model_id + "~roof", approvesBranchMerge: true,
+      branchRule: { projectId: "p", baseModelId: model_id, branchId: "roof", approvals: "none_including_merges", mainAction: "approve_merge" },
+    };
+    const rule = merge.branchRule!;
+    const confirm = jest.fn(async () => "declined" as const);
+    const gate = elicitationApproval();
+    expect(await gate.decide({}, merge, { confirm })).toEqual({ approved: true, by: "branch_rule" });
+    expect(confirm).not.toHaveBeenCalled();
+    for (const mismatch of [
+      { modelId: model_id }, { modelId: model_id + "~other" }, { projectId: "another" },
+      { branchRule: { ...rule, approvals: "none" } }, { branchRule: { ...rule, mainAction: "propose_merge" } },
+      { submitsBranchReview: true }, { pullComment: true }, { changesBranchApprovals: true },
+      { changesBranchReviewRules: true }, { exportDetails: ["file"] }, { confirmsQuestionDecision: true },
+    ] as const) expect(branchRuleApplies({ ...merge, ...mismatch })).toBe(false);
+    expect((await gate.decide({}, { ...merge, branchRule: { ...rule, approvals: "none" } }, { confirm })).approved).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
   it("lands ordinary branch work without a card, edits of any size and deletes included; Main still asks", async () => {
     const created = await applyCounting(await preview(script('branches.create(ctx, { name: "Architect A" });'), { branch: "main" }));
     expect(created.result).toMatchObject({ status: "saved", branch_result: "started" });
@@ -137,6 +160,11 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     expect(branchRuleApplies({ ...approved, modelId: "elsewhere~" + approved.branchRule!.branchId })).toBe(false);
     expect(branchRuleApplies({ ...approved, projectId: "different-project" })).toBe(false);
     expect(branchRuleApplies({ ...approved, pullComment: true })).toBe(false);
+    const ownReview = { ...approved, pullComment: true as const, pullSourceBranchId: approved.branchRule!.branchId };
+    expect(branchRuleApplies(ownReview)).toBe(true);
+    expect(branchRuleApplies({ ...ownReview, pullSourceBranchId: "another" })).toBe(false);
+    expect(branchRuleApplies({ ...ownReview, approvesBranchMerge: true })).toBe(false);
+    expect(branchRuleApplies({ ...ownReview, exportDetails: ["file"] })).toBe(false);
     expect(branchRuleApplies({ ...approved, exportDetails: ["file"] })).toBe(false);
 
     const removal = await preview(script('ctx.edit({ type: "delete_elements", ids: ["lvl-a-0"], policy: "disconnect" });', "{ levels: true }"), { branch: "Architect A" });

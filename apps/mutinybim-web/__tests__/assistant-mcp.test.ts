@@ -17,7 +17,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { CORE_TOOLS, CORE_TOOL_BUDGET, PACK_CONTROL_TOOL, toolFamily } from "@permitzip/bim-mcp";
-import { AgentSession } from "@permitzip/bim-sync";
+import { asElementId } from "@permitzip/bim-kernel";
+import { AgentSession, SyncClient } from "@permitzip/bim-sync";
 import { WebSocket } from "ws";
 import { createUploads } from "../src/uploads";
 import { ifcReferences, placement, withIfcVersion } from "../src/ifc-references";
@@ -94,6 +95,10 @@ async function signInAssistant(cookie: string, resource = `${base}/mcp`, scope =
   expect(consent.status).toBe(200);
   const consentHtml = await consent.text();
   expect(consentHtml).toContain("Let “Test Assistant” use your models?");
+  if (scope === "models") {
+    expect(consentHtml).toContain("Only with your approval can it create a model, change company access or publish a public showcase.");
+    expect(consentHtml).not.toContain("can’t share or delete models");
+  }
   // The browser checks form-action on every redirect after Allow, and an assistant's callback can go on to its app scheme.
   expect(consent.headers.get("content-security-policy")).not.toContain("form-action");
   const allowed = await post("/oauth/authorize", { request: params.toString(), decision: "allow" }, cookie);
@@ -151,6 +156,93 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("a person saves several connections together and can approve one exact, read-only assistant proposal", async () => {
+  const cookie = await signUp("batch@example.test", "Batch");
+  const other = await signUp("other@example.test", "Other");
+  const first = await signInAssistant(cookie), second = await signInAssistant(cookie);
+  const client = await connect(first.access), peer = await connect(second.access);
+  const grants = await app!.db.assistantGrantsOf((await app!.db.userByEmail("batch@example.test"))!.id);
+  const a = grants.find(g => g.client_id === first.clientId)!.id;
+  const b = grants.find(g => g.client_id === second.clientId)!.id;
+  const run = async (who: Client, name: string, args: Record<string, unknown>) =>
+    JSON.parse(textOf(await who.callTool({ name, arguments: args }))) as Record<string, unknown>;
+  const settings = async (who: Client) => {
+    const info = await run(who, "bim_script_reference", { search: "assistant permissions" });
+    return (info.actions as { action: string; allowedWithoutAsking: boolean }[]).filter(r => r.allowedWithoutAsking).map(r => r.action).sort();
+  };
+  const endpoint = "/connect/permissions/review";
+  const submit = (form: URLSearchParams, session = cookie, origin = base) => fetch(base + endpoint, {
+    method: "POST", redirect: "manual", headers: { cookie: session, origin }, body: form,
+  });
+  const script = { key: "host.assistant-permissions", version: "1" };
+  const propose = async (values: Record<string, string>) => {
+    const result = await run(client, "bim_run_script", { model_id: "account", script, values });
+    expect(result).toMatchObject({ status: "previewed", nothing_changed: true });
+    expect(result.apply_with).toBeUndefined();
+    const url = new URL(String(result.reviewUrl));
+    expect(url.origin).toBe(base);
+    return url;
+  };
+  const review = (url: URL, session = cookie) => fetch(url, { headers: { cookie: session } });
+  const targets = (url: URL, ...ids: string[]) => {
+    const form = new URLSearchParams({ proposal: url.searchParams.get("review")! });
+    for (const id of ids) form.append("target", id);
+    return form;
+  };
+  try {
+    const form = { ["previous." + a]: "initial", ["allow." + a]: "cover",
+      ["previous." + b]: "initial", ["allow." + b]: "save", focus: a };
+    const response = await post("/connect/permissions", form, cookie);
+    expect(response.status).toBe(303);
+    expect(await (await review(new URL(response.headers.get("location")!, base))).text()).toContain("All changes saved");
+    expect(await settings(client)).toEqual(["cover"]);
+    expect(await settings(peer)).toEqual(["save"]);
+    expect((await post("/connect/permissions", form, cookie)).status).toBe(409);
+    expect((await post("/connect/permissions", form, other)).status).toBe(409);
+    expect(await run(client, "bim_check_output", { script })).toMatchObject({ ok: true });
+    expect(await run(client, "bim_run_script", { script, values: { actions: "unknown" } })).toMatchObject({ status: "refused" });
+    const preset = new URL("/connect?template=covers&scope=all", base);
+    const presetHtml = await (await review(preset)).text();
+    expect(presetHtml).toContain("All listed connections are selected");
+    expect(presetHtml).toContain("Change covers");
+    expect(presetHtml).not.toContain("Withdraw showcases");
+    expect(await settings(peer)).toEqual(["save"]);
+    const url = await propose({ scope: "all", actions: "cover,withdraw,unshare" });
+    expect((await review(url, other)).status).toBe(409);
+    const html = await (await review(url)).text();
+    expect(html).toContain("Approve selected connections");
+    expect(html).toContain("Withdraw showcases");
+    expect(html).toContain("Remove company view access");
+    const late = await signInAssistant(cookie);
+    const wrong = (await app!.db.assistantGrantsOf(grants[0]!.user_id)).find(g => g.client_id === late.clientId)!.id;
+    expect((await submit(targets(url, a, wrong))).status).toBe(409);
+    expect((await submit(targets(url, a, b), other)).status).toBe(409);
+    expect((await submit(targets(url, a, b), cookie, "https://other.example")).status).toBe(403);
+    expect(await settings(client)).toEqual(["cover"]);
+    expect(await settings(peer)).toEqual(["save"]);
+    expect((await submit(targets(url, a, b))).status).toBe(303);
+    expect((await submit(targets(url, a, b))).status).toBe(409);
+    expect(await settings(client)).toEqual(["cover", "unshare", "withdraw"]);
+    expect(await settings(peer)).toEqual(["cover", "save", "unshare", "withdraw"]);
+    const stale = await propose({ actions: "edit", scope: "all" });
+    const remove = await propose({ template: "cleanup", mode: "remove" });
+    expect((await submit(targets(remove, b))).status).toBe(409);
+    expect((await submit(targets(remove, a))).status).toBe(303);
+    expect((await submit(targets(stale, a, b))).status).toBe(409);
+    expect(await settings(client)).toEqual(["cover"]);
+    expect(await settings(peer)).toEqual(["cover", "save", "unshare", "withdraw"]);
+    const decline = await propose({ template: "showcase", scope: "choose" });
+    const no = targets(decline, a);
+    no.set("decline", "yes");
+    expect((await submit(no)).status).toBe(303);
+    expect((await submit(targets(decline, a))).status).toBe(409);
+    const revoked = await propose({ actions: "publish", scope: "all" });
+    await post("/connect/assistants/" + a + "/delete", {}, cookie);
+    expect((await submit(targets(revoked, b))).status).toBe(409);
+    expect(await settings(peer)).not.toContain("publish");
+  } finally { await client.close(); await peer.close(); }
+}, 120_000);
 
 test("discovery: /mcp asks for sign-in and names its metadata, which names this app's sign-in server", async () => {
   const bare = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{}" });
@@ -629,6 +721,38 @@ test("an approval's title names the model and what changes, never the model's id
   expect(approvalTitle({ summary: "save 2 part types (Fan, Coil) and the script version to the library", modelId: "", modelName: "your script library" })).toBe("Save 2 part types (Fan, Coil) and the script version to the library");
 });
 
+test("an assistant can find a shared model after 40 owned models and loses it when sharing ends", async () => {
+  const owner = await signUp("owner@example.test", "Alex");
+  const viewer = await signUp("viewer@example.test", "Bea");
+  const ownerId = (await app?.db.userByEmail("owner@example.test"))?.id;
+  const userId = (await app?.db.userByEmail("viewer@example.test"))?.id;
+  if (!app || !ownerId || !userId) throw new Error("Missing fixture accounts");
+  // Only the shared model needs a drawing. Fill the first page with catalog rows.
+  for (let i = 0; i < 40; i++) {
+    await app.db.createModel({ id: `m-owned-${i}`, ownerId: userId, name: `Office ${i}` });
+  }
+  const modelId = await makeModel(owner, "Shared hall");
+  await app.db.share({ modelId, userId, role: "view", invitedBy: ownerId });
+  const { access } = await signInAssistant(viewer);
+  const client = await connect(access);
+  const summary = (model_id: string) => client.callTool({ name: "bim_model_summary", arguments: { model_id } });
+  try {
+    const first = textOf(await summary("list"));
+    expect(first.match(/Office /g)).toHaveLength(40);
+    expect(first).not.toContain(modelId);
+    expect(first).toContain("list:2");
+    expect(client.getInstructions()).toContain("list:2");
+    const second = textOf(await summary("list:2"));
+    expect(second).toContain(`Shared hall (model_id ${modelId}, view only, shared by Alex)`);
+    expect(second).not.toMatch(/Office |list:3/);
+    expect((await summary(modelId)).isError).toBeFalsy();
+    await app.db.unshare(modelId, userId, ownerId);
+    expect(textOf(await summary("list"))).not.toContain("list:2");
+    expect(textOf(await summary("list:2"))).toContain('model_id "list"');
+    expect((await summary(modelId)).isError).toBe(true);
+  } finally { await client.close(); }
+}, 30_000);
+
 test("an assistant lists East plant once and reads its new role in the same session", async () => {
   const alex = await signUp("alex@example.test", "Alex");
   const bea = await signUp("bea@example.test", "Bea");
@@ -818,6 +942,153 @@ test("two teams, an overlapping member and an invited reviewer keep their exact 
   }
 }, 30_000);
 
+test("hosted upload folders filter reads and approve each shared Files change against current access and location", async () => {
+  await app?.close();
+  const plans = randomUUID(), restricted = randomUUID(), created = randomUUID();
+  const folders: { id: string; name: string; parent_id: string | null; audience: string }[] = [
+    { id: plans, parent_id: null, name: "Plans", audience: "all" },
+    { id: restricted, parent_id: null, name: "Internal", audience: "editors" },
+  ];
+  const files = Array.from({ length: 101 }, (_, index) => ({
+    id: randomUUID(), name: "Plan" + index + ".pdf", committed: true, size_bytes: 1024, category: "drawing",
+    storage_backend_id: "private-backend", folder_id: null as string | null, audience: "all",
+  }));
+  const file = files[0]!;
+  files.push({ ...file, id: randomUUID(), folder_id: restricted, name: "Confidential.pdf", audience: "editors" });
+  let model = "", ownerId = "";
+  const writes: string[] = [];
+  const fetchImpl: Fetch = async (input, init) => {
+    const { pathname, searchParams: query } = new URL(input);
+    if (pathname.endsWith("/storage_upload_folders")) return Response.json(folders);
+    if (pathname.endsWith("/storage_uploads")) {
+      const start = Number(query.get("offset"));
+      return Response.json(files.filter(f =>
+        (!query.has("id") || query.get("id") === "eq." + f.id) &&
+        (!query.has("audience") || query.get("audience") === "eq." + f.audience) &&
+        (!query.has("folder_id") || query.get("folder_id") === (f.folder_id ? "eq." + f.folder_id : "is.null")))
+        .slice(start, start + 101).map(f => ({ ...f, model_id: model })));
+    }
+    if (pathname.endsWith("/rpc/web_change_upload_folder")) {
+      const { p_user, p_model, p_change: c } = JSON.parse(String(init?.body)) as {
+        p_user: string; p_model: string; p_change: import("../src/upload-folders").FolderChange;
+      };
+      writes.push(c.action);
+      if (p_model !== model || p_user !== ownerId) return Response.json(null);
+      if (c.action === "create") {
+        folders.push({ id: created, parent_id: null, name: c.name, audience: c.audience });
+        return Response.json(created);
+      }
+      if (c.action === "file") {
+        if (file.id !== c.id || file.folder_id !== c.expectedParentId) return Response.json(null);
+        file.folder_id = c.parentId;
+      } else {
+        const folder = folders.find(row => row.id === c.id);
+        if (!folder) return Response.json(null);
+        if (c.action === "rename") folder.name = c.name;
+        if (c.action === "move") folder.parent_id = c.parentId;
+        if (c.action === "remove") folders.splice(folders.indexOf(folder), 1);
+      }
+      return Response.json(c.id);
+    }
+    return Response.json([]);
+  };
+  const backend = { url: "https://example.test", secretKey: "test", fetchImpl };
+  const uploads = createUploads(webRest(backend), { id: "test", managed: managedFiles(backend) });
+  app = createApp(config(Number(new URL(base).port)), {
+    editor: false, approvalWaitMs: 500, storage: context => ({ ...createLocalWebStorage(context), uploads }),
+  });
+  await app.listen();
+  const owner = await signUp("owner@example.test", "Owner"), viewer = await signUp("viewer@example.test", "Reader");
+  model = await makeModel(owner, "Files example");
+  ownerId = (await app.db.userByEmail("owner@example.test"))!.id;
+  const userId = (await app.db.userByEmail("viewer@example.test"))!.id;
+  const { access } = await signInAssistant(owner);
+  const prompts: string[] = [];
+  let accept = false, whileReviewing = () => {};
+  const client = await connect(access, "/mcp", message => {
+    prompts.push(message);
+    whileReviewing();
+    return accept ? "accept" : "decline";
+  });
+  const reader = await connect((await signInAssistant(viewer)).access, "/mcp", async () => {
+    await app?.db.unshare(model, userId, ownerId);
+    return "accept" as const;
+  });
+  const other = await connect((await signInAssistant(owner)).access);
+  try {
+    const call = async (name: string, args: Record<string, unknown>, who = client) =>
+      JSON.parse(textOf(await who.callTool({ name, arguments: args })));
+    const tools = await client.listTools();
+    expect(tools.nextCursor).toBeUndefined();
+    expect(tools.tools.map(t => t.name)).toEqual([...CORE_TOOLS, PACK_CONTROL_TOOL]);
+    expect(tools.tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
+    expect(client.getInstructions()).toContain("upload-folders");
+    const { script } = await call("bim_script_reference", { topic: "upload-folders" });
+    expect(script).toEqual({ key: "host.upload-folders", version: "1" });
+    for (const search of ["file folders", "document folders", "list uploaded files", "move file to folder", "create a folder", "rename folder", "remove empty folder", "organize files"]) {
+      expect(await call("bim_script_reference", { search })).toMatchObject({ script, preview: { tool: "bim_run_script" } });
+    }
+    const target = { model_id: model, branch: "main", script };
+    const run = (values: object, who = client) => call("bim_run_script", { ...target, values }, who);
+    const apply = (args: Record<string, unknown>, who = client) => call("bim_apply_output", args, who);
+    expect(await call("bim_check_output", target)).toMatchObject({ ok: true });
+    expect(await run({}, reader)).toMatchObject({ status: "refused" });
+    expect(await run({})).toMatchObject({ canEdit: true, folders: [{ id: plans }, { id: restricted }] });
+    expect(await app.db.share({ modelId: model, userId, invitedBy: ownerId, role: "view" })).toBe(true);
+    const visible = await run({}, reader);
+    expect(visible).toMatchObject({ canEdit: false, nextPage: 1, folders: [{ id: plans }] });
+    expect(visible.files).toHaveLength(100);
+    expect(JSON.stringify(visible)).not.toMatch(/Internal|Confidential|backend/i);
+    expect(await run({ page: 1 }, reader)).toMatchObject({ nextPage: null, files: [{ name: "Plan100.pdf", canOpenPdf: true, parentId: null }] });
+    expect(await run({ folderId: restricted }, reader)).toMatchObject({ status: "refused" });
+    const create = { action: "create", name: "Drawings", parentId: "root", audience: "all" };
+    expect(await run(create, reader)).toMatchObject({ status: "refused" });
+    expect(await call("bim_run_script", { ...target, branch: "other", values: create })).toMatchObject({ status: "refused" });
+    const preview = await run(create);
+    expect(preview).toMatchObject({ status: "preview", nothing_changed: true, apply_with: { args: { approval: "ask_every_time" } } });
+    const args = preview.apply_with.args;
+    expect(await apply(args, other)).toMatchObject({ status: "refused" });
+    expect(await apply({ ...args, values: { ...create, name: "Changed" } })).toMatchObject({ status: "refused" });
+    expect(prompts).toHaveLength(0);
+    expect(await apply(args)).toMatchObject({ status: "refused" });
+    expect(prompts[0]).toMatch(/Drawings.*all branches/s);
+    expect(writes).toEqual([]);
+    accept = true;
+    expect(await apply((await run(create)).apply_with.args)).toMatchObject({ status: "saved", id: created });
+    const move = { action: "file", id: file.id, parentId: created, expectedParentId: "root" };
+    expect(await run({ ...move, parentId: restricted })).toMatchObject({ status: "refused" });
+    expect(await run({ ...move, expectedParentId: plans })).toMatchObject({ status: "refused" });
+    expect(await run({ action: "rename", id: plans, expectedName: "Old", name: "Issued" })).toMatchObject({ status: "refused" });
+    const stale = await run(move);
+    whileReviewing = () => { file.folder_id = plans; };
+    expect(await apply(stale.apply_with.args)).toMatchObject({ status: "refused" });
+    expect(writes).toEqual(["create"]);
+    file.folder_id = null;
+    whileReviewing = () => {};
+    const fresh = await run(move);
+    const resumed = await connect(access, "/mcp", () => "accept");
+    try {
+      expect(await apply(fresh.apply_with.args, resumed)).toMatchObject({ status: "saved", id: file.id });
+      expect(await run({ folderId: created }, resumed)).toMatchObject({ files: [{ id: file.id, parentId: created }] });
+    } finally { await resumed.close(); }
+    expect(await apply(fresh.apply_with.args)).toMatchObject({ status: "refused" });
+    expect(await run({ action: "remove", id: created, expectedName: "Drawings" })).toMatchObject({ status: "refused" });
+    for (const change of [
+      { action: "rename", id: plans, expectedName: "Plans", name: "Issued" },
+      { action: "move", id: plans, expectedParentId: "root", parentId: created },
+      { action: "remove", id: plans, expectedName: "Issued" },
+    ]) {
+      expect(await apply((await run(change)).apply_with.args)).toMatchObject({ status: "saved", id: plans });
+    }
+    expect(await run({ folderId: "root" }, reader)).toMatchObject({ folders: [{ id: created }], nextPage: null });
+    expect(await app.db.share({ modelId: model, userId, invitedBy: ownerId, role: "edit" })).toBe(true);
+    const revoked = await run({ ...create, name: "Drafts" }, reader);
+    expect(await apply(revoked.apply_with.args, reader)).toMatchObject({ status: "refused" });
+    expect(await run({}, reader)).toMatchObject({ status: "refused" });
+    expect(writes).toEqual(["create", "file", "rename", "move", "remove"]);
+  } finally { await client.close(); await reader.close(); await other.close(); }
+}, 30_000);
+
 test("hosted PDF upload stores the checked bytes once, only after explicit approval for the named shared model", async () => {
   await app?.close();
   const original = await readFile(path.resolve("packages/bim-script/examples/fixtures/g19-synthetic-drawing.pdf"));
@@ -896,12 +1167,18 @@ test("hosted PDF upload stores the checked bytes once, only after explicit appro
     expect(await call(tool, args)).toMatchObject({ status: "refused" });
     expect(reserved).toBe("");
     accept = true;
-    const chunks = { name: "sample.pdf", totalBytes: String(original.length) };
+    const chunks = { name: "sample.pdf", totalBytes: String(original.length), expectedDigest: digest };
     const receiving = await call("bim_run_script", { ...target, values: { ...chunks, part0: values.part0 } });
     expect(receiving).toMatchObject({ status: "receiving", offset: "300" });
     const rest: Record<string, string> = { ...chunks, upload: receiving.upload, offset: receiving.offset };
     encoded.slice(400).match(/.{1,400}/g)?.forEach((part, index) => { rest["part" + index] = part; });
-    const next = (await call("bim_run_script", { ...target, values: rest })).apply_with.args;
+    // A client may open a new transport between any two chunks.
+    const continuation = await connect(access);
+    const finish = async () => {
+      try { return await call("bim_run_script", { ...target, values: rest }, continuation); }
+      finally { await continuation.close(); }
+    };
+    const next = (await finish()).apply_with.args;
     expect(next.values.digest).toBe(digest);
     // Some clients start a fresh MCP transport for every call. Only the original grant may finish a preview.
     const unrelated = jest.fn(() => "accept" as const);
@@ -1073,6 +1350,225 @@ test("hosted IFC placement pins Main, link, version and adjustment through appro
   } finally { await client.close(); await reader.close(); }
 }, 120000);
 
+test("hosted IFC link script lists model Files IFCs, previews without mutating, links through approval, and enforces access", async () => {
+  await app?.close();
+  const studioBytes = await readFile(new URL("../../../scripts/bim/studio.ifc", import.meta.url));
+  const corruptBytes = Buffer.from("not an ifc file at all");
+  const studioFileId = randomUUID();
+  const corruptFileId = randomUUID();
+  const pdfFileId = randomUUID();
+  const otherModelFileId = randomUUID();
+  const storedObjects = new Map<string, Uint8Array>([
+    [studioFileId + "/0", studioBytes],
+    [corruptFileId + "/0", corruptBytes],
+  ]);
+  let model = "";
+  let otherModel = "";
+  let saves = 0;
+  const refs: { revision: number; data: IfcReference }[] = [];
+
+  const fetchImpl: Fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const pathname = url.pathname;
+    if (pathname.endsWith("/rpc/web_upload_usage")) {
+      return Response.json({ quota: 100_000_000, used: studioBytes.length + corruptBytes.length, reserved: 0, categories: { ifc: studioBytes.length + corruptBytes.length } });
+    }
+    if (pathname.includes("/bucket/")) return Response.json({ public: false });
+    if (pathname.includes("/uploads/")) {
+      const key = pathname.split("/uploads/")[1] ?? "";
+      if (init?.method === "POST") {
+        if (storedObjects.has(key)) return new Response(null, { status: 409 });
+        storedObjects.set(key, Uint8Array.from(init.body as Uint8Array));
+        return Response.json({});
+      }
+      const bytes = storedObjects.get(key);
+      return bytes ? new Response(Buffer.from(bytes)) : new Response(null, { status: 404 });
+    }
+    if (pathname.endsWith("/storage_cleanup")) {
+      return Response.json({});
+    }
+    if (pathname.endsWith("/storage_uploads")) {
+      const m = url.searchParams.get("model_id");
+      const id = url.searchParams.get("id");
+      const audience = url.searchParams.get("audience");
+      const all = [
+        { id: studioFileId, model_id: model, size_bytes: studioBytes.length, name: "studio.ifc", category: "ifc", audience: "all", storage_backend_id: "test", committed: true },
+        { id: corruptFileId, model_id: model, size_bytes: corruptBytes.length, name: "broken.ifc", category: "ifc", audience: "all", storage_backend_id: "test", committed: true },
+        { id: pdfFileId, model_id: model, size_bytes: 512, name: "plan.pdf", category: "drawing", audience: "all", storage_backend_id: "test", committed: true },
+        { id: otherModelFileId, model_id: otherModel, size_bytes: studioBytes.length, name: "elsewhere.ifc", category: "ifc", audience: "all", storage_backend_id: "test", committed: true },
+      ];
+      return Response.json(all.filter((r) => (!m || "eq." + r.model_id === m) && (!id || "eq." + r.id === id) && (!audience || "eq." + r.audience === audience)));
+    }
+    if (pathname.endsWith("/web_ifc_references")) {
+      if (url.searchParams.get("model_id") !== "eq." + model) return Response.json([]);
+      const id = url.searchParams.get("id");
+      return Response.json(refs.filter((r) => !id || "eq." + r.data.id === id));
+    }
+    if (pathname.endsWith("/rpc/web_save_ifc")) {
+      const body = JSON.parse(String(init?.body)) as { p_model: string; p_id: string; p_revision: number; p_data: IfcReference };
+      if (body.p_model !== model) return Response.json(false);
+      const existing = refs.find((r) => r.data.id === body.p_id);
+      if (existing && existing.revision !== body.p_revision) return Response.json(false);
+      if (!existing && body.p_revision !== 0) return Response.json(false);
+      saves++;
+      if (existing) {
+        existing.revision++;
+        existing.data = body.p_data;
+      } else {
+        refs.push({ revision: 1, data: body.p_data });
+      }
+      return Response.json(true);
+    }
+    return Response.json([]);
+  };
+
+  const backend = { url: "https://example.test", secretKey: "test", fetchImpl };
+  const db = webRest(backend), managed = managedFiles(backend), uploads = createUploads(db, { id: "test", managed });
+  const ifc = ifcReferences(db, uploads, managed);
+  app = createApp(config(Number(new URL(base).port)), {
+    editor: false,
+    approvalWaitMs: 500,
+    storage: (context) => ({ ...createLocalWebStorage(context), uploads, ifc }),
+  });
+  await app.listen();
+  const owner = await signUp("owner-link@example.com", "Owner Link");
+  const viewer = await signUp("viewer-link@example.com", "Viewer Link");
+  model = await makeModel(owner, "Host Model");
+  otherModel = await makeModel(owner, "Other Model");
+  const ownerId = (await app.db.userByEmail("owner-link@example.com"))?.id;
+  const viewerId = (await app.db.userByEmail("viewer-link@example.com"))?.id;
+  if (!ownerId || !viewerId) throw new Error("Missing synthetic accounts");
+  expect(await app.db.share({ modelId: model, userId: viewerId, invitedBy: ownerId, role: "view" })).toBe(true);
+
+  const asked: string[] = [];
+  let responseMode: "accept" | "decline" | "cancel" = "accept";
+  const client = await connect((await signInAssistant(owner)).access, "/mcp", (message) => {
+    asked.push(message);
+    return responseMode;
+  });
+  const reader = await connect((await signInAssistant(viewer)).access);
+
+  try {
+    const tools = (await client.listTools()).tools;
+    expect(tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
+    for (const name of ["bim_run_script", "bim_apply_output"]) {
+      const schema = tools.find((t) => t.name === name)?.inputSchema;
+      expect(JSON.stringify(schema).includes("ifc-link")).toBe(true);
+    }
+    const call = async (name: string, args: Record<string, unknown>, who = client) =>
+      JSON.parse(textOf(await who.callTool({ name, arguments: args })));
+
+    const refHelp = await call("bim_script_reference", { topic: "ifc-link" });
+    expect(refHelp).toMatchObject({ script: { key: "host.ifc-link", version: "1" } });
+    const target = { branch: "main", model_id: model, script: refHelp.script };
+    expect(await call("bim_check_output", target)).toMatchObject({ ok: true });
+
+    // Owner and viewer both list only this model's IFCs; private model is refused for viewer.
+    expect(await call("bim_run_script", target)).toMatchObject({
+      canEdit: true,
+      files: [
+        { fileId: studioFileId, name: "studio.ifc", sizeBytes: studioBytes.length, linked: false, linkable: true },
+        { fileId: corruptFileId, name: "broken.ifc", sizeBytes: corruptBytes.length, linked: false, linkable: true },
+      ],
+    });
+    expect(await call("bim_run_script", target, reader)).toMatchObject({
+      canEdit: false,
+      files: expect.arrayContaining([expect.objectContaining({ fileId: studioFileId, linked: false })]),
+    });
+    expect(await call("bim_run_script", { ...target, model_id: otherModel }, reader)).toMatchObject({ status: "refused" });
+
+    // Refuses wrong-model file, non-IFC file, non-main branch, and viewer preview.
+    for (const bad of [
+      { ...target, values: { fileId: otherModelFileId } },
+      { ...target, values: { fileId: pdfFileId } },
+      { ...target, branch: "study", values: { fileId: studioFileId } },
+    ]) {
+      expect(await call("bim_run_script", bad)).toMatchObject({ status: "refused", nothing_changed: true });
+    }
+    expect(await call("bim_run_script", { ...target, values: { fileId: studioFileId } }, reader)).toMatchObject({ status: "refused", nothing_changed: true });
+
+    // Preview creates nothing and leaves model revision unchanged.
+    const revBefore = (await app.models.head(model))?.revision;
+    const preview = await call("bim_run_script", { ...target, values: { fileId: studioFileId, label: "Studio Arch", discipline: "architecture" } });
+    expect(preview).toMatchObject({
+      status: "preview",
+      nothing_changed: true,
+      file: { fileId: studioFileId, name: "studio.ifc", sizeBytes: studioBytes.length },
+      link: { label: "Studio Arch", discipline: "architecture" },
+    });
+    expect(saves).toBe(0);
+    expect(refs).toHaveLength(0);
+    expect((await app.models.head(model))?.revision).toBe(revBefore);
+
+    const { tool, args } = preview.apply_with;
+    // Viewer and tampered args refused before approval.
+    expect(await call(tool, args, reader)).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(await call(tool, { ...args, values: { fileId: studioFileId, label: "Tampered", discipline: "architecture" } })).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(asked).toHaveLength(0);
+
+    // Unanswered approval box leaves nothing linked and waits on /approvals/.
+    responseMode = "cancel";
+    const unanswered = await call(tool, args);
+    expect(unanswered).toMatchObject({ status: "refused", message: expect.stringContaining("/approvals/") });
+    expect(saves).toBe(0);
+
+    // Declined approval links nothing.
+    responseMode = "decline";
+    expect(await call(tool, args)).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(saves).toBe(0);
+
+    // Approved apply converts studio.ifc via shared ifcReferences and saves the link.
+    responseMode = "accept";
+    const saved = await call(tool, args);
+    expect(saved).toMatchObject({
+      status: "saved",
+      fileId: studioFileId,
+      name: "studio.ifc",
+      label: "Studio Arch",
+      discipline: "architecture",
+    });
+    expect(saves).toBe(1);
+    expect(refs).toHaveLength(1);
+    expect(await ifc.session(model)).toMatchObject([{ id: saved.referenceId, label: "Studio Arch", discipline: "architecture" }]);
+
+    // List now reports studio.ifc as linked; duplicate apply and duplicate preview are refused.
+    expect(await call("bim_run_script", target, reader)).toMatchObject({
+      files: expect.arrayContaining([
+        expect.objectContaining({
+          fileId: studioFileId,
+          linked: true,
+          linkedReferences: [expect.objectContaining({ referenceId: saved.referenceId, label: "Studio Arch", current: true })],
+        }),
+      ]),
+    });
+    expect(await call(tool, args)).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(await call("bim_run_script", { ...target, values: { fileId: studioFileId } })).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(saves).toBe(1);
+
+    // Corrupt IFC file returns a clear conversion failure without saving.
+    const badPreview = await call("bim_run_script", { ...target, values: { fileId: corruptFileId, label: "Broken" } });
+    const badApply = await call(badPreview.apply_with.tool, badPreview.apply_with.args);
+    expect(badApply).toMatchObject({ status: "refused", code: "conversion_failed", nothing_changed: true });
+    expect(saves).toBe(1);
+
+    // Revoking assistant grant during final revision load prevents the write.
+    const revokePreview = await call("bim_run_script", { ...target, values: { fileId: corruptFileId, label: "Revoked" } });
+    const host = app;
+    const head = host.models.headFor.bind(host.models);
+    jest.spyOn(host.models, "headFor").mockImplementationOnce(async (...ids) => {
+      const current = await head(...ids);
+      await host.db.deleteAssistantGrantsOf(ownerId);
+      return current;
+    });
+    const revoked = await call(revokePreview.apply_with.tool, revokePreview.apply_with.args);
+    expect(revoked).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(saves).toBe(1);
+  } finally {
+    await client.close();
+    await reader.close();
+  }
+}, 120000);
+
 test("hosted IFC summaries use each authorized model even during concurrent reads", async () => {
   await app?.close();
   const read = jest.fn(async (model: string, allowed: () => Promise<boolean>) => {
@@ -1084,6 +1580,8 @@ test("hosted IFC summaries use each authorized model even during concurrent read
     storage: context => ({
       ...createLocalWebStorage(context),
       ifc: { registrationEmpty: async () => false, revisions: async () => [], plans: async () => ({ backgrounds: [], skipped: [] }), surfaces: read, open: async () => null, reap: async () => {}, change: async () => null,
+        changeOutcome: async () => ({ ok: false as const, reason: "invalid" as const }),
+        conversionStatus: () => ({ busy: false, fileId: null }),
         isCurrentSource: async () => false,
         panel: async () => { throw new Error("Unexpected panel read"); }, session: async () => [] },
     }),
@@ -1104,6 +1602,24 @@ test("hosted IFC summaries use each authorized model even during concurrent read
     expect(read.mock.calls.map(c => c[0]).sort()).toEqual([a, b].sort());
   } finally { await client.close(); }
 }, 30000);
+
+test("an assistant's call never has the whole model written out and read back", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const { access } = await signInAssistant(cookie);
+  const client = await connect(access);
+  const text = jest.spyOn(SyncClient.prototype, "receive");
+  try {
+    const summary = textOf(await client.callTool({ name: "bim_model_summary", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId } }));
+    expect(summary).toContain("elementCount");
+    // Small messages still come as text, so the spy saw this session.
+    expect(text).toHaveBeenCalled();
+    expect(text.mock.calls.filter(([data]) => data.startsWith('{"type":"welcome'))).toEqual([]);
+  } finally {
+    text.mockRestore();
+    await client.close();
+  }
+});
 
 test("a model shared view-only: the assistant reads it but can't change it, and is never asked to approve", async () => {
   const sam = await signUp("sam@example.com", "Sam Example");
@@ -1442,3 +1958,234 @@ test("CLI grant restricts even an owner to one read-only model and revokes immed
     await client.close();
   }
 });
+
+test("private estimate links the approved book to just that account and branch without editing the model", async () => {
+  if (!app) throw new Error("Start the web app.");
+  const host = app;
+  const cookie = await signUp("private-owner@example.test", "Sam");
+  const peer = await signUp("private-peer@example.test", "Alex");
+  const owner = (await host.db.userByEmail("private-owner@example.test"))!.id;
+  const editor = (await host.db.userByEmail("private-peer@example.test"))!.id;
+  const model = await makeModel(cookie, "Synthetic project");
+  const baseRevision = (await host.models.head(model))!.revision;
+  const copies = await host.models.host(model);
+  const { branchId } = await copies.registry.create({ baseModelId: model, name: "Study", createdBy: owner, baseRevision });
+  const branch = (await copies.open(model + "~" + branchId))!;
+  const addWall = async (y: number) => {
+    const result = await branch.sequencer.submit({
+      idempotencyKey: randomUUID(), actor: { id: owner, name: "Sam", kind: "human" },
+      baseRevision: (await branch.sequencer.head()).revision,
+      command: { type: "create_element", elementId: asElementId("wall-" + y), kind: "wall", levelId: "level-1",
+        size: { thicknessMm: 200 }, placement: { kind: "line", start: { x: 0, y }, end: { x: 3000, y } } },
+    });
+    expect(result.status).toBe("committed");
+    return (await branch.sequencer.head()).revision;
+  };
+  const firstRevision = await addWall(0);
+  const { access } = await signInAssistant(cookie);
+  const prompts: string[] = [];
+  const client = await connect(access, "/mcp", message => { prompts.push(message); return "accept"; });
+  const other = await connect((await signInAssistant(peer)).access, "/mcp", async () => {
+    await host.db.unshare(model, editor, owner);
+    return "accept" as const;
+  });
+  try {
+    const call = async (name: string, args: Record<string, unknown>, who = client) =>
+      JSON.parse(textOf(await who.callTool({ name, arguments: args })));
+    const tools = await client.listTools();
+    expect(tools.nextCursor).toBeUndefined();
+    expect(tools.tools.map(t => t.name)).toEqual([...CORE_TOOLS, PACK_CONTROL_TOOL]);
+    expect(tools.tools.length).toBeLessThanOrEqual(CORE_TOOL_BUDGET);
+    expect(client.getInstructions()).toContain("private-estimate");
+    const { script } = await call("bim_script_reference", { topic: "private-estimate" });
+    expect(script).toEqual({ key: "host.private-estimate", version: "1" });
+    for (const search of ["private estimate", "live estimate", "link a price book", "set price book", "clear my price book",
+      "live construction cost", "active price book", "price book status", "read my rates", "live estimate totals"]) {
+      expect(await call("bim_script_reference", { search })).toMatchObject({ script, preview: { tool: "bim_run_script" } });
+    }
+    const target = { model_id: model, branch: branchId, script };
+    const run = (values: object, branch = branchId, who = client) => call("bim_run_script", { ...target, branch, values }, who);
+    const apply = (args: Record<string, unknown>, who = client) => call("bim_apply_output", args, who);
+    const read = (branch = branchId, known = "") => fetch(base + "/api/models/" + model + "/private-estimate?branch=" + branch,
+      { headers: { cookie, "x-estimate-user": owner, ...(known ? { "x-estimate-revision": known } : {}) } });
+    expect(await call("bim_check_output", target)).toMatchObject({ ok: true });
+    expect(await run({})).toMatchObject({ status: "reported", revision: "0", active: false });
+    const book = { name: "Sensitive rates", currency: "USD", effectiveDate: "2026-01-01", rates: [{
+      classId: "arch.wall", measure: "qto.length", per: "m", unitRate: { minor: 135791, currency: "USD" },
+      breakdown: { material: { minor: 130791, currency: "USD" },
+        labor: { hoursPerUnit: 0.5, ratePerHour: { minor: 10000, currency: "USD" } } },
+      provenance: { ownedBy: { party: "local" }, source: "Private supplier A", date: "2026-01-01" },
+    }] };
+    const input = JSON.stringify(book);
+    const set = { action: "set", expectedRevision: "0", part0: input.slice(0, 81), part1: input.slice(81) };
+    const withheld = /135791|Sensitive rates|Private supplier A/;
+    expect(await run(set, "absent")).toMatchObject({ status: "refused" });
+    expect(await run(set, "main", other)).toMatchObject({ status: "refused" });
+    expect(await run({ ...set, part3: "bad" })).toMatchObject({ status: "refused" });
+    expect(await run({ ...set, part1: set.part1.replace('"per":"m"', '"per":"ea"') })).toMatchObject({ status: "refused" });
+    const preview = await run(set);
+    expect(preview).toMatchObject({ status: "preview", nothing_changed: true });
+    expect(JSON.stringify(preview)).not.toMatch(withheld);
+    expect(await (await read()).json()).toEqual({ book: null, revision: "0" });
+    const args = preview.apply_with.args;
+    expect(await apply({ ...args, branch: "main" })).toMatchObject({ status: "refused" });
+    expect(await apply({ ...args, values: set })).toMatchObject({ status: "refused" });
+    expect(prompts).toHaveLength(0);
+    const saved = await apply(args);
+    expect(saved).toMatchObject({ status: "saved", active: true, rateCount: 1 });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(branchId);
+    expect(JSON.stringify([prompts, saved])).not.toMatch(withheld);
+    expect(await apply(args)).toMatchObject({ status: "refused" });
+    expect(await run(set)).toMatchObject({ status: "refused" });
+    expect(await (await read()).json()).toEqual({ revision: saved.revision, book });
+    expect((await read(branchId, saved.revision)).status).toBe(304);
+    expect(await (await read("main")).json()).toEqual({ book: null, revision: "0" });
+    const rates = { action: "rates", expectedRevision: saved.revision };
+    const totals = { action: "totals", expectedRevision: saved.revision };
+    expect(await run(rates)).toMatchObject({ status: "reported", revision: saved.revision, active: true, rateCount: 1, book, nothing_changed: true });
+    expect(await run({ action: "rates" }, "main")).toMatchObject({ active: false, book: null });
+    expect(await run({ action: "totals" }, "main")).toMatchObject({ active: false, estimate: null });
+    const initial = await run(totals);
+    expect(initial).toMatchObject({
+      status: "reported", revision: saved.revision, active: true, modelRevision: firstRevision, nothing_changed: true,
+      estimate: { total: { amount: 407373, laborHours: 1.5 }, summary: { currency: "USD" },
+        stages: [{ stageId: null, amount: 407373 }] },
+    });
+    expect(JSON.stringify(initial)).not.toMatch(withheld);
+    for (const action of ["rates", "totals"]) {
+      const stale = await run({ action, expectedRevision: "0" });
+      expect(stale).toMatchObject({ status: "refused", nothing_changed: true });
+      expect(JSON.stringify(stale)).not.toMatch(withheld);
+    }
+    expect((await branch.sequencer.head()).revision).toBe(firstRevision);
+    expect(await host.db.share({ modelId: model, userId: editor, invitedBy: owner, role: "view" })).toBe(true);
+    for (const action of ["rates", "totals"]) {
+      const denied = await run({ action }, branchId, other);
+      expect(denied).toMatchObject({ status: "refused", nothing_changed: true });
+      expect(JSON.stringify(denied)).not.toMatch(withheld);
+    }
+    expect(await run(set, "main", other)).toMatchObject({ status: "refused" });
+    expect(await host.db.share({ modelId: model, userId: editor, invitedBy: owner, role: "edit" })).toBe(true);
+    const secondRevision = await addWall(1000);
+    const resumed = await connect(access, "/mcp", () => "accept");
+    try {
+      const fresh = await run({}, branchId, resumed);
+      expect(fresh).toMatchObject({ revision: saved.revision, active: true, rateCount: 1 });
+      expect(JSON.stringify(fresh)).not.toMatch(withheld);
+      expect(await run(rates, branchId, resumed)).toMatchObject({ revision: saved.revision, book });
+      const updated = await run(totals, branchId, resumed);
+      expect(updated).toMatchObject({
+        revision: saved.revision, modelRevision: secondRevision, nothing_changed: true,
+        estimate: { total: { amount: 814746, laborHours: 3 }, stages: [{ stageId: null, amount: 814746 }] },
+      });
+      expect(JSON.stringify(updated)).not.toMatch(withheld);
+      expect(prompts).toHaveLength(1);
+      const clear = (await run({ action: "clear", expectedRevision: saved.revision })).apply_with.args;
+      expect(await apply(clear, resumed)).toMatchObject({ status: "saved", active: false });
+      expect(await (await read()).json()).toMatchObject({ book: null });
+      expect(await run(set, branchId, resumed)).toMatchObject({ status: "refused" });
+      expect(await run({ action: "rates" }, branchId, resumed)).toMatchObject({ active: false, book: null });
+      expect(await run({ action: "totals" }, branchId, resumed)).toMatchObject({ active: false, estimate: null });
+      const main = (await run(set, "main")).apply_with.args;
+      expect(await apply(main, resumed)).toMatchObject({ status: "saved" });
+      expect(await run({}, "main", other)).toMatchObject({ active: false, revision: "0" });
+      expect(await run({ action: "rates" }, "main", other)).toMatchObject({ active: false, book: null });
+      expect(await run({ action: "totals" }, "main", other)).toMatchObject({ active: false, estimate: null });
+      const revoke = (await run(set, "main", other)).apply_with.args;
+      expect(await apply(revoke, other)).toMatchObject({ status: "refused" });
+      expect(await run({ action: "rates" }, "main", other)).toMatchObject({ status: "refused" });
+      expect(await run({ action: "totals" }, "main", other)).toMatchObject({ status: "refused" });
+      expect(await host.db.privateEstimates.read(editor, model, "main")).toEqual({ revision: "0", book: null });
+    } finally { await resumed.close(); }
+    expect((await host.models.head(model))!.revision).toBe(baseRevision);
+    expect((await host.models.headFor(model, model + "~" + branchId))!.revision).toBe(secondRevision);
+
+    const configure = async (approvals: "none" | "each_step") => {
+      const sequencer = copies.main.sequencer;
+      const result = await sequencer.submit({
+        idempotencyKey: randomUUID(), actor: { id: owner, name: "Sam", kind: "human" },
+        baseRevision: (await sequencer.head()).revision,
+        command: { type: "set_branch_approvals", approvals, expected: approvals === "none" ? "each_step" : "none" },
+      });
+      expect(result.status).toBe("committed");
+    };
+    await configure("none");
+    const before = prompts.length;
+    const unattended = await run({ ...set, expectedRevision: (await run({})).revision });
+    expect(unattended).toMatchObject({ status: "preview", lands_without_approval: true });
+    expect(await apply(unattended.apply_with.args)).toMatchObject({ status: "saved", active: true });
+    expect(prompts).toHaveLength(before);
+    const remove = async (branch: string) => run({ action: "clear", expectedRevision: (await run({}, branch)).revision }, branch);
+    expect((await remove("main")).lands_without_approval).toBeUndefined();
+    const changes = await remove(branchId);
+    expect(changes.lands_without_approval).toBe(true);
+    await configure("each_step");
+    expect(await apply(changes.apply_with.args)).toMatchObject({ status: "saved", active: false });
+    expect(prompts).toHaveLength(before + 1);
+  } finally { await client.close(); await other.close(); }
+}, 60_000);
+
+test("private estimate updates stay unattended on an editable child after its parent merges", async () => {
+  if (!app) throw new Error("Start the web app.");
+  const cookie = await signUp("study-owner@example.test", "Sam");
+  const peer = await signUp("study-editor@example.test", "Alex");
+  const owner = (await app.db.userByEmail("study-owner@example.test"))!.id;
+  const editor = (await app.db.userByEmail("study-editor@example.test"))!.id;
+  const model = await makeModel(cookie, "Sample building");
+  await app.db.share({ modelId: model, userId: editor, invitedBy: owner, role: "edit" });
+  const host = await app.models.host(model);
+  const main = host.main.sequencer;
+  const result = await main.submit({
+    idempotencyKey: randomUUID(), actor: { id: owner, name: "Sam", kind: "human" },
+    baseRevision: (await main.head()).revision,
+    command: { type: "set_branch_approvals", approvals: "none", expected: "each_step" },
+  });
+  expect(result.status).toBe("committed");
+  const fork = { baseModelId: model, createdBy: owner, baseRevision: (await main.head()).revision };
+  const parent = await host.registry.create({ ...fork, name: "Study" });
+  const child = await host.registry.createChild({ ...fork, parent, name: "Follow-up" });
+  const prompts: string[] = [];
+  const client = await connect((await signInAssistant(cookie)).access, "/mcp", message => { prompts.push(message); return "unticked"; });
+  const other = await connect((await signInAssistant(peer)).access, "/mcp");
+  try {
+    const run = async (values: object, branch = child.branchId, who = client) =>
+      JSON.parse(textOf(await who.callTool({ name: "bim_run_script", arguments: {
+        model_id: model, branch, script: { key: "host.private-estimate", version: "1" }, values,
+      } })));
+    const apply = async (args: Record<string, unknown>) =>
+      JSON.parse(textOf(await client.callTool({ name: "bim_apply_output", arguments: args })));
+    const book = (minor: number) => ({ name: "Sample", currency: "USD", effectiveDate: "2026-01-01", rates: [{
+      classId: "arch.wall", measure: "qto.length", per: "m", unitRate: { minor, currency: "USD" },
+      provenance: { ownedBy: { party: "local" }, source: "Sample", date: "2026-01-01" },
+    }] });
+    const link = { action: "set", expectedRevision: "0", part0: JSON.stringify(book(1000)) };
+    const first = await apply((await run(link)).apply_with.args);
+    expect(first).toMatchObject({ status: "saved", active: true });
+    await host.registry.markMerged(parent.modelId);
+    const replace = await run({ ...link, expectedRevision: first.revision, part0: JSON.stringify(book(1200)) });
+    expect(replace).toMatchObject({ status: "preview", lands_without_approval: true });
+    const updated = await apply(replace.apply_with.args);
+    expect(updated).toMatchObject({ status: "saved", active: true });
+    expect(await run({ action: "rates" })).toMatchObject({ revision: updated.revision, book: book(1200) });
+    expect(await run({ action: "rates" }, child.branchId, other)).toMatchObject({ book: null });
+    const peerPreview = await run(link, child.branchId, other);
+    expect(peerPreview.status).toBe("preview");
+    expect(peerPreview.lands_without_approval).toBeUndefined();
+    expect((await run(link, parent.branchId)).lands_without_approval).toBeUndefined();
+    expect((await run(link, "main")).lands_without_approval).toBeUndefined();
+    const clear = await run({ action: "clear", expectedRevision: updated.revision });
+    expect(clear.lands_without_approval).toBe(true);
+    expect(await apply(clear.apply_with.args)).toMatchObject({ status: "saved", active: false });
+    expect(prompts).toEqual([]);
+
+    const closed = await host.registry.create({ ...fork, name: "Discarded" });
+    const followUp = await host.registry.createChild({ ...fork, parent: closed, name: "Alternative" });
+    const pending = await run(link, followUp.branchId);
+    expect(pending.lands_without_approval).toBe(true);
+    await host.registry.close(closed.modelId);
+    expect(await apply(pending.apply_with.args)).toMatchObject({ status: "refused" });
+    expect(prompts).toHaveLength(1);
+    expect(await run({}, followUp.branchId)).toMatchObject({ active: false, revision: "0" });
+  } finally { await client.close(); await other.close(); }
+}, 60_000);

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { ShowcaseRequest } from "@permitzip/bim-script";
 import { stringifyToolJson } from "../answers";
 import type { ToolResult } from "../host";
 
@@ -38,6 +39,10 @@ import type { ToolResult } from "../host";
  * client learns that the same call reads the result before it gives up. The
  * result is for the model as it was when the run started.
  *
+ * An apply often saves in seconds and then spends longer checking what landed or making files. Once the model server
+ * has confirmed the save, a pending answer says so, with its revision (`noteApplySaved`): `save_confirmed: true`. Without
+ * that field the save isn't confirmed.
+ *
  * An apply is a historical receipt: later edits must never restart a save.
  *
  * A run's answer is read only by the calls waiting on it. When every one of
@@ -58,7 +63,7 @@ export const ABANDONED_AFTER_MS = 30_000;
 /** How long an ended apply that answered pending can still be read. */
 const ENDED_KEEP_MS = 24 * 60 * 60_000;
 
-export type ApplyPhase = "checking" | "branch_checks" | "simulating" | "approval" | "saving" | "rendering";
+export type ApplyPhase = "checking" | "branch_checks" | "simulating" | "approval" | "saving" | "after_save" | "rendering";
 
 /** How far a long call is: `done` 0 to 1, and what it is doing, in words. */
 export interface LongCallProgress {
@@ -95,6 +100,9 @@ interface Running {
   readonly callerId: string;
   readonly startedAt: number;
   phase: ApplyPhase;
+  showcase?: ShowcaseRequest["action"];
+  /** The revision the model server confirmed, while the work after the save goes on. */
+  savedRevision: number | undefined;
   approval: ApprovalWaiting | undefined;
   answeredPending: boolean;
   done: Promise<ToolResult>;
@@ -121,6 +129,13 @@ export function pinApplyAccess(access: ApplyAccess): void {
   if (running) running.access ??= access;
 }
 
+/** Live release state belongs to the host. Polls retain a stable call ID, never a cached link. */
+export function markShowcase(action: ShowcaseRequest["action"]): string | undefined {
+  const running = current.getStore();
+  if (running) running.showcase = action;
+  return running?.id;
+}
+
 /** Inside an apply: what its edit is saved under, so the same call can find that save after a restart. */
 export function applySaveKey(): string | undefined {
   return current.getStore()?.saveKey;
@@ -131,16 +146,29 @@ export function abandonedRunSignal(): AbortSignal | undefined {
   return current.getStore()?.abandoned.signal;
 }
 
-/** The call also read questions on these lines: a replay needs them readable too. */
+/** The call also read these lines (questions, watched values): a replay needs them readable too. */
 export function pinApplyLines(lines: readonly string[]): void {
   const running = current.getStore();
-  if (running?.access && !running.access.lines) running.access = { ...running.access, lines };
+  if (running?.access) running.access = { ...running.access, lines: [...new Set([...(running.access.lines ?? []), ...lines])] };
+}
+
+/** The lines this call's answer needs readable, for any other cache that keeps the answer. */
+export function pinnedApplyLines(): readonly string[] {
+  return current.getStore()?.access?.lines ?? [];
 }
 
 /** Inside an apply: what it waits for now (the gate and the edit say it). */
 export function setApplyPhase(phase: ApplyPhase): void {
   const running = current.getStore();
   if (running) running.phase = phase;
+}
+
+/** Inside an apply: the model server confirmed the save as this revision. Only its own answer may call this, never a sent request. */
+export function noteApplySaved(revision: number): void {
+  const running = current.getStore();
+  if (!running) return;
+  running.savedRevision = revision;
+  running.phase = "after_save";
 }
 
 /**
@@ -200,7 +228,7 @@ export function applyApprovalHooks(): { waiting(where: ApprovalWaiting): void; a
   if (!running) return undefined;
   return {
     waiting(where) {
-      running.approval = { message: where.message.slice(0, 600), ...(where.url ? { url: where.url.slice(0, 600) } : {}) };
+      running.approval = { message: running.showcase ? "Showcase approval requested" : where.message.slice(0, 600), ...(where.url ? { url: where.url.slice(0, 600) } : {}) };
     },
     answeredPending: () => running.answeredPending,
     canAnswerPending: running.pendingAtOnce,
@@ -220,6 +248,8 @@ export interface ApplyLedgerOptions {
 }
 
 export interface ApplyCall {
+  /** Collect only this pending render. An expired, consumed or mismatched run never starts new work. */
+  readonly pendingRenderId?: string;
   /** A fresh creation preview has a unique identity even when its source has not changed. */
   readonly distinctCreation?: boolean;
   /** The apply's identity: retry scope, caller and exact apply_with.args. */
@@ -302,6 +332,7 @@ function onlyARetry(result: ToolResult, call: ApplyCall): boolean {
 }
 
 const READ_AGAIN = "Call bim_apply_output again with exactly the same apply_with.args to read this apply's result. While the server retains the apply, this joins it or reads its ending. Do not preview it again or split the script, unless it answers stale_preview: then the model changed while it waited and only a new preview can be approved. After a sign-in change or long delay, check the model before retrying.";
+const READ_SAVED_AGAIN = "The change is saved. Do not preview it or send it as a new change. To read the check of what landed and any files, call bim_apply_output again with exactly the same apply_with.args. While the server retains the apply, this joins it or reads its ending.";
 const READ_CHECKS_AGAIN = "Call bim_run_script again with exactly the same arguments in a minute to read this run's answer. The checks go on on the server and run once: while they run the answer is pending again; once they end you get the run's whole answer. If the branch was saved meanwhile, the same call checks its new revision. Don't change the script or preview something else to hurry them.";
 const READ_RUN_AGAIN = "Call bim_run_script again with exactly the same arguments to read this run's answer. The render or print goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer with its exported_files, once. Changing the script, values or model starts a new render.";
 
@@ -342,29 +373,53 @@ const TOOL_WORDS: Readonly<Record<LongCallTool, ToolWords>> = {
 function waitingWords(running: Running, tool: LongCallTool): string {
   if (running.phase === "rendering") {
     const doing = running.progress?.message ?? "Rendering on the server.";
-    return tool === "bim_apply_output" ? `The change is saved; its files are being made from the saved revision. ${doing}` : doing;
+    return tool === "bim_apply_output" && running.savedRevision === undefined ? `The change is saved; its files are being made from the saved revision. ${doing}` : doing;
   }
   if (running.phase === "branch_checks") return "The automated checks of the branch are still running on the server. A branch that changes many sheets takes minutes. Nothing is proposed or saved yet.";
   if (running.phase === "simulating") return "The simulation is still running on the server. Several in one script run in turn and can take minutes.";
   if (running.phase === "approval") {
+    // A publication already has a saved snapshot. Keep host prompt details out of polls.
+    if (running.showcase) return running.approval?.url
+      ? `The owner was asked to approve this showcase step at ${running.approval.url}.`
+      : "The owner was asked to approve this showcase step.";
     const waiting = running.approval?.url ? `Waiting for the person to approve it at ${running.approval.url}.` : running.approval?.message.replace(/\.?$/, ".") ?? "Waiting for the person to approve it.";
     return `${waiting} Nothing is saved until they approve.`;
   }
+  if (running.phase === "after_save") return "Comparing what landed with the preview, and making any files.";
   if (running.phase === "saving") return "Approved and sent; waiting for the model server to confirm the save.";
   return "Still re-running and checking the script on the model (the model server is slow).";
 }
 
+// Include only the operation. Release IDs, links and the current publication
+// state are read from the host, never from an old pending answer.
+const showcaseSteps: Record<ShowcaseRequest["action"], string> = {
+  meetingLink: "Creating a meeting link lets anyone with the link book a time.",
+  revokeMeetingLink: "Closing a meeting link disables booking and its appointment lobbies.",
+  save: "Saving a private snapshot does not publish it. Publication needs a separate owner approval.",
+  publish: "Publishing makes the saved walk and its cover public to anyone with the link.",
+  cover: "A cover change on a public walk is visible immediately. Changing a private snapshot’s cover keeps it private.",
+  withdraw: "Withdrawal retires both the public link and the release ID.",
+  status: "Reading showcase status does not change a release.",
+};
+
 function pendingBody(running: Running, modelId: string | undefined, now: number, tool: LongCallTool): ToolResult {
   const words = TOOL_WORDS[tool];
+  const saved = running.savedRevision;
   return json({
     status: "pending",
+    ...(saved === undefined ? {} : { save_confirmed: true, revision: saved }),
     [words.idField]: running.id,
     waiting_for: running.phase,
     ...(running.phase === "approval" && running.approval?.url ? { approval_url: running.approval.url } : {}),
     ...(running.phase === "rendering" && running.progress ? { progress_percent: Math.floor(running.progress.done * 100) } : {}),
     running_s: Math.max(0, Math.round((now - running.startedAt) / 1000)),
-    message: `Not finished yet: ${waitingWords(running, tool)}`,
-    next: words.nextIn?.[running.phase] ?? words.next,
+    message: `${saved === undefined ? "Not finished yet:" : `Saved as Rev ${saved}. Not finished yet:`} ${waitingWords(running, tool)}`,
+    ...(running.showcase && { kind: "showcase", action: running.showcase }),
+    next: running.showcase
+      ? showcaseSteps[running.showcase] + (running.showcase === "meetingLink" || running.showcase === "revokeMeetingLink"
+        ? " Check the link status in Meet before retrying the exact same request."
+        : " Check rendering.showcaseRelease with action status before retrying the exact same request.")
+      : saved === undefined ? words.nextIn?.[running.phase] ?? words.next : READ_SAVED_AGAIN,
     ...(modelId ? { model_id: modelId } : {}),
   });
 }
@@ -483,6 +538,11 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (initial && entry.phase === "approval" && entry.approval) {
         return shown(call, entry.access, result, undefined, APPLY_ANSWER_MS - budgetMs);
       }
+      // The same check before naming a revision. One that can't finish in time leaves the plain pending answer.
+      if (initial && entry.savedRevision !== undefined) {
+        const plain = pendingBody({ ...entry, savedRevision: undefined, phase: "saving" }, call.modelId, now(), tool);
+        return await shown(call, entry.access, result, undefined, APPLY_ANSWER_MS - budgetMs) === result ? result : plain;
+      }
       return result;
     } finally {
       if (timer) clearTimeout(timer);
@@ -494,6 +554,13 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     async answer(call) {
       forget();
       const before = ended.get(call.key);
+      if (call.pendingRenderId !== undefined) {
+        const active = running.get(call.key);
+        const id = before?.answeredPending ? before.applyId : active?.answeredPending ? active.id : undefined;
+        if (tool !== "bim_run_script" || before?.holds || id !== call.pendingRenderId) {
+          return json({ status: "refused", message: "No matching pending render remains available. Check the model's files before starting a new render.", nothing_changed: true });
+        }
+      }
       if (before && before.callerId !== call.callerId) return refusedReplay("unknown");
       if (before && !before.holds) {
         return shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
@@ -521,6 +588,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
         callerId: call.callerId,
         startedAt: now(),
         phase: "checking",
+        savedRevision: undefined,
         approval: undefined,
         answeredPending: false,
         done: Promise.resolve(json({})),
@@ -558,9 +626,13 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
         clearTimeout(entry.alone);
         if (running.get(call.key) === entry) running.delete(call.key);
         const { answeredPending } = entry;
-        if (!answeredPending && (tool !== "bim_apply_output" || !onlyARetry(result, call) || receiptOf(result).exported_files !== undefined)) return;
-        ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id, holds: tool === "bim_run_script" ? entry.holds : undefined });
-        forget();
+        // Release links and company permissions can change without a model edit.
+        // Only the host can answer a retry, including a poll after a pending reply.
+        if (!entry.showcase) {
+          if (!answeredPending && (tool !== "bim_apply_output" || !onlyARetry(result, call) || receiptOf(result).exported_files !== undefined)) return;
+          ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id, holds: tool === "bim_run_script" ? entry.holds : undefined });
+          forget();
+        }
         if (!answeredPending) return;
         try {
           await options.ended?.(call.extra, result);

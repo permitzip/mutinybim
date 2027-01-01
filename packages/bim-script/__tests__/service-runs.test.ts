@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asElementId, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { asElementId, ELEMENTS_CORE_FEATURE, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import phaseOnly from "../examples/phase-only-fill";
@@ -18,8 +18,8 @@ function site(withTurn = false) {
     elevationMm: 2500, points: [{ x: 0, y }, { x: 5000, y }, ...(withTurn ? [{ x: 5000, y: y + 2500 }] : [])],
   });
   b.ok({ type: "edit_service_link", linkId: "f-h1", realizedBy: ["span-s1"] });
-  return (def: ScriptDefinition) => runScript(def, {
-    slice: sliceModel(b.head, def.manifest.reads), values: {}, scriptHash: "sha256:service-runs",
+  return (def: ScriptDefinition, features: readonly string[] = []) => runScript(def, {
+    slice: sliceModel(b.head, def.manifest.reads, [], features), values: {}, scriptHash: "sha256:service-runs",
   });
 }
 
@@ -97,7 +97,10 @@ test("the feeder schedule changes only F225 remarks and leaves individual runs a
     slice: sliceModel(model, feederSchedule.manifest.reads), values: {}, scriptHash: "sha256:feeder-schedule",
   });
   if (out.kind !== "edits") throw new Error("Expected a catalog edit");
-  expect(out.report).toEqual([{ label: "Feeders using F225", value: ["fdr-hp1", "fdr-lp1"] }]);
+  expect(out.report).toEqual([
+    { label: "Feeders using F225", value: ["fdr-hp1", "fdr-lp1"] },
+    { label: "F225 ground role", value: "EGC" },
+  ]);
   const edits = out.batches.flatMap(batch => batch.commands).filter(c => !(c.type === "record_determination" && c.key === "script.change_note"));
   expect(edits).toEqual([{
     type: "save_catalog_entry",
@@ -135,6 +138,24 @@ test("service designs respect the active adapter, replacement and script read sc
   });
   expect(out).toMatchObject({ steps: 0, report: [{ label: "Design", value: { mode: "backup" } }] });
   expect(routes.catalogKey("  feeder   A ")).toBe("FEEDER A");
+});
+
+test("raceway declarations respect read scope and refuse a PVC schedule on EMT", async () => {
+  const run = site();
+  const script = defineScript({
+    kind: "layout", reads: { ids: ["span-s1"] }, parameters: {},
+    run(ctx) {
+      expect(() => electrical.setRacewayInstallation(ctx, "other-s1", { grade: "below" })).toThrow(/reads/);
+      expect(() => electrical.setRacewayInstallation(ctx, "span-s1", { pvcSchedule: "80" })).toThrow(/Only PVC/);
+      electrical.setRacewayInstallation(ctx, "span-s1", { grade: "above" });
+      expect(ctx.model.get("span-s1")).toMatchObject({ values: { "electrical.raceway_grade": "above" } });
+      electrical.setRacewayInstallation(ctx, "span-s1", { grade: null });
+      expect(ctx.model.get("span-s1")).not.toMatchObject({ values: { "electrical.raceway_grade": "above" } });
+    },
+  });
+  await expect(run(script)).rejects.toThrow(/older version/);
+  const result = await run(script, [ELEMENTS_CORE_FEATURE]);
+  expect(result).toMatchObject({ kind: "edits", steps: 2 });
 });
 
 test("extra conductor edits are repeatable and preserve the active design through sparse edits and clearing", async () => {

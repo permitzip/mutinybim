@@ -9,7 +9,7 @@
 import { asElementId, builtinPartType, DEFAULT_SETTINGS, pipeDims, planCommit, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { measure, measureIn } from "@permitzip/bim-units";
-import { hotWaterLoopSpec, reviewHotWaterLoop, type HotWaterLoopReview } from "../src";
+import { hotWaterLoopSpec, pipeSystemReportOf, reviewHotWaterLoop, type HotWaterLoopReview } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -24,16 +24,16 @@ const COLD = { id: "sys-cold", kind: "domestic_cold_water", name: "Cold" };
 const DROP_FT = (TOP - 900) / FT;
 const RISE_FT = 1500 / FT;
 
-function type(name: string, connectors: readonly (readonly [string, string, readonly [number, number, number], readonly [number, number, number], "in" | "out"])[]): PartTypeDefinition {
+function type(name: string, connectors: readonly (readonly [string, string, readonly [number, number, number], readonly [number, number, number], "in" | "out"])[], height = 900): PartTypeDefinition {
   return {
     familyName: name, typeName: "Test", category: "mechanical_equipment", description: "Drawn for this test.",
     typeParams: [], typeValues: {}, instanceParams: [], tagFields: ["mark"],
     connectors: connectors.map(([id, systemKind, position, direction, flowDirection]) => ({ id, label: id, domain: "pipe", systemKind, position, direction, shape: "round", diameter: 19.05, flowDirection })),
-    geometry: [{ kind: "box", center: [0, 0, 450], size: [300, 300, 900] }], symbol: [{ kind: "rect", center: [0, 0], size: [300, 300] }],
+    geometry: [{ kind: "box", center: [0, 0, height / 2], size: [300, 300, height] }], symbol: [{ kind: "rect", center: [0, 0], size: [300, 300] }],
     source: { kind: "builtin", libraryVersion: "test" },
   } as unknown as PartTypeDefinition;
 }
-const HEATER = type("Water heater", [["hw", "domestic_hot_water", [0, 0, 1500], [0, 0, 1], "out"], ["hwr", "domestic_hot_water_return", [0, -150, 500], [0, -1, 0], "in"], ["cw", COLD.kind, [0, -150, 900], [0, -1, 0], "in"]]);
+const HEATER = type("Water heater", [["hw", "domestic_hot_water", [0, 0, 1500], [0, 0, 1], "out"], ["hwr", "domestic_hot_water_return", [0, -150, 500], [0, -1, 0], "in"], ["cw", COLD.kind, [0, -150, 900], [0, -1, 0], "in"]], 1500);
 const TAP = type("Tap", [["hw", "domestic_hot_water", [0, 0, 900], [0, 0, 1], "in"]]);
 
 class House {
@@ -133,12 +133,43 @@ describe("plumbing.review_hot_water_loop", () => {
     return h;
   }
 
+  const inline = (name: string) => type(name, [
+    ["in", BACK.kind, [-150, 0, 0], [-1, 0, 0], "in"],
+    ["out", BACK.kind, [150, 0, 0], [1, 0, 0], "out"],
+  ]);
+
+  it.each(["Check valve", "Strainer"])("keeps a two-port %s out of the circulating pump count", (name) => {
+    const check = name === "Check valve";
+    const h = withDevice({
+      ...inline(name),
+      category: "pipe_accessory",
+      typeParams: [{ name: "check_valve", label: "Check valve", kind: "boolean" }],
+      typeValues: { check_valve: check },
+    });
+    expect(review(h)).toMatchObject({ loop: "complete", pumps: [], checkValves: check ? ["RP-1"] : [] });
+    expect(found(h)).toEqual(check ? ["no_pump"] : ["no_pump", "no_check_valve"]);
+    const block = hotWaterLoopSpec(h.head, { subjectId: asElementId("WH-1"), options: {} });
+    if ("refused" in block) throw Error(block.refused);
+    expect(block.sections?.[0]?.rows).toContainEqual(["Circulating pump", "none"]);
+    expect(pipeSystemReportOf(h.head.elements, BACK.id)).toMatchObject({ kind: "water", dhwr: { pump: null } });
+  });
+
+  it("recognizes a return pump by its rated duty even with an uninformative name", () => {
+    const h = withDevice({
+      ...inline("Device"),
+      typeParams: [{ name: "rated_gpm", label: "Flow", kind: "number", unit: "none" }, { name: "rated_head_ft", label: "Head", kind: "number", unit: "none" }],
+      typeValues: { rated_gpm: 2, rated_head_ft: 20 },
+    });
+    expect(review(h).pumps).toEqual(["RP-1"]);
+  });
+
   it.each(["prv", "closed_system", "check_valve"])("requires an explicit check on the inline device (%s)", (flag) => {
     const pump = builtinPartType("builtin:plumbing-recirc-pump@1")!.definition;
     const h = withDevice({ ...pump,
       typeParams: [...pump.typeParams, { name: flag, label: flag, kind: "boolean" }],
       typeValues: { ...pump.typeValues, [flag]: true },
     });
+    expect(review(h).pumps).toEqual(["RP-1"]);
     expect(review(h).checkValves).toEqual(flag === "check_valve" ? ["RP-1"] : []);
     expect(found(h).includes("no_check_valve")).toBe(flag !== "check_valve");
   });

@@ -5,16 +5,19 @@
  * deployment has one, the quote link. Package imports only.
  */
 import { StrictMode, useCallback, useState, type ReactNode } from 'react'
+import type { ModelState } from '@permitzip/bim-kernel'
 import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
 import { Button, MutinyThemeProvider, isMutinyColorScheme, useMutinyPortalContainer, type ColorSchemeAdapter, type MutinyColorScheme } from '@permitzip/bim-ui'
 import { Ellipsis } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@permitzip/bim-editor/ui/dropdown-menu'
-import { listDrawingFiles } from './drawing-files'
+import { listDrawingFiles, lookupPdf } from './drawing-files'
+import { hostedProposals } from './ifc-proposals'
 import { hostedReferences } from './ifc-references'
 import { modelPictures } from './model-pictures'
 import { modelMeshFiles, noLinkedModels, walkPeople } from './mesh-files'
 import { uploadFile } from './upload'
+import { editorFiles } from './editor-files'
 import { withoutUnsavedRecords } from './local-ports'
 import { meetingRelay } from './meeting-relay'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
@@ -30,7 +33,8 @@ import { registerOptInAddOns } from '../../../packages/bim-editor/demo/opt-in-ad
 
 registerOptInAddOns()
 paintPatternsBesidePage()
-import { AskAiButton } from './AskAi'
+import { Reconciliation, UpdateCount } from './Reconciliation'
+import { AskAiOverlay } from './AskAi'
 import { ApprovalNotices } from './ApprovalNotices'
 import { Approvals } from './approvals'
 import { assistantConnected } from './assistant-connected'
@@ -38,6 +42,7 @@ import { hostedPullRequests, hostedResponsibilities } from './merges'
 import { hostedGuestLink } from './guest-links'
 import { Reviews, type ActiveCopy, type ReviewComparisonSession } from './Reviews'
 import { hostedReviewPreferences } from './review-preferences'
+import { hostedHrefFor } from './saved-version-links'
 
 import { onReviewRoute, useCurrentReview } from './useCurrentReview'
 import { Decision, ReviewChoices, ReviewProgress, type BranchReview } from './Decision'
@@ -50,8 +55,12 @@ interface PageData {
   readonly displayName: string
   readonly quoteLabel: string | null
   readonly ifc: boolean
+  readonly ifcImport: boolean
   readonly uploads: boolean
+  readonly canShareSavedVersions: boolean
   readonly accountReviewMarkers: boolean
+  readonly accountBranchReviewMarkers: boolean
+  readonly reconciliation: boolean
   readonly reviewsEnabled?: boolean
   /** owner, edit or view (view: the model server refuses edits). */
   readonly access: 'owner' | 'edit' | 'view'
@@ -82,8 +91,12 @@ function readPageData(): PageData {
     displayName: text('displayName'),
     quoteLabel: typeof p.quoteLabel === 'string' ? p.quoteLabel : null,
     ifc: p.ifc === true,
+    ifcImport: p.ifcImport === true,
     uploads: p.uploads === true,
+    canShareSavedVersions: p.canShareSavedVersions === true,
     accountReviewMarkers: p.accountReviewMarkers === true,
+    accountBranchReviewMarkers: p.accountBranchReviewMarkers === true,
+    reconciliation: p.reconciliation === true,
     reviewsEnabled: p.reviewsEnabled === true,
     access,
     mergeReviews: p.mergeReviews === true,
@@ -99,7 +112,10 @@ const initialView: BuildingModelView = viewParam === '3d' || viewParam === 'shee
 const authorityUrl = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`
 const editor = createLocalEditorHost({
   authorityUrl,
-  linked: data.ifc ? hostedReferences(data.modelId, data.access !== 'view') : undefined,
+  linked: data.ifc ? {
+    ...hostedReferences(data.modelId, data.access !== 'view'),
+    ...(data.ifcImport ? { ifcImport: hostedProposals(data.modelId) } : {}),
+  } : undefined,
   userId: data.userId,
   partPreview: true,
   displayName: data.displayName,
@@ -110,17 +126,21 @@ const editor = createLocalEditorHost({
   token: 'session',
 })
 const filesBase = `/api/models/${encodeURIComponent(data.modelId)}/uploads/`
-const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
-  ...(data.ifc ? { viewBackgrounds: {
+const ifcBackgrounds: Partial<EditorDataHost> = data.ifc ? {
+  viewBackgrounds: {
     cut: ({ request }) => (request && typeof request === 'object' && 'kind' in request && request.kind === 'plan') ? fetch(filesBase + 'ifc?plan', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request), cache: 'no-store',
     }) : Promise.resolve(Response.json({ backgrounds: [], skipped: [] })),
-  } } : {}),
+  },
+} : {}
+const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
   saveRender: data.access === 'view' ? undefined : async (file, signal) => {
     await uploadFile(data.modelId, file, signal)
   },
   drawingFiles: {
+    tree: editorFiles(data.modelId, filesBase),
+    lookupPdf: (_project, id, signal) => lookupPdf(filesBase, id, signal),
     list: (_project, signal) => listDrawingFiles(filesBase.slice(0, -1), signal),
     uploadPdf: data.access === 'view' ? undefined : (_project, file, signal) => uploadFile(data.modelId, file, signal),
     async read(_project, id, signal) {
@@ -143,12 +163,24 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
     },
   },
 } : {}
-const localHost = { ...editor, data: { ...withoutUnsavedRecords(editor.data), ...uploadPorts } }
-const approvals = new Approvals()
+const localHost = { ...editor, data: { ...withoutUnsavedRecords(editor.data), ...ifcBackgrounds, ...uploadPorts } }
+const approvals = new Approvals(data.modelId)
 const host = {
   ...localHost,
   data: {
     ...localHost.data,
+    privateEstimate: data.access === 'view' ? undefined : {
+      read: ({ branch, revision, signal }: { branch: string; revision?: string; signal: AbortSignal }) =>
+        fetch(`/api/models/${encodeURIComponent(data.modelId)}/private-estimate?branch=${encodeURIComponent(branch)}`, {
+          cache: 'no-store', signal,
+          headers: { 'x-estimate-user': data.userId, ...(revision ? { 'x-estimate-revision': revision } : {}) },
+        }),
+    },
+    organizationLibrary: (input: object) => fetch('/api/organization-library', {
+      method: 'POST', cache: 'no-store',
+      headers: { 'content-type': 'application/json', 'x-library-user': data.userId },
+      body: JSON.stringify(input),
+    }),
     references: { ...(localHost.data.references ?? noLinkedModels), meshFile: modelMeshFiles(data.modelId), walkPeople },
     meetingRelay: meetingRelay(data.modelId),
     ...(data.access === 'owner' ? { guestLink: hostedGuestLink(data.modelId) } : {}),
@@ -158,12 +190,16 @@ const host = {
     ...(!data.mergeReviews ? {} : { pullRequests: hostedPullRequests(data.modelId, data.userId) }),
   },
   shell: createLocalShellHost({ connectAgentHref: '/connect' }),
+  links: data.canShareSavedVersions ? { hrefFor: hostedHrefFor(localHost.links.hrefFor, data.modelId, data.access) } : localHost.links,
   preferences: data.accountReviewMarkers ? hostedReviewPreferences(localHost.preferences, {
-    providerId: localHost.identity.provider?.id ?? 'host', userId: data.userId, modelId: data.modelId,
+    providerId: localHost.identity.provider?.id ?? 'host', userId: data.userId, modelId: data.modelId, branches: data.accountBranchReviewMarkers,
   }) : localHost.preferences,
   capabilities: {
-    ...localHost.capabilities, hostName: 'MutinyBIM',
-    ...(data.accountReviewMarkers ? { reviewerProgress: 'account' as const, accountReviewModelId: data.modelId } : { reviewerProgress: undefined }),
+    ...localHost.capabilities, hostName: 'MutinyBIM', browserPrintSets: true,
+    ...(data.accountReviewMarkers ? {
+      reviewerProgress: 'account' as const,
+      ...(data.accountBranchReviewMarkers ? {} : { accountReviewModelId: data.modelId }),
+    } : { reviewerProgress: undefined }),
   },
 }
 
@@ -190,10 +226,11 @@ const branchReview = request?.model.branchId ? {
 // A background tab or a reconnected editor must qualify again before display.
 const reviewUrl = window.location.href
 /** Use the existing session check even when cross-window messaging is unavailable.
- * Unmount the dialog and any pending decisions together on a confirmed sign-out. */
+ * Unmount the review panel and any pending decisions together on a confirmed sign-out. */
 function HostedEditor() {
   // Undefined until the first connection. Null means the copy was left.
   const [activeCopy, setActiveCopy] = useState<ActiveCopy>()
+  const [dock, setDock] = useState<HTMLDivElement | null>(null)
   const [comparison, setComparison] = useState<ReviewComparisonSession | null>(null)
   const [signedOut, setSignedOut] = useState(false)
   const route = host.router.useLocation()
@@ -208,18 +245,24 @@ function HostedEditor() {
       <ReviewProgress connecting={activeCopy === undefined} state={reviewState} />}
     <ReviewChoices detail={reviewState === 'current' || reviewState === 'retrying' ? request : undefined}>
       <EditorHostProvider host={host}>
-        <BuildingModelSurface compareMergeItems projectId={data.modelId} projectName={data.modelName} projectNumber="" userId={data.userId} userName={data.displayName} initialView={initialView} preferInitial3D={initialView === '3d' && params.get('opening') === '1'} initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined}
-          branchReview={reviewState === 'current' ? branchReview : undefined}
-          workspaceActions={<HostedBar activeCopy={activeCopy ?? null} onComparison={setComparison} />}
-          publishedReview={comparison?.review} onClosePublishedReview={comparison?.close} onPublishedReviewDetails={comparison?.details}
-          publishedReviewDetailsLabel={comparison?.detailsLabel}
-          onBranchChange={(data.reviewsEnabled || branchReview) ? setActiveCopy : undefined} />
+        <div className={data.reviewsEnabled ? 'flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row' : 'contents'}>
+          <BuildingModelSurface compareMergeItems projectId={data.modelId} projectName={data.modelName} projectNumber="" userId={data.userId} userName={data.displayName} initialView={initialView} preferInitial3D={initialView === '3d' && params.get('opening') === '1'} initialSheetNumber={new URLSearchParams(location.search).get('sheet') ?? undefined}
+            branchReview={reviewState === 'current' ? branchReview : undefined}
+            workspaceActions={data.reviewsEnabled
+              ? model => <HostedBar dock={dock} model={model} activeCopy={activeCopy ?? null} onComparison={setComparison} />
+              : <HostedBar activeCopy={activeCopy ?? null} onComparison={setComparison} />}
+            publishedReview={comparison?.review} onClosePublishedReview={comparison?.close} onPublishedReviewDetails={comparison?.details}
+            publishedReviewDetailsLabel={comparison?.detailsLabel}
+            onBranchChange={(data.reconciliation || data.reviewsEnabled || branchReview) ? setActiveCopy : undefined} />
+          {data.reviewsEnabled && <div className="contents" ref={setDock} />}
+        </div>
       </EditorHostProvider>
     </ReviewChoices>
   </>
 }
 
-function HostedBar({ activeCopy, onComparison }: { readonly activeCopy: ActiveCopy; readonly onComparison: (session: ReviewComparisonSession | null) => void }) {
+function HostedBar({ activeCopy, onComparison, dock, model }: { readonly dock?: HTMLElement | null; readonly model?: ModelState | null; readonly activeCopy: ActiveCopy; readonly onComparison: (session: ReviewComparisonSession | null) => void }) {
+  const [reconcile, setReconcile] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const close = useCallback(() => setAskOpen(false), [])
   return (
@@ -233,13 +276,16 @@ function HostedBar({ activeCopy, onComparison }: { readonly activeCopy: ActiveCo
           {data.owner && <p className="px-2 pb-2 text-xs text-(--mutiny-muted)">Owned by {data.owner}</p>}
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild><a href="/models">My models</a></DropdownMenuItem>
+          {data.reconciliation && !activeCopy && <DropdownMenuItem onSelect={() => setReconcile(true)}><span>Reconcile another model</span> <UpdateCount destination={data.modelId} /></DropdownMenuItem>}
+          <DropdownMenuItem onSelect={() => setAskOpen(true)}>Ask AI</DropdownMenuItem>
           <DropdownMenuItem asChild><a href="/connect">Connect an assistant</a></DropdownMenuItem>
           <DropdownMenuItem asChild><a href={`/models/${encodeURIComponent(data.modelId)}/copy-access`}>Private copies</a></DropdownMenuItem>
           {data.quoteLabel && <DropdownMenuItem asChild><a href={`/quote?model=${encodeURIComponent(data.modelId)}`}>{data.quoteLabel}</a></DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>
-      {data.reviewsEnabled ? <Reviews onComparison={onComparison} activeCopy={activeCopy} router={host.router} modelId={data.modelId} modelName={data.modelName} userId={data.userId} onOpen={close} /> : null}
-      <AskAiButton model={data} open={askOpen} onOpenChange={setAskOpen} />
+      {data.reviewsEnabled ? <Reviews dock={dock} model={model} onComparison={onComparison} activeCopy={activeCopy} router={host.router} modelId={data.modelId} modelName={data.modelName} userId={data.userId} onOpen={close} /> : null}
+      {reconcile && !activeCopy && <Reconciliation destination={data.modelId} onComparison={onComparison} close={() => setReconcile(false)} />}
+      {askOpen && <AskAiOverlay model={data} onClose={close} />}
     </div>
   )
 }

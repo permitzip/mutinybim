@@ -14,7 +14,7 @@
  * A landed part is an ordinary revision on Main: never a change order, never
  * a cost.
  */
-import { canonicalJson } from "../canonical";
+import { canonicalJson, sameCanonicalJson } from "../canonical";
 import { canonicalize, sha256HexOf } from "../authorship/canonical";
 import { finish, guard, withReportingSettings, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
@@ -30,6 +30,7 @@ import { textBlockFor } from "../annotation/text-note";
 import { isUneditedFloorPlan } from "../drawing/level-plans";
 import { parseStructuredBlockTable } from "../drawing/table-blocks";
 import { DEFAULT_BRANCH_APPROVALS, readModelSettings, type BimElement, type Connection, type ConnectorRef, type ElementId, type ModelSettings, type ModelState, type ViewElement } from "../types";
+import { branchReviewRulesOf } from "./review-rules";
 import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName, resolvedJointConflicts } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
@@ -121,9 +122,9 @@ function collectGraphCouplingConflictFields(
   let theirsChanged = false;
   const touched: MergeFieldConflict[] = [];
   for (const key of GRAPH_COUPLING_MERGE_KEYS) {
-    const bv = key in baseObj ? baseObj[key] : undefined;
-    const ov = key in oursObj ? oursObj[key] : undefined;
-    const tv = key in theirsObj ? theirsObj[key] : undefined;
+    const bv = Object.hasOwn(baseObj, key) ? baseObj[key] : undefined;
+    const ov = Object.hasOwn(oursObj, key) ? oursObj[key] : undefined;
+    const tv = Object.hasOwn(theirsObj, key) ? theirsObj[key] : undefined;
     const oChanged = !sameValue(bv, ov);
     const tChanged = !sameValue(bv, tv);
     if (oChanged) oursChanged = true;
@@ -167,6 +168,19 @@ function mergeById(base: unknown = {}, ours: unknown = {}, theirs: unknown = {})
 }
 
 /**
+ * The actual slot in the new merge result. A display path can contain dots
+ * inside a key. Never parse it to locate a chosen value, or clone a whole
+ * values map for every choice. These targets never point at an input record.
+ */
+interface FoundConflict {
+  readonly field: MergeFieldConflict;
+  readonly target: Record<string, unknown>;
+  readonly key: string;
+  readonly ours: unknown;
+  readonly theirs: unknown;
+}
+
+/**
  * Recursive field-level 3-way merge over plain objects (e.g. `element`, `element.values`, `element.props`).
  * Disjoint edits merge cleanly; conflicting edits on the same leaf path are collected into `conflicts`.
  */
@@ -174,8 +188,8 @@ function mergeObjectThreeWay(
   baseObj: StoredFields,
   oursObj: StoredFields,
   theirsObj: StoredFields,
-  prefix: string,
-  conflicts: MergeFieldConflict[],
+  parents: readonly string[],
+  conflicts: FoundConflict[],
   skipIgnoredTopLevel: boolean,
   derivedKeys?: ReadonlySet<string>,
   viewProps = false,
@@ -185,16 +199,17 @@ function mergeObjectThreeWay(
   const out: Record<string, unknown> = {};
   for (const key of keys) {
     if (skipIgnoredTopLevel && (IGNORED_MERGE_KEYS.has(key) || derivedKeys?.has(key))) {
-      if (key in oursObj) out[key] = oursObj[key];
+      if (Object.hasOwn(oursObj, key)) out[key] = oursObj[key];
       continue;
     }
-    const bHas = key in baseObj;
-    const oHas = key in oursObj;
-    const tHas = key in theirsObj;
+    const bHas = Object.hasOwn(baseObj, key);
+    const oHas = Object.hasOwn(oursObj, key);
+    const tHas = Object.hasOwn(theirsObj, key);
     const bv = bHas ? baseObj[key] : undefined;
     const ov = oHas ? oursObj[key] : undefined;
     const tv = tHas ? theirsObj[key] : undefined;
-    const path = prefix ? `${prefix}.${key}` : key;
+    const at = [...parents, key];
+    const differs = () => conflicts.push({ target: out, key, ours: ov, theirs: tv, field: { path: at.join("."), base: bv ?? null, ours: ov ?? null, theirs: tv ?? null } });
 
     const oursChanged = !sameValue(bv, ov);
     const theirsChanged = !sameValue(bv, tv);
@@ -207,7 +222,7 @@ function mergeObjectThreeWay(
       // The target touched this record, but the prior source line cannot be verified.
       // A field equal to the fork may be a deliberate restoration after landing.
       if (reviewReverts) {
-        conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+        differs();
         if (oHas) out[key] = ov;
         continue;
       }
@@ -239,32 +254,47 @@ function mergeObjectThreeWay(
     }
     if (skipIgnoredTopLevel && baseObj.kind === "view" && key === "props" &&
         (bv === undefined || isPlainRecord(bv)) && isPlainRecord(ov) && isPlainRecord(tv)) {
-      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, path, conflicts, false, undefined, true, reviewReverts);
+      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, at, conflicts, false, undefined, true, reviewReverts);
+      continue;
+    }
+    // The first values on a record: with none before, each name still merges on its own.
+    if (key === "values" && bv === undefined && isPlainRecord(ov) && isPlainRecord(tv)) {
+      out[key] = mergeObjectThreeWay({}, ov, tv, at, conflicts, false, undefined, false, reviewReverts);
       continue;
     }
     // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
     if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
-      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false, undefined, false, reviewReverts);
+      out[key] = mergeObjectThreeWay(bv, ov, tv, at, conflicts, false, undefined, false, reviewReverts);
       continue;
     }
-    conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+    differs();
     if (oHas) out[key] = ov;
   }
   return out;
 }
 
-function setFieldAtPath(obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
-  const dot = path.indexOf(".");
-  if (dot < 0) {
-    const next = { ...obj };
-    if (value === undefined) delete next[path];
-    else next[path] = value;
-    return next;
+/** Walk the same normalized records for both preview and resolution. */
+function mergeFields(base: BimElement, ours: BimElement, theirs: BimElement, reviewReverts = false) {
+  const sameSchema = schemaVersionOf(base) === schemaVersionOf(ours) && schemaVersionOf(ours) === schemaVersionOf(theirs);
+  const fieldsOf = (el: BimElement) => storedFields(sameSchema ? el : (normalizeSchemaForMerge(el) ?? el));
+  const baseRec = fieldsOf(base), oursRec = fieldsOf(ours), theirsRec = fieldsOf(theirs);
+  const graph = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
+  const found: FoundConflict[] = [];
+  const merged = mergeObjectThreeWay(baseRec, oursRec, theirsRec, [], found, true, derivedTotalKeysOf(ours), false, reviewReverts);
+  const byPath = new Map<string, FoundConflict>();
+  // Concurrent graph edits require choices even for links edited on just
+  // one side. They do not settle unrelated conflicts on that same element.
+  for (const field of graph) {
+    const key = field.path;
+    byPath.set(key, { field, key, target: merged, ours: ownValue(oursRec, key), theirs: ownValue(theirsRec, key) });
   }
-  const head = path.slice(0, dot);
-  const held = obj[head];
-  const child = isPlainRecord(held) ? held : {};
-  return { ...obj, [head]: setFieldAtPath(child, path.slice(dot + 1), value) };
+  for (const item of found) {
+    if (graph.length && item.target === merged && GRAPH_COUPLING_MERGE_KEYS.has(item.key)) continue;
+    // Two different slots with one display name require a whole-record choice.
+    if (byPath.has(item.field.path)) return { merged, byPath: null };
+    byPath.set(item.field.path, item);
+  }
+  return { merged, byPath };
 }
 
 /** Take the matching rows out of `list` itself, keeping the order of the rest. */
@@ -274,16 +304,6 @@ function removeFrom<T>(list: T[], goes: (row: T) => boolean): void {
     if (!goes(row)) list[kept++] = row;
   }
   list.length = kept;
-}
-
-function getFieldAtPath(obj: StoredFields | null, path: string): unknown {
-  if (!obj) return undefined;
-  let cur: unknown = obj;
-  for (const part of path.split(".")) {
-    if (!isPlainRecord(cur)) return undefined;
-    cur = cur[part];
-  }
-  return cur;
 }
 
 function conflictKindOf(base: BimElement | null, main: BimElement | null, branch: BimElement | null): MergeConflictKind {
@@ -318,16 +338,16 @@ function normalizeSchemaForMerge(el: BimElement | null): BimElement | null {
  * A record's content without the per-side bookkeeping (version counters, authored-revision stamps, or quiet schema
  * representation differences). A level or part type stored without a partition reads as one that states the global partition.
  */
-function content(el: BimElement | null): string {
+function contentOf(el: BimElement | null): object | null {
   const norm = normalizeSchemaForMerge(el);
-  if (norm === null) return "null";
+  if (norm === null) return null;
   const { version: _v, authoredRev: _a, ...rest } = norm;
-  return canonicalJson(isGlobalByKind(norm) ? { ...rest, partition: GLOBAL_PARTITION } : rest);
+  return isGlobalByKind(norm) ? { ...rest, partition: GLOBAL_PARTITION } : rest;
 }
 
 /** Whether two records hold the same content for merging (bookkeeping such as version counters ignored). */
 export function sameMergeContent(a: BimElement | null, b: BimElement | null): boolean {
-  return content(a) === content(b);
+  return a === b || sameCanonicalJson(contentOf(a), contentOf(b));
 }
 
 function ownValue(rec: unknown, key: string): unknown {
@@ -409,8 +429,7 @@ function valuesByPath(el: BimElement | null): ReadonlyMap<string, string> {
  * Return undefined for that ambiguity. Null means they agreed on a deletion.
  */
 export function landedAgreement(versions: readonly (BimElement | null)[], prior: BimElement | null, before: BimElement | null | undefined, main: BimElement | null): BimElement | null | undefined {
-  const landed = content(main);
-  const same = versions.findLast((version) => content(version) === landed);
+  const same = versions.findLast((version) => sameMergeContent(version, main));
   // An exact match can be accidental when Main already had independent
   // edits. In that case only the fields the landing changed distinguish versions.
   if (same !== undefined && (main === null || before == null || sameMergeContent(prior, before))) return same;
@@ -622,6 +641,8 @@ export function findDuplicateOrOverlappingViewport(
   if (candidate.deleted) return null;
   for (const existing of existingViewports) {
     if (existing.id === candidate.id || existing.deleted) continue;
+    // Sections of one split schedule belong together, on one sheet or several.
+    if (existing.viewId === candidate.viewId && candidateView?.viewType === "schedule" && (existing.scheduleSection ?? candidate.scheduleSection)) continue;
     if (existing.viewId === candidate.viewId && (existing.sheetId === candidate.sheetId || !candidateView || !MAY_BE_ON_SEVERAL_SHEETS[candidateView.viewType])) {
       return { viewport: existing, reason: "same_view" };
     }
@@ -877,7 +898,7 @@ export function threeWayMerge(
     const before = base(id);
     if (before?.kind !== "viewport" && before?.kind !== "view") continue;
     // Changed on both sides: the merge below decides, so Main's stands.
-    if (mainSet.has(id) && content(main(id)) !== content(before)) continue;
+    if (mainSet.has(id) && !sameMergeContent(main(id), before)) continue;
     const after = branch(id);
     landed.add(id);
     if (after?.kind === "viewport" && !after.deleted) {
@@ -913,7 +934,7 @@ export function threeWayMerge(
       });
       continue;
     }
-    if (content(baseEl) === content(theirs)) {
+    if (sameMergeContent(baseEl, theirs)) {
       // Branch edited and later reverted this element back to its base state:
       // net no-op on the branch, so keep Main's state without conflict.
       alreadyOnMain.push(id);
@@ -922,7 +943,7 @@ export function threeWayMerge(
     // A landed deletion can leave Main at the new base even though its history
     // touched this id. Restoring a document still needs the duplicate checks.
     const ours = mainSet.has(id) ? main(id) : baseEl;
-    if (ours === baseEl || content(baseEl) === content(ours)) {
+    if (ours === baseEl || sameMergeContent(baseEl, ours)) {
       // After a source rebase we may be comparing from before a prior landing.
       // A net-zero edit can then be the target removing work it received.
       if (reviewReverts && mainSet.has(id)) {
@@ -986,7 +1007,7 @@ export function threeWayMerge(
       writes.push({ elementId: id, record: theirs });
       continue;
     }
-    if (content(ours) === content(theirs)) {
+    if (sameMergeContent(ours, theirs)) {
       alreadyOnMain.push(id);
       continue;
     }
@@ -996,38 +1017,10 @@ export function threeWayMerge(
     }
     const kind = conflictKindOf(baseEl, ours, theirs);
     if (baseEl !== null && ours !== null && theirs !== null && baseEl.kind === ours.kind && baseEl.kind === theirs.kind) {
-      const sameSchema = schemaVersionOf(baseEl) === schemaVersionOf(ours) && schemaVersionOf(ours) === schemaVersionOf(theirs);
-      const cmpBase = sameSchema ? baseEl : (normalizeSchemaForMerge(baseEl) ?? baseEl);
-      const cmpOurs = sameSchema ? ours : (normalizeSchemaForMerge(ours) ?? ours);
-      const cmpTheirs = sameSchema ? theirs : (normalizeSchemaForMerge(theirs) ?? theirs);
-      const baseRec = storedFields(cmpBase);
-      const oursRec = storedFields(cmpOurs);
-      const theirsRec = storedFields(cmpTheirs);
-      const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
-      if (graphFields.length > 0) {
-        conflicts.push({
-          elementId: id,
-          kind,
-          fields: graphFields,
-          words: conflictWords(id, baseEl, ours, theirs, sides),
-        });
-        continue;
-      }
-      const fieldConflicts: MergeFieldConflict[] = [];
-      const derivedKeys = derivedTotalKeysOf(ours);
-      const mergedRecord = rebuilt(ours, mergeObjectThreeWay(
-        baseRec,
-        oursRec,
-        theirsRec,
-        "",
-        fieldConflicts,
-        true,
-        derivedKeys,
-        false,
-        reviewReverts,
-      ));
-      if (fieldConflicts.length === 0) {
-        if (content(mergedRecord) === content(ours)) {
+      const { merged, byPath } = mergeFields(baseEl, ours, theirs, reviewReverts);
+      if (byPath?.size === 0) {
+        const mergedRecord = rebuilt(ours, merged);
+        if (sameMergeContent(mergedRecord, ours)) {
           alreadyOnMain.push(id);
           continue;
         }
@@ -1038,7 +1031,7 @@ export function threeWayMerge(
       conflicts.push({
         elementId: id,
         kind,
-        fields: fieldConflicts,
+        ...(byPath ? { fields: Array.from(byPath.values(), (item) => item.field) } : {}),
         words: conflictWords(id, baseEl, ours, theirs, sides),
       });
       continue;
@@ -1201,29 +1194,27 @@ export function resolveMergeConflicts(
     }
 
     if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
-      const dummy: MergeFieldConflict[] = [];
-      let merged = mergeObjectThreeWay(
-        storedFields(baseEl),
-        storedFields(ours),
-        storedFields(theirs),
-        "",
-        dummy,
-        true,
-      );
+      let { merged, byPath } = mergeFields(baseEl, ours, theirs);
+      // A restored field may also be offered for review. Rebuild that
+      // preview only if its additional choices are actually needed.
+      if (byPath && conflict.fields.some((fc) => !byPath?.has(fc.path))) {
+        ({ merged, byPath } = mergeFields(baseEl, ours, theirs, true));
+      }
+      const choices = new Map<string, MergeResolution>();
+      for (const choice of resList) {
+        if (choice.field && !choices.has(choice.field)) choices.set(choice.field, choice);
+      }
       const unresolvedFields: MergeFieldConflict[] = [];
       for (const fc of conflict.fields) {
-        const match = resList.find((r) => r.field === fc.path);
-        if (!match) {
+        const match = choices.get(fc.path);
+        const slot = byPath?.get(fc.path);
+        if (!match || !slot || !sameValue(slot.field.base, fc.base) || !sameValue(slot.field.ours, fc.ours) || !sameValue(slot.field.theirs, fc.theirs)) {
           unresolvedFields.push(fc);
           continue;
         }
-        const chosen =
-          match.choose === "ours"
-            ? getFieldAtPath(storedFields(ours), fc.path)
-            : match.choose === "theirs"
-              ? getFieldAtPath(storedFields(theirs), fc.path)
-              : match.value;
-        merged = setFieldAtPath(merged, fc.path, chosen);
+        const chosen = match.choose === "ours" ? slot.ours : match.choose === "theirs" ? slot.theirs : match.value;
+        if (chosen === undefined) delete slot.target[slot.key];
+        else slot.target[slot.key] = chosen;
       }
       if (unresolvedFields.length === 0) {
         if (resList.some(r => r.choose === "custom")) {
@@ -1333,6 +1324,11 @@ export function mergeParts(coverage: readonly ElementCoverage[]): MergePart[] {
   return [...byKey.values()];
 }
 
+/** The hash of one record as it stands, for `partDeltaDigest`. */
+export function mergeRecordDigest(record: BimElement): string {
+  return sha256HexOf(canonicalize(record));
+}
+
 /**
  * A part's delta digest (the product owner's answer 2): SHA-256 over the branch's base
  * revision and the part's sorted element ids, each with the hash of its
@@ -1349,12 +1345,14 @@ export function partDeltaDigest(
   baseRevision: number,
   branchRecord: (id: ElementId) => BimElement | null,
   landedAt?: (id: ElementId) => number | undefined,
+  /** `mergeRecordDigest` of a record, when the caller has worked it out already. */
+  digestOf: (record: BimElement) => string = mergeRecordDigest,
 ): string {
   const ids = [...part.elementIds].sort();
   const elements = ids.map((id) => {
     const record = branchRecord(id);
     const landed = landedAt?.(id);
-    return [id, record === null ? null : sha256HexOf(canonicalize(record)), ...(landed === undefined ? [] : [landed])];
+    return [id, record === null ? null : digestOf(record), ...(landed === undefined ? [] : [landed])];
   });
   return sha256HexOf(canonicalize({ baseRevision, elements, v: 1 }));
 }
@@ -1369,6 +1367,7 @@ const MODEL_SETTINGS_KEYS = [
   "strictProvenance",
   "unitSystem",
   "branchApprovals",
+  "branchReviewRules",
 ] as const;
 
 type ModelSettingsKey = (typeof MODEL_SETTINGS_KEYS)[number];
@@ -1380,6 +1379,7 @@ function normalizeSettingValue(settings: ModelSettings, key: ModelSettingsKey): 
   if (key === "unitSystem") return raw ?? "imperial";
   if (key === "strictProvenance") return raw ?? false;
   if (key === "branchApprovals") return raw ?? DEFAULT_BRANCH_APPROVALS;
+  if (key === "branchReviewRules") return branchReviewRulesOf(settings);
   return raw;
 }
 
@@ -1429,9 +1429,9 @@ export function threeWayMergeSettings(
   const conflictFields: MergeFieldConflict[] = [];
 
   for (const key of MODEL_SETTINGS_KEYS) {
-    // The target owns its approval policy. A branch snapshot may predate
-    // revocation on Main and must never carry permission through a merge.
-    if (key === "branchApprovals") continue;
+    // The target owns its approval and review-submission policies. A branch snapshot
+    // may predate revocation on Main and must never carry permission through a merge.
+    if (key === "branchApprovals" || key === "branchReviewRules") continue;
     const bNorm = normalizeSettingValue(base, key);
     const oNorm = normalizeSettingValue(ours, key);
     const tNorm = normalizeSettingValue(theirs, key);

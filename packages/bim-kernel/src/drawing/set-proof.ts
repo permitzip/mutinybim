@@ -8,6 +8,7 @@
  * sheets and what their title blocks print. Both are read-only.
  */
 import { drawingCaps } from "../annotation/drawing-caps";
+import { duplicatePrintedSheetNumberMessage } from "../commands/views";
 import { organizationOf } from "../organization/model";
 import { evaluateScheduleV2 } from "../schedules/paper";
 import { scheduleV1ToV2 } from "../schedules/engine/v1";
@@ -49,7 +50,7 @@ export interface SetProofResult {
   readonly findings: readonly SetProofFinding[];
 }
 
-const SET_PROOF_KINDS: readonly SetProofKind[] = ["collision", "tight", "label_off_host", "value_mismatch", "part_mark_omitted", "unit_leak", "title_block_overflow", "viewport_overhang", "viewport_overlap", "note_overhang", "faces_unordered", "callout_unresolved"];
+const SET_PROOF_KINDS: readonly SetProofKind[] = ["collision", "tight", "label_off_host", "value_mismatch", "part_mark_omitted", "unit_leak", "title_block_overflow", "viewport_overhang", "viewport_overlap", "schedule_overflow", "note_overhang", "faces_unordered", "moved_label_off_view", "callout_unresolved"];
 
 const zeroCounts = (): Record<SetProofKind, number> => Object.fromEntries(SET_PROOF_KINDS.map((k) => [k, 0])) as Record<SetProofKind, number>;
 
@@ -165,6 +166,8 @@ const textKey = (s: string): string => s.trim().replace(/\s+/g, " ").toUpperCase
  */
 export function sheetIndexCheck(model: ModelState, opts: SheetIndexCheckOptions = {}): SheetIndexCheckResult {
   const sheets = liveSheets(model, opts.sheetIds);
+  const dupNumber = duplicatePrintedSheetNumberMessage(sheets);
+  if (dupNumber) throw new Error(dupNumber);
   const printed = organizationOf(model).printCapitals ? drawingCaps : (text: string) => text;
   const placedOn = new Map<string, string[]>();
   const numberOf = new Map((elementsOfKind(model.elements, "sheet") as readonly Sheet[]).filter((s) => !s.deleted).map((s) => [String(s.id), s.number]));

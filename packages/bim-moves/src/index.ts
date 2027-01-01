@@ -11,6 +11,18 @@ export { openDrive, type DriveCheck, type DriveStop } from "./move-drive";
 export { openJoints, type JointCheck, type JointStep } from "./move-joints";
 export type { DriveForks, ForkScene, ForksUnder, LoadShift } from "./move-load";
 export { checkUseMove, openUses, type UseCheck, type UseMove, type UseMoveAnswer, type UseObstacle, type UsePerson } from "./use-room";
+export {
+  checkSafetyZoneMove,
+  type PathSafetyMotion,
+  type SafetyZoneBreach,
+  type SafetyZoneCheckAnswer,
+  type SafetyZoneCheckRequest,
+  type SafetyZoneMotion,
+  type SafetyZonePermitted,
+  type SafetyZoneWhen,
+  type SafetyZoneWitness,
+  type StandingSafetyMotion,
+} from "./safety-zones";
 export { checkSectionalDuct, type SectionalDuctCheck } from "./sectional-duct";
 export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";
@@ -54,3 +66,4 @@ export { proveMomentBalance, readMomentBalanceWitness, type MomentBalanceInput, 
 // Declared guided blind/shade section; no model inventory read.
 export { flexBlindFixture, flexShadeFixture, proveFlexPave, type FlexPaveInput, type FlexBox } from "./geometry/flex-pave";
 export { checkDeclaredFlexPaveWitness, type FlexPaveCheck } from "./geometry/flex-pave-witness";
+export { checkPartPlacement, type PartPlacementSpec, type PartPlacementAnswer } from "./part-placement";

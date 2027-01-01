@@ -95,7 +95,10 @@ export interface SurfaceRailProps {
   readonly canEdit: boolean
   readonly blockedReason: string
   readonly open: ViewsSheetsProps['open']
+  readonly fileTree?: ViewsSheetsProps['fileTree']
   readonly onOpen: ViewsSheetsProps['onOpen']
+  readonly playbackForView?: ViewsSheetsProps['playbackForView']
+  readonly onOpenPlayback?: ViewsSheetsProps['onOpenPlayback']
   readonly onRequest: ViewsSheetsProps['onRequest']
   readonly onRenameView?: ViewsSheetsProps['onRenameView']
   readonly spaces: SpacesRailPanel | null
@@ -243,11 +246,11 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             <LayoutSection
               surface={RAIL_SURFACE}
               id={RAIL_SECTIONS.viewsSheets}
-              title="Views and sheets"
+              title={props.fileTree ? 'Views, sheets and files' : 'Views and sheets'}
               testId="views-sheets-panel"
               action={<NewViewOrSheetMenu onRequest={props.onRequest} canEdit={canEdit} blockedReason={blockedReason} />}
             >
-              <ViewsSheetsPanel headerless model={documents} canEdit={canEdit} blockedReason={blockedReason} open={props.open} onOpen={props.onOpen} onRequest={props.onRequest} onRenameView={props.onRenameView} userId={props.userId} />
+              <ViewsSheetsPanel headerless fileTree={props.fileTree} playbackForView={props.playbackForView} onOpenPlayback={props.onOpenPlayback} model={documents} canEdit={canEdit} blockedReason={blockedReason} open={props.open} onOpen={props.onOpen} onRequest={props.onRequest} onRenameView={props.onRenameView} userId={props.userId} />
             </LayoutSection>
           </TabsContent>
           <TabsContent value="display" forceMount className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pb-4 [scrollbar-width:thin] data-[state=inactive]:hidden">
@@ -467,7 +470,7 @@ export function ProjectHub(props: Pick<SurfaceRailProps, 'store' | 'projectId' |
   const [changeOrderCount, setChangeOrderCount] = useState<number | null>(null)
   const [costBookCount, setCostBookCount] = useState<number | null>(null)
   const openHubSection = props.open.kind === 'hub' ? props.open.section : null
-  const { layout } = useLayoutPrefs()
+  const { layout, focusedPreset } = useLayoutPrefs()
   const [moreOpen, setMoreOpen] = useState(false)
   const moreId = useId()
 
@@ -518,7 +521,7 @@ export function ProjectHub(props: Pick<SurfaceRailProps, 'store' | 'projectId' |
     { id: 'governance' as const, label: 'Codes & Sign-off', count: model ? codeCount : null, icon: BookOpenCheck },
     { id: 'versions' as const, label: 'Versions & Groups', count: model ? groupCount : null, icon: GitBranch },
   ]
-  const { shown, more } = focusedHubItems(hubItems, layout, openHubSection)
+  const { shown, more } = focusedHubItems(hubItems, layout, openHubSection, focusedPreset)
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Project hub sections">
       {shown.map((item) => <HubButton key={item.id} item={item} open={props.open} onOpen={props.onOpen} />)}

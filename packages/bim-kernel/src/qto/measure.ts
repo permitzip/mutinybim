@@ -10,6 +10,8 @@ import { measuredPlanRings } from "../placement/plan-rings";
 import { slabSlopeGradient } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { columnVerticalSpan } from "../placement/top-tie";
+import { columnBlocksVolumeMm3, columnSolidBlocks } from "../elements/column-prism";
+import { columnSectionOf, drawnSectionAreaMm2 } from "../elements/member-catalogue";
 import { memberSectionAreaMm2 } from "../elements/member-section";
 import { activeClassRegistry } from "../registry";
 import { segmentAxisLengthMm } from "../routing/geometry";
@@ -266,9 +268,18 @@ const COLUMN_RULE: MeasureRuleDef = {
     const span = columnVerticalSpan(elements, el, floorMm);
     const length = span.heightMm / MM_PER_M;
     const out: Record<string, number> = { "qto.count": 1, "qto.length": length };
-    // A column with its own section (an imported I or H) is that outline's area, not its box.
-    const areaMm2 = memberSectionAreaMm2(el) ?? (el.size.x > 0 && el.size.y > 0 ? el.size.x * el.size.y : null);
-    if (areaMm2 !== null && span.heightMm > 0) out["qto.volume"] = (areaMm2 * span.heightMm) / (MM2_PER_M2 * MM_PER_M);
+    const { profile, unresolvedName } = columnSectionOf(el, elements);
+    const area = profile ? profile.areaMm2 ?? drawnSectionAreaMm2(profile) : memberSectionAreaMm2(el);
+    // A named profile with only an envelope still has a count, length and any explicit mass.
+    const rectangle = !unresolvedName && el.size.x > 0 && el.size.y > 0 && span.heightMm > 0;
+    if (area !== null && span.heightMm > 0) {
+      out["qto.volume"] = (area * span.heightMm) / (MM2_PER_M2 * MM_PER_M);
+    } else if (rectangle && el.headCut) {
+      const volMm3 = columnBlocksVolumeMm3(columnSolidBlocks(elements, el, floorMm));
+      if (volMm3 > 0) out["qto.volume"] = volMm3 / (MM2_PER_M2 * MM_PER_M);
+    } else if (rectangle) {
+      out["qto.volume"] = (el.size.x * el.size.y * span.heightMm) / (MM2_PER_M2 * MM_PER_M);
+    }
     withUnitMass(out, elements, el, 1);
     if (out["qto.mass"] === undefined) withLinearMass(out, elements, el, length);
     return out;
@@ -427,6 +438,8 @@ export interface ElementMeasure {
   readonly sizeGroup: string | null;
   /** Records the measure read beyond the element (its type, hosted openings). */
   readonly reads: readonly string[];
+  /** The measures in `values` that rest on a value nobody stated, by key, with what was assumed. Present only when there is one. */
+  readonly assumed?: Readonly<Record<string, string>>;
   /** The rule threw, so `values` is empty because nobody knows them, not because there is nothing to measure. */
   readonly failed?: true;
 }
@@ -487,6 +500,18 @@ function finiteValues(raw: Readonly<Record<string, number>>, rule: MeasureRuleDe
   return out;
 }
 
+/** What the rule assumed for the measures it took. A rule that can't say loses its note, not its quantities. */
+function assumedValues(rule: MeasureRuleDef, el: BimElement, elements: Elements, values: Readonly<Record<string, number>>): Readonly<Record<string, string>> | undefined {
+  if (!rule.assumed) return undefined;
+  try {
+    const kept = Object.entries(rule.assumed(el, elements)).filter(([key]) => values[key] !== undefined);
+    return kept.length > 0 ? Object.freeze(Object.fromEntries(kept)) : undefined;
+  } catch (err) {
+    console.error("[qto] a measure rule's assumed threw; its quantities are kept without a note", { ruleId: rule.id, elementId: el.id, err });
+    return undefined;
+  }
+}
+
 /** An element's measured quantities in the set in force, or null when no rule measures it. Cached per record. */
 export function measureElement(elements: Elements, el: BimElement, set: PackSet = activePackSet()): ElementMeasure | null {
   const hit = cache.get(el);
@@ -505,7 +530,8 @@ export function measureElement(elements: Elements, el: BimElement, set: PackSet 
     } catch (err) {
       console.error("[qto] a measure rule threw; the element reads as unmeasured", { ruleId: rule.id, elementId: el.id, err });
     }
-    measure = { elementId: el.id, rule, values: Object.freeze(values), sizeGroup, reads: Object.freeze(reads), ...(failed ? { failed } : {}) };
+    const assumed = assumedValues(rule, el, elements, values);
+    measure = { elementId: el.id, rule, values: Object.freeze(values), sizeGroup, reads: Object.freeze(reads), ...(assumed ? { assumed } : {}), ...(failed ? { failed } : {}) };
   }
   cache.set(el, { set, measure, readRecords: reads.map((id) => [id, elements[id]] as const) });
   return measure;

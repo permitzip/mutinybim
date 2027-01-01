@@ -23,6 +23,7 @@ import { openBucket } from "../src/s3-object-store";
 import { openDb } from "../src/db";
 import { createUploads } from "../src/uploads";
 import { ifcReferences } from "../src/ifc-references";
+import { PlanCutFailure } from "../src/ifc-plan-backgrounds";
 import { managedFiles } from "../src/managed-files";
 import { modelPictures } from "../client/model-pictures";
 import { pictureBytes, readProjectPicture } from "@permitzip/bim-editor/host/project-picture";
@@ -37,7 +38,7 @@ import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, isB
 import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
 import { prepareStarterTemplates } from "../src/models";
 import type { Fetch } from "../src/oauth";
-import { dataDir, base, SETS_FAMILY, BUILDING, onDisk, start, stop, post, get, signUp, makeModel, seedExistingModel, rows, write, userId, connectAssistant, answerOf, sha, pdf, setsDir, storePrint, storeIssue, useModelFilesHost } from "../__fixtures__/model-files";
+import { dataDir, base, createDrawing, SETS_FAMILY, BUILDING, onDisk, start, stop, post, get, signUp, makeModel, seedExistingModel, rows, write, userId, connectAssistant, answerOf, sha, pdf, setsDir, storePrint, storeIssue, useModelFilesHost } from "../__fixtures__/model-files";
 
 useModelFilesHost();
 
@@ -77,7 +78,8 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
   const config = { url: "https://example.test", secretKey: "test", fetchImpl };
   const db = webRest(config), managed = managedFiles(config);
   const uploads = createUploads(db, { id: "test", managed });
-  await start(undefined, { uploads, ifc: ifcReferences(db, uploads, managed) });
+  const ifc = ifcReferences(db, uploads, managed);
+  await start(undefined, { uploads, ifc });
   const owner = await signUp("owner@example.com", "Owner");
   const viewer = await signUp("reader@example.com", "Reader");
   const stranger = await signUp("other@example.com", "Other");
@@ -94,7 +96,13 @@ test("a reader gets the exact active IFC upload and a stale panel cannot select 
     body: JSON.stringify({ kind: "plan", level: "Level 1", cutHeightMm: 1200, ...extra }),
   });
   expect((await plan(stranger)).status).toBe(404);
-  expect((await plan(viewer, { fileId: otherFile })).status).toBe(409);
+  const invalid = await plan(viewer, { fileId: otherFile });
+  expect(invalid.status).toBe(409);
+  expect(await invalid.json()).not.toHaveProperty("code");
+  jest.spyOn(ifc, "plans").mockRejectedValueOnce(new PlanCutFailure("busy"));
+  const busy = await plan(viewer);
+  expect(busy.status).toBe(409);
+  expect(await busy.json()).toMatchObject({ code: "plan_busy", error: expect.stringContaining("renderer is busy") });
   expect((await (await plan(viewer, { excludeReferenceIds: [id] })).json()).backgrounds).toEqual([]);
   const cut = await plan(viewer);
   expect(cut.status).toBe(200);
@@ -395,9 +403,10 @@ async function checkIssueRecovery(store: ObjectStore) {
     },
   });
   const owner = await signUp("owner@example.com", "Olive Owner");
-  const modelId = await makeModel(owner, "Studio", "sample");
+  const modelId = await makeModel(owner, "Studio", "blank");
+  await createDrawing(modelId, owner);
   const assistant = await connectAssistant(owner, SETS_FAMILY);
-  const args = { project_id: HOSTED_PROJECT_ID, model_id: modelId, sheets: ["M-501"] };
+  const args = { project_id: HOSTED_PROJECT_ID, model_id: modelId, sheets: ["A-101"] };
   const rowsForIssue = () => rows("SELECT created_at, sha256 FROM model_files WHERE model_id = ? AND kind = 'issued_set'", modelId);
   const issueAndRetry = async () => {
     const printed = answerOf(await assistant.callTool({ name: "bim_print_set_pdf", arguments: args }));
@@ -573,6 +582,23 @@ test("a download's name, a size and a kind read plainly", () => {
   ]);
   expect(downloadName("Sample Site", { name: "site-export.xml", revision: 9, content_type: "application/xml" })).toBe("Sample-Site-site-export-rev9.xml");
   expect([isBearerExport("export_landxml", "application/xml"), isBearerExport("export_radiance", "application/zip")]).toEqual([false, false]);
+  // Individual view PDFs and saved drawing PNGs have their own kinds/groups and require signed-in access.
+  expect([
+    modelExportKind("pdf", "sheet"),
+    modelExportKind("pdf", "view"),
+    modelExportKind("view_pdf"),
+    modelExportKind("png", "sheet"),
+    modelExportKind("png", "view"),
+    modelExportKind("sheet_png"),
+    modelExportKind("view_png"),
+  ]).toEqual(["export_pdf", "export_view_pdf", "export_view_pdf", "export_png", "export_png", "export_png", "export_png"]);
+  expect([fileKindLabel("export_view_pdf"), fileKindLabel("export_png")]).toEqual(["View PDF", "Drawing PNG"]);
+  expect(fileKindHint({ kind: "export_view_pdf", revision: 4 })).toBe("Review print of a single view at Rev 4. It has not been issued.");
+  expect(fileKindHint({ kind: "export_png", revision: 4 })).toBe("Saved sheet or view PNG image from the model at Rev 4.");
+  expect(fileGroups([of("a", "export_png"), of("b", "export_view_pdf"), of("c", "export_pdf")]).map((g) => g.title)).toEqual([
+    "Sheet PDFs", "View PDFs", "Drawing PNGs",
+  ]);
+  expect([isBearerExport("export_view_pdf", "application/pdf"), isBearerExport("export_png", "image/png")]).toEqual([false, false]);
 });
 
 test("the base model file store refuses private-copy exports and drawing PDFs before writing bytes", async () => {

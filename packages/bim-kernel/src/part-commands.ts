@@ -1,7 +1,9 @@
 import { organizationOf, phasesCoexist } from "./organization/model";
 import { z } from "zod";
 import { withInstallRecord } from "./construction/install-status";
+import { withCommissioningResults } from "./commissioning/results";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderStatus, sliderPlacementAt, straightSliderAttachmentSchema } from "./straight-slider";
+import { MAX_SAVED_OPERATIONS_PER_PART, PARTS_SAVED_OPERATIONS_FEATURE, savedOperationReferencedIds, savedOperationSchema } from "./saved-operations";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
 import { packParameterByKey } from "./fields/pack-parameters";
 import { MATERIAL_ID_KEY, validateKernelMaterialValue } from "./materials/contract";
@@ -10,6 +12,7 @@ import { IFC_IMPORT_KIND, importIdPrefix } from "./import/import-record";
 import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
 import { fileRecordsStillNamed } from "./part-model/brought-files";
 import { MESH_FILE_KIND, meshFileIdsOf, type StoredFileInfo } from "./part-model/mesh-file";
+import { UNDERLAY_VECTORS_KIND, UNDERLAYS_VECTOR_RECORDS_FEATURE, underlayVectorRecordRefusal, underlayVectorsStillNamed } from "./spaces/underlay-vectors";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { TrackedReader, openingPosition, requireKind } from "./model";
@@ -20,7 +23,8 @@ import { carryJoinedEndsOfMove } from "./joins/carry";
 import { hasOpeningCut, openingHolesOverlap, openingHoleSpan, openingsCombine } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { partsStandingOnSlabs, refuseStrandedBodies, translatedSlab } from "./placement/slab-move";
-import { draftElements, elementValues, elementsOfKind } from "./store";
+import type { SurfaceCoverageConfirmation } from "./placement/surface-coverage-types";
+import { draftElements, elementValues, elementsOfKind, isLiveElement } from "./store";
 import type { PlannedPlacement } from "./placement/types";
 import { plannedForSpaces, plannedRoomGone, withPlannedSpace } from "./placement/planned-index";
 import { isAttached, type PlacementAnchor } from "./placement/anchor";
@@ -77,11 +81,13 @@ import { serviceLinkName, translateThroughNetworks } from "./connections/model";
 import { catalogEntryName } from "./catalog/model";
 import { adoptPartStarterConnectionType } from "./load-points/adopt-starter";
 import { isKernelElementKind } from "./registry/element-kinds";
-import { isPartMount, mountCarrier, MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partOnPartFrame, partsFollowingBeams, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
+import { isPartMount, mountCarrier, MAX_CURB_MM, PARTS_WALL_END_HOST_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partOnPartFrame, partsFollowingBeams, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
+import { VALUES_BASIS_FEATURE } from "./basis/types";
+import { peersReadStoredFeature } from "./schema-version/registry";
 import { elementCoreWritable, peerReads } from "./elements/feature";
 import { sheetsWithoutViews } from "./commands/sheet-placements";
 import { standingHost } from "./commands/standing-host";
-import { documentIndex, documentRestoreRefusal, placementRefusal } from "./commands/views";
+import { documentIndex, documentRestoreRefusal, placementRefusal, sheetSetRefusal } from "./commands/views";
 import { fieldText } from "./fields/resolver";
 import { DOCUMENT_FIELDS } from "./document-fields";
 import { boundScheduleViewRenames } from "./schedules/bound-view-name";
@@ -113,6 +119,16 @@ export const partCommandSchemas = [
     type:z.literal("park_straight_slider"),
     childId:idSchema,
     at:z.string().min(1).max(48).optional().describe("A named pose; omit to realign the already selected pose."),
+  }),
+  z.object({
+    type: z.literal("set_saved_operation"),
+    partId: idSchema,
+    operation: savedOperationSchema.describe("Ordered 3D move sequence saved on this part."),
+  }),
+  z.object({
+    type: z.literal("remove_saved_operation"),
+    partId: idSchema,
+    operationId: z.string().min(1).max(80).describe("Id of the saved operation to remove from this part."),
   }),
   z.object({
     type: z.literal("place_part"),
@@ -275,6 +291,8 @@ export const partCommandSchemas = [
     type: z.literal("undo"),
     /** The revision to undo: one of your own changes. Undoing an undo is redo. */
     revision: z.number().int().min(1),
+    /** `revision` is the first save of a linked model's import: undo every save of that import together, as one revision. */
+    wholeImport: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("discard_branch_changes"),
@@ -308,13 +326,17 @@ export interface CommandContext {
    */
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
-  readonly importLanding?: { readonly records: readonly BimElement[] };
+  readonly importLanding?: { readonly records: readonly BimElement[] } | { readonly records?: never; readonly reconciliation: Pick<MergeLanding, "writes" | "add">; readonly revision: number };
   /** The files the deciding server has put beside the model for this edit, by digest (`part-model/brought-files.ts`). A client can't send them. */
   readonly storedFiles?: ReadonlyMap<string, StoredFileInfo>;
   /** Exact determination input read by the host after its human publication approval. */
   readonly privateNotePublication?: { readonly revision: number; readonly privateNote: string; readonly publicNote: string };
   /** Explicit determination ids acknowledged/overridden for this command when `model.settings.strictProvenance` is enabled. */
   readonly overrideDeterminationIds?: readonly string[];
+  /** Explicit floor-finish coverage confirmations bound by digest to the target and proposed final geometry. */
+  readonly coverageConfirmations?: readonly SurfaceCoverageConfirmation[];
+  /** Internal script-staging flag: skip post-edit coverage guard on intermediate steps; final batch always validates. */
+  readonly skipCoverageGuard?: boolean;
 }
 
 /** What one merged part writes on Main (the model server's `MainLander`). */
@@ -453,12 +475,15 @@ function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): 
   return false;
 }
 
-/** Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model. */
-function membersOf(model: ModelState, ids: ReadonlySet<string>): ElementId[] {
+/**
+ * Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model.
+ * `had` is the model that still has them, when `model` is one they were already taken out of.
+ */
+function membersOf(model: ModelState, ids: ReadonlySet<string>, had: ModelState = model): ElementId[] {
   const all = elementValues(model.elements);
   const levelIds = new Set<string>();
   for (const id of ids) {
-    if (model.elements[id]?.kind === "level") levelIds.add(id);
+    if (had.elements[id]?.kind === "level") levelIds.add(id);
   }
   const seen = new Set<ElementId>();
   for (const p of partsReferencing(model, ids)) seen.add(p.id);
@@ -543,7 +568,7 @@ function placePart(model: ModelState, command: Extract<PartCommand, { type: "pla
   } else if (command.host?.kind === "wall_face") {
     const wall = reader.find(asElementId(command.host.elementId));
     if (wall?.kind !== "wall") refuse("element_not_found", `There is no wall ${command.host.elementId} to mount ${command.mark || "the part"} on`, [partId]);
-    const frame = wallFaceFrame(wall, command.host.stationMm, command.host.side, command.host.faceOffsetMm ?? 0);
+    const frame = wallFaceFrame(wall, command.host.stationMm, command.host.side, command.host.faceOffsetMm ?? 0, model.elements);
     position = frame.position;
     rotationDeg = frame.rotationDeg;
   }
@@ -667,6 +692,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
   }
   const workingModel: ModelState = { ...model, elements: p.working };
   const wallFaceAllowed = peerReads(PARTS_WALL_FACE_HOST_FEATURE);
+  const wallEndAllowed = peerReads(PARTS_WALL_END_HOST_FEATURE);
   // A part and opening can slide together. Test the destination against
   // the moved hole regardless of the order in which they were selected.
   const openings = ids.filter(id => model.elements[id]?.kind === "opening");
@@ -685,6 +711,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
           ? { position: rawPos, rotationDeg: el.rotationDeg, host: el.host, changed: false, refusal: undefined }
           : resolveMovedWallFacePart(workingModel, el, rawPos, {
               wallFaceAllowed,
+              wallEndAllowed,
               heightMm: offsetMm,
               baseElements: model.elements,
               overlayWallIds: movingWallIds,
@@ -724,7 +751,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         const along = d.x * ux + d.y * uy;
         const across = d.x * nx + d.y * ny;
         const requested = el.offset + along;
-        const nextOffset = movedOpeningOffset(el, p.working, requested, len);
+        const nextOffset = movedOpeningOffset(el, p.working, requested, len, len);
         const nextPos = roundVec(openingPosition(host, nextOffset, el));
         const flipSide = Math.abs(across) > host.thickness * 1.1 && Math.abs(across) > Math.abs(along) * 1.5;
         const currentSide = el.values?.["host.side"] === -1 ? -1 : 1;
@@ -949,8 +976,8 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
   const working = draftElements(model.elements);
   const idMap = new Map<string, ElementId>(ids.map((id, i) => [id, newIds[i] as ElementId]));
   ids.forEach((id, i) => {
-    // Installation and inspection belong to the original physical instance.
-    const src = withInstallRecord(reader.get(id), null);
+    // Installation, inspection and commissioning results belong to the original physical instance.
+    const src = withCommissioningResults(withInstallRecord(reader.get(id), null), null);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || idMap.has(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
     if (src.kind === "beam" || src.kind === "column" || src.kind === "component") {
@@ -958,7 +985,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
       return;
     }
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts, beams, columns and components`, [id]);
-    const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, straightSlider: _slider, castInId, ...unconnected } = src;
+    const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, straightSlider: _slider, savedOperations: _ops, castInId, ...unconnected } = src;
     const values = unlinkedCopyValues(src.values);
     // A copied assembly keeps its local mount. A guest copied alone stays on the original carrier.
     const host = src.host;
@@ -1162,6 +1189,8 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   refuseLostMarkerLevel(model, plan.removed);
   refuseNamedKeptSets(model, plan.removed);
   refuseNamedMeshFiles(model, plan.removed);
+  const underlayRefusal = underlayVectorRecordRefusal(model.elements, plan.removed);
+  if (underlayRefusal) refuse("has_dependents", underlayRefusal.message, [...underlayRefusal.elementIds]);
   refuseNamedImports(model, plan.removed);
   let runPlan = planRunDelete(reader, plan.removed);
   const servicePlan = planServiceDelete(reader, plan.removed);
@@ -1270,15 +1299,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // The same for a view that greys it by id (`halftoneElementIds`).
   const removedFrom = (ids: readonly string[] | undefined) => ids?.some((id) => plan.removed.has(id as ElementId)) === true;
   for (const view of elementsOfKind(model.elements, "view")) {
-    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
+    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.fullInkElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
     const current = working[view.id];
     if (current?.kind !== "view") continue;
     reader.get(view.id);
-    const { hiddenElementIds: hidden, halftoneElementIds: greyed, hatchedElementIds: hatched, ...props } = current.props ?? {};
+    const { hiddenElementIds: hidden, halftoneElementIds: greyed, fullInkElementIds: inked, hatchedElementIds: hatched, ...props } = current.props ?? {};
     const keptHidden = (hidden ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptGreyed = (greyed ?? []).filter((id) => !plan.removed.has(id as ElementId));
+    const keptInked = (inked ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptHatched = (hatched ?? []).filter((id) => !plan.removed.has(id as ElementId));
-    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
+    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptInked.length > 0 ? { fullInkElementIds: keptInked } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
     viewsUnhidden.push(view.id);
   }
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
@@ -1381,6 +1411,7 @@ function compatibleParamDef(def: ParamDef, value: ParamValue): boolean {
 function peerTypeParamDef(elements: ModelState["elements"], category: string, name: string, value: ParamValue): ParamDef | null {
   let fallback: ParamDef | null = null;
   for (const pt of elementsOfKind(elements, "part_type")) {
+    if (!isLiveElement(pt)) continue;
     const found = pt.definition.typeParams.find((p) => p.name === name);
     if (!found || !compatibleParamDef(found, value)) continue;
     const copy: ParamDef = {
@@ -1421,6 +1452,8 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
     if (command.mark !== undefined) refuse("invalid_value", "Mark belongs to each part, not its type; change it on the part");
     if (command.mount !== undefined || command.intakes !== undefined || command.connectorDispositions !== undefined) refuse("invalid_value", "Mount, hoods and connector dispositions are set on each part, not its type; change them with scope instance");
     const type = el.kind === "part" ? requireKind(reader.get(el.typeId), "part_type") : requireKind(el, "part_type");
+    const typeId = type.id;
+    if (!isLiveElement(type)) refuse("element_not_found", `${typeId} is deleted. Restore this part type or assign another type before editing.`, [typeId]);
     const changes: Record<string, ParamValue | null> = { ...rawValues };
     for (const [k, ops] of Object.entries(textReplace)) {
       const paramDef = type.definition.typeParams.find((p) => p.name === k);
@@ -1459,6 +1492,8 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
   switch (el.kind) {
     case "part": {
       const type = requireKind(reader.get(el.typeId), "part_type");
+      const typeId = type.id;
+      if (!isLiveElement(type)) refuse("element_not_found", `${el.mark || el.id}'s part type ${typeId} is deleted. Restore it or assign another type before editing.`, [el.id, typeId]);
       const changes: Record<string, ParamValue | null> = { ...rawValues };
       for (const [k, ops] of Object.entries(textReplace)) {
         const paramDef = type.definition.instanceParams.find((p) => p.name === k);
@@ -1618,7 +1653,7 @@ function placePlannedPart(model: ModelState, command: Extract<PartCommand, { typ
   } else if (command.host?.kind === "wall_face") {
     const wall = reader.find(asElementId(command.host.elementId));
     if (wall?.kind !== "wall") refuse("element_not_found", `There is no wall ${command.host.elementId} to mount ${part.mark || "the part"} on`, [part.id]);
-    const frame = wallFaceFrame(wall, command.host.stationMm, command.host.side, command.host.faceOffsetMm ?? 0);
+    const frame = wallFaceFrame(wall, command.host.stationMm, command.host.side, command.host.faceOffsetMm ?? 0, model.elements);
     position = frame.position;
     rotationDeg = frame.rotationDeg;
   }
@@ -1710,6 +1745,19 @@ function touchedBy(cs: Changeset): ElementId[] {
   return [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? [])];
 }
 
+/** What an import saves on its branch: its records in chunks and its own record, then the floor plans made with it. */
+const IMPORT_COMMANDS: ReadonlySet<string> = new Set(["import_elements", "batch_documents"]);
+
+/** Every save of the import whose first save is `first`, oldest first: one landing sends them all in one session of its own. Empty when `first` isn't an import's save. */
+function importSaves(history: readonly Changeset[], first: number): Changeset[] {
+  const start = history.find((cs) => cs.revision === first);
+  // History can begin at the requested revision. A later chunk must never look like the start of this import.
+  if (start?.command.type !== "import_elements" || !start.command.startsImport || start.clientSessionId === undefined) return [];
+  return history
+    .filter((cs) => cs.revision >= first && cs.clientSessionId === start.clientSessionId && cs.actor.id === start.actor.id && IMPORT_COMMANDS.has(cs.command.type))
+    .sort((a, b) => a.revision - b.revision);
+}
+
 /**
  * The changesets after `revision` whose effect still stands. A later change
  * that a standing undo has since undone, and that undo itself, cancel out
@@ -1724,6 +1772,7 @@ function standingSince(history: readonly Changeset[], revision: number): { stand
     if (cancelled.has(cs.revision)) continue;
     if (cs.command.type === "undo" && cs.command.revision > revision) {
       cancelled.add(cs.command.revision);
+      if (cs.command.wholeImport) for (const save of importSaves(history, cs.command.revision)) cancelled.add(save.revision);
       continue;
     }
     standing.push(cs);
@@ -1736,7 +1785,7 @@ export function undoneRevisions(history: readonly Changeset[]): ReadonlySet<numb
   return standingSince(history, 0).cancelled;
 }
 
-function changedSettingsKeys(change: Changeset): string[] {
+function changedSettingsKeys(change: Pick<Changeset, "settings" | "beforeSettings">): string[] {
   if (!change.settings || !change.beforeSettings) return [];
   const before = new Map(Object.entries(change.beforeSettings));
   const after = new Map(Object.entries(change.settings));
@@ -1748,24 +1797,63 @@ function changedSettingsKeys(change: Changeset): string[] {
   });
 }
 
+/** Compare only the two stored inputs, without inferring a basis from the record's other fields. */
+function storedBasisOf(el: BimElement | undefined): string {
+  const provenance = el && storedField(el, "provenance");
+  const basis = provenance && typeof provenance === "object" ? storedField(provenance, "basis") : null;
+  return canonicalJson([basis ?? null, el ? storedField(el, "valueBasis") ?? null : null]);
+}
+
+type UndoneChange = Pick<Changeset, "revision" | "actor" | "before" | "authored" | "addedConnections" | "removedConnections" | "settings" | "beforeSettings">;
+
+/** An import's saves as the one change they make together, with what others saved since the first of them. A save already undone on its own stays undone. */
+function wholeImportChange(history: readonly Changeset[], first: Changeset): { readonly target: UndoneChange; readonly later: readonly Changeset[] } {
+  const saves = importSaves(history, first.revision);
+  if (saves.length === 0) refuse("undo_refused", `Revision ${first.revision} didn't start a linked model's import, so it can't be undone as one`);
+  // From just before the first save, so an undo of any of them counts.
+  const { standing, cancelled } = standingSince(history, first.revision - 1);
+  const mine = saves.filter((cs) => !cancelled.has(cs.revision));
+  if (mine.length === 0) refuse("undo_refused", "This import is already undone");
+  const old = mine.find((cs) => !cs.before);
+  if (old) refuse("undo_refused", `Revision ${old.revision} was saved before undo was available, so this import can't be undone`);
+  const before: Record<string, BimElement | null> = {};
+  const added = new Map<string, Connection>();
+  const removed = new Map<string, Connection>();
+  for (const cs of mine) {
+    // What stood before the import is what the earliest save found.
+    for (const [id, prior] of Object.entries(cs.before ?? {})) if (!Object.hasOwn(before, id)) before[id] = prior;
+    for (const c of cs.removedConnections ?? []) if (!added.delete(c.id)) removed.set(c.id, c);
+    for (const c of cs.addedConnections ?? []) added.set(c.id, c);
+  }
+  const own = new Set(mine.map((cs) => cs.revision));
+  return {
+    target: { revision: first.revision, actor: first.actor, before, authored: mine.flatMap((cs) => cs.authored), addedConnections: [...added.values()], removedConnections: [...removed.values()] },
+    later: standing.filter((cs) => !own.has(cs.revision)),
+  };
+}
+
 /**
- * Collaborative undo: apply the inverse of one of your own changes against the
- * current revision. Refused, and nothing changes, when anyone has changed any
- * of the same elements or settings since.
+ * Collaborative undo: apply the inverse of one of your own changes (or of a
+ * whole import, `wholeImport`) against the current revision. Refused, and
+ * nothing changes, when anyone has changed any of the same elements or
+ * settings since.
  */
 function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>, context: CommandContext): ExecuteResult {
   const reader = new TrackedReader(model);
   const history = context.history ?? [];
-  const target = history.find((cs) => cs.revision === command.revision);
-  if (!target) refuse("undo_refused", `Revision ${command.revision} is not in the recent history, so it can't be undone here`);
-  if (context.actorId !== undefined && target.actor.id !== context.actorId) {
-    refuse("undo_refused", `You can only undo your own changes; ${target.actor.name} made revision ${target.revision}`);
+  const named = history.find((cs) => cs.revision === command.revision);
+  if (!named) refuse("undo_refused", `Revision ${command.revision} is not in the recent history, so it can't be undone here`);
+  if (context.actorId !== undefined && named.actor.id !== context.actorId) {
+    refuse("undo_refused", `You can only undo your own changes; ${named.actor.name} made revision ${named.revision}`);
   }
+  const { target, later }: { readonly target: UndoneChange; readonly later: readonly Changeset[] } = command.wholeImport
+    ? wholeImportChange(history, named)
+    : { target: named, later: standingSince(history, named.revision).standing };
   const before = target.before;
   if (!before) refuse("undo_refused", `Revision ${target.revision} was saved before undo was available, so it can't be undone`);
   const affected = new Set(Object.keys(before));
   const settingsKeys = new Set(changedSettingsKeys(target));
-  for (const cs of standingSince(history, target.revision).standing) {
+  for (const cs of later) {
     if (settingsKeys.size > 0 && changedSettingsKeys(cs).some((key) => settingsKeys.has(key))) {
       refuse("undo_refused", `Model settings changed again in revision ${cs.revision}; undo that change first`);
     }
@@ -1789,7 +1877,17 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
       }
       continue;
     }
-    const refusal = documentRestoreRefusal(prior, reader.find(id));
+    const current = reader.find(id);
+    if (!peersReadStoredFeature(VALUES_BASIS_FEATURE) && storedBasisOf(prior) !== storedBasisOf(current)) {
+      refuse("undo_refused", "Update the model server and all open pages before undoing a change to where a value came from.", [id]);
+    }
+    if (
+      !peersReadStoredFeature(UNDERLAYS_VECTOR_RECORDS_FEATURE) &&
+      (String(prior.kind) === UNDERLAY_VECTORS_KIND || (prior.kind === "drawing_underlay" && prior.vectorsDigest !== undefined))
+    ) {
+      refuse("undo_refused", "Update the model server and all open pages before undoing a linked drawing that uses separate vector records.", [id]);
+    }
+    const refusal = documentRestoreRefusal(prior, current);
     if (refusal) refuse("undo_refused", refusal, [id]);
     working[id] = prior;
     restored.push(id);
@@ -1802,11 +1900,16 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     const markerLevel = asElementId(view.props.markerLevelId);
     if (working[markerLevel]?.kind !== "level") refuse("undo_refused", "The marker level no longer exists. Restore the level first.", [id, markerLevel]);
   }
-  const stay = new Set(fileRecordsStillNamed(model.elements, working, removed));
+  const stay = new Set([
+    ...fileRecordsStillNamed(model.elements, working, removed),
+    ...underlayVectorsStillNamed(model.elements, working, removed),
+  ]);
   for (const id of stay) working[id] = reader.get(id);
   removed = removed.filter((id) => !stay.has(id));
   const placement = placementRefusal(model, { elements: working }, restored);
   if (placement) refuse("undo_refused", placement.message, placement.ids);
+  const sheetSetIssue = sheetSetRefusal(model, { elements: working }, [...restored, ...removed]);
+  if (sheetSetIssue) refuse("undo_refused", sheetSetIssue.message, sheetSetIssue.ids);
   // A type or level this change created may since be used by someone else's part.
   const holders = new Set(removed.filter((id) => {
     const k = model.elements[id]?.kind;
@@ -1815,15 +1918,16 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   if (holders.size > 0) {
     refuseLostMarkerLevel(model, holders, working);
     // Test the restored model: a part may stop using the type as part of this undo.
-    const users = membersOf({ ...model, elements: working }, holders);
+    const users = membersOf({ ...model, elements: working }, holders, model).filter((id) => isLiveElement(working[id]));
     if (users.length > 0) {
       const parts = users.filter((id) => model.elements[id]?.kind === "part").length;
-      const runs = users.length - parts;
-      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : ""].filter(Boolean).join(" and ");
+      const runs = users.filter((id) => model.elements[id]?.kind.startsWith("run_")).length;
+      const others = users.length - parts - runs;
+      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : "", others > 0 ? plural(others, "other element") : ""].filter(Boolean).join(" and ");
       refuse("undo_refused", `${who} now ${users.length === 1 ? "uses" : "use"} what this change added; undo would leave them without it`, users);
     }
   }
-  const organizationHolders = organizationUsers(model, removed);
+  const organizationHolders = organizationUsers(model, removed, working);
   if (organizationHolders.length > 0) {
     refuse("undo_refused", `${plural(organizationHolders.length, "element or view", "elements or views")} now use${organizationHolders.length === 1 ? "s" : ""} the group, phase or filter this change added; undo would leave them without it`, organizationHolders.slice(0, 50));
   }
@@ -1938,10 +2042,55 @@ function parkStraightSlider(model: ModelState, command: Extract<PartCommand,{typ
   return finish(reader,working,[child.id],authored,fieldIntents(authored));
 }
 
+function setSavedOperation(model: ModelState, command: Extract<PartCommand, { type: "set_saved_operation" }>): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const part = requireKind(reader.get(asElementId(command.partId)), "part");
+  if (!peerReads(PARTS_SAVED_OPERATIONS_FEATURE)) {
+    refuse("invalid_value", "This model version cannot store saved operations. Update the server and connected peers.", [part.id]);
+  }
+  const op = command.operation;
+  const refs = savedOperationReferencedIds(op);
+  if (refs.includes(part.id)) {
+    refuse("invalid_value", "A saved operation cannot reference its own subject element as a removed or destination element.", [part.id]);
+  }
+  reader.find(part.typeId);
+  reader.find(part.levelId);
+  for (const refId of refs) reader.find(asElementId(refId));
+  const prior = part.savedOperations ?? [];
+  const idx = prior.findIndex((o) => o.id === op.id);
+  if (idx < 0 && prior.length >= MAX_SAVED_OPERATIONS_PER_PART) {
+    refuse("invalid_value", `A part can hold at most ${MAX_SAVED_OPERATIONS_PER_PART} saved operations.`, [part.id]);
+  }
+  const next = idx >= 0 ? prior.map((o, i) => (i === idx ? op : o)) : [...prior, op];
+  const working = draftElements(model.elements);
+  if (canonicalJson(prior) === canonicalJson(next)) return finish(reader, working, [], [], NO_INTENTS);
+  working[part.id] = { ...part, savedOperations: next };
+  const authored = [{ elementId: part.id, field: "savedOperations", value: canonicalJson(next) }];
+  return finish(reader, working, [part.id], authored, fieldIntents(authored));
+}
+
+function removeSavedOperation(model: ModelState, command: Extract<PartCommand, { type: "remove_saved_operation" }>): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const part = requireKind(reader.get(asElementId(command.partId)), "part");
+  if (!peerReads(PARTS_SAVED_OPERATIONS_FEATURE)) {
+    refuse("invalid_value", "This model version cannot modify saved operations. Update the server and connected peers.", [part.id]);
+  }
+  const prior = part.savedOperations ?? [];
+  const next = prior.filter((o) => o.id !== command.operationId);
+  const working = draftElements(model.elements);
+  if (next.length === prior.length) return finish(reader, working, [], [], NO_INTENTS);
+  const { savedOperations: _prev, ...rest } = part;
+  working[part.id] = next.length > 0 ? { ...rest, savedOperations: next } : rest;
+  const authored = [{ elementId: part.id, field: "savedOperations", value: canonicalJson(next.length > 0 ? next : null) }];
+  return finish(reader, working, [part.id], authored, fieldIntents(authored));
+}
+
 export function executePartCommand(model: ModelState, command: PartCommand, context: CommandContext): ExecuteResult {
   switch (command.type) {
     case "set_straight_slider": return setStraightSlider(model,command);
     case "park_straight_slider": return parkStraightSlider(model,command);
+    case "set_saved_operation": return setSavedOperation(model, command);
+    case "remove_saved_operation": return removeSavedOperation(model, command);
     case "place_part":
       return placePart(model, command);
     case "set_part_type":

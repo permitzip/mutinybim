@@ -1,3 +1,5 @@
+import { openingStationInWall } from "./hosting/rows";
+import { beamEndCutProblem } from "./elements/beam-prism";
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "./display-units";
 import { lineJoinRow } from "./joins/contract";
 import { distance, planWidth } from "./geometry";
@@ -149,8 +151,7 @@ function buildingIssues(el: BimElement, issues: ValidationIssue[], get: ElementL
         return;
       }
       if (host.kind !== "wall") return;
-      const half = el.width / 2;
-      if (el.offset < half || el.offset > wallLength(host) - half) {
+      if (openingStationInWall(el.offset, el.width, wallLength(host)) === null) {
         issues.push({
           code: "outside_host",
           message: `${el.mark} does not fit inside wall ${host.id} at that position`,
@@ -881,6 +882,12 @@ export function placedPoseIssue(model: ModelState, changed: readonly ElementId[]
   const types = new Set<string>();
   for (const id of changed) {
     const el = model.elements[id];
+    // A move, type change or replay may invalidate a previously valid cut.
+    // Reject that edit before the view and IFC file can disagree on the shape.
+    if (el?.kind === "beam" && (el.startCutDeg !== undefined || el.endCutDeg !== undefined)) {
+      const why = beamEndCutProblem(el, model.elements, el.startCutDeg, el.endCutDeg);
+      if (why) return { code: "invalid_value", message: why, elementIds: [el.id] };
+    }
     if (el?.kind === "part") parts.push(el);
     else if (el?.kind === "part_type" && needsCheck(el.definition)) types.add(id);
   }

@@ -5,15 +5,20 @@ import {
   dimensionPaperAxis,
   dimensionParts,
   dimensionPoints,
+  documentIndex,
   endsOf,
   figureFrame,
   pdfAspect,
   modifyCommand,
+  noteAlignColumnFor,
+  noteAlignGroupColumns,
   noteAutoShoulderPaper,
   noteIn2dView,
   paperToBox,
   resolveNote,
+  graphicsProfileOf,
   textBlockFor,
+  unitSystemOf,
   type BatchCommand,
   type DrawingItem,
   type ModelState,
@@ -111,7 +116,7 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
     if (item.callout.boundary && item.callout.boundary.length >= 3) {
       const bnd = item.callout.boundary
       bnd.forEach((pt, index) => {
-        out.push({ key: `v${index}`, kind: 'callout-vertex', index, at: toPaper(pt), follows: false, label: `Drag callout corner ${index + 1} (snaps to walls & grids)` })
+        out.push({ key: `v${index}`, kind: 'callout-vertex', index, at: toPaper(pt), follows: false, label: `Drag callout corner ${index + 1} (snaps to walls & grids in a plan)` })
       })
       // Direct edge-slide handles for every P-line edge (like dragging a wall in/out without opening Edit Boundary).
       for (let i = 0; i < bnd.length; i++) {
@@ -130,7 +135,7 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
           ...(axis ? { axis } : {}),
           at: toPaper(mid),
           follows: false,
-          label: 'Drag callout edge in or out (snaps to walls & grids)',
+          label: 'Drag callout edge in or out (snaps to walls & grids in a plan)',
         })
       }
     } else if (item.points[0] && item.points[1]) {
@@ -142,14 +147,14 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
       const midY = (min.y + max.y) / 2
       const corners = [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }]
       corners.forEach((c, index) => {
-        out.push({ key: `c${index}`, kind: 'callout-corner', index, at: toPaper(c), follows: false, label: 'Drag callout corner (snaps to walls & grids; syncs enlarged view crop)' })
+        out.push({ key: `c${index}`, kind: 'callout-corner', index, at: toPaper(c), follows: false, label: 'Drag callout corner (snaps to walls & grids in a plan; syncs enlarged view crop)' })
       })
       // 4 Revit-style edge extent grips: 0=north(+y), 1=east(+x), 2=south(-y), 3=west(-x)
       out.push(
-        { key: 'e0', kind: 'callout-edge', index: 0, axis: 'y', at: toPaper({ x: midX, y: max.y }), follows: false, label: 'Drag top extent (snaps to walls & grids)' },
-        { key: 'e1', kind: 'callout-edge', index: 1, axis: 'x', at: toPaper({ x: max.x, y: midY }), follows: false, label: 'Drag right extent (snaps to walls & grids)' },
-        { key: 'e2', kind: 'callout-edge', index: 2, axis: 'y', at: toPaper({ x: midX, y: min.y }), follows: false, label: 'Drag bottom extent (snaps to walls & grids)' },
-        { key: 'e3', kind: 'callout-edge', index: 3, axis: 'x', at: toPaper({ x: min.x, y: midY }), follows: false, label: 'Drag left extent (snaps to walls & grids)' },
+        { key: 'e0', kind: 'callout-edge', index: 0, axis: 'y', at: toPaper({ x: midX, y: max.y }), follows: false, label: 'Drag top extent (snaps to walls & grids in a plan)' },
+        { key: 'e1', kind: 'callout-edge', index: 1, axis: 'x', at: toPaper({ x: max.x, y: midY }), follows: false, label: 'Drag right extent (snaps to walls & grids in a plan)' },
+        { key: 'e2', kind: 'callout-edge', index: 2, axis: 'y', at: toPaper({ x: midX, y: min.y }), follows: false, label: 'Drag bottom extent (snaps to walls & grids in a plan)' },
+        { key: 'e3', kind: 'callout-edge', index: 3, axis: 'x', at: toPaper({ x: min.x, y: midY }), follows: false, label: 'Drag left extent (snaps to walls & grids in a plan)' },
       )
     }
     if (head) out.push({ key: 'head', kind: 'callout-head', index: 0, at: toPaper(head), follows: true, label: 'Drag the callout bubble' })
@@ -168,7 +173,9 @@ export function annotationGrips(model: ModelState, view: ViewElement | null, ite
     out.push({ key: 'head', kind: 'tag-head', index: 0, at: toPaper(item.points[0]), follows: false, label })
   }
   if (item.shape === 'text' && item.note) {
-    const block = textBlockFor(item, toPaper)
+    const units = unitSystemOf(model)
+    const alignColumns = item.alignGroup ? noteAlignGroupColumns(documentIndex(model).itemsByOwner.get(item.ownerId) ?? [], item.ownerId, units) : undefined
+    const block = textBlockFor(item, toPaper, units, view?.kind === 'view' && graphicsProfileOf(model, view) !== null, noteAlignColumnFor(item, alignColumns))
     noteLeaders(noteIn2dView(model, view, item)).forEach((l, index) => {
       const tipPaper = toPaper(l.to)
       out.push({ key: `tip${index}`, kind: 'leader-tip', index, at: tipPaper, follows: Boolean(l.ref), label: l.ref ? 'Follows its target. Drag to another snap point or detach the note leaders first.' : 'Drag the arrow to what it points at' })
@@ -372,7 +379,9 @@ export function gripCommand(input: {
         // A manual bend takes over routing for just this leader. Keep its target.
         const { route: _auto, ...manual } = l
         // Snap elbow cleanly to a horizontal shoulder with any line of the note when within 2.5 paper mm
-        const block = textBlockFor(item, toPaper)
+        const units = unitSystemOf(model)
+        const alignColumns = item.alignGroup ? noteAlignGroupColumns(documentIndex(model).itemsByOwner.get(item.ownerId) ?? [], item.ownerId, units) : undefined
+        const block = textBlockFor(item, toPaper, units, view?.kind === 'view' && graphicsProfileOf(model, view) !== null, noteAlignColumnFor(item, alignColumns))
         if (block) {
           const local = paperToBox(block, to)
           const mids = block.layout.lines.length > 0 ? block.layout.lines.map((ln) => ln.top + ln.height / 2) : [block.layout.height / 2]

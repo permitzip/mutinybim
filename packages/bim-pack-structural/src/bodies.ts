@@ -51,6 +51,20 @@ export function footingThicknessMm(elements: Elements, el: BimElement): number {
   return statedFootingThicknessMm(elements, el) ?? 18 * 25.4;
 }
 
+/**
+ * What a footing's volume assumes, in words, or null when every thickness it uses is stated: its own, for a pad footing
+ * without a stepped bottom, else that of a pad it butts to.
+ */
+export function assumedFootingVolume(elements: Elements, el: BimElement): string | null {
+  if (el.kind !== "component") return null;
+  if (el.classId === PAD_CLASS && statedFootingThicknessMm(elements, el) === null && readFootingSteps(el.values).kind === "none") return "no thickness stated, so 18 in. (457 mm) is assumed";
+  const onAssumedPad = footingButt(elements, el)?.active.some((id) => {
+    const pad = elements[id];
+    return pad !== undefined && statedFootingThicknessMm(elements, pad) === null;
+  });
+  return onAssumedPad ? "it stops at a pad with no thickness stated, so 18 in. (457 mm) is assumed for the pad" : null;
+}
+
 function rotPoint(c: Vec2, dx: number, dy: number, cos: number, sin: number): Vec2 {
   return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
 }
@@ -154,7 +168,7 @@ export const STEEL_COLUMN_BODY: ClassSolidsRow = {
       const wall = (x0: number, x1: number, y0: number, y1: number) => ({
         outline: rectPoly(c, x0, x1, y0, y1, cos, sin), z0: span.baseZMm, z1: span.topZMm,
       });
-      return [{ shape: { form: "prisms", category: "structure", role: "architecture", blocks: [
+      return [{ resolvedSection: true as const, shape: { form: "prisms", category: "structure", role: "architecture", blocks: [
         wall(-x, x, -y, -y + t), wall(-x, x, y - t, y),
         wall(-x, -x + t, -y + t, y - t), wall(x - t, x, -y + t, y - t),
       ] } }];
@@ -497,7 +511,10 @@ export const PILE_BODY: ClassSolidsRow = {
 export function precastSectionOf(elements: Elements, el: BimElement): PrecastSection | null {
   const name = sectionNameOf(elements, el);
   const sec = name ? precastSectionById(name) : null;
-  return sec ? withFlangeWidth(sec, elementTypeValue(elements, el, STRUCT_KEYS.flangeWidth)) : null;
+  if (!sec) return null;
+  if (el.kind === "beam" && sec.member !== "beam") return null;
+  if (el.kind === "column" && sec.member !== "column") return null;
+  return withFlangeWidth(sec, elementTypeValue(elements, el, STRUCT_KEYS.flangeWidth));
 }
 
 /**
@@ -532,8 +549,16 @@ export function sweptConvexPieces(profile: readonly ProfilePoint[], start: Vec2,
   return sweptSectionPieces(profile, start, end, zStart, zEnd, null, depthScale);
 }
 
+function precastProfile(name: string, valueOf?: (field: string) => unknown): CatalogueProfile | null {
+  const base = precastSectionById(name);
+  if (!base || base.member !== "beam") return null;
+  const sec = withFlangeWidth(base, valueOf?.(STRUCT_KEYS.flangeWidth));
+  return { outline: sec.profile, areaMm2: to(sec.area, "mm2") };
+}
+
 export const PRECAST_BEAM_BODY: ClassSolidsRow = {
   classId: "struct.beam_precast",
+  sectionCatalogue: { kind: "beam", field: STRUCT_KEYS.section, detailFields: [STRUCT_KEYS.flangeWidth], lookup: precastProfile },
   label: "Precast concrete beam",
   solids(el, ctx) {
     if (el.kind !== "beam" || memberSectionOutline(el)) return null;
@@ -552,7 +577,7 @@ export const PRECAST_BEAM_BODY: ClassSolidsRow = {
     if (!mesh) return null;
     // The convex pieces are the same section: clash checks test the flange and the stems, never a box over the troughs.
     const convex = sweptConvexPieces(sec.profile, el.start, el.end, z.start, z.end, scale);
-    return [{ shape: { form: "mesh", positionsMm: mesh.positionsMm, indices: mesh.indices, materialId: STRUCTURAL_MATERIAL.precastConcrete, convex, category: "structure", role: "architecture" } }];
+    return [{ shape: { form: "mesh", positionsMm: mesh.positionsMm, indices: mesh.indices, materialId: STRUCTURAL_MATERIAL.precastConcrete, convex, category: "structure", role: "architecture" }, profile: sec.profile }];
   },
 };
 

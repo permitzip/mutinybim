@@ -9,11 +9,12 @@ import type { SystemKind } from "../parts";
 import { asElementId, type BimElement, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
 import type { Command } from "../commands";
-import { dir3, hostHalfHeight, isVertical, portInfo } from "./geometry";
+import { dir3, hostHalfHeight, isPlumbLeg, isPlumbRiserSegment, isVertical, portInfo } from "./geometry";
+import { joinRiser } from "./riser-join";
 import { riserWidthAxis, segmentCutback, straightPiece } from "./fittings/geometry";
 import { ROUTING_TAP_FACES_FEATURE } from "../connections/connector-faces";
 import { peerReads } from "../elements/feature";
-import { MAX_PITCH_IN_PER_FT, serviceOf } from "./pipe/design";
+import { isGravity, MAX_PITCH_IN_PER_FT, serviceOf } from "./pipe/design";
 import { leastSlopeFor } from "./pipe/run-checks";
 import { branchOrientation, isPitchedOrLevel, isPumpedSegment, nominalInOf, slopeInPerFt } from "./pipe/gravity";
 import { chooseFitting } from "./follow-core";
@@ -21,12 +22,13 @@ import { resolveFitting } from "./fittings/library";
 import { odOf, shortestStraightMm, teeProportions } from "./pipe/geometry";
 import { pipeTurnAngles } from "./pipe/turn-angles";
 import { sizeLabel, systemRules } from "./rules";
-import type { RunPoint, RunSegment, RunSize } from "./types";
+import { AIR_RUN_DOMAIN, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { branchClearance, runLabel } from "./validate";
 import { systemKindLabelOf } from "./system-label";
-import { heightFrameOf, portInfoIn } from "./levels-across";
+import { uprightPaths } from "./facing-verticals";
+import { heightFrameOf, portInfoIn, runOnLevel } from "./levels-across";
 import { routingCommandSchemas } from "./commands";
-import { joinSegmentsAtCorner } from "./trim-align-commands";
+import { cornerTiltIssue, joinSegmentsAtCorner } from "./trim-align-commands";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
@@ -43,6 +45,8 @@ import { ELEMENT_ID_MAX_LENGTH } from "../ids";
  * - `stretch_to_side`: an open end dragged onto another run's side continues
  *   straight into it as a tap (the trunk's height and system); an end facing
  *   down onto a run below (or up into one above) taps its top (or bottom) face.
+ *   Onto an upright run it is trimmed or extended to the stack at its own height
+ *   and keeps its id (riser-join.ts).
  *
  * - `route_into_flex`: a route whose last stretch, into a part's connector, is
  *   flex: the rigid run is drawn to its last point and left open, then flex
@@ -512,7 +516,8 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
   const segB = segment(model, cmd.b.elementId, "The second end");
   const upDownA = isVertical(ia.direction);
   const upDownB = isVertical(ib.direction);
-  if (upDownA && upDownB) refuse("unsupported_geometry", "Both ends face up or down; route on from one of them to a level run, then connect");
+  const upright = upDownA && upDownB ? uprightPaths(ia, ib, [{ x: ib.position.x, y: ia.position.y }, { x: ia.position.x, y: ib.position.y }]) : [];
+  if (upDownA && upDownB && upright.length === 0) refuse("unsupported_geometry", "Both ends face up or down; route on from one of them to a level run, then connect");
   const size = ia.size ?? segA.size;
   const clear = Math.max(model.settings.minStraightMm, across(size) * 1.5);
   // An end facing down (a part's outlet) or up leaves straight out of it to the other end's height, then runs level: the route takes that height.
@@ -531,10 +536,19 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
     to: { kind: "run_end" as const, elementId: cmd.b.elementId, port: cmd.b.port },
     ...(segA.domain === "duct" || segA.domain === "pipe" ? { insulation: segA.insulation ?? null } : {}),
   };
+  // One faces up and the other down above it: out of each, with a level leg between them.
+  let uprightWhy: string | null = null;
+  for (const { elevationMm, points } of upright) {
+    const r = exec(model, { ...base, elevationMm, points: [...points] });
+    if (r.ok) return { ...r, summary: [`Connected the two ends: ${sizeLabel(size)} ${systemKindLabelOf(model.elements, base.system.id, base.system.kind).toLowerCase()}`] };
+    uprightWhy ??= r.error.message;
+  }
+  if (uprightWhy) refuse("unsupported_geometry", `Those ends face each other up and down, but no route between them fits: ${uprightWhy}`);
   // Face to face already: the plain route joins them.
   const direct = exec(model, { ...base, points: [] });
   if (direct.ok) return { ...direct, summary: [`Connected the two ends: ${sizeLabel(size)} ${systemKindLabelOf(model.elements, base.system.id, base.system.kind).toLowerCase()}`] };
 
+  let first: string | null = null;
   // Direct single-corner join when two co-planar converging open ends intersect ahead (even when the gap is < clearMm).
   if (
     !upDownA &&
@@ -565,7 +579,9 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
             y: r3(ia.position.y + ua.y * Math.max(0, tA)),
             z: r3((ia.position.z + ib.position.z) / 2),
           };
-          try {
+          // Said first when no other route joins them either: it is the reason a person can act on.
+          first = cornerTiltIssue(model.elements, segA, cmd.a.port, segB, cmd.b.port, corner);
+          if (first === null) try {
             const joined = joinSegmentsAtCorner(model, segA, cmd.a.port, segB, cmd.b.port, corner, cmd.idPrefix, exec);
             if (joined.ok) return joined;
           } catch {
@@ -576,7 +592,6 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
     }
   }
 
-  let first: string | null = null;
   // Direct corner (with vertical riser), 45°-45° offset, or clean 2-elbow Z-jog before clearMm S-bends.
   const allow45 =
     segA.domain === "pipe"
@@ -606,8 +621,11 @@ function stretchToSide(model: ModelState, cmd: Extract<ConnectCommand, { type: "
   if (!info) refuse("element_not_found", "That end isn't on a duct or pipe");
   if (info.link) refuse("already_exists", "That end is already connected");
   const piece = segment(model, cmd.from.elementId, "The dragged end");
-  const trunk = segment(model, cmd.onto, "What it was dragged onto");
+  // The trunk may be on another level: its heights here are measured from the dragged end's.
+  const trunk = runOnLevel(model.elements, segment(model, cmd.onto, "What it was dragged onto"), piece.levelId);
   if (trunk.id === piece.id) refuse("invalid_value", "A run can't tap into itself");
+  // An upright run (a stack) takes the end wherever its own line meets it, trimmed or extended to it.
+  if (isPlumbRiserSegment(trunk) && !isVertical(info.direction) && (cmd.from.port === "start" || cmd.from.port === "end")) return joinRiser(model, piece, cmd.from.port, trunk, cmd.idPrefix, exec);
   // A sloped pipe (a drain at its fall) takes a branch on its side at its height where the branch meets it.
   const sloped = Math.abs(trunk.start.z - trunk.end.z) > 1;
   if (sloped && (trunk.domain !== "pipe" || !isPitchedOrLevel(trunk))) refuse("unsupported_geometry", `The ${runLabel(model.elements, trunk)} runs up and down; drag the end onto a level or sloped run`, [trunk.id]);
@@ -661,11 +679,17 @@ function stretchToSide(model: ModelState, cmd: Extract<ConnectCommand, { type: "
     }
   }
   let first: string | null = null;
-  for (const points of attempts) {
-    const r = exec(model, { ...base, points });
-    if (r.ok) return { ...r, summary: [`Continued into the ${runLabel(model.elements, trunk)} with a tap`] };
-    first ??= r.error.message;
-  }
+  const tryWith = (more: { readonly riseStyle?: "45" }): ExecuteResult | null => {
+    for (const points of attempts) {
+      const r = exec(model, { ...base, ...more, points });
+      if (r.ok) return { ...r, summary: [`Continued into the ${runLabel(model.elements, trunk)} with a tap`] };
+      first ??= r.error.message;
+    }
+    return null;
+  };
+  // A small height change with no room for two square elbows may still fit on a 45° slope. A drain keeps to its own fall.
+  const joined = tryWith({}) ?? (piece.domain === "pipe" && !sloped && attempts === rises && !isGravity(system.kind) ? tryWith({ riseStyle: "45" }) : null);
+  if (joined) return joined;
   refuse("unsupported_geometry", `It can't tap into the ${runLabel(model.elements, trunk)} from there: ${first ?? "no room"}`, [piece.id, trunk.id]);
 }
 
@@ -716,7 +740,8 @@ export function splitDragRun(model: ModelState, cmd: { readonly elementId: strin
   const v = { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: el.end.z - el.start.z };
   const len = Math.hypot(v.x, v.y, v.z);
   if (len < 1) return null;
-  const axis = { x: v.x / len, y: v.y / len, z: v.z / len };
+  // An upright air run a hair out of plumb splits as upright: along its own line, a long push would carry its end aside.
+  const axis = el.domain === AIR_RUN_DOMAIN && !el.flex && isPlumbLeg(v) ? { x: 0, y: 0, z: Math.sign(v.z) } : { x: v.x / len, y: v.y / len, z: v.z / len };
   const k = cmd.delta.x * axis.x + cmd.delta.y * axis.y + cmd.delta.z * axis.z;
   const along = { x: r3(axis.x * k), y: r3(axis.y * k), z: r3(axis.z * k) };
   const square = { x: r3(cmd.delta.x - along.x), y: r3(cmd.delta.y - along.y), z: r3(cmd.delta.z - along.z) };

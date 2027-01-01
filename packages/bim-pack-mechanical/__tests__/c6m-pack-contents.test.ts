@@ -12,9 +12,11 @@ import {
   AGENT_TOOL_POINT,
   BLOCK_TABLE_POINT,
   CALC_POINT,
+  CALC_SHEET_POINT,
   COMMAND_POINT,
   FIELD_PROVIDER_POINT,
   LINT_RULE_POINT,
+  METRIC_READ_POINT,
   NETWORK_ADAPTER_POINT,
   OCCUPANT_DENSITY_SOURCE_POINT,
   OUTDOOR_AIR_READER_POINT,
@@ -49,13 +51,29 @@ describe("the Mechanical add-on", () => {
     expect(count(TAG_STYLE_PRESET_POINT)).toBe(5);
     // Round 9 A9: `set_terminal_cfm` came with the terminal kind (its stored name unchanged). Round 11 K11: the three
     // round-1 commands' cases for its kinds (`claims`), which are never parsed under their own type.
-    // Building Automation's own, `mechanical.create_control_points`, and the sequence's steps and field tests.
-    expect(count(COMMAND_POINT)).toBe(10);
+    // Building Automation's own, `mechanical.create_control_points`, the sequence's steps and field tests, and measured energy series records.
+    expect(count(COMMAND_POINT)).toBe(11);
     expect(count(BLOCK_TABLE_POINT)).toBe(7);
     expect(count(OUTDOOR_AIR_READER_POINT)).toBe(1);
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
     expect(count(OCCUPANT_DENSITY_SOURCE_POINT)).toBe(1);
     expect(count(CALC_POINT)).toBeGreaterThanOrEqual(4);
+    const calcs = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_POINT.id).flatMap((c) => c.items);
+    const calcIds = calcs.map((item) => (typeof item === "object" && item !== null && "info" in item ? (item.info as { id?: string }).id : null));
+    const calcSheets = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_SHEET_POINT.id).flatMap((c) => c.items);
+    const calcSheetIds = calcSheets.map((item) => (typeof item === "object" && item !== null && "id" in item ? (item as { id?: string }).id : null));
+    expect(calcIds).toContain("mech.ashrae621_vrp");
+    expect(calcSheetIds).toContain("mech.ashrae621_vrp");
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.hydronic_pump_head", discipline: "mechanical" }));
+    expect(calcIds).toContain("mech.ashrae901_fan_power");
+    expect(calcSheetIds).toContain("mech.ashrae901_fan_power");
+    expect(calcs).toContainEqual(expect.objectContaining({ info: expect.objectContaining({ id: "mech.steam_pipe_sizing", version: "1.0.0" }) }));
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.steam_pipe_sizing", discipline: "mechanical" }));
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.chiller_plant", discipline: "mechanical" }));
+    expect(calcs).toContainEqual(expect.objectContaining({ info: expect.objectContaining({ id: "mech.boiler_sizing", version: "1.0.0" }) }));
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.boiler_sizing", discipline: "mechanical" }));
+    expect(calcIds).toContain("mech.erv_psychrometric_sizing");
+    expect(calcSheetIds).toContain("mech.erv_psychrometric_sizing");
     // Round 14 M14: the rated-crossing and ceiling-clearance route checks join the four balance rules.
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);
@@ -87,10 +105,18 @@ describe("the Mechanical add-on", () => {
     }
     // Declared by lane T: none yet (the duct and airflow tools are generic host tools).
     expect(count(AGENT_TOOL_POINT)).toBe(0);
+    // Performance metrics package reads (#2298): design value, embodied carbon, and measured energy.
+    const metricReads = MECHANICAL_PACK.contributions.filter((c) => c.pointId === METRIC_READ_POINT.id).flatMap((c) => c.items);
+    expect(metricReads.map((r) => (typeof r === "object" && r !== null && "id" in r ? r.id : null))).toEqual([
+      "mech.design_value",
+      "carbon.embodied",
+      "mech.measured_energy",
+    ]);
     // Mechanical airflow clearance purpose (`mechanical.airflow`).
     expect(count(CLEARANCE_PURPOSE_POINT)).toBe(1);
     const reads = MECHANICAL_PACK.contributions.filter((c) => c.pointId === PACK_READ_POINT.id).flatMap((c) => c.items);
     expect(reads.map((row) => (typeof row === "object" && row !== null && "id" in row ? row.id : null))).toEqual([
+      "mechanical.room-mesh",
       "run_performance",
       "mechanical.duct_size",
       "mechanical.thermal_design_day_basis",
@@ -103,6 +129,8 @@ describe("the Mechanical add-on", () => {
       "mechanical.sequence_starter",
       "mechanical.energy_code",
       "mechanical.duct_blanks",
+      "mechanical.room-terminals",
+      "mechanical.diffuser-jets",
       "mechanical.rtu_controls", "mechanical.rtu_simulation", "mechanical.rtu_drawings",
     ]);
   });
@@ -118,7 +146,7 @@ describe("the Mechanical add-on", () => {
     const rows = MECHANICAL_PACK.contributions.filter((c) => c.pointId === COMMAND_POINT.id).flatMap((c) => c.items);
     const typeOf = (r: unknown) => (typeof r === "object" && r !== null && "type" in r ? r.type : null);
     const claimOf = (r: unknown) => (typeof r === "object" && r !== null && "claims" in r ? r.claims : undefined);
-    expect(rows.filter((r) => claimOf(r) === undefined).map(typeOf)).toEqual(["set_run_insulation", "set_pipe_insulation", "mechanical.configure_rtu", "set_terminal_cfm", "mechanical.create_control_points", "mechanical.create_sequence_steps", "mechanical.record_sequence_test"]);
+    expect(rows.filter((r) => claimOf(r) === undefined).map(typeOf)).toEqual(["set_run_insulation", "set_pipe_insulation", "mechanical.configure_rtu", "set_terminal_cfm", "mechanical.create_control_points", "mechanical.create_sequence_steps", "mechanical.record_sequence_test", "mechanical.save_measured_energy"]);
     // The kernel's stored command names stay the kernel's; the add-on claims their cases for its kinds.
     expect(rows.flatMap((r) => (claimOf(r) === undefined ? [] : [claimOf(r)]))).toEqual([
       { command: "slide_branch", kinds: ["tap"] },

@@ -20,6 +20,12 @@ describe("Showcase P-112: cleanouts and cleanout equivalents", () => {
   const model = createShowcaseDemoModel("showcase-cleanouts-1301");
   const cleanouts = elementsOfKind(model.elements, "part").filter((p) => p.id.startsWith(CLEANOUT_ID_PREFIX));
 
+  it("connects the tub to its arm through one two-port trap", () => {
+    const traps = elementsOfKind(model.elements, "run_fitting").filter(f => f.id.startsWith("p112-bt-drain") && f.family === "dwv.fixture_p_trap");
+    expect(traps).toHaveLength(1);
+    expect(traps[0]?.ports.map(p => p.link?.elementId).sort()).toEqual(["p112-bt-drain-s1", "p112-bt-drain-s2"]);
+  });
+
   it("has two in-line PVC cleanouts: past the tub drain's turn and at the sewer junction", () => {
     expect(cleanouts.map((p) => p.typeId).sort()).toEqual(["plumbing.cleanout_inline.pvc.0150", "plumbing.cleanout_inline.pvc.0300"]);
     for (const p of cleanouts) {
@@ -59,7 +65,7 @@ describe("Showcase P-112: cleanouts and cleanout equivalents", () => {
     const onP112 = findings.filter((f) => f.elementIds.some((id) => id.startsWith("p112-")));
     // No cleanout, venting (unvented-fixture-trap among them) or clearance finding on P-112.
     expect(onP112.filter((f) => /cleanout|vent|trap|clearance/.test(f.rule)).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
-    expect(engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).some((f) => f.rule === "unvented-fixture-trap")).toBe(false);
+    expect(engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).filter((f) => f.rule === "unvented-fixture-trap").map((f) => f.elementIds[0])).toEqual(["p119-lav-f"]); // P-119's capped vent, drawn to be reported.
   });
 
   it("prints clean on its sheet, in imperial and metric", () => {

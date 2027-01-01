@@ -11,7 +11,7 @@
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { DEFAULT_SETTINGS, VIEW_LIGHT_ENVIRONMENTS as RENDER_LIGHT_PRESETS, partGeometryReady, setPartMeshProvider, type CameraPath, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, VIEW_LIGHT_ENVIRONMENTS as RENDER_LIGHT_PRESETS, partGeometryReady, setPartMeshProvider, type CameraPath, type ModelState } from "@permitzip/bim-kernel";
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
 import { KIT_EXAMPLE_SOURCES, PRESENTATION_RENDER_LIMITS, RENDER_QUALITY_TIER, type ScriptExportRequest } from "@permitzip/bim-script";
 import { PRESENTATION_RENDER_DUSK_IMAGE, PRESENTATION_RENDER_IMAGE, showcasePresentationRenderSheet } from "../../bim-first-party/src/seed/showcase-presentation-render";
@@ -248,16 +248,28 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     room = (await runExample(GLOW_ROOM, { repoRoot: REPO_ROOT, modelId: "glow-room", runner })).model;
   }, 120_000);
 
-  const inside = (): ScriptExportRequest => ({
+  const inside = (emitterDimmer = 1): ScriptExportRequest => ({
     target: "still",
     scope: { kind: "model" },
     label: "Glow room",
     render: {
       kind: "still", width: 64, height: 40, samples: 8, bounces: 2,
       camera: { eyeMm: { x: 600, y: 600, z: 1500 }, targetMm: { x: 4300, y: 3000, z: 900 }, fovDeg: 75 },
-      atmosphere: { lightingPreset: "night_blackout", useSolarTime: false },
+      atmosphere: { lightingPreset: "night_blackout", useSolarTime: false, emitterDimmer },
     },
   });
+
+  it("honor the view dimmer on a threaded still without changing the room", async () => {
+    const off = await renderPresentation(room, inside(0), { threads: 2 });
+    expect(off.metadata.render).toMatchObject({ glowing_triangles: 0 });
+    expect(off.summary).toContain("emitter brightness 0%");
+    const half = await renderPresentation(room, inside(0.5), { threads: 2 });
+    const full = await renderPresentation(room, inside(), { threads: 1 });
+    const luma = (job: typeof full) => Number((job.metadata.render as Record<string, unknown>).mean_luma);
+    expect(luma(half)).toBeGreaterThan(luma(off));
+    expect(luma(full)).toBeGreaterThan(luma(half));
+    expect(half.summary).toContain("emitter brightness 50%");
+  }, 60_000);
 
   it("light the room they're in, the same on one thread and several", async () => {
     const one = await renderPresentation(room, inside(), { threads: 1 });
@@ -283,7 +295,7 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
 
 describe("a slab built to finished grade", () => {
   // A flat 10 x 10 ft proposed surface at 0 (turf) and a 4 x 4 ft slab (red brick) with its top `above` it.
-  const site = (above: string) => `import { building, civil, defineScript, rendering, units } from "@permitzip/bim-script";
+  const site = (above: string) => `import { building, civil, defineScript, documents, rendering, units } from "@permitzip/bim-script";
 const { ft, in: inch } = units;
 const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
 export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
@@ -292,6 +304,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   const slab = building.floor(ctx, { id: "slab", level, points: [at(3, 3), at(7, 3), at(7, 7), at(3, 7)], thickness: inch(4), baseOffset: ${above} });
   rendering.setMaterial(ctx, ground, "civil.turf_lawn");
   rendering.setMaterial(ctx, slab, "architecture.brick_red");
+  const view = documents.view3d(ctx, { id: "slab-view", name: "Slab only", cropView: false, projection: "perspective" });
+  rendering.setViewAtmosphere(ctx, view, { siteContext: { terrain: false } });
   ctx.label("A slab at grade");
 } });`;
   const W = 60;
@@ -300,8 +314,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     render: { kind: "still", width: W, height: W, samples: 8, bounces: 1, camera: { eyeMm: { x: 1524, y: 1520, z: 4000 }, targetMm: { x: 1524, y: 1524, z: 0 }, fovDeg: 50 }, atmosphere: { lightingPreset: "noon", useSolarTime: false } },
   };
   /** How many pixels show brick (redder than green) and how many show turf. */
-  const shown = async (site: ModelState) => {
-    const { rgb } = decodePng((await renderPresentation(site, lookDown, { threads: 1 })).bytes);
+  const shown = async (site: ModelState, request = lookDown) => {
+    const { rgb } = decodePng((await renderPresentation(site, request, { threads: 1 })).bytes);
     let brick = 0;
     let turf = 0;
     for (let i = 0; i < rgb.length; i += 3) {
@@ -310,6 +324,15 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     }
     return { brick, turf };
   };
+
+  it("respects the saved terrain switch for a still without hiding the survey in exports", async () => {
+    const cut = (await runExample(site("inch(-6)"), { repoRoot: REPO_ROOT, modelId: "below-grade", runner })).model;
+    const scope = { kind: "view", viewId: asElementId("slab-view") } as const;
+    const image = await shown(cut, { ...lookDown, scope });
+    expect(image.brick).toBeGreaterThan(250);
+    expect(extractExportScene(cut, scope).nodes.some(n => n.id === "gs")).toBe(true);
+    expect((await shown(cut)).turf).toBeGreaterThan(1000);
+  }, 120_000);
 
   it("shows as much of the slab flush with the ground as 6 in. above it, and leaves an export's heights alone", async () => {
     const flush = (await runExample(site("inch(0)"), { repoRoot: REPO_ROOT, modelId: "flush-slab", runner })).model;
@@ -338,6 +361,14 @@ describe("render light", () => {
     expect(renderLighting(model, { useSolarTime: true }).words).toMatch(/^sun at 14:00 on day 172/);
     expect(renderLighting(model, { localTimeHours: 23.9999 }).words).toMatch(/^sun at 00:00/);
     expect(renderLighting(model, { lightingPreset: "dusk", localTimeHours: 16.9999, useSolarTime: false }).words).toBe("dusk light preset");
+  });
+
+  it("keeps daylight and exposure unchanged when the lamps dim at noon and midnight", () => {
+    for (const localTimeHours of [12, 0]) {
+      const before = renderLighting(model, { localTimeHours, exposureOffset: 1 }).lighting;
+      const after = renderLighting(model, { localTimeHours, exposureOffset: 1, emitterDimmer: 0.3 }).lighting;
+      expect(after).toEqual({ ...before, emitterDimmer: 0.3 });
+    }
   });
 
   it("puts the noon preset's sun high in the sky and the night preset's light far dimmer", () => {

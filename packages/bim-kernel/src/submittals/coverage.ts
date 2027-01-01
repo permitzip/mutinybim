@@ -1,10 +1,12 @@
 import { elementClass } from "../categories/element";
 import { activeCategoryRegistry } from "../categories/registry";
+import { liveTypeMemberIds } from "../elements/types";
+import { readLeadTime, type BillLeadTime } from "../qto/product-values";
 import { isLiveElement, readonlyElementValues } from "../store";
 import type { BimElement } from "../types";
 import { divergencesIn, submittalsIn } from "./records";
 import { labelOf, live, text, typeIdOf } from "./selection";
-import { SUBMITTAL_KIND, type DesignBasisRef, type SubmittalElement, type SubmittalItem, type SubmittalReviewState } from "./types";
+import { SUBMITTAL_KIND, SUBMITTAL_REVIEW_LABELS, type DesignBasisRef, type SubmittalElement, type SubmittalItem, type SubmittalReviewState } from "./types";
 
 /**
  * Submittal coverage (#2303): start from what should be submitted and ask
@@ -49,6 +51,16 @@ export interface SubmittalCoverageScope {
   readonly requirementRefs?: readonly string[];
 }
 
+/** Optional settings for `submittalCoverage`. */
+export interface SubmittalCoverageOptions {
+  /**
+   * Flag an in-scope entry as long-lead when its stored, sourced lead time
+   * (the same value `billOfMaterials` reads) is over this many weeks.
+   * Absent: no long-lead threshold is applied (`longLead` stays false).
+   */
+  readonly longLeadOverWeeks?: number;
+}
+
 export type SubmittalCoverageRef = { readonly typeId: string } | { readonly elementId: string } | { readonly requirementRef: string };
 
 /** One current submittal item that names an in-scope entry, with its review state. */
@@ -76,6 +88,10 @@ export interface SubmittalCoverageEntry {
   readonly divergenceIds: readonly string[];
   /** A naming item is approved or approved as noted, or an approved substitution names it. */
   readonly approved: boolean;
+  /** Stored, sourced lead time read from the product type (same source as `billOfMaterials`). Null when absent or unsourced. */
+  readonly leadTime: BillLeadTime | null;
+  /** True only when `longLeadOverWeeks` was given and `leadTime.weeks > longLeadOverWeeks`. */
+  readonly longLead: boolean;
 }
 
 export interface SubmittalNotInDesign {
@@ -137,6 +153,12 @@ export interface SubmittalCoverage {
   readonly supersededIds: readonly string[];
   /** Type or element ids the scope names that the model doesn't have. */
   readonly scopeNotInModel: readonly string[];
+  /** Threshold used to flag long-lead entries, weeks; null when none was given. */
+  readonly longLeadOverWeeks: number | null;
+  /** Long-lead in-scope entries with no submittal or approved substitution. */
+  readonly longLeadWithoutSubmittal: readonly SubmittalCoverageEntry[];
+  /** Long-lead in-scope entries that have a submittal, but none is approved yet. */
+  readonly longLeadOpen: readonly SubmittalCoverageEntry[];
 }
 
 const APPROVING: ReadonlySet<string> = new Set(["approved", "approved_as_noted"]);
@@ -145,7 +167,7 @@ const SENT_BACK: ReadonlySet<string> = new Set(["revise_and_resubmit", "rejected
 function categoryOf(elements: Elements, el: BimElement): string | null {
   const typeId = typeIdOf(el);
   const type = typeId ? elements[typeId] : undefined;
-  if (type?.kind === "part_type") return type.definition.category;
+  if (type?.kind === "part_type") return isLiveElement(type) ? type.definition.category : null;
   return text((el as { readonly category?: unknown }).category);
 }
 
@@ -171,13 +193,42 @@ function scopeProblem(scope: SubmittalCoverageScope): string | null {
   return lists.some((l) => (l?.length ?? 0) > 0) ? null : "Say what should be submitted: give typeIds, elementIds, categories, classes or requirementRefs";
 }
 
+function leadTimeForEntry(elements: Elements, ref: SubmittalCoverageRef): BillLeadTime | null {
+  if ("requirementRef" in ref) return null;
+  const typeId = "typeId" in ref ? ref.typeId : typeIdOf(live(elements, ref.elementId));
+  if (!typeId) return null;
+  const type = elements[typeId];
+  return type?.kind === "part_type" && isLiveElement(type) ? readLeadTime(type.definition.typeValues) : null;
+}
+
+/** Plain status text for one coverage entry (shared by live schedules and reports). */
+export function submittalCoverageStatusText(entry: Pick<SubmittalCoverageEntry, "covered" | "approved">): string {
+  if (entry.covered === null) return "NOT SUBMITTED";
+  if (entry.covered === "divergence") return "APPROVED SUBSTITUTION";
+  return entry.approved ? "SUBMITTED, APPROVED" : "SUBMITTED, OPEN";
+}
+
+function reviewStateLabel(state: SubmittalReviewState): string {
+  return (SUBMITTAL_REVIEW_LABELS as Readonly<Record<string, string>>)[state] ?? state;
+}
+
+/** Concise list of current submittals, revisions and review states for one entry. */
+export function submittalCoverageRefsText(entry: Pick<SubmittalCoverageEntry, "submittals" | "divergenceIds">): string {
+  const parts = [...new Set(entry.submittals.map((n) => `${n.title.split(" — ")[0]} ${n.revision}: ${reviewStateLabel(n.state)}`))];
+  if (entry.divergenceIds.length > 0) parts.push("Approved substitution on file");
+  return parts.join("; ");
+}
+
 /** Which in-scope types, elements and requirements have a submittal, and which submittal items are open, out of the design, or dropped. */
-export function submittalCoverage(elements: Elements, scope: SubmittalCoverageScope): SubmittalCoverage {
+export function submittalCoverage(elements: Elements, scope: SubmittalCoverageScope, options: SubmittalCoverageOptions = {}): SubmittalCoverage {
   const problem = scopeProblem(scope);
   if (problem) throw new Error(problem);
+  const over = options.longLeadOverWeeks;
+  if (over !== undefined && (typeof over !== "number" || !Number.isFinite(over) || over < 0)) {
+    throw new Error("longLeadOverWeeks must be a number of weeks, 0 or more");
+  }
 
   // One pass over the model: each type's live elements, and the category / class scope.
-  const byType = new Map<string, string[]>();
   const typeSet = new Set<string>();
   const elementSet = new Set<string>();
   const notInModel = new Set<string>();
@@ -188,16 +239,16 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
   // Requirements and explicit elements need no placement list. A category or
   // class can introduce a type after some of its members have already passed.
   const discoverTypes = categories.size > 0 || classes.size > 0;
-  const placements = discoverTypes || typeSet.size > 0 ? readonlyElementValues(elements) : [];
+  const byType = discoverTypes ? new Map<string, string[]>() : liveTypeMemberIds(elements, typeSet);
+  const placements = discoverTypes ? readonlyElementValues(elements) : [];
   for (const el of placements) {
     if (!isLiveElement(el)) continue;
     const typeId = typeIdOf(el);
-    if (typeId && (discoverTypes || typeSet.has(typeId))) {
+    if (typeId) {
       const list = byType.get(typeId);
       if (list) list.push(el.id);
       else byType.set(typeId, [el.id]);
     }
-    if (!discoverTypes) continue;
     let wanted = categories.size > 0 && categories.has(categoryOf(elements, el) ?? "");
     if (!wanted && registry) {
       const cls = elementClass(elements, el, registry);
@@ -343,7 +394,9 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
     const divergenceIds = divergences.filter((d) => match(d.divergence.designBasis) !== null).map((d) => d.id as string);
     const covered = submittals.length > 0 ? "submittal" : divergenceIds.length > 0 ? "divergence" : null;
     const approved = divergenceIds.length > 0 || submittals.some((n) => APPROVING.has(n.state));
-    return { ref, label, elementIds, covered, submittals, divergenceIds, approved };
+    const leadTime = leadTimeForEntry(elements, ref);
+    const longLead = over !== undefined && leadTime !== null && leadTime.weeks > over;
+    return { ref, label, elementIds, covered, submittals, divergenceIds, approved, leadTime, longLead };
   };
   const entries: SubmittalCoverageEntry[] = [
     ...scopeTypes.map((typeId) => {
@@ -363,6 +416,8 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
   const notSubmitted = entries.filter((e) => e.covered === null);
   const submitted = entries.length - notSubmitted.length;
   const approved = entries.filter((e) => e.covered !== null && e.approved).length;
+  const longLeadWithoutSubmittal = entries.filter((e) => e.longLead && e.covered === null);
+  const longLeadOpen = entries.filter((e) => e.longLead && e.covered !== null && !e.approved);
   return {
     totals: { inScope: entries.length, submitted, approved, open: submitted - approved, notSubmitted: notSubmitted.length },
     entries,
@@ -373,5 +428,8 @@ export function submittalCoverage(elements: Elements, scope: SubmittalCoverageSc
     resubmittalsToCheck,
     supersededIds: [...laterOf.keys()].sort(),
     scopeNotInModel: [...notInModel],
+    longLeadOverWeeks: over ?? null,
+    longLeadWithoutSubmittal,
+    longLeadOpen,
   };
 }

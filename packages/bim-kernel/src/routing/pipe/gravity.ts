@@ -1,5 +1,5 @@
 import { PUMPED_SEGMENT_KEY } from "../../connections/regimes/from-model";
-import { paramValue, type PartConnector, type PartTypeDefinition } from "../../parts";
+import { livePartType, paramValue, type PartConnector, type PartTypeDefinition } from "../../parts";
 import type { BimElement, PartInstance } from "../../types";
 import { connectorRoleOf } from "../derive";
 import { RUN_POINT_UNITS_PER_MM, unit3 } from "../geometry";
@@ -165,8 +165,8 @@ function isDischargePort(conn: PartConnector): boolean {
  * Never returns true for an explicit `"in"` port (a gravity inlet into a basin).
  */
 export function isPumpedDischargeConnector(elements: Elements, part: PartInstance, connectorId: string): boolean {
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return false;
+  const type = livePartType(elements, part);
+  if (!type) return false;
   const def = type.definition;
   const conn = def.connectors.find((c) => c.id === connectorId);
   if (!conn || conn.flowDirection === "in") return false;
@@ -186,8 +186,9 @@ export type PumpedEndpointRef =
 export function isPumpedEndpoint(elements: Elements, ep: PumpedEndpointRef): boolean {
   switch (ep.kind) {
     case "part": {
-      const part = elements[ep.partId];
-      return part?.kind === "part" && isPumpedDischargeConnector(elements, part, ep.connectorId);
+      const el = elements[ep.partId];
+      if (el?.kind === "run_fitting") return isPumpedRunElement(elements, el);
+      return el?.kind === "part" && isPumpedDischargeConnector(elements, el, ep.connectorId);
     }
     case "run_end": {
       const el = elements[ep.elementId];

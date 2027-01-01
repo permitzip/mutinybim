@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  collectHeightChange, isPumpedSegment, collectRiserElements, elementsOfKind, fineLengthText, isPlumbRiserSegment, levelOf, linksOf, leastSlopeFor, serviceOf, unitSystemOf,
+  collectHeightChange, isPumpedSegment, collectRiserElements, elementsOfKind, fineLengthText, isPlumbRiserSegment, levelOf, linksOf, serviceOf, unitSystemOf,
   type BimElement, type Command, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, elementShape, measurePair, type Aabb, type Convex } from "@permitzip/bim-lint";
@@ -9,8 +9,9 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo } from "./kit-framing-cuts";
 import { slopeInPerFt, type Slope } from "./kit-routes";
-import { applyRouteEdits, aroundOf, build, commandsFor, digest, len, lengthMm, readBuilt, searchRun, whole, type Around, type BuiltConflict } from "./kit-service-routes";
+import { applyRouteEdits, aroundOf, build, commandsFor, digest, len, lengthMm, readBuilt, searchLeastSlope, searchRun, whole, type Around, type BuiltConflict } from "./kit-service-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { routeLinkLimits } from "./route-link-coverage";
 import { onCompleteWorking, withWorkingEdits } from "./working";
 
 /**
@@ -37,7 +38,7 @@ export interface NetworkRoutesSpec {
   readonly of: string | readonly string[];
   /** Clear space from the services' outside to a member they don't cut, a truss's members, and anything else. No default: it is the project's to set. */
   readonly clearance: Measure;
-  /** Drains: the least fall allowed. Default: each system's own slope rule for the pipe's size. */
+  /** Drains: the least fall allowed. Default: each system's own slope rule for the pipe's size, and for a drain of 8 in. or more 1/8 in. per ft, unless it is already flatter or its system's slopes are. */
   readonly minSlope?: Slope;
   /** How far anything may move, to either side or up or down. Default 4 ft. */
   readonly reach?: Measure;
@@ -112,16 +113,16 @@ const CANT = [
   "Member strength with holes in it, hangers, pressure loss, trap arm and vent lengths aren't checked.",
 ];
 const ALLOWS: Readonly<Record<string, string>> = {
-  stud: "a hole to 40% of its depth (60% in a nonbearing wall, or doubled), 5/8 in from its edges; a notch to 25% (40% nonbearing) (IRC R602.6)",
+  stud: "a hole to 40% of its depth (60% in an interior nonbearing wall, or doubled), 5/8 in from its edges; a notch to 25% (40% interior nonbearing) (IRC R602.6)",
   plate: "a top plate: half its width before a tie is needed (IRC R602.6.1); a bottom plate: no limit given",
   joist: "a hole to a third of its depth, 2 in from its edges and any other hole; notches to a sixth, outside the middle third (IRC R502.8.1, R802.7.1)",
-  engineered: "only what its maker's hole rows allow; without them no hole can be judged (IRC R502.8.2)",
+  engineered: "only what its maker's hole rows allow; without them no hole can be judged (IRC R502.8.2, R802.7.2)",
   truss: "nothing: no member or plate is cut, moved or drilled. A service may pass its open webs with the clearance stated",
   other: "no hole is given for it: headers, girders, posts and hips are gone round, or asked about",
 };
 const allowsOf = (c: ServiceContact): string => {
   if (c.supplier) return "truss";
-  if (c.clause.startsWith("R502.8.2") || /maker/.test(`${c.why} ${c.missing ?? ""}`)) return "engineered";
+  if (/^R[58]02\.[78]\.2/.test(c.clause) || /maker/.test(`${c.why} ${c.missing ?? ""}`)) return "engineered";
   if (/plate/.test(c.role)) return "plate";
   if (/stud|cripple|backing/.test(c.role)) return "stud";
   return /joist|rafter/.test(c.role) ? "joist" : "other";
@@ -190,6 +191,26 @@ function groupsOf(elements: Elements, ids: readonly string[]) {
 }
 const signature = (elements: Elements, ids: readonly string[]) => groupsOf(elements, ids).map((g) => `${g.parts.join(",")}/${g.open}`).sort().join(" | ");
 
+const nominalOf = (s: Run) => (s.size.shape === "pipe" ? s.size.nominalMm : null);
+const FLATTEST = new WeakMap<Elements, ReadonlyMap<string, number>>();
+/**
+ * The flattest fall (in/ft) a drain's system had at its size, or Infinity: what a piece a step made is held to, as it
+ * has no fall of its own from before. `searchRun` holds the piece it replaces to its own. Read once per model.
+ */
+function flattestWas(was: Elements, s: Run): number {
+  const key = (r: Run) => `${r.systemId}|${nominalOf(r)}`;
+  let falls = FLATTEST.get(was);
+  if (!falls) {
+    const found = new Map<string, number>();
+    for (const r of elementsOfKind(was, "run_segment")) {
+      if (r.domain !== "pipe" || isPlumbRiserSegment(r) || planLength(r) < 25) continue;
+      found.set(key(r), Math.min(found.get(key(r)) ?? Infinity, pitch(r)));
+    }
+    FLATTEST.set(was, (falls = found));
+  }
+  return falls.get(key(s)) ?? Infinity;
+}
+
 /** Falls that are too flat or go the wrong way: each drain at or over its least slope, and every drain and vent rising, or level, all the way out from its lowest end. */
 function fallProblems(elements: Elements, ids: readonly string[], least: number | null, was: Elements): { readonly ids: readonly string[]; readonly key: string; readonly text: string }[] {
   const out: { ids: string[]; key: string; text: string }[] = [];
@@ -199,8 +220,8 @@ function fallProblems(elements: Elements, ids: readonly string[], least: number 
     if (!kind) continue;
     if (kind === "drainage") for (const s of runs) {
       if (isPumpedSegment(s) || s.flex || isPlumbRiserSegment(s) || planLength(s) < 25) continue;
-      const system = elements[s.systemId], old = was[s.id];
-      const need = least ?? (s.size.shape === "pipe" && system?.kind === "mep_system" ? leastSlopeFor(elements, system, s.size.nominalMm / 25.4) : 0);
+      const old = was[s.id];
+      const need = least ?? searchLeastSlope(elements, s, old?.kind === "run_segment" ? pitch(old) : flattestWas(was, s)).floor;
       // Heights are kept to the thousandth of an inch, so a short piece's slope is only that good.
       if (pitch(s) < need - 0.002 - 0.3 / planLength(s) * 12 && !(least === null && old?.kind === "run_segment" && pitch(s) >= pitch(old) - 0.002)) out.push({ ids: [s.id], key: `slope|${s.id}`, text: `a drain would fall ${pitch(s).toFixed(3)} in per ft: ${need.toFixed(3)} is the least` });
     }
@@ -475,7 +496,7 @@ function workOf(ctx: ScriptContext, model: ModelState, spec: NetworkRoutesSpec, 
   // Measure the proposed geometry against the original obstacles, excluding the original network.
   const neighborhood = (box: Aabb): Neighborhood => {
     const around = aroundOf(ctx, model, pieces, box, clearMm);
-    const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(wall) ? [[id, wall.id as string] as const] : []; }));
+    const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(elements, wall) ? [[id, wall.id as string] as const] : []; }));
     // The next step can cross a wall just outside this placement even if both ends are clear.
     const barriers = barriersOf(elements, box);
     const barriersTo = (to: P3) => containsPoint(box, to) ? barriers : barriersOf(elements, aabbOfPoints([box.min, box.max, to]));
@@ -567,7 +588,7 @@ export const serviceNetworks = {
       const allowed = [...new Map(now.contacts.filter((c) => c.class !== "intended").map((c) => { const k = allowsOf(c); return [`${k}|${c.role}`, { member: `${c.role.replace(/_/g, " ")} ${c.size}`.trim(), allows: ALLOWS[k] ?? "" }] as const; })).values()];
       const limits = (tried: number, more: readonly string[] = []) => [
         `${tried} of at most ${maxTries} layouts were built and measured, in steps of one move, keeping the best ${BEAM} each time and at most ${DEPTH} steps deep. Another layout may be shorter, or clear where these aren't.`,
-        `Another line round was searched for at most ${LINE_SEARCHES} pieces.`, `Nothing moved more than ${fineLengthText(w.reach, units)} in one step.`, ...CANT, ...more, ...(w.around.unreadLinks.length ? [`Linked models weren't read: ${w.around.unreadLinks.join(", ")}.`] : []),
+        `Another line round was searched for at most ${LINE_SEARCHES} pieces.`, `Nothing moved more than ${fineLengthText(w.reach, units)} in one step.`, ...CANT, ...more, ...routeLinkLimits(ctx, w.around.unreadLinks),
       ];
       const common = { networks: w.infos, conflicts: wrong.map((c) => ({ elements: c.ids, text: c.text })), allowed, spec };
       if (wrong.length === 0) return { ...common, basis: w.basis(), status: "not_needed", message: "These services are clear where they are.", suggestions: [], rejected: [], limits: limits(0) };

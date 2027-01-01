@@ -26,13 +26,18 @@ describe("search: a namespace's own name finds its functions", () => {
   });
 
   it("respects short limits and finds every branch action with an explicit wildcard", () => {
-    expect(names("branch", 3)).toHaveLength(3);
-    expect(names("branches", 3)).toHaveLength(3);
+    expect(names("branch", 3)).toEqual(["branches.current", "branches.list", "branches.status"]);
+    expect(names("branches", 3)).toEqual(names("branch", 3));
+    expect(names("branches")).toEqual(names("branch"));
     expect(names("branches.*", 3).sort()).toEqual([
-      "branches.create", "branches.checkout", "branches.proposeMerge", "branches.close",
-      "branches.list", "branches.current", "branches.rebaseFromMain", "branches.rebase",
+      "branches.create", "branches.checkout", "branches.proposeMerge", "branches.approveMerge", "branches.reverseMerge", "branches.reopen", "branches.close",
+      "branches.list", "branches.current", "branches.status", "branches.rebaseFromMain", "branches.rebase",
       "branches.mergeInto", "branches.ownRevisions", "branches.undo", "branches.discardChanges",
-      "branches.approvals", "branches.setApprovals", "branches.questions", "branches.orderedVariants", "branches.compareToBase",
+      "branches.modelAccess", "branches.reconcile", "branches.reconciliationUpdates", "branches.reconcileModel",
+      "branches.approvals", "branches.setApprovals", "branches.reviewRules", "branches.setReviewRules", "branches.questions", "branches.orderedVariants", "branches.compareToBase", "branches.compareToBaseMetrics", "branches.savedVersionGuard",
+      "branches.coordination", "branches.coordinationPolicy", "branches.setCoordinationPolicy",
+      "branches.claimWork", "branches.releaseWork", "branches.dependOn", "branches.removeDependency",
+      "branches.acknowledgeNotices", "branches.proposeQuestionResolution", "branches.confirmQuestionResolution",
     ].sort());
   });
 
@@ -59,6 +64,7 @@ describe("search: a namespace's own name finds its functions", () => {
   });
 
   it("keeps a specific query's best match first", () => {
+    expect(names("reopen branch")[0]).toBe("branches.reopen");
     expect(names("close branch")[0]).toBe("branches.close");
     expect(names("merge branch")[0]).toBe("branches.proposeMerge");
     expect(names("rebase from main")[0]).toBe("branches.rebaseFromMain");

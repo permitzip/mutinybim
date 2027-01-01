@@ -1,4 +1,5 @@
-import { elementsOfKind, type BimElement, type ElementId, type ModelState, type PartInstance, combineNode, catalogElementId, linkAdapterId, serviceLinkName, type ConductorSet, type ServiceLink, rotatesPhases, rotationCounts, typicalMultiplier, loadIndexOf, partsHostedOnParts } from "@permitzip/bim-kernel";
+import { elementsOfKind, isLiveElement, type BimElement, type ElementId, type ModelState, type PartInstance, combineNode, catalogElementId, linkAdapterId, serviceLinkName, type ConductorSet, type ServiceLink, rotatesPhases, rotationCounts, typicalMultiplier, loadIndexOf, partsHostedOnParts } from "@permitzip/bim-kernel";
+import { supplyStandardRecordId } from "../catalog/supply-standard";
 import { branchRefusal, electricalAdapter } from "./adapter";
 import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
 import { acrossFeeder, demandLoads, EMPTY_INVENTORY, inventoryMonoid, memberInventory, scaleInventory, type Inventory } from "./inventory";
@@ -236,6 +237,9 @@ export class ElectricalLoadEngine {
         [nodeId, part],
         [part.typeId, elements[part.typeId]],
       ];
+      // Changing the supply alone can invalidate the panel or change which loads it serves.
+      const standardId = supplyStandardRecordId();
+      if (standardId) deps.push([standardId, elements[standardId]]);
       const children: Array<readonly [string, NodeLoads]> = [];
       const links: LinkLoad[] = [];
       for (const linkId of part.feeds ?? []) {
@@ -507,7 +511,7 @@ export class ElectricalLoadEngine {
     if (this.index?.elements === model.elements) return this.index.ids;
     const ids = new Set<ElementId>();
     const types = new Set<string>();
-    for (const el of elementsOfKind(model.elements, "part_type")) if (el.definition.category === "electrical_equipment") types.add(el.id);
+    for (const el of elementsOfKind(model.elements, "part_type")) if (isLiveElement(el) && el.definition.category === "electrical_equipment") types.add(el.id);
     for (const el of elementsOfKind(model.elements, "part")) if (types.has(el.typeId) && distributionOf(model.elements, el)) ids.add(el.id);
     this.index = { elements: model.elements, ids };
     return ids;
@@ -642,7 +646,7 @@ export interface ElectricalNodeReport {
   readonly capacity: CapacityResult;
   readonly findings: readonly ElectricalFinding[];
   readonly links: readonly LinkLoad[];
-  readonly rules: Pick<ElectricalRules, "id" | "label" | "placeholder" | "unavailableReason">;
+  readonly rules: Pick<ElectricalRules, "id" | "label" | "placeholder" | "unavailableReason" | "unread">;
   /** Loads naming this node and on no circuit (estimates still uncovered, typed loads): counted in `connectedVa`. Absent: none. */
   readonly estimates?: readonly EstimateShare[];
 }
@@ -942,6 +946,7 @@ function buildNodeReport(engine: ElectricalLoadEngine, cache: Map<string, Report
       label: engine.rules.label,
       placeholder: engine.rules.placeholder,
       ...(engine.rules.unavailableReason !== undefined ? { unavailableReason: engine.rules.unavailableReason } : {}),
+      ...(engine.rules.unread !== undefined ? { unread: engine.rules.unread } : {}),
     },
     ...(loads.estimates ? { estimates: loads.estimates.shares } : {}),
   };

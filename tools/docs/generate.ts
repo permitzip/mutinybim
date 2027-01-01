@@ -16,7 +16,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { SHOWCASE_OUTLINE } from "@permitzip/bim-first-party/seed";
 import { activePackSet, PACK_READ_POINT, type Pack } from "@permitzip/bim-kernel/packs";
-import { builtinCalcRegistry, referenceSummaryWords } from "@permitzip/bim-calc";
+import { builtinCalcRegistry, findStaleReferenceCases, referenceCoverageByDomain, referenceCoverageLine, referenceSummaryWords, staleReferenceCaseWarnings, type CalcInfo, type RegisteredCalc } from "@permitzip/bim-calc";
 import { ALL_RULES, RULESETS, RULESET_PACKS, activeLintRules, inspectLintRules, lintRuleRank, type RuleConfigEntry, type RuleParamValue } from "@permitzip/bim-lint";
 import { KIT_ENTRIES, KIT_EXAMPLES, KIT_EXAMPLES_PATH, allKitRecipes, commandFields, connectorEndTypesByDomain, kitDeclarations, scriptCommands, type KitEntry } from "@permitzip/bim-script";
 import { BIM_TOOL_PACKS } from "@permitzip/bim-plugin";
@@ -72,11 +72,32 @@ const KIT_PAGES: readonly { readonly ns: string; readonly file: string; readonly
   { ns: "effects", file: "effects", title: "effects", about: "What the model's own links turn on and off: which parts follow a breaker, a switch or a thermostat, and what changes when one is thrown." },
   { ns: "ifc", file: "ifc", title: "ifc", about: "Data an imported IFC object kept when it became a native element: every property set and quantity set its file gave, with lists, ranges, enumerations and tables as the file wrote them, and whether its quantities still describe the element." },
   { ns: "branches", file: "branches", title: "branches", about: "Hosted model branches: inspect the active branch and branch list, create an isolated branch, switch target branches, propose merges back to Main, and close finished branches (read-only, history kept)." },
-  { ns: "pullRequests", file: "pull-requests", title: "pullRequests", about: "Read hosted model reviews and preview comments, replies, findings or requests for human review. A person confirms each assistant post. Only people can approve or merge." },
+  { ns: "pullRequests", file: "pull-requests", title: "pullRequests", about: "Read hosted model reviews and preview comments, replies, findings or requests for human review. On the review’s own development branch, check lands_without_approval for unattended posts with or without pictures. Main and requests for review always ask." },
   { ns: "", file: "define-script", title: "defineScript", about: "The one top-level function: a script's kind, what it reads, its parameters and its `run`." },
 ];
 
 type Files = Map<string, string>;
+
+export type KitExampleItem = (typeof KIT_EXAMPLES)[number];
+
+/** Exact aggregate inventory counts computed from the live source tree (published on the docs site, never tracked in docs/reference/README.md). */
+export interface ReferenceInventoryCounts {
+  readonly examples: number;
+  readonly kitFunctions: number;
+  readonly recipes: number;
+  readonly commands: number;
+  readonly calcs: number;
+  readonly reads: number;
+  readonly checkRules: number;
+  readonly addOns: number;
+}
+
+export interface TrackedReferenceInput {
+  readonly entries: readonly KitEntry[];
+  readonly examples: readonly KitExampleItem[];
+  readonly readmeTemplate?: string;
+  readonly readmeCounts?: readonly ReadmeCount[];
+}
 
 /** Escape a value for one Markdown table cell. */
 function cell(text: string): string {
@@ -100,9 +121,9 @@ function nsOf(e: KitEntry): string {
 }
 
 
-function kitPages(files: Files): void {
+export function renderKitPages(entriesSource: readonly KitEntry[], files: Files): void {
   for (const p of KIT_PAGES) {
-    const entries = KIT_ENTRIES.filter((e) => nsOf(e) === p.ns);
+    const entries = entriesSource.filter((e) => nsOf(e) === p.ns);
     if (entries.length === 0) continue;
     const toc = entries.map((e) => `- [\`${e.name}\`](#${slug(e.name)}): ${firstSentence(e.summary)}`);
     const body = entries.flatMap((e) => [
@@ -149,8 +170,12 @@ function kitPages(files: Files): void {
     files.set(`${REFERENCE_DIR}/script-kit/${p.file}.md`, page(p.title, `${p.about}\n\nEvery example below is a complete script that passes the kit's checks; the kit's tests run each one.`, [...toc, "", ...extra, ...body]));
   }
   const known = new Set(KIT_PAGES.map((p) => p.ns));
-  const stray = [...new Set(KIT_ENTRIES.map(nsOf))].filter((ns) => !known.has(ns));
+  const stray = [...new Set(entriesSource.map(nsOf))].filter((ns) => !known.has(ns));
   if (stray.length) throw new Error(`tools/docs: kit namespace(s) ${stray.join(", ")} have no page in KIT_PAGES; add one.`);
+}
+
+function kitPages(files: Files): void {
+  renderKitPages(KIT_ENTRIES, files);
 }
 
 function recipesPage(): string {
@@ -169,8 +194,8 @@ function recipesPage(): string {
   return page("Script recipes", "Worked tasks: which kit functions to call, in which order. Start from the closest one.", body);
 }
 
-function examplesPage(): string {
-  const body = KIT_EXAMPLES.flatMap((x) => [
+export function renderExamplesPage(examples: readonly KitExampleItem[]): string {
+  const body = examples.flatMap((x) => [
     `## ${x.title}`,
     "",
     x.builds,
@@ -183,6 +208,10 @@ function examplesPage(): string {
     "",
   ]);
   return page("Example scripts", "Copy and adapt a script to build, export or check a model.", body);
+}
+
+function examplesPage(): string {
+  return renderExamplesPage(KIT_EXAMPLES);
 }
 
 function commandsPage(): string {
@@ -199,14 +228,57 @@ function commandsPage(): string {
   );
 }
 
-function calcsPage(): string {
-  const calcs = [...builtinCalcRegistry().list()].sort((a, b) => a.id.localeCompare(b.id));
+/** Pure deterministic renderer for `docs/reference/calcs.md`, including the per-domain coverage summary. */
+export function renderCalcsPage(calcsInput: readonly CalcInfo[]): string {
+  const calcs = [...calcsInput].sort((a, b) => a.id.localeCompare(b.id));
+  const coverage = referenceCoverageByDomain(calcs);
+  const totalCalcs = coverage.reduce((sum, r) => sum + r.totalCalcs, 0);
+  const coveredCalcs = coverage.reduce((sum, r) => sum + r.coveredCalcs, 0);
+  const totalCases = coverage.reduce((sum, r) => sum + r.totalCases, 0);
+  const edgeCases = coverage.reduce((sum, r) => sum + r.edgeCases, 0);
+  const coverageRows = [
+    ...coverage.map((r) => `| \`${r.domain}\` | ${r.coveredCalcs} / ${r.totalCalcs} | ${r.totalCases} | ${r.edgeCases} |`),
+    `| **Total** | **${coveredCalcs} / ${totalCalcs}** | **${totalCases}** | **${edgeCases}** |`,
+  ];
   const rows = calcs.map((c) => `| \`${c.id}\` | ${cell(c.title)} | ${c.domain} | ${cell(c.summary)} | ${referenceSummaryWords(c.references ?? { count: 0, kinds: {} })} |`);
   return page(
     "Calcs (ctx.calc)",
     `The calculations a script runs with \`ctx.calc({ calc: "<id>", inputs })\`. Each returns its values with their units. \`ctx.calcs()\` lists them from inside a script. "Checked against" counts the calc's reference cases: runs compared with a published worked example, a hand calculation shown step by step, or another program, each with its source. A case shows agreement on one input, not that the calc is right everywhere.`,
-    ["| Calc | Title | Domain | What it does | Checked against |", "| --- | --- | --- | --- | --- |", ...rows],
+    [
+      "## Coverage by domain",
+      "",
+      referenceCoverageLine(coverage),
+      "",
+      "| Domain | Calcs covered | Reference cases | Edge-of-range cases |",
+      "| --- | --- | --- | --- |",
+      ...coverageRows,
+      "",
+      "## Calculations",
+      "",
+      "| Calc | Title | Domain | What it does | Checked against |",
+      "| --- | --- | --- | --- | --- |",
+      ...rows,
+    ],
   );
+}
+
+/** Warning lines for every registered calc whose reference-case version differs from its current calc version. */
+export function staleCalcReferenceWarnings(calcsInput?: readonly Pick<RegisteredCalc, "info" | "references">[]): readonly string[] {
+  const calcs =
+    calcsInput ??
+    (() => {
+      installFirstPartyAddOns();
+      const registry = builtinCalcRegistry();
+      return registry.list().flatMap((info) => {
+        const reg = registry.get(info.id);
+        return reg ? [reg] : [];
+      });
+    })();
+  return staleReferenceCaseWarnings(findStaleReferenceCases(calcs));
+}
+
+function calcsPage(): string {
+  return renderCalcsPage(builtinCalcRegistry().list());
 }
 
 function readsPage(): string {
@@ -414,8 +486,8 @@ function toolsPage(tools: readonly ListedTool[]): string {
  * same count lines here, and any two open ones would conflict on this file.
  * Each page lists its own items, one per line.
  */
-function indexPage(): string {
-  const kitLinks = KIT_PAGES.filter((p) => KIT_ENTRIES.some((e) => nsOf(e) === p.ns)).map((p) => `  - [${p.title}](script-kit/${p.file}.md): ${p.about}`);
+export function renderIndexPage(entries: readonly KitEntry[]): string {
+  const kitLinks = KIT_PAGES.filter((p) => entries.some((e) => nsOf(e) === p.ns)).map((p) => `  - [${p.title}](script-kit/${p.file}.md): ${p.about}`);
   return page(
     "MutinyBIM reference",
     "Generated from the code on every change, for people and for agents. For guides and the why behind the design, start at the [docs index](../README.md).",
@@ -440,8 +512,60 @@ function indexPage(): string {
   );
 }
 
+function indexPage(): string {
+  return renderIndexPage(KIT_ENTRIES);
+}
+
+/**
+ * The docs-site publication index: keeps the exact same per-topic links as the
+ * tracked `docs/reference/README.md`, and appends exact aggregate counts
+ * computed at publication time from the live source inventory.
+ */
+export function renderPublishedIndexPage(entries: readonly KitEntry[], counts: ReferenceInventoryCounts): string {
+  const fmt = (n: number): string => n.toLocaleString("en-US");
+  const base = renderIndexPage(entries).trimEnd();
+  return [
+    base,
+    "",
+    "## Reference inventory",
+    "",
+    "Exact counts computed from the code when this site was built.",
+    "",
+    "| Reference section | Items |",
+    "| --- | --- |",
+    `| [Example scripts](examples.md) | ${fmt(counts.examples)} |`,
+    `| Script kit functions | ${fmt(counts.kitFunctions)} |`,
+    `| [Recipes](recipes.md) | ${fmt(counts.recipes)} |`,
+    `| [Edit commands](commands.md) | ${fmt(counts.commands)} |`,
+    `| [Calcs](calcs.md) | ${fmt(counts.calcs)} |`,
+    `| [Pack reads](reads.md) | ${fmt(counts.reads)} |`,
+    `| [Check rules](check-rules.md) | ${fmt(counts.checkRules)} |`,
+    `| [Add-ons](add-ons.md) | ${fmt(counts.addOns)} |`,
+  ].join("\n") + "\n";
+}
+
+/** Exact aggregate counts read directly from the live source inventory. */
+export function liveReferenceInventory(): ReferenceInventoryCounts {
+  installFirstPartyAddOns();
+  return {
+    examples: KIT_EXAMPLES.length,
+    kitFunctions: KIT_ENTRIES.length,
+    recipes: allKitRecipes().length,
+    commands: scriptCommands().length,
+    calcs: builtinCalcRegistry().list().length,
+    reads: activePackSet().items(PACK_READ_POINT).length,
+    checkRules: shippedRules().rules.length,
+    addOns: FIRST_PARTY_ADDONS.length + OTHER_DOCUMENTED_ADDONS.length,
+  };
+}
+
+/** Publication-time reference index for `tools/docs-site/assemble.ts` (never committed to git). */
+export function publishedIndexPage(): string {
+  return renderPublishedIndexPage(KIT_ENTRIES, liveReferenceInventory());
+}
+
 /** llms.txt (llmstxt.org): a short map of the docs for an agent, links relative to the repository root. */
-function llmsTxt(): string {
+export function renderLlmsTxt(entries: readonly KitEntry[]): string {
   return [
     "# MutinyBIM",
     "",
@@ -459,7 +583,7 @@ function llmsTxt(): string {
     "",
     "## Reference",
     "",
-    ...KIT_PAGES.filter((p) => KIT_ENTRIES.some((e) => nsOf(e) === p.ns)).map((p) => `- [${p.title}](docs/reference/script-kit/${p.file}.md): ${p.about}`),
+    ...KIT_PAGES.filter((p) => entries.some((e) => nsOf(e) === p.ns)).map((p) => `- [${p.title}](docs/reference/script-kit/${p.file}.md): ${p.about}`),
     "- [Edit commands](docs/reference/commands.md): every command ctx.edit takes, with its fields",
     "- [Calcs](docs/reference/calcs.md): every calculation ctx.calc runs",
     "- [Pack reads](docs/reference/reads.md): every read ctx.read runs",
@@ -477,6 +601,23 @@ function llmsTxt(): string {
     "- [Contributing](CONTRIBUTING.md): sign-off, setup, tests and the bedrock rule",
     "",
   ].join("\n");
+}
+
+function llmsTxt(): string {
+  return renderLlmsTxt(KIT_ENTRIES);
+}
+
+/** Pure deterministic renderer for the tracked script reference files from an explicit inventory. */
+export function renderTrackedReference(input: TrackedReferenceInput): Files {
+  const files: Files = new Map();
+  files.set(`${REFERENCE_DIR}/README.md`, renderIndexPage(input.entries));
+  renderKitPages(input.entries, files);
+  files.set(`${REFERENCE_DIR}/examples.md`, renderExamplesPage(input.examples));
+  files.set("llms.txt", renderLlmsTxt(input.entries));
+  if (input.readmeTemplate !== undefined && input.readmeCounts !== undefined) {
+    files.set("README.md", withCounts(input.readmeTemplate, countsBlock(input.readmeCounts)));
+  }
+  return files;
 }
 
 /** Every generated file, by repository-relative path. */

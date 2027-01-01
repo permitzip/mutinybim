@@ -1,4 +1,5 @@
 import {
+  livePartType,
   ONE_LINE_TEXT_MM,
   oneLineItemsExtent,
   oneLineTextHeight,
@@ -18,13 +19,14 @@ import {
   type PartInstance,
   type PartTypeElement,
   type ServiceLink,
-  fieldText,
+  serviceLinkName,
+  isLiveElement,
   roomOf,
   roomText,
 } from "@permitzip/bim-kernel";
 import { distributionOf } from "../connections/systems";
-import { isLightingController } from "../controls/switch-groups";
-import { preferZoneProtocol, readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
+import { lightingZonePower, isLightingController, lightingZones } from "../controls/switch-groups";
+import { preferZoneProtocol, readControlEmergencyMode, readControlProtocol } from "../controls/values";
 
 /**
  * Live Lighting Controls Diagram (`kind: "electrical.controls_diagram"`):
@@ -60,8 +62,7 @@ const PROTOCOL_WIRE_LABELS: Readonly<Record<string, string>> = {
 };
 
 function partTypeOf(elements: Elements, part: PartInstance): PartTypeElement | null {
-  const t = elements[part.typeId];
-  return t?.kind === "part_type" ? t : null;
+  return livePartType(elements, part) ?? null;
 }
 
 function partMark(part: PartInstance): string {
@@ -69,10 +70,6 @@ function partMark(part: PartInstance): string {
   if (m) return m;
   const v = part.values.mark ?? part.values.type_mark;
   return typeof v === "string" && v.trim() ? v.trim() : part.id;
-}
-
-function normalizedLeg(part: PartInstance): string {
-  return readSwitchLeg(part);
 }
 
 function emergencyModeOf(part: PartInstance, type: PartTypeElement | null): "none" | "unswitched" | "switched" {
@@ -86,6 +83,8 @@ interface ZoneEntry {
   readonly room: string;
   readonly protocol: string;
   readonly circuits: readonly string[];
+  readonly controllerPower: readonly string[];
+  readonly feedPanelIds: readonly ElementId[];
   readonly panels: readonly { readonly id: ElementId; readonly name: string; readonly ratings: string }[];
   readonly controllers: readonly PartInstance[];
   readonly loads: readonly PartInstance[];
@@ -99,45 +98,23 @@ function collectControlZones(elements: Elements, hints: DiagramHints): {
   readonly reads: readonly ElementId[];
 } {
   const reads = new Set<ElementId>();
-  const linkByMember = new Map<string, ServiceLink>();
-  for (const el of Object.values(elements)) {
-    if (el.kind !== "service_link" || el.trade !== "electrical" || ("deleted" in el && el.deleted)) continue;
-    for (const m of el.members) linkByMember.set(m.elementId, el);
-  }
-
-  const leftOff = new Set<string>(hints.excludeEquipmentIds);
-  const byLeg = new Map<string, { controllers: PartInstance[]; loads: PartInstance[] }>();
-  const unswitchedEmLoads: PartInstance[] = [];
-
-  for (const el of Object.values(elements)) {
-    if (el.kind !== "part" || leftOff.has(el.id) || el.planned !== undefined || ("deleted" in el && el.deleted)) continue;
-    const type = partTypeOf(elements, el);
-    if (!type) continue;
-    const cat = type.definition.category;
-    if (cat !== "lighting_fixture" && cat !== "electrical_device") continue;
-    const leg = normalizedLeg(el);
-    if (leg) {
-      reads.add(el.id);
-      reads.add(el.typeId);
-      const bucket = byLeg.get(leg) ?? { controllers: [], loads: [] };
-      if (isLightingController(el, type)) bucket.controllers.push(el);
-      else bucket.loads.push(el);
-      byLeg.set(leg, bucket);
-    } else if (cat === "lighting_fixture" && emergencyModeOf(el, type) === "unswitched") {
-      reads.add(el.id);
-      reads.add(el.typeId);
-      unswitchedEmLoads.push(el);
+  // Hidden peers can still prevent a false cross-branch association.
+  for (const id of hints.excludeEquipmentIds ?? []) {
+    const hidden = elements[id];
+    if (hidden?.kind === "part" && isLiveElement(hidden)) {
+      reads.add(hidden.id);
+      reads.add(hidden.typeId);
     }
   }
-
   const panelMap = new Map<ElementId, { id: ElementId; name: string; ratings: string }>();
-  const registerPanel = (link: ServiceLink | undefined) => {
+  const registerPanel = (link: ServiceLink | undefined, draw: boolean) => {
     if (!link) return null;
     reads.add(link.id);
     const src = elements[link.source.elementId];
-    if (src?.kind !== "part") return null;
+    if (src?.kind !== "part" || !isLiveElement(src)) return null;
     reads.add(src.id);
     reads.add(src.typeId);
+    if (!draw) return null;
     let rec = panelMap.get(src.id);
     if (!rec) {
       const dist = distributionOf(elements, src);
@@ -155,23 +132,30 @@ function collectControlZones(elements: Elements, hints: DiagramHints): {
     loads.sort((a, b) => partMark(a).localeCompare(partMark(b)));
     const allParts = [...controllers, ...loads];
     const rooms = new Set<string>();
-    const circuits = new Set<string>();
+    const { feeds, controls } = lightingZonePower(elements, controllers, loads, isEmergencyOnly);
+    const feedPanelIds: ElementId[] = [];
     const zonePanels = new Map<ElementId, { id: ElementId; name: string; ratings: string }>();
     let protocol = "";
     let hasUnswitchedEm = false;
     let hasSwitchedEm = false;
     let totalWatts = 0;
 
+    for (const link of controls) registerPanel(link, false);
+    for (const link of feeds) {
+      const pnl = registerPanel(link, true);
+      if (pnl) {
+        zonePanels.set(pnl.id, pnl);
+        feedPanelIds.push(pnl.id);
+      }
+    }
     for (const p of allParts) {
       const t = partTypeOf(elements, p);
       const rmObj = roomOf(elements, p);
+      if (rmObj) reads.add(rmObj.id);
       const rm = rmObj ? (roomText(rmObj) ?? "").trim() : "";
       if (rm) rooms.add(rm);
-      const ckt = fieldText(elements, p.id, "circuit").trim();
-      if (ckt) circuits.add(ckt);
-      const link = linkByMember.get(p.id);
-      const pnl = registerPanel(link);
-      if (pnl) zonePanels.set(pnl.id, pnl);
+      reads.add(p.id);
+      reads.add(p.typeId);
       protocol = preferZoneProtocol(protocol, readControlProtocol(p, t));
       const em = emergencyModeOf(p, t);
       if (em === "unswitched") hasUnswitchedEm = true;
@@ -192,8 +176,10 @@ function collectControlZones(elements: Elements, hints: DiagramHints): {
       isEmergencyOnly,
       room: [...rooms].join(" / ") || "GENERAL",
       protocol: protocol || "line_voltage",
-      circuits: [...circuits].sort(),
-      panels: [...zonePanels.values()],
+      circuits: feeds.map(link => serviceLinkName(elements, link)).sort(),
+      controllerPower: controls.map(link => serviceLinkName(elements, link)).sort(),
+      feedPanelIds,
+      panels: [...zonePanels.values()].sort((a, b) => a.name.localeCompare(b.name)),
       controllers,
       loads,
       emSummary,
@@ -201,15 +187,11 @@ function collectControlZones(elements: Elements, hints: DiagramHints): {
     };
   };
 
-  const zones: ZoneEntry[] = [];
-  for (const [leg, bucket] of [...byLeg].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    zones.push(buildZone(leg, `ZONE ${leg.toUpperCase()}`, bucket.controllers, bucket.loads, false));
-  }
-  if (unswitchedEmLoads.length > 0) {
-    zones.push(buildZone("em_unswitched", "EM (UNSWITCHED)", [], unswitchedEmLoads, true));
-  }
+  const zones = lightingZones(elements, new Set(hints.excludeEquipmentIds)).map((zone) =>
+    buildZone(zone.key, zone.constantHot ? "EM (UNSWITCHED)" : `ZONE ${zone.leg.toUpperCase()}`,
+      zone.controllers, zone.loads, zone.constantHot));
   const panels = [...panelMap.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { zones, panels, reads: [...reads] };
+  return { zones, panels, reads: [...reads].sort() };
 }
 
 /** Graph builder for `DIAGRAM_GRAPH_POINT` (`kind: "electrical.controls_diagram"`). */
@@ -217,11 +199,13 @@ export function lightingControlsDiagramGraph(elements: Elements, hints: DiagramH
   const { zones, panels, reads } = collectControlZones(elements, hints);
   if (zones.length === 0) return { roots: [], warnings: [], reads };
 
-  const zoneNodes: DiagramNode[] = zones.map((z) => {
+  const byPanel = new Map<ElementId, DiagramNode[]>();
+  const standalone: DiagramNode[] = [];
+  for (const z of zones) {
     const leadPart = z.controllers[0] ?? z.loads[0] ?? null;
-    const ctrlText = z.controllers.map(partMark).join(", ") || "UNSWITCHED";
+    const ctrlText = z.controllers.map(partMark).join(", ") || (z.isEmergencyOnly ? "UNSWITCHED" : "NONE ASSIGNED");
     const loadText = z.loads.map(partMark).join(", ") || "NO LOADS";
-    return {
+    const node: DiagramNode = {
       id: `zone:${z.key}`,
       elementId: leadPart?.id ?? null,
       kind: "equipment",
@@ -229,31 +213,38 @@ export function lightingControlsDiagramGraph(elements: Elements, hints: DiagramH
       name: z.label,
       lines: [
         { text: `${z.label} — ${z.room.toUpperCase()}`, bold: true },
-        { text: PROTOCOL_LABELS[z.protocol] ?? z.protocol.toUpperCase() },
+        { text: z.isEmergencyOnly ? "CONSTANT HOT" : PROTOCOL_LABELS[z.protocol] ?? z.protocol.toUpperCase() },
+        ...(z.panels.length > 1 ? [{ text: `FEEDS: ${z.panels.map(p => p.name).join(", ")}` }] : []),
         { text: `CTRL: ${ctrlText}` },
+        ...(z.controllerPower.length ? [{ text: `CTRL POWER: ${z.controllerPower.join(", ")}` }] : []),
         { text: `LOAD: ${loadText}` },
       ],
       levelId: leadPart?.levelId ?? null,
       service: z.isEmergencyOnly ? "emergency" : "lighting_controls",
       children: [],
     };
-  });
+    // A tree has one parent. Keep a shared zone once and name its actual feeds.
+    const panelId = z.panels.length === 1 ? z.panels[0]?.id : undefined;
+    if (!panelId) standalone.push(node);
+    else {
+      const children = byPanel.get(panelId) ?? [];
+      children.push(node);
+      byPanel.set(panelId, children);
+    }
+  }
 
-  const roots: DiagramNode[] =
-    panels.length > 0
-      ? panels.map((p, idx) => ({
-          id: p.id,
-          elementId: p.id,
-          kind: "panelboard",
-          labelKind: "bus",
-          name: p.name,
-          lines: [{ text: `PANEL ${p.name}`, bold: true }, ...(p.ratings ? [{ text: p.ratings }] : [])],
-          levelId: null,
-          service: "lighting_controls",
-          children: idx === 0 ? zoneNodes : [],
-        }))
-      : zoneNodes;
-
+  const roots: DiagramNode[] = panels.map((p) => ({
+    id: p.id,
+    elementId: p.id,
+    kind: "panelboard",
+    labelKind: "bus",
+    name: p.name,
+    lines: [{ text: `PANEL ${p.name}`, bold: true }, ...(p.ratings ? [{ text: p.ratings }] : [])],
+    levelId: null,
+    service: "lighting_controls",
+    children: byPanel.get(p.id) ?? [],
+  }));
+  roots.push(...standalone);
   return { roots, warnings: [], reads };
 }
 
@@ -314,18 +305,55 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
   const totalW = zones.length * COL_W + Math.max(0, zones.length - 1) * COL_GAP;
   const originX = 0;
 
-  // Compute max room-header line count so multi-room zones never truncate or crowd controllers.
-  const roomLineLists = zones.map((z) => wrapLabelLines(z.room.toUpperCase(), 24));
-  const maxRoomLines = Math.max(1, ...roomLineLists.map((l) => l.length));
-  const headerH = 8.5 + maxRoomLines * 4.2;
+  // Use the same wrapped text metrics as the printer. A long room name
+  // or multiple circuits can occupy several printed rows in a single label.
+  const height = (lines: OneLineTextLine[], width = COL_W - 4) => oneLineTextHeight(lines, width, ONE_LINE_TEXT_MM);
+  const cards = zones.map(z => {
+    const header = [{ text: z.label, bold: true }, ...wrapLabelLines(z.room.toUpperCase(), 24)];
+    const ctrlMarks = z.controllers.map((c) => {
+      const t = partTypeOf(elements, c);
+      const fam = t?.definition.familyName ?? "";
+      const tag = /dimmer/i.test(fam) ? "DIM" : /three-way/i.test(fam) ? "3W" : /four-way/i.test(fam) ? "4W" : /occupancy/i.test(fam) ? "OCC" : /daylight/i.test(fam) ? "DL" : "SW";
+      return `${partMark(c)} (${tag})`;
+    });
+    const ctrlLines: OneLineTextLine[] =
+      ctrlMarks.length > 0
+        ? [
+            { text: ctrlMarks.slice(0, 2).join(" + ") },
+            ...(ctrlMarks.length > 2 ? [{ text: `+${ctrlMarks.length - 2} MORE` }] : []),
+            ...(z.controllerPower.length ? [{ text: `CTRL POWER: ${z.controllerPower.join(", ")}` }] : []),
+            { text: PROTOCOL_LABELS[z.protocol] ?? z.protocol.toUpperCase() },
+          ]
+        : z.isEmergencyOnly
+          ? [{ text: "UNSWITCHED FEED" }, { text: "CONSTANT HOT / EM" }]
+          : [{ text: "NO CONTROLLER" }, { text: PROTOCOL_LABELS[z.protocol] ?? z.protocol.toUpperCase() }];
+    const loadMarks = z.loads.map(partMark);
+    const loadSummary =
+      loadMarks.length <= 3
+        ? loadMarks.join(", ") || "NO LOADS ASSIGNED"
+        : `${loadMarks.slice(0, 3).join(", ")} (+${loadMarks.length - 3})`;
+    const loadLines: OneLineTextLine[] = [
+      { text: `${z.loads.length} ${z.loads.length === 1 ? "FIXTURE" : "FIXTURES"}`, bold: true },
+      { text: loadSummary },
+      { text: z.totalWatts > 0 ? `${z.totalWatts} W · ${z.emSummary}` : z.emSummary },
+    ];
+    const cktTag = !z.panels.length && z.isEmergencyOnly ? "SOURCE TBD" : z.circuits.join(", ") || "CKT TBD";
+    const cktW = Math.min(COL_W - 4, Math.max(18, oneLineTextWidth([{ text: cktTag }]) + 4));
+    const badge = [{ text: cktTag }];
+    return { zone: z, header, ctrlLines, loadLines, badge, cktW, badgeH: height(badge, cktW) };
+  });
+  const headerH = Math.max(...cards.map(c => height(c.header))) + 3;
+  const controlH = Math.max(19, ...cards.map(c => height(c.ctrlLines) + 4));
+  const maxBadgeH = Math.max(...cards.map(c => c.badgeH));
 
   // Individual home-run lanes between the panel bus bar and the control zone cards so home runs never collapse onto one line.
   const laneStep = 3.2;
-  const laneBandH = Math.max(16, (zones.length + 1) * laneStep + 8);
+  const feedCount = zones.reduce((sum, z) => sum + z.feedPanelIds.length, 0);
+  const laneBandH = Math.max(16, (feedCount + 1) * laneStep + maxBadgeH + 5);
   const LOAD_Y = 0;
-  const LOAD_H = 26;
-  const CTRL_Y = 46;
-  const CTRL_H = headerH + 19;
+  const LOAD_H = Math.max(26, ...cards.map(c => height(c.loadLines) + 5));
+  const CTRL_Y = LOAD_Y + LOAD_H + 20;
+  const CTRL_H = headerH + controlH;
   const BUS_Y = CTRL_Y + CTRL_H + laneBandH;
   const BUS_H = 16;
 
@@ -335,13 +363,11 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
   items.push(textBox("title", originX + totalW / 2 - titleW / 2, BUS_Y + BUS_H + 14, titleW, [{ text: titleText, bold: true }], "center"));
 
   // Top tier: feeding panel bus bar(s)
-  const [firstPanel = { id: "bus:lighting" as ElementId, name: "LIGHTING PANEL", ratings: "277/480V" }] = panels;
-  const panelList = panels.length > 0 ? panels : [firstPanel];
-  const busSpan = Math.max(COL_W, (totalW - (panelList.length - 1) * 10) / panelList.length);
+  const busSpan = panels.length ? Math.max(COL_W, (totalW - (panels.length - 1) * 10) / panels.length) : 0;
   const panelBounds = new Map<string, { readonly left: number; readonly right: number; readonly cx: number }>();
 
-  panelList.forEach((p, idx) => {
-    const px = originX + idx * (busSpan + 10);
+  panels.forEach((p, idx) => {
+    const px = originX + (totalW - panels.length * busSpan - (panels.length - 1) * 10) / 2 + idx * (busSpan + 10);
     const cx = px + busSpan / 2;
     panelBounds.set(p.id, { left: px, right: px + busSpan, cx });
     const startIdx = items.length;
@@ -356,88 +382,68 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
     nodes.push({ id: p.id, name: p.name, center: { x: cx, y: BUS_Y + BUS_H / 2 }, depth: 0, kind: "panelboard" });
   });
 
-  // Assign each zone its own distinct breaker tap X on its feeding panel's bottom bus so individual home runs stay distinct.
+  // Assign each branch its own distinct breaker tap X on its feeding panel's bottom bus so individual home runs stay distinct.
   const panelZones = new Map<string, number[]>();
   zones.forEach((z, idx) => {
-    const pid = z.panels[0]?.id ?? firstPanel.id;
-    const list = panelZones.get(pid) ?? [];
-    list.push(idx);
-    panelZones.set(pid, list);
+    for (const id of z.feedPanelIds) {
+      const list = panelZones.get(id) ?? [];
+      list.push(idx);
+      panelZones.set(id, list);
+    }
   });
-  const zoneTapX = new Map<number, number>();
-  for (const [pid, idxs] of panelZones.entries()) {
-    const b = panelBounds.get(pid) ?? { left: originX, right: originX + totalW, cx: originX + totalW / 2 };
+  const zoneTapX = new Map<number, number[]>();
+  for (const [id, b] of panelBounds) {
+    const idxs = panelZones.get(id) ?? [];
     const margin = 8;
     const avail = Math.max(8, b.right - b.left - margin * 2);
     idxs.forEach((zIdx, k) => {
       const tx = idxs.length === 1 ? b.cx : b.left + margin + (avail * k) / (idxs.length - 1);
-      zoneTapX.set(zIdx, Math.round(tx * 100) / 100);
+      const taps = zoneTapX.get(zIdx) ?? [];
+      taps.push(Math.round(tx * 100) / 100);
+      zoneTapX.set(zIdx, taps);
     });
   }
 
+  let lane = 0;
   // Per-zone columns
-  zones.forEach((z, idx) => {
+  cards.forEach(({ zone: z, badge, cktW, badgeH, header, ctrlLines, loadLines }, idx) => {
     const x = originX + idx * (COL_W + COL_GAP);
     const cx = x + COL_W / 2;
     const nodeId = `zone:${z.key}`;
     const startIdx = items.length;
-    const dashedCtrl = z.protocol !== "line_voltage" || z.controllers.length > 0;
+    const dashedCtrl = !z.isEmergencyOnly && (z.protocol !== "line_voltage" || z.controllers.length > 0);
 
     // Individual branch home run from dedicated breaker terminal on panel bus down to zone card
-    const tapX = zoneTapX.get(idx) ?? cx;
-    const laneY = BUS_Y - 4 - (idx + 1) * laneStep;
     const cardTop = CTRL_Y + CTRL_H;
-    // Small breaker terminal tick inside panel bottom
-    items.push({ nodeId, shape: "line", points: [{ x: tapX, y: BUS_Y + 3.5 }, { x: tapX, y: BUS_Y }], weight: "medium" });
-    if (Math.abs(tapX - cx) < 0.8) {
-      items.push({ nodeId, shape: "line", points: [{ x: cx, y: BUS_Y }, { x: cx, y: cardTop }], weight: "thin" });
-    } else {
-      items.push({
-        nodeId,
-        shape: "polyline",
-        points: [
-          { x: tapX, y: BUS_Y },
-          { x: tapX, y: laneY },
-          { x: cx, y: laneY },
-          { x: cx, y: cardTop },
-        ],
-        weight: "thin",
-      });
+    const taps = zoneTapX.get(idx) ?? [];
+    for (const [i, tapX] of taps.entries()) {
+      const terminalX = x + COL_W * (i + 1) / (taps.length + 1);
+      const laneY = BUS_Y - 4 - ++lane * laneStep;
+      // Small breaker terminal tick inside panel bottom
+      items.push({ nodeId, shape: "line", points: [{ x: tapX, y: BUS_Y + 3.5 }, { x: tapX, y: BUS_Y }], weight: "medium" });
+      if (Math.abs(tapX - terminalX) < 0.8) {
+        items.push({ nodeId, shape: "line", points: [{ x: terminalX, y: BUS_Y }, { x: terminalX, y: cardTop }], weight: "thin" });
+      } else {
+        items.push({
+          nodeId,
+          shape: "polyline",
+          points: [
+            { x: tapX, y: BUS_Y },
+            { x: tapX, y: laneY },
+            { x: terminalX, y: laneY },
+            { x: terminalX, y: cardTop },
+          ],
+          weight: "thin",
+        });
+      }
     }
-    const cktTag = z.circuits.join(", ") || "CKT TBD";
-    const cktW = Math.min(COL_W - 4, Math.max(18, oneLineTextWidth([{ text: cktTag }]) + 4));
-    // Opaque-masked circuit badge centered cleanly above the zone card so linework never strikes through it
-    items.push(textBox(nodeId, cx - cktW / 2, cardTop + 5.8, cktW, [{ text: cktTag }], "center", true));
+    items.push(textBox(nodeId, cx - cktW / 2, cardTop + badgeH + 1.5, cktW, badge, "center", true));
 
     // Tier 2: Control Zone / Controller card
     items.push(rectPoly(nodeId, x, CTRL_Y, COL_W, CTRL_H, z.isEmergencyOnly ? "heavy" : "medium", z.isEmergencyOnly));
     // Header divider (dynamic height so wrapped multi-room labels never collide with controllers below)
     items.push({ nodeId, shape: "line", points: [{ x, y: CTRL_Y + CTRL_H - headerH }, { x: x + COL_W, y: CTRL_Y + CTRL_H - headerH }], weight: "thin" });
-    const roomLines = roomLineLists[idx] ?? [{ text: z.room.toUpperCase() }];
-    items.push(
-      textBox(
-        nodeId,
-        x + 2,
-        CTRL_Y + CTRL_H - 1.5,
-        COL_W - 4,
-        [{ text: z.label, bold: true }, ...roomLines],
-        "center",
-      ),
-    );
-    const ctrlMarks = z.controllers.map((c) => {
-      const t = partTypeOf(elements, c);
-      const fam = t?.definition.familyName ?? "";
-      const tag = /dimmer/i.test(fam) ? "DIM" : /three-way/i.test(fam) ? "3W" : /four-way/i.test(fam) ? "4W" : /occupancy/i.test(fam) ? "OCC" : /daylight/i.test(fam) ? "DL" : "SW";
-      return `${partMark(c)} (${tag})`;
-    });
-    const ctrlLines: OneLineTextLine[] =
-      ctrlMarks.length > 0
-        ? [
-            { text: ctrlMarks.slice(0, 2).join(" + ") },
-            ...(ctrlMarks.length > 2 ? [{ text: `+${ctrlMarks.length - 2} MORE` }] : []),
-            { text: PROTOCOL_LABELS[z.protocol] ?? z.protocol.toUpperCase() },
-          ]
-        : [{ text: "UNSWITCHED FEED" }, { text: "CONSTANT HOT / EM" }];
+    items.push(textBox(nodeId, x + 2, cardTop - 1.5, COL_W - 4, header, "center"));
     items.push(textBox(nodeId, x + 2, CTRL_Y + CTRL_H - headerH - 2.0, COL_W - 4, ctrlLines, "center"));
 
     // Control wiring drop between controller block and controlled loads block
@@ -449,16 +455,6 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
 
     // Tier 3: Controlled loads block
     items.push(rectPoly(nodeId, x, LOAD_Y, COL_W, LOAD_H, "medium"));
-    const loadMarks = z.loads.map(partMark);
-    const loadSummary =
-      loadMarks.length <= 3
-        ? loadMarks.join(", ") || "NO LOADS ASSIGNED"
-        : `${loadMarks.slice(0, 3).join(", ")} (+${loadMarks.length - 3})`;
-    const loadLines: OneLineTextLine[] = [
-      { text: `${z.loads.length} ${z.loads.length === 1 ? "FIXTURE" : "FIXTURES"}`, bold: true },
-      { text: loadSummary },
-      { text: z.totalWatts > 0 ? `${z.totalWatts} W · ${z.emSummary}` : z.emSummary },
-    ];
     items.push(textBox(nodeId, x + 2, LOAD_Y + LOAD_H - 2.5, COL_W - 4, loadLines, "center"));
 
     ranges[nodeId] = [startIdx, items.length];
@@ -471,7 +467,7 @@ export function layoutLightingControlsDiagram(input: DiagramGraphLayoutInput): D
   const legendLines: OneLineTextLine[] = [
     { text: "LEGEND: SOLID = BRANCH POWER FEED" },
     { text: "DASHED = SWITCH LEG / CONTROL WIRING" },
-    { text: `PROTOCOLS: ${[...new Set(zones.map((z) => PROTOCOL_WIRE_LABELS[z.protocol] ?? z.protocol.toUpperCase()))].join("  |  ")}` },
+    { text: `PROTOCOLS: ${[...new Set(zones.map((z) => z.isEmergencyOnly ? "CONSTANT HOT" : PROTOCOL_WIRE_LABELS[z.protocol] ?? z.protocol.toUpperCase()))].join("  |  ")}` },
   ];
   const legendW = Math.max(totalW, oneLineTextWidth(legendLines) + 8);
   items.push(textBox("legend", originX, legendY, legendW, legendLines, "left"));

@@ -1,8 +1,13 @@
 import {
   activeClassRegistry,
-  beamDimensions,
-  beamVerticalDepthMm,
+  componentBoxSpanMm,
+  componentPlanOutline,
+  isLiveElement,
+  kindBodyBox,
+  levelOf,
+  sightBodyOf,
   beamSectionPieces,
+  rectangularBeamPrism,
   rolledBeamLoft,
   columnSectionPieces,
   classMissingBodyOf,
@@ -22,6 +27,8 @@ import {
   sampleWallProfileMm,
   wallBaseAtMm,
   wallBodyProfile,
+  wallProfileHasCrossSlope,
+  wallCutsOf,
   wallSpan,
   flexPoints,
   type LinkedStraightBody,
@@ -73,6 +80,7 @@ import {
   type CutBlock,
   type HollowPrism,
   type JoinedPrisms,
+  type CutRecess,
   type ModelState,
   type UnitSystem,
   type PartInstance,
@@ -86,10 +94,12 @@ import {
   type Vec3,
   partTypeIsFabric,
 } from "@permitzip/bim-kernel";
+import { UniformGrid } from "./spatial/grid";
 import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
 import { storedDuct, storedEquipment, storedMark } from "./stored-mechanical";
-import { profiledWallPieces } from "./geometry/wall-pieces";
-import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, planarHull, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
+import { PAST_SEAM_MM, recessedWallAsItIs, recessedWallPieces } from "./geometry/recessed-wall";
+import { profiledWallOutlines, profiledWallPieces } from "./geometry/wall-pieces";
+import { aabbOfPoints, boxConvex, growAabb, hullConvex, lessCut, loftConvex, p3, penetration, planarHull, prismConvex, type Aabb, type Convex, type ConvexCorners, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
 
@@ -131,6 +141,12 @@ export interface ElementShape {
    * file isn't loaded, or the mesh gives no clear answer at that point. Unset for any other element.
    */
   readonly line?: () => MeshLineReader | null;
+  /**
+   * A wall with recesses, as it is left. `pieces` are up to 12.7 mm thicker than that where little wall is left, so that
+   * no clash with it is missed; its real distance to something is read here. Null when it has too many recesses to follow, and `pieces`
+   * take some of them as wall. Unset for any other element.
+   */
+  readonly asItIs?: () => readonly Convex[] | null;
 }
 
 const sub3 = (a: RunPoint, b: RunPoint): RunPoint => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -429,15 +445,24 @@ function lineBox(a: RunPoint, b: RunPoint, half: number): Aabb {
 
 /** A placed part's primitives, already mounted in its local frame, as world convex pieces. */
 export function partPieces(el: PartInstance, prims: readonly ResolvedPrimitive[], z: number): Convex[] {
+  return placedPieces(el, prims, z, { prism: prismConvex, cylinder: ringLoft, loft: loftConvex });
+}
+
+/** A placed part's primitives in world coordinates, each built by `make`: as clash pieces, or only their corners when a box is all that is needed. */
+function placedPieces<T>(el: PartInstance, prims: readonly ResolvedPrimitive[], z: number, make: {
+  prism(outline: readonly Vec2[], z0: number, z1: number): T;
+  cylinder(a: RunPoint, b: RunPoint, along: RunPoint, size: RunSize): T;
+  loft(a: readonly P3[], b: readonly P3[]): T;
+}): T[] {
   const world = (x: number, y: number) => partToWorld(el, { x, y });
-  const pieces: Convex[] = [];
+  const pieces: T[] = [];
   for (const prim of prims) {
     if (prim.kind === "box") {
       const [cx, cy, cz] = prim.center;
       const [sx, sy, sz] = prim.size;
       if (!(sx > 0 && sy > 0 && sz > 0)) continue;
       const outline = [world(cx - sx / 2, cy - sy / 2), world(cx + sx / 2, cy - sy / 2), world(cx + sx / 2, cy + sy / 2), world(cx - sx / 2, cy + sy / 2)];
-      pieces.push(prismConvex(outline, z + cz - sz / 2, z + cz + sz / 2));
+      pieces.push(make.prism(outline, z + cz - sz / 2, z + cz + sz / 2));
     } else if (prim.kind === "cylinder") {
       const [cx, cy, cz] = prim.center;
       const h = prim.height / 2;
@@ -451,20 +476,20 @@ export function partPieces(el: PartInstance, prims: readonly ResolvedPrimitive[]
       const c1 = at(cx + axis.x * h, cy + axis.y * h, cz + axis.z * h);
       const along = sub3(c1, c0);
       const round: RunSize = { shape: "round", diameter: prim.radius * 2 };
-      pieces.push(ringLoft(c0, c1, along, round));
+      pieces.push(make.cylinder(c0, c1, along, round));
     } else if (prim.kind === "lying_extrusion") {
       // Stood on its side: a notched cross-section (an L, a Z) is split into convex pieces too, never more than its box.
       const at = (q: readonly [number, number, number]): P3 => {
         const w = world(q[0], q[1]);
         return p3(w.x, w.y, z + q[2]);
       };
-      for (const [r0, r1] of lyingConvexPieces(prim)) pieces.push(loftConvex(r0.map(at), r1.map(at)));
+      for (const [r0, r1] of lyingConvexPieces(prim)) pieces.push(make.loft(r0.map(at), r1.map(at)));
     } else {
       if (prim.profile.length < 3 || !(prim.height > 0)) continue;
       const outline = prim.profile.map((q) => world(q.x, q.y));
       // A notched outline (an L) is split into convex pieces, as a slab's is: its hull would fill the notch.
       const plan = isConvexRing(outline) ? [convexHull2(outline)] : areaConvexPieces(outline);
-      for (const ring of plan) pieces.push(prismConvex(ring, z + prim.z, z + prim.z + prim.height));
+      for (const ring of plan) pieces.push(make.prism(ring, z + prim.z, z + prim.z + prim.height));
     }
   }
   return pieces;
@@ -673,9 +698,9 @@ export function convexHull2(points: ReadonlyArray<{ readonly x: number; readonly
 }
 
 /** A part's mounted feature primitives, or the reason they don't resolve. */
-export function partPrimitives(type: PartTypeElement, part: PartInstance): { prims: ResolvedPrimitive[]; extras: ResolvedPrimitive[] } | { error: string } {
+export function partPrimitives(type: PartTypeElement, part: PartInstance, onUnread?: (err: unknown) => void): { prims: ResolvedPrimitive[]; extras: ResolvedPrimitive[] } | { error: string } {
   try {
-    const prims = mountedGeometry(resolveGeometry(type.definition, part.values), part.mount);
+    const prims = mountedGeometry(resolveGeometry(type.definition, part.values, onUnread), part.mount);
     // Connector accessories follow their mounted connector. Resolve them once,
     // including instance overrides, for the spatial index and every narrow phase.
     const extras = part.intakes || type.definition.connectors.some(c => c.intake) ? placedIntakePrimitives(type, part) : [];
@@ -687,9 +712,12 @@ export function partPrimitives(type: PartTypeElement, part: PartInstance): { pri
 }
 
 function primsBox(el: PartInstance, prims: readonly ResolvedPrimitive[], z: number): Aabb | null {
-  const pieces = partPieces(el, prims, z);
-  if (pieces.length === 0) return null;
-  return aabbOfPoints(pieces.flatMap((p) => p.points));
+  const rings = placedPieces(el, prims, z, {
+    prism: (outline, z0, z1) => [z0, z1].flatMap((h) => outline.map((p) => p3(p.x, p.y, h))),
+    cylinder: (a, b, along, size) => [...ring(a, along, size), ...ring(b, along, size)],
+    loft: (a, b) => [...a, ...b],
+  });
+  return rings.length ? aabbOfPoints(rings.flat()) : null;
 }
 
 function tiltedZAt(z: number, tilt: { readonly at: { readonly x: number; readonly y: number }; readonly rise: { readonly x: number; readonly y: number } } | undefined, q: { readonly x: number; readonly y: number }): number {
@@ -707,15 +735,16 @@ function diskPieces(paths: readonly SweptDiskPath[], out: Convex[], wall?: WallB
     if (!pts) return;
     const size: RunSize = { shape: "round", diameter: path.radiusMm * 2 };
     // Test the full section of each track independently, as for a straight run.
-    if (wall && pts.every((p, i) => {
+    const within = wall !== undefined && pts.every((p, i) => {
       const previous = pts[i - 1];
       return !previous || runWithinWall(previous, p, size, wall);
-    })) continue;
+    });
+    if (within && wall.recesses.length === 0) continue;
     let a: RunPoint | undefined;
     for (const b of pts) {
       if (a) {
         // The centreline sampler already removes coincident stations.
-        if (wall) runOutsideWall(a, b, size, wall, out);
+        if (wall) runOutsideWall(a, b, size, wall, out, within);
         else {
           const along = sub3(b, a);
           out.push(ringLoft(a, b, along, size));
@@ -781,6 +810,8 @@ interface WallBody {
   readonly topZ: number;
   /** The level name its height was assumed from, when no level gives it. */
   readonly layer: { readonly layer: string } | Record<string, never>;
+  /** Where the wall isn't solid: the recesses the kernel cuts into it. */
+  readonly recesses: readonly CutRecess[];
 }
 
 function wallBody(elements: Elements, el: Extract<BimElement, { kind: "wall" }>, levelElevationByName: (name: string) => number | null): WallBody | null {
@@ -793,7 +824,7 @@ function wallBody(elements: Elements, el: Extract<BimElement, { kind: "wall" }>,
   const floor = hasPlacementLevel && el.placement?.kind === "line" ? levelElevation(elements, el.placement.levelId) : (named ?? 0);
   const baseZ = floor + wallBaseAtMm(el, l / 2);
   const height = el.height > 0 ? el.height : DEFAULT_WALL_HEIGHT_MM;
-  return { start: el.start, u: { x: dx / l, y: dy / l }, length: l, half: el.thickness / 2, floor, baseZ, topZ: baseZ + height, layer: !hasPlacementLevel && named === null ? { layer: el.partition?.level ?? "" } : {} };
+  return { start: el.start, u: { x: dx / l, y: dy / l }, length: l, half: el.thickness / 2, floor, baseZ, topZ: baseZ + height, layer: !hasPlacementLevel && named === null ? { layer: el.partition?.level ?? "" } : {}, recesses: el.cuts ? wallCutsOf(elements, el).recesses : [] };
 }
 
 /**
@@ -840,8 +871,9 @@ const AXES = [0, 1, 2] as const;
  * centreline is clipped to the box and its section swept along what is left on either side (none, one
  * or two pieces). A track that starts in the wall and runs into the room keeps only its length in the
  * room, so a duct in the wall is the wall's clash alone, as `prismOutsideWall` does for prisms.
+ * What is in one of the wall's recesses is kept too. `within`: only that (`partWithinWall`).
  */
-function runOutsideWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody, out: Convex[]): void {
+function runOutsideWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody, out: Convex[], within = false): void {
   const along = sub3(b, a);
   const length = len3(along);
   if (length < 1e-6) return;
@@ -852,9 +884,33 @@ function runOutsideWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody, ou
   };
   const p = toLocal(a);
   const q = toLocal(b);
-  const lo = [0, -w.half, w.baseZ] as const;
-  const hi = [w.length, w.half, w.topZ] as const;
-  // Liang-Barsky: the part of a..b inside the box is [t0, t1], empty when t0 >= t1.
+  const [t0, t1] = insideBox(p, q, [0, -w.half, w.baseZ], [w.length, w.half, w.topZ]);
+  const at = (t: number): RunPoint => ({ x: a.x + along.x * t, y: a.y + along.y * t, z: a.z + along.z * t });
+  const piece = (from: number, to: number) => {
+    if ((to - from) * length > 1e-3) out.push(ringLoft(at(from), at(to), along, size));
+  };
+  if (t0 >= t1) {
+    if (!within) piece(0, 1);
+    return;
+  }
+  if (!within) {
+    piece(0, t0);
+    piece(t1, 1);
+  }
+  // A recess counts from where the section, not just the centreline, can reach into it.
+  const reach = halfExtent(size, true);
+  for (const r of w.recesses) {
+    const box = recessBox(r, w);
+    const [r0, r1] = insideBox(p, q, shifted(box.lo, -reach), shifted(box.hi, reach));
+    piece(Math.max(t0, r0), Math.min(t1, r1));
+  }
+}
+
+type Local = readonly [number, number, number];
+const shifted = ([x, y, z]: Local, by: number): Local => [x + by, y + by, z + by];
+
+/** Liang-Barsky: the part of p..q inside a box is [t0, t1], empty when t0 >= t1. */
+function insideBox(p: Local, q: Local, lo: Local, hi: Local): readonly [number, number] {
   let t0 = 0;
   let t1 = 1;
   for (const i of AXES) {
@@ -862,9 +918,7 @@ function runOutsideWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody, ou
     const d = q[i] - p0;
     if (Math.abs(d) < 1e-12) {
       if (p0 < lo[i] || p0 > hi[i]) {
-        t0 = 1;
-        t1 = 0;
-        break;
+        return [1, 0];
       }
       continue;
     }
@@ -873,16 +927,14 @@ function runOutsideWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody, ou
     t0 = Math.max(t0, Math.min(ta, tb));
     t1 = Math.min(t1, Math.max(ta, tb));
   }
-  const at = (t: number): RunPoint => ({ x: a.x + along.x * t, y: a.y + along.y * t, z: a.z + along.z * t });
-  const piece = (from: number, to: number) => {
-    if ((to - from) * length > 1e-3) out.push(ringLoft(at(from), at(to), along, size));
-  };
-  if (t0 >= t1) {
-    piece(0, 1);
-    return;
-  }
-  piece(0, t0);
-  piece(t1, 1);
+  return [t0, t1];
+}
+
+/** A recess as a box in the wall's own axes: along it, across it (positive to its left) and up. */
+function recessBox(r: CutRecess, w: WallBody): { readonly lo: Local; readonly hi: Local } {
+  const back = r.side * (w.half - r.depthMm);
+  const z = w.floor + r.footMm;
+  return { lo: [r.a, r.side === 1 ? back : -w.half, z + r.lo], hi: [r.b, r.side === 1 ? w.half : back, z + r.hi] };
 }
 
 interface WallLocalPoint {
@@ -938,8 +990,9 @@ function localToWorld(poly: readonly WallLocalPoint[], w: WallBody): Array<{ x: 
  * Splits a prism against the host wall box `[0, w.length] x [-w.half, w.half] x [w.baseZ, w.topZ]`
  * so only the portion strictly outside the host wall becomes the opening's clash body.
  * Prevents double-reporting a duct inside the wall against both the wall and a protruding track.
+ * What is in one of the wall's recesses is kept too. `within`: only that (`partWithinWall`).
  */
-function prismOutsideWall(outline: readonly { readonly x: number; readonly y: number }[], z0: number, z1: number, w: WallBody, out: Convex[]): void {
+function prismOutsideWall(outline: readonly { readonly x: number; readonly y: number }[], z0: number, z1: number, w: WallBody, out: Convex[], within = false): void {
   if (outline.length < 3 || z1 - z0 <= 1e-3) return;
   const local: WallLocalPoint[] = outline.map((q) => {
     const rx = q.x - w.start.x;
@@ -951,6 +1004,15 @@ function prismOutsideWall(outline: readonly { readonly x: number; readonly y: nu
       out.push(prismConvex(localToWorld(poly, w), lo, hi));
     }
   };
+  for (const r of w.recesses) {
+    const { lo, hi } = recessBox(r, w);
+    const across = clipHalfPlane(clipHalfPlane(local, (q) => q.v - lo[1]), (q) => hi[1] - q.v);
+    const from = (past: number) => clipHalfPlane(clipHalfPlane(across, (q) => q.u - lo[0] + past), (q) => hi[0] - q.u + past);
+    if (localArea2(from(0)) <= 1 || Math.min(z1, hi[2]) - Math.max(z0, lo[2]) <= 1e-3) continue;
+    // Run on past its edges, or a pipe through it where two recesses meet would measure half on each side.
+    push(from(PAST_SEAM_MM), Math.max(z0, lo[2] - PAST_SEAM_MM), Math.min(z1, hi[2] + PAST_SEAM_MM));
+  }
+  if (within) return;
   push(clipHalfPlane(local, (q) => q.v - w.half), z0, z1);
   push(clipHalfPlane(local, (q) => -w.half - q.v), z0, z1);
   const mid = clipHalfPlane(
@@ -969,26 +1031,35 @@ function prismOutsideWall(outline: readonly { readonly x: number; readonly y: nu
   }
 }
 
+/** Whether a tilted block, which is kept whole, comes into one of the wall's recesses between its lowest and highest point. */
+function reachesRecess(outline: readonly { readonly x: number; readonly y: number }[], z0: number, z1: number, w: WallBody): boolean {
+  const found: Convex[] = [];
+  prismOutsideWall(outline, z0, z1, w, found, true);
+  return found.length > 0;
+}
+
 function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: WallBody): Convex[] {
   const out: Convex[] = [];
   for (const part of parts) {
-    if (partWithinWall(part, w)) continue;
+    const within = partWithinWall(part, w);
+    if (within && w.recesses.length === 0) continue;
     const s = part.shape;
     if (s.form === "prism" && s.outline.length >= 3) {
-      prismOutsideWall(s.outline, s.z0, s.z1, w, out);
+      prismOutsideWall(s.outline, s.z0, s.z1, w, out, within);
     } else if (s.form === "run") {
-      runOutsideWall(s.a, s.b, s.size, w, out);
+      runOutsideWall(s.a, s.b, s.size, w, out, within);
     } else if (s.form === "swept_disk") {
       diskPieces(s.paths, out, w);
     } else if (s.form === "prisms") {
       for (const b of s.blocks) {
         if (b.outline.length < 3) continue;
         if (b.tilt0 || b.tilt1) {
+          if (within && !reachesRecess(b.outline, Math.min(...b.outline.map((q) => tiltedZAt(b.z0, b.tilt0, q))), Math.max(...b.outline.map((q) => tiltedZAt(b.z1, b.tilt1, q))), w)) continue;
           const r0 = b.outline.map((q) => p3(q.x, q.y, tiltedZAt(b.z0, b.tilt0, q)));
           const r1 = b.outline.map((q) => p3(q.x, q.y, tiltedZAt(b.z1, b.tilt1, q)));
           out.push(loftConvex(r0, r1));
         } else {
-          prismOutsideWall(b.outline, b.z0, b.z1, w, out);
+          prismOutsideWall(b.outline, b.z0, b.z1, w, out, within);
         }
       }
     }
@@ -1116,12 +1187,27 @@ export function isSweptElbow(el: RunFitting): boolean {
   return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
 }
 
+/** A tee or wye may store every branch port at its center. Zero-length
+ * legs miss the whole fitting, including hubs wider than the host. */
+function isCenteredBranch(el: RunFitting): boolean {
+  return (el.fittingType === "tee" || el.fittingType === "wye") &&
+    el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
+}
+
+/** The closing plate of a measured cap is separate from its run end. */
+function isCenteredCap(el: RunFitting): boolean {
+  return el.fittingType === "cap" && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
+}
+
 /** A hosted accessory can have a real body without an open port. A round
  * collar's saddle also extends past its connection point. Check both on
  * their authored rings and trim any adjoining leg at that same body. */
 export function usesFittingRings(el: RunFitting): boolean {
-  return isSweptElbow(el) || measuredTapDepth(el) !== null ||
-    (el.family !== undefined && (el.ports.length === 0 || (el.fittingType === TAP_FITTING && el.ports[0]?.size.shape === "round")));
+  // Like the viewer, keep the full adjoining run when there is no authored
+  // family. A system default alone does not give a legacy tee a visible hub.
+  return isSweptElbow(el) || isCenteredCap(el) || measuredTapDepth(el) !== null ||
+    (el.family !== undefined && (el.ports.length === 0 || (!!el.host && isCenteredBranch(el)) ||
+      (el.fittingType === TAP_FITTING && el.ports[0]?.size.shape === "round")));
 }
 
 /**
@@ -1204,6 +1290,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, own: port.position, size: clashSize(port.size, el.insulation) }));
       // A bend's port legs can have zero length. A measured tap collar extends
       // out from the trunk face, while its port leg points back into the trunk.
+      // A cap can project past its only port even when the port sits at the
+      // center. Its kernel body closes the run without shortening the pipe.
       if (usesFittingRings(el)) {
         const tubes = el.insulation?.kind === "wrap" ? insulationEnvelope({ elements }, el) : fittingBody(elements, el).tubes;
         if (tubes.some(t => t.rings.length > 1)) {
@@ -1222,7 +1310,9 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
           };
         }
       }
-      if (ports.length === 0) return null;
+      // A fitting with neither body rings nor measurable legs is unreadable.
+      // Returning an empty shape would also omit it from servicesIn.notChecked.
+      if (ports.length === 0 || isCenteredBranch(el) || isCenteredCap(el)) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
         const leg = sub3(center, port.at);
@@ -1248,7 +1338,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const type = elements[el.typeId];
       if (type?.kind !== "part_type") return null;
       const z = levelElevation(elements, el.levelId) + el.offsetMm;
-      const resolved = partPrimitives(type, el);
+      const resolved = partPrimitives(type, el, onUnread);
       if ("error" in resolved) {
         onUnread?.(resolved.error);
         return null;
@@ -1299,25 +1389,35 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         { x: el.end.x - nx, y: el.end.y - ny },
         { x: el.start.x - nx, y: el.start.y - ny },
       ];
+      const along = (s: number, offset: number) => ({ x: el.start.x + w.u.x * s - w.u.y * offset, y: el.start.y + w.u.y * s + w.u.x * offset });
+      const recessed = (outlines: Parameters<typeof recessedWallPieces>[0]): Pick<ElementShape, "pieces" | "asItIs"> => ({
+        pieces: () => recessedWallPieces(outlines, w.half, w.recesses, w.floor, along),
+        asItIs: () => recessedWallAsItIs(outlines, w.half, w.recesses, w.floor, along),
+      });
       // A top or base that slopes or steps along the wall is its real shape: a part over the low end is clear of it.
       const profile = wallBodyProfile(el.height > 0 ? el : { ...el, height: DEFAULT_WALL_HEIGHT_MM });
       const first = profile?.[0];
-      if (profile && first && profile.some((q) => q.baseMm !== first.baseMm || q.topMm !== first.topMm)) {
+      if (profile && first && (wallProfileHasCrossSlope(profile) || profile.some((q) => q.baseMm !== first.baseMm || q.topMm !== first.topMm))) {
         const { base, top } = wallSpan(el.height > 0 ? el : { ...el, height: DEFAULT_WALL_HEIGHT_MM });
         const plan = (s: number, side: -1 | 1) => ({ x: el.start.x + w.u.x * s + side * nx, y: el.start.y + w.u.y * s + side * ny });
         return {
           role: "architecture", ...w.layer,
           box: aabbOfPoints(outline.flatMap((q) => [p3(q.x, q.y, w.floor + base), p3(q.x, q.y, w.floor + top)])),
-          pieces: () => profiledWallPieces(profile, w.length, w.floor, plan),
+          ...(w.recesses.length > 0 ? recessed(profiledWallOutlines(profile, w.length)) : { pieces: () => profiledWallPieces(profile, w.length, w.floor, plan) }),
         };
       }
       const piece = prismConvex(outline, w.baseZ, w.topZ);
-      return { role: "architecture", ...w.layer, box: aabbOfPoints(piece.points), pieces: () => [piece] };
+      const whole = [{ s: 0, z: w.baseZ - w.floor }, { s: w.length, z: w.baseZ - w.floor }, { s: w.length, z: w.topZ - w.floor }, { s: 0, z: w.topZ - w.floor }];
+      return {
+        role: "architecture", ...w.layer, box: aabbOfPoints(piece.points),
+        ...(w.recesses.length > 0 ? recessed([whole]) : { pieces: () => [piece] }),
+      };
     }
     case "opening": {
-      // The host wall is tested whole, door and window holes included. A door or window adds what its class body
+      // The host wall is tested with its recesses cut but door and window holes filled in. A door or window adds what its class body
       // puts out of the wall: an overhead door's tracks and counterbalance, a hood. Frames, leaves and sills that
-      // stay in the wall are already the wall's clash, so they are left out and nothing is reported twice.
+      // stay in the wall are already the wall's clash, so they are left out and nothing is reported twice. What
+      // stands in a recess isn't in the wall, so it stays.
       const host = elements[el.hostId];
       if (!host || host.kind !== "wall") return null;
       const w = wallBody(elements, host, levelElevationByName);
@@ -1394,36 +1494,14 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
         const piece = loftConvex(rolled.r0, rolled.r1);
         return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
       }
-      const { widthMm, depthMm } = beamDimensions(elements, el);
-      const depth = beamVerticalDepthMm(el, depthMm);
-      const halfW = widthMm / 2;
-      const vAlign = p?.vertical ?? "top";
-      const zShift = vAlign === "bottom" ? depth : vAlign === "center" ? depth / 2 : 0;
-      const zTopStart = floor + (p?.startOffsetMm ?? 0) + zShift;
-      const zTopEnd = floor + (p?.endOffsetMm ?? 0) + zShift;
-      const nx = (-dy / l) * halfW;
-      const ny = (dx / l) * halfW;
-      const startLeft = { x: el.start.x + nx, y: el.start.y + ny };
-      const endLeft = { x: el.end.x + nx, y: el.end.y + ny };
-      const endRight = { x: el.end.x - nx, y: el.end.y - ny };
-      const startRight = { x: el.start.x - nx, y: el.start.y - ny };
-      const piece =
-        Math.abs(zTopEnd - zTopStart) > 1e-6
-          ? loftConvex(
-              [
-                p3(startLeft.x, startLeft.y, zTopStart - depth),
-                p3(endLeft.x, endLeft.y, zTopEnd - depth),
-                p3(endRight.x, endRight.y, zTopEnd - depth),
-                p3(startRight.x, startRight.y, zTopStart - depth),
-              ],
-              [
-                p3(startLeft.x, startLeft.y, zTopStart),
-                p3(endLeft.x, endLeft.y, zTopEnd),
-                p3(endRight.x, endRight.y, zTopEnd),
-                p3(startRight.x, startRight.y, zTopStart),
-              ],
-            )
-          : prismConvex([startLeft, endLeft, endRight, startRight], zTopStart - depth, zTopStart);
+      const prism = rectangularBeamPrism(el, { elements, floorMm: floor });
+      if (!prism) return null;
+      const piece = prism.tilt0 || prism.tilt1
+        ? loftConvex(
+            prism.outline.map((q) => p3(q.x, q.y, tiltedZAt(prism.z0, prism.tilt0, q))),
+            prism.outline.map((q) => p3(q.x, q.y, tiltedZAt(prism.z1, prism.tilt1, q))),
+          )
+        : prismConvex(prism.outline, prism.z0, prism.z1);
       return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
     }
     case "slab": {
@@ -1547,6 +1625,111 @@ function levelLookupFor(elements: Elements): (name: string) => number | null {
 export function componentMissingClassBody(elements: Elements, el: BimElement): string | null {
   if (el.kind !== "component") return null;
   return classMissingBodyOf(el, elements, activeClassRegistry());
+}
+
+/** How far two bodies must share space to count as meeting, mm: a stair only rests on its floor. */
+const MEETS_MM = 1;
+
+interface ObstacleBody {
+  readonly box: Aabb;
+  readonly pieces: () => readonly Convex[];
+}
+
+/** A stair or a cabinet as it is drawn, or null when the model doesn't say enough to bound it. */
+function drawnObstacle(model: ModelState, el: BimElement): ObstacleBody | null {
+  const floor = levelOf(model.elements, el)?.elevationMm;
+  if (el.kind === "component") {
+    const outline = componentPlanOutline(el);
+    if (outline.length < 3) return null;
+    const span = floor === undefined ? null : componentBoxSpanMm(el, floor);
+    const box = aabbOfPoints(outline.map(({ x, y }) => p3(x, y, 0)));
+    return {
+      box: { min: { ...box.min, z: span?.bottomMm ?? -Infinity }, max: { ...box.max, z: span?.topMm ?? Infinity } },
+      pieces: () => span ? [prismConvex(outline, span.bottomMm, span.topMm)] : [],
+    };
+  }
+  const box = kindBodyBox(model.elements, el, floor ?? 0);
+  return box && {
+    box,
+    // Step by step, so what passes under a stair is not in it.
+    pieces: () => {
+      const body = sightBodyOf(model, el.id);
+      if (!body || body.triangles.length > 0) return [boxConvex(box)];
+      return body.prisms.map(({ outline, bottomAt, topAt }) => loftConvex(outline.map((q) => p3(q.x, q.y, bottomAt(q))), outline.map((q) => p3(q.x, q.y, topAt(q)))));
+    },
+  };
+}
+
+/** What a stair or a cabinet can run into: the element's clash solid, or its drawn body when it is a stair or a cabinet itself. */
+function obstacleSubject(model: ModelState, el: BimElement): ObstacleBody | null {
+  return elementShape(model.elements, el, levelLookupFor(model.elements), () => undefined)
+    ?? (withoutClashSolid(model.elements, el) ? drawnObstacle(model, el) : null);
+}
+
+/** Where an element's body is, to tell whether an edit moved or reshaped it. */
+function obstacleBodyKey(model: ModelState, el: BimElement): string {
+  const body = obstacleSubject(model, el);
+  if (!body) return "";
+  try {
+    return JSON.stringify([body.box, body.pieces().map((piece) => piece.points)]);
+  } catch {
+    return JSON.stringify(body.box); // not skipped: the clash rule reports a body it can't read
+  }
+}
+
+/** A record may be unchanged while its body follows a level or type edit. */
+export function obstacleBodyChanged(baseline: ModelState, candidate: ModelState, id: string): boolean {
+  const before = baseline.elements[id], after = candidate.elements[id];
+  return isLiveElement(after) && (!isLiveElement(before) || obstacleBodyKey(baseline, before) !== obstacleBodyKey(candidate, after));
+}
+
+/**
+ * A scoped report must also name uncheckable obstacles in the path of a checked body.
+ * Use drawn bodies solely to narrow the warning, never as a collision or clearance.
+ * Keep separate query boxes for scattered edits and construct the index only on demand.
+ */
+export function clashObstaclesNear(model: ModelState, ids: ReadonlySet<string>, radiusMm: number): (el: BimElement) => boolean {
+  let grid: UniformGrid | undefined;
+  const subjects: { readonly id: string; readonly body: ObstacleBody; pieces?: readonly Convex[] }[] = [];
+  const least = MEETS_MM - radiusMm;
+  const piecesOf = (subject: (typeof subjects)[number]): readonly Convex[] => {
+    if (subject.pieces) return subject.pieces;
+    try {
+      subject.pieces = subject.body.pieces();
+    } catch {
+      subject.pieces = [boxConvex(subject.body.box)]; // not skipped: its whole box stands for it
+    }
+    return subject.pieces;
+  };
+  return (el) => {
+    if (!grid) {
+      grid = new UniformGrid();
+      for (const id of ids) {
+        const subject = model.elements[id];
+        const body = isLiveElement(subject) ? obstacleSubject(model, subject) : null;
+        if (body) grid.insert(subjects.push({ id, body }) - 1, growAabb(body.box, radiusMm));
+      }
+    }
+    if (!subjects.some(({ id }) => id !== el.id)) return false;
+    // An add-on may display its stair without providing any check solid. Unknown
+    // display bounds cannot rule it out, so retain the warning in that case.
+    const obstacle = drawnObstacle(model, el);
+    if (!obstacle) return true;
+    const near = grid.query(obstacle.box).flatMap((slot) => subjects[slot] ?? []).filter(({ id }) => id !== el.id);
+    if (near.length === 0) return false;
+    const own = obstacle.pieces();
+    return own.length === 0 || near.some((subject) => piecesOf(subject).some((a) => own.some((b) => penetration(a, b, "intersection", least) > least)));
+  };
+}
+
+/**
+ * "stair" or "cabinet" for one the clash check has no solid for; null for one it can measure, and for anything else.
+ * A cabinet whose class only lacks a dimension is left to `componentMissingClassBody`, which says what to set.
+ */
+export function withoutClashSolid(elements: Elements, el: BimElement): "stair" | "cabinet" | null {
+  const noun = el.kind === "architecture.stair" ? "stair" : el.kind === "component" && el.category === "casework" ? "cabinet" : null;
+  if (noun === null || componentMissingClassBody(elements, el) !== null) return null;
+  return elementShape(elements, el, levelLookupFor(elements)) === null ? noun : null;
 }
 
 /** Plain-words assumed-dimension basis when a structural component's clash body used a default dimension; null otherwise. */

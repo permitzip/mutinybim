@@ -3,6 +3,9 @@
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first: sign-off, setup, tests, the
 bedrock rule and the boundary rules apply to agents exactly as to people.
 
+Cross-discipline proposals and existing work are indexed in
+[the collaboration register](docs/COLLABORATION.md).
+
 ## What to run
 
 **Run `npm run check:changed` before you commit finished work, however small.**
@@ -67,7 +70,8 @@ person's approval → `bim_apply_output`.
 
 1. **In the Showcase (mandatory).** Show the feature or fixed capability on a
    sheet in `packages/bim-first-party/src/seed/showcase.ts` (`npm run demo`).
-2. **In the script API.** Expose every user-facing capability through
+2. **[Headless API parity](CONTRIBUTING.md#headless-api-parity).** Include
+   authorized reads, writes and live results. Expose model operations through
    `@permitzip/bim-script`: `kit-*.ts`, `reference.ts`, `reference-entries.ts`
    and a runnable example.
 3. **Verified live.** Follow the

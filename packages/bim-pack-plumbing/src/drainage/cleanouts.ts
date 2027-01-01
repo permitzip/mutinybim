@@ -1,5 +1,7 @@
+import { isIpc2021Basis } from "@permitzip/bim-calc";
 import {
   add3,
+  articleFor,
   DEFAULT_UNIT_SYSTEM,
   elementsOfKind,
   insertPartOnRun,
@@ -30,11 +32,11 @@ import {
   type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { builtinPartType, executeCommand } from "@permitzip/bim-kernel";
-import { isPackRefusal } from "@permitzip/bim-kernel/packs";
+import { activePackSet, isPackRefusal, modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import { sewerConnectionOf } from "./read";
 import { CLEANOUT_PROPOSAL_WORDS } from "../ui";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
-import { cleanoutEditionDefaults, resolvePlumbingCodeRulesFromEntry, type CleanoutSpacingBand, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
+import { cleanoutEditionDefaults, DEFAULT_PLUMBING_CODE_RULES, resolvePlumbingCodeRulesFromEntry, type CleanoutSpacingBand, type ResolvedPlumbingCodeRules } from "../routing/pipe/plumbing-settings";
 
 /**
  * Cleanouts proposed on a selected drain (round 14 P14). The drain is walked
@@ -70,15 +72,12 @@ const CLEANOUT_OVERLAP_CLEARANCE_MM = 600;
 const CLEAR_MM = 150;
 
 /**
- * Default per-size horizontal drain cleanout spacing (IPC 708.1 / UPC 707.4):
- * 50 ft for horizontal drains <= 3", 100 ft for >= 4". Overridable per-call
+ * Default horizontal drain cleanout spacing (IPC/VPC 2021 708.1.1):
+ * 100 ft for all sizes. Overridable per-call
  * (`options.spacingFt` or `options.spacingBySize`) or via project
  * `plumbing_settings` (`cleanoutSpacingFt` / `cleanoutSpacingBySize`).
  */
-export const DEFAULT_CLEANOUT_SPACING_BY_SIZE: readonly CleanoutSpacingBand[] = [
-  { maxNominalIn: 3, spacingFt: 50 },
-  { maxNominalIn: 1000, spacingFt: DEFAULT_SPACING_FT },
-];
+export const DEFAULT_CLEANOUT_SPACING_BY_SIZE: readonly CleanoutSpacingBand[] = DEFAULT_PLUMBING_CODE_RULES.cleanouts.spacingBySize;
 
 export interface CleanoutSpacingOptions {
   /** Flat override (ft) for all drain sizes. */
@@ -408,7 +407,7 @@ interface RequirementOptions {
  * two never disagree.
  *
  *  - Spacing: developed length past the band for the drain's size since the last cleanout (708.1.1).
- *  - Change of direction: cumulative horizontal turn past `maxDirectionChangeDeg`; the cleanout at one change serves the
+ *  - Change of direction: a horizontal turn past `maxDirectionChangeDeg`; the cleanout at one change serves the
  *    changes in the `directionChangeRunFt` (40 ft) after it (708.1.4).
  *  - Building drain junction: where the drain meets the sewer connection (708.1.3). A water closet never serves it.
  *  - Base of stack and upper terminal: only where the code edition asks (see `cleanoutEditionDefaults`).
@@ -419,6 +418,9 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
   const { rules, units } = opts;
   const cr = rules.cleanouts;
   const code = rules.codeBasis;
+  // The explicit project setting has always meant a cumulative limit. Preserve it even when set to 45°.
+  const ipc2021 = isIpc2021Basis(code);
+  const cumulative = !ipc2021 || projectPlumbingSettings(elements).codeRules?.cleanouts?.maxDirectionChangeDeg !== undefined;
   const spacingOptions: CleanoutSpacingOptions = opts.spacing ?? { spacingBySize: cr.spacingBySize };
   const nearMm = Math.max(CLEANOUT_OVERLAP_CLEARANCE_MM, cr.existingClearanceFt * FT);
   const stackNearMm = Math.max(nearMm, 5 * FT);
@@ -487,7 +489,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
       if (i > 0 && p.via?.kind === "run_fitting" && p.via.fittingType === "elbow") {
         const bend = p.via;
         const deg = bend.angleDeg ?? 90;
-        turnDeg += deg;
+        turnDeg = cumulative ? turnDeg + deg : deg;
         if (turnDeg > cr.maxDirectionChangeDeg + 1e-6) {
           const bendWorld = worldPtOf(elements, bend.levelId, bend.position);
           const fromAccess = withinRun(access, sizeIn);
@@ -505,7 +507,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
             fromHeadMm: (lengths[i - 1] ?? 0) - CLEAR_MM,
             alt: { piece: p, fromHeadMm: CLEAR_MM },
             servedBy,
-            message: `Horizontal drain change of direction (${Math.round(turnDeg)}° cumulative > ${cr.maxDirectionChangeDeg}° limit) at ${runLabel(elements, seg)} has no cleanout (${code} / IPC 708.1.4)`,
+            message: `Horizontal drain change of direction (${Math.round(turnDeg)}°${cumulative ? " cumulative" : ""} > ${cr.maxDirectionChangeDeg}° limit) at ${runLabel(elements, seg)} has no cleanout (${code} / ${cumulative ? "project cumulative turn limit" : "IPC 708.1.4"})`,
             words: `a ${Math.round(deg)}° change of direction`,
           });
           // The cleanout at this change (found or proposed) serves the changes in the run after it.
@@ -544,7 +546,7 @@ export function cleanoutRequirements(elements: Elements, lines: readonly (readon
           line,
           fromHeadMm: along,
           servedBy: near(world, nearMm),
-          message: `Horizontal drain ${runLabel(elements, seg)} runs ${lengthText(runToTailMm, units)} without a cleanout (max ${lengthText(spacingMm, units)} for ${Math.round(sizeIn * 100) / 100}" drain; ${code} / IPC 708.1.1)`,
+          message: `Horizontal drain ${runLabel(elements, seg)} runs ${lengthText(runToTailMm, units)} without a cleanout (max ${lengthText(spacingMm, units)} for ${Math.round(sizeIn * 100) / 100}" drain; ${code} / ${ipc2021 && spacingMm === 100 * FT ? "IPC 708.1.1" : "project spacing limit"})`,
           words: `${lengthText(spacingMm, units)} along the drain since the last cleanout`,
         });
         lastAt = along;
@@ -791,7 +793,7 @@ function placeGhosts(
       const uphill = ax.z < 0 ? "start" : "end";
       if (!tooShort && Math.abs(ax.z) > 1e-4 && Math.abs(ax.z) < 0.99 && (seg.links[uphill] || seg.branches.length > 0)) {
         const plan = insertPartOnRun(model, { runId: seg.id, atMm, partDefinitionId: type.typeId, partType: type.definition });
-        if (isPackRefusal(plan) ? plan.uphillSpoolTooShort : !planRuns(model, seg, plan)) {
+        if (isPackRefusal(plan) ? plan.uphillSpoolTooShort : !planRuns(model, seg, type.typeId, plan)) {
           // The uphill spool is too short to stay put (a fixture or a branch holds that end): leave it more room,
           // a step at a time, until the insert goes in as planned.
           const headIsUphill = uphill === (r.piece.reversed ? "end" : "start");
@@ -801,7 +803,7 @@ function placeGhosts(
             tooShort = withRoom.hi < withRoom.lo;
             if (tooShort) break;
             const again = insertPartOnRun(model, { runId: seg.id, atMm, partDefinitionId: type.typeId, partType: type.definition });
-            if (!isPackRefusal(again) && planRuns(model, seg, again)) break;
+            if (!isPackRefusal(again) && planRuns(model, seg, type.typeId, again)) break;
           }
         }
       }
@@ -853,14 +855,40 @@ function placeGhosts(
   };
 }
 
+// Previewing a pitched drain can repeatedly try the same insertion while a
+// designer changes spacing. Keep only the latest few local trials
+// on this immutable snapshot. Accept still executes against the full model.
+const triedInserts = new WeakMap<ModelState, {
+  readonly reader: ReturnType<typeof activePackSet>;
+  readonly executor: ReturnType<typeof modelStatePackSet>;
+  readonly outcomes: Map<string, boolean>;
+}>();
+
 /**
  * Whether an insert plan on `seg` goes through (a plan can drag a run that a fixture holds). It is tried on the
  * pipe's own neighbourhood, a few joints each way with the levels, systems and part types they name, so the cost
  * doesn't grow with the model. Unknown (a partial model): yes.
  */
-function planRuns(model: Pick<ModelState, "elements" | "settings">, seg: RunSegment, plan: readonly Command[]): boolean {
+function planRuns(model: Pick<ModelState, "elements" | "settings">, seg: RunSegment, typeId: string, plan: readonly Command[]): boolean {
   if (!("connections" in model) || !("revision" in model)) return true;
   const full = model as ModelState;
+  const reader = activePackSet();
+  const executor = modelStatePackSet(full);
+  let trials = triedInserts.get(full);
+  if (!trials || trials.reader !== reader || trials.executor !== executor) {
+    trials = { reader, executor, outcomes: new Map() };
+    triedInserts.set(full, trials);
+  }
+  const key = JSON.stringify([seg.id, typeId, plan]);
+  const previous = trials.outcomes.get(key);
+  if (previous !== undefined) return previous;
+  const ok = tryLocalInsert(full, seg, typeId, plan);
+  if (trials.outcomes.size >= 16) trials.outcomes.clear();
+  trials.outcomes.set(key, ok);
+  return ok;
+}
+
+function tryLocalInsert(full: ModelState, seg: RunSegment, typeId: string, plan: readonly Command[]): boolean {
   const near: Record<string, BimElement> = {};
   const take = (id: string) => {
     const el = full.elements[id];
@@ -870,6 +898,9 @@ function planRuns(model: Pick<ModelState, "elements" | "settings">, seg: RunSegm
     if ((el.kind === "run_segment" || el.kind === "run_fitting") && el.systemId) take(el.systemId);
   };
   for (const level of elementsOfKind(full.elements, "level")) take(level.id);
+  // A pinned cleanout type is referenced by id in the plan, even if its
+  // only instance is on another drain outside this neighbourhood.
+  take(typeId);
   const seen = new Set<string>([seg.id]);
   let ring = [seg.id as string];
   for (let hop = 0; hop < 8 && ring.length > 0; hop += 1) {
@@ -1090,6 +1121,13 @@ export const CLEANOUT_PROPOSER: ProposerDef = {
   id: CLEANOUT_PROPOSER_ID,
   label: "Cleanouts",
   hosts: "drain pipes",
+  unfit: (el, elements) => {
+    if (el.kind !== "run_segment") return `is ${articleFor(el.kind)} ${el.kind.replace(/_/g, " ")}, not a drain pipe`;
+    const drain = drainPiece(elements, el.id);
+    if (!drain) return "isn't a drain pipe";
+    return upright(drain) ? "is an upright pipe, and cleanouts are proposed on level drains" : null;
+  },
+  modelKinds: ["run_segment", "run_fitting", "part", "part_type", "mep_system", "service_catalog"],
   propose: (model, request) => proposeCleanouts(model, request),
   acceptAt: () => null,
 };

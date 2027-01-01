@@ -1,10 +1,12 @@
+import { FLOOR_WEIGHT_KEY, isOneWayFloor } from "./one-way-floor";
+import { isSteelJoist } from "./steel-joist";
 import { readFootingOutline } from "./footing-outline";
 import { beamVerticalDepthMm, beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOutline, paramValue } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
 import { isPrecastSection, memberSectionNamed, sectionById, steelSectionNamed, type MemberSection, type SteelSection } from "./sections";
-import { withFlangeWidth } from "./sections-precast";
+import { precastSectionById, withFlangeWidth } from "./sections-precast";
 import { SECTION_DEFINITION_KEY } from "./sections-stated";
 
 /**
@@ -35,6 +37,10 @@ export const STRUCT_KEYS = {
   /** A beam that states a serviceability limit (L/n, or an absolute length) has asked for its deflection. */
   relativeDeflectionLimit: "struct.serviceability.relative_deflection_limit",
   absoluteDeflectionLimit: "struct.serviceability.absolute_deflection_limit",
+  /** Explicit member application and ceiling condition for policy-driven deflection checks (e.g. floor, roof_plaster). */
+  serviceabilityApplication: "struct.serviceability.member_application",
+  /** Explicit long-term creep factor Kcr for creep-aware deflection checks (0 permitted for steel). */
+  serviceabilityCreepFactor: "struct.serviceability.creep_factor",
   occupancy: "struct.occupancy",
   /** The baseline Structural set's operating weight (bim-library parameter-sets.ts), stored on the part as `weight` in pounds. */
   operatingWeight: "struct.operating_weight",
@@ -62,6 +68,21 @@ function sectionAt(sec: MemberSection | null, flangeWidthMm: unknown): MemberSec
 /** Retain the structural pack's public export. */
 export { STANDARD_GRAVITY };
 
+/** A side ledge on a carrier beam (e.g. an inverted tee or L-beam) that another beam's end can bear on. */
+export interface BeamLedge {
+  /** Transverse span of the ledge from the beam's centreline, mm (+ to its left looking from start to end). */
+  readonly minMm: number;
+  readonly maxMm: number;
+  /** Half-width of the carrier's web bordering this ledge, mm. */
+  readonly webHalfMm: number;
+  /** Which side of the carrier the ledge projects to (+1 left/+x, -1 right/-x). */
+  readonly side: 1 | -1;
+  /** Height of the ledge's top bearing surface above the carrier's underside, mm. */
+  readonly topAboveBottomMm: number;
+}
+
+const NO_LEDGES: readonly BeamLedge[] = Object.freeze([]);
+
 export interface FrameBeam {
   readonly id: string;
   readonly label: string;
@@ -87,6 +108,13 @@ export interface FrameBeam {
   readonly widthMm: number | null;
   /** How far its underside is below `startZMm` and `endZMm`, mm: its vertical depth when it is placed by its top. Null when it states no depth. */
   readonly dropMm: number | null;
+  /** Side bearing ledges on the section (inverted tees on both sides, L-beams on the left); empty when none. */
+  readonly ledges: readonly BeamLedge[];
+  /**
+   * Half-width of the beam's solid web/body that can bear eccentrically on a column's side face, mm.
+   * Null when no width is stated or for wide flanged deck units (double tees) whose thin flange cannot hang on a column face.
+   */
+  readonly faceBearingHalfWidthMm: number | null;
   /** Explicit receiving member id, stored on the beam instance; absent means no named girder support. */
   readonly startSupportId: string | null;
   readonly endSupportId: string | null;
@@ -103,6 +131,10 @@ export interface FrameSupportColumn {
   readonly position: Vec2;
   /** Half its larger plan size, mm: a beam end this close to its centre bears on it. */
   readonly radiusMm: number;
+  /** Plan size across the column's local x and y axes, mm. */
+  readonly sizeMm: Vec2;
+  /** Plan rotation about its position, degrees. */
+  readonly rotationDeg: number;
   readonly baseZMm: number;
   readonly topZMm: number;
   readonly topLevelId: ElementId | null;
@@ -196,7 +228,7 @@ function deckValues(elements: Elements, el: BimElement): Pick<FrameDeck, "selfWe
   const number = (key: string): number | null => { const v = elementTypeValue(elements, el, key); return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null; };
   const source = elementTypeValue(elements, el, "struct.deck_capacity_source");
   return {
-    selfWeightPsf: number("struct.deck_self_weight"), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
+    selfWeightPsf: number(FLOOR_WEIGHT_KEY), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
     maxSpanMm: number("struct.deck_max_span"), capacitySource: typeof source === "string" && source.trim() ? source.trim() : null,
   };
 }
@@ -214,9 +246,9 @@ export function sectionNameOf(elements: Elements, el: BimElement): string | null
   if (typeof value === "string" && value.trim()) return value.trim();
   if (el.kind !== "beam") return null;
   const label = el.sectionName?.trim() || null;
-  // On a plain rectangular beam a free label does not select a steel profile.
-  // Classified steel and validated outlines can retain their legacy section names.
-  if (label && !el.sectionOutline && el.classId !== "struct.beam_steel" && sectionById(label)) return null;
+  // On a plain rectangular beam a free label does not select a steel profile, and only classified precast members select a precast profile by free label.
+  // Classified steel and validated outlines retain their legacy steel section names.
+  if (label && ((!memberSectionOutline(el) && el.classId !== "struct.beam_steel" && sectionById(label)) || (el.classId !== "struct.beam_precast" && precastSectionById(label)))) return null;
   return label;
 }
 
@@ -245,7 +277,7 @@ export function beamDepthMm(elements: Elements, el: Extract<BimElement, { kind: 
 }
 
 /** What another member can rest on or hang from: a beam's line, and the size of the body round it. */
-export type BeamBody = Pick<FrameBeam, "id" | "start" | "end" | "startZMm" | "endZMm" | "depthMm" | "verticalDepthMm" | "widthMm" | "dropMm">;
+export type BeamBody = Pick<FrameBeam, "id" | "start" | "end" | "startZMm" | "endZMm" | "depthMm" | "verticalDepthMm" | "widthMm" | "dropMm" | "ledges" | "faceBearingHalfWidthMm">;
 
 /** What choosing the support for a beam's end reads: its body, its name and level, and the girders it names. */
 export type LinkedBeam = BeamBody & Pick<FrameBeam, "label" | "levelId" | "startSupportId" | "endSupportId" | "invalidStartSupport" | "invalidEndSupport">;
@@ -270,17 +302,48 @@ export function beamBodyOf(elements: Elements, b: Extract<BimElement, { kind: "b
   const depthMm = beamDepthMm(elements, b);
   const verticalDepthMm = depthMm === null ? null : beamVerticalDepthMm(b, depthMm);
   const section = memberSectionOutline(b) ? null : memberSectionOf(elements, b);
+  const widthMm = section ? to(isPrecastSection(section) ? section.width : section.flangeWidth, "mm") : (beamSizeComponents(elements, b).widthMm ?? null);
+  let ledges: readonly BeamLedge[] = NO_LEDGES;
+  let faceBearingHalfWidthMm: number | null = widthMm !== null ? widthMm / 2 : null;
+  if (section && isPrecastSection(section)) {
+    if (section.family === "double_tee") {
+      faceBearingHalfWidthMm = null;
+    } else if (section.webWidth !== undefined) {
+      const webHalfMm = to(section.webWidth, "mm") / 2;
+      faceBearingHalfWidthMm = webHalfMm;
+      if (section.ledgeWidth !== undefined && section.ledgeHeight !== undefined) {
+        const ledgeW = to(section.ledgeWidth, "mm");
+        const topAboveBottomMm = to(section.ledgeHeight, "mm");
+        if (section.family === "inverted_tee") {
+          ledges = [
+            { minMm: webHalfMm, maxMm: webHalfMm + ledgeW, webHalfMm, side: 1, topAboveBottomMm },
+            { minMm: -(webHalfMm + ledgeW), maxMm: -webHalfMm, webHalfMm, side: -1, topAboveBottomMm },
+          ];
+        } else if (section.family === "l_beam") {
+          ledges = [{ minMm: webHalfMm, maxMm: webHalfMm + ledgeW, webHalfMm, side: 1, topAboveBottomMm }];
+        }
+      }
+    }
+  }
   return {
     id: b.id, start: b.start, end: b.end, startZMm: z0 + p.startOffsetMm, endZMm: z0 + p.endOffsetMm, depthMm, verticalDepthMm,
-    widthMm: section ? to(isPrecastSection(section) ? section.width : section.flangeWidth, "mm") : (beamSizeComponents(elements, b).widthMm ?? null),
+    widthMm,
     dropMm: verticalDepthMm === null ? null : p.vertical === "bottom" ? 0 : p.vertical === "center" ? verticalDepthMm / 2 : verticalDepthMm,
+    ledges,
+    faceBearingHalfWidthMm,
   };
 }
 
 /** The steel or precast section a member is, before any flange width of its own. */
 export function memberSectionOf(elements: Elements, el: BimElement): MemberSection | null {
+  if (memberSectionOutline(el)) return steelSectionOf(elements, el);
   const name = sectionNameOf(elements, el);
-  return name ? memberSectionNamed(name, elementTypeValue(elements, el, STRUCT_KEYS.sectionDefinition)) : null;
+  const sec = name ? memberSectionNamed(name, elementTypeValue(elements, el, STRUCT_KEYS.sectionDefinition)) : null;
+  if (sec && isPrecastSection(sec)) {
+    if (el.kind === "beam" && sec.member !== "beam") return null;
+    if (el.kind === "column" && sec.member !== "column") return null;
+  }
+  return sec;
 }
 
 const nameOf = (el: BimElement & { readonly values?: Readonly<Record<string, unknown>> }, fallback: string) => textValue(el, "mark") ?? fallback;
@@ -314,27 +377,29 @@ function readColumn(levels: readonly LevelRow[], placementOf: PlacementOf, c: Co
   if (!at || !p || (p.kind !== "line" && p.kind !== "point")) return null;
   const z0 = at.z0;
   const radiusMm = Math.max(c.size.x, c.size.y) / 2;
+  const sizeMm = c.size;
+  const rotationDeg = p.kind === "point" ? (p.rotationDeg ?? 0) : 0;
   if (p.kind === "line") {
     const topLvl = p.topLevelId ? levels.find((l) => l.id === p.topLevelId) ?? null : null;
     const baseZMm = z0 + Math.min(p.startOffsetMm, p.endOffsetMm);
     const topZMm = topLvl !== null ? topLvl.elevationMm + (p.topOffsetMm ?? 0) : typeof c.height === "number" && c.height > 0 ? baseZMm + c.height : z0 + Math.max(p.startOffsetMm, p.endOffsetMm);
-    return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, baseZMm, topZMm, topLevelId: topLvl?.id ?? p.topLevelId ?? null };
+    return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, sizeMm, rotationDeg, baseZMm, topZMm, topLevelId: topLvl?.id ?? p.topLevelId ?? null };
   }
   const baseZMm = z0 + p.offsetMm;
   if (p.topLevelId !== undefined) {
     const topLvl = levels.find((l) => l.id === p.topLevelId) ?? null;
     if (topLvl !== null) {
-      return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, baseZMm, topZMm: topLvl.elevationMm + (p.topOffsetMm ?? 0), topLevelId: topLvl.id };
+      return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, sizeMm, rotationDeg, baseZMm, topZMm: topLvl.elevationMm + (p.topOffsetMm ?? 0), topLevelId: topLvl.id };
     }
   }
   if (typeof c.height === "number" && Number.isFinite(c.height) && c.height > 0) {
     const topZMm = baseZMm + c.height;
     const topLvl = levels.find((l) => Math.abs(l.elevationMm - topZMm) <= 50) ?? null;
-    return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, baseZMm, topZMm, topLevelId: topLvl?.id ?? null };
+    return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, sizeMm, rotationDeg, baseZMm, topZMm, topLevelId: topLvl?.id ?? null };
   }
   // A point-placed column with no explicit height or top level runs from its level to the next level up.
   const above = levelAbove(levels, z0);
-  return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, baseZMm, topZMm: above?.elevationMm ?? baseZMm, topLevelId: above?.id ?? null };
+  return { id: c.id, label: nameOf(c, c.id), levelId: p.levelId, position: c.position, radiusMm, sizeMm, rotationDeg, baseZMm, topZMm: above?.elevationMm ?? baseZMm, topLevelId: above?.id ?? null };
 }
 
 const isFooting = (k: ComponentElement) => k.category === "footing" || k.classId === "struct.footing_pad";
@@ -393,6 +458,8 @@ function read(elements: Elements): Frame {
   const placementOf = placementReader(elements);
 
   for (const b of elementsOfKind(elements, "beam")) {
+    // A coordination envelope has neither an analytical section nor a verified support path.
+    if (isSteelJoist(b.classId)) continue;
     const at = placementOf(b);
     const p = at?.p;
     if (!at || p?.kind !== "line") {
@@ -437,7 +504,7 @@ function read(elements: Elements): Frame {
 
   for (const sl of elementsOfKind(elements, "slab")) {
     // Only a one-way deck (a span direction) is structure; other slabs are not read.
-    if (sl.placement?.kind !== "area" || sl.placement.spanDirectionDeg === undefined) continue;
+    if (!isOneWayFloor(sl)) continue;
     const at = placementOf(sl);
     const p = at?.p;
     if (!at || p?.kind !== "area" || p.spanDirectionDeg === undefined) {
@@ -467,6 +534,12 @@ function read(elements: Elements): Frame {
 }
 
 const frames = new WeakMap<Elements, Frame>();
+const frameElements = new WeakMap<Frame, Elements>();
+
+/** The elements record a `Frame` was read from (1-to-1 with `frameOf`). */
+export function frameElementsOf(frame: Frame): Elements | undefined {
+  return frameElements.get(frame);
+}
 
 /** The frame of a model, read once per elements record. */
 export function frameOf(model: Pick<ModelState, "elements">): Frame {
@@ -474,6 +547,7 @@ export function frameOf(model: Pick<ModelState, "elements">): Frame {
   if (hit) return hit;
   const f = read(model.elements);
   frames.set(model.elements, f);
+  frameElements.set(f, model.elements);
   return f;
 }
 
@@ -490,13 +564,50 @@ interface SupportInputs {
   readonly components: readonly BimElement[];
   /** A pedestal's height and shape may come from its type, so a type edit rereads the supports. */
   readonly types: readonly BimElement[];
+  /** Part types referenced via `typeId` by columns or components (`elementTypeValue` inherits from `part_type` too). */
+  readonly partTypes: readonly BimElement[];
+  /** Phase ordering lives in organization elements and governs column/foundation phase coexistence. */
+  readonly organization: readonly BimElement[];
 }
 
 const supportsByRecord = new WeakMap<Elements, FrameSupports>();
+const supportElements = new WeakMap<FrameSupports, Elements>();
 /** The last supports read, the record it was for, and the element objects it was read from. */
 let lastSupports: { readonly record: WeakRef<Elements>; readonly inputs: SupportInputs; readonly supports: FrameSupports } | null = null;
 
-const SUPPORT_KINDS = ["level", "column", "component", "element_type"] as const;
+const SUPPORT_KINDS = ["level", "column", "component", "element_type", "part_type", "organization"] as const;
+
+function referencedSupportPartTypes(
+  elements: Elements,
+  columns: readonly BimElement[],
+  components: readonly BimElement[],
+): readonly BimElement[] {
+  const seen = new Set<string>();
+  const out: BimElement[] = [];
+  for (const group of [columns, components]) {
+    for (const el of group) {
+      const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
+      if (!typeId || seen.has(typeId)) continue;
+      seen.add(typeId);
+      const t = elements[typeId];
+      if (t?.kind === "part_type") out.push(t);
+    }
+  }
+  return out;
+}
+
+function supportScopeElementsOf(inputs: SupportInputs): Elements {
+  const out: Record<string, BimElement> = {};
+  for (const group of [inputs.levels, inputs.columns, inputs.components, inputs.types, inputs.partTypes, inputs.organization]) {
+    for (const el of group) out[el.id] = el;
+  }
+  return out as Elements;
+}
+
+/** Compact support-only elements record for `supports` (retains no non-support elements and never expires on GC). */
+export function frameSupportElementsOf(supports: FrameSupports): Elements | undefined {
+  return supportElements.get(supports);
+}
 
 const sameObjects = (a: readonly BimElement[], b: readonly BimElement[]) => a.length === b.length && a.every((el, i) => el === b[i]);
 
@@ -522,9 +633,18 @@ export function frameSupportsOf(model: Pick<ModelState, "elements">): FrameSuppo
     supportsByRecord.set(elements, last.supports);
     return last.supports;
   }
-  const inputs: SupportInputs = { levels: elementsOfKind(elements, "level"), columns: elementsOfKind(elements, "column"), components: elementsOfKind(elements, "component"), types: elementsOfKind(elements, "element_type") };
+  const columnsIn = elementsOfKind(elements, "column");
+  const componentsIn = elementsOfKind(elements, "component");
+  const inputs: SupportInputs = {
+    levels: elementsOfKind(elements, "level"),
+    columns: columnsIn,
+    components: componentsIn,
+    types: elementsOfKind(elements, "element_type"),
+    partTypes: referencedSupportPartTypes(elements, columnsIn, componentsIn),
+    organization: elementsOfKind(elements, "organization"),
+  };
   let supports: FrameSupports;
-  if (last && sameObjects(last.inputs.levels, inputs.levels) && sameObjects(last.inputs.columns, inputs.columns) && sameObjects(last.inputs.components, inputs.components) && sameObjects(last.inputs.types, inputs.types)) {
+  if (last && sameObjects(last.inputs.levels, inputs.levels) && sameObjects(last.inputs.columns, inputs.columns) && sameObjects(last.inputs.components, inputs.components) && sameObjects(last.inputs.types, inputs.types) && sameObjects(last.inputs.partTypes, inputs.partTypes) && sameObjects(last.inputs.organization, inputs.organization)) {
     supports = last.supports;
   } else {
     const levels = levelRows(elements);
@@ -540,6 +660,7 @@ export function frameSupportsOf(model: Pick<ModelState, "elements">): FrameSuppo
       if (footing) footings.push(footing);
     }
     supports = { columns, footings, columnById: new Map(columns.map((c) => [c.id, c])) };
+    supportElements.set(supports, supportScopeElementsOf(inputs));
   }
   lastSupports = { record: new WeakRef(elements), inputs, supports };
   supportsByRecord.set(elements, supports);

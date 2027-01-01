@@ -6,31 +6,162 @@ Data an imported IFC object kept when it became a native element: every property
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`ifc.exportReport`](#ifcexportreport): What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` ("IFC4X3_ADD2"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets…), `byEntity` ("IfcWall": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), `approximated` (each element the file would hold other than as the model has it, by id: `kind` "proxy" for IfcBuildingElementProxy, "predefined_type" for an adjusted predefined type, "placeholder_body" for a box, a flat body or a leg per port, "no_body", "mesh" for a modelled solid as triangles, or "without_recesses" for a wall written whole though the model cuts recesses into it, with `ifcClass` and the writer's `why`, decided as it writes each one), and the writer's `warnings` and `notes` unchanged.
+- [`ifc.checkIds`](#ifccheckids): Check the IFC file an export of the whole model writes against a buildingSMART IDS 1.0 document, given as its XML text (a script can't open files): `ifc.checkIds(ctx, idsXml)`.
+- [`ifc.exportReport`](#ifcexportreport): What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` ("IFC4X3_ADD2" or "IFC4"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets, plus workSchedules/tasks/milestones/nestedTasks/baselineTasks/taskSequences/taskAssignments when `include4d: true`), `byEntity` ("IfcWall": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), `approximated` (each element the file would hold other than as the model has it, by id: `kind` "proxy" for IfcBuildingElementProxy, "predefined_type" for an adjusted predefined type, "placeholder_body" for a box, a flat body or a leg per port, "no_body", "mesh" for a modelled solid as triangles, or "without_recesses" for a wall written whole though the model cuts recesses into it, with `ifcClass` and the writer's `why`, decided as it writes each one), and the writer's `warnings` and `notes` unchanged.
 - [`ifc.importChoices`](#ifcimportchoices): What the person chose at import where an imported element's IFC file was unclear: `pipe_material`, the product chosen for pipes whose file names a material this model doesn't know ("Plastic"; `fileMaterial` null when it named none), and `pipe_size`, a listed size reviewed for a pipe the file draws at its nominal size (`drawnMm` across in the file, `outsideMm` now).
 - [`ifc.keptSets`](#ifckeptsets): Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own.
 - [`ifc.keptValue`](#ifckeptvalue): One property or quantity an imported element kept from its IFC file, by set and name (`ifc.keptValue(ctx, id, "Pset_WallCommon", "FireRating")`), as `ifc.keptSets` reads it: `{ kind: "single", value, measure, unit? }`, a list's `values`, a range's `lower`/`upper`/`setPoint`, a choice's `values` and `enumeration`, a table's `defining`/`defined`, a group's `properties`, or a quantity's `value` and `unit`.
 - [`ifc.mesh`](#ifcmesh): The mesh file a part (or part type) takes its shape from, when it came in from an IFC file as a free-form mesh (a triangulated or polygonal face set, a faceted brep): `digest` (sha384, the file is kept beside the model under it, never inline), `fileId` (its `mesh_file` record), `vertices`, `triangles`, `bounds` in the part's own frame (mm), `volumeMm3` and `areaMm2` measured from the mesh, `bytes`, and `loaded` (whether this host has the file, so the part draws).
-- [`ifc.holes`](#ifcholes): The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId; one that stops part way through the wall is a recess instead, read with `building.wallRecesses`), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`.
+- [`ifc.holes`](#ifcholes): The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId; one that stops part way through the wall is a recess instead, read with `building.wallRecesses`, as is a box the file cuts out of one face in the wall's own shape, up from its foot or in from the side), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`.
 - [`ifc.fittings`](#ifcfittings): The fittings on a pipe or duct run: an elbow, transition or cap at its `start` or `end`, and its branches (tap, tee, wye) along it, each with `fittingType`, `label`, the IFC file's `ifcGlobalId` (null: drawn here) and where it is (`at`, mm).
 - [`ifc.fittingInsulation`](#ifcfittinginsulation): How an IFC export writes each fitting's insulation: `shell` is `radius_elbow` (a smooth radius duct elbow's one continuous tube) or `conical_tap` (a conical tap on a flat face of a bare rectangular trunk, the cone and its collar offset square to their own surfaces between the tap's own trim planes); null when the file keeps the covering's thickness and material with no shape, and `reason` then says why in the words the export's warning for that fitting ends with ("the trunk wrap is exported without a cutout for this tap", "the layer would fold over the inside of this bend", …).
 - [`ifc.flex`](#ifcflex): A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open).
 - [`ifc.profileRun`](#ifcprofilerun): Read a native tray or busway straight after IFC import.
 - [`ifc.importChecks`](#ifcimportchecks): Whether an element brought in from an IFC file kept what the file says of it.
+- [`ifc.previewPlacementRepair`](#ifcpreviewplacementrepair): Preview restoring a raised or lowered base on one plain imported wall (`field: "wall_base"`) or the top face of one plain horizontal imported slab (`field: "slab_top"`), within the 1,000 mm (1 m) review cap.
+- [`ifc.applyPlacementRepair`](#ifcapplyplacementrepair): Stage the single native `set_element_placement` edit from a `"proposed"` `ifc.previewPlacementRepair` result on the active/proposal branch through normal approval and undo.
 - [`ifc.roomBody`](#ifcroombody): A room's floor offset from its level and its height (`{ roomId, floorOffsetMm, heightMm }`, mm): the body an IFC export sweeps its IfcSpace to.
 - [`ifc.imports`](#ifcimports): The IFC files this model was imported from, one entry per import: the linked model's `label` and `referenceId`, the file's `digest` (sha384) and `schema`, `placement` (where the link sat: `dx`, `dy`, `dz` in mm and `rotationDeg`; null when it wasn't moved), `storeys` with the level each one went on and its `state` ("here", "gone", "not read" without `reads.levels`, or "not known"; the whole list is null when the import had too much to keep it), and `objects`, how many imported objects are still in the model (null unless the script reads the whole model). `objects` counts by the import's key, so two imports of one file under the same key report the same objects.
+- [`ifc.convertLinkedParts`](#ifcconvertlinkedparts): 1-for-1 linked IFC to native part converter: reads architectural fixtures and equipment (plumbing fixtures, lighting fixtures, receptacles, switches, panelboards, mechanical units) from linked IFC models and places matching native parts at the exact linked IFC coordinates, elevation, and rotation.
+- [`ifc.linkedCopyDeltas`](#ifclinkedcopydeltas): Compares converted native parts and copied elements carrying linked IFC provenance (`provenance.linkedCopy`) against the currently loaded linked IFC revision.
+- [`ifc.syncLinkedParts`](#ifcsynclinkedparts): Re-syncs converted native parts after a linked IFC model updates to a newer revision.
+
+## ifc.checkIds
+
+Check the IFC file an export of the whole model writes against a buildingSMART IDS 1.0 document, given as its XML text (a script can't open files): `ifc.checkIds(ctx, idsXml)`. It runs the same writer as documents.exportModel(ctx, { format: "ifc" }) on the model as the script has it now, its own edits included, reads the file back and checks it. Answers `status` pass, fail or not_checked; `specs` gives each specification's `applicable`, `passed`, `failedCount` and the first 100 `failed`, each with its `globalId`, the model `elementId` and a `reason`. Checks one IFC4X3_ADD2 specification with rooted-entity applicability (with numeric `minOccurs`/`maxOccurs` cardinality, optional `predefinedType`, and optional `attribute`, `property`, `classification`, `material`, or `partOf` filters) and requirements (`Name` attribute, text property of `IFCLABEL`, `IFCIDENTIFIER` or `IFCTEXT` occurrence first then type, `classification` direct or type-inherited, `material` across `IfcMaterial`/layer/profile/constituent sets and lists direct or type-inherited, and `partOf` across `IFCRELAGGREGATES`, `IFCRELCONTAINEDINSPATIALSTRUCTURE`, `IFCRELNESTS`, `IFCRELASSIGNSTOGROUP`, `IFCRELVOIDSELEMENT`, `IFCRELFILLSELEMENT` or any when omitted) with `cardinality="required"`, `"optional"`, or `"prohibited"`. Value positions accept both `<simpleValue>` literals and XSD `<xs:restriction>` facets (`enumeration`, anchored `pattern`, `minInclusive`, `maxInclusive`, `minExclusive`, `maxExclusive`, `length`, `minLength`, `maxLength`). Any other IDS (more specifications, unsupported XSD facets such as `fractionDigits`/`totalDigits`/`whiteSpace`, unsafe/invalid regex patterns, unknown facets) and any value it can't pin down is not_checked with the reason, never a pass. Writes no file and makes no edit. Needs reads: { all: true }. Reuses the written export across checks until the script edits the model. Showcase sheet G-944 shows property, partOf, material, classification, XSD pattern, and not-checked IDS results on its doors.
+
+```ts
+checkIds(ctx: ScriptContext, ids: string, options?: IfcCheckIdsOptions): IfcIdsCheckRead
+```
+
+Topics: ifc, ids, IDS 1.0, information delivery specification, buildingSMART, export, check, validation, requirements, property set, pset, classification, Uniclass, material, partOf, IfcRelContainedInSpatialStructure, IfcRelAggregates, IfcRelAssignsToGroup, IfcRelNests, xs:restriction, enumeration, pattern, minOccurs, maxOccurs, IfcDoor, IfcWall, attribute, Name, GlobalId, not_checked, G-944
+
+Search phrases: check the model against an IDS file, check the IFC export against an IDS, buildingSMART IDS check in a script, information delivery specification check, does every door have the required property, check IDS classification facet on IFC, check IDS material facet on IFC, check IDS partOf spatial containment and group, check IDS xs:restriction pattern enumeration bounds, client IDS requirements for the IFC, which doors fail the IDS, validate IFC against IDS 1.0
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check the model's IFC export against IDS files, the way a client's BIM
+ * manager would hand them over.
+ *
+ * `ifc.checkIds` runs the same IFC writer as an export, reads the file back
+ * and checks it against one buildingSMART IDS 1.0 document, given as text (a
+ * script can't open files). It answers pass, fail or not checked, and names
+ * each failing element by its GlobalId and by the model element it came from.
+ *
+ * It checks one IFC4X3_ADD2 specification with rooted-entity applicability
+ * (including numeric minOccurs/maxOccurs) and Name, text property,
+ * classification, material, or partOf facets using literal values or supported
+ * XSD restrictions (enumeration, anchored pattern, numeric bounds, length).
+ * Unsupported XSD facets (such as fractionDigits) are "not_checked" with the
+ * reason, never a pass.
+ *
+ * On a model with walls or openings the script checks the existing doors
+ * without edits, using the checks printed on Showcase sheet G-944.
+ * On an empty model it creates a sample level, wall and two doors and checks
+ * property, Name, partOf, classification, xs:pattern, and an unsupported facet.
+ * Run with npm run example -- ifc-check-ids or add --showcase to check G-944.
+ */
+import { building, defineScript, ifc, units } from "@permitzip/bim-script";
+
+/** One IDS 1.0 document with one door specification and the requirement given. */
+function doorIds(name: string, requirement: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ids xmlns="http://standards.buildingsmart.org/IDS">
+  <info><title>${name}</title></info>
+  <specifications>
+    <specification name="${name}" ifcVersion="IFC4X3_ADD2">
+      <applicability minOccurs="1" maxOccurs="unbounded">
+        <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
+      </applicability>
+      <requirements>${requirement}</requirements>
+    </specification>
+  </specifications>
+</ids>`;
+}
+
+function propertyIds(name: string, set: string, key: string, value: string): string {
+  return doorIds(name, `<property dataType="IFCLABEL">
+    <propertySet><simpleValue>${set}</simpleValue></propertySet>
+    <baseName><simpleValue>${key}</simpleValue></baseName>
+    <value><simpleValue>${value}</simpleValue></value>
+  </property>`);
+}
+const ORIENTATION = propertyIds("Every door records which way it opens", "MutinyBIM_Placement", "OpensToward", "+Y");
+const EXISTING = propertyIds("Every door is existing work", "MutinyBIM_Organization", "Status", "EXISTING");
+const NEW_WORK = propertyIds("Every door is new work", "MutinyBIM_Organization", "Status", "NEW");
+const NAMED_D1 = doorIds("Every door is named D-1", `
+        <attribute>
+          <name><simpleValue>Name</simpleValue></name>
+          <value><simpleValue>D-1</simpleValue></value>
+        </attribute>`);
+const IN_STOREY = doorIds("Every door sits in a storey", `
+        <partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE">
+          <entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity>
+        </partOf>`);
+const HAS_MATERIAL = doorIds("Every door carries a material", "<material/>");
+const CLASSIFIED = doorIds("Every door is classified", `
+        <classification>
+          <system><simpleValue>Uniclass 2015</simpleValue></system>
+        </classification>`);
+const PATTERN_NAME = doorIds("Every door name matches a pattern", `
+        <attribute>
+          <name><simpleValue>Name</simpleValue></name>
+          <value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:string"><xs:pattern value="D-[0-9]+"/></xs:restriction></value>
+        </attribute>`);
+const UNSUPPORTED_FACET = doorIds("Unsupported XSD fractionDigits facet", `
+        <attribute>
+          <name><simpleValue>Name</simpleValue></name>
+          <value><xs:restriction xmlns:xs="http://www.w3.org/2001/XMLSchema" base="xs:decimal"><xs:fractionDigits value="2"/></xs:restriction></value>
+        </attribute>`);
+
+export default defineScript({
+  kind: "layout",
+  // It checks the file an export of the whole model writes.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const sample = ctx.model.ofKind("wall").length === 0 && ctx.model.ofKind("opening").length === 0;
+    if (sample) {
+      ctx.note({ publicNote: "Added a sample level, wall and two doors for IDS checks." });
+      const mm = units.mm;
+      const level = building.level(ctx, { name: "IDS check", elevation: mm(0) });
+      const wall = building.wall(ctx, { level, from: { x: mm(0), y: mm(0) }, to: { x: mm(6000), y: mm(0) }, thickness: mm(150), height: mm(2700) });
+      building.door(ctx, { wall, along: mm(1500), width: mm(914), height: mm(2134), mark: "D-1" });
+      building.door(ctx, { wall, along: mm(4500), width: mm(914), height: mm(2134), mark: "D-2" });
+    }
+
+    // Every document uses the same IFC export. No edits between checks.
+    const checks = sample
+      ? [["New work", NEW_WORK], ["In storey", IN_STOREY], ["Named D-1", NAMED_D1], ["Classified", CLASSIFIED], ["Name pattern", PATTERN_NAME], ["Unsupported facet", UNSUPPORTED_FACET]] as const
+      : [["Opens toward +Y", ORIENTATION], ["Existing work", EXISTING], ["In storey", IN_STOREY], ["Has material", HAS_MATERIAL], ["Classified", CLASSIFIED], ["Name pattern", PATTERN_NAME], ["Unsupported facet", UNSUPPORTED_FACET]] as const;
+    for (const [name, ids] of checks) {
+      const result = ifc.checkIds(ctx, ids);
+      const spec = result.specs[0];
+      ctx.report(name, spec
+        ? { status: spec.status, doors: spec.applicable, passed: spec.passed, failed: spec.failed.map((f) => `${f.elementId ?? f.globalId}: ${f.reason}`) }
+        : { status: result.status, reason: result.reason });
+    }
+    ctx.label(sample ? "Check two sample doors against IDS files" : "Check the model’s doors against IDS files");
+  },
+});
+```
+
+</details>
 
 ## ifc.exportReport
 
-What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` ("IFC4X3_ADD2"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets…), `byEntity` ("IfcWall": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), `approximated` (each element the file would hold other than as the model has it, by id: `kind` "proxy" for IfcBuildingElementProxy, "predefined_type" for an adjusted predefined type, "placeholder_body" for a box, a flat body or a leg per port, "no_body", "mesh" for a modelled solid as triangles, or "without_recesses" for a wall written whole though the model cuts recesses into it, with `ifcClass` and the writer's `why`, decided as it writes each one), and the writer's `warnings` and `notes` unchanged. An export's answer carries the same schema, notes, coverage and approximated in exported_files[].metadata (approximated: the first 100 and approximated_total past that). It runs the same writer as documents.exportModel(ctx, { format: "ifc" }) on the model as the script has it now, its own edits included, and drops the bytes. Makes no edit. Needs reads: { all: true }; it walks the whole model like an export, so call it once. Showcase sheet G-932 shows the coverage table.
+What an IFC export of the whole model would write, skip and say, from the writer itself, with no file: `schema` ("IFC4X3_ADD2" or "IFC4"), `summary`, `counts` (the export answer's: elements, openings, storeys, spaces, propertySets, quantitySets, plus workSchedules/tasks/milestones/nestedTasks/baselineTasks/taskSequences/taskAssignments when `include4d: true`), `byEntity` ("IfcWall": 12), `skipped` (each kind left out, how many and why), `coverage` by IFC class (`elements`, and how many have a property set and a quantity set of their own, not their type's), `approximated` (each element the file would hold other than as the model has it, by id: `kind` "proxy" for IfcBuildingElementProxy, "predefined_type" for an adjusted predefined type, "placeholder_body" for a box, a flat body or a leg per port, "no_body", "mesh" for a modelled solid as triangles, or "without_recesses" for a wall written whole though the model cuts recesses into it, with `ifcClass` and the writer's `why`, decided as it writes each one), and the writer's `warnings` and `notes` unchanged. Pass `{ include4d: true }` to preflight 4D work schedules or `{ schema: "IFC4", include4d: true }` to preflight the bounded IFC4 Reference-View profile. An export's answer carries the same schema, notes, coverage and approximated in exported_files[].metadata (approximated: the first 100 and approximated_total past that). It runs the same writer as documents.exportModel(ctx, { format: "ifc" }) on the model as the script has it now, its own edits included, and drops the bytes. Makes no edit. Needs reads: { all: true }; it walks the whole model like an export, so call it once. Examples: ifc-export-report and ifc-qto-coverage-check. Showcase sheet G-932 shows the coverage table.
 
 ```ts
-exportReport(ctx: ScriptContext): IfcExportReportRead
+exportReport(ctx: ScriptContext, options?: IfcExportReportOptions): IfcExportReportRead
 ```
 
 Topics: ifc, export, export report, coverage, property set, quantity set, base quantities, qto, pset, IfcWall, IfcBuildingElementProxy, proxy, byEntity, skipped, warnings, schema, IFC4X3_ADD2, approximated, placeholder body, no body, mesh, predefined type, G-932
 
-Search phrases: what will the IFC export write, check the IFC export before exporting, which walls have no quantity set in IFC, IFC export coverage by class, will my walls export as IfcWall or proxies, IFC export report in a script, count IFC entities before export, base quantities missing from the IFC export, which elements does the IFC export approximate, which elements leave as proxies
+Search phrases: what will the IFC export write, check the IFC export before exporting, which walls have no quantity set in IFC, IFC export coverage by class, will my walls export as IfcWall or proxies, IFC export report in a script, count IFC entities before export, base quantities missing from the IFC export, fail when walls slabs beams or columns lack IFC quantity sets, which elements does the IFC export approximate, which elements leave as proxies
 
 <details><summary>Example script</summary>
 
@@ -152,7 +283,7 @@ export default defineScript({
 
 ## ifc.keptSets
 
-Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. Renaming its level (`update_level`, `sync_levels`), or changing its group, its construction stage or the phases it is created and demolished in, is no edit of it; moving it to another level is. A pipe or duct's derived flow can change while `quantitiesCurrent` stays true. Check `flowWarning` before using a kept flow, velocity or pressure drop. It flags these values as source only when flow changed or the flow at import is unknown, and is null otherwise. The model's own fields still win in an export. Read-only.
+Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. Renaming its level (`update_level`, `sync_levels`), or changing its group, its construction stage or the phases it is created and demolished in, is no edit of it; moving it to another level is. Nor is losing a joint at import because the piece it was joined to couldn't come in. A pipe or duct's derived flow can change while `quantitiesCurrent` stays true. Check `flowWarning` before using a kept flow, velocity or pressure drop. It flags these values as source only when flow changed or the flow at import is unknown, and is null otherwise. The model's own fields still win in an export. Read-only.
 
 ```ts
 keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead
@@ -179,16 +310,19 @@ Search phrases: what did the IFC file say about this wall, read the imported pro
  * `quantitiesCurrent` says whether the kept quantities still describe the
  * wall: once it is edited or gets a new door, an IFC export leaves them out,
  * and the sizes in its property sets too. Renaming its level, or
- * changing its group, phase or construction stage, is no edit of it.
+ * changing its group, phase or construction stage, is no edit of it. Nor is
+ * coming in without a neighbour: the sheet's duct was joined to a piece too
+ * short to come in, and its quantities are still current.
  * On an empty model the wall isn't there, so the script reports that and stops. Makes no edits.
  */
 import { defineScript, ifc } from "@permitzip/bim-script";
 
 const WALL = "imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe";
+const DUCT = "imp.showcase-left-out-joint.3lEfToUtDuCt0dQX3x8vUa";
 
 export default defineScript({
   kind: "layout",
-  reads: { ids: ["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"] },
+  reads: { ids: ["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe", "imp.showcase-left-out-joint.3lEfToUtDuCt0dQX3x8vUa"] },
   parameters: {},
   run(ctx) {
     let kept;
@@ -204,6 +338,7 @@ export default defineScript({
     ctx.report("Transmission loss (a table)", ifc.keptValue(ctx, WALL, "Pset_FieldData", "TransmissionLoss"));
     ctx.report("Net side area", ifc.keptValue(ctx, WALL, "Qto_WallBaseQuantities", "NetSideArea"));
     ctx.report("Quantities still describe the wall", kept.quantitiesCurrent);
+    ctx.report("Quantities still describe the duct", ifc.keptSets(ctx, DUCT).quantitiesCurrent);
   },
 });
 ```
@@ -239,16 +374,19 @@ Search phrases: fire rating from the IFC file, one imported IFC property, import
  * `quantitiesCurrent` says whether the kept quantities still describe the
  * wall: once it is edited or gets a new door, an IFC export leaves them out,
  * and the sizes in its property sets too. Renaming its level, or
- * changing its group, phase or construction stage, is no edit of it.
+ * changing its group, phase or construction stage, is no edit of it. Nor is
+ * coming in without a neighbour: the sheet's duct was joined to a piece too
+ * short to come in, and its quantities are still current.
  * On an empty model the wall isn't there, so the script reports that and stops. Makes no edits.
  */
 import { defineScript, ifc } from "@permitzip/bim-script";
 
 const WALL = "imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe";
+const DUCT = "imp.showcase-left-out-joint.3lEfToUtDuCt0dQX3x8vUa";
 
 export default defineScript({
   kind: "layout",
-  reads: { ids: ["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"] },
+  reads: { ids: ["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe", "imp.showcase-left-out-joint.3lEfToUtDuCt0dQX3x8vUa"] },
   parameters: {},
   run(ctx) {
     let kept;
@@ -264,6 +402,7 @@ export default defineScript({
     ctx.report("Transmission loss (a table)", ifc.keptValue(ctx, WALL, "Pset_FieldData", "TransmissionLoss"));
     ctx.report("Net side area", ifc.keptValue(ctx, WALL, "Qto_WallBaseQuantities", "NetSideArea"));
     ctx.report("Quantities still describe the wall", kept.quantitiesCurrent);
+    ctx.report("Quantities still describe the duct", ifc.keptSets(ctx, DUCT).quantitiesCurrent);
   },
 });
 ```
@@ -336,7 +475,7 @@ export default defineScript({
 
 ## ifc.holes
 
-The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId; one that stops part way through the wall is a recess instead, read with `building.wallRecesses`), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`. For walls include `opening` in `reads.kinds`. Read-only.
+The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId; one that stops part way through the wall is a recess instead, read with `building.wallRecesses`, as is a box the file cuts out of one face in the wall's own shape, up from its foot or in from the side), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`. For walls include `opening` in `reads.kinds`. Read-only.
 
 ```ts
 holes(ctx: ScriptContext, hostId: string): IfcHolesRead
@@ -359,10 +498,11 @@ Search phrases: openings in an imported wall, IFC opening with nothing in it, sl
  * wall, and a shaft and an L-shaped stair hole in the slab. The wall's openings
  * come in as its own (a plain `opening`, each with the GlobalId of the file's
  * opening element), except the niche: it stops part way through, so it is a
- * recess in one face. The slab's come in as holes in it.
+ * recess in one face. So does a rebate along the wall's foot, which the file
+ * cuts out of the wall's own shape. The slab's come in as holes in it.
  *
  * `ifc.holes` reads both: a wall's holes along it and above its base, a slab's
- * as corners in plan. `building.wallRecesses` reads the niche; its lengths are
+ * as corners in plan. `building.wallRecesses` reads the niche and rebate; their lengths are
  * reported here in mm, like the holes. On an empty model they aren't there, so
  * the script reports that and stops. Makes no edits.
  */
@@ -383,8 +523,8 @@ export default defineScript({
     const wall = ifc.holes(ctx, WALL);
     ctx.report("Wall openings", wall.holes.map((h) => ({ kind: h.openingType, globalId: h.ifcGlobalId, from: h.from, to: h.to, bottom: h.bottom, top: h.top })));
     const mm = (m: { readonly value: number } | undefined) => (m ? Math.round(m.value * 1e4) / 10 : null);
-    const niches = building.wallRecesses(ctx, WALL);
-    ctx.report("Wall recesses", niches.recesses.map((r) => ({ id: r.id, face: r.face, from: mm(r.from), to: mm(r.to), bottom: mm(r.bottom), top: mm(r.top), depth: mm(r.depth) })));
+    const cuts = building.wallRecesses(ctx, WALL);
+    ctx.report("Wall recesses", cuts.recesses.map((r) => ({ id: r.id, face: r.face, from: mm(r.from), to: mm(r.to), bottom: mm(r.bottom), top: mm(r.top), depth: mm(r.depth) })));
     const slab = ifc.holes(ctx, SLAB);
     ctx.report("Slab holes", slab.holes.map((h) => ({ corners: h.corners?.length, areaM2: h.areaM2 })));
   },
@@ -521,7 +661,7 @@ export default defineScript({
 
 ## ifc.flex
 
-A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. Null for a rigid run. Read-only.
+A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. A flexible duct another tool draws only as a closed tube, with no axis, comes in when the file calls it flexible (its predefined type, or the word flex in its type's name) and every point of the tube's wall lies on one round tube: its `points` are then that tube's bend points. Null for a rigid run. Read-only.
 
 ```ts
 flex(ctx: ScriptContext, runId: string): IfcFlexRead | null
@@ -543,6 +683,9 @@ Search phrases: flex duct from the IFC file, did the flex duct come back as flex
  * dropping 500 mm into a diffuser neck. The export writes the flex as a tube
  * marked FLEXIBLESEGMENT with its centreline beside it as an Axis polyline;
  * the import rebuilds an editable flex from that axis, joined to the duct.
+ * North of it is the same pair as another tool writes it: no axis, only a tube
+ * and a type name that says flex. The import proves that flex's centreline from
+ * the tube, and it reads back the same way.
  *
  * `ifc.flex` reads it: the file's GlobalId, its size, its length along the
  * curve, every point of its centreline and what each end joins. A rigid duct
@@ -552,6 +695,7 @@ Search phrases: flex duct from the IFC file, did the flex duct come back as flex
 import { defineScript, ifc } from "@permitzip/bim-script";
 
 const FLEX = "imp.showcase-ifc-flex.2fLeXdUcTaXiS0dQX3x8vUa";
+const TUBE_FLEX = "imp.showcase-ifc-flex.2mEsHfLeXdUcT0dQX3x8vU";
 const DUCT = "imp.showcase-ifc-flex.2fLeXrIgIdDuCt0dQX3x8vU";
 
 export default defineScript({
@@ -574,6 +718,8 @@ export default defineScript({
       globalId: flex.ifcGlobalId, diameterMm: flex.diameterMm, lengthMm: flex.lengthMm,
       points: flex.points.length, start, end, joined: flex.joined,
     });
+    const tube = ctx.model.find(TUBE_FLEX) ? ifc.flex(ctx, TUBE_FLEX) : null;
+    ctx.report("Flex drawn as a tube", tube ? { globalId: tube.ifcGlobalId, diameterMm: tube.diameterMm, lengthMm: tube.lengthMm, joined: tube.joined } : "Not in this model.");
     ctx.report("Rigid duct", ifc.flex(ctx, DUCT) === null ? "A rigid run: no curve to read." : "Unexpectedly flex.");
   },
 });
@@ -629,15 +775,15 @@ export default defineScript({
 
 ## ifc.importChecks
 
-Whether an element brought in from an IFC file kept what the file says of it. Pass what the file states (`{ entity, storeyId, systemId, slabBottomMm, slabThicknessMm }`; leave out anything it doesn't say unambiguously). Returns `{ elementId, ifcGlobalId, checks }`, each check `{ field, label, status, file, landed, sourceField }` with status `preserved`, `changed`, `unread` or `not_carried`. Class is checked against the landed class's registered IFC entity; storey only against a level made from that storey (a level matched by name or height carries none); system for a pipe or duct run or fitting; bottom and thickness for a flat slab. Compares one record, not a whole file. Read the level (`levels: true`) and a run's system.
+Whether an element brought in from an IFC file kept what the file says of it. Pass what the file states (`{ entity, storeyId, storeyName, systemId, slabBottomMm, slabThicknessMm }`; leave out anything it doesn't say unambiguously). Returns `{ elementId, ifcGlobalId, checks }`, each check `{ field, label, status, file, landed, sourceField }` with status `preserved`, `changed`, `unread` or `not_carried`. Class is checked against the landed class's registered IFC entity; storey against a level made from that storey (`source`) or explicitly tied to that storey by name (`linkedStoreys` — never guessing when ambiguous or unlinked); system for a pipe or duct run or fitting; bottom and thickness for a flat slab. Compares one record, not a whole file. Read the level (`levels: true`) and a run's system.
 
 ```ts
 importChecks(ctx: ScriptContext, elementId: string, file: IfcImportFileReads): IfcImportChecksRead
 ```
 
-Topics: ifc, import, import report, receipt, fidelity, class, storey, system, slab, IfcBuildingStorey, IfcDistributionSystem, round trip
+Topics: ifc, import, import report, receipt, fidelity, class, storey, storey check, linkedStoreys, system, slab, IfcBuildingStorey, IfcDistributionSystem, round trip
 
-Search phrases: did the import keep the IFC class, check the storey of an imported object, is the imported duct still in its system, import report object checks, slab bottom after IFC import
+Search phrases: did the import keep the IFC class, check the storey of an imported object, ifc storey check, storey check for level tied by name, is the imported duct still in its system, import report object checks, slab bottom after IFC import
 
 <details><summary>Example script</summary>
 
@@ -647,9 +793,10 @@ Search phrases: did the import keep the IFC class, check the storey of an import
  * Run with npm run example -- ifc-import-checks --showcase
  *
  * Checks whether objects brought in from an IFC file kept what the file
- * says of them. Showcase sheet G-934 has five: a wall in one storey, an
+ * says of them. Showcase sheet G-934 has six: a wall in one storey, an
  * IFC2X3 IfcWallStandardCase the file puts in two storeys, a floor slab,
- * a slab sunk 300 mm below Level 1, and a supply duct in one system.
+ * a slab sunk 300 mm below Level 1, a supply duct in one system, and a pipe in
+ * "Domestic Hot Water Return", which comes in as a hot water return.
  *
  * `ifc.importChecks(ctx, id, file)` compares what you say the file states
  * (its IFC entity, the storey of one explicit containment, the one system
@@ -665,6 +812,8 @@ import { defineScript, ifc } from "@permitzip/bim-script";
 
 const STOREY = "0cHeCkStOrEyL1dQX3x8v1";
 const SYSTEM_GUID = "0cHeCkSuPpLyAiRdQX3x81";
+const RETURN_GUID = "0cHeCkHoTrEtUrNdQX3x82";
+const RETURN_ID = "imp.showcase-ifc-checks.0cHeCkHoTrEtUrNdQX3x82";
 // What the file says of each object, as its import report reads it. W-CHK-2 is in two storeys, so no storey is stated.
 const FILE = [
   { id: "imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", file: { entity: "IfcWall", storeyId: STOREY } },
@@ -672,6 +821,7 @@ const FILE = [
   { id: "imp.showcase-ifc-checks.0cHeCkFlOoRsLaB0dQX3x3", file: { entity: "IfcSlab", storeyId: STOREY, slabBottomMm: -200, slabThicknessMm: 200 } },
   { id: "imp.showcase-ifc-checks.0cHeCkSuNkEnSlAb0dQX34", file: { entity: "IfcSlab", storeyId: STOREY, slabBottomMm: -500, slabThicknessMm: 200 } },
   { id: "imp.showcase-ifc-checks.0cHeCkDuCtSuPpLy0dQX35", file: { entity: "IfcDuctSegment", storeyId: STOREY, systemId: SYSTEM_GUID } },
+  { id: "imp.showcase-ifc-checks.0cHeCkPiPeReTuRn0dQX36", file: { entity: "IfcPipeSegment", storeyId: STOREY, systemId: RETURN_GUID } },
 ];
 
 export default defineScript({
@@ -681,6 +831,7 @@ export default defineScript({
       "imp.showcase-ifc-checks.0cHeCkWaLlOnE0dQX3x8v1", "imp.showcase-ifc-checks.0cHeCkWaLlTwIcE0dQX3x2",
       "imp.showcase-ifc-checks.0cHeCkFlOoRsLaB0dQX3x3", "imp.showcase-ifc-checks.0cHeCkSuNkEnSlAb0dQX34",
       "imp.showcase-ifc-checks.0cHeCkDuCtSuPpLy0dQX35", "imp.showcase-ifc-checks.0cHeCkSuPpLyAiRdQX3x81",
+      "imp.showcase-ifc-checks.0cHeCkPiPeReTuRn0dQX36", "imp.showcase-ifc-checks.0cHeCkHoTrEtUrNdQX3x82",
     ],
     levels: true,
   },
@@ -702,6 +853,181 @@ export default defineScript({
     ctx.report("Not kept as the file says", results.flatMap((r) => r.checks
       .filter((c) => c.status === "changed" || c.status === "not_carried")
       .map((c) => ({ element: r.elementId, field: c.field, status: c.status, file: c.file, landed: c.landed }))));
+    // What the import made of the system's name.
+    const system = ctx.model.find(RETURN_ID);
+    if (system?.kind === "mep_system") ctx.report("What the pipe's system came in as", { name: system.name, kind: system.systemKind });
+  },
+});
+```
+
+</details>
+
+## ifc.previewPlacementRepair
+
+Preview restoring a raised or lowered base on one plain imported wall (`field: "wall_base"`) or the top face of one plain horizontal imported slab (`field: "slab_top"`), within the 1,000 mm (1 m) review cap. Fails closed with `status: "not_offered"` and a plain-word `reason` when the element was not imported from IFC, is locked, has hosted openings or mounted/standing parts, wall cuts/recesses, sloped/stepped profiles, slab holes/slopes/edge thickenings, surface bindings, unknown source units (`unitsKnown: false`), or requires a shift over 1,000 mm. Read-only: makes no edits, and captures the branch revision and element fingerprint (`basis`) so `ifc.applyPlacementRepair` refuses if the branch moves or the element changes. Needs `reads.levels: true` and `reads.kinds` including `"opening"`, `"part"` (and `"wall"` for `slab_top`).
+
+```ts
+previewPlacementRepair(ctx: ScriptContext, spec: IfcPlacementRepairSpec): IfcPlacementRepairPreview
+```
+
+Topics: ifc, import, placement repair, wall base, restore wall base, slab top, restore slab top, preview, wall_base, slab_top, 1 m cap, set_element_placement, proposal branch
+
+Search phrases: ifc placement repair, preview restoring wall base, restore wall base after IFC import, preview restoring slab top, restore slab top after IFC import, fix imported wall height, fix imported slab elevation
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-import-placement-repair --showcase
+ *
+ * Previews and applies a reviewed placement repair for an imported flat slab
+ * whose top landed 300 mm below Level 1 on Showcase sheet G-934 (F-CHK-2),
+ * while demonstrating fail-closed refusals (already at level, unknown source
+ * units, or a native element not imported from IFC).
+ *
+ * `ifc.previewPlacementRepair(ctx, { elementId, field })` checks every safety
+ * guard (imported from IFC, plain straight wall or plain flat slab, no hosted
+ * openings/parts, no cuts/holes, known units, within the 1,000 mm / 1 m cap)
+ * and captures the branch revision and element fingerprint.
+ * `ifc.applyPlacementRepair(ctx, preview)` verifies the preview is still fresh
+ * and stages one native `set_element_placement` edit on the active/proposal
+ * branch through normal approval and undo. Main and the linked IFC stay
+ * untouched.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const SUNKEN_SLAB = "imp.showcase-ifc-checks.0cHeCkSuNkEnSlAb0dQX34";
+const LEVEL_SLAB = "imp.showcase-ifc-checks.0cHeCkFlOoRsLaB0dQX3x3";
+const DRAWN_WALL = "w-l1-core";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["wall", "slab", "opening", "part"],
+  },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(SUNKEN_SLAB)) {
+      ctx.report("No G-934 sunken slab", "This model has no G-934 import check slab. Run with --showcase.");
+      return;
+    }
+
+    // 1. Preview restoring the sunken slab top (-300 mm -> 0 mm on Level 1).
+    const preview = ifc.previewPlacementRepair(ctx, { elementId: SUNKEN_SLAB, field: "slab_top" });
+    ctx.report("Preview: sunken slab top", preview);
+
+    // 2. Fail-closed refusal controls: already at target, unknown source units, and drawn element.
+    const refusals: Record<string, unknown> = {
+      unknownUnits: ifc.previewPlacementRepair(ctx, { elementId: SUNKEN_SLAB, field: "slab_top", unitsKnown: false }),
+    };
+    if (ctx.model.find(LEVEL_SLAB)) {
+      refusals.alreadyAtLevel = ifc.previewPlacementRepair(ctx, { elementId: LEVEL_SLAB, field: "slab_top" });
+    }
+    if (ctx.model.find(DRAWN_WALL)) {
+      refusals.notImported = ifc.previewPlacementRepair(ctx, { elementId: DRAWN_WALL, field: "wall_base" });
+    }
+    ctx.report("Refusals (not_offered)", refusals);
+
+    // 3. Stage the single native placement edit when proposed.
+    if (preview.status === "proposed") {
+      const applied = ifc.applyPlacementRepair(ctx, preview);
+      ctx.report("Applied repair", applied);
+      ctx.report("Post-repair check", ifc.importChecks(ctx, SUNKEN_SLAB, {
+        entity: "IfcSlab",
+        slabBottomMm: -200,
+        slabThicknessMm: 200,
+      }));
+      ctx.note({ publicNote: "Restored imported slab F-CHK-2 top to Level 1 after reviewing the placement repair preview." });
+      ctx.label("Restore imported slab F-CHK-2 top to Level 1");
+    }
+  },
+});
+```
+
+</details>
+
+## ifc.applyPlacementRepair
+
+Stage the single native `set_element_placement` edit from a `"proposed"` `ifc.previewPlacementRepair` result on the active/proposal branch through normal approval and undo. Verifies the preview's branch id, base revision, element fingerprint, and plain-element safety guards before editing; refuses with a plain-word error requiring a fresh review if the preview was `not_offered`, if the branch moved, or if the element changed since preview. Main and the linked IFC file stay untouched.
+
+```ts
+applyPlacementRepair(ctx: ScriptContext, preview: IfcPlacementRepairPreview): IfcPlacementRepairApplied
+```
+
+Topics: ifc, import, placement repair, wall base, restore wall base, slab top, restore slab top, apply, proposal branch, set_element_placement, undo
+
+Search phrases: apply ifc placement repair, apply wall base repair, apply slab top repair, restore wall base on proposal branch, restore slab top on proposal branch
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- ifc-import-placement-repair --showcase
+ *
+ * Previews and applies a reviewed placement repair for an imported flat slab
+ * whose top landed 300 mm below Level 1 on Showcase sheet G-934 (F-CHK-2),
+ * while demonstrating fail-closed refusals (already at level, unknown source
+ * units, or a native element not imported from IFC).
+ *
+ * `ifc.previewPlacementRepair(ctx, { elementId, field })` checks every safety
+ * guard (imported from IFC, plain straight wall or plain flat slab, no hosted
+ * openings/parts, no cuts/holes, known units, within the 1,000 mm / 1 m cap)
+ * and captures the branch revision and element fingerprint.
+ * `ifc.applyPlacementRepair(ctx, preview)` verifies the preview is still fresh
+ * and stages one native `set_element_placement` edit on the active/proposal
+ * branch through normal approval and undo. Main and the linked IFC stay
+ * untouched.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const SUNKEN_SLAB = "imp.showcase-ifc-checks.0cHeCkSuNkEnSlAb0dQX34";
+const LEVEL_SLAB = "imp.showcase-ifc-checks.0cHeCkFlOoRsLaB0dQX3x3";
+const DRAWN_WALL = "w-l1-core";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    levels: true,
+    kinds: ["wall", "slab", "opening", "part"],
+  },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(SUNKEN_SLAB)) {
+      ctx.report("No G-934 sunken slab", "This model has no G-934 import check slab. Run with --showcase.");
+      return;
+    }
+
+    // 1. Preview restoring the sunken slab top (-300 mm -> 0 mm on Level 1).
+    const preview = ifc.previewPlacementRepair(ctx, { elementId: SUNKEN_SLAB, field: "slab_top" });
+    ctx.report("Preview: sunken slab top", preview);
+
+    // 2. Fail-closed refusal controls: already at target, unknown source units, and drawn element.
+    const refusals: Record<string, unknown> = {
+      unknownUnits: ifc.previewPlacementRepair(ctx, { elementId: SUNKEN_SLAB, field: "slab_top", unitsKnown: false }),
+    };
+    if (ctx.model.find(LEVEL_SLAB)) {
+      refusals.alreadyAtLevel = ifc.previewPlacementRepair(ctx, { elementId: LEVEL_SLAB, field: "slab_top" });
+    }
+    if (ctx.model.find(DRAWN_WALL)) {
+      refusals.notImported = ifc.previewPlacementRepair(ctx, { elementId: DRAWN_WALL, field: "wall_base" });
+    }
+    ctx.report("Refusals (not_offered)", refusals);
+
+    // 3. Stage the single native placement edit when proposed.
+    if (preview.status === "proposed") {
+      const applied = ifc.applyPlacementRepair(ctx, preview);
+      ctx.report("Applied repair", applied);
+      ctx.report("Post-repair check", ifc.importChecks(ctx, SUNKEN_SLAB, {
+        entity: "IfcSlab",
+        slabBottomMm: -200,
+        slabThicknessMm: 200,
+      }));
+      ctx.note({ publicNote: "Restored imported slab F-CHK-2 top to Level 1 after reviewing the placement repair preview." });
+      ctx.label("Restore imported slab F-CHK-2 top to Level 1");
+    }
   },
 });
 ```
@@ -809,6 +1135,123 @@ export default defineScript({
       ctx.report(i.label, { schema: i.schema, digest: i.digest, movedBy: i.placement, objectsLeft: i.objects });
       ctx.report(`${i.label}: storeys`, i.storeys?.map((s) => ({ storey: s.ifcGlobalId, level: s.levelName ?? s.state })) ?? "Not known: the import had too much to keep this list.");
     }
+  },
+});
+```
+
+</details>
+
+## ifc.convertLinkedParts
+
+1-for-1 linked IFC to native part converter: reads architectural fixtures and equipment (plumbing fixtures, lighting fixtures, receptacles, switches, panelboards, mechanical units) from linked IFC models and places matching native parts at the exact linked IFC coordinates, elevation, and rotation. Optionally snaps and orients wall-hosted parts perpendicular to the nearest linked IFC wall face (`hostOnLinkedWall: true` or `{ maxDistance, offset }`), hides the converted linked IFC elements in named views (`hideInViews`), and stamps every converted part with its source link id, IFC GlobalId, linked revision, and placement/type snapshot (`set_element_linked_copy`) so future revisions automatically detect moved, rotated, re-typed, or deleted fixtures. Idempotent by default (`onExisting: "skip"`; pass `"update"` to reposition existing converted parts). Needs `reads: { levels: true, linked: true, kinds: ["part", "part_type"] }`.
+
+```ts
+convertLinkedParts(ctx: ScriptContext, spec: ConvertLinkedPartsSpec): ConvertLinkedPartsResult
+```
+
+Topics: ifc, linked IFC, convert linked fixtures, fixture converter, 1-for-1, native parts, plumbing fixtures, lighting fixtures, provenance, GlobalId, linked wall, hostOnLinkedWall, convertLinkedParts
+
+Search phrases: convert linked IFC fixtures to native parts, 1-for-1 linked IFC fixture converter, place native MEP parts from linked IFC, convert architectural plumbing fixtures from linked IFC, convert linked lighting fixtures to native parts, map linked IFC elements to native parts
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, ifc, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part", "part_type", "view"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    const links = ctx.model.linkedModels();
+    if (!level || links.length === 0) {
+      ctx.report("Linked IFC conversion", "Attach a linked IFC model with architectural fixtures and walls on Level 1.");
+      return;
+    }
+
+    ctx.note({ publicNote: "Convert linked IFC fixtures 1-for-1 to native MEP parts with provenance and apply background halftone preset." });
+
+    const converted = ifc.convertLinkedParts(ctx, {
+      level: level.id,
+      rules: [
+        { ifcClass: "IfcSanitaryTerminal", match: "closet", partType: "builtin:water-closet-floor@1", markPrefix: "WC-", hostOnLinkedWall: { maxDistance: units.in(18) } },
+        { ifcClass: "IfcSanitaryTerminal", partType: "builtin:lavatory-wall@1", markPrefix: "LAV-", hostOnLinkedWall: { maxDistance: units.in(18) } },
+        { ifcClass: "IfcLightFixture", partType: "builtin:troffer-2x4-led-em@1", markPrefix: "LT-" },
+        { ifcClass: "IfcOutlet", partType: "builtin:duplex-receptacle@1", markPrefix: "R-", height: units.in(18), hostOnLinkedWall: { maxDistance: units.in(18) } },
+      ],
+    });
+
+    const deltas = ifc.linkedCopyDeltas(ctx, { onlyChanged: true });
+    const planView = ctx.model.ofKind("view").find((v) => v.viewType === "floor_plan");
+    const preset = planView
+      ? documents.setLinkedDisplay(ctx, { views: planView.id, preset: "background_halftone" })
+      : null;
+
+    ctx.report("Linked IFC conversion", {
+      counts: converted.counts,
+      converted: converted.converted.map((c) => ({ partId: c.partId, mark: c.mark, globalId: c.globalId, hostedOnLinkedWall: c.hostedOnLinkedWall })),
+      deltas: deltas.summary,
+      backgroundPreset: preset,
+    });
+  },
+});
+```
+
+</details>
+
+## ifc.linkedCopyDeltas
+
+Compares converted native parts and copied elements carrying linked IFC provenance (`provenance.linkedCopy`) against the currently loaded linked IFC revision. Flags every tracked element whose source linked IFC element moved (plan or elevation shift), rotated, changed IFC class or typeName, changed geometry, or was deleted in the newer architectural revision. Shares the same delta engine as the automatic `linked-copy-delta` coordination lint rule. Read-only; needs `reads: { linked: true, kinds: ["part"] }` (or `reads.all`).
+
+```ts
+linkedCopyDeltas(ctx: ScriptContext, options?: LinkedCopyDeltasOptions): LinkedCopyDeltasRead
+```
+
+Topics: ifc, linked IFC, delta tracking, revision delta, moved, rotated, changed type, deleted, provenance, GlobalId, linkedCopy, linkedCopyDeltas, coordination
+
+Search phrases: check which linked IFC fixtures moved or rotated, linked IFC revision delta tracking, find deleted or changed linked IFC fixtures, detect architectural IFC revision changes on converted parts, check linked copy provenance deltas
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, ifc } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part"] },
+  parameters: {},
+  run(ctx) {
+    const deltas = ifc.linkedCopyDeltas(ctx, { onlyChanged: true });
+    ctx.report("Linked IFC revision deltas", deltas);
+  },
+});
+```
+
+</details>
+
+## ifc.syncLinkedParts
+
+Re-syncs converted native parts after a linked IFC model updates to a newer revision. With `action: "update"` (default), moves and rotates native parts to match the updated linked IFC coordinates/orientation, re-seats linked-wall-hosted parts onto moved linked walls, reports type/class changes, and refreshes provenance stamps (deleted linked sources are reported in `removed` unless `deleteRemoved: true` is passed). With `action: "keep"`, keeps native part placements untouched and acknowledges the new linked revision so delta findings clear. Idempotent.
+
+```ts
+syncLinkedParts(ctx: ScriptContext, spec?: SyncLinkedPartsSpec): SyncLinkedPartsResult
+```
+
+Topics: ifc, linked IFC, sync linked parts, update from link, keep mine, revision sync, rehost linked wall, delta tracking, syncLinkedParts
+
+Search phrases: sync converted parts to new linked IFC revision, update converted fixtures after linked IFC update, re-sync native parts to moved architectural fixtures, acknowledge linked IFC delta and keep native placement
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, ifc } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const synced = ifc.syncLinkedParts(ctx, { action: "update" });
+    ctx.report("Synced linked parts", synced);
   },
 });
 ```

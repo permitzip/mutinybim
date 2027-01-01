@@ -53,6 +53,7 @@ import {
   dxFlowRatioOk,
   fanPowerW,
   heatingCopFromRatings,
+  combustionEfficiencyFraction,
   readHvacProductData,
   heatingSectionType,
   type HvacHeatingType,
@@ -658,6 +659,11 @@ const NOT_A_UNIT: Record<Exclude<EquipmentEvidence, "works">, string> = {
   none: "nothing in its data says it heats, cools or moves air or water. If it is a unit, give its type ratings with PartBuilder.hvacRatings, or set the zone's servedBy",
 };
 
+/** A unit can also be assigned to a fire area without serving its rooms with air. */
+function isAirZone(zone: Zone): boolean {
+  return zone.purpose === "thermal" || zone.purpose === "ventilation";
+}
+
 /**
  * Its data decides first: sections, connectors, ratings and curves
  * (`equipmentEvidence`). Its name and mark only tell apart parts that
@@ -1143,7 +1149,7 @@ export function compileHvacTopologyToEpJson(
   // 1. Inventory all placed mechanical parts and mechanical ServiceLinks
   const resolvedParts = new Map<ElementId, ResolvedPart>();
   const allParts = [...elementsOfKind(model.elements, "part")].sort((a, b) => byLex(a.id, b.id));
-  const servers = new Set([...elementsOfKind(model.elements, "zone")].map((z) => z.servedBy));
+  const servers = new Set([...elementsOfKind(model.elements, "zone")].filter(isAirZone).map((z) => z.servedBy));
   /** Parts named or filed like a unit whose data doesn't show one, with why. */
   const leftOutParts: Array<{ readonly part: PartInstance; readonly reason: string }> = [];
   for (const part of allParts) {
@@ -1312,7 +1318,7 @@ export function compileHvacTopologyToEpJson(
   const zonesServedByPart = (partId: ElementId): readonly Zone[] => {
     let zs = servedZonesCache.get(partId);
     if (!zs) {
-      zs = zonesServedBy(model.elements, partId);
+      zs = zonesServedBy(model.elements, partId).filter(isAirZone);
       servedZonesCache.set(partId, zs);
     }
     return zs;
@@ -1725,6 +1731,13 @@ export function compileHvacTopologyToEpJson(
 
   // ---------------------------------------------------------------- product data, control zone, unitary air loops
 
+  function fuelEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
+    if (stated === undefined) return fallback;
+    const fraction = combustionEfficiencyFraction(stated);
+    if (fraction !== undefined) return fraction;
+    warnings.push(`${rp.part.mark || rp.part.id}: ${label} efficiency ${stated} can't be used, so the simulation assumes ${fallback}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
+    return fallback;
+  }
   const productDataCache = new Map<ElementId, HvacProductData>();
   const productDataOf = (rp: ResolvedPart): HvacProductData => {
     let d = productDataCache.get(rp.part.id);
@@ -2149,7 +2162,7 @@ export function compileHvacTopologyToEpJson(
       return;
     }
     const staged = scope.stagedUnits?.some((name) => name === rp.part.id || name === rp.part.mark) ?? false;
-    if (!staged) warnings.push(...heatingOutdoorAirflowWarnings(operation.model.unitMark, productDataOf(rp).heatingOutdoorAirM3s, oaFlow));
+    const lowFanOutdoor = productDataOf(rp).lowFanOutdoorAirM3s;
     const loopName = makeUnique(`${rp.kind === "rtu" ? "RTU" : "AHU"}_${rp.part.mark || rp.part.id}`, usedNames);
     airLoopNameByPartId.set(rp.part.id, loopName);
     const usName = `${loopName}_UnitarySystem`;
@@ -2160,7 +2173,17 @@ export function compileHvacTopologyToEpJson(
     // Outdoor air: only what the model shows reaches the unit. Never invented.
     const ervSec = findSectionByRole(rp.sections, /heat_recovery|energy_recovery|\berv\b|\bhrv\b|enthalpy_wheel/);
     const oaConnector = rp.def.connectors.some((c) => /outside_air|outdoor_air/.test(String(c.systemKind ?? "").toLowerCase()));
-    const hasOa = oaConnector || oaFlow !== undefined || (productDataOf(rp).heatingOutdoorAirM3s?.value ?? 0) > 0 || ervSec !== undefined || folded !== undefined;
+    const hasOa = oaConnector || oaFlow !== undefined || (lowFanOutdoor?.value ?? 0) > 0 || (productDataOf(rp).heatingOutdoorAirM3s?.value ?? 0) > 0 || ervSec !== undefined || folded !== undefined;
+    if (!staged) {
+      warnings.push(...heatingOutdoorAirflowWarnings(operation.model.unitMark, productDataOf(rp).heatingOutdoorAirM3s, oaFlow));
+      const heatingSupply = operation.model.modes.find((m) => m.kind === "heating")?.supplyAirflow;
+      if (heatingSupply?.source === "unit" && heatingSupply.value && heatingSupply.value.value !== sizing.airflowM3s) {
+        warnings.push(`${operation.model.unitMark}: the ordinary run omits the separate heating supply airflow (${cfmText(heatingSupply.value.value)}, ${heatingSupply.from}). Use stagedUnits for mode-specific supply.`);
+      }
+      if (hasOa && lowFanOutdoor && lowFanOutdoor.value !== oaFlow?.value) {
+        warnings.push(`${operation.model.unitMark}: the ordinary run omits the separate low fan outdoor airflow (${cfmText(lowFanOutdoor.value)}, ${lowFanOutdoor.from}). Use stagedUnits for mode-specific intake.`);
+      }
+    }
     // The outdoor air damper's own control decides; a part without one is read by its description.
     const economizerControl = hasOa ? use(planEconomizer(operation), operation, ECONOMIZER_CONTROLS) : undefined;
     const economizer = !!economizerControl;
@@ -3123,11 +3146,11 @@ export function compileHvacTopologyToEpJson(
     } else if (useFuelHeat) {
       heatingCoilType = "Coil:Heating:Fuel";
       const coilName = `${loopName}_HeatingCoil_Fuel`;
-      const eff = readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue"], /heat|furnace|burner/) ?? 0.82;
+      const eff = fuelEfficiency(rp, "burner", readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue", "thermal_efficiency"], /heat|furnace|burner/), 0.82);
       putObj(objects, "Coil:Heating:Fuel", coilName, {
         availability_schedule_name: heatSchedName,
         fuel_type: "NaturalGas",
-        burner_efficiency: roundN(Math.max(0.5, Math.min(0.99, eff)), 3),
+        burner_efficiency: roundN(eff, 3),
         nominal_capacity: "Autosize",
         air_inlet_node_name: prevAirNode,
         air_outlet_node_name: afterHeatNode,
@@ -4096,7 +4119,7 @@ export function compileHvacTopologyToEpJson(
         const boilerName = makeUnique(`Boiler_${equipTag}`, usedNames);
         const hwIn = `${boilerName}_HWInNode`;
         const hwOut = `${boilerName}_HWOutNode`;
-        const eff = sp ? (readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue"]) ?? 0.85) : 0.85;
+        const eff = sp ? fuelEfficiency(sp, "boiler", readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue", "heating_efficiency", "burner_efficiency"]), 0.85) : 0.85;
         const effCurve = resolveAndCompileCurve(ctx, `${boilerName}_EffCurve`, ["efficiency_fplr", "boiler_eff_fplr", "eir_fplr"], sp, undefined, DEFAULT_BOILER_EFF);
 
         putObj(objects, "Boiler:HotWater", boilerName, {

@@ -1,3 +1,4 @@
+import { referenceScaleY } from "./reference-scale";
 import { referencePlaneLabel } from "../datums/reference-plane";
 import { lengthText } from "../display-units";
 import type { RunPoint } from "../routing/types";
@@ -5,6 +6,7 @@ import { seenCut } from "../section-cut";
 import type { BimElement, ElementId, Vec2, ViewElement } from "../types";
 import { isCalibrated, underlayHostLevelId } from "./space-geometry";
 import type { DrawingUnderlay, UnderlayCalibration, UnderlayPlacement, UnderlayVectorData } from "./types";
+import { underlayHasVectorSource, underlayVectorsOf } from "./underlay-vectors";
 
 /**
  * 3D plane placement, coordinate transforms, and view projection for linked
@@ -223,7 +225,7 @@ export function resolveUnderlayFrame(elements: Elements, underlay: DrawingUnderl
 /** Map a point in source units `(sx, sy, sz?)` through `frame` + `cal` into 3D model millimetres. */
 export function underlayPointToModel3d(frame: ResolvedUnderlayFrame, cal: UnderlayCalibration, p: Vec2, zSource = 0): RunPoint {
   const du = (p.x - cal.sourceOrigin.x) * cal.mmPerUnit;
-  const dv = (p.y - cal.sourceOrigin.y) * cal.mmPerUnit;
+  const dv = (p.y - cal.sourceOrigin.y) * referenceScaleY(cal);
   const dw = zSource * cal.mmPerUnit;
   return {
     x: frame.origin.x + frame.uAxis.x * du + frame.vAxis.x * dv + frame.normal.x * dw,
@@ -245,8 +247,8 @@ export function model3dToUnderlayPlane(frame: ResolvedUnderlayFrame, p: RunPoint
 }
 
 /** Visible layer indices for a vector underlay, honoring both `layer.visible === false` and `hiddenLayers`. */
-export function visibleUnderlayLayerSet(underlay: DrawingUnderlay): ReadonlySet<number> {
-  const vectors = underlay.vectors;
+export function visibleUnderlayLayerSet(underlay: DrawingUnderlay, elements?: Elements): ReadonlySet<number> {
+  const vectors = underlayVectorsOf(elements, underlay);
   const hidden = new Set((underlay.hiddenLayers ?? []).map((n) => n.toLowerCase()));
   const visible = new Set<number>();
   if (!vectors) return visible;
@@ -260,12 +262,13 @@ export function visibleUnderlayLayerSet(underlay: DrawingUnderlay): ReadonlySet<
 
 /** Resolve all visible 3D world segments and texts for a calibrated vector underlay. */
 export function underlayWorldGeometry(elements: Elements, underlay: DrawingUnderlay): WorldUnderlayGeometry | null {
-  if (underlay.hidden || !isCalibrated(underlay) || !underlay.vectors) return null;
+  if (underlay.hidden || !isCalibrated(underlay)) return null;
+  const vectors: UnderlayVectorData | null = underlayVectorsOf(elements, underlay);
+  if (!vectors) return null;
   const frame = resolveUnderlayFrame(elements, underlay);
   if (!frame) return null;
   const cal = underlay.calibration;
-  const vectors: UnderlayVectorData = underlay.vectors;
-  const visibleLayers = visibleUnderlayLayerSet(underlay);
+  const visibleLayers = visibleUnderlayLayerSet(underlay, elements);
   const segments: WorldUnderlaySegment[] = [];
   const texts: WorldUnderlayText[] = [];
 
@@ -311,11 +314,24 @@ export function underlayWorldGeometry(elements: Elements, underlay: DrawingUnder
     const layer = vectors.layers[t.layerIndex];
     const at = underlayPointToModel3d(frame, cal, { x: t.x, y: t.y }, t.z ?? 0);
     track(at);
+    const sy = referenceScaleY(cal);
+    const angle = t.rotationDeg ?? 0;
+    let height = t.height * sy;
+    let rotationDeg = angle + cal.rotationDeg;
+    if (sy !== cal.mmPerUnit) {
+      // Stretch the baseline before rotating into the drawing plane. The text primitive
+      // has no shear, so preserve the perpendicular cap height (area / baseline).
+      const radians = angle * Math.PI / 180;
+      const c = Math.cos(radians), s = Math.sin(radians);
+      const ratio = sy / cal.mmPerUnit;
+      height /= Math.hypot(c, ratio * s);
+      rotationDeg += Math.atan2((ratio - 1) * s * c, c * c + ratio * s * s) * 180 / Math.PI;
+    }
     texts.push({
       at,
       text: t.text,
-      heightMm: Math.max(1, t.height * cal.mmPerUnit),
-      rotationDeg: (t.rotationDeg ?? 0) + cal.rotationDeg,
+      heightMm: Math.max(1, height),
+      rotationDeg,
       layer: layer?.name ?? "0",
       ...(layer?.color ? { color: layer.color } : {}),
     });
@@ -330,7 +346,7 @@ export function underlayWorldGeometry(elements: Elements, underlay: DrawingUnder
  * (`plan`, `ceiling_plan`, `section`, or `elevation`).
  */
 export function underlayMatchesPlanView(elements: Elements, underlay: DrawingUnderlay, view: ViewElement, viewLevelId: ElementId | undefined, viewFloorMm: number, rangeLowMm: number, rangeHighMm: number): boolean {
-  if (underlay.hidden || !isCalibrated(underlay) || !underlay.vectors) return false;
+  if (underlay.hidden || !isCalibrated(underlay) || !underlayHasVectorSource(underlay)) return false;
   if (underlay.viewOnlyId !== undefined) return underlay.viewOnlyId === view.id;
   const frame = resolveUnderlayFrame(elements, underlay);
   if (!frame || frame.orientation !== "horizontal") return false;
@@ -356,7 +372,7 @@ export function underlayMatchesSectionView(
   direction: 1 | -1,
   depthMm: number,
 ): boolean {
-  if (underlay.hidden || !isCalibrated(underlay) || !underlay.vectors) return false;
+  if (underlay.hidden || !isCalibrated(underlay) || !underlayHasVectorSource(underlay)) return false;
   if (underlay.viewOnlyId !== undefined) return underlay.viewOnlyId === view.id;
   const frame = resolveUnderlayFrame(elements, underlay);
   if (!frame || frame.orientation !== "vertical") return false;

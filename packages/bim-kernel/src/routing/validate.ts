@@ -1,13 +1,14 @@
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
+import { isLiveElement } from "../store";
 import type { ValidationCoverage } from "../validate";
 import type { KernelErrorCode } from "../model";
-import { resolveConnectors } from "../parts";
+import { livePartType, resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
 import { angleBetween, connectorRunFit, dist3, isPlumbLeg, len3, linkAt, partConnector, segmentAxis, segmentLength3 } from "./geometry";
 import { hostedBranchFitTarget, straightPiece, transitionSeat } from "./fittings/geometry";
-import { shortestStraightMm } from "./pipe/geometry";
+import { shortestStraightMm, trappedTurnIssue } from "./pipe/geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
-import { sizeWidth, sizeHeight, branchFitMessage, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
+import { sizeWidth, sizeHeight, branchFitMessage, partConnectorAcceptsSystem, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { isFaceConnection, isBranchTakeoff, orphanedFittingReason } from "./topology";
 import { onItsSide } from "./orientation";
 import { anyAngleTurnLimit, arbitraryPipeHeadings, joinedFramesDeg, planHeadingDeg, planHeadingOk } from "./route-angles";
@@ -17,7 +18,7 @@ import { isPitchedOrLevel } from "./pipe/gravity";
 import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import { pipeRoutingIssues } from "./pipe/run-checks";
 import { isDoubleBranch, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "./hosted-double";
-import type { MepSystem, PortRef, RunFitting, RunSegment } from "./types";
+import { AIR_RUN_DOMAIN, type MepSystem, type PortRef, type RunFitting, type RunSegment } from "./types";
 import { heightFrameOf, portInfoIn } from "./levels-across";
 import { runLabel } from "./run-label";
 import { endJoinsAcrossSystems, serviceBranchesFrom } from "./service-branch";
@@ -43,9 +44,9 @@ export function branchClearance(domain: RunSegment["domain"], settings: ModelSet
 
 /** A part as people name it: its mark, else what it is ("Ceiling diffuser", from the family name). */
 export function partLabelOf(elements: Elements, part: PartInstance): string {
-  if (part.mark) return part.mark;
-  const type = elements[part.typeId];
-  return type?.kind === "part_type" ? (type.definition.familyName.split(",")[0] ?? type.definition.familyName).trim() : part.id;
+  if (part.mark?.trim()) return part.mark;
+  const type = livePartType(elements, part);
+  return type ? (type.definition.familyName.split(",")[0] ?? type.definition.familyName).trim() : part.id;
 }
 
 function systemOf(elements: Elements, el: RunSegment | RunFitting, issues: RunIssue[]): MepSystem | null {
@@ -83,7 +84,14 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
   }
   const name = el.kind === "part" ? partLabelOf(elements, el) : el.kind === "run_segment" || el.kind === "run_fitting" ? runLabel(elements, el) : el.id;
   if (!here || !there || !other) {
-    issues.push({ code: "disconnected", message: `${name} is connected to ${link.elementId}, which is no longer there`, elementIds: [el.id] });
+    const missingType = other?.kind === "part" && !livePartType(elements, other);
+    issues.push({
+      code: "disconnected",
+      message: missingType
+        ? `${name} is connected to ${link.elementId}, whose part type is unavailable. Restore the part type or reconnect the run.`
+        : `${name} is connected to ${link.elementId}, which is no longer there`,
+      elementIds: [el.id],
+    });
     return;
   }
   if (there.link?.elementId !== el.id || there.link.port !== port) {
@@ -104,15 +112,15 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
   const mine = here.size;
   if (!mine) return;
   if (other.kind === "part") {
-    const type = elements[other.typeId];
-    if (!type || type.kind !== "part_type") return;
+    const type = livePartType(elements, other);
+    if (!type) return;
     const conn = resolveConnectors(type.definition, other.values).find((c) => c.id === link.port);
     const system = elements[el.systemId];
     if (!conn || system?.kind !== "mep_system") return;
     const partName = partLabelOf(elements, other);
     if (conn.domain !== connectorDomainOf(el.domain)) {
       issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} takes ${conn.domain}, not ${domainWord(el.domain)}`, elementIds: [el.id, other.id] });
-    } else if (conn.systemKind !== system.systemKind) {
+    } else if (!partConnectorAcceptsSystem(elements, other, conn, system)) {
       issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, elementIds: [el.id, other.id] });
     } else {
       const fit = connectorRunFit(conn, mine);
@@ -201,8 +209,8 @@ function joinedFacings(elements: Elements, el: RunSegment): { x: number; y: numb
     seen.add(link.elementId);
     const other = elements[link.elementId];
     if (other?.kind === "part") {
-      const type = elements[other.typeId];
-      const w = type?.kind === "part_type" ? partConnector(other, type, link.port) : null;
+      const type = livePartType(elements, other);
+      const w = type ? partConnector(other, type, link.port) : null;
       if (w) out.push(w.direction);
     } else if (other?.kind === "run_fitting") {
       for (const p of other.ports) {
@@ -221,6 +229,9 @@ function joinedFacings(elements: Elements, el: RunSegment): { x: number; y: numb
   return out;
 }
 
+/** The strict rise limit shared by route validation and import planning, in millimetres. */
+export const RUN_LEVEL_MM = 0.01;
+
 function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const system = systemOf(elements, el, issues);
   if (!system) return;
@@ -229,7 +240,7 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
     return;
   }
   const d = { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: el.end.z - el.start.z };
-  const flat = Math.abs(d.z) < 0.01;
+  const flat = Math.abs(d.z) < RUN_LEVEL_MM;
   if (el.domain === "profile") {
     const reason = profileSizeIssue(system.systemKind, el.size);
     if (reason) issues.push({ code: "invalid_value", message: reason, elementIds: [el.id] });
@@ -241,7 +252,7 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   // A pipe turns, slopes and heads at the angles its elbows are made for (45° / 90° unless a family in force makes others).
   const pipeAngles = el.domain === "pipe" && el.size.shape === "pipe" ? pipeTurnAngles(system.systemKind, el.size) : undefined;
   const slopeAngles = anyAngleTurnLimit(el.domain) !== null ? OFFSET_SLOPES : runSlopeAngles(el.domain, system.systemKind, el.size);
-  const sloped = !flat && !plumb && (Math.abs(Math.abs(d.z) - Math.hypot(d.x, d.y)) < 0.01 * Math.max(1, Math.hypot(d.x, d.y) / 1000) || isSlopeAt(d, slopeAngles));
+  const sloped = !flat && !plumb && (el.domain === AIR_RUN_DOMAIN || Math.abs(Math.abs(d.z) - Math.hypot(d.x, d.y)) < 0.01 * Math.max(1, Math.hypot(d.x, d.y) / 1000) || isSlopeAt(d, slopeAngles));
   // Pipe may also be pitched a little off level (a drain at 1/4" per ft), up to the pitch limit.
   const pitched = el.domain === "pipe" && !flat && !plumb && isPitchedOrLevel(el);
   const workDeg = workingAngleOf({ elements });
@@ -308,8 +319,33 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   }
   // The spacing is between takeoffs on one face. Takeoffs on other faces only clash where their bodies meet (#1247).
   for (const pair of takeoffPairs(elements, el, clear.spacing)) {
+    if (pair.relation === "same_face" && pair.bodiesOverlap) {
+      let advice = "Move them farther apart along the run or choose smaller openings";
+      if (pair.gapMm < clear.spacing) {
+        const units = unitSystemOf(settings);
+        const gap = lengthText(pair.gapMm, units);
+        const minimum = lengthText(clear.spacing, units, { round: "up" });
+        const move = lengthText(Math.max(clear.spacing - pair.gapMm, pair.rimAdvanceMm ?? 0), units, { round: "up" });
+        advice = `They are ${gap === minimum ? "just under" : "about"} ${gap} apart and need ${minimum} between centres. Increase the gap along the run by at least ${move} to clear both limits`;
+      }
+      issues.push({
+        code: "tap_spacing",
+        message: `Two branch openings on the same face of ${runLabel(elements, el)} overlap. ${advice}`,
+        elementIds: [pair.a, pair.b],
+      });
+      continue;
+    }
     if (pair.relation === "same_face") {
-      issues.push({ code: "tap_spacing", message: `Two branches would be closer than ${lengthText(clear.spacing, unitSystemOf(settings), { round: "up" })} on the same face of ${runLabel(elements, el)}`, elementIds: [pair.a, pair.b] });
+      const units = unitSystemOf(settings);
+      const minimum = lengthText(clear.spacing, units, { round: "up" });
+      const gap = lengthText(pair.gapMm, units);
+      // Round the move itself up. Subtracting the displayed lengths can leave the next attempt short.
+      const move = lengthText(clear.spacing - pair.gapMm, units, { round: "up" });
+      issues.push({
+        code: "tap_spacing",
+        message: `Two branches would be ${gap === minimum ? "just under" : "about"} ${gap} apart on the same face of ${runLabel(elements, el)}. They need ${minimum} between centres. Increase the gap along the run by at least ${move}`,
+        elementIds: [pair.a, pair.b],
+      });
     } else if (pair.bodiesOverlap) {
       issues.push({ code: "tap_spacing", message: `Two branches on neighbouring faces of ${runLabel(elements, el)} would meet at its corner; move one along the run or make one narrower`, elementIds: [pair.a, pair.b] });
     }
@@ -343,7 +379,7 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
     }
     const sizes = el.fittingType === "accessory" && host?.kind === "run_segment" ? [host.size] : el.ports.map((p) => p.size);
     const angleDeg = el.angleDeg ?? el.host?.angleDeg;
-    const why = familyMismatch(family, { fittingType: el.fittingType, domain: el.domain, sizes, systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}), ...(host?.kind === "run_segment" ? { main: host.size } : {}) });
+    const why = trappedTurnIssue(el, family) ?? familyMismatch(family, { fittingType: el.fittingType, domain: el.domain, sizes, systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}), ...(host?.kind === "run_segment" ? { main: host.size } : {}) });
     if (why) issues.push({ code: "profile_incompatible", message: why, elementIds: [el.id] });
     const bad = paramIssue(family, el.params);
     if (bad) issues.push({ code: "invalid_value", message: `${family.name}: ${bad}`, elementIds: [el.id] });
@@ -445,7 +481,7 @@ export function transitionSeatIssue(elements: Elements, el: RunFitting, settings
 function partLinkIssues(elements: Elements, el: PartInstance, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const type = elements[el.typeId];
   const unloaded = coverage === "visible-slice" && el.provenance && type === undefined;
-  if (!unloaded && type?.kind !== "part_type") return;
+  if (!unloaded && (type?.kind !== "part_type" || !isLiveElement(type))) return;
   for (const [connector, link] of Object.entries(el.links ?? {})) {
     if (type?.kind === "part_type" && !partConnector(el, type, connector)) {
       issues.push({ code: "disconnected", message: `${partLabelOf(elements, el)} has no connector ${connector} any more, but a run is connected to it`, elementIds: [el.id] });

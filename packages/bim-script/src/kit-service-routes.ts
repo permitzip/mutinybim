@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linkedBodyBounds, linkedServiceKind, linksOf, orthogonalPaths, reachesPlanBox, sha256HexOf, unitSystemOf,
+  canonicalJson, convexHull2D, elementsOfKind, evaluateRoutingZones, executeCommand, fineLengthText, fittingBody, isGravity, isPumpedSegment, levelOf, linkedBodyBounds, linkedServiceKind, linksOf, nominalInOf, orthogonalPaths, pipeSlopeRule, reachesPlanBox, sha256HexOf, unitSystemOf,
   type BimElement, type Command, type LinkedSurfaceSource, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, bodiesNear, boxConvex, clearanceGap, elementShape, growAabb, isNotChecked, isTangentJoint, linkedStraightSolid, measurePair, pointsInBand, type Aabb, type Convex, type NearbyBody } from "@permitzip/bim-lint";
@@ -11,6 +11,7 @@ import { evaluateTrialClashes, type TrialClashIndex } from "./kit-checks";
 import { contactInfo, holeRuleRows, type HoleRuleSpec, type ServiceContactInfo } from "./kit-framing-cuts";
 import { slopeInPerFt, type Slope } from "./kit-routes";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { routeLinkLimits } from "./route-link-coverage";
 import { onCompleteWorking, sliceOf, withWorkingEdits } from "./working";
 
 /**
@@ -36,7 +37,7 @@ export interface ServiceRoutesSpec {
   readonly clearance: Measure;
   /** How far to either side, and up or down, to look. Default 4 ft. */
   readonly reach?: Measure;
-  /** A drain: the least fall allowed. The system's own slope rule applies as well, and alone when this is left out. */
+  /** A drain: the least fall allowed. The system's own slope rule applies as well. Left out, a drain of 8 in. or more isn't laid flatter than 1/8 in. per ft either, unless it is already flatter or its system's slopes are. */
   readonly minSlope?: Slope;
   /** Bends to allow, 0 to 8. Default 6: down, across and back up takes four. A limit on the search, not a code limit. */
   readonly maxBends?: number;
@@ -129,6 +130,19 @@ export function commandsFor(model: ModelState, run: Run, points: readonly P[], i
     } as Command,
   ];
 }
+/** A drain a search moves is not laid flatter than this (in/ft) unless the script asks: 1/8, as a large drain is drawn. */
+const SEARCH_FLOOR_IN_PER_FT = 0.125;
+/**
+ * The least fall (in/ft) a search leaves a drain at when the script gives none. An 8 in. drain may lie at 1/16 when a
+ * person asks for it, so a search stops at what the drain would be drawn at, 1/8 or its fall now, whichever is flattest,
+ * and never under the system's own rule.
+ */
+export function searchLeastSlope(elements: ModelState["elements"], run: Run, nowInPerFt: number): { readonly rule: number; readonly floor: number } {
+  const system = elements[run.systemId];
+  if (run.size.shape !== "pipe" || system?.kind !== "mep_system") return { rule: 0, floor: 0 };
+  const { least, usual } = pipeSlopeRule((id) => elements[id], system, nominalInOf(run.size));
+  return { rule: least, floor: Math.max(least, Math.min(usual, SEARCH_FLOOR_IN_PER_FT, nowInPerFt)) };
+}
 type Built = { readonly model: ModelState; readonly ids: readonly string[] } | { readonly refused: string };
 export function build(model: ModelState, commands: readonly Command[]): Built {
   let cur = model;
@@ -176,6 +190,18 @@ export const isService = (e: BimElement | undefined): e is FramingService => e?.
 const hosted = (e: BimElement | undefined) => e?.kind === "run_fitting" && e.host !== undefined;
 const PASSED_THROUGH: ReadonlySet<string> = new Set(["wall", "slab", "ceiling", "roof"]);
 
+/** One loaded placement cannot clear a second placement of the same file. */
+function unreadServiceLinks(ctx: ScriptContext): string[] {
+  const slice = sliceOf(ctx);
+  const missing: string[] = [];
+  for (const ref of ctx.model.linkedModels()) if (ref.source !== "host") missing.push(ref.name);
+  for (const source of slice?.linkedSources ?? []) {
+    if (source.elements.length || (source.verifiedEmpty && slice?.moveLinkInventoryComplete)) continue;
+    missing.push(source.linkId ? `${source.label} (${source.linkId})` : source.label);
+  }
+  return missing;
+}
+
 /** What stands within reach in the linked models. Each placement of a file is its own: two of the same one hold the same GlobalIds. */
 function linkedAround(linked: readonly LinkedSurfaceSource[], near: Aabb): Pick<Around, "bodies" | "linkedNear"> {
   const bodies: NearbyBody[] = [], linkedNear: (readonly unknown[])[] = [];
@@ -198,7 +224,7 @@ function linkedAround(linked: readonly LinkedSurfaceSource[], near: Aabb): Pick<
  * `search` is how far a route's line may go. What stands past it can still be too near a route at its edge, so what is
  * read reaches further, by the service's own size and the clearance: a short reach never hides something in the way.
  */
-export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], search: Aabb, clearMm: number): Around {
+export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly BimElement[], search: Aabb, clearMm: number, unreadLinks = unreadServiceLinks(ctx)): Around {
   const { elements } = model;
   const swept = Math.max(0, ...runs.map((r) => { const line = isService(r) ? serviceBodyOf(elements, r)?.line : null; return line ? Math.max(line.w, line.h) : 0; }));
   const near = growAabb(search, clearMm + swept);
@@ -220,7 +246,6 @@ export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly B
   let trials = trialsOf.get(ctx);
   if (!trials) trialsOf.set(ctx, trials = {});
   const linked = sliceOf(ctx)?.linkedSources ?? [], theirs = linkedAround(linked, near);
-  const loaded = new Set(ctx.model.linkedElements().map((e) => e.linkedModelId));
   return {
     hosts: hosts.map((h) => h.id), bodies: [...found.bodies, ...theirs.bodies], linked, linkedNear: theirs.linkedNear, trials,
     // One with no box, or one being moved, is always read.
@@ -228,7 +253,7 @@ export function aroundOf(ctx: ScriptContext, model: ModelState, runs: readonly B
     // A tee or tap on a pipe is drawn with its pipe, which is measured.
     unread: found.unread.filter((u) => !hosted(elements[u.id])),
     through: new Set(found.bodies.filter((b) => PASSED_THROUGH.has(elements[b.id]?.kind ?? "") && meets(b)).map((b) => b.id)),
-    unreadLinks: ctx.model.linkedModels().filter((l) => !loaded.has(l.id)).map((l) => l.name),
+    unreadLinks,
   };
 }
 
@@ -307,8 +332,10 @@ export function searchRun(ctx: ScriptContext, model: ModelState, { spec, clearMm
   const units = unitSystemOf(model);
   const say = (v: number) => fineLengthText(v, units);
   const run = model.elements[spec.run];
+  const unreadLinks = unreadServiceLinks(ctx);
+  const notChecked = [...NOT_CHECKED, ...routeLinkLimits(ctx, unreadLinks)];
   const stop = (status: ServiceRouteSuggestions["status"], message: string, more: Partial<ServiceRouteSuggestions> = {}): ServiceRouteSuggestions =>
-    ({ run: spec.run, status, message, suggestions: [], rejected: [], notChecked: NOT_CHECKED, basis: run?.kind === "run_segment" ? basisOf(model.elements, run) : "", clearance: spec.clearance, ...more });
+    ({ run: spec.run, status, message, suggestions: [], rejected: [], notChecked, basis: run?.kind === "run_segment" ? basisOf(model.elements, run) : "", clearance: spec.clearance, ...more });
   if (run?.kind !== "run_segment") throw new ScriptRunError(`${helper}: ${spec.run} is not a pipe, duct or conduit run in this model.`);
   const body = serviceBodyOf(model.elements, run);
   if (run.flex || !body?.line) return stop("unsupported", "A flexible run has no straight line to route from: straighten it, or move it in the field.");
@@ -323,12 +350,14 @@ export function searchRun(ctx: ScriptContext, model: ModelState, { spec, clearMm
   const local = (p: Vec2): Vec2 => ({ x: (p.x - run.start.x) * u.x + (p.y - run.start.y) * u.y, y: (p.y - run.start.y) * u.x - (p.x - run.start.x) * u.y });
   const world = (p: Vec2): Vec2 => ({ x: Math.round((run.start.x + p.x * u.x - p.y * u.y) * 10) / 10, y: Math.round((run.start.y + p.x * u.y + p.y * u.x) * 10) / 10 });
   const [z0, z1] = [run.start.z, run.end.z];
-  const least = spec.minSlope ? slopeInPerFt(spec.minSlope) : 0;
+  const own = drain ? searchLeastSlope(model.elements, run, (Math.abs(run.start.z - run.end.z) / L) * 12) : null;
+  // At its rule and no higher, `build` refuses a flatter route in the rule's own words.
+  const least = spec.minSlope ? slopeInPerFt(spec.minSlope) : own && own.floor > own.rule ? own.floor : 0;
 
   // What stands within reach: members one by one, everything else as its own solids.
   const corners = [{ x: -reach, y: -reach }, { x: L + reach, y: -reach }, { x: L + reach, y: reach }, { x: -reach, y: reach }].map(world);
   const near: Aabb = aabbOfPoints([-reach, reach].flatMap((d) => corners.map((p) => ({ ...p, z: base + (d < 0 ? Math.min(z0, z1) : Math.max(z0, z1)) + d }))));
-  const around = aroundOf(ctx, model, [run], near, clearMm);
+  const around = aroundOf(ctx, model, [run], near, clearMm, unreadLinks);
   const now = readBuilt({ model, ids: [run.id] }, around, clearMm, rules).reasons;
   if (now.length === 0) return stop("not_needed", "This run is clear where it is.");
   const members: { readonly solid: Convex; readonly box: ReturnType<typeof cutBoxesOf>["boxes"][number] }[] = [];
@@ -422,7 +451,7 @@ export function searchRun(ctx: ScriptContext, model: ModelState, { spec, clearMm
   clear.sort((a, b) => (Math.abs(mm(a.length) - mm(b.length)) > 0.1 ? mm(a.length) - mm(b.length) : a.bends - b.bends || a.holes - b.holes));
   const suggestions = clear.map((c, i) => ({ ...c, rank: i + 1 }));
   const misses = rejected.sort((a, b) => a.reasons.length - b.reasons.length || mm(a.length) - mm(b.length)).slice(0, 8);
-  const notChecked = [...NOT_CHECKED, ...(around.unreadLinks.length ? [`Linked models weren't read: ${around.unreadLinks.join(", ")}.`] : []), ...(order.length > most ? [`${order.length - most} longer routes weren't built: this stops at ${most}.`] : [])];
+  if (order.length > most) notChecked.push(`${order.length - most} longer routes weren't built: this stops at ${most}.`);
   const [best] = suggestions;
   if (best) return stop("found", `${suggestions.length} clear route${suggestions.length === 1 ? "" : "s"}. The shortest is ${say(mm(best.length))} with ${best.bends} bends. Nothing was changed.`, { suggestions, rejected: misses, notChecked });
   const why = misses[0] ? `The nearest miss: ${misses[0].reasons[0]?.replace(/\.$/, "")}` : `${drain ? "Its ends fix its fall, and no" : "No"} other line fits between them. Where it is now: ${now[0]}`;

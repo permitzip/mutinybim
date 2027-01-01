@@ -7,7 +7,6 @@ import {
   DHWR_DEFAULT_DELTA_T_F,
   DHWR_DEFAULT_FITTING_ALLOWANCE_PCT,
   dhwrPartFlowGpm,
-  evaluateDevicePressureDrop,
   extractBufferTankMetadata,
   extractRecircPumpPart,
   fixtureFlowCeilings,
@@ -26,7 +25,7 @@ import {
   type PipeLoadWalk,
   type PipeWarning,
 } from "../../routing/pipe/hydraulics";
-import { buildDhwrPumpMetadata } from "../../routing/pipe/hydraulics-extras";
+import { buildDhwrPumpMetadata, dhwrPumpIssue, resolveDevicePressureDrop } from "../../routing/pipe/hydraulics-extras";
 import { PLUMBING_STARTER_CONNECTION_TYPES } from "../../library/plumbing";
 import { projectPlumbingSettings } from "../../routing/pipe/plumbing-catalog";
 import { z } from "zod";
@@ -91,7 +90,9 @@ export type PipeSizingFindingCode =
   | "no_vent_terminal"
   | "storm_slope"
   | "missing_fitting_loss"
+  | "missing_device_loss"
   | "pump_undersized"
+  | "pump_duty_unknown"
   | "walk";
 
 export interface PipeSizingFinding {
@@ -161,7 +162,7 @@ export interface PipeSystemSizing {
   /** Water: branch-level vs main-level Hunter WSFU demand notes. */
   readonly demandNotes?: readonly string[];
   /** DHWR: recirculation loop flow, head loss, recirc pump duty & buffer tank metadata. */
-  readonly dhwr?: DhwrLoopSummary;
+  readonly dhwr?: DhwrLoopSummary & { readonly incompleteHead?: true };
   readonly proposals: readonly PipeSizeProposal[];
   readonly findings: readonly PipeSizingFinding[];
 }
@@ -177,6 +178,11 @@ const TYPICAL_LOAD_CLOSET_DFU = 3;
 const SINGLE_DRAIN_FIXTURES = new Set(PLUMBING_STARTER_CONNECTION_TYPES
   .filter((entry) => (entry.quantities?.dfu ?? 0) > 0 && !WATER_CLOSET.test(entry.description))
   .map((entry) => entry.description.toLowerCase()));
+/** Table 604.5 does not split fixtures by private/public occupancy; fall back to the base fixture name when qualified. */
+function supplyMinRow(name: string) {
+  return findFixtureRow(TABLE_604_5, name) ?? findFixtureRow(TABLE_604_5, name.replace(/,\s*(?:private|public)\b/gi, ""));
+}
+
 /** Table 604.5's usual fixture supply minimum, for a fixture the table can't be read for by name. */
 const USUAL_FIXTURE_MIN_IN = 0.5;
 const SIZED_WATER: ReadonlySet<SystemKind> = new Set(["domestic_cold_water", "domestic_hot_water"]);
@@ -370,7 +376,10 @@ function sizeWater(model: ModelState, system: MepSystem, ipc: IpcEdition, settin
       const part = model.elements[pipeNodeId(n)];
       const kids = lw.walk.children.get(n) ?? [];
       if (part?.kind === "part" && (n === lw.root || kids.some(k => pipeNodeId(k) === part.id))) {
-        path.inlineDeviceLossPsi += evaluateDevicePressureDrop(model.elements, part, flowAt(n))?.lossPsi ?? 0;
+        const drop = resolveDevicePressureDrop(model.elements, part, flowAt(n));
+        if (drop && "issue" in drop) {
+          findings.push({ code: "missing_device_loss", severity: "warning", elementId: part.id, message: drop.issue });
+        } else if (drop) path.inlineDeviceLossPsi += drop.lossPsi;
       }
       paths.set(n, path);
       total = Math.max(total, lw.load.get(n) ?? 0);
@@ -449,14 +458,14 @@ function sizeWater(model: ModelState, system: MepSystem, ipc: IpcEdition, settin
       // Table 604.5: the branch to a single fixture is no smaller than the fixture's minimum.
       const childKids = lw.walk.children.get(n) ?? [];
       const fixtureNames = childKids.map((k) => partNameOf(model, k)).filter((x): x is string => x !== null);
-      const named = fixtureNames.length === 1 && fixtureNames[0] ? findFixtureRow(TABLE_604_5, fixtureNames[0]) : null;
+      const named = fixtureNames.length === 1 && fixtureNames[0] ? supplyMinRow(fixtureNames[0]) : null;
       // A pipe ending at one fixture or load point is its fixture supply: Table 604.5 by name, else the table's usual 1/2 in.
       const endsAtFixture = childKids.length > 0 && childKids.every((k) => segOf(model, k) === null && (lw.walk.children.get(k) ?? []).length === 0);
       // So is every pipe that serves that one fixture alone, back to the main it tees off: 604.5 has the supply at the
       // table's size reach to within 30 in. of the fixture, so no piece between the main and the fixture is smaller.
       const only = sole.get(n);
       const soleName = only ? partNameOf(model, only) : null;
-      const soleRow = only ? ((soleName ? findFixtureRow(TABLE_604_5, soleName) : null) ?? { fixture: "fixture supply", minIn: USUAL_FIXTURE_MIN_IN }) : null;
+      const soleRow = only ? ((soleName ? supplyMinRow(soleName) : null) ?? { fixture: "fixture supply", minIn: USUAL_FIXTURE_MIN_IN }) : null;
       const minRow = named ?? soleRow ?? (endsAtFixture ? { fixture: "fixture supply", minIn: USUAL_FIXTURE_MIN_IN } : null);
       const sizes = [...spec.sizes].sort((a, b) => a.nominalIn - b.nominalIn);
       const fits = (s: (typeof sizes)[number]) => {
@@ -607,11 +616,12 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
   const proposals: PipeSizeProposal[] = [];
   let proposedPipeFrictionPsi = 0;
   let deviceLossPsi = 0;
-  let missingFittingLoss = false;
+  let missingLoss = false;
   for (const seg of segList) {
     const spec = seg.size.shape === "pipe" ? specOfSize(seg.size) : null;
     const label = labelOf(model, seg);
     if (!spec) {
+      missingLoss = true;
       findings.push({ code: "no_size_fits", severity: "warning", elementId: seg.id, message: `The ${label} isn't a listed pipe product, so it isn't sized; give it a material and spec` });
       continue;
     }
@@ -626,6 +636,7 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
     const chosen = sizes.find((s) => fits(s).ok);
     const carries = `${round(designFlowGpm, 2)} gpm (${flowBasis === "heat_loss_delta_t" ? `${round(totalHeatLossBtuh, 0)} Btu/h @ ${deltaTF} °F ΔT` : "explicit DHWR"})`;
     if (!chosen) {
+      missingLoss = true;
       findings.push({ code: "no_size_fits", severity: "error", elementId: seg.id, message: `No ${spec.name} size carries ${round(designFlowGpm, 2)} gpm on ${label} within ${vmax} ft/s${maxFriction !== null ? ` and ${maxFriction} psi/100 ft` : ""}` });
       continue;
     }
@@ -636,7 +647,7 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
       if (fit?.kind !== "run_fitting" || fit.fittingType !== "accessory" || fit.host?.segmentId !== seg.id || seg.size.shape !== "pipe") continue;
       const loss = requiredAccessoryLossPsi(system, fit, { ...seg.size, nominalMm: chosen.nominalIn * MM_PER_IN }, designFlowGpm, design, tempF);
       if (loss === null) {
-        missingFittingLoss = true;
+        missingLoss = true;
         findings.push({ code: "missing_fitting_loss", severity: "warning", elementId: fit.id, message: "Inline valve loss is omitted. Supply a verified coefficient for the selected setting before relying on pump duty." });
       } else deviceLossPsi += loss;
     }
@@ -653,28 +664,33 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
 
   for (const part of connectedParts) {
     if (pumpPart && part.id === pumpPart.id) continue;
-    const drop = evaluateDevicePressureDrop(model.elements, part, designFlowGpm);
-    if (drop) deviceLossPsi += drop.lossPsi;
+    const drop = resolveDevicePressureDrop(model.elements, part, designFlowGpm);
+    if (drop && "issue" in drop) {
+      missingLoss = true;
+      findings.push({ code: "missing_device_loss", severity: "warning", elementId: part.id, message: drop.issue });
+    } else if (drop) deviceLossPsi += drop.lossPsi;
   }
   const loopFrictionPsi = proposedPipeFrictionPsi * (1 + fitAllowPct / 100);
   const totalHeadPsi = loopFrictionPsi + deviceLossPsi;
   const totalHeadFt = totalHeadPsi / WATER_STATIC_PSI_PER_FT;
-  const pump = buildDhwrPumpMetadata(model.elements, pumpPart, designFlowGpm, totalHeadFt, dhwrDesign, missingFittingLoss);
-  if (pump && pump.meetsDuty === false) {
-    findings.push({
-      code: "pump_undersized",
-      severity: "error",
+  const pump = buildDhwrPumpMetadata(model.elements, pumpPart, designFlowGpm, totalHeadFt, dhwrDesign, missingLoss);
+  if (pump) {
+    const message = dhwrPumpIssue(pump, designFlowGpm, totalHeadFt);
+    if (message) findings.push({
+      code: pump.meetsDuty === false ? "pump_undersized" : "pump_duty_unknown",
+      severity: pump.meetsDuty === false ? "error" : "warning",
       elementId: pump.elementId,
-      message: `${pump.label} delivers ${pump.availableHeadAtDutyFt ?? pump.ratedHeadFt ?? 0} ft at ${round(designFlowGpm, 2)} gpm, less than the ${round(totalHeadFt, 2)} ft loop head required`,
+      message,
     });
   }
   steps.push({
     label: "Loop head & pump duty",
-    detail: `${round(designFlowGpm, 2)} gpm @ ${round(totalHeadFt, 2)} ft head (${round(totalHeadPsi, 3)} psi: ${round(loopFrictionPsi, 3)} psi piping + ${fitAllowPct}% fittings${deviceLossPsi > 0 ? ` + ${round(deviceLossPsi, 3)} psi inline devices` : ""})${pump ? `; ${pump.external ? "external" : "integral"} pump ${pump.label}${pump.meetsDuty === true ? " meets duty" : pump.meetsDuty === false ? " is undersized" : ""}` : ""}`,
+    detail: `${missingLoss ? "Incomplete head. " : ""}${round(designFlowGpm, 2)} gpm @ ${round(totalHeadFt, 2)} ft head (${round(totalHeadPsi, 3)} psi: ${round(loopFrictionPsi, 3)} psi piping + ${fitAllowPct}% fittings${deviceLossPsi > 0 ? ` + ${round(deviceLossPsi, 3)} psi inline devices` : ""})${pump ? `; ${pump.external ? "external" : "integral"} pump ${pump.label}${pump.meetsDuty === true ? " meets duty" : pump.meetsDuty === false ? " is undersized" : ""}` : ""}`,
     cite: [hazenCite],
   });
 
-  const dhwrSummary: DhwrLoopSummary = {
+  const dhwrSummary: NonNullable<PipeSystemSizing["dhwr"]> = {
+    ...(missingLoss ? { incompleteHead: true } : {}),
     flowBasis,
     designFlowGpm: round(designFlowGpm, 3),
     deltaTF,
@@ -1076,7 +1092,7 @@ export const sizeSystemCalc = defineCalc({
       ...(s.dhwr
         ? [
             { key: "recirc_gpm", label: "Recirculation flow", value: s.dhwr.designFlowGpm, unit: "gpm" as const, cite: r.cites },
-            { key: "loop_head_ft", label: "Loop head loss", value: s.dhwr.totalHeadFt, unit: "ft" as const, cite: r.cites },
+            { key: "loop_head_ft", label: s.dhwr.incompleteHead ? "Loop head loss (incomplete)" : "Loop head loss", value: s.dhwr.totalHeadFt, unit: "ft" as const, cite: r.cites },
             { key: "heat_loss_btuh", label: "Loop heat loss", value: s.dhwr.totalHeatLossBtuh, unit: null, cite: r.cites },
           ]
         : []),

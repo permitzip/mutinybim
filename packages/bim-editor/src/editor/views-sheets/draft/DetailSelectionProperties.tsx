@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { DETAIL_LINE_STYLES, HATCH_PATTERNS, REGION_TONES, detailComponent, expandDetailGroups, detailLineStyleOf, documentIndex, lineStyleFor, sheetsByNumber, type BatchCommand, type DetailLineStyleId, type DrawingItem, type HatchPattern, type ModelState, type RegionFill, type RegionTone, type ViewCommand } from '@permitzip/bim-kernel'
+import { DETAIL_LINE_STYLES, HATCH_PATTERNS, REGION_TONES, detailComponent, expandDetailGroups, detailLineStyleOf, documentIndex, graphicsProfileOf, lineStyleFor, organizationOf, sheetsByNumber, undrawnStyleFields, type BatchCommand, type DetailLineStyleId, type DrawingItem, type HatchPattern, type ModelState, type RegionFill, type RegionTone, type ViewCommand } from '@permitzip/bim-kernel'
+import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { Button } from '../../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../../ui/field'
 import { Input } from '../../../ui/input'
@@ -84,6 +85,7 @@ export function DetailSelectionProperties({
   onEditBoundary?: (itemId: string) => void
 }) {
   const [groupName, setGroupName] = useState('')
+  const [alignGroupName, setAlignGroupName] = useState('')
   const n = items.length
   const first = items[0]
   if (!first) return null
@@ -92,10 +94,32 @@ export function DetailSelectionProperties({
   const styleIds = new Set(styled.map((i) => detailLineStyleOf(i.lineStyle) ?? 'custom'))
   const styleId = styleIds.size === 1 ? [...styleIds][0] : undefined
   const pinned = items.filter((i) => i.pinned).length
+  // Styles are drawn on detail views only. Offer those that draw on every selected item, so no choice blocks a print.
+  const owner = model.elements[ownerId]
+  // A built-in role style only means something under a profile, so a view without one (another trade's detail) lists
+  // it only for an item that already names it.
+  const graphicStyles = withModelStatePacks(model, () => {
+    if (owner?.kind !== 'view' || owner.viewType !== 'detail') return []
+    const profile = graphicsProfileOf(model, owner)
+    return [...organizationOf(model).graphicStyleById.values()].filter((s) => {
+      const role = s.entry.lineRole
+      const supported = !s.builtIn || (profile && role && Object.hasOwn(profile.roleMm, role))
+      return (supported || styled.some((i) => i.styleRef === s.id)) && styled.every((i) => undrawnStyleFields(s.entry, `item:detail:${i.shape}`).length === 0)
+    })
+  })
+  const styleRefs = new Set(styled.map((i) => i.styleRef ?? null))
+  const styleRef = styleRefs.size === 1 ? [...styleRefs][0] : undefined
+  const unavailable = styleRef && !graphicStyles.some((s) => s.id === styleRef)
   const groups = [...new Set(items.flatMap((i) => (i.detailGroup ? [i.detailGroup] : [])))]
   const index = documentIndex(model)
+  const ownerItems = index.itemsByOwner.get(ownerId) ?? []
+  const textNotes = items.filter((i) => i.shape === 'text')
+  const allTextNotes = textNotes.length === n && n > 0
+  const allSameOwner = items.every((i) => i.ownerId === ownerId)
+  const selectedAlignGroups = [...new Set(textNotes.flatMap((i) => (i.alignGroup ? [i.alignGroup] : [])))]
+  const existingViewAlignGroups = [...new Set(ownerItems.flatMap((i) => (!i.deleted && i.shape === 'text' && i.alignGroup ? [i.alignGroup] : [])))].sort()
   // Only offer to delete one complete group. Mixed selections may include unrelated items.
-  const wholeDetail = groups.length === 1 && items.every((i) => i.detailGroup === groups[0]) ? expandDetailGroups(index.itemsByOwner.get(ownerId) ?? [], items.map((i) => i.id)).items : items
+  const wholeDetail = groups.length === 1 && items.every((i) => i.detailGroup === groups[0]) ? expandDetailGroups(ownerItems, items.map((i) => i.id)).items : items
   const targets = [
     ...index.views.filter((v) => !v.deleted && v.id !== ownerId && v.viewType !== 'three_d' && v.viewType !== 'schedule').map((v) => ({ id: v.id as string, label: v.name })),
     ...sheetsByNumber(index.sheets).filter((sh) => !sh.deleted && sh.id !== ownerId).map((sh) => ({ id: sh.id as string, label: `Sheet ${sh.number} ${sh.title}` })),
@@ -107,6 +131,19 @@ export function DetailSelectionProperties({
       `Restyle ${styled.length} items`,
     )
     if (command) send(command, 'change the line style')
+  }
+  const setGraphicStyle = (next: string | null) => {
+    const command = batch(
+      styled.map((i) => ({
+        type: 'update_drawing_item',
+        itemId: i.id,
+        styleRef: next,
+        // A region that took its look from a style needs a fill of its own without one, or it draws grey.
+        ...(next === null && i.shape === 'region' && i.styleRef && (!i.fill || i.fill.fromStyle) ? { fill: { pattern: 'solid' as const, grey: 1, ...(i.fill?.boundary === false ? { boundary: false } : {}) } } : {}),
+      })),
+      `Set the graphic style of ${styled.length} items`,
+    )
+    if (command) send(command, 'change the graphic style')
   }
   const setLineColour = (colour: string | null) => {
     const command = batch(
@@ -126,6 +163,17 @@ export function DetailSelectionProperties({
       group ? `Group ${n} items` : `Ungroup ${n} items`,
     )
     if (command) send(command, group ? `group as ${group}` : 'ungroup')
+  }
+  const setNotesAlignGroup = (group: string | null) => {
+    if (!allTextNotes || !allSameOwner) {
+      toast.error('Notes in an alignment group must be text notes in the same view or sheet.')
+      return
+    }
+    const ok = send(
+      { type: 'set_note_align_group', itemIds: textNotes.map((i) => i.id), alignGroup: group, ownerId },
+      group ? `align ${textNotes.length} notes as ${group}` : `clear alignment group on ${textNotes.length} notes`,
+    )
+    if (ok && group) setAlignGroupName('')
   }
   return (
     <div className="flex flex-col gap-3" data-testid="detail-selection">
@@ -154,6 +202,38 @@ export function DetailSelectionProperties({
               </SelectGroup>
             </SelectContent>
           </Select>
+        </Field>
+      )}
+      {styled.length > 0 && owner?.kind === 'view' && owner.viewType === 'detail' && (graphicStyles.length > 0 || styled.some((i) => i.styleRef)) && (
+        <Field>
+          <FieldLabel htmlFor="detail-graphic-style">Graphic style</FieldLabel>
+          <Select
+            value={styleRef === undefined ? '' : styleRef === null ? 'none' : `style:${styleRef}`}
+            onValueChange={(value) => {
+              if (value === 'none') setGraphicStyle(null)
+              else {
+                const selected = graphicStyles.find((s) => `style:${s.id}` === value)
+                if (selected) setGraphicStyle(selected.id)
+              }
+            }}
+            disabled={!canEdit || styled.some((i) => i.pinned)}
+          >
+            <SelectTrigger id="detail-graphic-style" size="sm" data-testid="detail-graphic-style">
+              <SelectValue placeholder="Mixed" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="none">None</SelectItem>
+                {unavailable && <SelectItem value={`style:${styleRef}`} disabled>Unavailable ({styleRef})</SelectItem>}
+                {graphicStyles.map((s) => (
+                  <SelectItem key={s.id} value={`style:${s.id}`}>
+                    {s.entry.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription>A line weight set on an item still wins over its style.</FieldDescription>
         </Field>
       )}
       {styled.length > 0 && (
@@ -196,7 +276,7 @@ export function DetailSelectionProperties({
           <Field>
             <FieldLabel htmlFor="detail-region-hatch">Fill pattern</FieldLabel>
             <Select
-              value={first.fill?.masking ? 'masking' : (first.fill?.pattern ?? 'diagonal')}
+              value={first.fill?.masking ? 'masking' : first.styleRef && (!first.fill || first.fill.fromStyle) ? '' : (first.fill?.pattern ?? 'diagonal')}
               disabled={!canEdit || first.pinned === true}
               onValueChange={(v) => {
                 const nextFill: RegionFill =
@@ -213,7 +293,7 @@ export function DetailSelectionProperties({
               }}
             >
               <SelectTrigger id="detail-region-hatch" size="sm" data-testid="detail-region-hatch">
-                <SelectValue />
+                <SelectValue placeholder="From the graphic style" />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
@@ -321,6 +401,68 @@ export function DetailSelectionProperties({
             Edit boundary
           </Button>
           <FieldDescription>{!canEdit ? blockedReason : first.pinned ? 'Unpin it first (Modify › Unpin).' : editingBoundary ? 'Finish or cancel the edit in the bar over the drawing.' : 'Drag its corners, add or remove corners, then Finish (Enter) or Cancel (Esc).'}</FieldDescription>
+        </Field>
+      )}
+      {allTextNotes && (
+        <Field data-testid="multi-note-align-group">
+          <FieldLabel htmlFor="multi-note-align-group-input">Note alignment group</FieldLabel>
+          {!allSameOwner ? (
+            <span className="text-xs text-danger-600" data-testid="multi-note-align-cross-view-refusal">
+              Selected notes span different views. Select notes from one view at a time to assign an alignment group.
+            </span>
+          ) : (
+            <>
+              {selectedAlignGroups.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="flex-1 text-sm" data-testid="multi-note-align-group-name">
+                    {selectedAlignGroups.join(', ')}
+                  </span>
+                  <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => setNotesAlignGroup(null)} data-testid="multi-note-align-group-clear">
+                    Remove
+                  </Button>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <Input
+                  id="multi-note-align-group-input"
+                  value={alignGroupName}
+                  placeholder="e.g. general-notes"
+                  onChange={(e) => setAlignGroupName(e.target.value)}
+                  className="h-8"
+                  disabled={!canEdit}
+                  data-testid="multi-note-align-group-input"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!canEdit || !alignGroupName.trim()}
+                  onClick={() => setNotesAlignGroup(alignGroupName.trim())}
+                  data-testid="multi-note-align-group-apply"
+                >
+                  Align
+                </Button>
+              </div>
+              {existingViewAlignGroups.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {existingViewAlignGroups.map((g) => (
+                    <Button
+                      key={g}
+                      type="button"
+                      variant={selectedAlignGroups.length === 1 && selectedAlignGroups[0] === g ? 'secondary' : 'outline'}
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      disabled={!canEdit}
+                      onClick={() => setNotesAlignGroup(g)}
+                      data-testid={`multi-note-align-group-pick-${g}`}
+                    >
+                      {g}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <FieldDescription>Aligns wrapped lines of these notes to their widest marker in this view while keeping each note independently editable.</FieldDescription>
+            </>
+          )}
         </Field>
       )}
       <Field>

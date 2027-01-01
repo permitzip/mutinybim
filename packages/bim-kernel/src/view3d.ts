@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectPictureSchema } from "./drawing/inline-picture";
 import { elementSolid, meshAabbCorners, planPointsOf, viewSolid3d } from "./drawing/solids";
 import { levelContentExtent, type Rect } from "./view-extents";
 import { canonicalJson } from "./canonical";
@@ -7,10 +8,11 @@ import { modelLevels, viewFloorMm } from "./levels";
 import { levelOf } from "./fields/providers/level-room";
 import { slabTopRange } from "./placement/slab-top";
 import { readSlabEdgeThickenings } from "./placement/slab-edge-thickening";
-import { componentBaseMm, storedComponentHeightMm } from "./elements/component-box";
+import { componentBaseMm, flatFinishSkin, storedComponentHeightMm } from "./elements/component-box";
 import { elementSlots, elementValues, freezeElements } from "./store";
 import { activePackSet } from "./packs/scope";
 import type { PackSet } from "./packs/set";
+import type { PhaseStanding } from "./organization/standing";
 import { aabbOf, type Aabb3, type Point3 } from "./math/point-bounds";
 import { VIEW_WALK_BEHIND_FEATURE, VIEW_WALK_WEAR_FEATURE, VIEW_WALKER_FEATURE, walkProfileNeedsWalker, walkProfileSchema, type WalkProfile } from "./walk/body";
 import type { DetailLevel, ViewProps } from "./documents";
@@ -96,6 +98,26 @@ export const cropBox3dSchema = z
 
 export const aabb3Schema = z.object({ min: point3, max: point3 }).strict();
 
+/** The position when the shutter was pressed, independent of a user's last camera in a view. */
+export const VIEW_WALK_PHOTO_FEATURE = "views:walk-photo";
+export const WALK_MAX_PITCH_RAD = 82 * Math.PI / 180;
+export const walkPhotoPoseSchema = z.object({
+  feetMm: walkPointSchema,
+  eyeHeightMm: z.number().finite().positive().max(20000),
+  yawRad: z.number().finite().min(-Math.PI).max(Math.PI),
+  pitchRad: z.number().finite().min(-WALK_MAX_PITCH_RAD).max(WALK_MAX_PITCH_RAD),
+  fovDeg: camera3dSchema.shape.fovDeg,
+  behind: z.boolean(),
+  flying: z.boolean(),
+  crouched: z.boolean(),
+}).strict();
+export type WalkPhotoPose = z.infer<typeof walkPhotoPoseSchema>;
+export const walkPhotoSchema = z.object({
+  pose: walkPhotoPoseSchema,
+  image: projectPictureSchema,
+}).strict();
+export type WalkPhoto = z.infer<typeof walkPhotoSchema>;
+
 /** A saved route in world millimetres. Checkpoints are on the walking surface. */
 export const VIEW_WALK_COURSE_FEATURE = "views:walk-course";
 export const walkCourseSchema = z.object({
@@ -148,6 +170,7 @@ export const view3dPropsShape = {
   camera3d: camera3dSchema,
   walkProfile: walkProfileSchema,
   walkCourse: walkCourseSchema,
+  walkPhoto: walkPhotoSchema,
   walkGame: walkGameSchema,
   cropBox3d: cropBox3dSchema,
   /** A person's working 3D view (their "{3D}"): the user id it belongs to. Not placed on sheets. */
@@ -324,7 +347,7 @@ export function boxPlanRect(box: CropBox3d): Rect {
 
 // ── Extents ──────────────────────────────────────────────────────────────────
 
-const NOT_MODEL = new Set<BimElement["kind"]>(["view", "view_template", "sheet", "viewport", "drawing_item", "level", "tag", "dimension"]);
+const NOT_MODEL = new Set<BimElement["kind"]>(["view", "view_template", "sheet", "sheet_set", "viewport", "drawing_item", "level", "tag", "dimension"]);
 
 function floorOf(model: ModelState, el: BimElement): number {
   return levelOf(model.elements, el)?.elevationMm ?? viewFloorMm(model, el.partition?.level) ?? 0;
@@ -336,15 +359,15 @@ function floorOf(model: ModelState, el: BimElement): number {
  * height), else at the floor. Physical studies can request solid bodies
  * only, so a symbol or path never stands in for a solid. A print fit
  * requests the bodies drawn at its detail, including floors and ceilings. */
-export function elementsAabb(model: ModelState, ids: readonly string[], options?: { readonly solidOnly?: boolean; readonly printedDetail?: DetailLevel }): Aabb3 | null {
+export function elementsAabb(model: ModelState, ids: readonly string[], options?: { readonly solidOnly?: boolean; readonly printedDetail?: DetailLevel; readonly standing?: PhaseStanding }): Aabb3 | null {
   const points: Point3[] = [];
   for (const id of ids) {
     const el = model.elements[id];
     if (!el || NOT_MODEL.has(el.kind) || ("deleted" in el && el.deleted) || (el.kind === "part" && el.planned !== undefined)) continue;
     const floor = floorOf(model, el);
     const solid = options?.printedDetail
-      ? viewSolid3d(model, el, floor, undefined, options.printedDetail)
-      : elementSolid(model, el, floor);
+      ? viewSolid3d(model, el, floor, options.standing, options.printedDetail)
+      : elementSolid(model, el, floor, "display", options?.standing);
     const before = points.length;
     for (const piece of solid?.pieces ?? []) points.push(...piece.r0, ...piece.r1);
     if (solid?.mesh) points.push(...meshAabbCorners(solid.mesh.positions));
@@ -440,6 +463,8 @@ function drawnBodyHeights(el: BimElement, floorMm: number): readonly [number, nu
     return Number.isFinite(lo) && Number.isFinite(hi) ? [lo, hi] : null;
   }
   if (el.kind === "component") {
+    const skin = flatFinishSkin(el, floorMm);
+    if (skin) return [skin.z0, skin.z1];
     const height = storedComponentHeightMm(el);
     if (height === null) return null;
     const base = floorMm + componentBaseMm(el);
@@ -786,6 +811,7 @@ export function boxFollowingPlanCrop(box: CropBox3d, crop: Rect): CropBox3d {
 /** Saved-3D-view fields on a view that is not a 3D view, as a refusal; null when fine. */
 export function view3dPropsProblem(viewType: ViewElement["viewType"], props: ViewProps): string | null {
   if (viewType === "three_d") return null;
+  if (props.walkPhoto) return "Only a 3D view can carry a walk photo.";
   if (props.walkCourse) return "Only a 3D view can carry a walk course.";
   if (props.walkGame) return "Only a 3D view can carry a walk game.";
   if (props.walkProfile) return "Only a 3D view can carry a walk profile.";

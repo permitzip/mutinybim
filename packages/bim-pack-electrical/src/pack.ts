@@ -1,3 +1,4 @@
+import { EQUIPMENT_RATING_PARAMETERS } from "./calc/equipment-ratings";
 /**
  * The Electrical add-on (namespace `electrical`, first-party, round 6): every
  * row the kernel's generic hubs, the calc registry and the agent host read
@@ -49,10 +50,21 @@ import { EXTRA_CONDUCTOR_PLAN, MODELED_CONDUIT_FILL_READ } from "./calc/modeled-
 import { RACEWAY_COST_READ } from "./calc/raceway-cost";
 import { ELECTRICAL_SCRIPT_READS } from "./script-reads";
 import { LOAD_SCENARIO_SHEET } from "./load-scenarios-sheet";
+import { ARC_FLASH_IEEE1584_SHEET } from "./calc/arc-flash-ieee1584-sheet";
+import { HARMONIC_DISTORTION_SHEET } from "./calc/harmonic-distortion-sheet";
+import { SOLAR_PV_NEC690_SHEET } from "./calc/solar-pv-nec690-sheet";
+import { GROUND_GRID_IEEE80_SHEET } from "./calc/ground-grid-ieee80-sheet";
+import { BATTERY_UPS_IEEE485_SHEET } from "./calc/battery-ups-sheet";
+import { MOTOR_STARTING_VD_TEMPLATE } from "./calc-sheets/motor-starting-vd";
+import { EVSE_EMS_NEC625_SHEET } from "./calc-sheets/evse-ems-nec625";
+import { NAC_VOLTAGE_DROP_SHEET } from "./calc-sheets/nac-voltage-drop";
 import { CONDUIT_FITTINGS } from "./conduit/fittings";
 import { declaredPoint, type KnownPoint } from "@permitzip/bim-pack/runtime";
 import { necRuleSets } from "./calc/aggregation-rules";
 import { ELECTRICAL_CALCS, PREVIEW_ELECTRICAL_CALCS } from "./calc/plugins";
+import { TRANSFORMER_SIZING_SHEET } from "./calc/transformer-sizing-sheet";
+import { LIGHTNING_NFPA780_SHEET } from "./calc/lightning-nfpa780-sheet";
+import { POWER_FACTOR_CAPACITOR_SHEET } from "./calc/power-factor-capacitor-sheet";
 import { conduitBoxes } from "./library/conduit-boxes";
 import { deviceProducts, earlierDeviceProducts } from "./library/device-products";
 import { gearProducts } from "./library/gear-products";
@@ -70,7 +82,12 @@ import { LIBRARY_ROWS_POINT, PARAMETER_SET_POINT, type PackParameterSet } from "
 import { ELECTRICAL_LAMPS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, ELECTRICAL_RADIANCE_EXPORT_TARGET, PHOTOMETRIC_GRID_ROW } from "./photometrics";
 import { EXPORT_TARGET_POINT } from "@permitzip/bim-kernel/formats";
 import { LIGHTING_SHEET_CHECK } from "./photometrics/sheet-check";
+import { LPD_COMPLIANCE_SHEET } from "./calc/lpd-compliance-sheet";
+import { GENERATOR_SIZING_SHEET } from "./calc/generator-sizing-sheet";
+import { CABLE_TRAY_NEC392_TEMPLATE } from "./calc-sheets/cable-tray-nec392";
+import { SELECTIVE_COORDINATION_SHEET } from "./calc/selective-coordination-sheet";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
+import { RACEWAY_INSTALLATION } from "./conduit/installation";
 import { STANDBY_ROLE_PARAMETERS } from "./connections/standby-role";
 import { ELECTRICAL_CONTROL_ZONE_PARAMETER_SET } from "./controls/values";
 import { ELECTRICAL_SUPPLY_PARAMETER_SET } from "./connections/host-supply";
@@ -361,9 +378,10 @@ const earlierStarters = supersededElectricalStarterTypes(BUILTIN_LIBRARY_VERSION
 const productBases = [...BUILTIN_PART_TYPES, ...electricalStarters];
 // Manufacturer options reference a specific starter revision. Keep the
 // original pair readable when both the mounting and reference id change.
-const priorMounts = earlierStarters.filter(entry => /^builtin:(equipment-connection-|meter-stack-)/.test(entry.id));
+const priorMounts = earlierStarters.filter(entry => /^builtin:(equipment-connection-|meter-stack-|transformer-|generator-|ats-)/.test(entry.id));
 const priorProducts = [...deviceProducts(priorMounts), ...gearProducts(priorMounts)];
 const fireAlarmStarters = fireAlarmStarterTypes(BUILTIN_LIBRARY_VERSION);
+
 const PART_TYPES: readonly BuiltinPartTypeRow[] = [
   ...electricalStarters.map((entry) => ({ entry })),
   ...deviceProducts(productBases).map((entry) => ({ entry })),
@@ -378,7 +396,7 @@ const PART_TYPES: readonly BuiltinPartTypeRow[] = [
 export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(DISCIPLINE_POINT, ELECTRICAL_DISCIPLINES),
   contribute(CLASS_POINT, ELECTRICAL_CLASSES),
-  contribute(PARAMETER_SET_POINT, [TRANSFORMER_PARAMETERS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, ELECTRICAL_DISCONNECT_PARAMETER_SET, ELECTRICAL_CONTROL_ZONE_PARAMETER_SET, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, STANDBY_ROLE_PARAMETERS, ELECTRICAL_SUPPLY_PARAMETER_SET]),
+  contribute(PARAMETER_SET_POINT, [TRANSFORMER_PARAMETERS, ELECTRICAL_PHOTOMETRICS_PARAMETER_SET, ELECTRICAL_DISCONNECT_PARAMETER_SET, ELECTRICAL_CONTROL_ZONE_PARAMETER_SET, ELECTRICAL_NODE_DEMAND_PARAMETER_SET, STANDBY_ROLE_PARAMETERS, ELECTRICAL_SUPPLY_PARAMETER_SET, RACEWAY_INSTALLATION, EQUIPMENT_RATING_PARAMETERS]),
   contribute(COMMAND_POINT, [SERVICE_LAYOUT_COMMAND, WALL_FACE_DEVICE_COPY_COMMAND]),
   contribute(NETWORK_ADAPTER_POINT, [ADAPTER]),
   contribute(EFFECT_SOURCE_POINT, [ELECTRICAL_EFFECTS]),
@@ -389,7 +407,25 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CONNECTION_FIELD_POINT, ELECTRICAL_CONNECTION_FIELDS),
   contribute(DIAGRAM_LAYOUT_POINT, [ONE_LINE_LAYOUT_ROW, CONTROLS_DIAGRAM_LAYOUT_ROW]),
   contribute(VIEW_GRAPHICS_POINT, [CIRCUIT_GRAPHICS_ROW, PHOTOMETRIC_GRID_ROW]),
-  contribute(CALC_SHEET_POINT, [LIGHTING_SHEET_CHECK, LOAD_SCENARIO_SHEET]),
+  contribute(CALC_SHEET_POINT, [
+    LIGHTING_SHEET_CHECK,
+    LOAD_SCENARIO_SHEET,
+    TRANSFORMER_SIZING_SHEET,
+    LPD_COMPLIANCE_SHEET,
+    GENERATOR_SIZING_SHEET,
+    ARC_FLASH_IEEE1584_SHEET,
+    HARMONIC_DISTORTION_SHEET,
+    SOLAR_PV_NEC690_SHEET,
+    GROUND_GRID_IEEE80_SHEET,
+    BATTERY_UPS_IEEE485_SHEET,
+    LIGHTNING_NFPA780_SHEET,
+    POWER_FACTOR_CAPACITOR_SHEET,
+    MOTOR_STARTING_VD_TEMPLATE,
+    EVSE_EMS_NEC625_SHEET,
+    CABLE_TRAY_NEC392_TEMPLATE,
+    NAC_VOLTAGE_DROP_SHEET,
+    SELECTIVE_COORDINATION_SHEET,
+  ]),
   contribute(LOAD_SECTION_POINT, [ELECTRICAL_LOAD_SECTION]),
   contribute(SERVICE_POINT, [...ELECTRICAL_SERVICE_ROWS, ...ELECTRICAL_PROFILE_SERVICE_ROWS, CONTROL_SERVICE, BATTERY_DC_SERVICE]),
   contribute(FITTING_FAMILY_POINT, [...ELECTRICAL_PROFILE_FITTINGS, ...CONDUIT_FITTINGS]),

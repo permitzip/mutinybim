@@ -11,17 +11,18 @@ import { chooseFitting, roomForFittings } from "./commands";
 import { coefficientTableSchema, entryIssue } from "./fittings/coefficients";
 import { ogeeLength, straightPiece, transitionSeat } from "./fittings/geometry";
 import { familyMismatch, fittingFamily, missingFittingFamilyWords, paramIssue, resolveFitting, resolveParams } from "./fittings/library";
-import { add3, dir3, dot3, len3, p3, round3, scale3, segmentAxis, sub3, unit3, withLink } from "./geometry";
+import { add3, dir3, dot3, isPlumbLeg, len3, p3, round3, scale3, segmentAxis, sub3, unit3, withLink } from "./geometry";
 import { lastResortFittingWords } from "./last-resort";
 import { RunPropagator, settleTransitionShifts, settledShiftWords } from "./propagate";
-import { branchClearance, runLabel } from "./validate";
+import { branchClearance, RUN_LEVEL_MM, runLabel } from "./validate";
 import { executePipeCommand, pipeCommandSchemas } from "./pipe/commands";
 import { pipeDesignSchema, serviceOf } from "./pipe/design";
 import { jointIssue, pipeFittingLabel, pipeParams } from "./pipe/families";
-import { shortestStraightMm } from "./pipe/geometry";
+import { shortestStraightMm, trappedTurnIssue } from "./pipe/geometry";
+import { isListedSlope } from "./pipe/turn-angles";
 import { runInsulationSchema, runSizingCriteriaSchema } from "./run-insulation";
 import { requireRunHeights, runHeightSchema } from "./run-height";
-import { DUCT_MATERIALS, FITTING_SLOTS, ROUTING_PIPE_HEADINGS_FEATURE, type CoefficientTable, type FittingChoice, type FittingSlot, type MepSystem, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize, type SystemDesign } from "./types";
+import { DUCT_MATERIALS, FITTING_SLOTS, AIR_RUN_DOMAIN, ROUTING_ANY_SLOPE_FEATURE, ROUTING_PIPE_HEADINGS_FEATURE, type CoefficientTable, type FittingChoice, type FittingSlot, type MepSystem, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize, type SystemDesign } from "./types";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
 
 /**
@@ -156,7 +157,7 @@ function swapFitting(model: ModelState, cmd: Extract<FittingCommand, { type: "sw
   const system = systemOf(working, f);
   const sizes = f.fittingType === "accessory" && main ? [main] : f.ports.map((p) => p.size);
   const baseFit = { fittingType: f.fittingType, domain: f.domain, sizes, systemKind: system.systemKind, ...(f.angleDeg !== undefined ? { angleDeg: f.angleDeg } : {}), ...(main ? { main } : {}) };
-  const why = familyMismatch(family, baseFit);
+  const why = familyMismatch(family, baseFit) ?? trappedTurnIssue(f, family);
   if (why) refuse("profile_incompatible", `The ${name} can't be a ${family.name}: ${why}`, [f.id]);
   const bad = paramIssue(family, cmd.params);
   if (bad) refuse("invalid_value", `${family.name}: ${bad}`, [f.id]);
@@ -418,7 +419,7 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
   if (system.design?.pipe?.planHeadings === "any" && !peerReads(ROUTING_PIPE_HEADINGS_FEATURE)) refuse("unsupported_geometry", "This model server does not store pipe plan headings yet", [system.id]);
   const freeHeading = arbitraryPipeHeadings(seg.domain, system.systemKind, system.design?.pipe?.planHeadings);
   const pure = level ? Math.abs(dh.z) < 1e-6 || Math.hypot(dh.x, dh.y) < 1e-6 : Math.abs(dh.z) < 1e-6 && (freeHeading || planOk(dh, workDeg));
-  if (!pure) refuse("unsupported_geometry", level ? `Offset ${name} either sideways or up / down, one at a time` : `A riser offsets level, east-west, north-south or at 45°`, [seg.id]);
+  if (!pure) refuse("unsupported_geometry", level ? `Offset ${name} either sideways or up / down, one at a time` : `${name} isn't level, so it offsets level, east-west, north-south or at 45°`, [seg.id]);
   const offsetChoice = style === "ogee" ? chooseFitting(system, "offset", seg.domain, [seg.size, seg.size], undefined, undefined) : null;
   const bend = typeof offsetChoice?.fields.params?.bend_angle_deg === "number" ? offsetChoice.fields.params.bend_angle_deg : 45;
   const along = style === "90" ? 0 : style === "45" ? dl : Math.round(ogeeLength(dl, bend) * 1000) / 1000;
@@ -444,6 +445,8 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
   }
 
   const tailId = newId(ctx, "s");
+  // The new pieces of a drain an import brought in too flat may stay as flat as it was.
+  const cameFlat = seg.provenance?.ifcSlopeAtImport === undefined ? {} : { provenance: { ifcSlopeAtImport: seg.provenance.ifcSlopeAtImport } };
   const port = (id: string, position: RunPoint, direction: RunPoint, link: { elementId: ElementId; port: string }): RunPort => ({ id, position: round3(position), direction: dir3(direction), size: seg.size, link });
   let headLink: { elementId: ElementId; port: string };
   let tailStartLink: { elementId: ElementId; port: string };
@@ -455,6 +458,11 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
   } else {
     const legVec = style === "90" ? d : add3(scale3(u, dl), d);
     const leg = unit3(legVec);
+    // Beside a sloping run the leg between the two bends takes a slope of its own, which an older app would refuse.
+    if (seg.domain === AIR_RUN_DOMAIN && Math.abs(legVec.z) >= RUN_LEVEL_MM && !isPlumbLeg(legVec) && !isListedSlope(legVec) && !peerReads(ROUTING_ANY_SLOPE_FEATURE)) {
+      const slope = (Math.asin(Math.abs(leg.z)) * 180) / Math.PI;
+      refuse("unsupported_geometry", `The piece between the two bends would slope at ${Math.round(slope * 10) / 10}°, and the model server or a connected app can't take a run at that slope yet. Update it, or offset ${name} with 90° bends`, [seg.id]);
+    }
     const angle = style === "90" ? 90 : 45;
     const e1 = newId(ctx, "f");
     const midId = newId(ctx, "s");
@@ -471,7 +479,7 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
       ...chooseFitting(system, "elbow", seg.domain, [seg.size], angle, undefined).fields,
     });
     put(ctx, elbow(e1, P, port("a", P, scale3(u, -1), { elementId: seg.id, port: "end" }), port("b", P, leg, { elementId: midId, port: "start" })));
-    put(ctx, { ...base, ...(seg.values ? { values: seg.values } : {}), id: midId, kind: "run_segment", start: P, end: Q, size: seg.size, links: { start: { elementId: e1, port: "b" }, end: { elementId: e2, port: "a" } }, branches: [], flow: 0 });
+    put(ctx, { ...base, ...(seg.values ? { values: seg.values } : {}), ...cameFlat, id: midId, kind: "run_segment", start: P, end: Q, size: seg.size, links: { start: { elementId: e1, port: "b" }, end: { elementId: e2, port: "a" } }, branches: [], flow: 0 });
     put(ctx, elbow(e2, Q, port("a", Q, scale3(leg, -1), { elementId: midId, port: "end" }), port("b", Q, u, { elementId: tailId, port: "start" })));
     headLink = { elementId: e1, port: "a" };
     tailStartLink = { elementId: e2, port: "b" };
@@ -481,6 +489,7 @@ function jog(ctx: JogContext, seg: RunSegment, s: number, d: RunPoint, style: Of
     ...base,
     ...(seg.values ? { values: seg.values } : {}),
     ...(seg.widthAxis ? { widthAxis: seg.widthAxis } : {}),
+    ...cameFlat,
     id: tailId,
     kind: "run_segment",
     start: Q,

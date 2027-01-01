@@ -33,7 +33,7 @@ export function walkKeyOf(code: string): WalkKey | null {
 
 /** A focused control that has its own use for the arrow keys, or a dialog over the view. */
 export function arrowsBelongTo(target: EventTarget | null): boolean {
-  return typeof Element !== "undefined" && target instanceof Element && target.closest('[role="slider"], [role="separator"], [role="listbox"], [role="combobox"], [role="tree"], [role="grid"], [role="menu"], [role="menubar"], [role="tablist"], [role="radiogroup"], [role="dialog"], [role="alertdialog"]') !== null;
+  return typeof Element !== "undefined" && target instanceof Element && target.closest('[role="toolbar"], [role="spinbutton"], [role="treegrid"], [role="slider"], [role="separator"], [role="listbox"], [role="combobox"], [role="tree"], [role="grid"], [role="menu"], [role="menubar"], [role="tablist"], [role="radiogroup"], [role="dialog"], [role="alertdialog"]') !== null;
 }
 
 export type LookKey = "left" | "right" | "up" | "down";
@@ -44,6 +44,13 @@ const LOOK_KEYS: ReadonlyMap<string, LookKey> = new Map([
 /** Which way a pressed arrow key turns the eyes in a walk; null for any other key. */
 export function lookKeyOf(code: string): LookKey | null {
   return LOOK_KEYS.get(code) ?? null;
+}
+
+/** A dialog owns its keys even when the focused control is a button. */
+export function dialogOwnsWalkKey(event: KeyboardEvent): boolean {
+  const target = event.target;
+  return event.isComposing || (typeof Element !== "undefined" && target instanceof Element &&
+    target.closest('dialog[open], [role="dialog"], [role="alertdialog"]') !== null);
 }
 
 /**

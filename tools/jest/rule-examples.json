@@ -1,4 +1,11 @@
 {
+  "packages/bim-pack-geotech/__tests__/geotech-pack.test.ts": [
+    "geotech.boring_name_shared",
+    "geotech.boring_not_placed"
+  ],
+  "packages/bim-script/__tests__/linked-ifc-fixture-converter-834.test.ts": [
+    "linked-copy-delta"
+  ],
   "packages/bim-pack-plumbing/__tests__/water-straight-drop.test.ts": [
     "water-straight-drop"
   ],
@@ -111,8 +118,16 @@
   "packages/bim-lint/__tests__/client-layout.test.ts": [
     "client-layout-drift"
   ],
+  "packages/bim-lint/__tests__/constructability-ruleset.test.ts": [
+    "ceiling-no-structure-above",
+    "floor-opening-no-edge-framing",
+    "unsupported-run"
+  ],
   "packages/bim-lint/__tests__/duplicate-footprint.test.ts": [
     "duplicate-footprint"
+  ],
+  "packages/bim-lint/__tests__/submittal-missing-2303.test.ts": [
+    "submittal-missing"
   ],
   "packages/bim-lint/__tests__/envelope-lint.test.ts": [
     "envelope-missing-space-height",
@@ -128,12 +143,16 @@
   ],
   "packages/bim-lint/__tests__/j9-connector-rules.test.ts": [
     "connector-end-type-mismatch",
+    "connector-misplaced",
     "connector-service-mismatch",
     "connector-shape-size-mismatch",
     "connector-touching-not-joined"
   ],
   "packages/bim-lint/__tests__/electrical-plan-symbol.test.ts": [
     "electrical-plan-symbol-review"
+  ],
+  "packages/bim-lint/__tests__/wall-control-host.test.ts": [
+    "wall-control-host"
   ],
   "packages/bim-lint/__tests__/wall-receptacle-host.test.ts": [
     "wall-receptacle-host"
@@ -177,6 +196,9 @@
   "packages/bim-lint/__tests__/r4e-electrical-checks.test.ts": [
     "aic-below-available",
     "ocpd-ignitable-material"
+  ],
+  "packages/bim-lint/__tests__/label-outside-room.test.ts": [
+    "label-outside-room"
   ],
   "packages/bim-lint/__tests__/rules.test.ts": [
     "buried-equipment",
@@ -248,6 +270,9 @@
     "architecture.stair_headroom",
     "architecture.stair_riser_tread",
     "architecture.stair_width"
+  ],
+  "packages/bim-pack-architecture/__tests__/stair-blocked.test.ts": [
+    "architecture.stair_blocked"
   ],
   "packages/bim-pack-architecture/__tests__/continuous-surface-split.test.ts": [
     "architecture.continuous_surface_split"
@@ -411,6 +436,9 @@
   "packages/bim-pack-plumbing/__tests__/issue-1128-venting-scans-once.test.ts": [
     "unvented-fixture-trap"
   ],
+  "packages/bim-pack-plumbing/__tests__/large-drain-slope.test.ts": [
+    "large-drain-flat-slope"
+  ],
   "packages/bim-pack-plumbing/__tests__/p12-394-dfu-over-180.test.ts": [
     "drain-over-drainage-units"
   ],
@@ -449,6 +477,9 @@
   ],
   "packages/bim-pack-structural/__tests__/c5x-two-bay-frame.test.ts": [
     "struct.footing_unsupported"
+  ],
+  "packages/bim-pack-structural/__tests__/cfs-building-kit.test.ts": [
+    "struct.cfs_wall_path_loads"
   ],
   "packages/bim-pack-structural/__tests__/cfs-floor-framing.test.ts": [
     "struct.cfs_deck_clash"
@@ -537,5 +568,17 @@
   ],
   "packages/bim-pack-architecture/__tests__/opening-rating-rule.test.ts": [
     "architecture.opening_rating_below_wall"
+  ],
+  "packages/bim-pack-architecture/__tests__/fall-hazards.test.ts": [
+    "architecture.fall_hazard"
+  ],
+  "packages/bim-lint/__tests__/saved-operations.test.ts": [
+    "saved-operation-blocked"
+  ],
+  "packages/bim-script/__tests__/serviceability-policy-context.test.ts": [
+    "struct.beam_serviceability"
+  ],
+  "packages/bim-pack-architecture/__tests__/building-starters.test.ts": [
+    "starter-assumed-values"
   ]
 }

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The D102 resize note and the fire rating note on Showcase sheet A-103 print in
+ * The D102 resize, room identity and fire rating notes on Showcase sheet A-103 print in
  * clear space: off every view and schedule frame, and off everything else the
  * sheet prints.
  *
@@ -37,6 +37,7 @@ const showcase = createShowcaseDemoModel("showcase-a103-resize-note");
 
 it.each([
   ["note-a103-resize", "imperial"], ["note-a103-resize", "metric"],
+  ["note-a103-room-identity", "imperial"], ["note-a103-room-identity", "metric"],
   ["note-a103-rating-durations", "imperial"], ["note-a103-rating-durations", "metric"],
 ] as const)("%s is clear of everything else on A-103 in %s", (noteId, units) => {
   const model = showcaseInUnits(showcase, units);
@@ -70,6 +71,7 @@ it.each([
 // A-1170: two walls, two doors, and three windows including the one left on Level 1.
 // A-1171: four walls, a door and a window on Level 1, the core wall on Level 2, and the three walls and two openings copied.
 // A-1173: a wall and a door on Level 1, and both copied.
+// A-1175: one shortened wall and the new door that cuts through a panel.
 it.each([
   ["A-1170", "a1170-", 7, "imperial"],
   ["A-1170", "a1170-", 7, "metric"],
@@ -77,6 +79,8 @@ it.each([
   ["A-1171", "a1171-", 12, "metric"],
   ["A-1173", "a1173-", 4, "imperial"],
   ["A-1173", "a1173-", 4, "metric"],
+  ["A-1175", "a1175-", 2, "imperial"],
+  ["A-1175", "a1175-", 2, "metric"],
 ] as const)("keeps the isolated %s walls and openings (%s, %i) out of the building schedules in %s", (_sheet, prefix, count, units) => {
   const model = showcaseInUnits(showcase, units);
   const study = Object.values(model.elements)

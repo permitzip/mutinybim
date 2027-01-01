@@ -1,3 +1,5 @@
+import { IPC_DRAIN_SLOPES } from "../../calc/plumbing/drain-slopes";
+import { isIpc2021Basis } from "@permitzip/bim-calc";
 import { z } from "zod";
 import { PIPE_DEMAND_CURVES, PIPE_SIZING_MODES, SYSTEM_KINDS, systemKindSchema, type PipeDemandCurve, type PipeSizingMode, type SystemKind } from "@permitzip/bim-kernel";
 
@@ -167,11 +169,11 @@ export const plumbingCodeRulesSchema = z
       .object({
         /** Max horizontal cleanout spacing (ft) for >= 4" drains (default 100 ft). */
         maxSpacingFt: z.number().finite().positive().max(1000).optional(),
-        /** Max horizontal cleanout spacing (ft) for <= 3" drains (default 50 ft). */
+        /** Max horizontal cleanout spacing (ft) for <= 3" drains (IPC/VPC 2021 default 100 ft). */
         maxSpacingSmallDrainFt: z.number().finite().positive().max(1000).optional(),
         /** Optional per-size spacing bands (overrides maxSpacingFt / maxSpacingSmallDrainFt). */
         spacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
-        /** Cumulative horizontal change of direction before a cleanout is required (deg; IPC 708.1.4 default 45°, UPC 707.4 135°). */
+        /** Explicit cumulative turn limit (degrees). Without an override IPC/VPC 2021 708.1.4 tests each turn separately. */
         maxDirectionChangeDeg: z.number().finite().positive().max(360).optional(),
         /** One cleanout serves every change of direction within this developed length after it (ft; IPC 708.1.4 default 40). */
         directionChangeRunFt: z.number().finite().nonnegative().max(1000).optional(),
@@ -221,6 +223,8 @@ export const plumbingCodeRulesSchema = z
         trapArmMaxFallDiameters: z.number().finite().positive().max(100).optional(),
         /** Back-to-back water closets on a double sanitary tee pattern (IPC 706.3 exception, 2018 and 2021): the least horizontal developed length (in.) from each closet outlet to the fitting that lets them share one (default 18). 0: no such exception, as where the adopted code has none. */
         backToBackWcMinIn: z.number().finite().min(0).max(240).optional(),
+        /** Pumping-action discharge on a short-pattern double sanitary tee (IPC 706.3): prohibit pumped fixtures, appliances or lifted runs from discharging into a short-pattern double sanitary tee (default true). Set false where the adopted code allows it. */
+        doubleSanitaryTeeProhibitPumped: z.boolean().optional(),
         /** Fixture outlet to trap weir (IPC 1002.1): the most vertical drop (in.) read as the fixture's tailpiece ahead of its trap (default 24). */
         fixtureOutletToTrapMaxIn: z.number().finite().min(0).max(240).optional(),
         /** Horizontal wet vent (IPC 912.2.1): the most wet-vented fixture drains upstream of the dry-vented fixture drain connection (default 1). */
@@ -295,6 +299,7 @@ export interface ResolvedPlumbingCodeRules {
     readonly trapToVentMaxFtByTrapIn: Readonly<Record<string, number>>;
     readonly trapArmMaxFallDiameters: number;
     readonly backToBackWcMinIn: number;
+    readonly doubleSanitaryTeeProhibitPumped: boolean;
     readonly fixtureOutletToTrapMaxIn: number;
     readonly wetVentMaxUpstreamFixtures: number;
     readonly dryVentMinRiseAboveFloodRimIn: number;
@@ -322,9 +327,9 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
   configured: false,
   cleanouts: {
     maxSpacingFt: 100,
-    maxSpacingSmallDrainFt: 50,
+    maxSpacingSmallDrainFt: 100,
     spacingBySize: [
-      { maxNominalIn: 3, spacingFt: 50 },
+      { maxNominalIn: 3, spacingFt: 100 },
       { maxNominalIn: 1000, spacingFt: 100 },
     ],
     maxDirectionChangeDeg: 45,
@@ -348,8 +353,9 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
     // IPC Table 909.1 (the same rows as `ipcTables.TABLE_909_1` in bim-calc; a test holds the two together).
     trapToVentMaxFtByTrapIn: { "1.25": 5, "1.5": 6, "2": 8, "3": 12, "4": 16 },
     trapArmMaxFallDiameters: 1,
-    // IPC 706.3 exception (2018, 2021).
+    // IPC 706.3 exception (2018, 2021) and pumping-action discharge prohibition.
     backToBackWcMinIn: 18,
+    doubleSanitaryTeeProhibitPumped: true,
     fixtureOutletToTrapMaxIn: 24,
     wetVentMaxUpstreamFixtures: 1,
     dryVentMinRiseAboveFloodRimIn: 6,
@@ -366,11 +372,7 @@ export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
     maxStaticPressurePsi: 80,
   },
   drainage: {
-    minSlopes: [
-      { maxNominalIn: 2.5, inPerFt: 0.25 },
-      { maxNominalIn: 6, inPerFt: 0.125 },
-      { maxNominalIn: 1000, inPerFt: 0.0625 },
-    ],
+    minSlopes: IPC_DRAIN_SLOPES,
     vtrIntakeHorizClearanceFt: 10,
     vtrIntakeVertClearanceFt: 3,
   },
@@ -406,7 +408,7 @@ export const plumbingSettingsEntrySchema = z
     dhwrBySystem: z.record(z.string().min(1).max(200), dhwrDesignSchema).optional(),
     /** Flat cleanout spacing override (ft), overrides cleanoutSpacingBySize when set. */
     cleanoutSpacingFt: z.number().finite().positive().max(1000).optional(),
-    /** Per-size horizontal drain cleanout spacing bands (default 50 ft <= 3", 100 ft >= 4"). */
+    /** Per-size horizontal drain cleanout spacing bands (IPC/VPC 2021 default 100 ft for all sizes). */
     cleanoutSpacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
     /** Project/firm-configurable plumbing code compliance rule thresholds (IPC, UPC, state, or firm standards). */
     codeRules: plumbingCodeRulesSchema.optional(),
@@ -450,23 +452,20 @@ export function drainSlopeEditionDefaults(codeBasis: string): readonly DrainMinS
 export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry | null | undefined): ResolvedPlumbingCodeRules {
   const cr = entry?.codeRules;
   const configured = Boolean(cr || entry?.cleanoutSpacingFt !== undefined || entry?.cleanoutSpacingBySize !== undefined);
+  const codeBasis = cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis;
   const maxSpacingFt = cr?.cleanouts?.maxSpacingFt ?? entry?.cleanoutSpacingFt ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingFt;
   const maxSpacingSmallDrainFt =
     cr?.cleanouts?.maxSpacingSmallDrainFt ??
     (cr?.cleanouts?.maxSpacingFt !== undefined || entry?.cleanoutSpacingFt !== undefined
       ? maxSpacingFt
-      : DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt);
+      : isIpc2021Basis(codeBasis) ? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt : 50);
   const spacingBySize: readonly CleanoutSpacingBand[] =
     cr?.cleanouts?.spacingBySize ??
-    entry?.cleanoutSpacingBySize ??
-    (cr?.cleanouts?.maxSpacingFt !== undefined || cr?.cleanouts?.maxSpacingSmallDrainFt !== undefined || entry?.cleanoutSpacingFt !== undefined
-      ? [
-          { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
-          { maxNominalIn: 1000, spacingFt: maxSpacingFt },
-        ]
-      : DEFAULT_PLUMBING_CODE_RULES.cleanouts.spacingBySize);
+    entry?.cleanoutSpacingBySize ?? [
+      { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
+      { maxNominalIn: 1000, spacingFt: maxSpacingFt },
+    ];
 
-  const codeBasis = cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis;
   return {
     codeBasis,
     configured,
@@ -499,6 +498,7 @@ export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry |
       trapToVentMaxFtByTrapIn: cr?.venting?.trapToVentMaxFtByTrapIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.trapToVentMaxFtByTrapIn,
       trapArmMaxFallDiameters: cr?.venting?.trapArmMaxFallDiameters ?? DEFAULT_PLUMBING_CODE_RULES.venting.trapArmMaxFallDiameters,
       backToBackWcMinIn: cr?.venting?.backToBackWcMinIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.backToBackWcMinIn,
+      doubleSanitaryTeeProhibitPumped: cr?.venting?.doubleSanitaryTeeProhibitPumped ?? DEFAULT_PLUMBING_CODE_RULES.venting.doubleSanitaryTeeProhibitPumped,
       fixtureOutletToTrapMaxIn: cr?.venting?.fixtureOutletToTrapMaxIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.fixtureOutletToTrapMaxIn,
       wetVentMaxUpstreamFixtures: cr?.venting?.wetVentMaxUpstreamFixtures ?? DEFAULT_PLUMBING_CODE_RULES.venting.wetVentMaxUpstreamFixtures,
       dryVentMinRiseAboveFloodRimIn: cr?.venting?.dryVentMinRiseAboveFloodRimIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.dryVentMinRiseAboveFloodRimIn,

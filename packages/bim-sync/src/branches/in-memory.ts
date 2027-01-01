@@ -2,6 +2,9 @@ import {
   asBranchState,
   branchAcceptsEdits,
   branchClosedMessage,
+  branchModelId,
+  coordinationPolicyOf,
+  MAIN_LINE_ID,
   openRebaseChild,
   branchWriteRefusal,
   forkState,
@@ -17,6 +20,7 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   assertLineageAncestry,
+  commonAncestor,
   lineageChain,
   lineageLookup,
   lineageModelId,
@@ -31,10 +35,12 @@ import { InMemoryCommitStore } from "../store";
 import { SavedInMemoryCommitStore } from "../saved-store";
 import { branchHistory, lazyHistory, storeHistory, type HistoryReader, type MergeFork } from "./history";
 import { computeBranchRebase } from "./rebase";
-import { receivedReader } from "./received";
+import { carryingBranches, receivedReader } from "./received";
 import { BranchRefusal, InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
-import { BranchService } from "./service";
+import { InMemoryCoordinationStore, type InMemoryCoordinationSnapshot } from "./coordination-store";
+import { BranchService, type ReopenReview } from "./service";
 import type { BranchMergeIntoHost } from "./merge-into";
+import type { BranchReverseMergeHost } from "./reverse-merge";
 import type { MergeApprovalSource, MergeSides } from "../merge/engine";
 import { sequencerLander } from "../merge/lander";
 import { mergeSessionHandler } from "../merge/session";
@@ -47,7 +53,10 @@ import { LineageService, lineageActKey, type LineageActRecorder } from "../linea
 /** A host with authenticated sessions can bind the shared merge handler to
  * each branch, recheck grants before each landing and persist its receipt. */
 export type InMemoryMergeSession = (input: {
-  readonly sides: () => Promise<MergeSides>;
+  /** Merge sides for the default parent/re-parented line, or for a sibling branch from the same parent (#1436). */
+  readonly sides: (targetId?: string | null) => Promise<MergeSides>;
+  /** The sequencer receiving a reviewed merge: the default parent line, or a pinned sibling branch (#1436). */
+  readonly target: (targetId?: string | null) => Promise<Sequencer | null>;
   readonly branchModelId: string;
   readonly branch: Sequencer;
   /**
@@ -89,6 +98,7 @@ export class InMemoryLineageActs implements LineageActRecorder {
 }
 
 export interface InMemoryLineageOptions {
+  readonly reopenReview?: ReopenReview;
   /** Hosts that refuse incomplete setups also check edits and rebases on this server. */
   readonly modelSetupGate?: ModelSetupGate;
   /** Where the files of part types a model doesn't have yet come from, for Main and its copies (`Sequencer.setFileBringer`). */
@@ -126,6 +136,8 @@ export interface InMemoryHostSnapshot {
   readonly registry: InMemoryRegistrySnapshot;
   /** Each copy's own changesets since its fork, by copy model id. */
   readonly copies: Readonly<Record<string, readonly Changeset[]>>;
+  /** #2793: model-level cross-branch coordination state (outside branch revisions). */
+  readonly coordination?: InMemoryCoordinationSnapshot;
 }
 
 /**
@@ -148,6 +160,7 @@ export class InMemoryBranchHost {
   private constructor(
     readonly main: ServedModel,
     readonly registry: InMemoryBranchRegistry,
+    readonly coordination: InMemoryCoordinationStore,
     private readonly hubOptions: Omit<HubOptions, "branches">,
     /** Who is responsible and who approved (the host's records). Absent: branches don't serve merges. */
     private readonly mergeSource: MergeApprovalSource | InMemoryMergeSession | null,
@@ -169,6 +182,7 @@ export class InMemoryBranchHost {
     sequencer.setWriteGate(write => branchWriteRefusal(pullRuleFor(lineageOptions.pullRules?.(), ROOT_LINEAGE_ID), write));
     const registry = new InMemoryBranchRegistry(undefined, restored?.registry,
       persistence ? (snapshot, replacement) => host.saveRecords(snapshot, replacement) : undefined);
+    const coordination = new InMemoryCoordinationStore(undefined, restored?.coordination);
     const modelId = restored ? restored.main.head.modelId : initial.modelId;
     const served: { host: InMemoryBranchHost | null } = { host: null };
     const historyOfBranch = async (branchId: string) => {
@@ -181,13 +195,31 @@ export class InMemoryBranchHost {
       const opened = await h.line(branchId);
       return { history: opened.history, branch };
     };
-    const service = new BranchService({ modelId, registry, history: storeHistory(store), historyOfBranch, head: () => sequencer.head(), mergeInto: InMemoryBranchHost.mergeIntoVia(served) });
+    const service = new BranchService({
+      coordinationElements: (id, ids) => host.coordinationElements(id, ids),
+      modelId, registry, coordination, history: storeHistory(store), historyOfBranch, head: () => sequencer.head(), mergeInto: InMemoryBranchHost.mergeIntoVia(served), reverseMerge: InMemoryBranchHost.reverseMergeVia(served),
+      // A separate review book must retire stale approvals or refuse to reopen.
+      ...(mergeSource || lineageOptions.reopenReview ? { reopenReview: lineageOptions.reopenReview ?? null } : {}),
+    });
     const lineages = InMemoryBranchHost.lineageService(modelId, ROOT_LINEAGE_ID, registry, served, lineageOptions);
     const hub = new SyncHub(sequencer, { ...hubOptions, branches: service, lineages });
-    const host: InMemoryBranchHost = new InMemoryBranchHost({ store, sequencer, hub, opened: null }, registry, hubOptions, mergeSource, lineageOptions, persistence);
+    const host: InMemoryBranchHost = new InMemoryBranchHost({ store, sequencer, hub, opened: null }, registry, coordination, hubOptions, mergeSource, lineageOptions, persistence);
     served.host = host;
     for (const [modelId, own] of Object.entries(restored?.copies ?? {})) host.ownLog.set(modelId, own);
-    sequencer.onCommit(() => host.changed("edit"));
+    sequencer.onCommit((changeset) => {
+      host.changed("edit");
+      void sequencer.head().then((afterModel) => {
+        const policy = coordinationPolicyOf(afterModel.settings);
+        return coordination.recordModelCommit(modelId, {
+          sourceBranchId: MAIN_LINE_ID,
+          sourceBranchName: "Main",
+          changeset,
+          afterModel,
+          allowInferred: policy.allowInferredNotices,
+        });
+      }).catch((err: unknown) => console.error("[bim-sync] coordination commit tracking on Main failed", { modelId, err }));
+    });
+    coordination.onChange(() => host.changed("records"));
     registry.onStored(() => {
       host.pendingRecords = null;
       host.recordsGeneration++;
@@ -222,7 +254,8 @@ export class InMemoryBranchHost {
         copies[ref.modelId] = replacement?.id === ref.modelId ? replacement.history : await this.ownChanges(ref);
       }
       // A rebase may have landed during an asynchronous history read. Never mix generations.
-      if (generation === this.recordsGeneration) return { main: this.main.store.headWithHistory(), registry, copies };
+      const coordination = this.coordination.snapshot();
+      if (generation === this.recordsGeneration) return { main: this.main.store.headWithHistory(), registry, copies, ...(Object.keys(coordination).length > 0 ? { coordination } : {}) };
     }
   }
 
@@ -292,6 +325,57 @@ export class InMemoryBranchHost {
           mainHead: targetHead,
           sourceRevision,
         });
+      },
+    };
+  }
+
+  /** #1488: reviewed merge reversal creates a new open branch forked from Main and lands the reversal commit on that branch only. */
+  private static reverseMergeVia(served: { host: InMemoryBranchHost | null }): BranchReverseMergeHost {
+    const hostOf = (): InMemoryBranchHost => {
+      if (!served.host) throw new Error("The copy host isn't started yet.");
+      return served.host;
+    };
+    return {
+      mainLine: () => hostOf().line(ROOT_LINEAGE_ID),
+      createReversalBranch: async ({ name, baseRevision, settings, actor, managerRequired, plan, label, recheck }) => {
+        const host = hostOf();
+        const refused = await recheck();
+        if (refused) return { ok: false, message: refused };
+        const base = await host.baseModelId();
+        const branch = await host.registry.create({
+          baseModelId: base,
+          name,
+          baseRevision,
+          createdBy: actor.id,
+          ...(settings ? { settings } : {}),
+        });
+        const opened = await host.open(branch.modelId);
+        if (!opened) {
+          await host.registry.close(branch.modelId).catch(() => {});
+          return { ok: false, message: `Reversal branch "${branch.name}" couldn't be opened right now. Try again.` };
+        }
+        const landed = await sequencerLander({
+          sequencer: opened.sequencer,
+          actor,
+          managerRequired,
+          branchModelId: base,
+          recheck,
+          reversalBranchInit: true,
+        }).land({
+          writes: plan.writes,
+          add: plan.addConnections,
+          remove: plan.removeConnections,
+          label,
+          discipline: "branch",
+          ...(plan.settings ? { settings: plan.settings } : {}),
+          mainHead: baseRevision,
+          reversesRevision: plan.target.revision,
+        });
+        if (!landed.ok) {
+          await host.registry.close(branch.modelId).catch(() => {});
+          return { ok: false, message: landed.message };
+        }
+        return { ok: true, branch, branchHead: landed.revision };
       },
     };
   }
@@ -370,6 +454,45 @@ export class InMemoryBranchHost {
       for (const el of cs.elements) out.set(el.id, head.elements[el.id] ?? el);
     }
     return [...out.values()];
+  }
+
+  /** Resolve watched ids without opening every dormant copy after a restart. */
+  private async coordinationElements(id: string, ids: readonly string[]) {
+    const base = await this.baseModelId();
+    const source = id === MAIN_LINE_ID ? base : branchModelId(base, id);
+    const open = await this.ifOpen(source);
+    if (open) {
+      const head = await open.sequencer.head();
+      return Object.fromEntries(ids.map(key => [key, head.elements[key] ?? null]));
+    }
+    const chain = await this.chainOf(source);
+    if (!chain) throw new Error("The coordination source is unavailable.");
+    const found = new Map<string, BimElement | null>();
+    const wanted = new Set(ids);
+    let at: number | undefined;
+    for (const { lineage } of chain) {
+      const pin = lineage.parent?.revision;
+      if (at !== undefined && pin !== undefined && at <= pin) continue;
+      const modelId = lineageModelId(base, lineage);
+      const served = await this.ifOpen(modelId);
+      if (served) {
+        const history = storeHistory(served.store);
+        const rest = await history.elementsAt(at ?? await history.headRevision(), [...wanted]);
+        return { ...rest, ...Object.fromEntries(found) };
+      }
+      // The newest edit of a watched id wins. Inherit the rest at this copy's pin.
+      const own = this.ownLog.get(modelId) ?? [];
+      for (let i = own.length - 1; i >= 0 && wanted.size; i--) {
+        const edit = own[i];
+        if (!edit) throw new Error("The coordination history is incomplete.");
+        if (at !== undefined && edit.revision > at) continue;
+        for (const el of edit.elements) if (wanted.delete(el.id)) found.set(el.id, el);
+        for (const key of edit.removedIds ?? []) if (wanted.delete(key)) found.set(key, null);
+      }
+      if (!wanted.size) break;
+      at = pin;
+    }
+    return Object.fromEntries(found);
   }
 
   /** A copy's line (its head and its history over its whole chain). */
@@ -494,7 +617,20 @@ export class InMemoryBranchHost {
     // current record for the first welcome and subscribe in the same turn.
     const ref = this.registry.getNow(modelId);
     if (!ref || ref.baseModelId !== base) return null;
-    sequencer.onCommit(() => this.changed("edit"));
+    sequencer.onCommit((changeset) => {
+      this.changed("edit");
+      void Promise.all([sequencer.head(), this.main.sequencer.head()]).then(([afterModel, mainHeadModel]) => {
+        const policy = coordinationPolicyOf(mainHeadModel.settings);
+        const currentRef = this.registry.getNow(modelId) ?? ref;
+        return this.coordination.recordModelCommit(base, {
+          sourceBranchId: currentRef.branchId,
+          sourceBranchName: currentRef.name,
+          changeset,
+          afterModel,
+          allowInferred: policy.allowInferredNotices,
+        });
+      }).catch((err: unknown) => console.error("[bim-sync] coordination commit tracking on branch failed", { modelId, err }));
+    });
     if (this.lineageOptions.bringFiles) sequencer.setFileBringer(this.lineageOptions.bringFiles);
     if (this.lineageOptions.modelSetupGate) sequencer.setModelSetupGate(this.lineageOptions.modelSetupGate);
     const rule = () => pullRuleFor(this.lineageOptions.pullRules?.(), ref.branchId);
@@ -520,6 +656,8 @@ export class InMemoryBranchHost {
     const service = new BranchService({
       modelId,
       registry: this.registry,
+      coordination: this.coordination,
+      coordinationElements: (id, ids) => this.coordinationElements(id, ids),
       history: ownHistory,
       main: parentHistory,
       historyOfBranch: async (branchId: string) => {
@@ -533,6 +671,7 @@ export class InMemoryBranchHost {
       head: () => sequencer.head(),
       mainHead: () => this.main.sequencer.head(),
       mergeInto: InMemoryBranchHost.mergeIntoVia({ host: this }),
+      reverseMerge: InMemoryBranchHost.reverseMergeVia({ host: this }),
       rebaseReparents: true,
       rebase: (who, resolutions) =>
         sequencer.serialize(async () => {
@@ -628,24 +767,108 @@ export class InMemoryBranchHost {
         }),
     });
     const source = this.mergeSource;
-    // A merge compares with and lands on the line this copy merges into now: its parent, or the line the parent merged into.
-    const sides = async (): Promise<MergeSides> => {
+    const siblingTargetRows = (targetId: string) => {
+      const rows = this.registry.rowsNow(base);
+      const sourceRow = rows.find((r) => r.lineage.id === here.lineage.id);
+      const targetRow = rows.find((r) => r.lineage.id === targetId);
+      const sourceParent = sourceRow?.lineage.parent;
+      const targetParent = targetRow?.lineage.parent;
+      if (!sourceRow || !targetRow || !sourceParent || !targetParent || targetRow.lineage.id === sourceRow.lineage.id) return null;
+      if (targetParent.lineageId !== sourceParent.lineageId) return null;
+      return { rows, sourceRow, targetRow, sourceParentId: sourceParent.lineageId, targetParentId: targetParent.lineageId };
+    };
+    const withParentId = (branch: BranchRef, parentLineageId: string): BranchRef => {
+      if (parentLineageId === ROOT_LINEAGE_ID) {
+        if (branch.parentBranchId === undefined) return branch;
+        const { parentBranchId: _drop, ...rest } = branch;
+        return rest;
+      }
+      return { ...branch, parentBranchId: parentLineageId };
+    };
+    // A merge compares with and lands on the line this copy merges into now: its parent, the line the parent merged into, or an explicit sibling branch (#1436).
+    const sides = async (requestedTargetId?: string | null): Promise<MergeSides> => {
       const { target, fork } = where();
-      return { branch: service.current() ?? ref, mainHistory: await targetHistory(target.lineage.id), branchHistory: ownHistory, branchHead: await sequencer.head(), received, ...(fork ? { fork } : {}) };
+      const defaultTargetId = target.lineage.parent ? target.lineage.id : null;
+      if (requestedTargetId === undefined || requestedTargetId === defaultTargetId) {
+        return { branch: service.current() ?? ref, mainHistory: await targetHistory(target.lineage.id), branchHistory: ownHistory, branchHead: await sequencer.head(), received, ...(fork ? { fork } : {}) };
+      }
+      if (requestedTargetId === null) {
+        throw new BranchRefusal("Main is not the destination for this branch.");
+      }
+      const match = siblingTargetRows(requestedTargetId);
+      if (!match) {
+        throw new BranchRefusal("Choose an open sibling branch from the same parent.");
+      }
+      const { rows, targetRow, sourceParentId, targetParentId } = match;
+      const [liveSource, liveTarget] = await Promise.all([
+        this.registry.get(modelId),
+        this.registry.get(lineageModelId(base, targetRow.lineage)),
+      ]);
+      if (!liveSource || !liveTarget) throw new BranchRefusal("The selected destination branch is unavailable.");
+      const sourceWithParent = withParentId(liveSource, sourceParentId);
+      const targetWithParent = withParentId(liveTarget, targetParentId);
+      const targetServed = await this.open(liveTarget.modelId);
+      if (!targetServed) throw new BranchRefusal("The selected destination branch could not be opened.");
+      // Only await the target branch's queue (never `sequencer.decided()`, which would deadlock when `sides()` runs inside `sequencer.serialize`).
+      await targetServed.sequencer.decided();
+      const [sourceLine, targetLine] = await Promise.all([this.line(here.lineage.id), this.line(requestedTargetId)]);
+      const ancestor = commonAncestor(lineageLookup(rows.map((r) => r.lineage)), here.lineage.id, requestedTargetId);
+      const { named, carrying } = carryingBranches(
+        { baseModelId: base, line: (id) => this.line(id), decided: async (id) => (id === here.lineage.id ? undefined : (await this.servedLineage(id)).sequencer.decided()) },
+        rows,
+        here.lineage.id,
+      );
+      return {
+        branch: sourceWithParent,
+        mainHistory: targetLine.history,
+        branchHistory: ownHistory,
+        branchHead: await sequencer.head(),
+        sibling: {
+          source: sourceWithParent,
+          target: targetWithParent,
+          ancestorRevision: ancestor.revision,
+          sourceLine,
+          targetLine,
+          upgradePolicy: targetServed.sequencer.upgradePolicy(),
+          ...(named(here.lineage.id) && named(requestedTargetId) ? { carrying } : {}),
+        },
+      };
     };
     const targetSequencer = () => servedOf(where().target.lineage.id).sequencer;
+    const resolveTargetSequencer = async (requestedTargetId?: string | null): Promise<Sequencer | null> => {
+      const { target } = where();
+      const defaultTargetId = target.lineage.parent ? target.lineage.id : null;
+      if (requestedTargetId === undefined || requestedTargetId === defaultTargetId) return targetSequencer();
+      if (requestedTargetId === null) return null;
+      const match = siblingTargetRows(requestedTargetId);
+      if (!match) return null;
+      const targetServed = await this.open(branchModelId(base, requestedTargetId));
+      return targetServed?.sequencer ?? null;
+    };
     const merge = typeof source === "function"
-      ? source({ sides, branchModelId: modelId, branch: sequencer, get parent() { return targetSequencer(); } })
-      : source ? mergeSessionHandler({
-          source,
-          sides,
-          // In process, the admitted actor is the person and the host reads its records without a token. A merge lands on the target: edit there, never edit here, decides.
-          who: (_connectionId, principal, actor) => ({ userId: principal.actorId === "*" && actor ? actor.id : principal.actorId, token: "", canEdit: principal.lineage ? (principal.lineage.rights.get(where().target.lineage.id)?.has("edit") ?? false) : principal.canWrite }),
-          lander: (actor, managerRequired) => sequencerLander({ sequencer: targetSequencer(), actor, managerRequired, branchModelId: modelId }),
-          onAnswered: async (_msg, reply) => {
-            if (reply.type === "merge_apply_result" && reply.allLanded) await this.registry.markMerged(modelId);
-          },
-        })
+      ? source({ sides, target: resolveTargetSequencer, branchModelId: modelId, branch: sequencer, get parent() { return targetSequencer(); } })
+      : source ? (() => {
+          const inner = mergeSessionHandler({
+            source,
+            sides,
+            // In process, the admitted actor is the person and the host reads its records without a token. A merge lands on the target: edit there, never edit here, decides.
+            who: (_connectionId, principal, actor) => ({ userId: principal.actorId === "*" && actor ? actor.id : principal.actorId, token: "", canEdit: principal.lineage ? (principal.lineage.rights.get(where().target.lineage.id)?.has("edit") ?? false) : principal.canWrite }),
+            lander: (actor, managerRequired) => sequencerLander({ sequencer: targetSequencer(), actor, managerRequired, branchModelId: modelId }),
+            onAnswered: async (_msg, reply) => {
+              if (reply.type === "merge_apply_result" && reply.allLanded) await this.registry.markMerged(modelId);
+            },
+          });
+          const wrapped: NonNullable<HubOptions["merge"]> = async (msg, from) => {
+            if (msg.type === "merge_preview" && msg.targetId && from.principal.lineage) {
+              const targetChain = await this.chainOf(branchModelId(base, msg.targetId));
+              if (!targetChain || !rightsOn(from.principal.lineage.rightsOf(targetChain), msg.targetId).has("edit")) {
+                return { type: "merge_refused" as const, requestId: msg.requestId, message: LINEAGE_RIGHTS_WORDS.noAcceptBack };
+              }
+            }
+            return inner(msg, from);
+          };
+          return wrapped;
+        })()
       : null;
     const served: { host: InMemoryBranchHost | null } = { host: this };
     const lineages = InMemoryBranchHost.lineageService(base, here.lineage.id, this.registry, served, this.lineageOptions);

@@ -6,7 +6,7 @@
  * app self-contained while letting hosted deployments store accounts, sessions,
  * shares and assistant state in managed Postgres instead of a single SQLite file.
  */
-import { isReadonlyArray } from "@permitzip/bim-kernel";
+import { isBranchId, isReadonlyArray } from "@permitzip/bim-kernel";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -33,11 +33,17 @@ import {
   type WebStore,
 } from "./db";
 import type { Fetch } from "./oauth";
+import { forkRequests, type ForkPin } from "./fork-permissions";
 import { withinLimit } from "./answer-limit";
+import { hostedReconciliationReviews } from "./reconciliation-reviews";
+import { hostedPrivateEstimates } from "./private-estimates";
+import { hostedLibrary } from "./organization-library-store";
+import { hostedCompanyModels } from "./company-models";
 import { hostedOrganizations } from "./organizations";
 import { ANSWERED_COLUMNS, invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
-import { answeredInvitationSchema, readRows, teamGrantSchema } from "./model-audience";
+import { answeredInvitationSchema, readRows, shareEventSchema, teamGrantSchema } from "./model-audience";
 import { modelFileId, modelFileRow, recordedFile } from "./model-files";
+import { createIssuedSheetShareResult, issuedSheetShareRow, normalizeShareEmail, revokeIssuedSheetShareResult } from "./issued-sheet-shares";
 import { transferResult, transferRow } from "./model-transfers";
 
 const REST_TIMEOUT_MS = 10_000;
@@ -155,12 +161,71 @@ export function webRest(options: SupabaseStoreOptions) {
   return { request, selectRows, selectOne, countRows, rpc };
 }
 
+const forkPins = z.array(z.object({
+  id: z.string(), modelId: z.string(), ownerId: z.string(), recipientId: z.string(), grantId: z.string(),
+  revision: z.int().nonnegative(),
+}));
+
+const forkOrigins = z.array(z.object({
+  copyId: z.string(), modelId: z.string(), revision: z.int().nonnegative(), name: z.string(),
+}));
+
+const stoppedForks = z.array(z.object({ grantId: z.string(), permissionId: z.string() }));
+
+function forkArgs(pin: ForkPin) {
+  return { p_permission: pin.id, p_source: pin.modelId, p_source_owner: pin.ownerId,
+    p_recipient: pin.recipientId, p_grant: pin.grantId, p_revision: pin.revision };
+}
+
 export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
   const { request, selectRows, selectOne, countRows, rpc } = webRest(options);
   const userById = async (id: string) => toUser(await selectOne("users", { select: "*", id: eq(id) }));
 
+  // Earlier installations can still list their models before the optional fork and review RPCs are installed.
+  async function optionalRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
+    try { return await rpc(name, args); }
+    catch (error) {
+      if (error instanceof RestError && error.code === "PGRST202") return null;
+      throw error;
+    }
+  }
+
   return {
+    forks: {
+      requests: {
+        async list(userId) {
+          const rows = await optionalRpc("web_fork_requests", { p_user: userId });
+          return rows === null ? null : forkRequests.parse(rows);
+        },
+        async save(request, action, previous, permissionId, actorId) {
+          if (request.state !== "pending") return false;
+          const { p_permission: p_request, ...pin } = forkArgs(request);
+          return (await optionalRpc("web_save_fork_request", {
+            ...pin, p_request, p_actor: actorId, p_action: action, p_previous: previous, p_permission: permissionId ?? null,
+          })) === true;
+        },
+      },
+      async origins(userId, copyId) {
+        const rows = await optionalRpc("web_fork_origins", { p_user: userId, p_copy: copyId ?? null });
+        return new Map(forkOrigins.parse(rows ?? []).map(row => [row.copyId, { modelId: row.modelId, revision: row.revision, name: row.name }] as const));
+      },
+      async list(userId) {
+        const rows = await optionalRpc("web_fork_permissions", { p_user: userId });
+        return rows === null ? null : forkPins.parse(rows);
+      },
+      async previous(ownerId, modelId) {
+        const rows = await optionalRpc("web_previous_fork_permissions", { p_source_owner: ownerId, p_source: modelId });
+        return new Map(stoppedForks.parse(rows ?? []).map(row => [row.grantId, row.permissionId] as const));
+      },
+      async set(pin, allow, previous = null) {
+        return (await optionalRpc("web_set_fork_permission", { ...forkArgs(pin), p_allow: allow, p_previous: previous })) === true;
+      },
+    },
+    companyModels: hostedCompanyModels(optionalRpc),
     organizations: hostedOrganizations(rpc),
+    organizationLibrary: hostedLibrary(rpc),
+    privateEstimates: hostedPrivateEstimates(rpc),
+    reconciliationReviews: hostedReconciliationReviews(optionalRpc),
     transfers: {
       async forRecipient(id, person) {
         const row = await selectOne("model_transfers", { select: "*", id: eq(id), recipient_id: eq(person) });
@@ -231,6 +296,43 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
         return Array.isArray(rows) && rows[0] ? modelFileRow(rows[0]) : null;
       },
     },
+    issuedSheetShares: {
+      async create(input) {
+        return createIssuedSheetShareResult(await rpc("web_create_issued_sheet_share", {
+          p_id: input.id,
+          p_model: input.modelId,
+          p_file: input.fileId,
+          p_storage_key: input.storageKey,
+          p_file_name: input.fileName,
+          p_sheet_number: input.sheetNumber,
+          p_sha256: input.sha256,
+          p_size_bytes: input.sizeBytes,
+          p_model_revision: input.modelRevision,
+          p_linked_source_revisions: input.linkedSourceRevisions,
+          p_recipient_email: normalizeShareEmail(input.recipientEmail),
+          p_token_hash: input.tokenHash,
+          p_granted_by: input.grantedBy,
+          p_created_at: input.createdAt,
+          p_expires_at: input.expiresAt,
+        }));
+      },
+      async ofModel(modelId, fileId = null) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: modelId, p_file: fileId, p_id: null, p_token_hash: null });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected an issued sheet share list");
+        return rows.map(issuedSheetShareRow);
+      },
+      async byId(id) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: null, p_file: null, p_id: id, p_token_hash: null });
+        return Array.isArray(rows) && rows[0] ? issuedSheetShareRow(rows[0]) : null;
+      },
+      async byTokenHash(tokenHash) {
+        const rows = await rpc("web_issued_sheet_shares", { p_model: null, p_file: null, p_id: null, p_token_hash: tokenHash });
+        return Array.isArray(rows) && rows[0] ? issuedSheetShareRow(rows[0]) : null;
+      },
+      async revoke(id, modelId, actorId) {
+        return revokeIssuedSheetShareResult(await rpc("web_revoke_issued_sheet_share", { p_id: id, p_model: modelId, p_actor: actorId }));
+      },
+    },
     async close() {
       // Stateless HTTPS client; nothing to tear down.
     },
@@ -267,6 +369,18 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       await request("/rest/v1/main_review_markers?on_conflict=user_id,model_id", {
         method: "POST", prefer: "resolution=merge-duplicates",
         body: { user_id: userId, model_id: modelId, version_id: marker.versionId, revision: marker.revision },
+      });
+    },
+    async branchReviewMarker(userId, modelId, branchId) {
+      if (!isBranchId(branchId)) return null;
+      const row = await selectOne("branch_review_markers", { select: "versionId:version_id,revision", user_id: eq(userId), model_id: eq(modelId), branch_id: eq(branchId) });
+      return isMainReviewMarker(row) ? { versionId: row.versionId, revision: row.revision } : null;
+    },
+    async setBranchReviewMarker(userId, modelId, branchId, marker) {
+      if (!isBranchId(branchId)) throw new Error("Invalid branch id.");
+      await request("/rest/v1/branch_review_markers?on_conflict=user_id,model_id,branch_id", {
+        method: "POST", prefer: "resolution=merge-duplicates",
+        body: { user_id: userId, model_id: modelId, branch_id: branchId, version_id: marker.versionId, revision: marker.revision },
       });
     },
 
@@ -428,14 +542,22 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     async pendingCreations(ownerId) {
       return (await selectRows("model_creations", { select: "*", owner_id: eq(ownerId), state: eq("reserved"), order: "model_id" })).map(toModelCreation);
     },
-    async reserveCreation(input, limit) {
-      const result = await rpc(input.audience ? "web_reserve_shared_model" : "web_reserve_model_creation", {
-        ...(input.audience ? { p_team: input.audience.organization_id, p_role: input.audience.organization_role } : {}),
-        p_owner: input.owner_id, p_key: input.creation_key,
-        p_model: input.model_id, p_name: input.name, p_starter: input.starter, p_hash: input.starter_hash, p_limit: limit });
+    async reserveCreation(input, limit, fork) {
+      if (fork && (input.audience || input.starter !== "blank" || input.owner_id !== fork.recipientId)) return "conflict";
+      const args = { p_owner: input.owner_id, p_key: input.creation_key, p_model: input.model_id, p_name: input.name,
+        p_starter: input.starter, p_hash: input.starter_hash, p_limit: limit };
+      if (input.audience?.company_owned && input.audience.organization_role !== "edit") return "conflict";
+      const result = input.audience?.company_owned
+        ? await optionalRpc("web_reserve_company_model", { ...args, p_team: input.audience.organization_id }) ?? "conflict"
+        : fork
+        ? await optionalRpc("web_reserve_model_fork", { ...args, ...forkArgs(fork) }) ?? "conflict"
+        : input.audience
+          ? await rpc("web_reserve_shared_model", { ...args, p_team: input.audience.organization_id, p_role: input.audience.organization_role })
+          : await rpc("web_reserve_model_creation", args);
       if (result === "quota" || result === "conflict" || result === "id_used") return result;
       const saved = toModelCreation(result);
-      return saved.audience?.organization_id === input.audience?.organization_id &&
+      return !!saved.audience?.company_owned === !!input.audience?.company_owned &&
+        saved.audience?.organization_id === input.audience?.organization_id &&
         saved.audience?.organization_role === input.audience?.organization_role ? saved : "conflict";
     },
     async finishCreation(ownerId, key, state) {
@@ -527,6 +649,15 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
         });
       }
       return out;
+    },
+    async shareHistoryOf(modelId, ownerId, limit) {
+      const bounded = Math.max(0, Math.min(200, Math.trunc(limit)));
+      if (bounded === 0) return [];
+      return readRows(
+        shareEventSchema,
+        await rpc("web_model_share_events", { p_model: modelId, p_owner: ownerId, p_limit: bounded }),
+        "share history",
+      );
     },
     async changeShareRole(modelId, userId, ownerId, grantId, role) {
       return (await rpc("web_update_model_share_role", {
@@ -732,8 +863,8 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     async assistantApproval(id) {
       return toApproval(await selectOne("assistant_approvals", { select: "*", id: eq(id) }));
     },
-    async assistantApprovalsOf(userId) {
-      return (await selectRows("assistant_approvals", { select: "*", user_id: eq(userId), order: "created_at.desc" })).flatMap((r) => toApproval(r) ?? []);
+    async assistantApprovalsOf(userId, state) {
+      return (await selectRows("assistant_approvals", { select: "*", user_id: eq(userId), ...(state ? { state: eq(state) } : {}), order: "created_at.desc" })).flatMap((r) => toApproval(r) ?? []);
     },
     async expireAssistantApprovals(cutoff, dropBefore, outcome) {
       await request(`/rest/v1/assistant_approvals?${new URLSearchParams({ state: eq("waiting"), created_at: `lt.${cutoff}` })}`, {

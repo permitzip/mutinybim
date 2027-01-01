@@ -27,6 +27,8 @@ import {
   unitSystemOf,
   wallBaseAtMm,
   wallBodyProfile,
+  wallOverRoomPoint,
+  wallPointTopMm,
   zoneBoundsOf,
   zoneSpaceIds,
   type BimElement,
@@ -448,10 +450,13 @@ function wallTopAtProfile(profile: readonly WallBodyPoint[], sMm: number): numbe
     stretch = [p, q];
     if (sMm <= q.atMm) break;
   }
-  if (!stretch) return profile[0]?.topMm ?? 0;
+  if (!stretch) return profile[0] ? wallPointTopMm(profile[0], "min") : 0;
   const [p, q] = stretch;
   const run = q.atMm - p.atMm;
-  return p.topMm + ((q.topMm - p.topMm) / run) * (sMm - p.atMm);
+  const t = (sMm - p.atMm) / run;
+  const left = wallPointTopMm(p, "left") + (wallPointTopMm(q, "left") - wallPointTopMm(p, "left")) * t;
+  const right = wallPointTopMm(p, "right") + (wallPointTopMm(q, "right") - wallPointTopMm(p, "right")) * t;
+  return Math.min(left, right);
 }
 
 /** Minimum wall top elevation (mm above the wall's level) across `[spanStartMm, spanEndMm]`, honoring `wall.bodyProfile`. */
@@ -463,7 +468,10 @@ function minWallTopOverSpanMm(wall: Wall, spanStartMm: number, spanEndMm: number
   const b = Math.max(a, Math.min(wallLen, spanEndMm));
   let minTop = Math.min(wallTopAtProfile(profile, a), wallTopAtProfile(profile, b));
   for (const pt of profile) {
-    if (pt.atMm > a && pt.atMm < b && pt.topMm < minTop) minTop = pt.topMm;
+    if (pt.atMm > a && pt.atMm < b) {
+      const low = wallPointTopMm(pt, "min");
+      if (low < minTop) minTop = low;
+    }
   }
   return minTop;
 }
@@ -597,7 +605,7 @@ export const envelopeRules: readonly RuleDef[] = [
           elementIds: ids,
           at: { level, x_ft: feet(near.x), y_ft: feet(near.y), z_ft: zFt },
           message: clip(notClosedWords(ctx.model.elements, el) ?? `${spaceLabel(el)} has an open wall boundary and is no longer closed`),
-          fix: { tool: "bim_run_script", hint: "close the bounding walls around the space or add a space_separator" },
+          fix: { tool: "bim_run_script", hint: wallOverRoomPoint(ctx.model.elements, el) ? "move the wall off the room's point, or delete the room and make it again" : "close the bounding walls around the space or add a space_separator" },
         });
         return;
       }

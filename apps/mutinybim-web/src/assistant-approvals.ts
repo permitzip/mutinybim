@@ -19,11 +19,13 @@
  * Nothing here can be approved by the assistant: only the signed-in person
  * on the page, or the person in the assistant's own approval box.
  */
+import { z } from "zod";
 import { reviewPictureSchema } from "@permitzip/bim-kernel";
 import { randomUUID } from "node:crypto";
 import type { ScriptReviewFeedback } from "@permitzip/bim-mcp";
 import { requestedPlanReview, returnedPlanReview, type ReturnedPlanReview } from "./approval-feedback";
 import { approvalPlanEvidence, outdatedWords, standingAllowsApproval, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
+import { approvalProvenance } from "./approval-provenance";
 import type { AssistantApprovalRow, AssistantApprovalState, Db } from "./db";
 import { keyedQueue } from "./keyed-queue";
 import { approvalWork, savedByNewer, savedByNewerWords, supersedes, type ApprovalWork, type SavedByNewer } from "./approval-work";
@@ -93,19 +95,32 @@ export function approvalTitle(item: Pick<PendingApproval, "summary" | "modelId" 
 }
 
 /** Never include the bytes in notices. Validate only on the detail page. */
-export function hasPullPicture(item: Pick<PendingApproval, "kind" | "landing">) {
+function hasPullPicture(item: Pick<PendingApproval, "kind" | "landing">) {
   const value = item.landing;
   return item.kind === "retry" && !!value && typeof value === "object" && "format" in value && value.format === "pull-picture/v1";
 }
 
+const coverPreview = z.looseObject({ format: z.literal("cover-preview/v1"), file: z.uuid() });
+/** Cover managers may have view-only access. Their preview route checks
+ * the live cover grant separately from private model review access. */
+export function hasReviewPicture(item: PendingApproval) {
+  return hasPullPicture(item) || (item.kind === "retry" && item.state === "waiting" && coverPreview.safeParse(item.landing).success);
+}
+
 export function approvalPicture(item: PendingApproval) {
   const value = item.landing;
+  if (item.kind === "retry" && item.state === "waiting" && /^[a-z0-9-]+$/.test(item.modelId)) {
+    const staged = coverPreview.safeParse(value);
+    if (staged.success) return {
+      dataUrl: `/models/${item.modelId}/cover-preview/${staged.data.file}`, alt: "Proposed showcase cover",
+    };
+  }
   if (!hasPullPicture(item) || !value || typeof value !== "object" || !("image" in value)) return undefined;
   return reviewPictureSchema.safeParse(value.image).data;
 }
 
 export function toWaiting(item: PendingApproval, outdated?: string): WaitingApproval {
-  return { id: item.id, assistant: item.clientName, modelId: item.modelId, modelName: item.modelName, title: approvalTitle(item), askedAt: item.createdAt, href: `/approvals/${item.id}`, ...(item.kind === "retry" && approvalPlanEvidence(item.landing) ? { hasPlan: true } : {}), ...(hasPullPicture(item) ? { hasPicture: true } : {}), ...(outdated ? { outdated } : {}) };
+  return { id: item.id, assistant: item.clientName, modelId: item.modelId, modelName: item.modelName, title: approvalTitle(item), askedAt: item.createdAt, href: `/approvals/${item.id}`, ...(item.kind === "retry" && approvalPlanEvidence(item.landing) ? { hasPlan: true } : {}), ...(hasReviewPicture(item) ? { hasPicture: true } : {}), ...(outdated ? { outdated } : {}) };
 }
 
 /** How an approved change ended: whether it is in the model now, and the words the person reads. */
@@ -157,9 +172,14 @@ function toRow(item: PendingApproval): AssistantApprovalRow {
   };
 }
 
-/** A request about a model's plan shows only to someone who can still change that model, also once it closed. */
-export function needsReviewAccess(item: Pick<PendingApproval, "kind" | "landing">): boolean {
-  return hasPullPicture(item) || (item.kind === "retry" && Boolean(approvalPlanEvidence(item.landing) ?? returnedPlanReview(item.landing) ?? savedByNewer(item.landing)));
+/** A request about a model's plan or session script provenance shows only to someone who can still change that model, also once it closed. */
+export function needsReviewAccess(item: Pick<PendingApproval, "kind" | "modelId" | "landing">): boolean {
+  return hasPullPicture(item) || (item.kind === "retry" && Boolean(
+    approvalPlanEvidence(item.landing)
+    ?? returnedPlanReview(item.landing)
+    ?? savedByNewer(item.landing)
+    ?? (item.modelId ? approvalProvenance(item.landing) : undefined),
+  ));
 }
 
 export class ApprovalBook {
@@ -174,8 +194,6 @@ export class ApprovalBook {
   private readonly unconfirmed = new Set<string>();
   /** One answer at a time for each request. */
   private readonly inTurn = keyedQueue();
-  /** Last loaded waiting approvals per person, for synchronous header rendering. */
-  private readonly waitingCache = new Map<string, readonly WaitingApproval[]>();
   private lander: Lander | null = null;
   private answered: ((item: PendingApproval, saved: boolean) => void) | null = null;
 
@@ -191,7 +209,12 @@ export class ApprovalBook {
     const review = item.kind === "retry" && item.state === "waiting" && this.planStanding ? approvalPlanEvidence(item.landing) : undefined;
     if (!review || !this.planStanding) return Promise.resolve(undefined);
     const now = Date.now();
-    for (const [id, kept] of this.standings) if (now - kept.at >= STANDING_KEEP_MS) this.standings.delete(id);
+    // All entries have the same lifetime and Map preserves insertion order.
+    // Visit the expired prefix once, not the entire cache for each waiting plan.
+    for (const [id, entry] of this.standings) {
+      if (now - entry.at < STANDING_KEEP_MS) break;
+      this.standings.delete(id);
+    }
     const kept = this.standings.get(item.id);
     if (kept) return kept.standing;
     const standing = this.planStanding(review, item.modelId).catch((err: unknown) => {
@@ -242,40 +265,60 @@ export class ApprovalBook {
   async create(input: Pick<PendingApproval, "userId" | "clientName" | "modelId" | "modelName" | "summary" | "details" | "kind" | "key"> & { readonly landing?: unknown }): Promise<PendingApproval> {
     await this.prune();
     const item = await this.save({ ...input, id: randomUUID(), createdAt: Date.now(), state: "waiting", outcome: null, landing: input.landing ?? null });
-    await this.waiting(item.userId);
     this.changed(item.userId);
     return item;
   }
 
   /** Newest first; only this person's. */
-  async of(userId: string): Promise<readonly PendingApproval[]> {
+  async of(userId: string, state?: AssistantApprovalState): Promise<readonly PendingApproval[]> {
     await this.prune();
-    const all = (await this.db.assistantApprovalsOf(userId)).map((row) => this.read(row));
+    const all = (await this.db.assistantApprovalsOf(userId, state)).map((row) => this.read(row));
     const canReview = this.canReviewPlan;
-    const allowed = await Promise.all(all.map((item) => !needsReviewAccess(item) || (canReview ? canReview(userId, item.modelId) : false)));
+    // Share a check only within this read and only for the same exact model or
+    // branch. Every subsequent poll and every decision rechecks access.
+    const checks = new Map<string, Promise<boolean>>();
+    const allowed = await Promise.all(all.map((item) => {
+      if (!needsReviewAccess(item)) return true;
+      if (!canReview) return false;
+      const access = checks.get(item.modelId) ?? canReview(userId, item.modelId);
+      checks.set(item.modelId, access);
+      return access;
+    }));
     return all.filter((_, i) => allowed[i]);
+  }
+
+  /** One authorized snapshot for the list, its notices and the tab count. */
+  async forPage(userId: string) {
+    const pending = await this.of(userId);
+    return { pending, waiting: await this.notices(pending) };
   }
 
   /** What is waiting for this person's answer, oldest first. */
   async waiting(userId: string): Promise<readonly WaitingApproval[]> {
-    const open = (await this.of(userId)).filter((i) => i.state === "waiting").reverse();
-    const items = await Promise.all(open.map(async (item) => {
+    return this.notices(await this.of(userId, "waiting"));
+  }
+
+  private notices(rows: readonly PendingApproval[]) {
+    const open = rows.filter((i) => i.state === "waiting").reverse();
+    return Promise.all(open.map(async (item) => {
       const standing = await this.standingOf(item);
       return toWaiting(item, standing && outdatedWords(standing));
     }));
-    this.waitingCache.set(userId, items);
-    return items;
-  }
-
-  /** Snapshot of waiting approvals loaded for this request (used by synchronous page framing). */
-  cachedWaiting(userId: string): readonly WaitingApproval[] {
-    return this.waitingCache.get(userId) ?? [];
   }
 
   async get(userId: string, id: string): Promise<PendingApproval | null> {
-    await this.prune();
-    const row = await this.db.assistantApproval(id);
-    return row && row.user_id === userId ? this.read(row) : null;
+    let row = await this.db.assistantApproval(id);
+    if (!row || row.user_id !== userId) return null;
+    // Lists and creation still run the retention sweep. Opening a single
+    // current request needs no writes. At either cutoff, re-read the result
+    // of the conditional sweep so a concurrent decision still wins.
+    const age = Date.now() - row.created_at;
+    if (age > 2 * APPROVAL_KEEP_MS || (row.state === "waiting" && age > APPROVAL_KEEP_MS)) {
+      await this.prune();
+      row = await this.db.assistantApproval(id);
+      if (!row || row.user_id !== userId) return null;
+    }
+    return this.read(row);
   }
 
   /**
@@ -349,7 +392,6 @@ export class ApprovalBook {
         }
       }
     }
-    await this.waiting(userId);
     this.changed(userId);
     return next;
   }
@@ -395,13 +437,12 @@ export class ApprovalBook {
     if (item && work && ended.applied && ended.revision !== undefined) {
       await this.closeOlder(item, work, ended.revision).catch((err: unknown) => console.error("[mutinybim-web] closing older previews of a saved change failed", { id, err }));
     }
-    await this.waiting(userId).catch((err: unknown) => console.error("[mutinybim-web] reading what waits for a person failed", { err }));
     this.changed(userId);
   }
 
   /** Closes this person's older waiting previews of work that is now saved. Nothing is approved: each still has to be waiting. */
   private async closeOlder(saved: PendingApproval, work: ApprovalWork, revision: number): Promise<void> {
-    for (const row of await this.db.assistantApprovalsOf(saved.userId)) {
+    for (const row of await this.db.assistantApprovalsOf(saved.userId, "waiting")) {
       const older = toItem(row);
       if (older.id === saved.id || older.kind !== "retry" || older.state !== "waiting" || older.modelId !== saved.modelId ||
           older.createdAt > saved.createdAt || !supersedes(work, revision, approvalWork(older.landing))) continue;
@@ -424,7 +465,6 @@ export class ApprovalBook {
     const next = { ...item, state: "declined" as const, outcome: "Returned for changes. Only the requesting assistant connection can read your note. Nothing changed in the model and no files were saved.", landing };
     if (!await this.db.updateAssistantApproval(toRow(next), "waiting")) return null;
     this.waiters.get(id)?.("declined");
-    await this.waiting(userId);
     this.changed(userId);
     return next;
   }
@@ -476,6 +516,6 @@ export class ApprovalBook {
 
   /** A retry the person hasn't answered yet (so a second call doesn't add a second request). */
   async waitingRetry(userId: string, key: string): Promise<PendingApproval | null> {
-    return (await this.of(userId)).find((i) => i.kind === "retry" && i.key === key && i.state === "waiting") ?? null;
+    return (await this.of(userId, "waiting")).find((i) => i.kind === "retry" && i.key === key && i.state === "waiting") ?? null;
   }
 }
