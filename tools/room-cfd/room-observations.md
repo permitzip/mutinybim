@@ -24,7 +24,9 @@ the comparison with a different room and instruments.
 4. Have the host include sensor locations as explicit occupied points in
    the approved snapshot. Use metres from the room's lower bounding corner
    along the model axes. Resolve obstructions and duplicate locations before
-   review. Do not snap a sensor to the nearest default probe.
+   review. The match allows one micrometre per axis for sensor coordinate
+   rounding. Each match must be unique. Do not snap a sensor to the nearest
+   default probe.
 5. Align one independent observation with each one-minute interval end.
    Check sampling and averaging conventions. A time average of instantaneous
    speed can differ from the magnitude of the mean velocity predicted by RANS.
@@ -74,6 +76,10 @@ import { compareRoomObservations } from "./room-observations.mjs";
 const data = load("observations.json", 2_000_000);
 const report = compareRoomObservations(job, () => roomSnapshot(plan, current, extended), data);
 ```
+
+Keep the report private too. Even without names, the signed bias and a
+known simulation value can reveal an observation for a single interval.
+Never include the report in published playback or shared logs.
 
 The helper rejects incomplete or stale studies, mismatched clocks and
 missing or ambiguous probe positions. It reports each probe in input order,

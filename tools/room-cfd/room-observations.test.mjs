@@ -35,6 +35,9 @@ test("compare measured positions and interval endpoints without leaking identifi
     speedMps:{count:2,bias:0.125,mae:0.125,rmse:Math.sqrt(0.03125),peak:0.25,uncertainty:0.1,outside:1},
   }],zoneRelativeHumidityPct:{count:2,bias:0,mae:2,rmse:2,peak:2,uncertainty:2,outside:0}});
   assert.deepEqual({snapshot,result,data},before);
+  const rounded = structuredClone(data);
+  rounded.probes[0].localM[0] += 1e-7;
+  assert.deepEqual(compareRoomObservations(job,current,rounded),report);
   snapshot.fingerprint = "changed";
   assert.throws(()=>compareRoomObservations(job,current,data),/current qualified/);
 });
@@ -45,6 +48,8 @@ test("refuse stale, unpaired, shifted, ambiguous and incomplete comparisons",()=
     f=>f.snapshot.fingerprint="changed", f=>f.data.startMinute++,
     f=>f.result.steps[1].air.start++, f=>f.result.steps[0].envelope.index++,
     f=>f.result.steps[1].air.occupied[0].positionM[2]++,
+    f=>f.result.steps[1].air.occupied[0].positionM[0]+=1e-7,
+    f=>f.result.steps[1].air.occupied[0].positionM.push(0),
     f=>f.result.steps[1].air.occupied.push({...f.result.steps[1].air.occupied[0],airK:305}),
     f=>f.snapshot.occupied.push({id:"near",localM:[1,2,1.0000001]}),
     f=>f.data.probes.push(f.data.probes[0]), f=>f.data.probes[0].localM[1]+=0.01,

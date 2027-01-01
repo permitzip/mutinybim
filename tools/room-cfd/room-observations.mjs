@@ -48,7 +48,7 @@ export function pairedErrors(predicted,measured,uncertainty) {
   return {count,bias:sum/count,mae:absolute/count,rmse:Math.sqrt(squared/count),peak,...(bounded && {uncertainty,outside})};
 }
 
-const same = (a,b)=>a.every((v,i)=>Math.abs(v-b[i])<=1e-6);
+const nearSensor = (a,b)=>a.every((v,i)=>Math.abs(v-b[i])<=1e-6);
 
 // The host re-reads the authorized snapshot and the live reviewed job.
 // Return only statistics in the order of the observations, never identifiers.
@@ -75,7 +75,7 @@ export function compareRoomObservations(job,currentSnapshot,data) {
   const used = new Set();
   const comparisons = probes.map(({localM,readings,uncertaintyK,uncertaintyMps})=>{
     checkClock(readings);
-    const matches = occupied.filter(p=>same(localM,p.localM));
+    const matches = occupied.filter(p=>nearSensor(localM,p.localM));
     if (matches.length!==1 || used.has(matches[0].id)) throw Error("Use distinct, unambiguous reviewed probe positions.");
     const [point] = matches;
     used.add(point.id);
@@ -84,7 +84,10 @@ export function compareRoomObservations(job,currentSnapshot,data) {
       const matchesAtStep = air.occupied.filter(p=>p.id===point.id);
       if (matchesAtStep.length!==1) throw Error("A reviewed probe is missing or duplicated.");
       const [sample] = matchesAtStep;
-      if (!same(positionM,sample.positionM)) throw Error("A reviewed probe moved or is missing.");
+      // Both positions come from the same addition in occupiedCells.
+      // Only the independent instrument reading may be rounded.
+      if (!Array.isArray(sample.positionM) || sample.positionM.length!==3 ||
+          positionM.some((v,d)=>v!==sample.positionM[d])) throw Error("A reviewed probe moved or is missing.");
       return sample;
     });
     // The cell-centre offset is useful when assessing a steep local gradient.
