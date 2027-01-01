@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { apertureFlow, apertureDifference } from "./dynamic-openings.mjs";
-import { reviewedExchange, roomSnapshot } from "./reviewed-exchange.mjs";
+import { patches } from "./room-faces.mjs";
+import { reviewedExchange, roomSnapshot, sensitivity, roomConverged } from "./reviewed-exchange.mjs";
 import { solveWindow } from "./coupled-window.mjs";
 import { checkInterzone } from "./interzone-window.mjs";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
@@ -67,6 +68,30 @@ test("lower and upper bands permit two-way stack flow, wind reversal and closure
   assert.ok(stack.ports[0].intoRoomM3s>0);
   assert.ok(Math.abs(stack.ports[0].intoRoomM3s+stack.ports[1].intoRoomM3s)<1e-12);
   assert.ok(apertureFlow(openings.slice(0,1),0,288).ports[0].intoRoomM3s<0);
+});
+
+test("equal net heat and identical flow cannot hide opposite strip heat changes",()=>{
+  const study = q=>{
+    const ports = ["low","high"].map((band,i)=>({id:"opening-0-"+band,elementId:"window",intoRoomM3s:i?-0.01:0.01}));
+    const records = ports.map(({id},i)=>({id,kind:"opening",heatJ:i?-q:q}));
+    return {steps:[{stepId:"A",durationS:60,
+      air:{meanK:300,energyJ:Object.fromEntries(patches.map(p=>[p,0])),openings:{ports},ventilation:{netJ:0,openingJ:0,records}},
+      envelope:{airK:300,faces:Object.fromEntries(patches.map(p=>[p,{temperatureK:300}]))}}]};
+  };
+  const fine = study(100);
+  const within = (coarse,refined)=>roomConverged({
+    mesh:sensitivity(coarse,fine),time:sensitivity(fine,refined),airDifferenceK:0,
+  });
+  assert.equal(sensitivity(study(80),fine)[0].terminalFraction,0.2);
+  assert.equal(within(study(80),fine),false);
+  assert.equal(within(fine,study(90)),false);
+  assert.equal(within(study(99),study(101)),true);
+  assert.equal(sensitivity(study(0.03),study(0))[0].terminalFraction,0.01);
+  const bad = study(100), records = bad.steps[0].air.ventilation.records;
+  records[0].id = records[1].id;
+  assert.throws(()=>sensitivity(fine,bad),/opening heat/);
+  records.pop();
+  assert.throws(()=>sensitivity(bad,fine),/opening heat/);
 });
 
 const native = process.env.RUN_ENERGYPLUS && process.env.WM_PROJECT_VERSION==="14";
