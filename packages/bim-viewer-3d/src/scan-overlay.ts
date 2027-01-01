@@ -17,7 +17,7 @@ function positions(sample: readonly number[]): THREE.BufferAttribute {
   const buffer = new Float32Array(sample.length);
   for (let i = 0; i < sample.length; i += 3) {
     const x = sample[i], y = sample[i + 1], z = sample[i + 2];
-    if (!(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) <= SCAN_LIMITS.extentMm)) {
+    if (x === undefined || y === undefined || z === undefined || !(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) <= SCAN_LIMITS.extentMm)) {
       throw new RangeError("Check the scan coordinates and move the sample closer to the model origin.");
     }
     buffer.set(kernelToScene(x, y, z), i);

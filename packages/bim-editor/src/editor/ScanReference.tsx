@@ -16,11 +16,16 @@ const coordinates = ['X (mm)', 'Y (mm)', 'Z (mm)', 'Turn (°)']
 const origin = ['0', '0', '0', '0']
 type ScanViewer = Pick<ModelViewer3D, 'setScanOverlay'>
 
+function isPlacement(values: number[]): values is [number, number, number, number] {
+  return values.length === 4 && values.every(Number.isFinite)
+}
+
 export async function readLocalScan(file: File, units: ScanUnit, placement: readonly string[]): Promise<ScanCloud> {
   if (file.size > MAX_LOCAL_BYTES) throw new Error('Choose a smaller LAS file. The local viewer accepts up to 8 MiB.')
   if (!SCAN_UNITS.includes(units)) throw new Error('Choose the coordinate unit in the file.')
-  if (placement.length !== 4 || placement.some(s => !s.trim() || !Number.isFinite(Number(s)))) throw new Error('Enter three offsets and a rotation.')
-  const [x, y, z, rotationDeg] = placement.map(Number)
+  const values = placement.map(value => value.trim() ? Number(value) : NaN)
+  if (!isPlacement(values)) throw new Error('Enter three offsets and a rotation.')
+  const [x, y, z, rotationDeg] = values
   const bytes = await file.arrayBuffer()
   const hash = await crypto.subtle.digest('SHA-384', bytes)
   const digest = 'sha384:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')

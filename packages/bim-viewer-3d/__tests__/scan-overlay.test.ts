@@ -29,7 +29,9 @@ function fixture() {
   };
   const points = () => {
     expect(draw()).toHaveLength(1);
-    return frames[0];
+    const frame = frames[0];
+    if (!frame) throw new Error("Expected a scan frame");
+    return frame;
   };
   return { viewer, dispose, draw, points };
 }
@@ -124,7 +126,7 @@ test("a full sample shares its buffer across display changes and detaches even w
     expect(() => display.draw(scene, ink, () => {
       expect(scene.children).toHaveLength(1);
       const cloud = scene.children[0];
-      if (!isPoints(cloud)) throw new Error("Expected one point buffer");
+      if (!cloud || !isPoints(cloud)) throw new Error("Expected one point buffer");
       expect(cloud.geometry.getAttribute("position").array.byteLength).toBe(720_000);
       throw new Error("Draw failed");
     })).toThrow("Draw failed");
