@@ -1482,6 +1482,27 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(bothStoredAs(halfLost(deck, [500, 500], [4_500, 4_500]), "other", outline), false).found).not.toMatch(/impervious|open space/);
   });
 
+  it.each([["has an opening over it", { hole: box([1_900, 1_900], [3_100, 3_100]) }, {}], ["can't hold anything up", {}, { values: { "material.id": "civil.water_pool" } }]])("leaves a deck out of the building when the damaged roof over it %s", (_, more, stored) => {
+    const top = slab("top", [-1_000, -1_000], [6_000, 6_000], { levelId: "L2", offsetMm: 3_500, ...more }), base = slab("base", [0, 0], [5_000, 5_000]);
+    const sound = withLimits(store(smallLot(base, room("rm", [100, 100], [4_900, 4_900]), slab("deck", [0, 0], [5_000, 5_000], { levelId: "L2" }), top), "top", () => stored), { [P.maxFar]: 0.08 });
+    const noRoom = roomAs(sound, box([100, 100], [4_900, 4_900]).slice(0, 2));
+    for (const model of [sound, noRoom, bothLost(noRoom, "top")]) expect(outcome(model, false).found).not.toContain("FAR");
+    // The same with a sound room and a damaged slab under the deck.
+    const wing = withLimits(store(smallLot(base, room("rm", [3_200, 3_200], [4_800, 4_800]), slab("deck", [-500, -500], [5_500, 5_500], { levelId: "L2" }), slab("wing", [12_000, 0], [14_000, 2_000]), top), "top", () => stored), { [P.maxFar]: 0.075 });
+    const noBase = bothStoredAs(wing, "base", box([0, 0], [5_000, 5_000]).with(2, {} as Vec2));
+    for (const model of [wing, noBase, bothLost(noBase, "top")]) expect(outcome(model, false).found).not.toContain("FAR");
+  });
+
+  it.each([
+    ["only ever reached its edge", slab("top", [3_500, 0], [13_000, 5_000], { levelId: "L2" }), 2],
+    ["is a thin topping on it", slab("top", [0, 0], [4_000, 4_000], { offsetMm: 25 }), 3],
+    ["has an opening over its middle", slab("top", [-1_000, -1_000], [6_000, 6_000], { levelId: "L2", hole: box([1_500, 1_500], [2_500, 2_500]) }), 2],
+  ])("keeps a coverage failure when a damaged slab over the deck %s", (_, top, lost) => {
+    const sound = withLimits(store(smallLot(level("B", -3_000), slab("pit", [0, 0], [4_000, 4_000], { levelId: "B" }), spaceAt("B", [100, 100], [3_900, 3_900]), slab("deck", [0, 0], [4_000, 4_000]), room("rm", [5_000, 0], [13_000, 5_000]), top), "top", () => ({ role: "roof" })), coverOf(5));
+    expect(outcome(sound, false).found).toMatch(/impervious, open space/);
+    expect(outcome(store(sound, "top", (el) => { const outline = el.outline.with(lost, {} as Vec2); return { outline, placement: { ...el.placement, outline } }; }), false).found).toMatch(/impervious, open space/);
+  });
+
   it("keeps a failure whatever happened to a curb nearby", () => {
     const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
     const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));
