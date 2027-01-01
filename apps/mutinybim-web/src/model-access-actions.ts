@@ -9,10 +9,8 @@ import type { ModelCreator } from "./model-creation";
 import { roleOf } from "./organization-permissions";
 import type { Organization } from "./organizations";
 import { canRepresent } from "./showcases";
-
-export class ModelAccessRefusal extends Error {
-  constructor(readonly status: number, readonly words: string) { super(words); }
-}
+import { confirmedModelAccessAccount, ModelAccessRefusal, requireOwnedNativeMain } from "./native-main-owner";
+export { ModelAccessRefusal } from "./native-main-owner";
 
 type ForkRequest = Extract<ModelAccessRequest, { action: "fork" | "allowFork" | "stopFork" | "forkStatus" }>;
 export type ForkAction = (user: UserRow, model: string, request: ForkRequest,
@@ -47,15 +45,8 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
     const unavailable = new ModelAccessRefusal(403, "Choose a Main model you own.");
     const membership = new ModelAccessRefusal(403, "Check your organization membership before granting access.");
     const stale = new ModelAccessRefusal(409, "Organization access changed. Check status and preview again.");
-    const account = await db.userById(user.id);
-    if (!account?.email_confirmed_at) throw new ModelAccessRefusal(403, "Confirm your email first.");
-
-    async function owned(id: string) {
-      if (id === "new" || parseBranchModelId(id) || isLinkedAlias(id)) throw unavailable;
-      const access = await db.accessTo(user.id, id);
-      if (access?.access !== "owner" || access.model.id !== id || access.model.is_template) throw unavailable;
-      return access.model;
-    }
+    const account = await confirmedModelAccessAccount(db, user.id);
+    const owned = (id: string) => requireOwnedNativeMain(db, user.id, id);
 
     if (action === "inbox" || action === "answerInvite") {
       if (modelId !== "new") throw new ModelAccessRefusal(400, 'Use model_id "new" for the invitation inbox.');
