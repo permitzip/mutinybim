@@ -11,7 +11,7 @@ const warmup = [
   "   **   ~~~   ** ..Max Heat Load Comparison = 0.8736 vs Loads Convergence Tolerance=4.00E-002 - Fail Convergence",
 ].join("\r\n");
 
-function run(err?: string, end?: string) {
+function run(err?: string, end?: string, stdout = "EnergyPlus Completed Successfully.\n", stderr = "") {
   return runEnergyPlusEpJson({ epJson: {} }, {
     skipVersionCheck: true,
     execFileFn: async (_file, _args, { cwd }) => {
@@ -19,7 +19,7 @@ function run(err?: string, end?: string) {
       if (err !== undefined) await writeFile(join(cwd, "eplusout.err"), err);
       if (end !== undefined) await writeFile(join(cwd, "eplusout.end"), end);
       await writeFile(join(cwd, "eplustbl.json"), '{"report":"diagnostic"}');
-      return { stdout: "EnergyPlus Completed Successfully.\n", stderr: "" };
+      return { stdout, stderr };
     },
   });
 }
@@ -57,4 +57,31 @@ it.each([
   [undefined, undefined],
 ])("accepts warning-only runs with tables, case %#", async (err, end) => {
   expect(await run(err, end)).toMatchObject({ ok: true, status: "succeeded", exitCode: 0 });
+});
+
+const fatalSummary = "EnergyPlus Terminated--Fatal Error Detected. 0 Warning; 0 Severe Errors; Elapsed Time=00hr 00min  0.05sec";
+
+it.each([
+  [fatalSummary, "", ""],
+  [finished(0), finished(7), ""],
+  [finished(0), "", finished(7)],
+  [finished(0), "", fatalSummary],
+  [undefined, "", "Program terminated: EnergyPlus Terminated--Error(s) Detected."],
+  [undefined, "", "   ** Severe  ** simulation detail"],
+  [undefined, "   **  Fatal  ** simulation detail", ""],
+])("refuses contradictory or console-only diagnostics without disclosing console text, case %#", async (end, stdout, stderr) => {
+  const result = await run(undefined, end, stdout, stderr);
+  expect(result).toMatchObject({ ok: false, status: "failed", code: "simulation_failed", exitCode: 0 });
+  expect(result.inputDigest).toBeUndefined();
+  expect(result.error).not.toContain("simulation detail");
+});
+
+it("allows warning and continuation text quoting a failure", async () => {
+  const log = "  ** Warning ** Construction named " + fatalSummary + "\n  ** ~~~ ** " + finished(7);
+  expect(await run(log, finished(0), finished(0), log)).toMatchObject({ ok: true, status: "succeeded" });
+});
+
+it("keeps the highest count across overlapping streams", async () => {
+  const pair = "   ** Severe  ** First\n   ** Severe  ** Second";
+  expect((await run(undefined, finished(1), pair, pair)).error).toMatch(/2 severe errors/);
 });
