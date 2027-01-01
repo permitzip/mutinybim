@@ -9,6 +9,7 @@ The choices behind how cuts for pipes, ducts and conduits are judged. The rules 
 | SF-3, 2026-12-31 | A linked pipe is a pipe | Linked runs were all read as ducts, so none was ever asked for a shield plate (P2603.2.1). IfcPipeSegment decides. IfcFlowSegment covers pipes, ducts and conduits in IFC2X3, so it is named as not judged. Rejected: guessing from the size or the name | Linked pipes near an edge are reported | Proposed | The file's distribution system is read |
 | SF-4, 2026-12-31 | A run in the pipe domain is a pipe however its size is written | A pipe drawn by its plain outside diameter was left out | More shield plate notices | Proposed | - |
 | SF-5, 2026-12-31 | Roof members cite R802.7 | Same limits, but the clause a roof is under. No result changes | The clause printed changes | Proposed | - |
+| SF-6, 2027-01-01 | A pipe the model says is cast iron or galvanized steel gets no shield plate notice | P2603.2.1 leaves both out. Plain and black steel aren't left out. A pack's own material isn't taken for either, since its fallback only picks sizes | Fewer notices. A linked file doesn't say what a pipe is made of, so it is still reported | Proposed | Linked files carry the material |
 
 ## Sources
 

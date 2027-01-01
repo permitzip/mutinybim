@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementValueSource, fineLengthText, levelOf, organizationOf, phasesCoexist, RISER_DEFAULT_WIDTH_AXIS, runOuterSize, segmentWidthAxis, sizeHeight, sizeWidth, tradeSizeEnvelope, widthAxisFor, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { elementValueSource, fineLengthText, levelOf, organizationOf, phasesCoexist, RISER_DEFAULT_WIDTH_AXIS, runOuterSize, segmentWidthAxis, sizeHeight, sizeWidth, tradeSizeEnvelope, widthAxisFor, type BimElement, type RunSize, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, elementShape, loftConvex, partApproximation, penetration, pointsInBand, type Aabb, type Convex } from "@permitzip/bim-pack/runtime";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
@@ -233,7 +233,7 @@ export interface ServiceBody {
   readonly box: Aabb;
   readonly line: RunLine | null;
   readonly round: boolean;
-  /** A pipe, by which a shield plate is judged. */
+  /** A pipe a nail could go through: one not known to be cast iron or galvanized steel. */
   readonly pipe: boolean;
   /** Stands somewhere rather than passes through: a box, a fixture, a unit. */
   readonly stands: boolean;
@@ -243,6 +243,8 @@ export interface ServiceBody {
 // A house asks about every service once for each framing set in it, and measuring one is the slow part. The model never changes in place.
 const bodies = new WeakMap<Elements, WeakMap<FramingService, { readonly body: ServiceBody | null }>>();
 /** Null: no body, or not a service (a structural part). */
+/** P2603.2.1 asks nothing for cast iron and galvanized steel. A pack's own material isn't either, whatever it falls back to. */
+const nailProof = (size: RunSize): boolean => size.shape === "pipe" && size.materialId === undefined && (size.material === "cast_iron" || size.material === "galvanized");
 export function serviceBodyOf(elements: Elements, service: FramingService): ServiceBody | null {
   let known = bodies.get(elements);
   if (!known) bodies.set(elements, (known = new WeakMap()));
@@ -267,11 +269,11 @@ function measuredBodyOf(elements: Elements, service: FramingService): ServiceBod
   const common = { service, systemId: service.systemId, box: shape.box, stands: false, pieces };
   if (service.kind === "run_fitting") {
     const legs = service.ports.some((p) => Math.hypot(p.position.x - service.position.x, p.position.y - service.position.y, p.position.z - service.position.z) >= 1);
-    return { ...common, line: null, round: service.ports.every((p) => p.size.shape === "round" || p.size.shape === "pipe"), pipe: service.domain === "pipe" || service.ports.some((p) => p.size.shape === "pipe"), ...(legs ? { approximation: "the fitting is read as straight legs from its ends to its centre" } : {}) };
+    return { ...common, line: null, round: service.ports.every((p) => p.size.shape === "round" || p.size.shape === "pipe"), pipe: (service.domain === "pipe" || service.ports.some((p) => p.size.shape === "pipe")) && !service.ports.every((p) => nailProof(p.size)), ...(legs ? { approximation: "the fitting is read as straight legs from its ends to its centre" } : {}) };
   }
   const round = service.size.shape === "round" || service.size.shape === "pipe";
   // A pipe drawn by its plain outside diameter is a pipe all the same.
-  const piped = service.domain === "pipe" || service.size.shape === "pipe";
+  const piped = (service.domain === "pipe" || service.size.shape === "pipe") && !nailProof(service.size);
   if (service.flex) return { ...common, line: null, round, pipe: piped, approximation: "a flexible run is read along the curve it is drawn on, and it can hang differently in the field" };
   const line = lineOf(elements, service);
   const trade = tradeSizeEnvelope(service.size);

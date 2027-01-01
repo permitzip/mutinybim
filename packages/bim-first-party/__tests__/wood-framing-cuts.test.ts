@@ -143,8 +143,8 @@ const irc: Command = {
 describe("a framed wall, floor and roof", () => {
   const ids: Record<string, string> = {};
   let house: ModelState;
-  const pipe = (ctx: ScriptContext, name: string, size: number, a: [number, number, number], b: [number, number, number]) => routes.along(ctx, {
-    level: ids.l1!, domain: "pipe", size: routes.pipe(inch(size), "copper"), system: { id: `s-${name}`, kind: "domestic_cold_water", name }, height: inch(a[2]), points: [{ ...at(a[0], a[1]), height: inch(a[2]) }, { ...at(b[0], b[1]), height: inch(b[2]) }],
+  const pipe = (ctx: ScriptContext, name: string, size: number, a: [number, number, number], b: [number, number, number], material: Parameters<typeof routes.pipe>[1] = "copper") => routes.along(ctx, {
+    level: ids.l1!, domain: "pipe", size: routes.pipe(inch(size), material), system: { id: `s-${name}`, kind: "domestic_cold_water", name }, height: inch(a[2]), points: [{ ...at(a[0], a[1]), height: inch(a[2]) }, { ...at(b[0], b[1]), height: inch(b[2]) }],
   }).segment(1);
   beforeAll(async () => {
     house = apply(await run({ modelId: "cuts", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, (ctx) => {
@@ -188,6 +188,20 @@ describe("a framed wall, floor and roof", () => {
     const low = await run(house, (ctx) => { pipe(ctx, "D", 2, [2, 6, 100.2], [9, 6, 100.2]); });
     expect(found(low)[0]?.message).toMatch(/from the bottom: 2 in is the least \(IRC R502.8.1\)/);
     expect(found(low)[0]?.fix).toMatchObject({ hint: expect.stringMatching(/^keep its center/) });
+  });
+  it("asks for none where the pipe is cast iron or galvanized steel, and still does for a pack's own material", async () => {
+    const plates = async (material: Parameters<typeof routes.pipe>[1], materialId?: string) => {
+      const m = await run(house, (ctx) => { ids.p = pipe(ctx, "P", 1.5, [2, 0.12, 40], [9, 0.12, 40], material); });
+      const p = m.elements[ids.p!] as Extract<ModelState["elements"][string], { kind: "run_segment" }>;
+      const as = materialId === undefined ? m : { ...m, elements: { ...m.elements, [p.id]: { ...p, size: { ...p.size, materialId } } } } as ModelState;
+      return [framingCutsOf(as.elements, as.elements[ids.wall!]!)!.groups[0]!.cuts.filter((c) => c.shieldPlate).length, found(as).map((f) => /P2603\.2\.1/.test(f.message) ? "plate" : /R602\.6/.test(f.message) ? "edge" : f.message)];
+    };
+    // The 5/8 in. left at the stud's edge (R602.6) is asked of every material. Only the shield plate depends on it.
+    expect(await plates("copper")).toEqual([5, ["edge"]]);
+    expect(await plates("galvanized")).toEqual([0, ["edge"]]);
+    expect(await plates("cast_iron")).toEqual([0, ["edge"]]);
+    expect(await plates("black_steel")).toEqual([5, ["edge"]]);
+    expect(await plates("galvanized", "testfp.coated")).toEqual([5, ["edge"]]);
   });
   it("a wall's own answer on being exterior decides a 48% hole in a nonbearing wall", async () => {
     const bored = await run(house, (ctx) => { ids.h = pipe(ctx, "H", 2.5, [2, 0, 40], [9, 0, 40]); });
