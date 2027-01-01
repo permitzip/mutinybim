@@ -1585,9 +1585,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "raceway-product",
-    title: "Conduit body and manufactured sweep",
-    builds: "Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.",
-    topics: ["conduit fitting", "conduit body", "manufactured sweep", "raceway", "EMT", "hubs", "E-207"],
+    title: "Conduit body, sweep, coupling and connector",
+    builds: "Saves synthetic LL conduit body, 90 degree sweep, inline coupling and box/enclosure connector types for 3/4 inch EMT from dimensioned records. See the fittings on Showcase E-207.",
+    topics: ["conduit fitting", "conduit body", "manufactured sweep", "conduit coupling", "conduit connector", "EMT coupling", "EMT connector", "raceway", "EMT", "hubs", "E-207"],
   },
   {
     name: "clearance-evidence",

@@ -902,7 +902,7 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.branch_wire", label: "Manual branch wire and proportional equipment ground for voltage drop", run: branchWireRead },
   { id: "electrical.disconnect_plan", label: "Plan inserting or removing an inline disconnect", run: disconnectRead },
   { id: "electrical.disconnect_starter", label: "Local disconnect type for the supply voltage and switch rating", run: disconnectStarterRead },
-  { id: "electrical.raceway_product", label: "Build a conduit body or sweep part definition from a drawing", run: (_model, input) => readRacewayProduct(input) },
+  { id: "electrical.raceway_product", label: "Build a conduit body, sweep, coupling or connector part definition from a drawing", run: (_model, input) => readRacewayProduct(input) },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase, and declared simultaneous-load scenarios", run: loadsRead },

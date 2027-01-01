@@ -12352,6 +12352,20 @@ export type RacewayProductSpec = {
   readonly radiusMm: number;
   readonly inletStraightMm: number;
   readonly outletStraightMm: number;
+} | {
+  readonly kind: "coupling";
+  readonly lengthMm: number;
+  readonly outerDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly couplingStyle?: "set_screw" | "compression" | "threaded" | "solvent_weld";
+} | {
+  readonly kind: "connector";
+  readonly bodyLengthMm: number;
+  readonly bodyDiameterMm: number;
+  readonly threadLengthMm: number;
+  readonly threadDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly connectorStyle?: "set_screw" | "compression" | "threaded" | "insulated_throat";
 });
 
 export interface LuminaireSourceEvidenceSpec {

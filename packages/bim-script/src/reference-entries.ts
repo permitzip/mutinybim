@@ -6116,10 +6116,10 @@ export default defineScript({
   },
   {
     name: "electrical.racewayProduct",
-    summary: "Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing. Returns a part definition for save_part_types. Supply maker, catalog, source, conduitType, tradeInches, outsideDiameterMm and internalAreaMm2. Face the cover with the top hub up. Give offsets in X,Z on top and bottom, Y,Z on sides, X,Y on the back. Sweeps start along +X and turn toward +Y. Verify product listing, access and pull points separately.",
+    summary: "Build a conduit body (LB, LL, LR, C or T), circular sweep, inline coupling or box/enclosure connector from one drawing. Returns a part definition for save_part_types. Supply maker, catalog, source, conduitType, tradeInches, outsideDiameterMm and internalAreaMm2. Face body covers (+Z) with top hub up (+Y); sweeps start along +X and turn toward +Y; couplings and connectors lie along local X (connector shoulder stop at [0,0,0], raceway hub at -X, knockout hub at +X). Verify product listing, access and pull points separately.",
     signature: "racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition",
     example: kitExampleSource("raceway-product"),
-    topics: ["conduit body", "conduit fitting", "conduit sweep", "manufactured sweep", "EMT fitting", "raceway fitting", "LB conduit body", "conduit hubs", "raceway product", "electrical.raceway_product"],
+    topics: ["conduit body", "conduit fitting", "conduit sweep", "manufactured sweep", "conduit coupling", "EMT coupling", "conduit connector", "EMT connector", "box connector", "raceway coupling", "EMT fitting", "raceway fitting", "LB conduit body", "conduit hubs", "raceway product", "electrical.raceway_product"],
   },
   {
     name: "electrical.luminaireSourceEvidence",
