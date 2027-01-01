@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
+import { beamSquareDepthMm, hasSolidRectangularSection, type BimElement, type UnitSystem } from "@permitzip/bim-kernel";
 import { framingSetsByWall } from "../wall-material";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isFloorFraming } from "../wood-floor/floor-framing-settings";
@@ -136,11 +136,13 @@ export function studLoads(wall: Pick<WallResult, "packs" | "pointLoads">, spacin
 function sectionOf(elements: Elements, n: SpanNode, units?: UnitSystem): { readonly plies: number; readonly thicknessMm: number; readonly depthMm: number; readonly slope?: number } | Refused {
   const member = elements[n.id];
   if (n.role === "carrying_beam" && member?.kind === "beam" && member.placement?.kind === "line") {
+    if (!hasSolidRectangularSection(member)) return { refused: `Beam ${n.label} requires a solid rectangular section for this sizing method.` };
     const box = beamSectionBox(member);
+    const depthMm = box && beamSquareDepthMm(member, box.depth);
     const run = Math.hypot(member.end.x - member.start.x, member.end.y - member.start.y);
-    if (!box || !run) return { refused: `Check the length and section of beam ${n.label}.` };
+    if (!box || !depthMm || !run) return { refused: `Check the length and section of beam ${n.label}.` };
     const slope = Math.abs(member.placement.endOffsetMm - member.placement.startOffsetMm) / run;
-    return { plies: 1, thicknessMm: box.width, depthMm: box.depth, slope };
+    return { plies: 1, thicknessMm: box.width, depthMm, slope };
   }
   const set = elements[n.setId];
   const key = n.keys?.[0] ?? "";

@@ -11,6 +11,7 @@
  * (12 in. eaves) = 624 ft². Then a missing footing, a discontinuous wall, a
  * framing set carried twice, a changed load and moved geometry.
  */
+import { beamSquareDepthMm } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { BEAMS_END_CUTS_FEATURE, buildSheetBaseScene, DEFAULT_SETTINGS, unitSystemOf, levelOf, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
@@ -944,6 +945,25 @@ describe("gravity load transfer from the model", () => {
       expect(lb(tr.result.foundations.find(f => f.id === "F-PB_N-93")!.load[c])).toBeCloseTo(3 * pounds[c] * 33 / 90, 0);
     }
     expect(pathMemberGeometry(trusses.elements, transferOf(trusses), "beam:PB_N")).toMatchObject({ kind: "beam", geometry: { plies: 1, depth_in: 9.25 } });
+    const beam = trusses.elements.PB_N;
+    if (beam?.kind !== "beam" || beam.placement?.kind !== "line") throw Error("Missing carrying beam");
+    const placement = { ...beam.placement, endOffsetMm: beam.placement.startOffsetMm + 48 * 25.4 };
+    const read = transferOf(trusses);
+    const geometry = (change: Partial<typeof beam>) =>
+      pathMemberGeometry({ ...trusses.elements, PB_N: { ...beam, ...change } }, read, "beam:PB_N");
+    // Lifting one end also unseats the beam. Measure the section independently,
+    // then verify the load path refuses to size the unsupported condition.
+    const square = (change: Partial<typeof beam>) =>
+      beamSquareDepthMm({ ...beam, placement, ...change }, 9.25 * 25.4);
+    expect(square({})).toBeCloseTo(9.25 * 25.4 / Math.hypot(1, 0.5), 6);
+    expect(square({ depthMeasured: "vertical" })).toBeCloseTo(9.25 * 25.4 / Math.hypot(1, 0.5), 6);
+    expect(square({ depthMeasured: "square" })).toBe(9.25 * 25.4);
+    expect(geometry({ placement })).toHaveProperty("refused");
+    const x = 5.5 * 12.7, y = 9.25 * 12.7;
+    const rectangle = [{ x: -x, y: -y }, { x, y: -y }, { x, y }, { x: -x, y }];
+    expect(geometry({ sectionOutline: rectangle })).toMatchObject({ geometry: { depth_in: 9.25 } });
+    expect(geometry({ sectionOutline: rectangle.slice(0, 3) })).toHaveProperty("refused");
+    expect(geometry({ sectionOutline: rectangle, sectionHole: rectangle.map(p => ({ x: p.x / 2, y: p.y / 2 })) })).toHaveProperty("refused");
     expect(pathMemberGeometry(trusses.elements, transferOf(trusses), "post:PB_N-93")).toMatchObject({ kind: "column", geometry: { plies: 1, thickness_in: 5.5 } });
   });
 });

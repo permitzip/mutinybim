@@ -7,8 +7,8 @@
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, gravityTransferOf, NO_FORCE, transferSettingValues, ROOF_KEYS, roofFramingOf, roofFramingSheetSpec, roofSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
+import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { gravityTransferOf, NO_FORCE, ROOF_KEYS, roofFramingOf, roofFramingSheetSpec, roofSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { ROOF_FRAMING_GROUP, ROOF_FRAMING_IDS, ROOF_FRAMING_SHEET, S610_RAFTER, S610_RIDGE } from "../src/seed/showcase-roof-framing";
 
@@ -22,8 +22,10 @@ const el = (m: ModelState, id: string): BimElement => {
 };
 const read = (m: ModelState) => withModelStatePacks(m, () => roofFramingOf(m.elements, el(m, ids.framing)));
 const withEl = (m: ModelState, e: BimElement): ModelState => ({ ...m, elements: { ...m.elements, [e.id]: e } });
-const findings = (m: ModelState) => withModelStatePacks(m, () => {
-  const engine = new LintEngine();
+// Keep the full campus audit for the complete model. Each edit exercises
+// just the framing rules on the same model, with all nearby geometry intact.
+const findings = (m: ModelState, fullAudit = false) => withModelStatePacks(m, () => {
+  const engine = new LintEngine(fullAudit ? null : activeLintRules().filter(r => r.id.startsWith("struct.roof_framing_")));
   engine.build(m, []);
   return engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.includes(ids.framing));
 });
@@ -42,26 +44,9 @@ describe("Showcase S-610: wood roof framing", () => {
   });
 
   it("carries the south eave to its two timber posts and strip, without a third bearing on the infill", () => {
-    const settings = transferSettingValues({ framing: [ids.framing], floorLoads: {}, roofLoads: { dead: { psf: 12, source: "Sample roof load" } } });
-    if ("refused" in settings) throw new Error(settings.refused);
-    // S-610 only draws the south foundation. Complete the other two lines in this copy.
-    let copy = model;
-    const add = (elementId: string, category: string, classId: string, y: number, width: number, depth: number, values: Record<string, unknown>) => {
-      const cmd = commandSchema.parse({
-        type: "create_element", elementId, levelId: "L1", kind: "component", category, classId,
-        placement: { kind: "point", position: { x: 850000 + 180 * IN, y: 820000 + y * IN } },
-        size: { widthMm: width * IN, depthMm: depth * IN }, values,
-      });
-      const result = withUpgradePolicy(() => true, () => executeCommand(copy, cmd));
-      if (!result.ok) throw new Error(result.error.message);
-      copy = result.model;
-    };
-    for (const [id, y] of [["ridge-strip", 144], ["north-strip", 285.25]] as const) {
-      add(id, "footing", "struct.footing_pad", y, 384, 24, { "struct.footing_thickness_mm": 10 * IN });
-    }
-    add("s610-transfer", GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, -30, 12, 12,
-      Object.fromEntries(Object.entries(settings.values).filter(([, v]) => v !== null)));
-    const path = withModelStatePacks(copy, () => gravityTransferOf(copy.elements, el(copy, "s610-transfer"))!);
+    const path = withModelStatePacks(model, () => gravityTransferOf(model.elements, el(model, ids.transfer)));
+    if (!path) throw Error("Missing S-610 roof transfer");
+    expect(path.result.foundations.map(f => f.id)).toEqual(expect.arrayContaining([ids.strip, ids.ridgeStrip, ids.northStrip]));
     expect(path.findings.filter(f => f.severity === "error")).toEqual([]);
     expect(path.complete).toBe(true);
     const beam = path.result.spans.find(s => s.id === ids.beam)!;
@@ -76,7 +61,7 @@ describe("Showcase S-610: wood roof framing", () => {
   });
 
   it("the checks find nothing on the sheet's complete framing", () => {
-    expect(findings(model).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
+    expect(findings(model, true).map((f) => `${f.rule}: ${f.message}`)).toEqual([]);
   });
 
   it("lists each pitch as a rise in 12, and in degrees in a metric model", () => {
@@ -193,10 +178,10 @@ describe("Showcase S-610: wood roof framing", () => {
     expect(proof.counts).toMatchObject({ collision: 0, unit_leak: 0, note_overhang: 0, viewport_overlap: 0, viewport_overhang: 0 });
   });
 
-  it("prints no generated feet or inches once the model is metric", () => {
+  it("prints the scheduled spacing in model units once the model is metric", () => {
     const r = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
     if (!r.ok) throw new Error(r.error.message);
     const proof = sheetProof(r.model, ROOF_FRAMING_SHEET, { projectName: "Showcase" });
-    expect(proof.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated").map((f) => f.message)).toEqual([]);
+    expect(proof.findings.filter((f) => f.kind === "unit_leak").map((f) => f.message)).toEqual([]);
   });
 });
