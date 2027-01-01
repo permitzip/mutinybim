@@ -79,7 +79,7 @@ describe("the container's server", () => {
     children.push(started);
     let words = "";
     for (const stream of [started.stdout, started.stderr]) stream.on("data", (chunk: Buffer) => { words += chunk.toString(); });
-    while (!/ on .*\d/.test(words) && started.exitCode === null) await new Promise((r) => setTimeout(r, 20));
+    for (let waits = 0; waits < 1_000 && !/ on .*\d/.test(words) && started.exitCode === null; waits += 1) await new Promise((r) => setTimeout(r, 20));
     return { child: started, said: () => words };
   }
   async function freePort(): Promise<number> {
@@ -102,7 +102,7 @@ describe("the container's server", () => {
     expect(before).toHaveLength(2);
     const [one] = before as [number, number];
     process.kill(one, "SIGKILL");
-    while (!said().includes("starting another") || processes().length < 2) await new Promise((r) => setTimeout(r, 20));
+    for (let waits = 0; waits < 1_000 && (!said().includes("starting another") || processes().length < 2); waits += 1) await new Promise((r) => setTimeout(r, 20));
     expect(processes()).not.toContain(one);
     expect(await sameFile(`http://127.0.0.1:${port}/`)).toBe(true);
     server.kill("SIGTERM");

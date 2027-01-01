@@ -144,11 +144,12 @@ Both read `MUTINYBIM_RENDER_SECRET` from the environment.
 - **A worker that stops.** The web app keeps the rows that arrived and asks
   again for the rest. If none arrive for about a minute, the render is refused in
   words, or made on the web app's own machine if `MUTINYBIM_WEB_RENDER_FALLBACK`
-  is `local` and no rows had arrived. If another worker at the same address is
-  busy with someone else's render, this can take as long as the render may.
+  is `local` and no rows had arrived. A proxy in front of the worker must pass
+  its answer on as it is written: one that holds it back for 45 s looks like a
+  worker that stopped.
 - **A busy worker.** A worker traces one part at a time and answers 503 to the
   next. The web app waits and sends the part again, for as long as the render may
-  take.
+  take. That holds too when another worker at the same address never answers.
 - **Time.** The web app keeps it, and hangs up at 180 s. A worker stops
   tracing once its platform tells it so, or stops reading its answer. Where the
   platform does neither, it traces its part to the end.

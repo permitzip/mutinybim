@@ -87,10 +87,16 @@ export function remoteFrames(options: RemoteFramesOptions): FrameRunner {
     let firstRowsAt: number | undefined;
     /** Whether a worker said it is busy with another render. */
     let busy = false;
-    /** When any part last heard from a worker: one that answers the others is there. */
+    /** When any part last heard from a worker. */
     let heardAt = Date.now();
-    /** When a worker first took a part after the last rows came in. One that only takes them, and dies or is cut off each time, isn't there either, however busy another is. */
-    let takenAt: number | undefined;
+    /** Parts a worker took whose answer was then lost, and no rows of theirs since. */
+    const orphans = new Set<number>();
+    /** When answers began to be lost. Any rows end that. A worker that answers without them does too, but not while a part is orphaned: it may not be the worker that had the part. */
+    let lostFrom: number | undefined;
+    const answered = () => {
+      heardAt = Date.now();
+      if (orphans.size === 0) lostFrom = undefined;
+    };
     /** The build of the worker that took a part. */
     let worker: string | undefined;
 
@@ -101,7 +107,7 @@ export function remoteFrames(options: RemoteFramesOptions): FrameRunner {
     limit.signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => stop.abort(new RenderJobError(worker !== undefined
       ? ranPastWords(limit.timeoutMs, job.output === "zip")
-      : `The render worker (${base.host}) hadn't started this render when its ${Number((limit.timeoutMs / 1000).toFixed(1))} s ran out. Nothing was rendered. ${busy
+      : `Nothing of this render had come back from the render worker (${base.host}) when its ${Number((limit.timeoutMs / 1000).toFixed(1))} s ran out. Nothing was saved. ${busy
         ? "It was busy with other renders: render again in a few minutes."
         : "Hide what the picture doesn't need in the view, so there is less to send, or ask the server's operator to check the render worker and the connection to it."}`)), Math.max(0, endsAt - startedAt));
 
@@ -169,8 +175,7 @@ export function remoteFrames(options: RemoteFramesOptions): FrameRunner {
           for await (const { kind, data } of readRecords(key, signature, answer)) {
             if (kind === "started") {
               dropped = true;
-              heardAt = Date.now();
-              takenAt ??= heardAt;
+              answered();
               const theirs = new TextDecoder().decode(data);
               const known = !!(theirs && options.build);
               builds.matched(known);
@@ -209,10 +214,12 @@ export function remoteFrames(options: RemoteFramesOptions): FrameRunner {
       const tracePart = async (part: number): Promise<void> => {
         let from = 0;
         for (let tries = 1; ; tries += 1) {
+          const askedAt = Date.now();
           const heard = await ask({ part, parts, from }, (count) => {
             from += count;
             heardAt = Date.now();
-            takenAt = undefined;
+            lostFrom = undefined;
+            orphans.delete(part);
             tries = 0;
           });
           if (heard.kind === "done") return;
@@ -221,7 +228,7 @@ export function remoteFrames(options: RemoteFramesOptions): FrameRunner {
             // It answers, so it is there: wait for it as long as the render may take. Whether it gets on with this render, the part it makes will hear.
             if (heard.other) {
               busy = true;
-              heardAt = Date.now();
+              answered();
             }
             // Each time it is asked, the whole scene crosses again.
             wait = Math.min(5_000, 400 * tries);
@@ -232,13 +239,14 @@ export function remoteFrames(options: RemoteFramesOptions): FrameRunner {
             if (left <= 0) throw new RenderJobError(builds.words(heard.message, "render"));
             wait = Math.min(wait, left);
           } else {
-            if (heard.dropped) takenAt ??= Date.now();
-            const silentFrom = (heard.dropped ? takenAt : undefined) ?? heardAt;
-            if (heard.hopeless || Date.now() - silentFrom >= wakeMs) {
+            if (heard.dropped) orphans.add(part);
+            // The silence before it counts, for half the wait at most: one lost answer never ends a render.
+            lostFrom ??= Math.max(askedAt, heardAt, Date.now() - wakeMs / 2);
+            if (heard.hopeless || Date.now() - lostFrom >= wakeMs) {
               log(`render worker at ${base.host} ${rowsIn > 0 ? "lost mid-render" : "unreachable"} (${heard.reason})`);
               throw new Unreachable(rowsIn > 0 || worker !== undefined
                 ? `The render worker (${base.host}) stopped answering while it rendered: ${heard.reason}. Nothing was saved. Render again in a minute.`
-                : `The render worker (${base.host}) can't be reached: ${heard.reason}. Nothing was rendered. Render again in a minute; if it keeps failing, ask the server's operator to check the render worker.`);
+                : `The render worker (${base.host}) can't be reached: ${heard.reason}. Nothing was saved. Render again in a minute; if it keeps failing, ask the server's operator to check the render worker.`);
             }
           }
           // Not all at once: the parts would meet at a busy worker again.

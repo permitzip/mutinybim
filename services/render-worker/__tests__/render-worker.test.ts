@@ -167,7 +167,7 @@ describe("a render made by render workers", () => {
     const job = await prepared(still);
     const gzip = jest.spyOn(Object.getPrototypeOf(createGzip()) as Transform, "_transform").mockImplementation(() => {});
     try {
-      await expect(runner(await worker()).run(job, { timeoutMs: 300 })).rejects.toThrow(/hadn't started this render when its 0\.3 s ran out/);
+      await expect(runner(await worker()).run(job, { timeoutMs: 300 })).rejects.toThrow(/Nothing of this render had come back from the render worker \(.*\) when its 0\.3 s ran out/);
     } finally {
       gzip.mockRestore();
     }
@@ -245,6 +245,11 @@ describe("a render worker that can't make it", () => {
     return (err as Error).message;
   };
 
+  const signedRefusal = async (request: Request, status: number, code: string, message: string) => {
+    const words = JSON.stringify({ code, message });
+    return new Response(words, { status, headers: { [REMOTE_HEADERS.signature]: base64url(await sign(await secretKey(SECRET), refusalText(request.headers.get(REMOTE_HEADERS.signature) ?? "", status, words))) } });
+  };
+
   it("says what a view too large for it needs, and that it has less", async () => {
     expect(await refusal(still, runner(await worker({ maxSceneBytes: 1000 })))).toMatch(/^The view, with [\d,]+ triangles and its finishes, takes about \d+ MB of memory to trace, and this server's render worker has 0 MB for it\. Nothing was rendered\./);
   });
@@ -287,7 +292,7 @@ describe("a render worker that can't make it", () => {
 
   it("is refused in words when it can't be reached, or made here if the operator chose that", async () => {
     const lines: string[] = [];
-    expect(await refusal(still, runner("http://127.0.0.1:9/", { wakeMs: 200 }))).toBe("The render worker (127.0.0.1:9) can't be reached: ECONNREFUSED. Nothing was rendered. Render again in a minute; if it keeps failing, ask the server's operator to check the render worker.");
+    expect(await refusal(still, runner("http://127.0.0.1:9/", { wakeMs: 200 }))).toBe("The render worker (127.0.0.1:9) can't be reached: ECONNREFUSED. Nothing was saved. Render again in a minute; if it keeps failing, ask the server's operator to check the render worker.");
     const made = await render(still, runner("http://127.0.0.1:9/", { wakeMs: 200, fallback: "local", log: (l) => lines.push(l) }), { threads: 1 });
     expect(made.metadata).toMatchObject({ render: { threads: 1 } });
     expect(sameBytes(made.bytes, (await render(still, threadFrames(1))).bytes)).toBe(true);
@@ -424,8 +429,8 @@ describe("a render worker that can't make it", () => {
     }));
     const stop = new AbortController();
     const first = refusal(still, runner(url, { parallel: 1 }), { signal: stop.signal });
-    while (asked < 1) await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(await refusal(still, runner(url, { parallel: 1, wakeMs: 9_000 }), { timeoutMs: 1_200 })).toMatch(/hadn't started this render when its 1\.2 s ran out\. Nothing was rendered\. It was busy with other renders: render again in a few minutes\./);
+    for (let waits = 0; asked < 1 && waits < 500; waits += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await refusal(still, runner(url, { parallel: 1, wakeMs: 9_000 }), { timeoutMs: 1_200 })).toMatch(/Nothing of this render had come back .* when its 1\.2 s ran out\. Nothing was saved\. It was busy with other renders: render again in a few minutes\./);
     expect(asked).toBeGreaterThan(2);
     stop.abort();
     await first;
@@ -496,7 +501,7 @@ describe("a render worker that can't make it", () => {
     }));
     // The others wait for an answer all the while.
     const options = { parallel: 4, wakeMs: 500 };
-    expect(await refusal(still, runner(url, options), { timeoutMs: 4_000 })).toMatch(/can't be reached: it is still making a part whose answer was cut off\. Nothing was rendered\./);
+    expect(await refusal(still, runner(url, options), { timeoutMs: 4_000 })).toMatch(/can't be reached: it is still making a part whose answer was cut off\. Nothing was saved\./);
     handle = remoteWorker({ secret: SECRET });
     await expect(render(still, runner(url, { ...options, fallback: "local" }), { timeoutMs: 4_000 })).resolves.toBeTruthy();
     // Slow to read the scene, for longer than one that says nothing is waited for.
@@ -512,27 +517,80 @@ describe("a render worker that can't make it", () => {
     await expect(render(still, runner(late, options), { timeoutMs: 9_000 })).resolves.toBeTruthy();
   }, 30_000);
 
-  it.each(["is cut off", "dies"] as const)("is given up on when it %s each time, though another at its address is busy with someone else's render", async (how) => {
+  it.each(["is cut off each time", "dies each time", "dies and stays away", "dies after some rows and stays away", "dies before another part is done and stays away"] as const)("is given up on when it %s, though another at its address is busy with someone else's render", async (how) => {
     const [first, other] = [remoteWorker({ secret: SECRET }), remoteWorker({ secret: SECRET })];
     let held = false;
+    let gone = false;
     const url = await listen(serve(async (request) => {
-      const answer = await (held && new URL(request.url).searchParams.get("part") === "0" ? first : other)(request);
+      const part = held ? new URL(request.url).searchParams.get("part") : null;
+      if (part === "1" && how === "dies before another part is done and stays away") {
+        const whole = await remoteWorker({ secret: SECRET })(request);
+        const rows = await whole.arrayBuffer();
+        for (let waits = 0; !gone && waits < 300; waits += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return new Response(rows, whole);
+      }
+      const firsts = part === "0";
+      if (firsts && gone) return new Response(await request.arrayBuffer().then(() => "bad gateway"), { status: 502 });
+      const answer = await (firsts ? first : other)(request);
       if (!answer.ok) return answer;
       // Someone else's answer, which nobody reads.
       if (!held) { held = true; return new Promise<Response>(() => {}); }
-      if (how === "is cut off") return new Response("bad gateway", { status: 502 });
+      if (how === "is cut off each time") return new Response("bad gateway", { status: 502 });
+      gone = how !== "dies each time";
       const reader = answer.body?.getReader();
-      const started = await reader?.read();
+      const sent = [(await reader?.read())?.value];
+      if (how === "dies after some rows and stays away") sent.push((await reader?.read())?.value);
       await reader?.cancel();
-      return new Response(started?.value, answer);
+      return new Response(new Blob(sent.map((piece) => Uint8Array.from(piece ?? []))), answer);
     }));
     const stop = new AbortController();
     const someone = refusal(still, runner(url, { parallel: 1 }), { signal: stop.signal });
-    while (!held) await new Promise((resolve) => setTimeout(resolve, 10));
-    // Enough parts that one of them is always hearing from the busy one.
-    await expect(render(still, runner(url, { parallel: 12, wakeMs: 1_000, fallback: "local" }), { timeoutMs: 4_000 })).resolves.toBeTruthy();
-    stop.abort();
-    await someone;
+    try {
+      for (let waits = 0; !held && waits < 500; waits += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(held).toBe(true);
+      // A row in each record, so the part isn't made by its first rows.
+      const slow: ScriptExportRequest = { ...still, render: { kind: "still", width: 320, height: 45, samples: 250, bounces: 1 } };
+      // Enough parts that one of them is always hearing from the busy one.
+      expect(await refusal(slow, runner(url, { parallel: 12, wakeMs: 1_000 }), { timeoutMs: 4_000 })).toMatch(how === "is cut off each time" ? /can't be reached: it is still making a part/ : /stopped answering while it rendered: .*Nothing was saved\./);
+    } finally {
+      stop.abort();
+      await someone;
+    }
+  }, 20_000);
+
+  it("is not given up on for one lost answer, however long ago it took another part", async () => {
+    const [first, other] = [remoteWorker({ secret: SECRET }), remoteWorker({ secret: SECRET })];
+    let asked = 0;
+    const url = await listen(serve(async (request) => {
+      if (new URL(request.url).searchParams.get("part") === "1") {
+        asked += 1;
+        if (asked > 2) return other(request);
+        await request.arrayBuffer();
+        if (asked === 2) return new Response("bad gateway", { status: 502 });
+        // Someone else's render has the other worker, and it says so late.
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        return signedRefusal(request, 503, "busy", "It makes another render.");
+      }
+      const answer = await first(request);
+      // That it started, then no rows for a while.
+      return new Response(answer.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        async transform(chunk, controller) { controller.enqueue(chunk); await new Promise((resolve) => setTimeout(resolve, 2_000)); },
+      })), answer);
+    }));
+    await expect(render(still, runner(url, { parallel: 2, wakeMs: 700 }), { timeoutMs: 15_000 })).resolves.toBeTruthy();
+    expect(asked).toBe(3);
+    // Nor when that answer took longer than one that is gone is waited for.
+    let late = 0;
+    const slow = await listen(serve(async (request) => {
+      late += 1;
+      if (late > 1) return first(request);
+      await request.arrayBuffer();
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      return new Response("bad gateway", { status: 502 });
+    }));
+    await expect(render(still, runner(slow, { parallel: 1, wakeMs: 700 }), { timeoutMs: 15_000 })).resolves.toBeTruthy();
+    expect(late).toBe(2);
   }, 20_000);
 
   it("is asked again when an older build answers late in a render, and not once every row is in", async () => {
@@ -563,11 +621,10 @@ describe("a render worker that can't make it", () => {
   it("is told of in true words when it goes silent, or answers in another protocol", async () => {
     // It heard no more of the scene, which isn't being busy.
     const stalled = await listen(serve(async (request) => {
-      const words = JSON.stringify({ code: "stalled", message: "It went quiet." });
       await request.arrayBuffer();
-      return new Response(words, { status: 408, headers: { [REMOTE_HEADERS.signature]: base64url(await sign(await secretKey(SECRET), refusalText(request.headers.get(REMOTE_HEADERS.signature) ?? "", 408, words))) } });
+      return signedRefusal(request, 408, "stalled", "It went quiet.");
     }));
-    expect(await refusal(still, runner(stalled, { wakeMs: 300 }))).toMatch(/can't be reached: it stopped receiving the scene\. Nothing was rendered\./);
+    expect(await refusal(still, runner(stalled, { wakeMs: 300 }))).toMatch(/can't be reached: it stopped receiving the scene\. Nothing was saved\./);
     const handle = remoteWorker({ secret: SECRET });
     const silent = await listen(serve(async (request) => {
       const answer = await handle(request);
@@ -632,7 +689,7 @@ describe("a render worker that can't make it", () => {
 
   it("is given no longer than the render may take", async () => {
     const url = await listen(createServer(((req: IncomingMessage) => { req.resume(); }) satisfies RequestListener));
-    expect(await refusal(still, runner(url), { timeoutMs: 400 })).toBe(`The render worker (${new URL(url).host}) hadn't started this render when its 0.4 s ran out. Nothing was rendered. Hide what the picture doesn't need in the view, so there is less to send, or ask the server's operator to check the render worker and the connection to it.`);
+    expect(await refusal(still, runner(url), { timeoutMs: 400 })).toBe(`Nothing of this render had come back from the render worker (${new URL(url).host}) when its 0.4 s ran out. Nothing was saved. Hide what the picture doesn't need in the view, so there is less to send, or ask the server's operator to check the render worker and the connection to it.`);
   });
 });
 
