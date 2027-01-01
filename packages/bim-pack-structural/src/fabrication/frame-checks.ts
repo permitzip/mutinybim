@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import { csvRows, near, samePoints, type Check, type ExpectedPiece } from "./checks";
-import type { FrameCoreResult } from "./core.js";
-import { baseWeight, plateWeight, washerWeight, type ExpectedBase, type ExpectedJoint, type ExpectedMember } from "./frame-expected";
+import type { FrameCoreResult, FrameSteel } from "./core.js";
+import type { ExpectedBase, ExpectedJoint, ExpectedMember } from "./frame-expected";
 import type { Vec3 } from "./frame-joints";
+import type { ExpectedLink } from "./frame-link";
+import { jobBolts, jobParts, jobWelds, type JobPart } from "./frame-parts";
 import { SAME_MM } from "./request";
 
 /**
  * Checks across a whole job, against `frame-expected.ts`. A missing input is a gap, and leaves pieces out. A failed check
  * means something here is wrong, so it stops the whole job.
  */
-export interface ExpectedJob { readonly joints: readonly ExpectedJoint[]; readonly bases: readonly ExpectedBase[]; readonly members: readonly ExpectedMember[] }
+export interface ExpectedJob { readonly joints: readonly ExpectedJoint[]; /** Connections of every other kind. */ readonly links: readonly ExpectedLink[]; readonly bases: readonly ExpectedBase[]; readonly members: readonly ExpectedMember[] }
 
 const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -19,29 +21,49 @@ const parallel = (a: Vec3, b: Vec3): boolean => Math.abs(Math.abs(dot(a, b)) - 1
 const off = (p: Vec3, line: Vec3, along: Vec3): number => { const d = minus(p, line), k = dot(d, along); return Math.hypot(d[0] - along[0] * k, d[1] - along[1] * k, d[2] - along[2] * k); };
 
 /** What the copied code built, piece by piece and joint by joint. */
-export function checkFrameBuilt(core: FrameCoreResult, e: ExpectedJob, units: UnitSystem): readonly Check[] {
+export function checkFrameBuilt(core: FrameSteel, e: ExpectedJob, units: UnitSystem, missing: readonly string[] = []): readonly Check[] {
   const pieces: string[] = [], places: string[] = [], fit: string[] = [], fasteners: string[] = [], clear: string[] = [];
   const no = (list: string[], bad: boolean, words: string) => { if (bad) list.push(words); };
-  const parts = new Map(core.parts.map((p) => [p.id, p])), placed = new Map(core.placed.map((p) => [p.id, p])), wanted = [...e.members.map((m) => m.member.id), ...e.joints.map((j) => j.plateId), ...e.bases.flatMap((b) => [b.plateId, ...b.washerIds])];
+  const parts = new Map(core.parts.map((p) => [p.id, p])), placed = new Map(core.placed.map((p) => [p.id, p])), wanted = [...e.members.map((m) => m.member.id), ...jobParts(e).map((p) => p.id)];
   no(pieces, core.errors.length > 0, core.errors.join("; "));
   no(pieces, core.parts.length !== wanted.length || new Set(wanted).size !== wanted.length || wanted.some((id) => !parts.has(id)), "the pieces are not the members and plates of this job");
-  no(pieces, core.missingText.length > 0, `the sheets lack the text for ${core.missingText.join(", ")}`);
+  no(pieces, missing.length > 0, `the sheets lack the text for ${missing.join(", ")}`);
   for (const { member: m, piece, startCut, weightKg } of e.members) {
     const p = parts.get(m.id), q = placed.get(m.id);
     if (!p || !q) continue;
-    const holes = e.joints.filter((j) => j.beam === m.id).flatMap((j) => j.beamHoles.map((h) => [...h, j.spec.holeDiameter]));
-    no(pieces, p.type !== m.kind || p.cuts !== (piece.copes?.length ?? 0) || p.holes.some((h) => !h.round || h.face !== "web") || p.profile.toUpperCase() !== m.section.name.toUpperCase() || p.material !== m.grade, `${m.id} has a section, grade, cut or hole that was not asked for`);
+    const holes = [...e.joints.filter((j) => j.beam === m.id).flatMap((j) => j.beamHoles.map((h) => [...h, j.spec.holeDiameter, 0])), ...e.links.flatMap((l) => l.holes.filter((h) => h.member === m.id).map((h) => [...h.at, h.diameter, h.face === "web" ? 0 : 1000]))];
+    no(pieces, p.type !== m.kind || p.cuts !== (piece.copes?.length ?? 0) || p.holes.some((h) => !h.round) || p.profile.toUpperCase() !== m.section.name.toUpperCase() || p.material !== m.grade, `${m.id} has a section, grade, cut or hole that was not asked for`);
     const cuts = core.copes.filter((c) => c.id === m.id);
     no(pieces, cuts.length !== (piece.copes?.length ?? 0) || (piece.copes ?? []).some((c) => !cuts.some((g) => g.end === c.end && g.side === "top" && near(g.length, c.length) && near(g.depth, c.depth) && near(g.radius, c.radius))), `${m.id} does not have the copes asked for`);
     no(pieces, !near(p.lengthMm, piece.lengthMm), `${m.id} is ${fineLengthText(p.lengthMm, units)} long, ${fineLengthText(Math.abs(p.lengthMm - piece.lengthMm), units)} from what the model gives`);
     no(pieces, !near(p.weightKg, weightKg, weightKg / 200), `${m.id} weighs ${p.weightKg} kg, not ${weightKg}`);
     const start = [0, 1, 2].map((i) => (m.origin[i] ?? 0) + (m.axes.x[i] ?? 0) * startCut);
     no(places, !samePoints([q.start], [start]) || dot(q.x, m.axes.x) < 1 - 1e-9 || !parallel(q.v, m.axes.v), `${m.id} is not where the model has it`);
-    no(places, !samePoints(p.holes.map((h) => [...h.world, h.diameter]), holes), `${m.id}'s holes are not where the model and the designs put them`);
+    no(places, !samePoints(p.holes.map((h) => [...h.world, h.diameter, h.face === "web" ? 0 : 1000]), holes), `${m.id}'s holes are not where the model and the designs put them`);
   }
-  const usedHoles = new Map<string, string>();
+  const usedHoles = new Map<string, string>(), links = new Map(e.links.map((l) => [l.key, l])), use = (name: string, key: string) => { no(fit, usedHoles.has(name), `${usedHoles.get(name)} and ${key} share a hole`); usedHoles.set(name, key); };
+  // A joint can have a plate at the web and others at the flanges. Each bolt and weld there belongs to the one that asks for it.
+  const linked = (b: FrameCoreResult["bolts"][number]): boolean => links.get(b.connection)?.bolts.some((w) => at(w.head, b.head)) ?? false, welded = (w: FrameCoreResult["welds"][number]): boolean => links.get(w.connection)?.parts.some((p) => w.between.includes(p.id)) ?? false;
+  for (const l of e.links) {
+    const bolts = core.bolts.filter((b) => b.connection === l.key && linked(b)), welds = core.welds.filter((w) => w.connection === l.key && welded(w));
+    for (const want of l.parts) {
+      const p = parts.get(want.id), q = placed.get(want.id), { piece } = want, flat = piece.profile === "B";
+      if (!p || !q) continue;
+      no(pieces, p.cuts > 0 || !near(p.lengthMm, piece.lengthMm) || (flat ? p.type !== "plate" || !near(p.widthMm ?? Number.NaN, piece.heightMm) || !near(p.thicknessMm ?? Number.NaN, piece.thicknessMm) : p.profile.toUpperCase() !== want.section?.name.toUpperCase()) || p.material !== piece.grade || p.holes.some((h) => !h.round) || !near(p.weightKg, want.weightKg, want.weightKg / 200), `${want.id} has a size, section, grade, weight or cut that was not asked for`);
+      // An angle's two legs point one way each. A plate is the same from either face.
+      no(places, !at(q.middle, want.at) || !parallel(q.x, want.axes.x) || (flat ? !parallel(q.u, want.axes.u) || !parallel(q.v, want.axes.v) : dot(q.u, want.axes.u) < 1 - 1e-9 || dot(q.v, want.axes.v) < 1 - 1e-9), `${want.id} is not where its design puts it`);
+      no(places, !samePoints(p.holes.map((h) => [...h.world, h.diameter]), want.holes.map((h) => [...h, piece.holeMm])), `${want.id} has a hole missing or out of place`);
+    }
+    no(fasteners, bolts.length !== l.bolts.length || l.bolts.some((w, i) => { const b = bolts[i]; return !b || !at(b.head, w.head) || !at(b.axis, w.axis) || b.shop !== w.shop || !near(b.diameter, w.diameter) || !near(b.length, w.length) || !near(b.grip, w.grip) || b.grade !== w.grade; }), `the bolts at ${l.key} are not the number, place, size, length, grip or grade asked for`);
+    no(fasteners, welds.length !== l.welds.length || l.welds.some((w) => { const got = welds.find((q) => [...q.between].sort().join() === [...w.between].sort().join()); return !got || got.kind !== "fillet" || (w.sides === "both" ? !got.both : !got.around) || !near(got.size, w.size) || !near(got.length, w.length, 0.5); }), `the welds at ${l.key} are not the fillets asked for`);
+    for (const w of l.bolts) for (const id of w.through) {
+      const own = parts.get(id)?.holes.flatMap((h, i) => (off(h.world, w.head, w.axis) <= SAME_MM && Math.abs(dot(minus(h.world, w.head), w.axis)) <= w.length ? [`${id}#${i}`] : [])) ?? [];
+      no(fit, parts.has(id) && own.length !== 1, `a bolt at ${l.key} does not have one hole in ${id} in line with it`);
+      for (const name of own) use(name, l.key);
+    }
+  }
   for (const j of e.joints) {
-    const s = j.spec, p = parts.get(j.plateId), q = placed.get(j.plateId), beam = parts.get(j.beam), bolts = core.bolts.filter((b) => b.connection === j.key), welds = core.welds.filter((w) => w.connection === j.key);
+    const s = j.spec, p = parts.get(j.plateId), q = placed.get(j.plateId), beam = parts.get(j.beam), bolts = core.bolts.filter((b) => b.connection === j.key && !linked(b)), welds = core.welds.filter((w) => w.connection === j.key && !welded(w));
     if (p && q) {
       no(pieces, p.type !== "plate" || p.cuts > 0 || !near(p.lengthMm, s.plateHeight) || !near(p.widthMm ?? Number.NaN, s.plateWidth) || !near(p.thicknessMm ?? Number.NaN, s.plateThickness) || p.material !== s.plateGrade || p.holes.some((h) => !h.round), `the plate at ${j.key} has a size, grade or cut that was not asked for`);
       no(places, !at(q.middle, j.plateAt) || !parallel(q.x, j.axes.up) || !parallel(q.u, j.axes.out) || !parallel(q.v, j.axes.through), `the plate at ${j.key} is not where its design puts it`);
@@ -56,7 +78,7 @@ export function checkFrameBuilt(core: FrameCoreResult, e: ExpectedJob, units: Un
       const [a, z] = through.map((t) => t[0]);
       no(fit, through.some((t) => t.length !== 1), `a bolt at ${j.key} does not have one hole in each piece in line with it`);
       if (a && z) no(fit, !near(Math.abs(dot(minus(a.h.world, z.h.world), b.axis)), j.gripMm / 2), `the plate and beam at ${j.key} do not touch`);
-      for (const t of through) for (const { name } of t) { no(fit, usedHoles.has(name), `${usedHoles.get(name)} and ${j.key} share a hole`); usedHoles.set(name, j.key); }
+      for (const t of through) for (const { name } of t) use(name, j.key);
     }
   }
   for (const b of e.bases) {
@@ -75,11 +97,11 @@ export function checkFrameBuilt(core: FrameCoreResult, e: ExpectedJob, units: Un
     for (const r of rods) for (const part of [...(p ? [p] : []), ...washers]) {
       const own = part.holes.map((h, i) => ({ h, name: `${part.id}#${i}` })).filter(({ h }) => off(h.world, r.head, r.axis) <= SAME_MM);
       if (part === p) no(fit, own.length !== 1, `an anchor rod at ${b.column} does not have one hole in the base plate in line with it`);
-      for (const { name } of own) { no(fit, usedHoles.has(name), `${usedHoles.get(name)} and ${b.key} share a hole`); usedHoles.set(name, b.key); }
+      for (const { name } of own) use(name, b.key);
     }
   }
   no(fit, core.parts.flatMap((p) => p.holes.map((_, i) => `${p.id}#${i}`)).some((name) => !usedHoles.has(name)), "a hole has no bolt or rod");
-  no(fasteners, core.bolts.length !== e.joints.reduce((n, j) => n + j.spec.boltRows, 0) + 4 * e.bases.length || core.welds.length !== e.joints.length + e.bases.length, "there are bolts or welds that belong to no joint");
+  no(fasteners, core.bolts.length !== jobBolts(e).length + 4 * e.bases.length || core.welds.length !== jobWelds(e).length, "there are bolts or welds that belong to no joint");
   for (const c of core.clashes) clear.push(`${c.a} runs ${fineLengthText(c.depthMm, units)} into ${c.b}`);
   return [
     { check: "Every member and plate, with the section, sizes, grade and weight asked for", problems: pieces },
@@ -102,21 +124,23 @@ function sameShape(a: Shape, b: Shape, tolerance: number): boolean {
     a.points.filter((p) => p.tag === tag).map(({ at: [px, pu, pv] }) => [x > 0 ? px : a.lengthMm - px, pu * u, pv * v]), b.points.filter((p) => p.tag === tag).map((p) => p.at), tolerance)));
 }
 const plateShape = (p: ExpectedPiece): Shape => ({ turns: TURNS, key: JSON.stringify(["plate", p.thicknessMm, p.heightMm, p.grade]), lengthMm: p.lengthMm, points: p.holes.map((h) => ({ tag: `hole ${p.holeMm}`, at: [h.x, h.y - p.heightMm / 2, 0] })) });
+/** A hole by the part of the section it goes through. */
+const holeIn = (p: ExpectedPiece, h: ExpectedPiece["holes"][number]): Vec3 => (!h.face || h.face === "web" ? [h.x, 0, h.y - p.heightMm / 2] : [h.x, h.y - p.flangeMm / 2, h.face === "top" ? p.heightMm / 2 : -p.heightMm / 2]);
+const partShape = (p: JobPart): Shape => (p.section ? { turns: SAME_TURNS[p.section.kind], key: JSON.stringify(["part", p.section.digest, p.section.name.toUpperCase(), p.piece.grade]), lengthMm: p.piece.lengthMm, points: p.piece.holes.map((h) => ({ tag: `hole ${p.piece.holeMm}`, at: holeIn(p.piece, h) })) } : plateShape(p.piece));
 const memberShape = ({ member: m, piece }: ExpectedMember): Shape => ({ turns: SAME_TURNS[m.section.kind], key: JSON.stringify([m.kind, m.section.digest, m.section.name.toUpperCase(), m.grade]), lengthMm: piece.lengthMm, points: [
-  ...piece.holes.map((h) => ({ tag: `hole ${h.diameter ?? piece.holeMm}`, at: [h.x, 0, h.y - m.section.depth / 2] as const })),
+  ...piece.holes.map((h) => ({ tag: `hole ${h.diameter ?? piece.holeMm}`, at: holeIn({ ...piece, heightMm: m.section.depth, flangeMm: m.section.flangeWidth }, h) })),
   ...(piece.copes ?? []).map((c) => ({ tag: `cope radius ${c.radius}`, at: [c.end === "start" ? c.length : piece.lengthMm - c.length, 0, m.section.depth / 2 - c.depth] as const })),
 ] });
 
 /** Pieces and assemblies compared one with another: those that share a mark have to be the same, and those that do not have to differ. */
-export function checkFrameMarks(core: FrameCoreResult, e: ExpectedJob): Check {
-  const problems: string[] = [], markOf = new Map(core.marks.flatMap((q) => q.ids.map((id) => [id, q.mark] as const)));
-  const shapes = new Map<string, Shape>([...e.members.map((m) => [m.member.id, memberShape(m)] as const), ...e.joints.map((j) => [j.plateId, plateShape(j.plate)] as const), ...e.bases.flatMap((b) => [[b.plateId, plateShape(b.plate)] as const, ...b.washerIds.map((id) => [id, plateShape(b.washer)] as const)])]);
-  // A washer ships loose, so it is an assembly of its own.
-  const assemblies = new Map([...e.bases.flatMap((b) => b.washerIds.map((id): [string, Shape] => [id, plateShape(b.washer)])), ...e.members.map((m): [string, Shape] => {
+export function checkFrameMarks(core: FrameSteel, e: ExpectedJob): Check {
+  const problems: string[] = [], markOf = new Map(core.marks.flatMap((q) => q.ids.map((id) => [id, q.mark] as const))), others = jobParts(e);
+  const shapes = new Map<string, Shape>([...e.members.map((m) => [m.member.id, memberShape(m)] as const), ...others.map((p) => [p.id, partShape(p)] as const)]);
+  // What ships loose is an assembly of its own.
+  const assemblies = new Map([...others.flatMap((p): [string, Shape][] => (p.shipsOn === null ? [[p.id, partShape(p)]] : [])), ...e.members.map((m): [string, Shape] => {
     const own = memberShape(m), local = (p: Vec3): Vec3 => { const d = minus(p, m.member.origin); return [dot(d, m.member.axes.x) - m.startCut, dot(d, m.member.axes.u), dot(d, m.member.axes.v)]; };
-    const welded = e.joints.filter((j) => j.support === m.member.id).flatMap((j) => [j.plateAt, ...j.plateHoles].map((p, i) => ({ tag: `${i ? "hole" : "middle"} of ${markOf.get(j.plateId)}, weld ${j.spec.weldSize}`, at: local(p) })));
-    const base = e.bases.filter((b) => b.column === m.member.id).flatMap((b) => [b.plateAt, ...b.holes].map((p, i) => ({ tag: `${i ? "hole" : "middle"} of ${markOf.get(b.plateId)}, weld ${b.spec.weldSize}`, at: local(p) })));
-    return [m.member.id, { ...own, points: [...own.points, ...welded, ...base] }];
+    const on = others.filter((p) => p.shipsOn === m.member.id).flatMap((p) => [p.at, ...p.holes].map((q, i) => ({ tag: `${i ? "hole" : "middle"} of ${markOf.get(p.id)}, ${p.weldSize === null ? "bolted" : `weld ${p.weldSize}`}`, at: local(q) })));
+    return [m.member.id, { ...own, points: [...own.points, ...on] }];
   })]);
   const written = /^[A-Za-z]{1,3}\d+$/;
   const compare = (what: string, rows: readonly { readonly mark: string; readonly count: number; readonly ids: readonly string[] }[], known: ReadonlyMap<string, Shape>) => {
@@ -132,8 +156,8 @@ export function checkFrameMarks(core: FrameCoreResult, e: ExpectedJob): Check {
   compare("piece", core.marks, shapes);
   compare("assembly", core.assemblies, assemblies);
   for (const a of core.assemblies) for (const id of a.ids) {
-    const want = [markOf.get(id), ...e.joints.filter((j) => j.support === id).map((j) => markOf.get(j.plateId)), ...e.bases.filter((b) => b.column === id).map((b) => markOf.get(b.plateId))].sort().join();
-    if ([...a.members].sort().join() !== want) problems.push(`${a.mark} does not hold ${id} and the plates welded to it`);
+    const want = [markOf.get(id), ...others.filter((p) => p.shipsOn === id).map((p) => markOf.get(p.id))].sort().join();
+    if ([...a.members].sort().join() !== want) problems.push(`${a.mark} does not hold ${id} and what is fixed to it in the shop`);
   }
   return { check: "Pieces and assemblies that share a mark are the same, weld sizes included, and those that do not are different", problems };
 }
@@ -150,13 +174,13 @@ export function checkFrameLists(csv: string, core: FrameCoreResult, e: ExpectedJ
   const material = under("Material").filter((r) => r[0] !== "Total"), assemblies = under("Assemblies");
   no(material.length !== core.marks.length || !same(count(material, (r) => r[0] ?? "", (r) => Number(r[5])), count(core.marks, (m) => m.mark, (m) => m.ids.length)), "do not list each piece mark once with its quantity");
   no(assemblies.length !== core.assemblies.length || !same(count(assemblies, (r) => r[0] ?? "", (r) => Number(r[3])), count(core.assemblies, (m) => m.mark, (m) => m.ids.length)), "do not list each assembly mark once with its quantity");
-  const weight = (e.members.reduce((n, m) => n + m.weightKg, 0) + e.joints.reduce((n, j) => n + plateWeight(j.spec), 0) + e.bases.reduce((n, b) => n + baseWeight(b.spec) + b.washerIds.length * washerWeight(b.spec), 0)) * (inches ? 2.2046226 : 1), total = Number(rows.filter((r) => r[0] === "Total")[0]?.[7]);
+  const weight = (e.members.reduce((n, m) => n + m.weightKg, 0) + jobParts(e).reduce((n, p) => n + p.weightKg, 0)) * (inches ? 2.2046226 : 1), total = Number(rows.filter((r) => r[0] === "Total")[0]?.[7]);
   no(!near(total, weight, weight / 200), `add up to ${total}, not ${weight.toFixed(1)}`);
   const bolts = rows.filter((r) => r[0] === "Bolt"), key = (r: readonly string[]) => r.slice(0, 3).join("|");
-  no(!same(count(bolts, (r) => key(r.slice(1)), (r) => Number(r[4])), count(e.joints, ({ spec: s }) => [size(s.boltDiameter), size(s.boltLength), s.boltGrade].join("|"), (j) => j.spec.boltRows)), "do not list the bolts of every joint");
+  no(!same(count(bolts, (r) => key(r.slice(1)), (r) => Number(r[4])), count(jobBolts(e), (b) => [size(b.diameter), size(b.length), b.grade].join("|"))), "do not list the bolts of every joint");
   no(!same(count(rows.filter((r) => r[0] === "Anchor rod"), (r) => key(r.slice(1)), (r) => Number(r[4])), count(e.bases, ({ spec: s, rodLengthMm }) => [size(s.rodDiameter), size(rodLengthMm), s.rodGrade].join("|"), () => 4)), "do not list the anchor rods of every base");
   const welds = rows.filter((r) => r[0] === "fillet, both sides");
-  no(!same(count(rows.filter((r) => r[0] === "fillet, all around"), (r) => r[1] ?? "", (r) => Number(r[2])), count(e.bases, (b) => size(b.spec.weldSize))), "do not list the shop weld at every column's foot");
-  no(!same(count(welds, (r) => r[1] ?? "", (r) => Number(r[2])), count(e.joints, (j) => size(j.spec.weldSize))), "do not list the shop weld of every plate");
+  no(!same(count(rows.filter((r) => r[0] === "fillet, all around"), (r) => r[1] ?? "", (r) => Number(r[2])), count(jobWelds(e).filter((w) => w.sides === "around"), (w) => size(w.size))), "do not list every shop weld that goes all around");
+  no(!same(count(welds, (r) => r[1] ?? "", (r) => Number(r[2])), count(jobWelds(e).filter((w) => w.sides === "both"), (w) => size(w.size))), "do not list the shop weld of every plate");
   return { check: "Material, assembly, bolt, anchor rod and weld lists, read back from the file and counted again", problems };
 }

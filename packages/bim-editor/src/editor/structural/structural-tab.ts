@@ -1,4 +1,4 @@
-import { House, Settings2, SquareStack } from 'lucide-react'
+import { Construction, House, Settings2, SquareStack } from 'lucide-react'
 import type { RibbonGroup, RibbonTab } from '../ribbon/types'
 import { tradeTab } from '../ribbon/trade-tab'
 
@@ -12,6 +12,7 @@ export interface StructuralRibbon {
   readonly padFooting: StructuralAction
   readonly houseFraming: StructuralAction
   readonly quickHouseFraming: StructuralAction
+  readonly fabricationView: StructuralAction
 }
 
 function structuralTab(r: StructuralRibbon, select: RibbonGroup): RibbonTab {
@@ -42,6 +43,15 @@ function structuralTab(r: StructuralRibbon, select: RibbonGroup): RibbonTab {
         keywords: ['structural', 'footing', 'pad', 'spread', 'base plate', 'anchor', 'rod', 'foundation', 'design', 'check'],
         testId: 'ribbon-structural-pad-footing',
       }, {
+        id: 'structural.fabrication-view',
+        label: 'Fabrication view',
+        icon: Construction,
+        description: 'Show the steel of a kept fabrication job in 3D as it is made: cut lengths, copes, holes, plates, bolts and welds. Geometry only, not for fabrication',
+        disabledReason: r.fabricationView.blocked,
+        run: r.fabricationView.run,
+        keywords: ['structural', 'steel', 'fabrication', 'shop', 'connection', 'plate', 'bolt', 'weld', 'hole', 'cope', 'detail', '3D'],
+        testId: 'ribbon-structural-fabrication-view',
+      }, {
         id: 'structural.quick-house-framing',
         label: 'Apply saved house framing',
         icon: House,
@@ -66,4 +76,4 @@ function structuralTab(r: StructuralRibbon, select: RibbonGroup): RibbonTab {
 
 const noop = () => undefined
 export const TABS = { structural: structuralTab }
-export const waitingRibbon = (reason: string): StructuralRibbon => ({ loadCriteria: { run: noop, blocked: reason }, padFooting: { run: noop, blocked: reason }, houseFraming: { run: noop, blocked: reason }, quickHouseFraming: { run: noop, blocked: reason } })
+export const waitingRibbon = (reason: string): StructuralRibbon => ({ loadCriteria: { run: noop, blocked: reason }, padFooting: { run: noop, blocked: reason }, houseFraming: { run: noop, blocked: reason }, quickHouseFraming: { run: noop, blocked: reason }, fabricationView: { run: noop, blocked: reason } })

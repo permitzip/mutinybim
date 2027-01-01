@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
-import { FABRICATION_TEXT, PLATE_SIZES, plateProblems, schemaProblems, SHEAR_PLATE_PAPERS, SHEAR_PLATE_UNITS, printStep, type PlateSizes, type ShearPlateUnits } from "./request";
+import { FABRICATION_TEXT, PLATE_SIZES, plateProblems, schemaProblems, SHEAR_PLATE_PAPERS, SHEAR_PLATE_UNITS, type PlateSizes, type ShearPlateUnits } from "./request";
 import { fineLengthText, type UnitSystem } from "@permitzip/bim-kernel";
 import { JOB_RECORD, type JobRecord } from "./frame-record";
 import { loadSteelCatalogue, type SteelCatalogue } from "../steel-catalogue/catalogue";
+import { absent, DESIGN, FASTENING, size, unprintable } from "./fastening";
+import { LINK_KINDS, readLink, type LinkSpecification, type LinkState } from "./link-request";
 import { TUBE_WALLS, type JobShapes } from "./section-profile";
 
 /**
@@ -13,7 +15,7 @@ import { TUBE_WALLS, type JobShapes } from "./section-profile";
  * Nothing has a default. Millimeters.
  */
 export const JOB_MEMBER_LIMIT = 250;
-export const JOINT_POSITIONS = ["column_flange", "column_web", "girder_web"] as const;
+export const JOINT_POSITIONS = ["column_flange", "column_web", "column_wall", "girder_web"] as const;
 export type JointPosition = (typeof JOINT_POSITIONS)[number];
 export type BeamEnd = "start" | "end";
 export const PLATE_SIDES = ["left_from_support", "right_from_support"] as const;
@@ -105,6 +107,10 @@ export interface FrameJob {
   readonly members: readonly string[];
   readonly specifications: ReadonlyMap<string, SpecificationState>;
   readonly baseSpecifications: ReadonlyMap<string, BaseState>;
+  /** Designs of every other kind, by name. */
+  readonly links: ReadonlyMap<string, LinkState>;
+  /** Members joined end to end, each pair with its design. */
+  readonly splices: readonly SpliceAsked[];
   /** The design at each beam end, by joint key. */
   readonly assigned: ReadonlyMap<string, string>;
   /** The base design under each column, or null when the job leaves every base out. */
@@ -125,22 +131,14 @@ export interface FrameJob {
   readonly missing: readonly string[];
 }
 
+export interface SpliceAsked { readonly members: readonly [string, string]; readonly specification: string }
+
 /** A joint is named by the beam and which of its ends it is at. Never by a mark, which can change. */
 export const jointKey = (beam: string, end: BeamEnd): string => `${beam}:${end}`;
 export const baseKey = (column: string): string => `${column}:base`;
 
-const id = z.string().min(1).max(200), size = z.number().finite().positive();
+const id = z.string().min(1).max(200);
 const sentence = z.string().trim().min(1).max(200);
-const DESIGN = z.strictObject({ basis: z.enum(["external_design", "synthetic_example"]), document: FABRICATION_TEXT, revision: FABRICATION_TEXT });
-const TOOL = z.strictObject({
-  name: FABRICATION_TEXT.optional(), source: z.strictObject({ basis: z.enum(TOOL_BASES), document: FABRICATION_TEXT, revision: FABRICATION_TEXT }),
-  steps: z.array(z.strictObject({ diameter: size, length: size })).min(1).max(5), radialClearance: size.or(z.literal(0)), axialClearance: size.or(z.literal(0)),
-}).refine((t) => t.name === undefined || t.source.basis === "manufacturer_data", "a tool is named only with its maker's data as the source. Leave name out for an envelope");
-const ACCESS = z.strictObject({
-  headSide: z.enum(["plate", "beam_web"]).optional(), headAcross: size.optional(), headHeight: size.optional(), nutAcross: size.optional(), nutHeight: size.optional(), washerAcross: size.optional(), washerThickness: size.optional(),
-  insertClearance: z.number().finite().nonnegative().optional(), turned: z.enum(["nut", "head"]).optional(), tool: TOOL.optional(), steelInPlace: z.enum(["whole_job", "this_joint"]).optional(),
-});
-const FASTENING = z.strictObject({ access: ACCESS.optional(),  holeType: z.enum(["standard", "oversize"]).optional(), nutsPerBolt: z.number().int().min(1).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), washersPerBolt: z.number().int().min(0).max(2).optional(), washerGrade: FABRICATION_TEXT.optional(), washerPlace: FABRICATION_TEXT.optional(), installation: FABRICATION_TEXT.optional() });
 const ROD_HARDWARE = z.strictObject({ nutsPerRod: z.number().int().min(1).max(4).optional(), nutsUnderPlate: z.number().int().min(0).max(2).optional(), nutGrade: FABRICATION_TEXT.optional(), setting: FABRICATION_TEXT.optional() })
   .refine((h) => h.nutsUnderPlate === undefined || (h.nutsPerRod ?? 0) > h.nutsUnderPlate, "at least one of nutsPerRod goes over the plate, so nutsUnderPlate is smaller than nutsPerRod");
 const SPECIFICATION = z.strictObject({ kind: z.literal("single_plate"), support: z.enum(JOINT_POSITIONS), cope: z.enum(["none", "top", "coped"]), design: DESIGN, boltLineFromSupport: size, ...PLATE_SIZES, fastening: FASTENING.optional() });
@@ -165,6 +163,7 @@ const TITLE_BLOCK = z.strictObject({ project: FABRICATION_TEXT.optional(), job: 
 const JOB = z.strictObject({
   members: z.array(id).min(1).max(JOB_MEMBER_LIMIT, `a job holds ${JOB_MEMBER_LIMIT} members at most. Split the frame into more jobs`),
   specifications: z.record(FABRICATION_TEXT, z.looseObject({ kind: z.string().min(1) })).optional(),
+  splices: z.array(z.strictObject({ members: z.tuple([id, id]), specification: FABRICATION_TEXT })).max(JOB_MEMBER_LIMIT).optional(),
   bases: z.array(z.strictObject({ column: id, specification: FABRICATION_TEXT })).max(JOB_MEMBER_LIMIT).optional(),
   issue: ISSUE.optional(), previous: JOB_RECORD.optional(), keepAs: FABRICATION_TEXT.optional(),
   joints: z.array(z.strictObject({ beam: id, end: z.enum(["start", "end"]), specification: FABRICATION_TEXT })).max(2 * JOB_MEMBER_LIMIT).optional(),
@@ -174,19 +173,11 @@ const JOB = z.strictObject({
   output: z.enum(OUTPUT_MODES).optional(),
 });
 
-const absent = (shape: Readonly<Record<string, z.ZodType>>, got: Readonly<Record<string, unknown>> | undefined): readonly string[] => Object.entries(shape).filter(([k, s]) => got?.[k] === undefined && !s.safeParse(undefined).success).map(([k]) => k);
 /** What a design that can be drawn still leaves to somebody else: listed with the files and printed where it is missing. */
-export function notStated(s: PlateSpecification | BaseSpecification): readonly string[] {
-  const { washersPerBolt } = s.kind === "single_plate" ? s.fastening ?? {} : {};
-  const wants = s.kind === "single_plate" ? ["holeType", "nutsPerBolt", "nutGrade", "washersPerBolt", ...(washersPerBolt === 0 ? [] : ["washerGrade", "washerPlace"]), "installation"] : ["nutsPerRod", "nutsUnderPlate", "nutGrade", "setting"], got: Readonly<Record<string, unknown>> = { ...(s.kind === "single_plate" ? s.fastening : s.rodHardware) };
+export function notStated(s: PlateSpecification | BaseSpecification | LinkSpecification): readonly string[] {
+  const { washersPerBolt } = s.kind === "base_plate" ? {} : s.fastening ?? {};
+  const wants = s.kind !== "base_plate" ? ["holeType", "nutsPerBolt", "nutGrade", "washersPerBolt", ...(washersPerBolt === 0 ? [] : ["washerGrade", "washerPlace"]), "installation"] : ["nutsPerRod", "nutsUnderPlate", "nutGrade", "setting"], got: Readonly<Record<string, unknown>> = { ...(s.kind === "base_plate" ? s.rodHardware : s.fastening) };
   return wants.filter((k) => got[k] === undefined);
-}
-
-/** Each size a sheet has to print, when it cannot be printed exactly in the units the sheets use. */
-function unprintable(sizes: Readonly<Record<string, number | undefined>>, sheet: ShearPlateUnits | undefined, units: UnitSystem): readonly string[] {
-  if (!sheet) return [];
-  const step = printStep(sheet);
-  return Object.entries(sizes).flatMap(([key, value = 0]) => { const off = Math.abs(value - Math.round(value / step) * step); return off > 1e-6 ? [`${key} is ${fineLengthText(off, units)} away from ${sheet === "feet_inches" ? "a sixteenth of an inch" : "a whole millimeter"}, so a sheet cannot print it exactly. Use another size or the other drawingUnits`] : []; });
 }
 
 /** Sizes no bolt, nut or tool can have together. */
@@ -228,7 +219,7 @@ function baseProblems(b: BaseSpecification, sheet: ShearPlateUnits | undefined, 
 export function readFrameJob(input: unknown, units: UnitSystem): { readonly job: FrameJob } | { readonly problems: readonly string[] } {
   const parsed = JOB.safeParse(input);
   if (!parsed.success) return { problems: schemaProblems(parsed.error) };
-  const r = parsed.data, problems: string[] = [], specifications = new Map<string, SpecificationState>(), baseSpecifications = new Map<string, BaseState>();
+  const r = parsed.data, problems: string[] = [], specifications = new Map<string, SpecificationState>(), baseSpecifications = new Map<string, BaseState>(), links = new Map<string, LinkState>();
   if (new Set(r.members).size !== r.members.length) problems.push("members lists the same member twice");
   const fabricator = FABRICATOR.safeParse(r.fabricator ?? {}), sheet = r.fabricator?.drawingUnits;
   for (const [name, spec] of Object.entries(r.specifications ?? {})) {
@@ -239,7 +230,9 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
       else { problems.push(...baseProblems(all.data, sheet, units).map((p) => `specifications.${name}: ${p}`)); baseSpecifications.set(name, { name, status: "ready", value: all.data }); }
       continue;
     }
-    if (spec.kind !== "single_plate") { specifications.set(name, { name, status: "unsupported", reason: `${name} is a ${spec.kind} connection. Only single_plate at a beam's end and base_plate under a column are covered` }); continue; }
+    const link = readLink(name, spec, sheet, units);
+    if (link) { if ("problems" in link) problems.push(...link.problems); else links.set(name, link.state); continue; }
+    if (spec.kind !== "single_plate") { specifications.set(name, { name, status: "unsupported", reason: `${name} is a ${spec.kind} connection. Only single_plate, ${LINK_KINDS.join(", ")} and base_plate are covered` }); continue; }
     const some = ANY_SPECIFICATION.safeParse(spec);
     if (!some.success) { problems.push(...schemaProblems(some.error).map((p) => `specifications.${name}.${p}`)); continue; }
     const support = some.data.support;
@@ -261,16 +254,31 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
     const key = jointKey(j.beam, j.end);
     if (assigned.has(key)) problems.push(`joints gives ${key} two specifications`);
     if (!Object.hasOwn(r.specifications ?? {}, j.specification)) problems.push(`joints gives ${key} the specification ${j.specification}, which is not in specifications`);
+    if (links.get(j.specification)?.kind === "splice_plates") problems.push(`joints gives ${key} the specification ${j.specification}, which joins two members end to end. Put it in splices`);
     if (baseSpecifications.has(j.specification)) problems.push(`joints gives ${key} the specification ${j.specification}, which is for a column's base`);
     if (!r.members.includes(j.beam)) problems.push(`joints names ${j.beam}, which is not in members`);
     assigned.set(key, j.specification);
   }
   for (const id of r.plainEnds ?? []) if (!r.members.includes(id)) problems.push(`plainEnds names ${id}, which is not in members`); else if (assigned.has(`${id}:start`) || assigned.has(`${id}:end`)) problems.push(`plainEnds names ${id}, and joints gives it a connection`);
+  const spliced = new Set<string>();
+  for (const { members: [a, b], specification } of r.splices ?? []) {
+    const pair = [a, b].sort().join(" and ");
+    if (a === b || spliced.has(pair)) problems.push(`splices gives ${pair} ${a === b ? "one member" : "two specifications"}`);
+    if (!Object.hasOwn(r.specifications ?? {}, specification)) problems.push(`splices gives ${pair} the specification ${specification}, which is not in specifications`);
+    else if (links.get(specification)?.kind !== "splice_plates") problems.push(`splices gives ${pair} the specification ${specification}, which is not a splice_plates`);
+    for (const m of [a, b]) if (!r.members.includes(m)) problems.push(`splices names ${m}, which is not in members`);
+    spliced.add(pair);
+  }
+  for (const { value: s } of [...links.values()].flatMap((l) => (l.status === "ready" ? [l] : []))) if (s.kind === "moment_plates") {
+    const web = specifications.get(s.webSpecification), name = [...links.values()].find((l) => l.status === "ready" && l.value === s)?.name;
+    if (!web) problems.push(`specifications.${name}: webSpecification names ${s.webSpecification}, which is not a single_plate in specifications`);
+    else if (web.status === "ready" && JSON.stringify(web.value.fastening ?? {}) !== JSON.stringify(s.fastening ?? {})) problems.push(`specifications.${name}: its fastening is not the web design's. One fastening for the whole joint is covered`);
+  }
   const bases = new Map<string, string>();
   for (const b of r.bases ?? []) {
     if (bases.has(b.column)) problems.push(`bases gives ${b.column} two specifications`);
     if (!Object.hasOwn(r.specifications ?? {}, b.specification)) problems.push(`bases gives ${b.column} the specification ${b.specification}, which is not in specifications`);
-    else if (specifications.has(b.specification)) problems.push(`bases gives ${b.column} the specification ${b.specification}, which is not a base_plate`);
+    else if (specifications.has(b.specification) || links.has(b.specification)) problems.push(`bases gives ${b.column} the specification ${b.specification}, which is not a base_plate`);
     if (!r.members.includes(b.column)) problems.push(`bases names ${b.column}, which is not in members`);
     bases.set(b.column, b.specification);
   }
@@ -279,5 +287,5 @@ export function readFrameJob(input: unknown, units: UnitSystem): { readonly job:
   if (r.keepAs && !r.issue) problems.push("keepAs is given without issue. Say which revision these files are");
   if (problems.length) return { problems };
   const missing = [...absent(FABRICATOR.shape, r.fabricator).map((k) => `fabricator.${k}`), ...(r.columnBases ? [] : ["columnBases: say \"in_this_job\" and give each column its base plate in bases, or \"not_in_this_job\" to leave every column's base detail out"])];
-  return { job: { members: r.members, specifications, baseSpecifications, assigned, bases: r.columnBases === "in_this_job" ? bases : null, issue: r.issue ?? null, previous: r.previous ?? null, plainEnds: new Set(r.plainEnds), keepAs: r.keepAs ?? null, fabricator: fabricator.success ? fabricator.data : null, titleBlock: r.titleBlock ?? {}, shapes: { catalogue, named: new Map(Object.entries(r.shapes?.members ?? {})), tubeWall: r.shapes?.tubeWall ?? null, units }, beamGrade: r.beamGrade, columnGrade: r.columnGrade, output: r.output ?? null, missing } };
+  return { job: { members: r.members, specifications, baseSpecifications, links, splices: r.splices ?? [], assigned, bases: r.columnBases === "in_this_job" ? bases : null, issue: r.issue ?? null, previous: r.previous ?? null, plainEnds: new Set(r.plainEnds), keepAs: r.keepAs ?? null, fabricator: fabricator.success ? fabricator.data : null, titleBlock: r.titleBlock ?? {}, shapes: { catalogue, named: new Map(Object.entries(r.shapes?.members ?? {})), tubeWall: r.shapes?.tubeWall ?? null, units }, beamGrade: r.beamGrade, columnGrade: r.columnGrade, output: r.output ?? null, missing } };
 }

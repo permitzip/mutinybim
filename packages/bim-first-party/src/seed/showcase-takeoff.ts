@@ -69,6 +69,7 @@ import { SERVICE_GROUP } from "./showcase-service";
 import { LADDER_GROUP } from "./showcase-ladder";
 import { SERVICE_CALL_GROUP } from "./showcase-service-call";
 import { SHOWCASE_INSIDE } from "./showcase-see-inside";
+import { WHEEL_LOADS_GROUP } from "./showcase-wheel-loads";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
@@ -102,6 +103,7 @@ import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
 import { MASSING_OPTIONS } from "./showcase-massing-options";
 import { SHEAR_PLATE_GROUP } from "./showcase-shear-plate-fabrication";
 import { STEEL_FRAME_GROUP } from "./showcase-steel-frame-fabrication";
+import { STEEL_SPLICES_GROUP } from "./showcase-steel-splices";
 import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
@@ -170,6 +172,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     OWN_SECTION_GROUP,
     SHEAR_PLATE_GROUP,
     STEEL_FRAME_GROUP,
+    STEEL_SPLICES_GROUP,
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
     CONDUIT_ROUTES_GROUP,
@@ -236,6 +239,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   MOVES_GROUP,
   VEHICLE_STEER_SHOWCASE.groupId,
   YARD_GROUP,
+  WHEEL_LOADS_GROUP,
   CARRY_GROUP,
   TIMED_VEHICLE_PAIR_GROUP,
   DIGGER_GROUP,

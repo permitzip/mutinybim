@@ -247,6 +247,78 @@ test("an earlier call that stops waiting doesn't take the answer away from a lat
   expect(await second).toBe("approved");
 });
 
+test("a pending script hears a decision on a different worker, only for its own checked output", async () => {
+  const caller = open(), page = open();
+  const item = await caller.create(script);
+  const other = await caller.create({ ...script, key: "different-pinned-revision" });
+  const accepted = caller.wait(item, WAIT_MS, () => {});
+  const declined = caller.wait(other, WAIT_MS, () => {});
+  await page.answer(person, item.id, true);
+  await page.answer(person, other.id, false);
+  await jest.advanceTimersByTimeAsync(WAIT_MS);
+
+  expect(await accepted).toBe("approved");
+  expect(await declined).toBe("declined");
+  expect(await page.takeApprovedRetry(person, script.key, true)).toBeNull();
+  await caller.settle(person, item.id, true, "Saved.");
+  expect(await page.get(person, item.id)).toMatchObject({ state: "landed", outcome: "Saved." });
+});
+
+test("only one pending worker takes a cross-worker approval, even when a retry also asks", async () => {
+  const first = open(), second = open(), page = open();
+  const item = await first.create(script);
+  const waits = [first, second].map(book => book.wait(item, WAIT_MS, () => {}));
+  await page.answer(person, item.id, true);
+  await jest.advanceTimersByTimeAsync(WAIT_MS);
+
+  expect((await Promise.all(waits)).filter(result => result === "approved")).toHaveLength(1);
+  expect(await open().takeApprovedRetry(person, script.key, true)).toBeNull();
+});
+
+test.each([
+  ["assistantApproval", "timeout"],
+  ["updateAssistantApproval", "approved"],
+] as const)("a slow %s across the wait deadline never loses a remote approval", async (operation, expected) => {
+  const caller = open(), page = open();
+  const item = await caller.create(script);
+  const waiting = caller.wait(item, WAIT_MS, () => {});
+  await page.answer(person, item.id, true);
+  const held = hold(operation);
+  await jest.advanceTimersByTimeAsync(WAIT_MS);
+  held.release();
+  expect(await waiting).toBe(expected);
+  expect(Boolean(await page.takeApprovedRetry(person, script.key, true))).toBe(expected === "timeout");
+});
+
+test("a pending worker cannot consume a different revision or a claimed decision", async () => {
+  const caller = open(), page = open();
+  const item = await caller.create(script);
+  const other = await caller.create({ ...script, key: "other-revision" });
+  const waiting = caller.wait(item, WAIT_MS, () => {});
+  await page.answer(person, other.id, true);
+  await jest.advanceTimersByTimeAsync(WAIT_MS / 2);
+  expect(await page.takeApprovedRetry(person, "other-revision", true)).toMatchObject({ id: other.id });
+  await page.answer(person, item.id, true);
+  expect(await page.takeApprovedRetry(person, script.key, true)).toMatchObject({ id: item.id });
+  await jest.advanceTimersByTimeAsync(WAIT_MS / 2);
+  expect(await waiting).toBe("timeout");
+});
+
+test("a retry looking up a prompt after a page decision claims it or sees it already taken", async () => {
+  const page = open(), original = open(), retry = open();
+  const item = await page.create(script);
+  expect(await retry.retryAtPrompt(person, script.key, true)).toMatchObject({ item: { id: item.id, state: "waiting" }, claimed: false });
+  expect(await retry.takeApprovedRetry(person, script.key, true)).toBeNull();
+  await page.answer(person, item.id, true);
+  const first = await original.retryAtPrompt(person, script.key, true);
+  expect(first).toMatchObject({ item: { id: item.id, state: "approved" }, claimed: true });
+  expect(await retry.retryAtPrompt(person, script.key, true)).toMatchObject({ item: { id: item.id, state: "approved" }, claimed: false });
+  expect(await retry.retryAtPrompt("other-person", script.key, true)).toBeNull();
+  expect(await retry.retryAtPrompt(person, "other-output", true)).toBeNull();
+  await original.settle(person, item.id, true, "Saved.");
+  expect(await retry.retryAtPrompt(person, script.key, true)).toBeNull();
+});
+
 test("a script approved as its call stops waiting can be sent again, once", async () => {
   const book = open();
   const item = await book.create(script);
