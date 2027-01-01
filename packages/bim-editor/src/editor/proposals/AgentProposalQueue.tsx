@@ -2,12 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  findImpactedSheets,
-  type ElementRecordDiff,
-  type ImpactedSheet,
-  type ModelState,
-} from '@permitzip/bim-kernel'
+import type { ElementRecordDiff, ModelState } from '@permitzip/bim-kernel'
 import { Check, Eye, FileText, Focus, GitBranch, Inbox, MessageSquareWarning, RefreshCw, X, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { readAnswer } from '../../contracts/read-answer'
@@ -35,6 +30,7 @@ import {
   type QueuedAgentProposal,
   type UseAgentProposalQueueResult,
 } from './use-agent-proposal-queue'
+import { useImpactedSheets, type ProposalModels } from './use-impacted-sheets'
 
 export { useAgentProposalQueue, type QueuedAgentProposal, type UseAgentProposalQueueResult }
 
@@ -111,22 +107,15 @@ export function AgentProposalQueueDrawer({
     }
   }, [open])
 
-  const { beforeModel, afterModel, impactedSheets } = useMemo<{
-    readonly beforeModel: ModelState | null
-    readonly afterModel: ModelState | null
-    readonly impactedSheets: readonly ImpactedSheet[]
-  }>(() => {
-    if (!open || !model || !active || active.status !== 'pending' || active.diff.changedIds.length === 0) {
-      return { beforeModel: null, afterModel: null, impactedSheets: [] }
-    }
-    const bModel = applyElementOverrides(model, active.beforeElements, active.diff.changedIds)
-    const aModel = applyElementOverrides(model, active.afterElements, active.diff.changedIds)
+  const models = useMemo<ProposalModels | null>(() => {
+    if (!open || !model || !active || active.status !== 'pending' || active.diff.changedIds.length === 0) return null
     return {
-      beforeModel: bModel,
-      afterModel: aModel,
-      impactedSheets: findImpactedSheets(bModel, aModel, active.diff),
+      before: applyElementOverrides(model, active.beforeElements, active.diff.changedIds),
+      after: applyElementOverrides(model, active.afterElements, active.diff.changedIds),
+      diff: active.diff,
     }
   }, [open, model, active])
+  const { sheets: impactedSheets, status: sheetsStatus } = useImpactedSheets(reviewKey, models)
 
   const activeSheet = useMemo(
     () => (activeSheetId ? impactedSheets.find((s) => s.sheetId === activeSheetId) ?? null : null),
@@ -261,11 +250,11 @@ export function AgentProposalQueueDrawer({
   const effectivePin = pinnedId ?? selectedIds[0] ?? diffRows[0]?.id ?? null
 
   const sheetOverlay =
-    activeSheet && beforeModel && afterModel && active ? (
+    activeSheet && models && active ? (
       <SheetDiffViewer
         sheet={activeSheet}
-        beforeModel={beforeModel}
-        afterModel={afterModel}
+        beforeModel={models.before}
+        afterModel={models.after}
         baseLabel={active.diffBasis === 'base' ? `Base (Rev ${active.baseRevision})` : `Current (Rev ${active.currentRevision})`}
         targetLabel={`Proposal (${active.agent})`}
         mode={sheetMode}
@@ -509,7 +498,8 @@ export function AgentProposalQueueDrawer({
                           <div className="flex items-center justify-between text-[11px] font-medium text-(--mutiny-muted)">
                             <span className="inline-flex items-center gap-1">
                               <FileText className="size-3.5" aria-hidden />
-                              Impacted sheets ({impactedSheets.length})
+                              Impacted sheets{sheetsStatus === 'ready' || impactedSheets.length > 0 ? ` (${impactedSheets.length})` : ''}
+                              {sheetsStatus === 'checking' ? <Spinner className="size-3" aria-hidden /> : null}
                             </span>
                             {activeSheet ? (
                               <Button type="button" size="sm" variant="ghost" className="h-5 px-1.5 text-[11px]" onClick={() => setActiveSheetId(null)}>
@@ -554,7 +544,11 @@ export function AgentProposalQueueDrawer({
                               })}
                             </div>
                           ) : (
-                            <p className="text-[11px] text-(--mutiny-muted)">No placed sheets reference these changed elements.</p>
+                            <p className="text-[11px] text-(--mutiny-muted)" role="status">
+                              {sheetsStatus === 'checking' ? 'Checking which sheets these changes show on. You can keep reviewing.'
+                                : sheetsStatus === 'failed' ? 'These sheets could not be checked. Close this panel and open it again.'
+                                : 'No placed sheets reference these changed elements.'}
+                            </p>
                           )}
                         </div>
 
