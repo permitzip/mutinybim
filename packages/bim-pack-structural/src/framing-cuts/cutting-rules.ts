@@ -52,7 +52,9 @@ export interface CutVerdict {
   /** The largest round hole the clause allows, and the band its centre must stay in, inches from the same edge as `from`. */
   readonly allowed?: { readonly diameterIn: number; readonly from: number; readonly to: number };
 }
-const EPS = 0.01;
+/** Roundoff from projected coordinates, with no construction allowance added to the limits. */
+export const CUT_EPS_IN = 1e-7;
+const EPS = CUT_EPS_IN;
 /** How a length in inches prints; the model's own units when the reader passes them. */
 export type SayLength = (inches: number) => string;
 const SAY_INCHES: SayLength = (v) => `${(Math.round(v * 100) / 100).toString()} in`;

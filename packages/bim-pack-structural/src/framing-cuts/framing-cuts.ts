@@ -9,7 +9,7 @@ import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { parseCfsDesignation } from "../cfs/cfs-section";
-import { cutClause, cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
+import { CUT_EPS_IN, cutClause, cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
 import { holeRowStale } from "./hole-rules-from-catalog";
 import { iJoistOutline, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
 
@@ -440,7 +440,7 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
         const deep = cut.alongTo - cut.alongFrom < cut.to - cut.from + 1;
         return { ...base, status: "over", clause: cutClause(box.kind, box.roof), why: deep ? "it runs down through the member's depth, not across it" : "it runs along inside the member" };
       }
-      const shieldPlate = record.ok && box.kind !== "other" && body.pipe && base.edgeMm / IN < SHIELD_EDGE_IN - 0.01;
+      const shieldPlate = record.ok && box.kind !== "other" && body.pipe && base.edgeMm / IN < SHIELD_EDGE_IN - CUT_EPS_IN;
       if (box.kind === "engineered") {
         const v = judgeEngineered({ label: box.size, product: box.engineered?.product ?? null, maker: box.engineered?.maker ?? null, depthMm: box.depth, lengthMm: box.length, bearingMm: box.engineered?.bearingMm ?? null, ...(box.span ? { pastSupport: true } : {}) }, cut, others, stated.rules, words, stated.problems, staleRows.get(box.size) ?? null);
         return { ...base, shieldPlate, status: v.status, clause: record.ok ? cutClause("engineered", box.roof) : "", why: v.why, ...(v.missing ? { missing: v.missing } : {}) };
@@ -461,8 +461,8 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       const mixed = new Set(bands.map((b) => b.stud)).size > 1;
       const from = Math.max(...bands.map((b) => b.from)), to = Math.min(...bands.map((b) => b.to)), most = Math.min(...bands.map((b) => b.diameterIn));
       const wide = Math.max(...cuts.map((c) => c.cutMm)) / IN;
-      if (passes && bands.length && !mixed && wide <= most + 0.01 && to >= from) options.push({ owner: "trade", text: to - from < 0.05 ? `keep its center at the middle of the member's depth` : `keep its center ${words(from * IN)} to ${words(to * IN)} from the member's ${bands[0]?.stud ? "face" : "bottom"}` });
-      if (passes && bands.length && !mixed && wide > most + 0.01 && most > 0) options.push({ owner: "trade", text: `use a run ${words(most * IN)} or less across, or route it clear of the framing` });
+      if (passes && bands.length && !mixed && wide <= most + CUT_EPS_IN && to >= from) options.push({ owner: "trade", text: to - from < 0.05 ? `keep its center at the middle of the member's depth` : `keep its center ${words(from * IN)} to ${words(to * IN)} from the member's ${bands[0]?.stud ? "face" : "bottom"}` });
+      if (passes && bands.length && !mixed && wide > most + CUT_EPS_IN && most > 0) options.push({ owner: "trade", text: `use a run ${words(most * IN)} or less across, or route it clear of the framing` });
       if (options.length === 0) options.push({ owner: "trade", text: worst.shape === "stands_in" ? "move it clear of the framing" : "route it between the members, or clear of the framing" });
       options.push({ owner: "structural", text: isWallFraming(set) ? "deepen or double the studs, or frame an opening for it" : isFloorFraming(set) ? "frame an opening with headers and trimmers, deepen the joists, or design the member with the cut in it" : "frame an opening for it, or design the member with the cut in it" });
     }
