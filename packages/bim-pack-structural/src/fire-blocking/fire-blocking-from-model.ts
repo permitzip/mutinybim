@@ -638,7 +638,12 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       ask(p, "Say what divides the joist spaces between them, or why R302.12 doesn't ask for draftstops there.");
     }
 
-    for (const [why, { p, count }] of gaps) find({ code: "input-material", severity: "warning", ids: [el.id, ...p.ids], at: p.at, z: p.z, message: `${count} place${count === 1 ? " is" : "s are"} not closed by the stated material: ${why}.` });
+    for (const [why, { p, count }] of gaps) {
+      // Retain the full sizes and section in the 160-character live warning.
+      const subject = `${count} place${count === 1 ? " is" : "s are"} not closed`;
+      const message = `${subject} by the stated material: ${why}.`;
+      find({ code: "input-material", severity: "warning", ids: [el.id, ...p.ids], at: p.at, z: p.z, message: message.length > 160 ? `${subject} because ${why}.` : message });
+    }
     for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" || s.kind === "under_stair" ? `${s.kind === "stringers" ? "Stringers are" : "The space under it is"} stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
     for (const d of settings.decisions) if (!used.has(d.at) && !d.at.startsWith("service:")) find({ code: "decision-lost", severity: "warning", ids: [el.id], message: `The decision at ${d.at} is about a place the model no longer has. Take it out, or restate it.` });
     // One for a service is matched by the model check, which reads the services' bodies.

@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, execu
 import { building, defineScript, runScript, sliceModel, structural, units, type FireBlockingSpec, type ScriptContext } from "@permitzip/bim-script";
 import { FIRE_BLOCKING_BODY, FIRE_BLOCKING_PLAN_GRAPHICS, FIRE_BLOCKING_PLAY_VALUES, FIRE_BLOCKING_SHEET_ID, fireBlockingOf, fireBlockingSets, fireBlockingSheetSpec, openPlateLengths, savedBlockIds, studBays, wallFramingOf, draftstopLayout } from "../src";
 
+import { FIRE_BLOCKING_REVIEW_RULE } from "../src/pack";
 import { woodOrderSheetSpec, WOOD_ORDER_SHEET_ID } from "../src/wood-order/wood-order-sheet";
 
 installFirstPartyAddOns();
@@ -166,6 +167,28 @@ describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
     };
     expect(await check(7.25)).toBe("blocked");
     expect(await check(7.249)).toBe("input");
+  });
+  it("keeps both sizes and the IRC section in the live 2x12 material warning", async () => {
+    let frame = "";
+    const model = await run(house, (ctx) => {
+      const wall = building.wall(ctx, { level: ids.l1!, from: at(0, 24), to: at(16, 24), thickness: inch(11.25), height: inch(108) });
+      frame = structural.frameWall(ctx, { wall, studSize: "2x12", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing" });
+      building.ceiling(ctx, { level: ids.l1!, outline: [at(0, 24), at(16, 24), at(16, 32), at(0, 32)], height: inch(84) });
+    });
+    const framing = [frame];
+    const place = read(await restate(model, { framing })).places.find(p => p.kind === "dropped_ceiling")!;
+    const decisions = [{ at: place.key, do: "block" as const, source: "detail 6/A-501" }];
+    const material = { kind: "batts" as const, source: "test specification", batts: { ...batts, thicknessIn: 11.2499 } };
+    const result = await restate(model, { framing, decisions, material });
+    const warning = read(result).findings.find(f => f.code === "input-material")!.message;
+    expect(warning).toContain('11.2499" (285.74746 mm)');
+    expect(warning).toContain('11.25" (285.75 mm)');
+    expect(warning).toContain("R302.11.1.2");
+    const messages: string[] = [];
+    const emit = ({ message }: { message: string }) => messages.push(message);
+    FIRE_BLOCKING_REVIEW_RULE.run({ model: result, emit } as never, result.elements[ids.fb!]!);
+    expect(messages).toContain(warning);
+    expect(warning.length).toBeLessThanOrEqual(160);
   });
   it("checks the full stud depth at both ceilings even when they share a single block", async () => {
     const m = await run(house, (ctx) => {
