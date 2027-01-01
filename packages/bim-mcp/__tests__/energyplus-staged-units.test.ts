@@ -420,6 +420,28 @@ describe("energyplus-staged-units", () => {
       expect(dayOf(held.units, "DRY").freeCoolingHours).toBeGreaterThan(1);
     });
 
+    it("holds minimum outdoor air on an eligible humidity call and resumes free cooling on release", async () => {
+      // All outdoor conditions permit free cooling, including the humid hours.
+      const damp = await example((s) => s
+        .replace("economizerHighLimitF: 65", "economizerHighLimitF: 75")
+        .replace("dryBulb: degF(78), wetBulb: degF(75)", "dryBulb: degF(72), wetBulb: degF(70.6)"));
+      const base = driesAtStage2(withSettings(damp, { "economizer.high_limit_enthalpy": null }));
+      const ordinary = simulate(base, {}, watchAll);
+      const priority = simulate(withType(base, (d) => ({ ...d, typeValues: { ...d.typeValues, dehumidification_priority: "humidity" } })), {}, watchAll);
+      const humidFree = (r: Ran) => {
+        const { zone } = controlRoom(r.doc);
+        return r.steps("HUMID").slice(1).filter((i) => /free/.test(r.mode(i)) && r.at(zone, "Zone Air Relative Humidity", i - 1) >= 55);
+      };
+      expect(humidFree(ordinary).length).toBeGreaterThan(10);
+      expect(humidFree(priority)).toHaveLength(0);
+      const drying = priority.steps("HUMID").filter((i) => priority.mode(i) === "subcooling_stage_2");
+      expect(drying.length).toBeGreaterThan(10);
+      const n = nodes(priority.doc);
+      for (const i of drying) expect(priority.at(n.outdoor, M, i) / priority.at(n.into, M, i)).toBeCloseTo(320 / 1900, 4);
+      expect(dayOf(priority.units, "DRY").freeCoolingHours).toBeGreaterThan(1);
+      expect(dayOf(priority.units, "HUMID").limits.join(" ")).toMatch(/Drying takes priority/);
+    });
+
     it("dries a room an ordinary run leaves humid, at about the same temperature", () => {
       const plain = simulate(model, { stagedUnits: undefined as unknown as readonly string[], timestepsPerHour: 60 }, (doc, zones) => [
         ...Object.keys(doc["Coil:Cooling:DX"] ?? {}).flatMap((k) => ["Cooling Coil Total Cooling Rate", "Cooling Coil Sensible Cooling Rate"].map((v) => [k, v] as const)),
