@@ -39,6 +39,26 @@ states, leaving `(11/6) ΔW / Δt`, where ΔW is the difference in humidity
 ratio between replays. Each source is divided by its own zone dry-air
 mass. The tolerance is 1% of gross transfer with a 0.05 W equivalent floor.
 
+After three accepted intervals, the worker independently checks both
+replays against the same three humidity ratios. Let `W0` be the candidate
+humidity ratio and `W1`, `W2`, `W3` the preceding values, newest first.
+The expected storage rate per kilogram of dry air is
+`(11 W0 − 18 W1 + 9 W2 − 2 W3) / (6 Δt)`, with Δt in seconds.
+Each replay must match this rate within its own source tolerance.
+This catches a shared error that disappears when subtracting two runs.
+All samples must belong to the same environment with consecutive indices
+and equal durations. The adapter excludes alternate zone algorithms and
+custom air capacitances.
+
+Mesh and timestep comparisons check each handler's signed contribution
+to the zone in kg/s as well as the total, supply and return measurements.
+This keeps opposing changes on different handlers from cancelling.
+For private investigation, `humidityDifferences(first, refined)` reports
+the largest fractional difference, the quantity and the two readings
+when they differ. For example, a change in net transfer from −0.4 to
++0.3 mg/s is a 233% difference even if room RH changes very little.
+The same 0.05 W equivalent floor applies to signed mechanical moisture.
+
 ## Boundaries and verification
 
 The supported balance requires one HVAC step per zone interval, standard
@@ -59,7 +79,8 @@ RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/humidity.test.mjs
 ```
 
 The test uses a synthetic angled room with an active VAV, window and door.
-It checks signed 100 W perturbations, no sensible leakage, missing opening
+It checks signed 100 W perturbations, the fourth interval's absolute
+storage, no sensible leakage, incompatible zone settings, missing opening
 authorization and the transition to closed apertures. This core-mesh check
 does not release a field. Each actual study must pass the mesh and timestep
 comparisons and review against project measurements.

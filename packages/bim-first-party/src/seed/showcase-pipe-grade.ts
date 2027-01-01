@@ -73,6 +73,28 @@ export function pipeGradeInverts(model: ModelState): readonly PipeGradeRow[] {
   }));
 }
 
+/** Two drains 25 in. apart in height, joined with no point between: straight down by default, then at the 45° asked for. */
+export const PIPE_OFFSETS_VIEW = "view-p117-offsets";
+export const PIPE_OFFSETS = [
+  { id: "p117-square", topMm: Math.round(-2 * FT), label: "NO ANGLE ASKED FOR: STRAIGHT DOWN", rise: {} },
+  { id: "p117-offset", topMm: Math.round(-6 * FT), label: "45 DEGREES ASKED FOR: 1/8 BENDS", rise: { riseStyle: "45" as const } },
+] as const;
+const OFFSET_X = X0 + 40 * FT;
+const GAP = 14 * FT;
+
+/** P-117 (#399): the drop a sanitary route adds itself between two fixed ends, on the grade sheet's own system. */
+export function showcasePipeOffsetRuns(): readonly Command[] {
+  const drain = { type: "route_run", levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: 4 * IN, material: "pvc" }, system: SANITARY, slopeInPerFt: PIPE_GRADE_IN_PER_FT } as const;
+  return PIPE_OFFSETS.flatMap(({ id, topMm, rise }): Command[] => [
+    { ...drain, idPrefix: `${id}-up`, elevationMm: topMm, points: [pt(OFFSET_X - 3 * FT, Y0), pt(OFFSET_X, Y0)] },
+    { ...drain, idPrefix: `${id}-low`, elevationMm: topMm - Math.round(25 * IN), points: [pt(OFFSET_X + GAP, Y0), pt(OFFSET_X + GAP + 3 * FT, Y0)] },
+    {
+      ...drain, ...rise, idPrefix: id, points: [],
+      from: { kind: "run_end", elementId: `${id}-up-s1`, port: "end" }, to: { kind: "run_end", elementId: `${id}-low-s1`, port: "start" },
+    },
+  ]);
+}
+
 const ft = (v: number) => `${v.toFixed(2)}'`;
 
 /** The sheet, its plan, the live tags and the note quoting the preview. Run after `showcasePipeGradeRuns`. */
@@ -110,8 +132,15 @@ export function showcasePipeGradeSheet(model: ModelState): readonly Command[] {
       type: "add_drawing_item", itemId: `tag-p117-${id}`, ownerId: PIPE_GRADE_PLAN, shape: "tag", points: [at],
       tag: { elementId: element, template: "fields", fields: ["pipe.size", "pipe.slope", "pipe.invert_start", "pipe.invert_end"], leader: true, anchorT: 0.5, mask: true },
     })),
+    {
+      type: "create_view", viewId: PIPE_OFFSETS_VIEW, name: "Drops between two fixed ends", viewType: "section",
+      crop: { min: pt(0, -9 * FT), max: pt(22 * FT, 0) },
+      props: { discipline: "plumbing", scale: 48, showLineCodes: false, groupDisplay: { [groupId]: "show" }, section: { start: pt(OFFSET_X - 4 * FT, Y0 - FT), end: pt(OFFSET_X + 18 * FT, Y0 - FT), depthMm: 2 * FT, direction: 1 } },
+    },
+    ...PIPE_OFFSETS.map(({ id, topMm, label }): Command => ({ type: "add_drawing_item", itemId: `label-${id}`, ownerId: PIPE_OFFSETS_VIEW, shape: "text", points: [pt(11 * FT, topMm + 0.2 * FT)], text: label, textSize: 2.4 })),
     { type: "create_sheet", sheetId: PIPE_GRADE_SHEET, number: "P-117", name: "PIPE GRADE WITH A FIXED END", discipline: "plumbing", group: "Plumbing", sortOrder: 617 },
     { type: "place_viewport", viewportId: "vp-p117-pipe-grade", sheetId: PIPE_GRADE_SHEET, viewId: PIPE_GRADE_PLAN, center: { x: 380, y: 327 }, scale: 12 },
+    { type: "place_viewport", viewportId: "vp-p117-offsets", sheetId: PIPE_GRADE_SHEET, viewId: PIPE_OFFSETS_VIEW, center: { x: 700, y: 327 }, scale: 48 },
     {
       type: "create_text_note",
       itemId: PIPE_GRADE_NOTE,

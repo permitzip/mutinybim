@@ -163,6 +163,58 @@ describe("install sequence (#2288)", () => {
     expect(installSequenceProblem({ ...GOOD, steps: [{ title: "A", elements: ["unit"], note: "n".repeat(INSTALL_SEQUENCE_OPTION_CHARS + 1) }] })).toMatch(/note is at most 400/);
   });
 
+  it("round trips a 45-part assembly with 20 parts in one step, preserving the live read and proposal", () => {
+    const members = Array.from({ length: 45 }, (_, i) => `part-${String(i).padStart(16, "0")}`);
+    const input = {
+      assembly: "Panel array", members,
+      steps: [0, 20, 25, 30, 35, 40].map((start, i) => ({
+        title: `Row ${i + 1}`, elements: members.slice(start, start + (i === 0 ? 20 : 5)),
+      })),
+    };
+    const options = installSequenceSheetOptions(input);
+    if ("refused" in options) throw new Error(String(options.refused));
+    expect(Object.values(options).every((v) => typeof v === "number" || v.length <= 400)).toBe(true);
+    expect(options["step2.elements"]).toBe(input.steps[1]!.elements.join(","));
+    const read = installSequenceInputFromOptions(options);
+    expect(read).toEqual(input);
+    if ("refused" in read) throw new Error(read.refused);
+    const m = model(members.map(id => el({ id, kind: "part", typeId: "t.unit" })));
+    expect(proposeInstallSequenceProblem({ assembly: input.assembly, members })).toBeNull();
+    expect(installSequenceOf(m, read).steps.map(step => step.parts[0]?.count)).toEqual([20, 5, 5, 5, 5, 5]);
+    expect(installSequenceSheetSpec(m, read).reads).toEqual(expect.arrayContaining(members));
+    expect(installSequenceOf(model(Object.values(m.elements), [members[44]!]), read).missing).toEqual([{ id: members[44], steps: [6] }]);
+  });
+
+  it("refuses mixed, missing, corrupt and extra pieces instead of dropping ids", () => {
+    const members = Array.from({ length: 45 }, (_, i) => `part-${String(i).padStart(16, "0")}`);
+    const options = installSequenceSheetOptions({ ...GOOD, members, steps: [{ title: "Array", elements: members }] });
+    if ("refused" in options) throw new Error(String(options.refused));
+    for (const prefix of ["members", "step1.elements"]) {
+      for (const key of [prefix, prefix + ".0", prefix + ".1", prefix + ".2"]) {
+        const copy = { ...options };
+        delete copy[key];
+        expect(installSequenceInputFromOptions(copy)).toHaveProperty("refused");
+      }
+      for (const bad of [{ [prefix]: "legacy" }, { [prefix + ".0"]: "short" }, { [prefix + ".1"]: 1 },
+        { [prefix + ".2"]: "a".repeat(401) }, { [prefix + ".01"]: "alias" }, { [prefix + ".3"]: "extra" }]) {
+        expect(installSequenceInputFromOptions({ ...options, ...bad })).toHaveProperty("refused");
+      }
+    }
+  });
+
+  it("bounds each list independently and keeps Unicode intact across a boundary", () => {
+    const members = ["a".repeat(198), "b".repeat(199), "🧰", "last"];
+    const input = { ...GOOD, members };
+    const options = installSequenceSheetOptions(input);
+    if ("refused" in options) throw new Error(String(options.refused));
+    expect(options["members.1"]).toBe("🧰,last");
+    expect(installSequenceInputFromOptions(options)).toEqual(input);
+    const huge = Array.from({ length: 160 }, (_, i) => `part-${String(i).padStart(16, "0")}`);
+    expect(installSequenceProblem({ ...GOOD, members: huge })).toMatch(/split the assembly/);
+    expect(proposeInstallSequenceProblem({ assembly: GOOD.assembly, members: huge })).toMatch(/split the assembly/);
+    expect(installSequenceProblem({ ...GOOD, steps: [{ title: "Set", elements: huge }] })).toMatch(/split the step/);
+  });
+
   it("stores flat options and reads them back; unknown option keys are refused, an omitted and an empty note read the same", () => {
     const options = installSequenceSheetOptions({ ...GOOD, steps: [...GOOD.steps, { title: "Disconnect", elements: ["unit"], note: "  " }] });
     if ("refused" in options && typeof options.refused === "string") throw new Error(options.refused);

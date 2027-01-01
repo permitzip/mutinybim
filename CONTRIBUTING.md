@@ -12,7 +12,7 @@ Read these guides directly or use them with a coding agent in this checkout.
 
 - [Design Contributor](.agents/skills/design-contributor/SKILL.md) helps you
   keep modeling while a contributor investigates a reproducible tool gap.
-  Delegation and opening draft PRs each require user authorization.
+  Delegation and opening PRs each require user authorization.
 - [Kernel Lens](.agents/skills/kernel-lens/SKILL.md) helps you decide where
   a rule belongs before you write code. Start with the
   [MutinyBIM layer guide](.agents/skills/kernel-lens/references/mutiny-os.md).

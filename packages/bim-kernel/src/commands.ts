@@ -133,6 +133,8 @@ const editStepOptions = strictCommands([
   }),
   z.object({
     type: z.literal("set_branch_review_rules"),
+    autoCreateBranches: z.array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH)).max(MAX_BRANCH_REVIEW_PATTERNS).nullable().optional(),
+    expectedCreateBranches: z.array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH)).max(MAX_BRANCH_REVIEW_PATTERNS).nullable().optional(),
     autoSubmitBranches: z
       .array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH))
       .max(MAX_BRANCH_REVIEW_PATTERNS)
@@ -788,8 +790,20 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
       return { ok: false, error: { code: "invalid_value", message: expectedChecked.message, elementIds: [] } };
     }
     const current = branchReviewRulesOf(model.settings);
-    const expectedRules = { autoSubmitBranches: expectedChecked.patterns };
-    const nextRules = { autoSubmitBranches: nextChecked.patterns };
+    // Legacy submission-only commands preserve the current creation override.
+    if ((command.autoCreateBranches === undefined) !== (command.expectedCreateBranches === undefined)) {
+      return { ok: false, error: { code: "invalid_value", message: "Supply both current and proposed creation patterns.", elementIds: [] } };
+    }
+    const creation = (value: string[] | null | undefined) => value === undefined
+      ? { ok: true as const, patterns: current.autoCreateBranches }
+      : value === null ? { ok: true as const, patterns: undefined } : normalizeBranchReviewPatterns(value);
+    const before = creation(command.expectedCreateBranches);
+    const after = creation(command.autoCreateBranches);
+    if (!before.ok || !after.ok) {
+      return { ok: false, error: { code: "invalid_value", message: "Invalid branch creation patterns.", elementIds: [] } };
+    }
+    const expectedRules = { autoSubmitBranches: expectedChecked.patterns, ...(before.patterns && { autoCreateBranches: before.patterns }) };
+    const nextRules = { autoSubmitBranches: nextChecked.patterns, ...(after.patterns && { autoCreateBranches: after.patterns }) };
     if (!sameBranchReviewRules(current, expectedRules)) {
       return {
         ok: false,
