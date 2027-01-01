@@ -24,6 +24,7 @@ const binding = z.strictObject({
   liveHVAC:liveHVACSchema.optional(),
   jets:z.union([jetSpec,liveJetSpec]).optional(),
   occupied:occupiedSelection.optional(),
+  playbackFrames:z.int().min(1).max(32).optional(),
   radiation:radiationSpec.optional(),
   epw:z.string().min(1).optional(),
 });
@@ -59,7 +60,7 @@ export function currentCase(file) {
   }
   return {model,caseId:source.caseId,spaceId:source.spaceId,epJSON,epw,occupied:parsed.data.occupied,
     ...(parsed.data.openings && {openings:parsed.data.openings}),
-    radiation:parsed.data.radiation,...(terminals && {terminals}),...(jets && {jets}),...(liveHVAC && {liveHVAC})};
+    playbackFrames:parsed.data.playbackFrames,radiation:parsed.data.radiation,...(terminals && {terminals}),...(jets && {jets}),...(liveHVAC && {liveHVAC})};
 }
 
 // Encode all case text as data. Escape bidi controls as well as terminal controls.
@@ -96,14 +97,22 @@ export async function confirmSummary(receipt,signal,summary) {
   }
 }
 
-export async function localStudy(planFile,caseFile,signal) {
+export async function localStudy(planFile,caseFile,signal,html=false) {
   // The only untrusted input is a bounded copy of the agent's report value.
   // reviewedExchange owns its strict schema and re-derives the grid and limits.
   const plan = load(planFile,16_384);
+  if (html && !plan.spec?.playbackFrames) throw Error("Request playback before exporting a section.");
   const job = reviewedExchange(plan,{current:() => currentCase(caseFile),review:terminalReview},signal);
   const timer = setInterval(job.read,5000);
   try {
-    await job.done;
+    const record = await job.done;
+    if (html && record.status==="complete" && record.result.qualified && record.result.playback) {
+      const {renderFieldReport} = await import("./field-report.mjs");
+      const page = renderFieldReport(record.result.playback);
+      const latest = job.read();
+      if (latest.status==="complete") return {status:"complete",html:page};
+      return latest;
+    }
     return job.read();
   } finally {
     clearInterval(timer);
@@ -111,8 +120,9 @@ export async function localStudy(planFile,caseFile,signal) {
 }
 
 async function main() {
-  if (process.argv.length !== 4 || !process.stdin.isTTY || !process.stderr.isTTY) {
-    process.stderr.write("Use a human terminal: node --import tsx tools/room-cfd/room-review.mjs plan.json current.json\n");
+  const html = process.argv.length===5 && process.argv[4]==="--html";
+  if ((!html && process.argv.length !== 4) || !process.stdin.isTTY || !process.stderr.isTTY) {
+    process.stderr.write("Use a human terminal: node --import tsx tools/room-cfd/room-review.mjs plan.json current.json [--html]\n");
     process.exitCode = 2;
     return;
   }
@@ -121,7 +131,16 @@ async function main() {
   process.once("SIGINT",stop);
   process.once("SIGTERM",stop);
   try {
-    const result = await localStudy(process.argv[2],process.argv[3],cancel.signal);
+    const result = await localStudy(process.argv[2],process.argv[3],cancel.signal,html);
+    if (html) {
+      if (result.status!=="complete" || !result.html) {
+        process.stderr.write("No qualified playback. Check field approval and numerical diagnostics.\n");
+        process.exitCode = 1;
+        return;
+      }
+      process.stdout.write(result.html);
+      return;
+    }
     process.stdout.write(JSON.stringify(result)+"\n");
     if (result.status !== "complete" || !result.result.qualified) process.exitCode = 1;
   } catch {

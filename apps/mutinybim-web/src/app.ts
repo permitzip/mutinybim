@@ -1065,7 +1065,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       console.error("[mutinybim-web] fork origins unavailable");
       return new Map<string, ForkUpdate>();
     }) : new Map<string, ForkUpdate>();
-    return { status, body: modelsPage(config, user, { models: own, shared, companies, directory, upstream, forkRequests: [...(requests ?? []), ...incoming],
+    return { status, body: modelsPage(config, user, { models: own, shared, companies, directory, upstream,
+      recoveries: directory.groups.some(g => g.role === "owner") ? await db.companyModels.recoveries(user.id) : [], forkRequests: [...(requests ?? []), ...incoming],
       forkable: new Map(permissions?.filter(pin => pin.recipientId === user.id).map(pin => [pin.modelId, pin.revision])), flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
   }
 
@@ -2615,7 +2616,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (user && pathname === "/organizations") {
       if (method === "GET") {
         const directory = await db.organizations.read(user.id, undefined, true);
-        return html(res, 200, organizationsPage(config, user, directory, !!mailer, await companyInventory(db, user.id, directory)));
+        const [inventory, recoveries] = await Promise.all([
+          companyInventory(db, user.id, directory),
+          directory.groups.some(g => g.role === "owner") ? db.companyModels.recoveries(user.id) : [],
+        ]);
+        return html(res, 200, organizationsPage(config, user, directory, !!mailer, inventory, recoveries));
       }
       if (method === "POST") {
         const form = await readForm(req);
@@ -3062,14 +3067,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (user && method === "POST" && companyRoute?.[1]) {
       if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email to manage this model.");
       const fields = Object.fromEntries(await readForm(req));
+      const previousRequest = fields.action === "requestRecovery" ? fields.previousRequest || null : null;
+      if (fields.action === "requestRecovery") delete fields.previousRequest;
       const input = modelAccessRequestSchema.safeParse(fields.action === "offerCompany" && ["true", "false"].includes(fields.active ?? "")
         ? { ...fields, active: fields.active === "true" } : fields);
       if (!input.success || (input.data.action !== "offerCompany" && input.data.action !== "companyShare" && input.data.action !== "adoptCompany" &&
-          input.data.action !== "personalShare")) throw new Refusal(400, "Reopen Share and check the requested change.");
+          input.data.action !== "requestRecovery" && input.data.action !== "decideRecovery" && input.data.action !== "personalShare")) throw new Refusal(400, "Reopen Share and check the requested change.");
       const model = companyRoute[1];
       await companyAction(db, user, model, input.data, true, async () => {
         if ((await sessionUser(req))?.id !== user.id) throw new Refusal(404, NOT_YOURS);
-      }, modelLimit, id => refreshOrganizationAccess(undefined, id));
+      }, modelLimit, id => refreshOrganizationAccess(undefined, id), previousRequest);
       return redirect(res, `/models/${model}/share`);
     }
     const requestRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-request$/);
