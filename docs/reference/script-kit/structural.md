@@ -22887,7 +22887,7 @@ export default defineScript({
 
 ## structural.checkWoodEngineering
 
-Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
+Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
 
 ```ts
 checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
@@ -22990,7 +22990,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23163,7 +23163,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23336,7 +23336,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23509,7 +23509,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23682,7 +23682,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23855,7 +23855,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -24028,7 +24028,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [

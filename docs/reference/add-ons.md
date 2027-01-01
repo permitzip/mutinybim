@@ -71,8 +71,8 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 138 |
-| Calculation sheets | 12 |
-| Calculations | 18 |
+| Calculation sheets | 23 |
+| Calculations | 29 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection fields | 2 |
