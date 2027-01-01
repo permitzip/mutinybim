@@ -38,14 +38,34 @@ beforeEach(() => {
 })
 afterEach(() => { jest.useRealTimers() })
 
-it('keeps the read through large model progress but drops it on denial or disconnect', () => {
-  expect(estimateAccess(undefined, false, true)).toBe('opening')
-  expect(estimateAccess('waiting', false, true)).toBe('opening')
-  expect(estimateAccess('loading', true, true)).toBe('opening')
-  expect(estimateAccess(undefined, true, true)).toBe('ready')
-  expect(estimateAccess('no_access', true, true)).toBe('off')
-  expect(estimateAccess('signed_out', true, true)).toBe('off')
-  expect(estimateAccess(undefined, false, false)).toBe('off')
+const liveCopy = {
+  status: 'live', canEdit: true, modelId: 'model', authorityModelId: 'model',
+  pageBranch: 'copy', connectedBranch: 'copy',
+} as const
+
+it('keeps the read through startup and sync progress, stopping on denial or disconnect', () => {
+  expect(estimateAccess({ ...liveCopy, status: 'connecting', authorityModelId: null, modelId: undefined, canEdit: false })).toBe('opening')
+  expect(estimateAccess({ ...liveCopy, status: 'catching_up', canEdit: false })).toBe('opening')
+  expect(estimateAccess({ ...liveCopy, problem: 'waiting', canEdit: false })).toBe('opening')
+  expect(estimateAccess({ ...liveCopy, problem: 'loading' })).toBe('opening')
+  expect(estimateAccess({ ...liveCopy, problem: 'no_access', status: 'connecting' })).toBe('off')
+  expect(estimateAccess({ ...liveCopy, problem: 'signed_out' })).toBe('off')
+  for (const status of ['offline', 'read_only', 'denied'] as const) {
+    expect(estimateAccess({ ...liveCopy, status, problem: 'loading' })).toBe('off')
+  }
+})
+
+it.each(['live', 'degraded'] as const)('only follows the matching editable model once %s', (status) => {
+  const copy = { ...liveCopy, status }
+  expect(estimateAccess(copy)).toBe('ready')
+  expect(estimateAccess({ ...copy, pageBranch: null, connectedBranch: null })).toBe('ready')
+  expect(estimateAccess({ ...copy, canEdit: false })).toBe('off')
+  expect(estimateAccess({ ...copy, authorityModelId: null })).toBe('off')
+  expect(estimateAccess({ ...copy, modelId: undefined })).toBe('off')
+  expect(estimateAccess({ ...copy, authorityModelId: 'next' })).toBe('off')
+  expect(estimateAccess({ ...copy, connectedBranch: null })).toBe('off')
+  expect(estimateAccess({ ...copy, pageBranch: 'other' })).toBe('off')
+  expect(estimateAccess({ ...copy, authorityModelId: 'next', modelId: 'next' })).toBe('ready')
 })
 
 it('overlaps the authorized read with startup but waits for the live copy before disclosing the book', async () => {
