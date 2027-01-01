@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Inlined together with field-plane.mjs by renderFieldReport. This page
 // contains only a static copy of the fields released by the operator.
-function playFields(makeMesh) {
+function playFields(makeMesh, format) {
   const el = id => document.getElementById(id);
   const write = (id,text) => { el(id).textContent = text; };
   const data = JSON.parse(el("fields").textContent);
@@ -26,7 +26,6 @@ function playFields(makeMesh) {
   let section, plot, steps, dots, min, max, palette, lastBoundary;
   let animation, lastTick;
   const axis = d => "XYZ"[d];
-  const format = n => +n.toFixed(4);
   const speedMode = () => el("quantity").value==="1";
   const token = name => getComputedStyle(document.documentElement).getPropertyValue("--mutiny-"+name).trim();
 
@@ -234,7 +233,7 @@ function playFields(makeMesh) {
       return;
     }
     write("vector","U · "+[0,1,2].map(d => format(field.velocity(i,d))).join(", ")+" m/s");
-    write("reading",field.celsius(i).toFixed(2)+" °C · "+field.speed(i).toFixed(3)+" m/s");
+    write("reading",field.celsius(i).toFixed(2)+" °C · "+format(field.speed(i))+" m/s");
     const x = plot.x(position[u]), y = plot.y(position[v]);
     ctx.save();
     // Project points only within the selected cell layer.
@@ -255,7 +254,7 @@ function playFields(makeMesh) {
   function draw(dt=0) {
     field = mesh.at(time);
     frame.value = field.a===field.b ? field.a : field.a+(time-times[field.a])/(times[field.b]-times[field.a]);
-    const caption = field.a===field.b ? "Solved" : "Interpolated · "+times[field.a]+"–"+times[field.b]+" s";
+    const caption = field.a===field.b ? "Solved" : "Interpolated · "+format(times[field.a])+"–"+format(times[field.b])+" s";
     write("time",caption+" · "+time.toFixed(2)+" s");
     drawField();
     drawDots(dt);

@@ -58,11 +58,13 @@ export * from "./countertop";
 export * from "./countertop-sheet";
 export {
   BUILDING_CODE_CHECKS, CODE_EDITION, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
-  STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
+  NO_SECTION, STAIR_BLOCKED_RULE, STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
   type BuildingCodeCheck, type CodeCheckItem, type CodeMarker, type CodeParams, type CodeStatus, type EdgeScan, type EdgeSpec, type EdgeStation, type TierOpenness,
 } from "./building-code";
 export { LAYER_THICKNESS_RULE, layerThicknessRule } from "./layer-thickness-rule";
-export { fallHazards, FALL_HAZARD_NOTE, SLAB_PART_NOT_WALKED, type FallHazardEdge, type FallHazardNearby, type FallHazardOpening, type FallHazardReport, type FallHazardSpec, type FallHazardSurface } from "./fall-hazards";
+export { fallHazards, FALL_HAZARD_NOTE, SLAB_PART_NOT_WALKED, type FallHazardEdge, type FallHazardNearby, type FallHazardOpening, type FallHazardOpenWhile, type FallHazardReport, type FallHazardSpec, type FallHazardStage, type FallHazardStageInfo, type FallHazardStageSnapshot, type FallHazardSurface, type FallHazardTiming } from "./fall-hazards";
+export { FALL_HAZARD_RULE, fallHazardRule } from "./fall-hazard-rule";
+export { fallHazardPlanSheetCommands, levelsWithWalkableSurfaces, type FallHazardPlanSheetBuild, type FallHazardPlanSheetOptions, type FallHazardSheetTitleBlock } from "./fall-hazard-sheet";
 export { SIMILAR_SPACES_FORM, SIMILAR_SPACES_FORM_WEIGHTS } from "./similar-spaces-form";
 export { roomConstraints, roomConstraintName, type RoomConstraints, type RoomConstraintsQuery, type RoomDoor, type RoomDoorLeaf, type RoomKeepOut, type RoomObstruction, type RoomWindow } from "./room-constraints";
 export { checkRoomLayout, type LayoutClash, type LayoutClashKind, type LayoutPiece, type LayoutPieceCheck, type LayoutStatus, type RoomLayoutCheck, type RoomLayoutQuery } from "./room-layout";
@@ -82,9 +84,10 @@ export { BUILDING_CODE_RULES, BUILDING_CODE_UNVERIFIED_RULE, reviewBuildingCode,
 export { lintScene, modelScene, spansAt, type CodeScene, type CodeSolid } from "./building-code-geometry";
 export { ARCHITECTURE_PACK, ARCHITECTURE_CONTRIBUTIONS, ARCHITECTURE_KIND_ROWS } from "./pack";
 export {
-  STARTER_FIELDS, STARTER_FIELD_NAMES, STARTER_ID_PATTERN, STARTER_RULE_SOURCES, STARTER_SAME_WITHIN_MM, STARTER_TRACE_FORM, STARTER_TRACE_KEY, STARTER_TRACE_VERSION,
-  encodeStarterStamp, extendStarterStamp, readStarterStamp, readStarterTrace, starterRuleProblems, starterValueBasis, starterValueText,
+  STARTER_ASSUMED_VALUES_RULE, STARTER_FIELDS, STARTER_FIELD_NAMES, STARTER_ID_PATTERN, STARTER_RULE_SOURCES, STARTER_SAME_WITHIN_MM, STARTER_TRACE_FORM, STARTER_TRACE_KEY, STARTER_TRACE_VERSION,
+  checkUnconfirmedStarterValues, encodeStarterStamp, extendStarterStamp, readStarterStamp, readStarterTrace, starterAssumedValuesRule, starterRuleProblems, starterValueBasis, starterValueText,
   type StarterField, type StarterRule, type StarterRuleSource, type StarterStamp, type StarterStampField, type StarterTraceEntry, type StarterTraceRead, type StarterTraceRow, type StarterTraceStatus, type StarterValueKind,
+  type UnconfirmedStarterValue, type UnconfirmedStarterValuesOptions, type UnconfirmedStarterValuesReport,
 } from "./building-starters";
 export {
   ARCHITECTURE_LINKED_PLAN_DISPLAY,

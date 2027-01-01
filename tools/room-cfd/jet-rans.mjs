@@ -60,9 +60,19 @@ export function jetRans({ supplies, returns, walls, symmetry = [], wedges = [], 
 /** Check the actual model selection and both transport equations in the last solver step. */
 export function verifyRans(log) {
   const last = log.slice(log.lastIndexOf("\nTime = "));
-  if (!log.includes("Selecting RAS turbulence model realizableKE") ||
-      !["k","epsilon"].every(field => {
-        const match = new RegExp("Solving for "+field+", Initial residual = ([^,]+), Final residual = ([^,]+),").exec(last);
-        return match && match.slice(1).every(v => v.trim() && Number.isFinite(Number(v)) && Number(v)>=0);
-      })) throw Error("Missing realizable k-epsilon solution evidence.");
+  // A timestep may have several correctors. A valid first solve must
+  // not hide a later failed or truncated residual for the same field.
+  const solved = new Set();
+  for (const line of last.split("\n")) {
+    const field = /Solving for (k|epsilon),/.exec(line)?.[1];
+    if (!field) continue;
+    const residuals = /Initial residual = ([^,]+), Final residual = ([^,]+),/.exec(line);
+    if (!residuals || !residuals.slice(1).every(v => v.trim() && Number.isFinite(Number(v)) && Number(v)>=0)) {
+      throw Error("Invalid realizable k-epsilon solution evidence.");
+    }
+    solved.add(field);
+  }
+  if (!/Selecting RAS turbulence model realizableKE\s*$/m.test(log) || solved.size!==2) {
+    throw Error("Missing realizable k-epsilon solution evidence.");
+  }
 }

@@ -7,6 +7,8 @@ const sheetId = "sheet-m715";
 export function velocityPlans(): Command[] {
   return [
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
+    { type: "create_text_note", itemId: "note-joint-placement", ownerId: sheetId, at: { x: 536, y: 77 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Joint options    joint-placement searches supply and thermostat sites for review." }] }] },
     { type: "create_text_note", itemId: "note-thermostat-sites", ownerId: sheetId, at: { x: 536, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Thermostat sites    thermostat-sites tests hot and cold bias at proposed mounts." }] }] },
     { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,

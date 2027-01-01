@@ -151,7 +151,8 @@ for measured kg (positive outward) and heat J (positive inward).
 The replay includes both advection and inlet diffusion. Check each direction
 before summing. Require flow convergence within 0.1% using a 0.00001 m³/s
 denominator floor. Each strip must also pass the mesh and time sensitivity
-limits alongside the [room release checks](reviewed-exchange.md).
+limits for both flow and measured heat, using the same 0.05 W heat denominator
+floor as the [room release checks](reviewed-exchange.md).
 An unstable or unqualified window cannot support a design change.
 
 With both engines installed, exercise the synthetic tests from here.

@@ -1,3 +1,4 @@
+import { FLOOR_WEIGHT_KEY, isOneWayFloor } from "./one-way-floor";
 import { isSteelJoist } from "./steel-joist";
 import { readFootingOutline } from "./footing-outline";
 import { beamVerticalDepthMm, beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOutline, paramValue } from "@permitzip/bim-kernel";
@@ -5,7 +6,7 @@ import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtim
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
 import { isPrecastSection, memberSectionNamed, sectionById, steelSectionNamed, type MemberSection, type SteelSection } from "./sections";
-import { withFlangeWidth } from "./sections-precast";
+import { precastSectionById, withFlangeWidth } from "./sections-precast";
 import { SECTION_DEFINITION_KEY } from "./sections-stated";
 
 /**
@@ -227,7 +228,7 @@ function deckValues(elements: Elements, el: BimElement): Pick<FrameDeck, "selfWe
   const number = (key: string): number | null => { const v = elementTypeValue(elements, el, key); return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null; };
   const source = elementTypeValue(elements, el, "struct.deck_capacity_source");
   return {
-    selfWeightPsf: number("struct.deck_self_weight"), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
+    selfWeightPsf: number(FLOOR_WEIGHT_KEY), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
     maxSpanMm: number("struct.deck_max_span"), capacitySource: typeof source === "string" && source.trim() ? source.trim() : null,
   };
 }
@@ -245,9 +246,9 @@ export function sectionNameOf(elements: Elements, el: BimElement): string | null
   if (typeof value === "string" && value.trim()) return value.trim();
   if (el.kind !== "beam") return null;
   const label = el.sectionName?.trim() || null;
-  // On a plain rectangular beam a free label does not select a steel profile.
-  // Classified steel and validated outlines can retain their legacy section names.
-  if (label && !el.sectionOutline && el.classId !== "struct.beam_steel" && sectionById(label)) return null;
+  // On a plain rectangular beam a free label does not select a steel profile, and only classified precast members select a precast profile by free label.
+  // Classified steel and validated outlines retain their legacy steel section names.
+  if (label && ((!memberSectionOutline(el) && el.classId !== "struct.beam_steel" && sectionById(label)) || (el.classId !== "struct.beam_precast" && precastSectionById(label)))) return null;
   return label;
 }
 
@@ -335,8 +336,14 @@ export function beamBodyOf(elements: Elements, b: Extract<BimElement, { kind: "b
 
 /** The steel or precast section a member is, before any flange width of its own. */
 export function memberSectionOf(elements: Elements, el: BimElement): MemberSection | null {
+  if (memberSectionOutline(el)) return steelSectionOf(elements, el);
   const name = sectionNameOf(elements, el);
-  return name ? memberSectionNamed(name, elementTypeValue(elements, el, STRUCT_KEYS.sectionDefinition)) : null;
+  const sec = name ? memberSectionNamed(name, elementTypeValue(elements, el, STRUCT_KEYS.sectionDefinition)) : null;
+  if (sec && isPrecastSection(sec)) {
+    if (el.kind === "beam" && sec.member !== "beam") return null;
+    if (el.kind === "column" && sec.member !== "column") return null;
+  }
+  return sec;
 }
 
 const nameOf = (el: BimElement & { readonly values?: Readonly<Record<string, unknown>> }, fallback: string) => textValue(el, "mark") ?? fallback;
@@ -497,7 +504,7 @@ function read(elements: Elements): Frame {
 
   for (const sl of elementsOfKind(elements, "slab")) {
     // Only a one-way deck (a span direction) is structure; other slabs are not read.
-    if (sl.placement?.kind !== "area" || sl.placement.spanDirectionDeg === undefined) continue;
+    if (!isOneWayFloor(sl)) continue;
     const at = placementOf(sl);
     const p = at?.p;
     if (!at || p?.kind !== "area" || p.spanDirectionDeg === undefined) {
@@ -527,6 +534,12 @@ function read(elements: Elements): Frame {
 }
 
 const frames = new WeakMap<Elements, Frame>();
+const frameElements = new WeakMap<Frame, Elements>();
+
+/** The elements record a `Frame` was read from (1-to-1 with `frameOf`). */
+export function frameElementsOf(frame: Frame): Elements | undefined {
+  return frameElements.get(frame);
+}
 
 /** The frame of a model, read once per elements record. */
 export function frameOf(model: Pick<ModelState, "elements">): Frame {
@@ -534,6 +547,7 @@ export function frameOf(model: Pick<ModelState, "elements">): Frame {
   if (hit) return hit;
   const f = read(model.elements);
   frames.set(model.elements, f);
+  frameElements.set(f, model.elements);
   return f;
 }
 
@@ -550,13 +564,50 @@ interface SupportInputs {
   readonly components: readonly BimElement[];
   /** A pedestal's height and shape may come from its type, so a type edit rereads the supports. */
   readonly types: readonly BimElement[];
+  /** Part types referenced via `typeId` by columns or components (`elementTypeValue` inherits from `part_type` too). */
+  readonly partTypes: readonly BimElement[];
+  /** Phase ordering lives in organization elements and governs column/foundation phase coexistence. */
+  readonly organization: readonly BimElement[];
 }
 
 const supportsByRecord = new WeakMap<Elements, FrameSupports>();
+const supportElements = new WeakMap<FrameSupports, Elements>();
 /** The last supports read, the record it was for, and the element objects it was read from. */
 let lastSupports: { readonly record: WeakRef<Elements>; readonly inputs: SupportInputs; readonly supports: FrameSupports } | null = null;
 
-const SUPPORT_KINDS = ["level", "column", "component", "element_type"] as const;
+const SUPPORT_KINDS = ["level", "column", "component", "element_type", "part_type", "organization"] as const;
+
+function referencedSupportPartTypes(
+  elements: Elements,
+  columns: readonly BimElement[],
+  components: readonly BimElement[],
+): readonly BimElement[] {
+  const seen = new Set<string>();
+  const out: BimElement[] = [];
+  for (const group of [columns, components]) {
+    for (const el of group) {
+      const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
+      if (!typeId || seen.has(typeId)) continue;
+      seen.add(typeId);
+      const t = elements[typeId];
+      if (t?.kind === "part_type") out.push(t);
+    }
+  }
+  return out;
+}
+
+function supportScopeElementsOf(inputs: SupportInputs): Elements {
+  const out: Record<string, BimElement> = {};
+  for (const group of [inputs.levels, inputs.columns, inputs.components, inputs.types, inputs.partTypes, inputs.organization]) {
+    for (const el of group) out[el.id] = el;
+  }
+  return out as Elements;
+}
+
+/** Compact support-only elements record for `supports` (retains no non-support elements and never expires on GC). */
+export function frameSupportElementsOf(supports: FrameSupports): Elements | undefined {
+  return supportElements.get(supports);
+}
 
 const sameObjects = (a: readonly BimElement[], b: readonly BimElement[]) => a.length === b.length && a.every((el, i) => el === b[i]);
 
@@ -582,9 +633,18 @@ export function frameSupportsOf(model: Pick<ModelState, "elements">): FrameSuppo
     supportsByRecord.set(elements, last.supports);
     return last.supports;
   }
-  const inputs: SupportInputs = { levels: elementsOfKind(elements, "level"), columns: elementsOfKind(elements, "column"), components: elementsOfKind(elements, "component"), types: elementsOfKind(elements, "element_type") };
+  const columnsIn = elementsOfKind(elements, "column");
+  const componentsIn = elementsOfKind(elements, "component");
+  const inputs: SupportInputs = {
+    levels: elementsOfKind(elements, "level"),
+    columns: columnsIn,
+    components: componentsIn,
+    types: elementsOfKind(elements, "element_type"),
+    partTypes: referencedSupportPartTypes(elements, columnsIn, componentsIn),
+    organization: elementsOfKind(elements, "organization"),
+  };
   let supports: FrameSupports;
-  if (last && sameObjects(last.inputs.levels, inputs.levels) && sameObjects(last.inputs.columns, inputs.columns) && sameObjects(last.inputs.components, inputs.components) && sameObjects(last.inputs.types, inputs.types)) {
+  if (last && sameObjects(last.inputs.levels, inputs.levels) && sameObjects(last.inputs.columns, inputs.columns) && sameObjects(last.inputs.components, inputs.components) && sameObjects(last.inputs.types, inputs.types) && sameObjects(last.inputs.partTypes, inputs.partTypes) && sameObjects(last.inputs.organization, inputs.organization)) {
     supports = last.supports;
   } else {
     const levels = levelRows(elements);
@@ -600,6 +660,7 @@ export function frameSupportsOf(model: Pick<ModelState, "elements">): FrameSuppo
       if (footing) footings.push(footing);
     }
     supports = { columns, footings, columnById: new Map(columns.map((c) => [c.id, c])) };
+    supportElements.set(supports, supportScopeElementsOf(inputs));
   }
   lastSupports = { record: new WeakRef(elements), inputs, supports };
   supportsByRecord.set(elements, supports);

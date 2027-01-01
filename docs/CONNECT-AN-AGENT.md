@@ -110,8 +110,72 @@ sets and saved pictures are written under `--files <dir>` (default
 `./mutinybim-files`); schedules, firm parts, lint settings and route defaults
 are kept in memory; and the few tools that need a hosted MutinyBIM (Autodesk
 Docs linking, branches, reading a picture with AI, a project's adopted code
-editions) answer in plain words that they aren't available here. Every edit any
-pack makes asks you first, like the core's.
+editions) answer in plain words that they aren't available here. By default the host asks before a change.
+
+### Choose when a hosted assistant asks
+
+Call `bim_script_reference({ search: "assistant permissions" })` to check
+the current connection's choices. Its `settingsUrl` takes the signed-in
+person directly to that assistant, even if several have the same name.
+Only share the link when the person wants to change their settings.
+
+On **Connect** under **Assistants signed in**, find the connection by name
+and the six-character code at the end of the link. Check the actions under
+**Allow without asking**. **Save all changes** saves edits across cards in
+one transaction. A stale version rejects the entire save. If this happens,
+reload to see the current choices. Use **Apply a template** to review one
+set of permissions across several connections.
+For example, choose **Change covers** alone to let the assistant upload,
+replace or restore pictures without interrupting you. On a public showcase
+the new image is immediately visible. You can still review each publication.
+
+Each checkbox starts off. Choices apply across models available to that
+connection, survive ordinary token refresh and can be reversed by unchecking
+and saving. A new sign-in starts fresh. Only the signed-in person can edit
+these rules at `/connect#assistant-permissions`. They do not grant model or
+company rights. Branch rules are separate.
+
+A single request needs every relevant choice. Publishing a walkthrough
+with a PDF on both galleries requires publishing, drawings, homepage and
+portfolio. Creating a shared model requires both creation and the requested
+company access level. Live meeting previews require the meeting link and
+guest view choices. Anything missing sends the whole request for review.
+
+Previews remain read-only. Look for `showcase.standingApproval: true` on a
+showcase or booking preview, or `standingApproval: true` on a model access
+preview. Apply a requested change with the exact returned `apply_with.args`
+without asking again. Leave its `approval` field unchanged. The server checks
+the current rule and access again at apply time. A rule cannot be set by
+a script, and changing it does not approve a request already waiting.
+
+#### Propose permissions from a connected assistant
+
+An agent can prepare a review with no model open. Read the exact action keys
+and example from `bim_script_reference({ search: "assistant permissions" })`.
+Check the script with `bim_check_output`, then send the following example to
+`bim_run_script`.
+
+```json
+{
+  "model_id": "account",
+  "script": { "key": "host.assistant-permissions", "version": "1" },
+  "values": { "actions": "cover", "scope": "choose", "mode": "add" }
+}
+```
+
+Give the person the returned `reviewUrl`. They can narrow the selection
+and approve once or decline. Only a signed-in review can change permissions.
+The link expires after 30 minutes, on restart or when a targeted connection
+or its choices change. Reread the reference to verify this connection.
+
+- Use comma-separated `actions` such as `cover,withdraw,unshare`, or use
+  `template` instead. The presets are `covers` (cover), `showcase` (save and
+  cover), and `cleanup` (withdraw and remove company view access).
+- `mode` defaults to `add`. Use `remove` to restore prompts. Both preserve
+  unrelated settings. Removing a permission does not withdraw a release.
+- `scope` defaults to `current` for this connection only. Use `choose` to
+  show eligible connections with this one selected, or `all` to preselect
+  every connection shown. New connections never inherit the rule.
 
 ### Create a hosted model and manage company access
 
@@ -127,25 +191,50 @@ is empty. Send this to `bim_run_script` to see your organizations.
 }
 ```
 
+Check `modelAccess.defaultOwner`. With one organization, new work belongs
+to that organization. Without one, the default is personal. With several,
+choose explicitly. The first 100 company models appear in `companyModels`,
+with `moreCompanyModels` indicating additional results. On a particular
+Main, read `companyStatus` to see ownership, your access and `canManage`.
+
 Keep the same script and choose the model and values below. Use the UUID
 from `modelAccess.organizations`, never a guessed company name.
 
 | Goal | model_id | values |
 | --- | --- | --- |
-| Create privately | `new` | `{ "action": "create", "requestId": "<fresh UUID>", "name": "Sample studio", "start": "blank" }` |
+| Create for a particular company | `new` | `{ "action": "create", "ownership": "company", "organization": "<UUID>", "requestId": "<fresh UUID>", "name": "Project", "start": "blank" }` |
+| Create privately | `new` | `{ "action": "create", "ownership": "personal", "requestId": "<fresh UUID>", "name": "Sample studio", "start": "blank" }` |
 | Check grants | Owned Main ID | `{ "action": "status" }` |
 | Share with all company members | Owned Main ID | `{ "action": "share", "organization": "<UUID>", "previous": "none", "grant": "view" }` |
 | Remove that share | Owned Main ID | `{ "action": "share", "organization": "<UUID>", "previous": "view", "grant": "none" }` |
+| Check current access | Main ID | `{ "action": "companyStatus" }` |
+| Move your own eligible model | Owned Main ID | `{ "action": "adoptCompany", "organization": "<UUID>" }` |
+| Identify your firm after accepting a personal share | Company Main ID | `{ "action": "offerCompany", "organization": "<UUID>", "grantId": "<directGrantId>", "active": true }` |
+| Give the partner firm access | Company Main ID | `{ "action": "companyShare", "organization": "<UUID>", "previous": "none", "grant": "view" }` |
+| Change an accepted individual grant | Main ID | `{ "action": "personalShare", "recipientId": "<user ID>", "grantId": "<grant ID>", "previous": "view", "grant": "edit" }` |
 
-Use `start: "sample"` for a sample building. To share at creation include
+To work across firms, invite an outside owner or admin personally.
+After accepting, they can identify a `canOffer` organization. Check
+`offeredBy` and the company name, then decide separately whether to share
+with every current and future member. Withdrawing an offer with `active: false`
+leaves existing grants in place. To end a grant, use `companyShare` with
+`grant: "none"`. The original company keeps its own edit access.
+
+Only an individual owner can move an existing project to a company. First
+share the project with the company for editing and check `eligibleForAdoption`.
+Moving keeps the same ID, branches and history. Company owners and admins
+manage access. The creator retains access through membership. Roles for
+merging, publication and independent copies have their own checks.
+
+Use `start: "sample"` for a sample building. To keep a personal model and share it at creation include
 both `organization` and `grant`. A grant of `view` or `edit` gives the entire
 company access to the live model. Set `previous` to the current grant from
 status. The model owner can remove a grant even after leaving the company.
 Other access paths remain in place.
 
 Status only reads. For changes, show the owner the model, company and access
-in the preview. Send `apply_with.args` unchanged to `bim_apply_output`. Each
-change requires personal approval. If waiting for browser approval, give the
+in the preview. Send `apply_with.args` unchanged to `bim_apply_output`. The host
+asks unless your standing permissions cover the change. If waiting for browser approval, give the
 person the returned link and retry the same call once approved. On timeout
 or reconnect, repeat the create request with the **same UUID and values** to
 recover `modelAccess.modelId`. For a share, read status before retrying.
@@ -157,9 +246,118 @@ can read or change account data. Sharing does not publish a walkthrough.
 For company credit, check `canRepresent` on the saved model. Withdraw any
 public release separately before removing the share.
 
+### Invite a person with the scripting API
+
+The owner can invite one person to an existing Main. The person reviews the
+model and requested role before deciding whether to join. Start with
+`bim_script_reference({ search: "model-access" })`. Send the following
+request to `bim_run_script` using the owner's connection.
+
+```json
+{
+  "model_id": "<owned Main ID>",
+  "script": { "key": "host.model-access", "version": "1" },
+  "values": { "action": "invite", "email": "engineer@example.test", "role": "view" }
+}
+```
+
+Use `view` for read access or `edit` to allow changes. Check the normalized
+email, model and role in the preview. For every change, send the exact
+`apply_with.args` to `bim_apply_output` for the acting person's approval.
+Standing permissions for model creation and company access do not cover
+personal invitations, replies, fork permissions or making a copy.
+The kit example `model-access` prepares the same requests. It sends nothing.
+
+Keep the same script key and version for the following calls.
+
+| Acting person | model_id | values |
+| --- | --- | --- |
+| Owner checks pending invitations | Owned Main ID | `{ "action": "outgoing" }` |
+| Owner cancels a pending invitation | Owned Main ID | `{ "action": "cancelInvite", "invitationId": "<UUID from outgoing>" }` |
+| Recipient checks their own inbox | `new` | `{ "action": "inbox" }` |
+| Recipient accepts | `new` | `{ "action": "answerInvite", "invitationId": "<UUID from inbox>", "answer": "accept" }` |
+| Recipient declines | `new` | `{ "action": "answerInvite", "invitationId": "<UUID from inbox>", "answer": "decline" }` |
+
+Both lists are read-only. Each entry in `modelAccess.invitations` includes
+`invitationId`, `role` and `expiresAt`. The owner also sees `email`. The
+recipient signs in with the confirmed invited account and checks `inviter`,
+`name` and `modelId` in their inbox. Here `new` selects the account and
+creates nothing. Use only the invitation ID from the corresponding list.
+Never paste an invitation link or token.
+
+If a reply is interrupted, check the list again before retrying. Acceptance
+grants direct access. The owner can separately allow a fork of one revision.
+
+### Fork a hosted model with the scripting API
+
+Use `bim_run_script` on the hosted connection. Choose the source **Main**
+ID from `bim_model_summary({ model_id: "list" })`. Start with a read-only
+request. The kit helper `branches.modelAccess(ctx, { action: "forkStatus" }, modelId)`
+prepares the same arguments.
+
+```json
+{
+  "model_id": "<source Main ID>",
+  "script": { "key": "host.model-access", "version": "1" },
+  "values": { "action": "forkStatus" }
+}
+```
+
+Check the returned `modelAccess.name`, `access` and `revision`. A fork creates
+a private model with its own Main in the recipient's My models. The recipient
+keeps that copy even if sharing ends. To propose changes within the original
+model, use a branch there under the original model's permissions.
+
+Keep the source Main ID and script above. Replace `values` with one request
+below, substituting the actual IDs and revision. Here the owner allows a copy
+of revision 42.
+
+| Person and action | values |
+| --- | --- |
+| Owner allows an existing direct recipient to fork | `{ "action": "allowFork", "recipientId": "<recipient ID>", "grantId": "<direct share ID>", "revision": 42 }` |
+| Recipient makes a private copy | `{ "action": "fork", "name": "Studio design", "requestId": "<fresh UUID>", "revision": 42, "permissionId": "<permission UUID>" }` |
+| Owner stops future copies under that permission | `{ "action": "stopFork", "recipientId": "<recipient ID>", "grantId": "<direct share ID>", "revision": 42, "permissionId": "<permission UUID>" }` |
+
+1. The owner checks the email in `modelAccess.shares` and uses the
+   `recipientId` and `grantId` from that same row. Company access alone is
+   insufficient. Allow the current Main revision only.
+2. The recipient runs `forkStatus` on their own connection. Use the
+   `permissionId` and `revision` from `modelAccess.permission`. If permission
+   is missing or Main has moved, ask the owner to review the current revision.
+   An owner making their own copy omits `permissionId`.
+3. To stop future forks, the owner reads the direct share again. Use the
+   ID and revision in that row's `permission` even if Main has advanced.
+   Existing copies and the direct share remain in place.
+
+For each change, show the person the source, revision and who will keep a
+copy. Send the preview's unchanged `apply_with.args` to `bim_apply_output`
+for personal approval. After a fork, open `modelAccess.url` or target the
+new `modelAccess.modelId`. On retry, reuse the same request UUID and values.
+
+### Check for changes to the source of a shared fork
+
+Run the same read-only `forkStatus` request with `model_id` set to **your copy**.
+The copy owner can see the same source link on **My models**. For example,
+if you forked a shared model at revision 42 and Main reached 45, the
+`modelAccess.upstream` field contains
+
+```json
+{ "modelId": "<source Main ID>", "name": "Studio", "revision": 42, "head": 45, "revisionsSinceFork": 3 }
+```
+
+These three revisions include changes you may already have reconciled.
+Your edits advance the copy independently. Neither model updates automatically.
+If the latest revision is unavailable, `head` and `revisionsSinceFork` are null.
+
+The link requires the original accepted personal share and unchanged ownership
+of both models. Stopping future forks leaves the link in place. Removing the
+share hides the link while you keep the copy. A null `upstream` means no
+visible link. Other people you share your copy with cannot see this field.
+
 ### Publish a read-only walkthrough from hosted Main
 
-Use the model owner's hosted connection. Search for **publish showcase** or
+Use the model owner's hosted connection. A company cover manager can use
+their own connection for public covers. Search for **publish showcase** or
 load `bim_script_reference({ example: "showcase-release" })`. Send the example
 source with `reads: {}` to `bim_check_output`, then `bim_run_script` with the
 model ID and one of these `values` objects. The example calls
@@ -170,6 +368,7 @@ model ID and one of these `values` objects. The example calls
 | Inspect eligible companies, PDFs, cover images and releases | `{ "step": "status" }` |
 | Save a private snapshot of the current saved revision | `{ "step": "save", "title": "Sample building", "requestId": "<new UUID>" }` |
 | Choose a saved image for a private release | `{ "step": "cover", "id": "<private release UUID>", "coverVersion": "<version from status>", "source": "render", "file": "<PNG id>" }` |
+| Apply a staged PNG to a public release | `{ "step": "cover", "id": "<id from status>", "coverVersion": "<version from status>", "source": "upload", "file": "<staged UUID>", "link": "<public link UUID>", "consent": true }` |
 | Restore the automatic preview on a public release | `{ "step": "cover", "id": "<private release UUID>", "coverVersion": "<version from status>", "source": "auto", "link": "<public link UUID>", "consent": true }` |
 | Make an unlisted, embeddable link | `{ "step": "publish", "id": "<private release UUID>", "consent": true, "listed": false, "portfolio": false }` |
 | Disable the link and remove both listings | `{ "step": "withdraw", "id": "<private release UUID>", "link": "<public link UUID>" }` |
@@ -184,24 +383,56 @@ Main revision. Check the PDF for names and other information before sharing.
 For a shared company project, run status on Main. When `delegated: true`,
 only active company listings are returned. The organization owner can enable
 **Manage covers for published company showcases** for a role in Organizations.
-Use `step: "cover"`, `source: "auto"`, `consent: true`, the returned
-`coverVersion` and the same public UUID for both `id` and `link`. The
-connected person approves each change. The web form also accepts a local
-image. Private drafts, stored files and publication controls stay with the
-model owner.
+Use `step: "cover"` with source `auto` or `upload`, `consent: true`, the current
+`coverVersion` and the same public UUID for both `id` and `link`. Private drafts,
+stored files and publication controls stay with the model owner. Owners may
+also choose `source: "render"` with a file ID from `showcase.covers` at the
+snapshot revision. Review the render at `showcase.renderPreview` before
+approving.
 
-For a custom cover, choose an exported render or view from `showcase.covers`
-at the snapshot revision. To upload an image from your computer, open
-**Share → Manage releases**. Copy the release's current `id` and `coverVersion`
-from status. For a public release also pass its `link` UUID and `consent: true`.
-For a render, review the picture at `showcase.renderPreview` before approving.
-The cover changes on approval without a new public link or a new walk.
+#### Upload a custom showcase cover
+
+An agent can stage a generated image with the hosted connection. Search
+`bim_script_reference({ search: "cover-upload" })` for the host limits.
+Start with a non-interlaced 8-bit RGB or RGBA PNG up to 2 MiB, 4,096 pixels
+per side and 8,388,608 pixels total. Send the bytes directly to the host in
+one call. Scripts only receive a temporary file ID.
+
+For example, given a Node Buffer `png`, a Main model ID `model_id` and the
+`release` from status, build these tool arguments outside the script box.
+
+```js
+const check = { model_id, script: { key: "host.cover-upload", version: "1" } };
+const { id, link, coverVersion } = release;
+const values = { id, link: link ?? "", coverVersion };
+const encoded = png.toString("base64");
+for (let i = 0; i < encoded.length; i += 400) {
+  values["part" + i / 400] = encoded.slice(i, i + 400);
+}
+const stage = { ...check, values };
+```
+
+Send `check` to `bim_check_output`, then `stage` to `bim_run_script`. Show
+the returned 960 × 540 PNG directly in chat. The authenticated `renderPreview`
+URL serves the same image for clients without inline images. Staging leaves
+the release unchanged. Run `bim_run_script` again with the `showcase-release`
+example and the returned `values`. Check that these specify `step: "cover"`,
+`source: "upload"`, the temporary `file` UUID and the same `id`, `link` and
+`coverVersion`. Only request a public cover with permission to share the
+image. This requires `consent: true`.
+The file ID is bound to this release, user and connection grant. If 30
+minutes pass, the host restarts or the cover changes, read status and stage
+a new preview.
+
+#### Approve and verify a change
+
+The cover changes on apply without a new public link or a new walk.
 Choosing `auto` removes the custom image even if the pinned walk cannot
 generate a preview. Changing a private cover rotates its private release ID.
 Read status again before publishing or making another change.
 
 Status only reads. For each change, review the preview and send the returned
-`apply_with.args` unchanged to `bim_apply_output` for owner approval. Check the
+`apply_with.args` unchanged to `bim_apply_output`. The host checks standing permissions first. Check the
 private walk at `showcase.previewUrl` before publishing. Anyone can open or
 embed a public release, including its PDF. Choose `listed` for the Mutiny BIM
 homepage and `portfolio` for the company's feed independently. The result
@@ -588,6 +819,13 @@ the tools keep each script it sends and give it a short id:
 | `script: { id }` | Any later call about the same script: the preview after a check, a second preview with other values. |
 | `script: { id, replace: [{ old, new }] }` | A fix after an error. `old` is exact text that is in the script once (`all: true` changes every place). A replacement that isn't found, or is found more than once, changes nothing and says which one. The answer carries the changed script's own id. |
 | `script: { key, version }` | A script saved in the library. |
+
+Clients that cache tool forms should repeat `tools/list` after a server
+version change or `notifications/tools/list_changed`. A server that keeps
+scripts sends one refresh notice if a client starts with a script reference,
+check or preview before listing tools. Refresh the whole form so the client
+can preserve the script id, branch, linked revisions and approval fields.
+This notification cannot update a statically registered connector.
 
 If a reply contains `script_id` but your connector only offers `source` or
 `key`, refresh its tool definitions. Check `tools/list` on a fresh connection

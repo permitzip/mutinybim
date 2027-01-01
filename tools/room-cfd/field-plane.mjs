@@ -147,3 +147,10 @@ export function fieldMesh({widths,originM,frames,activeCells,footprintM}) {
 
   return {span,centres,edges,times,index,cell,local,absolute,section,at};
 }
+
+// The time labels and offline playback use the same precision. Very small flows
+// must remain distinguishable from a stopped supply. Keep raw data intact.
+export function fieldLabel(value) {
+  const small = Math.abs(value)<0.001;
+  return String(Number(small ? value.toPrecision(2) : value.toFixed(4)));
+}

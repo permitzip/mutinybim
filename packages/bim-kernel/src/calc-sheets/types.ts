@@ -65,6 +65,8 @@ export interface CalcSheetStep {
    */
   readonly formula: string;
   readonly unit: string;
+  /** Maximum decimal places on this row and its result (0–20, default 3). Does not affect evaluation. */
+  readonly maximumFractionDigits?: number;
   /**
    * Why the template can't stand behind this line (an input it relies on is known to be incomplete), in words that say
    * what to do. The line is left empty and the sheet lists the reason with what it needs.
@@ -81,6 +83,11 @@ export interface CalcSheetCheck {
   readonly limit: DesignLimitSelector;
   /** Optional explicit upper bound override from sheet options (evaluated in the check value's unit). */
   readonly maxOverride?: { readonly value: number; readonly unit: string; readonly label?: string };
+  /**
+   * Why a pass can't be given (the value compared may be on the wrong side of the truth), in words that say what to do.
+   * A pass becomes no verdict and the sheet lists the reason with what it needs. A failure stands.
+   */
+  readonly withheld?: string;
 }
 
 /** A reference in our own words: a section label and an edition label, never the code book's text. */
@@ -98,6 +105,9 @@ export interface CalcSheetTableSection {
 }
 
 export interface CalcSheetSpec {
+  /** Retain each formula's full numeric result for subsequent steps and checks.
+   * Omit to round each step to 12 significant digits as before. Display precision is independent. */
+  readonly retainStepPrecision?: boolean;
   /** The template that built it (`CALC_SHEET_POINT` id). */
   readonly template: string;
   readonly title: string;

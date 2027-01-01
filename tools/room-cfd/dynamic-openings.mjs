@@ -166,6 +166,22 @@ export function runApertures(ports,report) {
   });
 }
 
+// Compare measured heat separately from the pressure iteration's flow criterion.
+// The low and high strips can carry equal heat in opposite directions.
+export function apertureHeatDifference(a,b,relative) {
+  if (!a.openings && !b.openings) return 0;
+  function stripHeat({openings,ventilation}) {
+    const records = ventilation?.records?.filter(r=>r.kind==="opening");
+    if (!openings || !records || records.length!==openings.ports.length ||
+        records.some((r,i)=>r.id!==openings.ports[i].id || !Number.isFinite(r.heatJ))) {
+      throw Error("Incomplete opening heat measurements.");
+    }
+    return records.map(r=>r.heatJ);
+  }
+  const first = stripHeat(a), second = stripHeat(b);
+  return Math.max(0,...first.map((q,i)=>relative(q,second[i])));
+}
+
 export function apertureDifference(a,b) {
   if (a?.ports.length!==b?.ports.length) throw Error("Opening study changed.");
   if (!a) return 0;

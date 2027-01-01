@@ -11,7 +11,7 @@ import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-me
 import { modelPorts } from "./model-terminals.mjs";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
-import { bindOpenings, apertureDifference } from "./dynamic-openings.mjs";
+import { bindOpenings, apertureDifference, apertureHeatDifference } from "./dynamic-openings.mjs";
 import { loopDifferences } from "./air-loop-report.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
@@ -262,7 +262,8 @@ export function sensitivity(first,second) {
     const ventilation = b.air.ventilation;
     if (!!a.air.ventilation !== !!ventilation) throw Error("Terminal configuration changed.");
     const relative = (x,y)=>Math.abs(x-y)/Math.max(0.05*b.durationS,Math.abs(y));
-    const terminalFraction = ventilation ? Math.max(
+    const stripFraction = apertureHeatDifference(a.air,b.air,relative);
+    const terminalFraction = ventilation ? Math.max(stripFraction,
       terminalSensitivity(a.air.ventilation.records,ventilation.records,b.durationS),
       relative(a.air.ventilation.netJ,ventilation.netJ),
       relative(a.air.ventilation.openingJ ?? 0,ventilation.openingJ ?? 0)) : 0;

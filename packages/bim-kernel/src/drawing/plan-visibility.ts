@@ -1,6 +1,6 @@
 import { cropIsOn } from "../crop";
 import { elementInCrop } from "./element-in-crop";
-import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
+import { classesHiddenAboveCut, elementClass, elementLook, fullInkById } from "../categories/element";
 import { elementMarkText } from "../annotation/annotations";
 import { documentIndex } from "../commands/views";
 import { disciplineDraws, drawnDisciplinesOf, importedDisciplinesOf } from "../import/imported-disciplines";
@@ -108,7 +108,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       discipline,
       drawnFor: drawnDisciplinesOf(model.elements, el),
       drawn: isDrawn,
-      tone: isDrawn ? (isUnderlay(el) ? "halftone" : tone(el)) : null,
+      tone: isDrawn ? (isUnderlay(el) && !fullInkById(props, el.id) ? "halftone" : tone(el)) : null,
       fromOtherLevel,
       reason: isDrawn ? "drawn" : passesFilters ? "outside the view crop" : hiddenReason(model, view, el, outside, aboveCut, fromOtherLevel),
     });
@@ -202,7 +202,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       code: "overhead_framing_left_out",
       severity: "setting",
       message: `${n} framing member${n === 1 ? " stands" : "s stand"} wholly above this plan's ${length(planCutHeightMm(view))} cut, so the plan leaves ${n === 1 ? "it" : "them"} out. Plans of the framing's own discipline keep it.`,
-      fix: `To show it here, set showReferenceDisciplines to ${JSON.stringify(list)}. ${listed ? "That also prints the framing's sizes, and shows its discipline's section and elevation marks." : "The plan keeps its section and elevation marks, and also prints the labels of other disciplines' beams, columns, walls, slabs and footings."}`,
+      fix: `To show it here, set showReferenceDisciplines to ${JSON.stringify(list)}. ${listed ? "That also shows its discipline's section and elevation marks, and prints the framing's sizes unless referenceLabels is set." : "The plan keeps its section and elevation marks, and prints no more labels."}`,
     });
   }
   const covers = [...classesHiddenAboveCut().covers];

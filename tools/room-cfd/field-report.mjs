@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button, Card, Field, Input, Label, NativeSelect, themeStyleSheet } from "@permitzip/bim-ui";
+import { fieldLabel } from "./field-plane.mjs";
 import { projectRoomField as projection } from "../../packages/bim-pack-thermal/src/room-field.ts";
 
 const style = `
@@ -56,7 +57,7 @@ function controls(data) {
         row(h(Button,{id:"play"},"Play"),range("frame",0,frames.length-1,0),
           h(NativeSelect,{id:"rate","aria-label":"Playback speed",defaultValue:1},
             [0.25,1,4,10].map(v => h("option",{value:v,key:v},v+"×")))),
-        split(h("small",null,first+" s"),h("small",null,frames.length+" saved · "+widths.map(a => a.length).join(" × ")+" cells"),h("small",null,last+" s"))),
+        split(h("small",null,fieldLabel(first)+" s"),h("small",null,frames.length+" saved · "+widths.map(a => a.length).join(" × ")+" cells"),h("small",null,fieldLabel(last)+" s"))),
       h(Card,null,
         h("h2",null,"Cell inspector"),h("p",{className:"detail"},"Click or use arrow keys in the section. White dots mark occupied points in this layer."),
         select("probe","Location",[["","Section cell"],...occupied.map((p,i) => [i,p.id])],""),
@@ -73,7 +74,7 @@ function controls(data) {
 export function renderFieldReport(input) {
   const data = projection(input);
   const source = name => readFileSync(new URL(name,import.meta.url),"utf8").replaceAll("\r\n","\n");
-  const module = source("field-plane.mjs")+"\n"+source("field-player.mjs")+"\nplayFields(fieldMesh);";
+  const module = source("field-plane.mjs")+"\n"+source("field-player.mjs")+"\nplayFields(fieldMesh, fieldLabel);";
   const css = themeStyleSheet()+style;
   const allow = text => "'sha384-"+createHash("sha384").update(text).digest("base64")+"'";
   const policy = "default-src 'none'; base-uri 'none'; form-action 'none'; script-src "+allow(module)+"; style-src "+allow(css);

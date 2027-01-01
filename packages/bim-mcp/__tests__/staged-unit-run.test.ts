@@ -95,6 +95,20 @@ describe("A unit run in whole stages", () => {
     expect(uneven.limits).toContainEqual("The run keeps times in whole minutes, so compressor minimum run (100 s) is rounded up.");
   });
 
+  it("applies dehumidification priority only to staged runs and rejects an unknown choice", () => {
+    const choice = (priority: string | undefined) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, dehumidification_priority: priority } }));
+    const legacy = choice(undefined);
+    const drying = choice("humidity");
+    expect(staged(legacy).dehumidificationPriority).toBe("economizer");
+    expect(staged(legacy).limits.join(" ")).toMatch(/Free cooling takes priority by default/);
+    expect(compile(legacy).jsonText).toBe(compile(choice("economizer")).jsonText);
+    expect(staged(drying).dehumidificationPriority).toBe("humidity");
+    expect(compile(drying).jsonText).not.toBe(compile(legacy).jsonText);
+    const ordinary = (from: ModelState) => compileModelToEpJson(from, { hvacMode: "auto" }).jsonText;
+    expect(ordinary(drying)).toBe(ordinary(legacy));
+    expect(refusal(choice("unknown")).join(" ")).toMatch(/RTU-S1.*dehumidification_priority.*humidity.*economizer/);
+  });
+
   it("says a unit with no stage 1 subcooling table dries with both stages", () => {
     const says = /^Its subcooling table starts at stage 2, so a cooling call in a humid room runs that stage/;
     expect(staged(driesAtStage2(model)).limits).toContainEqual(expect.stringMatching(says));
@@ -282,6 +296,14 @@ describe("A unit run in whole stages", () => {
     expect(staged(bringing(1300)).stages).toBe(2);
     // Above the whole unit's airflow, the ordinary export already leaves the unit out.
     expect(refusal(bringing(2000))).toEqual([expect.stringMatching(/2,?000 cfm/)]);
+  });
+
+  it("checks the separate fixed low fan intake against fan-only and first-stage supply", () => {
+    const intake = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, low_fan_outdoor_cfm: cfm } }));
+    expect(refusal(intake(1500))).toEqual(["Fan only", "Cooling, stage 1"].map((mode) => expect.stringContaining(mode + " asks for 1,500 cfm")));
+    expect(staged(intake(1300)).stages).toBe(2);
+    expect(compile(intake(400)).warnings.join(" ")).not.toMatch(/low_fan_outdoor_cfm/);
+    expect(refusal(intake(-1)).join(" ")).toMatch(/low_fan_outdoor_cfm/);
   });
 
   const heatingOutdoor = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: cfm } }));

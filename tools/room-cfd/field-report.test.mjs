@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { fieldMesh } from "./field-plane.mjs";
+import { fieldLabel, fieldMesh } from "./field-plane.mjs";
 import { renderFieldReport } from "./field-report.mjs";
 
 const port = {id:"s",kind:"supply",patch:"yMax",fromM:[0.1,0.5],toM:[2.9,2],flowM3s:0.04,temperatureK:290};
@@ -128,4 +128,15 @@ test("fitted openings follow the wall in plan and only appear on sections that c
   const recessed = {...band,wallM:[[1,1],[1,2]],toM:[1,1.5]};
   assert.deepEqual(mesh.section(1,1).intersection(recessed),[[1,0.5],[1,1.5]]);
   assert.equal(mesh.section(0,1,1).intersection(recessed),undefined);
+});
+
+test("distinguish tiny air movement from zero and shorten fractional seconds without changing solver times",() => {
+  assert.equal(fieldLabel(0),"0");
+  assert.equal(fieldLabel(-0),"0");
+  assert.equal(fieldLabel(0.00012345),"0.00012");
+  assert.equal(fieldLabel(-0.0000012345),"-0.0000012");
+  const first = 5/3;
+  const html = renderFieldReport({...data,frames:[{...frames[0],endS:first},frames[1]]});
+  assert.ok(html.includes("<small>1.6667 s</small>"));
+  assert.ok(html.includes('"endS":'+first));
 });

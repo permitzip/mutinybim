@@ -1,4 +1,5 @@
 import { canonicalJson } from "../canonical";
+import { livePartType } from "../parts";
 import { readonlyElementValues, elementsOfKind, isLiveElement, recordSlots } from "../store";
 import type { BimElement, ElementTypeElement, ParamValue, PartInstance } from "../types";
 import { hasElementTypeFields, isValuedElement } from "./feature";
@@ -15,7 +16,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 export function elementTypeOf(elements: Elements, el: BimElement): ElementTypeElement | null {
   if (!hasElementTypeFields(el) || el.typeId === undefined) return null;
   const type = elements[el.typeId];
-  return type?.kind === "element_type" ? type : null;
+  return type?.kind === "element_type" && isLiveElement(type) ? type : null;
 }
 
 /** A value by parameter key: the element's own, else its type's. */
@@ -23,17 +24,13 @@ export function elementTypeValue(elements: Elements, el: BimElement, key: string
   if (el.kind === "part") {
     const own = el.values[key];
     if (own !== undefined) return own;
-    const type = elements[el.typeId];
-    return type?.kind === "part_type" ? type.definition.typeValues[key] : undefined;
+    return livePartType(elements, el)?.definition.typeValues[key];
   }
   if (isValuedElement(el)) return el.values?.[key];
   if (!hasElementTypeFields(el)) return undefined;
   const own = el.values?.[key];
   if (own !== undefined) return own;
-  if (el.typeId === undefined) return undefined;
-  const type = elements[el.typeId];
-  if (type?.kind === "element_type") return type.values?.[key];
-  return type?.kind === "part_type" ? type.definition.typeValues[key] : undefined;
+  return typeValueOf(elements, el, key);
 }
 
 /** Where one parameter's value comes from: the element's own (an override of its type), its type, or nowhere. */
@@ -48,19 +45,19 @@ export interface ElementValueSource {
 }
 
 /** The type's own value for a key (an `element_type`'s values, a part type's type values). */
-function typeValueOf(elements: Elements, el: BimElement): (key: string) => ParamValue | undefined {
+function typeValueOf(elements: Elements, el: BimElement, key: string): ParamValue | undefined {
   const typeId = el.kind === "part" ? el.typeId : hasElementTypeFields(el) ? el.typeId : undefined;
   const type = typeId === undefined ? undefined : elements[typeId];
-  if (type?.kind === "element_type") return (key) => type.values?.[key];
-  if (type?.kind === "part_type") return (key) => type.definition.typeValues[key];
-  return () => undefined;
+  if (!isLiveElement(type)) return undefined;
+  if (type.kind === "element_type") return type.values?.[key];
+  return type.kind === "part_type" ? type.definition.typeValues[key] : undefined;
 }
 
 /** Any parameter, any kind: the element's own value overrides its type's; clearing the own value puts the type's back. */
 export function elementValueSource(elements: Elements, el: BimElement, key: string): ElementValueSource {
   const own = el.kind === "part" ? el.values[key] : isValuedElement(el) || hasElementTypeFields(el) ? el.values?.[key] : undefined;
   // A zone, space or system has no type: its own value is all there is.
-  const typeValue = isValuedElement(el) ? undefined : typeValueOf(elements, el)(key);
+  const typeValue = isValuedElement(el) ? undefined : typeValueOf(elements, el, key);
   if (own !== undefined) return { value: own, from: "instance", typeValue, overridesType: typeValue === undefined || JSON.stringify(own) !== JSON.stringify(typeValue) };
   return { value: typeValue, from: typeValue === undefined ? null : "type", typeValue, overridesType: false };
 }
@@ -117,7 +114,7 @@ export function instancesOfChangedPartTypes(before: Elements, after: Elements, i
     const was = before[id];
     if (was?.kind !== "part_type") continue;
     const now = after[id];
-    if (now?.kind === "part_type" && (now.definition === was.definition || canonicalJson(now.definition) === canonicalJson(was.definition))) continue;
+    if (now?.kind === "part_type" && isLiveElement(now) === isLiveElement(was) && (now.definition === was.definition || canonicalJson(now.definition) === canonicalJson(was.definition))) continue;
     changed.add(id);
   }
   return changed.size === 0 ? [] : elementsOfKind(before, "part").filter((part) => changed.has(part.typeId));

@@ -24,8 +24,15 @@ export function prepareJets(jets, nominal, widths, initialK, model) {
         returns:ports.filter(p => p.kind==="return").map(p => p.name)});
       return {ports,rans,compare:() => ({model:"realizableKE",flowM3s,state:"off",results:[],passed:null})};
     }
-    const {jets:current,bracketM3s} = jetAtFlow(table,flowM3s);
-    const active = compileJets(current,ports,widths,initialK);
+    // Dividing the reported mass flow by reference density can move an exact
+    // endpoint one floating-point step outside both measured ranges. Keep the
+    // reported flow for the energy ledger, matching the profile only at roundoff.
+    const rows = table[0].outlets[0].operatingPoints;
+    const endpoint = Math.min(rows.at(-1).flowM3s,Math.max(rows[0].flowM3s,flowM3s));
+    const lookup = Math.abs(endpoint-flowM3s) <= Number.EPSILON*flowM3s ? endpoint : flowM3s;
+    const {jets:current,bracketM3s} = jetAtFlow(table,lookup);
+    const fitted = lookup===flowM3s ? ports : ports.map(p => ({...p,flowM3s:lookup}));
+    const active = compileJets(current,fitted,widths,initialK);
     const inlet = active.ports.find(p => p.jet);
     return {...active,compare:velocities => ({
       ...jetComparison(active.ports,velocities),state:"on",flowM3s,bracketM3s,

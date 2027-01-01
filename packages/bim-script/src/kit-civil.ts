@@ -1,5 +1,9 @@
-import { isReadonlyArray, optionPieces, type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { areaGround, type CivilAreaGroundReview, type CivilAreaGroundSpec } from "./kit-area-ground";
+import { readIrrigationPlan, type IrrigationPlan, type IrrigationPlanSpec } from "./kit-irrigation";
+import { ELEMENT_LABEL_MAX_LENGTH, elementsOfKind, explicitGroupMemberIds, isReadonlyArray, optionPieces, type Command, type PackCommand, type Vec2, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { valueBasisProblem } from "@permitzip/bim-kernel/basis";
 import { compareMassing, massingCompareReadInput, massingFitReadInput, readMassingFit, type CompareMassingSpec, type MassingComparison, type MassingFit, type MassingFitSpec } from "./kit-massing";
+import { type ValueBasisInput } from "./kit-value-basis";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -33,11 +37,111 @@ import {
   type CivilCadastralParcel, type CivilCadastralParcels, type CivilCadastralParcelSpec, type CivilCadastralParcelsSpec,
 } from "./civil-parcel-file";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
-import { onCompleteWorking, onWorking, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf, withWorkingEdits } from "./working";
+import { placeSoilBoring, readDiggsBorings, reviseSoilBoring, type DiggsBoringsReport, type ReadDiggsSpec, type ReviseSoilBoringSpec, type SoilBoringSpec } from "./kit-soil-borings";
 import { layPool, reportPool, type PoolReport, type PoolReportSpec, type PoolSpec } from "./kit-pools";
 import { pointsBesideRoad, type RoadPoints, type RoadPointsSpec } from "./kit-road-points";
 import { compareRoadWithGround, drawAlignment, gradeRoadSurface, layRoad, reportRoad, type AlignmentSpec, type GradeRoadSpec, type RoadGroundReport, type RoadGroundSpec, type RoadReport, type RoadReportSpec, type RoadSpec, joinRoads, type JunctionSpec, type RoadJunctionReport, type RoadNetwork } from "./kit-roads";
 import { createSafetyZone, markSafetyZone, safetyZoneSeries, safetyZones, type CreateSafetyZoneSpec, type CreatedSafetyZone, type MarkSafetyZoneSpec, type SafetyZoneSeries, type SafetyZoneSeriesSpec, type SafetyZoneSet, type SafetyZonesSpec } from "./kit-site-zones";
+import {
+  sheetPileWall,
+  sheetPileWallBlock,
+  type CivilSheetPileWallBlock,
+  type CivilSheetPileWallBlockSpec,
+  type CivilSheetPileWallSpec,
+} from "./kit-sheet-pile";
+import {
+  gravitySewer,
+  gravitySewerBlock,
+  type CivilGravitySewerBlock,
+  type CivilGravitySewerBlockSpec,
+  type CivilGravitySewerSpec,
+} from "./kit-gravity-sewer";
+import {
+  placeNarrativeBlock,
+  placeStandardDetail,
+  standardDetails,
+  standardNarratives,
+  type CivilPlaceNarrativeBlockOptions,
+  type CivilPlaceStandardDetailOptions,
+  type CivilPlacedNarrativeBlock,
+  type CivilPlacedStandardDetail,
+  type CivilSheetPoint,
+  type CivilStandardDetailSummary,
+  type CivilStandardDetailsFilter,
+  type CivilStandardNarrativeSummary,
+  type CivilStandardNarrativesFilter,
+} from "./kit-civil-library";
+import {
+  bioretentionBasin,
+  bioretentionBasinBlock,
+  type CivilBioretentionBasinBlockResult,
+  type CivilBioretentionBasinBlockSpec,
+  type CivilBioretentionBasinCheckResult,
+  type CivilBioretentionBasinSpec,
+} from "./kit-bioretention-basin";
+import {
+  aashtoPavementDesign,
+  aashtoPavementDesignBlock,
+  type CivilAashtoPavementBlockResult,
+  type CivilAashtoPavementResult,
+  type CivilAashtoPavementSpec,
+} from "./kit-pavement";
+import { liftStation } from "./kit-lift-station";
+import { roadwaySightDistanceKit } from "./kit-roadway-sight-distance";
+export type {
+  RoadwayDsdManeuver,
+  RoadwayHorizontalCurveResult,
+  RoadwayHorizontalCurveSpec,
+  RoadwaySightDistanceBlockResult,
+  RoadwaySightDistanceCheckResult,
+  RoadwaySightDistanceDetail,
+  RoadwaySightDistanceSpec,
+  RoadwaySightDistanceStatus,
+  RoadwayVerticalControllingCriterion,
+  RoadwayVerticalCurveKind,
+  RoadwayVerticalCurveRegime,
+  RoadwayVerticalCurveResult,
+  RoadwayVerticalCurveSpec,
+} from "./kit-roadway-sight-distance";
+import { slopeStabilityKit } from "./kit-slope-stability";
+import {
+  deepFoundationPile,
+  deepFoundationPileBlock,
+  type CivilDeepFoundationPileBlock,
+  type CivilDeepFoundationPileBlockSpec,
+  type CivilDeepFoundationPileSpec,
+} from "./kit-deep-foundation-pile";
+import {
+  weirOrificeSpillway,
+  weirOrificeSpillwayBlock,
+  type CivilWeirOrificeSpillwayBlock,
+  type CivilWeirOrificeSpillwayBlockSpec,
+  type CivilWeirOrificeSpillwaySpec,
+} from "./kit-weir-orifice-spillway";
+import {
+  soilConsolidation,
+  soilConsolidationBlock,
+  type CivilConsolidationRegime,
+  type CivilDrainageBoundary,
+  type CivilSoilConsolidationBlockResult,
+  type CivilSoilConsolidationBlockSpec,
+  type CivilSoilConsolidationResult,
+  type CivilSoilConsolidationSpec,
+  type CivilSoilConsolidationStatus,
+  type CivilStressDistributionMethod,
+} from "./kit-soil-consolidation";
+
+export type {
+  CivilConsolidationRegime,
+  CivilDrainageBoundary,
+  CivilSoilConsolidationBlockResult,
+  CivilSoilConsolidationBlockSpec,
+  CivilSoilConsolidationResult,
+  CivilSoilConsolidationSpec,
+  CivilSoilConsolidationStatus,
+  CivilStressDistributionMethod,
+};
 
 /**
  * `civil`: site engineering, grading authoring, earthwork, hydrology,
@@ -56,6 +160,24 @@ import { createSafetyZone, markSafetyZone, safetyZoneSeries, safetyZones, type C
 const lengthMm = (value: Measure | number, what: string) => Math.round(lengthOptionIn(value, "mm", what) * 1000) / 1000;
 const lengthFt = (value: Measure | number, what: string) => lengthOptionIn(value, "ft", what);
 const lengthIn = (value: Measure | number, what: string) => lengthOptionIn(value, "in", what);
+
+/** A design storm's options as `civil.design_storm` reads them. */
+const designStormInputs = (spec: Partial<CivilDesignStormSpec>) => ({
+  ...(spec.durationMin !== undefined ? { duration_min: spec.durationMin } : {}),
+  ...(spec.stepMin !== undefined ? { step_min: spec.stepMin } : {}),
+  ...(spec.returnPeriodYr !== undefined ? { return_period_yr: spec.returnPeriodYr } : {}),
+  ...(spec.depths !== undefined
+    ? { depths: spec.depths.map((d) => ({ duration_min: d.durationMin, depth_in: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
+    : {}),
+});
+
+/** Passes on whatever was given, so the calc refuses a storm with both blocks and a duration. */
+const detentionStormInputs = (storm: Partial<CivilDesignStormSpec & CivilStormBlocksSpec>) => ({
+  ...designStormInputs(storm),
+  ...(storm.blocks !== undefined
+    ? { blocks: storm.blocks.map((b, i) => ({ start_min: b.startMin, end_min: b.endMin, depth_in: lengthIn(b.depth, `Storm block ${i + 1} depth`) })) }
+    : {}),
+});
 
 /** A minimum a check measures against. A damaged one must stop the script: read as zero, it would pass everything. */
 function minimumIn(value: Measure | number, unit: "ft" | "in", what: string): number {
@@ -221,7 +343,13 @@ const LAND_XML_FILE_OPTIONS = knownOptionKeys<CivilExportLandXmlFileSpec>({
 });
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
-const STORM_HYDRAULICS_OPTIONS = knownOptionKeys<CivilStormHydraulicsSpec>({ returnPeriodYr: true, useIdf: true, tailwaterElev: true, minFreeboard: true });
+const CULVERT_HYDRAULICS_OPTIONS = knownOptionKeys<CivilCulvertHydraulicsSpec>({
+  shape: true, barrels: true, diameter: true, span: true, rise: true, entranceType: true, flowCfs: true,
+  length: true, inletInvert: true, outletInvert: true, tailwaterDepth: true, roadwayCrestElev: true,
+  material: true, manningN: true, manningNSource: true, maxHwToD: true, minFreeboard: true, maxOutletVelocityFps: true,
+});
+const CULVERT_HYDRAULICS_BLOCK_OPTIONS = knownOptionKeys<CivilCulvertHydraulicsBlockOptions>({ id: true, title: true, mark: true, textSize: true });
+const STORM_HYDRAULICS_OPTIONS = knownOptionKeys<CivilStormHydraulicsSpec>({ returnPeriodYr: true, depths: true, useIdf: true, tailwaterElev: true, minFreeboard: true });
 const SWEPT_PATH_OPTIONS = knownOptionKeys<CivilSweptPathSpec>({
   vehicle: true, featureLineId: true, centerlineFt: true, clearanceBufferFt: true, terrain: true, stepFt: true,
 });
@@ -246,6 +374,9 @@ const PRESSURE_HYDRAULICS_OPTIONS = knownOptionKeys<CivilPressureHydraulicsSpec>
   length: true, diameter: true, flowGpm: true, hazenWilliamsC: true, material: true, inletPressurePsi: true, elevationChange: true, fitting: true,
   testPressurePsi: true, soilBearingPsf: true, safetyFactor: true, coverDepth: true, soilUnitWeightPcf: true, soilFrictionAngleDeg: true,
 });
+const DETENTION_ROUTING_OPTIONS = knownOptionKeys<CivilDetentionRoutingSpec>({ area: true, storm: true, rainfallIn: true, curveNumber: true, tcMin: true, dtMin: true, basin: true, outlets: true });
+const DETENTION_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec & CivilStormBlocksSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true, blocks: true });
+const STORM_BLOCK_OPTIONS = knownOptionKeys<CivilStormBlocksSpec["blocks"][number]>({ startMin: true, endMin: true, depth: true });
 const GROUNDCOVER_OPTIONS = knownOptionKeys<CivilGroundcoverSpec>({ level: true, points: true, holes: true, depth: true, top: true, species: true, mark: true, id: true });
 
 /** The Civil add-on's landscape library ids (`landscape-library.ts`). Stored in models: never renamed. */
@@ -330,7 +461,7 @@ export interface CivilClearVisionReview {
   readonly bandMm: { readonly bottom: number; readonly top: number };
   readonly findings: readonly CivilClearVisionFinding[];
   readonly unassessed: readonly { readonly id: string; readonly kind: string; readonly mark: string | null; readonly reason: CivilClearVisionGap }[];
-  /** Elements whose body couldn't be read, wherever they stand. */
+  /** Elements whose body couldn't be read, wherever they stand, except a fitting with no shape too far from the triangle for its size to reach it. */
   readonly unread: readonly string[];
   /** Standard trees and shrubs standing outside the triangle with no stored spread, so whether they reach in isn't known. They don't change the status. */
   readonly outsideNoSpread: readonly string[];
@@ -400,6 +531,8 @@ export interface CivilPlantSpreadReview {
   readonly boundary: { readonly status: "checked" | "no_parcel"; readonly parcelIds: readonly string[]; readonly crossings: readonly CivilPlantBoundaryCrossing[] };
   readonly touchMm: number;
 }
+
+export type { CivilAreaFaceHeights, CivilAreaGroundReview, CivilAreaGroundSpec } from "./kit-area-ground";
 
 export interface CivilPlantSpreadSpec {
   /** Only these plants. Default: every plant. */
@@ -518,6 +651,25 @@ export interface CivilFeatureLineSpec {
   readonly level?: string;
 }
 
+/** Zoning requirement field names accepted by `civil.setZoningRequirements` and its per-field `valueBasis` map. */
+export type CivilZoningRequirementField =
+  | "parcelNumber"
+  | "zoningDistrict"
+  | "deedRef"
+  | "maxFar"
+  | "maxImperviousPct"
+  | "minOpenSpacePct"
+  | "maxLotCoveragePct"
+  | "iteLandUseCode"
+  | "parkingRatioPer1000Sf"
+  | "requiredLoadingSpaces"
+  | "frontSetback"
+  | "sideSetback"
+  | "rearSetback"
+  | "heightCap"
+  | "heightCapBasis"
+  | "recordedLotArea";
+
 export interface CivilZoningRequirementsSpec {
   readonly parcelNumber?: string;
   readonly zoningDistrict?: string;
@@ -535,6 +687,12 @@ export interface CivilZoningRequirementsSpec {
   readonly heightCap?: Measure;
   readonly heightCapBasis?: string;
   readonly recordedLotArea?: Measure;
+  /**
+   * Optional shared `ValueBasis` provenance recorded on the parcel (`set_element_basis`):
+   * pass one `ValueBasisInput` to apply to every requirement written in this call, or a
+   * per-field map (with `null` to clear a field's recorded basis).
+   */
+  readonly valueBasis?: ValueBasisInput | Readonly<Partial<Record<CivilZoningRequirementField, ValueBasisInput | null>>>;
 }
 
 export interface CivilTerrainWallContactSpec {
@@ -654,7 +812,13 @@ export interface CivilTimeOfConcentrationSpec {
 }
 
 export interface CivilStormHydraulicsSpec {
+  /** Default 10. Required with `depths`. */
   readonly returnPeriodYr?: number;
+  /**
+   * The site's own rainfall depths for `returnPeriodYr`, such as NOAA Atlas 14, in place of the built-in made-up table.
+   * A pipe whose time of concentration falls outside their durations is refused. A plain number is inches.
+   */
+  readonly depths?: CivilDesignStormSpec["depths"];
   readonly useIdf?: boolean;
   readonly tailwaterElev?: Measure | number;
   readonly minFreeboard?: Measure | number;
@@ -710,14 +874,74 @@ export interface CivilDesignStormSpec {
   readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
 }
 
+/** Rain by block, from 0 min, all one length. Dry time is a block with no rain. A plain number is inches. */
+export interface CivilStormBlocksSpec {
+  readonly blocks: readonly { readonly startMin: number; readonly endMin: number; readonly depth: Measure | number }[];
+}
+
 export interface CivilDetentionRoutingSpec {
   readonly area: Measure | number;
-  readonly rainfallIn: number;
+  /** Rain that falls over time: what `civil.designStorm` takes, or blocks. Give this or `rainfallIn`. */
+  readonly storm?: CivilDesignStormSpec | CivilStormBlocksSpec;
+  /** All the rain as a single burst in one time step. Its peak reads far higher than a timed storm's. Give this or `storm`. */
+  readonly rainfallIn?: number;
   readonly curveNumber: number;
   readonly tcMin: number;
+  /**
+   * Time step. For a storm it is, by default, the longest that divides a block evenly and is no longer than 0.133 Tc.
+   * One longer than 0.25 of the unit hydrograph's time to peak is warned about. It need not divide the block: no rain is lost.
+   */
   readonly dtMin?: number;
   readonly basin: Record<string, unknown>;
   readonly outlets: readonly Record<string, unknown>[];
+}
+
+export type CivilCulvertEntranceType =
+  | "concrete_square_edge_headwall"
+  | "concrete_groove_end_headwall"
+  | "concrete_groove_end_projecting"
+  | "cmp_headwall"
+  | "cmp_mitered_to_slope"
+  | "cmp_projecting"
+  | "box_wingwall_30_to_75"
+  | "box_wingwall_90_headwall"
+  | "box_wingwall_parallel";
+
+export interface CivilCulvertHydraulicsSpec {
+  readonly shape: "circular" | "box";
+  readonly barrels?: number;
+  /** Circular culvert diameter (plain number is inches). */
+  readonly diameter?: Measure | number;
+  /** Box culvert span / width (plain number is feet). */
+  readonly span?: Measure | number;
+  /** Box culvert rise / height (plain number is feet). */
+  readonly rise?: Measure | number;
+  readonly entranceType: CivilCulvertEntranceType;
+  readonly flowCfs: number;
+  /** Culvert barrel length (plain number is feet). */
+  readonly length: Measure | number;
+  /** Inlet invert elevation (plain number is feet). */
+  readonly inletInvert: Measure | number;
+  /** Outlet invert elevation (plain number is feet). */
+  readonly outletInvert: Measure | number;
+  /** Tailwater depth above outlet invert (plain number is feet; default 0). */
+  readonly tailwaterDepth?: Measure | number;
+  /** Roadway crest elevation for overtopping and freeboard checks (plain number is feet). */
+  readonly roadwayCrestElev: Measure | number;
+  readonly material?: "concrete" | "cmp" | "hdpe";
+  readonly manningN?: number;
+  readonly manningNSource?: string;
+  readonly maxHwToD?: number;
+  /** Minimum required roadway freeboard (plain number is feet; default 1.0 ft). */
+  readonly minFreeboard?: Measure | number;
+  readonly maxOutletVelocityFps?: number;
+}
+
+export interface CivilCulvertHydraulicsBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
 }
 
 export interface CivilInletChartBoxSpec {
@@ -927,6 +1151,30 @@ export interface CivilSitePlanGraphicsSpec {
 
 const CIVIL_SITE_PLAN_KEYS = ["mode", "maskBuildingInterior", "showMetesAndBounds", "showParkingStriping", "showSweptPath", "pondingSurfaceId", "escStageId", "showLegend", "elevations", "finishedFloorSlabId", "showFills", "showOutlines", "showHatching", "showZoneLabels", "zoneStyles", "zoningEnvelope"] as const;
 const ZONING_REQUIREMENTS_OPTIONS = knownOptionKeys<CivilZoningRequirementsSpec>({
+  parcelNumber: true, zoningDistrict: true, deedRef: true, maxFar: true, maxImperviousPct: true, minOpenSpacePct: true,
+  maxLotCoveragePct: true, iteLandUseCode: true, parkingRatioPer1000Sf: true, requiredLoadingSpaces: true,
+  frontSetback: true, sideSetback: true, rearSetback: true, heightCap: true, heightCapBasis: true, recordedLotArea: true,
+  valueBasis: true,
+});
+const ZONING_REQUIREMENT_PARAM_KEY: Readonly<Record<CivilZoningRequirementField, string>> = {
+  parcelNumber: "civil.parcel_number",
+  zoningDistrict: "civil.zoning_district",
+  deedRef: "civil.deed_ref",
+  maxFar: "civil.max_far",
+  maxImperviousPct: "civil.max_impervious_pct",
+  minOpenSpacePct: "civil.min_open_space_pct",
+  maxLotCoveragePct: "civil.max_lot_coverage_pct",
+  iteLandUseCode: "civil.ite_land_use_code",
+  parkingRatioPer1000Sf: "civil.parking_ratio_per_1000sf",
+  requiredLoadingSpaces: "civil.required_loading_spaces",
+  frontSetback: "civil.front_setback_mm",
+  sideSetback: "civil.side_setback_mm",
+  rearSetback: "civil.rear_setback_mm",
+  heightCap: "civil.height_cap_mm",
+  heightCapBasis: "civil.height_cap_basis",
+  recordedLotArea: "civil.recorded_lot_area_mm2",
+};
+const ZONING_REQUIREMENT_FIELD_KEYS = knownOptionKeys<Record<CivilZoningRequirementField, true>>({
   parcelNumber: true, zoningDistrict: true, deedRef: true, maxFar: true, maxImperviousPct: true, minOpenSpacePct: true,
   maxLotCoveragePct: true, iteLandUseCode: true, parkingRatioPer1000Sf: true, requiredLoadingSpaces: true,
   frontSetback: true, sideSetback: true, rearSetback: true, heightCap: true, heightCapBasis: true, recordedLotArea: true,
@@ -1550,6 +1798,117 @@ function featureLineIdsIn(ids: unknown, fn: string): readonly string[] | undefin
   return normalized;
 }
 
+/** Options for `civil.yieldMassing`: how to group, tag, and level the generated reviewable block massing. */
+export interface CivilYieldMassingOptions {
+  /** Group id for the massing's slabs. Made if absent; refused if it already holds elements. Default: a deterministic fresh id. */
+  readonly group?: string;
+  /** Display name for the massing group (and label prefix for levels and slabs). Default: parcel name + " yield massing". */
+  readonly groupName?: string;
+  /** Base level (id or unique name) where storey 1 starts. Default: the parcel zone's own level. */
+  readonly level?: string;
+  /** Default visibility when the group is created ("hide" keeps a study massing out of other views). Default "show". */
+  readonly visibility?: "show" | "halftone" | "hide";
+  /** Occupancy tag (`struct.occupancy`) written on floor slabs (what `cost.proForma` reads). Default `"residential"`. */
+  readonly use?: string;
+  /** Optional occupancy tag for storey 1 (e.g. `"retail"` for a mixed-use ground floor). Default: same as `use`. */
+  readonly groundUse?: string;
+  /** Floor and roof slab thickness. Default 300 mm. */
+  readonly thickness?: Measure;
+  /** Add a roof slab (`struct.roof_ordinary`, sets height without adding floor area). Default true. */
+  readonly roof?: boolean;
+  /** Height of storey 1's top above the base level. Default 0. */
+  readonly baseOffset?: Measure;
+  /** Optional target gross floor area passed through to `civil.massingFit`. */
+  readonly target?: Measure;
+}
+
+/** One storey slab staged by `civil.yieldMassing`. */
+export interface CivilYieldMassingStorey {
+  readonly storey: number;
+  readonly levelId: string;
+  readonly slabId: string;
+  readonly elevation: Measure;
+  readonly floorToFloor: Measure;
+  readonly use: string;
+  readonly stepBack: string | null;
+  readonly targetArea: Measure;
+  readonly actualArea: Measure;
+}
+
+/** Reviewable block massing staged by `civil.yieldMassing`, verified by `civil.massingFit`. */
+export interface CivilYieldMassing {
+  /** The exact site yield study (`civil.yieldStudy`) this massing was built from. */
+  readonly study: CivilYieldStudy;
+  /** Element group holding every floor slab and the roof slab (pass directly to `civil.massingFit` or `civil.compareMassing`). */
+  readonly groupId: string;
+  readonly groupName: string;
+  /** Levels reused or created for the storeys (and roof), bottom to top, deduplicated. */
+  readonly levelIds: readonly string[];
+  /** Floor slab ids, bottom to top. */
+  readonly floorSlabIds: readonly string[];
+  /** Roof slab id (`struct.roof_ordinary`), or null when `roof: false`. */
+  readonly roofSlabId: string | null;
+  /** Number of floor storeys built (may be fewer than `study.storeys` when FAR caps area below the height cap). */
+  readonly storeysBuilt: number;
+  /** Total height from storey 1 top to roof top (or top floor top when `roof: false`). */
+  readonly height: Measure;
+  /** Sum of the built floor slabs' plan areas. */
+  readonly grossArea: Measure;
+  readonly floors: readonly CivilYieldMassingStorey[];
+  /** Live `civil.massingFit` verification of the generated group against the parcel's zoning envelope. */
+  readonly fit: MassingFit;
+}
+
+interface SiteYieldMassingPlanStoreyRead {
+  readonly storey: number;
+  readonly elevationFromMm: number;
+  readonly floorToFloorMm: number;
+  readonly stepBack: string | null;
+  readonly outline: readonly Vec2[];
+  readonly targetAreaMm2: number;
+  readonly actualAreaMm2: number;
+}
+
+type SiteYieldMassingPlanRead =
+  | { readonly state: "refused"; readonly study: SiteYieldReadResult; readonly reasons: readonly string[] }
+  | {
+    readonly state: "ready";
+    readonly study: SiteYieldReadResult;
+    readonly parcelLevelId: string | null;
+    readonly maxHeightMm: number;
+    readonly storeys: readonly SiteYieldMassingPlanStoreyRead[];
+    readonly roof: { readonly outline: readonly Vec2[]; readonly offsetMm: number };
+  };
+
+const YIELD_MASSING_OPTIONS = knownOptionKeys<CivilYieldMassingOptions>({
+  group: true, groupName: true, level: true, visibility: true, use: true, groundUse: true, thickness: true, roof: true, baseOffset: true, target: true,
+});
+const YIELD_ROOF_USE_PREFIX = "struct.roof";
+const YIELD_ROOF_USE = `${YIELD_ROOF_USE_PREFIX}_ordinary`;
+
+function yieldStudyOut(out: SiteYieldReadResult): CivilYieldStudy {
+  const {
+    parcelAreaMm2, buildableFootprintMm2, footprintPerStoreyMm2, envelopeGrossMm2, farCapMm2, grossAreaMm2, netAreaMm2,
+    weightedAverageUnitSizeMm2, residualNetAreaMm2, unitMixBreakdown, storeyBreakdown, ...rest
+  } = out;
+  return {
+    ...rest,
+    parcelArea: yieldArea(parcelAreaMm2), buildableFootprint: yieldArea(buildableFootprintMm2), footprintPerStorey: yieldArea(footprintPerStoreyMm2),
+    envelopeGross: yieldArea(envelopeGrossMm2), farCap: yieldArea(farCapMm2), grossArea: yieldArea(grossAreaMm2), netArea: yieldArea(netAreaMm2),
+    weightedAverageUnitSize: yieldArea(weightedAverageUnitSizeMm2), residualNetArea: yieldArea(residualNetAreaMm2),
+    unitMixBreakdown: unitMixBreakdown === null ? null : unitMixBreakdown.map((u) => ({
+      name: u.name, area: measure("area", u.areaMm2, "mm2"), targetShare: u.targetShare, actualShare: u.actualShare,
+      units: u.units, allocatedArea: measure("area", u.allocatedAreaMm2, "mm2"), parkingPerUnit: u.parkingPerUnit, stalls: u.stalls,
+    })),
+    storeyBreakdown: storeyBreakdown === null ? null : storeyBreakdown.map((s) => ({
+      storey: s.storey, elevationFrom: measure("length", s.elevationFromMm, "mm"), floorToFloor: measure("length", s.floorToFloorMm, "mm"),
+      stepBack: s.stepBack, buildableFootprint: measure("area", s.buildableFootprintMm2, "mm2"),
+      envelopeGross: measure("area", s.envelopeGrossMm2, "mm2"), grossArea: measure("area", s.grossAreaMm2, "mm2"),
+      netArea: measure("area", s.netAreaMm2, "mm2"), binding: s.binding,
+    })),
+  };
+}
+
 const YIELD_BLOCK_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof civil.placeYieldStudy>[5]>>({ id: true, title: true, textSize: true });
 const YIELD_CONTROLS = knownOptionKeys<NonNullable<CivilYieldStudySpec["controls"]>>({ maxHeight: true, maxFar: true, maxCoveragePct: true });
 const YIELD_FLOORS = knownOptionKeys<NonNullable<CivilYieldStudySpec["floorToFloor"]>>({ ground: true, typical: true });
@@ -1742,12 +2101,36 @@ function siteConstraintIn(rule: CivilSiteConstraint) {
   }
 }
 
+function culvertHydraulicsInputOf(spec: CivilCulvertHydraulicsSpec): Record<string, string | number> {
+  return {
+    shape: spec.shape,
+    ...(spec.barrels !== undefined ? { barrels: spec.barrels } : {}),
+    ...(spec.diameter !== undefined ? { diameter_in: lengthIn(spec.diameter, "Culvert diameter") } : {}),
+    ...(spec.span !== undefined ? { span_ft: lengthFt(spec.span, "Box culvert span") } : {}),
+    ...(spec.rise !== undefined ? { rise_ft: lengthFt(spec.rise, "Box culvert rise") } : {}),
+    entrance_type: spec.entranceType,
+    flow_cfs: spec.flowCfs,
+    length_ft: lengthFt(spec.length, "Culvert length"),
+    inlet_invert_ft: lengthFt(spec.inletInvert, "Inlet invert elevation"),
+    outlet_invert_ft: lengthFt(spec.outletInvert, "Outlet invert elevation"),
+    ...(spec.tailwaterDepth !== undefined ? { tailwater_depth_ft: lengthFt(spec.tailwaterDepth, "Tailwater depth") } : {}),
+    roadway_crest_elev_ft: lengthFt(spec.roadwayCrestElev, "Roadway crest elevation"),
+    ...(spec.material !== undefined ? { material: spec.material } : {}),
+    ...(spec.manningN !== undefined ? { manning_n: spec.manningN } : {}),
+    ...(spec.manningNSource !== undefined ? { manning_n_source: spec.manningNSource } : {}),
+    ...(spec.maxHwToD !== undefined ? { max_hw_to_d: spec.maxHwToD } : {}),
+    ...(spec.minFreeboard !== undefined ? { min_freeboard_ft: lengthFt(spec.minFreeboard, "Minimum roadway freeboard") } : {}),
+    ...(spec.maxOutletVelocityFps !== undefined ? { max_outlet_velocity_fps: spec.maxOutletVelocityFps } : {}),
+  };
+}
+
 export const civil = {
   /**
    * Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with
-   * `site_safety.zone` (restricted, hazard, muster, level_boundary), with its outlines, its floor range from its levels,
-   * its time window and where it is in the saved survey system. Write them with
-   * `documents.exportModel(ctx, { format: "site-zones-geojson", zones })`.
+   * `site_safety.zone` (restricted, hazard, muster, level_boundary), plus optional unguarded fall-hazard
+   * edges (`fallHazards: { guardHeight, minDrop, ... }`) as linear `kind: "hazard"` zones (`LineString` in
+   * GeoJSON), with its outlines/polylines, its elevation range, its time window and where it is in the saved
+   * survey system. Write them with `documents.exportModel(ctx, { format: "site-zones-geojson", zones })`.
    */
   safetyZones(ctx: ScriptContext, spec: SafetyZonesSpec = {}): SafetyZoneSet {
     return safetyZones(ctx, spec);
@@ -2026,11 +2409,15 @@ export const civil = {
     return ctx.calc({ calc: "civil.time_of_concentration", inputs });
   },
 
-  /** Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results (`civil.storm_hydraulics`). */
+  /** Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results (`civil.storm_hydraulics`). `rainfall` says which rain it used. */
   stormHydraulics(ctx: ScriptContext, options: CivilStormHydraulicsSpec = {}): unknown {
     assertKnownOptions(options, STORM_HYDRAULICS_OPTIONS, "civil.stormHydraulics");
+    for (const d of options.depths ?? []) assertKnownOptions(d, STORM_DEPTH_OPTIONS, "civil.stormHydraulics rainfall depth");
     return ctx.read("civil.storm_hydraulics", {
       ...(options.returnPeriodYr !== undefined ? { returnPeriodYr: options.returnPeriodYr } : {}),
+      ...(options.depths !== undefined
+        ? { depths: options.depths.map((d) => ({ durationMin: d.durationMin, depthIn: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
+        : {}),
       ...(options.useIdf !== undefined ? { useIdf: options.useIdf } : {}),
       ...(options.tailwaterElev !== undefined ? { tailwaterElevFt: lengthFt(options.tailwaterElev, "Tailwater elevation") } : {}),
       ...(options.minFreeboard !== undefined ? { minFreeboardFt: lengthFt(options.minFreeboard, "Minimum freeboard") } : {}),
@@ -2087,37 +2474,76 @@ export const civil = {
 
   /**
    * Builds an alternating-block design storm from rainfall depths by duration (`civil.design_storm`), so every
-   * shorter duration inside it holds its published depth. `total_depth_in` is the rainfall for `civil.detentionRouting`.
+   * shorter duration inside it holds its published depth.
+   * To run it into a basin, give the same spec to `civil.detentionRouting` as `storm`, not its total depth.
    */
   designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult {
     assertKnownOptions(spec, DESIGN_STORM_OPTIONS, "civil.designStorm");
     for (const d of spec.depths ?? []) assertKnownOptions(d, STORM_DEPTH_OPTIONS, "civil.designStorm rainfall depth");
     return ctx.calc({
       calc: "civil.design_storm",
-      inputs: {
-        duration_min: spec.durationMin,
-        ...(spec.stepMin !== undefined ? { step_min: spec.stepMin } : {}),
-        ...(spec.returnPeriodYr !== undefined ? { return_period_yr: spec.returnPeriodYr } : {}),
-        ...(spec.depths !== undefined
-          ? { depths: spec.depths.map((d) => ({ duration_min: d.durationMin, depth_in: lengthIn(d.depth, `${d.durationMin}-minute rainfall depth`) })) }
-          : {}),
-      },
+      inputs: designStormInputs(spec),
     });
   },
 
-  /** Runs TR-55 CN runoff and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`). Returns a failed run if the routing step leaves the modeled storage range. */
+  /**
+   * Runs TR-55 CN runoff and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).
+   * Give `storm` to let the rain fall over time. `rainfallIn` drops it all in one burst. Give an existing and a proposed
+   * site the same kind of rain, as a burst's peak and a timed storm's aren't comparable. Returns a failed run if the
+   * routing step leaves the modeled storage range.
+   */
   detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult {
+    assertKnownOptions(spec, DETENTION_ROUTING_OPTIONS, "civil.detentionRouting");
+    const storm: Partial<CivilDesignStormSpec & CivilStormBlocksSpec> | undefined = spec.storm;
+    if (storm) {
+      assertKnownOptions(storm, DETENTION_STORM_OPTIONS, "civil.detentionRouting storm");
+      for (const d of storm.depths ?? []) assertKnownOptions(d, STORM_DEPTH_OPTIONS, "civil.detentionRouting storm rainfall depth");
+      for (const b of storm.blocks ?? []) assertKnownOptions(b, STORM_BLOCK_OPTIONS, "civil.detentionRouting storm block");
+    }
     return ctx.calc({
       calc: "civil.detention_routing",
       inputs: {
         area_acres: areaAcres(spec.area, "Drainage area"),
-        rainfall_in: spec.rainfallIn,
+        ...(spec.rainfallIn !== undefined ? { rainfall_in: spec.rainfallIn } : {}),
+        ...(storm !== undefined ? { storm: detentionStormInputs(storm) } : {}),
         curve_number: spec.curveNumber,
         tc_min: spec.tcMin,
         ...(spec.dtMin !== undefined ? { dt_min: spec.dtMin } : {}),
         basin: spec.basin,
         outlets: spec.outlets,
       },
+    });
+  },
+
+  /** Runs FHWA HDS-5 circular or box culvert inlet/outlet control headwater, HW/D, roadway overtopping/freeboard, and outlet velocity calculation (`civil.culvert_hydraulics`). */
+  culvertHydraulics(ctx: ScriptContext, spec: CivilCulvertHydraulicsSpec): RunResult {
+    assertKnownOptions(spec, CULVERT_HYDRAULICS_OPTIONS, "civil.culvertHydraulics");
+    return ctx.calc({
+      calc: "civil.culvert_hydraulics",
+      inputs: culvertHydraulicsInputOf(spec),
+    });
+  },
+
+  /** Places a live FHWA HDS-5 culvert hydraulics calculation block (`civil.culvert_hydraulics`) on `sheet` at top-left paper position `at`. Returns the block's id. */
+  placeCulvertHydraulics(
+    ctx: ScriptContext,
+    sheet: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    spec: CivilCulvertHydraulicsSpec,
+    options: CivilCulvertHydraulicsBlockOptions = {},
+  ): string {
+    assertKnownOptions(options, CULVERT_HYDRAULICS_BLOCK_OPTIONS, "civil.placeCulvertHydraulics options");
+    assertKnownOptions(spec, CULVERT_HYDRAULICS_OPTIONS, "civil.placeCulvertHydraulics");
+    const inputs = culvertHydraulicsInputOf(spec);
+    return documents.placeCalcBlock(ctx, sheet, "civil.culvert_hydraulics", at, {
+      title: options.title ?? (options.mark ? `CULVERT HYDRAULICS - ${options.mark}` : "CULVERT HYDRAULICS (FHWA HDS-5)"),
+      caption: options.mark ? `Culvert hydraulics (${options.mark})` : "Culvert hydraulics (FHWA HDS-5)",
+      options: {
+        ...inputs,
+        ...(options.mark !== undefined ? { mark: options.mark } : {}),
+      },
+      ...(options.id !== undefined ? { id: options.id } : {}),
+      ...(options.textSize !== undefined ? { textSize: options.textSize } : {}),
     });
   },
 
@@ -2355,6 +2781,29 @@ export const civil = {
     return layPool(ctx, spec);
   },
 
+  /**
+   * Places a soil boring as it was logged: layers, samples, every water reading and its collar's datum. Sections draw it at
+   * its real place and read its cover from the proposed ground. Needs the `@permitzip/bim-pack-geotech` add-on on the model.
+   * Returns the boring's id.
+   */
+  soilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string {
+    return placeSoilBoring(ctx, spec);
+  },
+
+  /** Replaces the whole log of a soil boring, which keeps its place. Needs the `@permitzip/bim-pack-geotech` add-on on the model. */
+  reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void {
+    reviseSoilBoring(ctx, spec);
+  },
+
+  /**
+   * Reads the boreholes in the text of a DIGGS file, each as a log for `civil.soilBoring` or with what stops it. Units and
+   * datums stay as written, and `notes` and `notRead` say what was left out. Edits nothing. Needs the
+   * `@permitzip/bim-pack-geotech` add-on on the model.
+   */
+  readDiggs(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport {
+    return readDiggsBorings(ctx, spec);
+  },
+
   /** A pool's depths, water, inside faces, steps, coping and deck, and what is missing. Edits nothing. */
   poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport {
     return reportPool(ctx, spec);
@@ -2389,27 +2838,256 @@ export const civil = {
    * setback gives `not_checked` with the figures. Writes nothing.
    */
   yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy {
-    const out = ctx.read<SiteYieldReadResult>("civil.site_yield_study", yieldReadInput(parcelId, spec, "civil.yieldStudy"));
-    const {
-      parcelAreaMm2, buildableFootprintMm2, footprintPerStoreyMm2, envelopeGrossMm2, farCapMm2, grossAreaMm2, netAreaMm2,
-      weightedAverageUnitSizeMm2, residualNetAreaMm2, unitMixBreakdown, storeyBreakdown, ...rest
-    } = out;
-    return {
-      ...rest,
-      parcelArea: yieldArea(parcelAreaMm2), buildableFootprint: yieldArea(buildableFootprintMm2), footprintPerStorey: yieldArea(footprintPerStoreyMm2),
-      envelopeGross: yieldArea(envelopeGrossMm2), farCap: yieldArea(farCapMm2), grossArea: yieldArea(grossAreaMm2), netArea: yieldArea(netAreaMm2),
-      weightedAverageUnitSize: yieldArea(weightedAverageUnitSizeMm2), residualNetArea: yieldArea(residualNetAreaMm2),
-      unitMixBreakdown: unitMixBreakdown === null ? null : unitMixBreakdown.map((u) => ({
-        name: u.name, area: measure("area", u.areaMm2, "mm2"), targetShare: u.targetShare, actualShare: u.actualShare,
-        units: u.units, allocatedArea: measure("area", u.allocatedAreaMm2, "mm2"), parkingPerUnit: u.parkingPerUnit, stalls: u.stalls,
-      })),
-      storeyBreakdown: storeyBreakdown === null ? null : storeyBreakdown.map((s) => ({
-        storey: s.storey, elevationFrom: measure("length", s.elevationFromMm, "mm"), floorToFloor: measure("length", s.floorToFloorMm, "mm"),
-        stepBack: s.stepBack, buildableFootprint: measure("area", s.buildableFootprintMm2, "mm2"),
-        envelopeGross: measure("area", s.envelopeGrossMm2, "mm2"), grossArea: measure("area", s.grossAreaMm2, "mm2"),
-        netArea: measure("area", s.netAreaMm2, "mm2"), binding: s.binding,
-      })),
+    return yieldStudyOut(ctx.read<SiteYieldReadResult>("civil.site_yield_study", yieldReadInput(parcelId, spec, "civil.yieldStudy")));
+  },
+
+  /**
+   * Turns a parcel's site yield study into a reviewable block massing staged as ordinary model edits: levels (reusing
+   * existing matching elevations or creating new storey levels), one floor slab per active storey tagged with its
+   * occupancy (`struct.occupancy`, readable by `cost.proForma`), and a roof slab (`struct.roof_ordinary`), grouped
+   * under one named element group ready for `civil.massingFit` and `civil.compareMassing`.
+   *
+   * Single source of truth: runs the exact `civil.yieldStudy` calculation first — never duplicating zoning, step-back,
+   * coverage, FAR, or storey-height math. Fail-closed: if the study is blocked, has missing controls/assumptions, or
+   * produces zero storeys or zero floor area, refuses cleanly with the study's exact reasons and stages zero elements.
+   * Every generated storey polygon stays strictly inside the parcel's buildable setback boundary and within the storey
+   * below it, and the returned `fit` runs `civil.massingFit` directly on the staged group.
+   */
+  yieldMassing(
+    ctx: ScriptContext,
+    parcelId: string,
+    spec: CivilYieldStudySpec,
+    options: CivilYieldMassingOptions = {},
+  ): CivilYieldMassing {
+    const fn = "civil.yieldMassing";
+    if (options !== undefined && (!options || typeof options !== "object" || Array.isArray(options))) {
+      throw new ScriptRunError(`${fn}: options must be an object.`);
+    }
+    assertKnownOptions(options ?? {}, YIELD_MASSING_OPTIONS, fn);
+    const readInput = yieldReadInput(parcelId, spec, fn);
+
+    const thicknessMm = options.thickness === undefined ? 300 : yieldLength(options.thickness, "thickness", fn);
+    if (thicknessMm <= 0) throw new ScriptRunError(`${fn}: thickness must be more than zero.`);
+    const baseOffsetMm = options.baseOffset === undefined ? 0 : yieldLength(options.baseOffset, "baseOffset", fn);
+    if (options.target !== undefined) yieldAreaIn(options.target, "target", fn);
+    if (options.roof !== undefined && typeof options.roof !== "boolean") throw new ScriptRunError(`${fn}: roof must be true or false.`);
+    if (options.visibility !== undefined && options.visibility !== "show" && options.visibility !== "halftone" && options.visibility !== "hide") {
+      throw new ScriptRunError(`${fn}: visibility must be "show", "halftone", or "hide".`);
+    }
+    if (options.groupName !== undefined && typeof options.groupName !== "string") throw new ScriptRunError(`${fn}: groupName must be text.`);
+
+    const validateUse = (raw: string | undefined, fallback: string, label: string): string => {
+      const value = raw === undefined ? fallback : raw;
+      if (typeof value !== "string" || value.trim() === "" || value.length > 120) {
+        throw new ScriptRunError(`${fn}: ${label} must be non-empty text, at most 120 characters.`);
+      }
+      const trimmed = value.trim();
+      if (trimmed.startsWith(YIELD_ROOF_USE_PREFIX)) {
+        throw new ScriptRunError(`${fn}: ${label} cannot start with "${YIELD_ROOF_USE_PREFIX}", which is reserved for roofs. The roof slab is added automatically unless roof is false.`);
+      }
+      return trimmed;
     };
+    const use = validateUse(options.use, "residential", "use");
+    const groundUse = validateUse(options.groundUse, use, "groundUse");
+
+    if (options.group !== undefined && (typeof options.group !== "string" || options.group.trim() === "")) {
+      throw new ScriptRunError(`${fn}: group must be a non-empty group id.`);
+    }
+    const groupId = options.group?.trim() ?? ctx.id("group");
+
+    // Run the single-source-of-truth yield study + polygon planner BEFORE staging any edits.
+    const plan = ctx.read<SiteYieldMassingPlanRead>("civil.site_yield_massing_plan", readInput);
+    if (plan.state === "refused") {
+      throw new ScriptRunError(`${fn}: ${plan.reasons.join(" ")}`);
+    }
+
+    for (const s of plan.storeys) {
+      if (s.floorToFloorMm <= thicknessMm) {
+        throw new ScriptRunError(`${fn}: slab thickness must be less than storey ${s.storey}'s floor-to-floor height.`);
+      }
+    }
+
+    // Resolve the base level before writing anything.
+    const baseLevelId = options.level !== undefined
+      ? levelOf(ctx, options.level, `${fn}: the level`)
+      : plan.parcelLevelId !== null
+        ? levelOf(ctx, plan.parcelLevelId, `${fn}: the parcel's level`)
+        : (() => { throw new ScriptRunError(`${fn}: pass level (a level id or name) for storey 1.`); })();
+    const baseLevelEl = onWorkingIfAny(ctx, (model) => model.elements[baseLevelId]);
+    if (baseLevelEl?.kind !== "level") {
+      throw new ScriptRunError(`${fn}: level "${baseLevelId}" isn't in the script's reads. Set reads.levels to true.`);
+    }
+    const baseElevMm = baseLevelEl.elevationMm + baseOffsetMm;
+
+    // Never add to or overwrite a group that already holds elements.
+    const existingGroupKind = onWorkingIfAny(ctx, (model) => model.elements[groupId]?.kind);
+    if (existingGroupKind && existingGroupKind !== "organization") {
+      throw new ScriptRunError(`${fn}: "${groupId}" is a ${existingGroupKind}, not a group. Pick a new group id.`);
+    }
+    if (existingGroupKind) {
+      const count = onCompleteWorking(ctx, fn, (model) => [...explicitGroupMemberIds(model.elements, groupId)].length);
+      if (count > 0) {
+        throw new ScriptRunError(`${fn}: group "${groupId}" already holds ${count} element${count === 1 ? "" : "s"}. Pick a new group id, or delete what is there first.`);
+      }
+    }
+
+    const defaultName = plan.study.parcelName ? `${plan.study.parcelName} yield massing` : `${parcelId} yield massing`;
+    const groupLabel = (options.groupName?.trim() || defaultName).slice(0, 80);
+    const includeRoof = options.roof !== false;
+
+    return withWorkingEdits(ctx, fn, () => {
+      if (!existingGroupKind) {
+        ctx.edit({
+          type: "create_group",
+          groupId,
+          name: groupLabel,
+          ...(options.visibility !== undefined ? { defaultVisibility: options.visibility } : {}),
+        });
+      }
+
+      // Track existing and newly staged levels so matching elevations reuse levels and new names never collide.
+      const knownLevels: { readonly id: string; readonly name: string; readonly elevationMm: number }[] = [];
+      const usedNames = new Set<string>();
+      onWorking(ctx, fn, (model) => {
+        for (const el of elementsOfKind(model.elements, "level")) {
+          knownLevels.push({ id: el.id, name: el.name, elevationMm: el.elevationMm });
+          usedNames.add(el.name.toLowerCase());
+        }
+      });
+
+      const uniqueLevelName = (preferred: string): string => {
+        if (!usedNames.has(preferred.toLowerCase())) {
+          usedNames.add(preferred.toLowerCase());
+          return preferred;
+        }
+        for (let k = 2; ; k++) {
+          const candidate = `${preferred} (${k})`;
+          if (!usedNames.has(candidate.toLowerCase())) {
+            usedNames.add(candidate.toLowerCase());
+            return candidate;
+          }
+        }
+      };
+
+      const levelIds: string[] = [];
+      const recordLevel = (id: string) => {
+        if (!levelIds.includes(id)) levelIds.push(id);
+      };
+
+      const ensureLevel = (targetElevMm: number, preferredName: string, buildingStory: boolean): { readonly id: string; readonly elevationMm: number } => {
+        const roundedElev = Math.round(targetElevMm * 1000) / 1000;
+        const match = knownLevels.find((l) => Math.abs(l.elevationMm - roundedElev) <= 0.001);
+        if (match) {
+          recordLevel(match.id);
+          return { id: match.id, elevationMm: match.elevationMm };
+        }
+        const levelId = ctx.id("level");
+        const name = uniqueLevelName(preferredName);
+        ctx.edit({ type: "create_level", levelId, name, elevationMm: roundedElev, buildingStory });
+        knownLevels.push({ id: levelId, name, elevationMm: roundedElev });
+        recordLevel(levelId);
+        return { id: levelId, elevationMm: roundedElev };
+      };
+
+      const slabLabel = (storey: number, occ: string): string => {
+        const prefix = `${groupLabel}: storey ${storey} (`;
+        const space = ELEMENT_LABEL_MAX_LENGTH - prefix.length - 1;
+        return prefix + (occ.length > space ? occ.slice(0, Math.max(0, space - 1)) + "…" : occ) + ")";
+      };
+
+      const floorSlabIds: string[] = [];
+      const floors: CivilYieldMassingStorey[] = [];
+      let grossAreaMm2 = 0;
+      let firstFloorTopMm = baseElevMm;
+      let topFloorTopMm = baseElevMm;
+
+      for (const s of plan.storeys) {
+        const storeyUse = s.storey === 1 ? groundUse : use;
+        const targetElevMm = baseElevMm + s.elevationFromMm;
+        const lvl = ensureLevel(targetElevMm, `${groupLabel} — Level ${s.storey}`, true);
+        const slabId = ctx.id("slab");
+        ctx.edit({
+          type: "create_element",
+          elementId: slabId,
+          levelId: lvl.id,
+          kind: "slab",
+          placement: { kind: "area", outline: s.outline.map((p) => ({ x: p.x, y: p.y })) },
+          baseOffsetMm: 0,
+          size: { thicknessMm },
+          values: { "struct.occupancy": storeyUse },
+          label: slabLabel(s.storey, storeyUse),
+        });
+        floorSlabIds.push(slabId);
+        grossAreaMm2 += s.actualAreaMm2;
+        if (s.storey === plan.storeys[0]?.storey) firstFloorTopMm = lvl.elevationMm;
+        topFloorTopMm = lvl.elevationMm;
+        floors.push({
+          storey: s.storey,
+          levelId: lvl.id,
+          slabId,
+          elevation: measure("length", lvl.elevationMm, "mm"),
+          floorToFloor: measure("length", s.floorToFloorMm, "mm"),
+          use: storeyUse,
+          stepBack: s.stepBack,
+          targetArea: measure("area", s.targetAreaMm2, "mm2"),
+          actualArea: measure("area", s.actualAreaMm2, "mm2"),
+        });
+      }
+
+      let roofSlabId: string | null = null;
+      let highestTopMm = topFloorTopMm;
+      if (includeRoof) {
+        // Clamp rounded roof elevation so 0.0005 mm rounding never nudges an exact-cap roof past maxHeight.
+        const rawRoofElevMm = baseElevMm + plan.roof.offsetMm;
+        const maxTopMm = firstFloorTopMm + plan.maxHeightMm;
+        const clampedRoofElevMm = Math.round(rawRoofElevMm * 1000) / 1000 > maxTopMm
+          ? Math.floor(maxTopMm * 1000) / 1000
+          : rawRoofElevMm;
+        const roofLvl = ensureLevel(clampedRoofElevMm, `${groupLabel} — Roof`, false);
+        roofSlabId = ctx.id("slab");
+        ctx.edit({
+          type: "create_element",
+          elementId: roofSlabId,
+          levelId: roofLvl.id,
+          kind: "slab",
+          placement: { kind: "area", outline: plan.roof.outline.map((p) => ({ x: p.x, y: p.y })) },
+          baseOffsetMm: 0,
+          size: { thicknessMm },
+          values: { "struct.occupancy": YIELD_ROOF_USE },
+          label: `${groupLabel}: roof`.slice(0, ELEMENT_LABEL_MAX_LENGTH),
+        });
+        highestTopMm = roofLvl.elevationMm;
+      }
+
+      ctx.edit({
+        type: "assign_elements_to_group",
+        groupId,
+        ids: roofSlabId ? [...floorSlabIds, roofSlabId] : floorSlabIds,
+      });
+
+      const fit = readMassingFit(ctx, parcelId, {
+        group: groupId,
+        ...(spec.controls !== undefined ? { controls: spec.controls } : {}),
+        ...(spec.buildableZone !== undefined ? { buildableZone: spec.buildableZone } : {}),
+        ...(spec.envelope !== undefined ? { envelope: spec.envelope } : {}),
+        display: spec.display,
+        ...(options.target !== undefined ? { target: options.target } : {}),
+      }, fn);
+
+      return {
+        study: yieldStudyOut(plan.study),
+        groupId,
+        groupName: groupLabel,
+        levelIds,
+        floorSlabIds,
+        roofSlabId,
+        storeysBuilt: floorSlabIds.length,
+        height: measure("length", highestTopMm - firstFloorTopMm, "mm"),
+        grossArea: measure("area", grossAreaMm2, "mm2"),
+        floors,
+        fit,
+      };
+    });
   },
 
   /**
@@ -2496,7 +3174,11 @@ export const civil = {
   ): string {
     assertKnownOptions(options, YIELD_BLOCK_OPTIONS, "civil.placeMassingFit");
     const input = massingFitReadInput(ctx, parcelId, spec, "civil.placeMassingFit");
-    const flat = yieldSheetOptions({ parcelId, display: input.display, controls: input.controls ?? {}, floorToFloor: {}, ...(input.buildableZoneId !== undefined ? { buildableZoneId: input.buildableZoneId } : {}) });
+    const flat = yieldSheetOptions({
+      parcelId, display: input.display, controls: input.controls ?? {}, floorToFloor: {},
+      ...(input.buildableZoneId !== undefined ? { buildableZoneId: input.buildableZoneId } : {}),
+      ...(input.envelope !== undefined ? { envelope: input.envelope } : {}),
+    });
     return documents.placeCalcBlock(ctx, sheet, "civil.massing_fit", at, {
       subjectId: input.groupId,
       title: options.title ?? "MASSING FIT",
@@ -2539,7 +3221,11 @@ export const civil = {
     assertKnownOptions(options, YIELD_BLOCK_OPTIONS, "civil.placeMassingComparison");
     if (spec && typeof spec === "object" && "proForma" in spec) throw new ScriptRunError("civil.placeMassingComparison: a sheet doesn't store pro forma assumptions. Leave proForma out; read units and cost with civil.compareMassing.");
     const input = massingCompareReadInput(ctx, parcelId, spec, "civil.placeMassingComparison");
-    const flat = yieldSheetOptions({ parcelId, display: input.display, controls: input.controls ?? {}, floorToFloor: {}, ...(input.buildableZoneId !== undefined ? { buildableZoneId: input.buildableZoneId } : {}) });
+    const flat = yieldSheetOptions({
+      parcelId, display: input.display, controls: input.controls ?? {}, floorToFloor: {},
+      ...(input.buildableZoneId !== undefined ? { buildableZoneId: input.buildableZoneId } : {}),
+      ...(input.envelope !== undefined ? { envelope: input.envelope } : {}),
+    });
     const groups = Object.fromEntries(input.groupIds.map((g, i) => [`group${i + 1}`, g]));
     return documents.placeCalcBlock(ctx, sheet, "civil.massing_compare", at, {
       subjectId: parcelId,
@@ -2942,6 +3628,23 @@ export const civil = {
     return ctx.read<CivilPlantSpreadReview>("civil.plant_spread", spec);
   },
 
+  /**
+   * How a flat area, such as `civil.groundcover`, sits on a terrain surface: how much has ground under it, that ground's
+   * area in plan and on the slope, where ground is missing, and how far the top and underside are above or below it.
+   * The area stays flat. Changes nothing.
+   */
+  areaGround(ctx: ScriptContext, spec: CivilAreaGroundSpec): CivilAreaGroundReview {
+    return areaGround(ctx, spec);
+  },
+
+  /**
+   * An irrigation plan from the pipes and parts in the model and the product figures you state: what each valve feeds,
+   * each zone's flow, where the throw lands, the controller's times, and pipes too near what you name. Changes nothing.
+   */
+  irrigationPlan(ctx: ScriptContext, spec: IrrigationPlanSpec): IrrigationPlan {
+    return readIrrigationPlan(ctx, spec);
+  },
+
   /** Runs kinematic swept-path analysis for a preset or custom vehicle (`civil.swept_path`). */
   sweptPath(ctx: ScriptContext, spec: CivilSweptPathSpec = {}): RunResult {
     assertKnownOptions(spec, SWEPT_PATH_OPTIONS, "civil.sweptPath");
@@ -2962,47 +3665,91 @@ export const civil = {
   setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void {
     assertKnownOptions(spec, ZONING_REQUIREMENTS_OPTIONS, "civil.setZoningRequirements");
     const values: Record<string, string | number> = {};
-    if (spec.parcelNumber !== undefined) values["civil.parcel_number"] = spec.parcelNumber;
-    if (spec.zoningDistrict !== undefined) values["civil.zoning_district"] = spec.zoningDistrict;
-    if (spec.deedRef !== undefined) values["civil.deed_ref"] = spec.deedRef;
-    if (spec.maxFar !== undefined) values["civil.max_far"] = spec.maxFar;
-    if (spec.maxImperviousPct !== undefined) values["civil.max_impervious_pct"] = spec.maxImperviousPct;
-    if (spec.minOpenSpacePct !== undefined) values["civil.min_open_space_pct"] = spec.minOpenSpacePct;
-    if (spec.maxLotCoveragePct !== undefined) values["civil.max_lot_coverage_pct"] = spec.maxLotCoveragePct;
-    if (spec.iteLandUseCode !== undefined) values["civil.ite_land_use_code"] = spec.iteLandUseCode;
-    if (spec.parkingRatioPer1000Sf !== undefined) values["civil.parking_ratio_per_1000sf"] = spec.parkingRatioPer1000Sf;
-    if (spec.requiredLoadingSpaces !== undefined) values["civil.required_loading_spaces"] = spec.requiredLoadingSpaces;
+    const writtenFields: CivilZoningRequirementField[] = [];
+    const setField = (field: CivilZoningRequirementField, key: string, value: string | number) => {
+      values[key] = value;
+      if (!writtenFields.includes(field)) writtenFields.push(field);
+    };
+    if (spec.parcelNumber !== undefined) setField("parcelNumber", "civil.parcel_number", spec.parcelNumber);
+    if (spec.zoningDistrict !== undefined) setField("zoningDistrict", "civil.zoning_district", spec.zoningDistrict);
+    if (spec.deedRef !== undefined) setField("deedRef", "civil.deed_ref", spec.deedRef);
+    if (spec.maxFar !== undefined) setField("maxFar", "civil.max_far", spec.maxFar);
+    if (spec.maxImperviousPct !== undefined) setField("maxImperviousPct", "civil.max_impervious_pct", spec.maxImperviousPct);
+    if (spec.minOpenSpacePct !== undefined) setField("minOpenSpacePct", "civil.min_open_space_pct", spec.minOpenSpacePct);
+    if (spec.maxLotCoveragePct !== undefined) setField("maxLotCoveragePct", "civil.max_lot_coverage_pct", spec.maxLotCoveragePct);
+    if (spec.iteLandUseCode !== undefined) setField("iteLandUseCode", "civil.ite_land_use_code", spec.iteLandUseCode);
+    if (spec.parkingRatioPer1000Sf !== undefined) setField("parkingRatioPer1000Sf", "civil.parking_ratio_per_1000sf", spec.parkingRatioPer1000Sf);
+    if (spec.requiredLoadingSpaces !== undefined) setField("requiredLoadingSpaces", "civil.required_loading_spaces", spec.requiredLoadingSpaces);
     if (spec.frontSetback !== undefined) {
       values["civil.front_setback_ft"] = lengthFt(spec.frontSetback, "Front setback");
-      values["civil.front_setback_mm"] = lengthMm(spec.frontSetback, "Front setback");
+      setField("frontSetback", "civil.front_setback_mm", lengthMm(spec.frontSetback, "Front setback"));
     }
     if (spec.sideSetback !== undefined) {
       values["civil.side_setback_ft"] = lengthFt(spec.sideSetback, "Side setback");
-      values["civil.side_setback_mm"] = lengthMm(spec.sideSetback, "Side setback");
+      setField("sideSetback", "civil.side_setback_mm", lengthMm(spec.sideSetback, "Side setback"));
     }
     if (spec.rearSetback !== undefined) {
       values["civil.rear_setback_ft"] = lengthFt(spec.rearSetback, "Rear setback");
-      values["civil.rear_setback_mm"] = lengthMm(spec.rearSetback, "Rear setback");
+      setField("rearSetback", "civil.rear_setback_mm", lengthMm(spec.rearSetback, "Rear setback"));
     }
     if (spec.heightCap !== undefined) {
       refuseExtraUnit(spec.heightCap, "Height cap");
       if (spec.heightCap.kind !== "length") throw new ScriptRunError("civil.setZoningRequirements: heightCap must be a length measure such as units.ft(35) or units.m(12).");
-      values["civil.height_cap_mm"] = lengthMm(spec.heightCap, "Height cap");
+      setField("heightCap", "civil.height_cap_mm", lengthMm(spec.heightCap, "Height cap"));
     }
-    if (spec.heightCapBasis !== undefined) values["civil.height_cap_basis"] = spec.heightCapBasis;
+    if (spec.heightCapBasis !== undefined) setField("heightCapBasis", "civil.height_cap_basis", spec.heightCapBasis);
     if (spec.recordedLotArea !== undefined) {
       refuseExtraUnit(spec.recordedLotArea, "Recorded lot area");
       if (spec.recordedLotArea.kind !== "area") throw new ScriptRunError('civil.setZoningRequirements: recordedLotArea must be an area measure such as units.of("area", 42000, "ft2").');
       const mm2 = measureIn(spec.recordedLotArea, "mm2");
       if (!Number.isFinite(mm2) || mm2 <= 0) throw new ScriptRunError("civil.setZoningRequirements: recordedLotArea must be a positive area measure.");
-      values["civil.recorded_lot_area_mm2"] = mm2;
+      setField("recordedLotArea", "civil.recorded_lot_area_mm2", mm2);
     }
-    if (Object.keys(values).length === 0) return;
-    ctx.edit({
-      type: "set_element_values",
-      elementIds: [parcelId],
-      values,
-    } satisfies Command);
+
+    const basisWrites: { readonly key: string; readonly basis: ValueBasisInput | null }[] = [];
+    if (spec.valueBasis !== undefined) {
+      const vb = spec.valueBasis;
+      if (!vb || typeof vb !== "object" || Array.isArray(vb)) {
+        throw new ScriptRunError("civil.setZoningRequirements: valueBasis must be a ValueBasis object ({ maturity, source?, confidence?, at? }) or a per-field map.");
+      }
+      if ("maturity" in vb) {
+        const problem = onWorking(ctx, "civil.setZoningRequirements", () => valueBasisProblem(vb));
+        if (problem) throw new ScriptRunError(`civil.setZoningRequirements: valueBasis: ${problem}`);
+        if (writtenFields.length === 0) {
+          throw new ScriptRunError('civil.setZoningRequirements: a single valueBasis applies to the requirement fields written in this call; supply at least one requirement field or pass a per-field map like { maxFar: { maturity: "measured" } }.');
+        }
+        const single = vb as ValueBasisInput;
+        for (const field of writtenFields) {
+          basisWrites.push({ key: ZONING_REQUIREMENT_PARAM_KEY[field], basis: single });
+        }
+      } else {
+        assertKnownOptions(vb, ZONING_REQUIREMENT_FIELD_KEYS, "civil.setZoningRequirements valueBasis");
+        for (const [field, entry] of Object.entries(vb) as [CivilZoningRequirementField, ValueBasisInput | null | undefined][]) {
+          if (entry === undefined) continue;
+          if (entry !== null) {
+            const problem = onWorking(ctx, "civil.setZoningRequirements", () => valueBasisProblem(entry));
+            if (problem) throw new ScriptRunError(`civil.setZoningRequirements: valueBasis.${field}: ${problem}`);
+          }
+          basisWrites.push({ key: ZONING_REQUIREMENT_PARAM_KEY[field], basis: entry });
+        }
+      }
+    }
+
+    if (Object.keys(values).length > 0) {
+      ctx.edit({
+        type: "set_element_values",
+        elementIds: [parcelId],
+        values,
+      } satisfies Command);
+    }
+    for (const write of basisWrites) {
+      ctx.edit({
+        type: "set_element_basis",
+        elementId: parcelId,
+        key: write.key,
+        basis: write.basis,
+      } satisfies Command);
+    }
   },
 
   /**
@@ -3242,5 +3989,144 @@ export const civil = {
   /** Reads combined live commercial site compliance (zoning/FAR/open-space/parking/ADA/ITE trips, phased E&SC, landscaping) via `civil.site_compliance`. */
   siteCompliance(ctx: ScriptContext, options: CivilSiteComplianceSpec = {}): unknown {
     return ctx.read("civil.site_compliance", options);
+  },
+
+  /** Lists/filters available versioned parametric civil standard details (pavement, curb & gutter, sidewalk, dumpster pad, bollard, ADA sign, hydrant/valve box, utility trench, cleanout, E&SC silt fence / construction entrance / inlet protection). Pure read. */
+  standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[] {
+    return standardDetails(spec);
+  },
+
+  /** Places a parameterized, vector-clean civil standard detail onto a sheet at top-left paper position `at`, creating a linked civil detail view and viewport. */
+  placeStandardDetail(
+    ctx: ScriptContext,
+    sheet: string,
+    at: CivilSheetPoint,
+    detailId: string,
+    options?: CivilPlaceStandardDetailOptions,
+  ): CivilPlacedStandardDetail {
+    return placeStandardDetail(ctx, sheet, at, detailId, options);
+  },
+
+  /** Lists/filters structured civil narrative & specification table templates (general construction notes, utility notes, E&SC sequence, seeding schedule, certification/approval block). Pure read. */
+  standardNarratives(spec?: CivilStandardNarrativesFilter): readonly CivilStandardNarrativeSummary[] {
+    return standardNarratives(spec);
+  },
+
+  /** Places a structured civil narrative or specification table block onto a sheet at top-left paper position `at`, binding live site model quantities (disturbed area, pipe lengths, silt fence, etc.) or `"not modeled"` when absent. */
+  placeNarrativeBlock(
+    ctx: ScriptContext,
+    sheet: string,
+    at: CivilSheetPoint,
+    narrativeId: string,
+    options?: CivilPlaceNarrativeBlockOptions,
+  ): CivilPlacedNarrativeBlock {
+    return placeNarrativeBlock(ctx, sheet, at, narrativeId, options);
+  },
+
+  /** Runs USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever or anchored (free-earth support) sheet pile wall embedment, bending moment, tieback force, section modulus, and hydraulic piping calculation (`civil.sheet_pile_wall`). Read-only. */
+  sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult {
+    return sheetPileWall(ctx, spec);
+  },
+
+  /** Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`. */
+  sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock {
+    return sheetPileWallBlock(spec);
+  },
+
+  /**
+   * Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin
+   * per CWP / Maryland & Virginia Stormwater Manuals (Simple Method WQv) and FHWA HEC-22
+   * (Modified Darcy filtration, native subsoil draindown, perforated underdrain Manning
+   * capacity, emergency overflow weir, and seasonal high groundwater separation). Read-only.
+   */
+  bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult {
+    return bioretentionBasin(ctx, spec);
+  },
+
+  /**
+   * Validates stormwater bioretention / infiltration basin inputs and builds flat live
+   * sheet block options (`template: "civil.bioretention_basin"`) ready for
+   * `documents.placeCalcBlock`.
+   */
+  bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult {
+    return bioretentionBasinBlock(spec);
+  },
+
+  /**
+   * Computes AASHTO 1993 flexible (HMA) or rigid (JPCP) pavement thickness design
+   * (`civil.aashto_pavement_design`): cumulative design 18-kip ESALs (direct or compound
+   * traffic growth), reliability normal deviate ZR, required structural number SN_req with
+   * layered SN / base-subbase protection / Table 3.1 minimum thickness checks (flexible),
+   * or required PCC slab thickness D_req with ESAL capacity, JPCP joint spacing, and dowel
+   * bar guidance (rigid). Read-only.
+   */
+  aashtoPavementDesign(ctx: ScriptContext, spec: CivilAashtoPavementSpec): CivilAashtoPavementResult {
+    return aashtoPavementDesign(ctx, spec);
+  },
+
+  /**
+   * Builds a live `civil.aashto_pavement_design` calculation sheet block spec (`{ template, options }`)
+   * ready for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+   */
+  aashtoPavementDesignBlock(spec: CivilAashtoPavementSpec): CivilAashtoPavementBlockResult {
+    return aashtoPavementDesignBlock(spec);
+  },
+  ...liftStation,
+  ...roadwaySightDistanceKit,
+  ...slopeStabilityKit,
+  /**
+   * FHWA GEC-10 (Drilled Shafts) / FHWA GEC-12 (Driven Piles) & AASHTO LRFD
+   * §10.7–10.8 axial compression, uplift, negative skin friction (downdrag),
+   * and pile group capacity across 1–10 soil or rock strata. Edits nothing.
+   * Needs `civil.deep_foundation_pile` in `reads.calc`.
+   */
+  deepFoundationPile(ctx: ScriptContext, spec: CivilDeepFoundationPileSpec): RunResult {
+    return deepFoundationPile(ctx, spec);
+  },
+
+  /**
+   * Live FHWA GEC-10/12 deep foundation axial capacity calculation sheet block
+   * (`civil.deep_foundation_pile`) ready to hand to `documents.placeCalcBlock`.
+   */
+  deepFoundationPileBlock(spec: CivilDeepFoundationPileBlockSpec): CivilDeepFoundationPileBlock {
+    return deepFoundationPileBlock(spec);
+  },
+
+  /**
+   * USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice,
+   * and multi-stage outlet spillway rating curve and freeboard check. Edits
+   * nothing. Needs `civil.weir_orifice_spillway` in `reads.calc`.
+   */
+  weirOrificeSpillway(ctx: ScriptContext, spec: CivilWeirOrificeSpillwaySpec): RunResult {
+    return weirOrificeSpillway(ctx, spec);
+  },
+
+  /**
+   * Live USBR / FHWA HDS-4 hydraulic weir, orifice, and outlet spillway rating
+   * curve calculation sheet block (`civil.weir_orifice_spillway`) ready for
+   * `documents.placeCalcBlock`.
+   */
+  weirOrificeSpillwayBlock(spec: CivilWeirOrificeSpillwayBlockSpec): CivilWeirOrificeSpillwayBlock {
+    return weirOrificeSpillwayBlock(spec);
+  },
+
+  /** Evaluates Terzaghi 1D primary consolidation settlement (NC / OC elastic / OC yielding), Boussinesq or 2:1 stress distribution, Skempton-Bjerrum mu correction, exact time-rate (Tv, U, t50, t90), secondary compression creep, and preload/surcharge status per USACE EM 1110-1-1904 & FHWA GEC-5 via `civil.soil_consolidation`. Read-only. */
+  soilConsolidation(ctx: ScriptContext, spec: CivilSoilConsolidationSpec): CivilSoilConsolidationResult {
+    return soilConsolidation(ctx, spec);
+  },
+
+  /** Evaluates `civil.soil_consolidation` and places a live calculation sheet block on `spec.sheet` at `spec.at`, returning the block id, encoded options, and computed consolidation result. */
+  soilConsolidationBlock(ctx: ScriptContext, spec: CivilSoilConsolidationBlockSpec): CivilSoilConsolidationBlockResult {
+    return soilConsolidationBlock(ctx, spec);
+  },
+
+  /** Runs Ten States Standards Ch. 30 & ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing, Harmon peaking, exact circular partial-flow Manning hydraulics, self-cleansing velocity, boundary tractive force, minimum slope, cover, and drop manhole check (`civil.gravity_sewer`). Read-only. */
+  gravitySewer(ctx: ScriptContext, spec: CivilGravitySewerSpec): RunResult {
+    return gravitySewer(ctx, spec);
+  },
+
+  /** Builds a live Ten States / ASCE MOP 60 sanitary gravity sewer sizing calculation sheet block payload (`{ template: "civil.gravity_sewer", options }`) for `documents.placeCalcBlock`. */
+  gravitySewerBlock(spec: CivilGravitySewerBlockSpec): CivilGravitySewerBlock {
+    return gravitySewerBlock(spec);
   },
 };
