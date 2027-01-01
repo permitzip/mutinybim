@@ -61399,7 +61399,7 @@ export default defineScript({
 
 ## ASCE 7-22 LRFD & ASD load combinations envelope (basic, seismic & overstrength)
 
-Evaluates ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) with structural.loadCombinationEnvelope (struct.load_combinations): ±W and ±Eh reversals, vertical seismic Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Shows 'Not checked' warnings when S_DS or Omega_0 are omitted, then places the live calculation block via structural.loadCombinationsBlock and documents.placeCalcBlock.
+Evaluates ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) with structural.loadCombinationEnvelope (struct.load_combinations): ±W and ±Eh reversals, vertical seismic Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Shows why missing S_DS stops a seismic case and why missing Omega_0 leaves overstrength unchecked, then places the live calculation block via structural.loadCombinationsBlock and documents.placeCalcBlock.
 
 Run it: `npm run example -- asce7-load-combinations`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/asce7-load-combinations.ts`](../../packages/bim-script/examples/asce7-load-combinations.ts).
 
@@ -61413,8 +61413,8 @@ Run it: `npm run example -- asce7-load-combinations`, or paste it to an assistan
  *
  * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
  * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
- * Omitted S_DS, rho or Omega_0 emit explicit "Not checked" warnings, never
- * fabricated defaults.
+ * A seismic case without S_DS is refused. Omitting Omega_0 leaves the
+ * basic envelopes available and reports that overstrength is unchecked.
  *
  * Run it: `npm run example -- asce7-load-combinations`
  */
@@ -61471,10 +61471,21 @@ export default defineScript({
       reference_cases: checked,
     });
 
-    // Omitting sds leaves Ev unchecked and emits a clear warning.
-    const { sds: _sds, omega0: _om, ...noSds } = spec;
-    const partial = structural.loadCombinationEnvelope(ctx, noSds);
-    ctx.report("Without S_DS and Omega_0", {
+    // Ask the underlying calculation for its refusal without interrupting
+    // the complete example. The envelope helper throws on invalid inputs.
+    const incomplete = ctx.calc({
+      calc: "struct.load_combinations",
+      inputs: {
+        method: spec.method, unit: spec.unit, loads: spec.loads, rho: spec.rho, omega0: spec.omega0,
+        live_factor_in_companion: spec.liveFactorInCompanion, snow_factor_in_seismic: spec.snowFactorInSeismic,
+      },
+    });
+    if (incomplete.ok) throw new Error("A seismic case needs S_DS for vertical earthquake effects.");
+    ctx.report("Without S_DS", { refused: incomplete.reason });
+
+    const { omega0: _om, ...noOmega } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noOmega);
+    ctx.report("Without Omega_0", {
       ev_included: partial.evIncluded,
       warnings: partial.warnings,
     });

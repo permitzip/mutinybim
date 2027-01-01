@@ -7,8 +7,8 @@
  *
  * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
  * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
- * Omitted S_DS, rho or Omega_0 emit explicit "Not checked" warnings, never
- * fabricated defaults.
+ * A seismic case without S_DS is refused. Omitting Omega_0 leaves the
+ * basic envelopes available and reports that overstrength is unchecked.
  *
  * Run it: `npm run example -- asce7-load-combinations`
  */
@@ -65,10 +65,21 @@ export default defineScript({
       reference_cases: checked,
     });
 
-    // Omitting sds leaves Ev unchecked and emits a clear warning.
-    const { sds: _sds, omega0: _om, ...noSds } = spec;
-    const partial = structural.loadCombinationEnvelope(ctx, noSds);
-    ctx.report("Without S_DS and Omega_0", {
+    // Ask the underlying calculation for its refusal without interrupting
+    // the complete example. The envelope helper throws on invalid inputs.
+    const incomplete = ctx.calc({
+      calc: "struct.load_combinations",
+      inputs: {
+        method: spec.method, unit: spec.unit, loads: spec.loads, rho: spec.rho, omega0: spec.omega0,
+        live_factor_in_companion: spec.liveFactorInCompanion, snow_factor_in_seismic: spec.snowFactorInSeismic,
+      },
+    });
+    if (incomplete.ok) throw new Error("A seismic case needs S_DS for vertical earthquake effects.");
+    ctx.report("Without S_DS", { refused: incomplete.reason });
+
+    const { omega0: _om, ...noOmega } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noOmega);
+    ctx.report("Without Omega_0", {
       ev_included: partial.evIncluded,
       warnings: partial.warnings,
     });

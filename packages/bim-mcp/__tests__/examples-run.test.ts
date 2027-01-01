@@ -3858,13 +3858,14 @@ export default defineScript({
         },
       },
       {
-        label: "Without S_DS and Omega_0",
+        label: "Without S_DS",
+        value: { refused: expect.stringContaining("Supply sds with its source") },
+      },
+      {
+        label: "Without Omega_0",
         value: {
-          ev_included: false,
-          warnings: [
-            expect.stringMatching(/^Not checked: sds was not given/),
-            expect.stringMatching(/^Not checked: omega0 was not given/),
-          ],
+          ev_included: true,
+          warnings: [expect.stringMatching(/^Not checked: omega0 was not given/)],
         },
       },
     ]);
@@ -3896,8 +3897,9 @@ export default defineScript({
           bearing_distribution: "trapezoidal",
           stem_mu_kip_ft: 10.67,
           stem_phi_mn_kip_ft: 35.55,
-          heel_mu_kip_ft: expect.any(Number),
-          toe_mu_kip_ft: expect.any(Number),
+          // Independently integrated in retaining-wall-cantilever.test.ts.
+          heel_mu_kip_ft: 8.04,
+          toe_mu_kip_ft: 4.79,
           passes: true,
           reference_cases: 4,
         },

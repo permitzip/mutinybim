@@ -3409,7 +3409,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "asce7-load-combinations",
     title: "ASCE 7-22 LRFD & ASD load combinations envelope (basic, seismic & overstrength)",
-    builds: "Evaluates ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) with structural.loadCombinationEnvelope (struct.load_combinations): ±W and ±Eh reversals, vertical seismic Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Shows 'Not checked' warnings when S_DS or Omega_0 are omitted, then places the live calculation block via structural.loadCombinationsBlock and documents.placeCalcBlock.",
+    builds: "Evaluates ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) with structural.loadCombinationEnvelope (struct.load_combinations): ±W and ±Eh reversals, vertical seismic Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Shows why missing S_DS stops a seismic case and why missing Omega_0 leaves overstrength unchecked, then places the live calculation block via structural.loadCombinationsBlock and documents.placeCalcBlock.",
     topics: ["structural calc", "load combinations", "asce 7-22", "asce 7", "lrfd", "asd", "2.3.1", "2.3.6", "2.4.1", "2.4.5", "envelope", "uplift", "reversal", "overstrength", "omega0", "seismic load combinations", "wind uplift", "loadCombinationEnvelope", "loadCombinationsBlock", "struct.load_combinations", "calc block"],
   },
   {
