@@ -648,6 +648,19 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound).found).toBe("");
     expect(outcome(roomStored(sound, "rm", { outline: recessed.map((p, i) => (i === 3 ? {} : p)) })).found).toBe("totals");
   });
+  it("counts no landing in a narrow angled recess of a long building as proof either", () => {
+    const recessed = [[0, 0], [40_000, 0], [40_000, 8_000], [15_000, 8_000], [13_000, 1_200], [11_000, 8_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(slab("low", [0, 0], [40_000, 8_000]), room("rm", [0, 0], [40_000, 8_000]), slab("landing", [12_200, 4_000], [13_800, 6_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [12_500, 4_500], [13_500, 5_500]));
+    const sound = withBounds(roomy(roomStored(bothStoredAs(lot, "low", recessed), "rm", { outline: recessed, areaSqM: 306 }), 0.41), "lot", box([-5_000, -5_000], [45_000, 10_000]));
+    expect(outcome(sound).found).toBe("");
+    expect(outcome(roomStored(sound, "rm", { outline: recessed.map((p, i) => (i === 4 ? {} : p)) })).found).toBe("totals");
+  });
+  it("still fails for one building when its slab can't have reached the room that is in use in another", () => {
+    const lot = roomy(smallLot(LOW, slab("upper", [0, 0], [5_000, 5_000], { levelId: "L2" }), slab("east", [12_000, 0], [17_000, 5_000]), room("east-rm", [12_500, 500], [16_500, 4_500])), 0.1);
+    expect(outcome(lot, false).found).toBe("FAR");
+    // Without its southwest corner it can only have reached west and south.
+    expect(outcome(bothStoredAs(lot, "low", box([0, 0], [5_000, 5_000]).map((p, i) => (i === 0 ? {} : p))), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
   it.each([["room", "east-rm"], ["slab", "east"]])("still fails for one building when a %s of another lost a corner that can't have reached it", (kind, id) => {
     const lot = roomy(smallLot(LOW, slab("upper", [0, 0], [5_000, 5_000], { levelId: "L2" }), slab("east", [10_000, 0], [15_000, 5_000]), room("east-rm", [10_500, 500], [14_500, 4_500])), 0.1);
     expect(outcome(lot, false).found).toBe("FAR");
