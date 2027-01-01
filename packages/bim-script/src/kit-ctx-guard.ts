@@ -136,7 +136,7 @@ const GUARDED = new WeakSet<object>();
  * without the script context stops with words that say so (`missingCtxMessage`).
  */
 export function guardKitNamespace(namespace: string, target: unknown): void {
-  if (typeof target !== "object" || target === null) return;
+  if ((typeof target !== "object" && typeof target !== "function") || target === null) return;
   const ns = target as Record<string, unknown>;
   for (const call of ctxFirstCallsFor(namespace)) {
     const descriptor = Object.getOwnPropertyDescriptor(ns, call.member);

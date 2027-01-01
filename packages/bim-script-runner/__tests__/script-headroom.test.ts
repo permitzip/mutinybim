@@ -100,6 +100,15 @@ describe("script child startup headroom and lazy kit namespaces", () => {
       const result = await runner.run({ source, scriptHash: `sha256:${"1".repeat(64)}`, values: {}, slice: EMPTY });
       expect(result).toMatchObject({ ok: false, code: "script_error" });
       expect(!result.ok && result.message).toContain("building.grid(ctx, spec): the first argument must be the script context (ctx)");
+
+      // Callable namespaces like `rendering` (`typeof === "function"`) must also be guarded on lazy access.
+      const callableSource = [
+        'import { defineScript, rendering } from "@permitzip/bim-script";',
+        'export default defineScript({ kind: "part", reads: {}, parameters: {}, run() { (rendering.materials as unknown as () => unknown[])(); } });',
+      ].join("\n");
+      const callableResult = await runner.run({ source: callableSource, scriptHash: `sha256:${"3".repeat(64)}`, values: {}, slice: EMPTY });
+      expect(callableResult).toMatchObject({ ok: false, code: "script_error" });
+      expect(!callableResult.ok && callableResult.message).toContain("rendering.materials(ctx, filter): the first argument must be the script context (ctx)");
     } finally {
       runner.dispose();
     }
