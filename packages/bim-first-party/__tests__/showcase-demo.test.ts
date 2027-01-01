@@ -2206,6 +2206,9 @@ describe("createShowcaseDemoModel", () => {
       "M-715",
       "M-720",
       "M-730",
+      "M-732",
+      "M-733",
+      "M-734",
       "M-794",
       "P-001",
       "P-101",
@@ -2411,9 +2414,21 @@ describe("createShowcaseDemoModel", () => {
     expect(egress.pass90Min).toBe(true);
     expect(egress.pass).toBe(true);
 
+    const installPages = new Map([
+      ["M-732", ["STEP 1 OF 3 / RTU-1", "Lift onto the curb", "Rooftop unit, packaged DX"]],
+      ["M-733", ["STEP 2 OF 3 / RTU-1", "Seal both curb joints", "sa-main-s1", "ra-curb-s1"]],
+      ["M-734", ["STEP 3 OF 3 / RTU-1", "On the east parapet", "SD-RTU-1"]],
+    ]);
     for (const sh of sheets) {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
-      if (sh.number === "FP-601") {
+      const step = installPages.get(sh.number);
+      if (step) {
+        // A guide page has one isolated view. Check the task and its parts, including the sparse duct step.
+        expect(sheetViewports(model, sh).map(({ view }) => view.viewType)).toEqual(["three_d"]);
+        const words = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []).join(" ");
+        for (const label of step) expect(words).toContain(label);
+        expect(sheetProof(model, sh.id, { projectName: "MutinyBIM Showcase" }).findings).toEqual([]);
+      } else if (sh.number === "FP-601") {
         const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
         expect(labels).toEqual(expect.arrayContaining(["FP601-1", "14.82", "Unrated", "N/A"]));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);

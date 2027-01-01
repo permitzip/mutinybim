@@ -256,6 +256,8 @@ export interface BranchMergePlan {
   readonly pull?: { readonly id: string; readonly version: number };
   /** True when executing this approval will also record the approving person's approval decision before landing. */
   readonly recordsApproval?: boolean;
+  /** A role-based disclosure for the preview. Never signals whether a record contains notes. */
+  readonly publicDeterminationsOnly?: boolean;
   readonly checksWords?: string;
 }
 
