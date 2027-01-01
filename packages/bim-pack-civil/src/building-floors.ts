@@ -15,7 +15,7 @@ import {
   roomBody,
   selfIntersects,
   signedPolygonArea,
-  slabSlopeGradient,
+  slabTop,
   slabTopAt,
   slabTopRange,
   structureAboveAt,
@@ -249,6 +249,9 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
   });
 }
 
+/** How a slab's top rises in plan x and y. Undefined when it is read as flat, also when it has a slope but no height to start from. */
+const slopeOf = (slab: Slab): Vec2 | undefined => slabTop(withSoundCorners(slab)).tilt?.rise;
+
 /** True when a damaged slab was over the middle of `s` wherever its lost corner was. */
 function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   const p = middleOf(s);
@@ -262,7 +265,7 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   };
   // A slope rises from its low edge. The lost corner can only have put that edge further back, and the slope over the point higher.
   const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopAt(withSoundCorners(slab), p) > s.topMm + REST_MM;
-  return readOr(() => (!slabSlopeGradient(slab) || isOver()) && isIn(), false);
+  return readOr(() => (!slopeOf(slab) || isOver()) && isIn(), false);
 }
 
 /** Where an outline that lost one corner can have been: in what is left of it, or where every line is zero or more, in mm. */
@@ -316,8 +319,8 @@ const isWithin = (area: readonly (readonly Vec2[])[], shape: Shape): boolean => 
 function mayCarry(wall: StoreyWall, stored: unknown): boolean {
   const limits = limitsOf(stored);
   const corners = (Array.isArray(stored) ? Array.from<unknown>(stored) : []).map((c) => (hasCoordinates(c) ? c : undefined));
-  // A gap ends a side. Where a short list lost its corners isn't known.
-  const sides = [...corners, ...(corners.includes(undefined) ? [] : [undefined])] as Vec2[];
+  // A gap ends a side. Where a list with no gap lost its corners isn't known, so none of its sides is either.
+  const sides = (corners.includes(undefined) ? corners : []) as Vec2[];
   const within = (p: Vec2): boolean => !limits || limits.lines.every((line) => line(p) > EDGE_MM) || pointInOutline(p, limits.left.outline) || distanceToOutline(p, limits.side) <= EDGE_MM;
   return wallPoints(wall).filter((p) => distanceToOutline(p, sides) > EDGE_MM && within(p)).length > 1;
 }
@@ -566,7 +569,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
     // A slope's low edge keeps its height wherever the lost corners were.
     const edgeMm = (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(sound).lowMm;
     if (!Number.isFinite(edgeMm)) return unknown;
-    const slope = slabSlopeGradient(slab);
+    const slope = slopeOf(slab);
     if (!slope) return { mayRise: false, lowestMm: () => edgeMm, largestMm2: () => Infinity };
     const own = sound.outline.map((p) => p.x * slope.x + p.y * slope.y);
     const climbs = new Map<Reach, Climb>();
@@ -744,6 +747,12 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   };
   /** A pad, if it isn't a roof deck and nothing shows that it is in use. */
   const isPad = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => slabs.some((o) => isUsed(o) && near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline));
+  /** The damaged records without which `s` may not be a pad: each slab it is a pad of lost a corner, or is in use only by a room or space that did. */
+  const mayNotPad = (s: Floor): (Slab | Room | Space)[] => {
+    const serves = slabs.filter((o) => isPad(s, (other) => other === o && used.has(o)));
+    const unsure = serves.map((o) => [...(o.damaged && (slopeOf(o.slab) || lostCorner(o.slab.outline) !== "nothing") ? [o.slab] : []), ...(maybeUsed.get(o) ?? [])]);
+    return unsure.every((because) => because.length > 0) ? unsure.flat() : [];
+  };
   /** The damaged records that hide whether `s` is a roof deck. */
   const mayRoof = (s: Floor): (Slab | Room | Space)[] => {
     if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
@@ -789,7 +798,10 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const roof = [...(shownBy.length > 0 && readOr(() => isRoof(s, isUsed), false) ? shownBy : []), ...mayRoof(s)];
     const because = roof.length > 0 || pad ? roof : [...(shownBy.length > 0 && isPad(s, isUsed) ? shownBy : []), ...mayPad(s)];
     if (because.length > 0) inDoubt.push({ slab: s.slab, maybe: roof.length > 0 ? "roof" : "pad", because: [...new Set([...shownBy, ...because])] });
-    else if (pad && mayBeOn(s).length > 0) inDoubt.push({ slab: s.slab, maybe: "floor", because: [...new Set(mayBeOn(s))] });
+    else if (pad) {
+      const floor = [...mayBeOn(s), ...mayNotPad(s)];
+      if (floor.length > 0) inDoubt.push({ slab: s.slab, maybe: "floor", because: [...new Set(floor)] });
+    }
   }
   return { floors, pads, inDoubt };
 }

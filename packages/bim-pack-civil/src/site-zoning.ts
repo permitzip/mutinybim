@@ -1129,7 +1129,7 @@ export function evaluateSiteStatistics(
     setbacks: passSetbacks || encroachments.some((e) => !e.inDoubt),
     easements: passEasements || easements.some(hasSureConflict),
   };
-  const withheld = encroachments.some((e) => e.inDoubt) || easements.some((e) => e.conflictIdsInDoubt) || (building.floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && passOpenSpace));
+  const withheld = encroachments.some((e) => e.inDoubt) || easements.some((e) => e.conflictIdsInDoubt) || (building.floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && (passOpenSpace || dedicatedOpenSpaceSqFt > 0)));
   const causes = [...(withheld ? building.doubtCauses : []), ...(overByRounding || shortByRounding ? building.splitCauses : [])];
   const doubtCauses = causes.filter((o, i) => !unmeasured.has(o.id) && causes.findIndex((c) => c.id === o.id) === i);
   const overallPass = unmeasured.size === 0 && allLimitsSet && Object.values(scope).every(Boolean)

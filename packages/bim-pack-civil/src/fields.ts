@@ -410,7 +410,10 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
       const stats = evaluateSiteStatistics({ elements: els });
       const row = stats.easements.find((e) => e.id === el.id);
       if (!row) return "Clear";
-      return row.buildingConflictIds.length === 0 ? "CLEAR" : `CONFLICT (${row.buildingConflictIds.length})`;
+      if (row.buildingConflictIds.length === 0) return "CLEAR";
+      // A slab that may be a roof deck or a pad doesn't show a conflict.
+      const sure = row.buildingConflictIds.length - (row.conflictIdsInDoubt?.length ?? 0);
+      return sure > 0 ? `CONFLICT (${sure})` : "CHECK SCOPE";
     }, { elementKinds: ["zone", "slab", "wall", "room", "space", "level"] }),
     derivedQuantity("civil.parking_bay_area", "Bay area", [SITE_LAYOUT_CLASS.parkingBay], "area", "mm2", "Site Layout", (el) => {
       if (el.kind !== "zone") return null;

@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, withUpgra
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
 import { buildingSlabs } from "../src/building-floors";
+import { CIVIL_FIELD_PROVIDER } from "../src/fields";
 
 const SET = PackSet.create([CIVIL_PACK]);
 type Pt = readonly [number, number];
@@ -838,6 +839,44 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });
     expect(outcome(damaged, false).found).toBe("totals");
     expect(withPackSet(SET, () => evaluateSiteStatistics(damaged)).doubtCauses).toEqual([{ id: "rm", name: "rm", kind: "room" }]);
+  });
+  it("counts no deck as proof over a slab with a diagonal wall on it, when only two opposite corners are left", () => {
+    const lot = roomy(smallLot(slab("low", [0, 0], [5_000, 5_000]), wall("partition", { x: 500, y: 500 }, { x: 4_500, y: 4_500 }, 3_000), ABOVE), 0.08);
+    const left = [{ x: 0, y: 0 }, { x: 5_000, y: 5_000 }];
+    expect(outcome(lot, false).found).toBe("");
+    for (const outline of [left, [left[0], {}, left[1], {}]]) expect(outcome(bothStoredAs(lot, "low", outline), false).found).toBe("totals, unread");
+  });
+  it("counts no deck as proof over a damaged ramp that is read as flat because its height is missing", () => {
+    const lot = (offsetMm?: number) => store(roomy(smallLot(slab("low", [0, 0], [20_000, 3_000], { offsetMm: -300 }), slab("wing", [0, 7_000], [5_000, 9_000]), room("rm", [100, 1_000], [3_100, 2_900]), slab("deck", [0, 0], [20_000, 6_000], { levelId: "L2" })), 0.2), "low", (el) => ({ placement: { ...el.placement, offsetMm, slope: { directionDeg: 0, rise: 0.12 } } }));
+    for (const model of [lot(-300), lot()]) {
+      expect(outcome(model, false).found).toBe("");
+      expect(outcome(bothLost(model, "low"), false).found).toBe("totals, unread");
+    }
+  });
+  it("breaks no coverage limit by rounding alone when a damaged slab half a level up turns a floor into a pad", () => {
+    const level = { type: "create_level", levelId: "L1b", name: "Level 1b", elevationMm: 600 } as Command;
+    const raised = [[0, 0], [14_000, 0], [14_000, 3_000], [4_000, 3_000], [4_000, 10_000], [0, 10_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    // 430.6 and 43.1 sq ft apart, 473.6 together, on a lot of 4,736.1. Without its inside corner the raised slab comes up to the porch.
+    const lot = (pct: number, ring: unknown = raised) => bothStoredAs(roomy(withBounds(smallLot(level, slab("ground", [11_000, 5_000], [19_000, 10_000]), room("office", [11_500, 5_500], [18_500, 9_500]), slab("porch", [6_000, 5_000], [8_000, 7_000]), slab("raised", [0, 0], [14_000, 10_000], { levelId: "L1b" }), room("hall", [500, 500], [3_000, 2_500])), "lot", box([0, 0], [20_000, 22_000])), 5, pct), "raised", ring);
+    const lost = raised.map((p, i) => (i === 3 ? {} : p));
+    expect(outcome(lot(10)).found).toBe("");
+    expect(outcome(lot(10, lost)).found).toBe("totals, unread");
+    for (const ring of [raised, lost]) expect(outcome(lot(9.9, ring)).found).toMatch(/^impervious, open space(, totals, unread)?$/);
+  });
+  it("gives an easement the status the check gives it when a damaged room hides whether a landing crosses it", () => {
+    const ease = (id: string, x: number) => zone(id, SITE_LAYOUT_CLASS.easement, [x, 0], [x + 500, 2_000]);
+    const lot = roomy(smallLot(slab("low", [0, 0], [5_000, 5_000]), room("rm", [500, 500], [4_500, 4_500]), slab("stoop", [5_000, 0], [8_000, 2_000]), ease("far", 7_000), ease("under", 4_000), ease("clear", 9_000)));
+    const status = (model: ModelState) => ["far", "under", "clear"].map((id) => { const el = model.elements[id]; return el && CIVIL_FIELD_PROVIDER.fields?.find((f) => f.path === "civil.easement_status")?.read?.(el, { elements: model.elements }); });
+    const damaged = roomStored(lot, "rm", { outline: box([500, 500], [4_500, 4_500]).slice(0, 2) });
+    expect(withPackSet(SET, () => [status(lot), status(damaged)])).toEqual([["CLEAR", "CONFLICT (1)", "CLEAR"], ["CHECK SCOPE", "CONFLICT (1)", "CLEAR"]]);
+  });
+  it("doesn't say a check is left open when drawn open space is too small whatever the building is", () => {
+    const base = roomy(smallLot(slab("low", [0, 0], [5_000, 5_000], { offsetMm: -2_000 }), room("rm", [500, 500], [4_500, 4_500]), slab("deck", [0, 0], [9_000, 5_000]), zone("open", SITE_LAYOUT_CLASS.openSpace, [12_000, 0], [13_000, 3_000])));
+    const lot = (outline: unknown) => roomStored(base, "rm", { outline, placement: { ...Object(base.elements["rm"]).placement, kind: "area", offsetMm: -2_000 } });
+    const ring = box([500, 500], [4_500, 4_500]);
+    for (const outline of [ring, ring.slice(0, 2)]) expect(outcome(lot(outline), false).found).toBe("open space");
+    expect(buildingSlabs(lot(ring.slice(0, 2))).inDoubt?.map((d) => d.slab.id)).toEqual(["deck"]);
+    expect(withPackSet(SET, () => evaluateSiteStatistics(lot(ring.slice(0, 2)))).doubtCauses).toBeUndefined();
   });
   it("reads a damaged room whose stored id isn't text", () => {
     const damaged = roomStored(roomy(smallLot(...HOME, ABOVE), 0.06), "rm", { outline: [{}, {}], id: { toString: null } });
