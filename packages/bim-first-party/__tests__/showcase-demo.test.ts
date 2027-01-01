@@ -19,6 +19,7 @@ import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-mo
 import { TAG_AUDIT } from "../src/seed/showcase-tag-audit";
 import { CAD_REVISION_PAIR_SHOWCASE_SHEET, showcaseCadRevisionPairRows } from "../src/seed/showcase-cad-revision-pair";
 import { SET_PROOF } from "../src/seed/showcase-set-proof";
+import { SCHEDULE_REVIEW } from "../src/seed/showcase-schedule-review";
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
 import { IFC_CHOSEN_SHOWCASE_PLAN, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "../src/seed/showcase-ifc-chosen";
 import { STEEL_DECKS } from "../src/seed/showcase-steel-decks";
@@ -30,7 +31,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { areaText, fittingBody, drawingCaps, activeClassRegistry, crossCheckUnderlayPair, openingReviewSchedule, resolveLatestUnderlay, spaceRoleOf, openingBottomOffsetMm, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetIndexCheck, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { areaText, fittingBody, elementInkIn, type ViewElement, drawingCaps, activeClassRegistry, crossCheckUnderlayPair, openingReviewSchedule, resolveLatestUnderlay, spaceRoleOf, openingBottomOffsetMm, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetIndexCheck, sheetProof, setProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementsAabb, insideBox, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveGeometry, resolveSymbol, planSymbolResize, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -273,6 +274,15 @@ describe("createShowcaseDemoModel", () => {
       expect(sheetProof(sheet, SET_PROOF.sheetId, options).findings).toEqual([]);
       const set = setProof(sheet, { sheetIds: [SET_PROOF.sheetId], projectName: "Showcase" });
       expect(set.findings.map((f) => [f.kind, f.ids[0]])).toEqual([["callout_unresolved", "co-g036-stair"], ["callout_unresolved", "co-g036-removed"]]);
+    }
+  });
+
+  it("prints the G-038 schedule review within ANSI B in both unit systems", () => {
+    for (const sheet of [model, showcaseInUnits(model, "metric")]) {
+      const options = { projectName: "Showcase" };
+      const svg = sceneToSvg(buildSheetSceneFor(sheet, SCHEDULE_REVIEW.sheetId, options));
+      for (const text of ["10 OF 11 CHECKED CELLS AGREE", ">NOT ITS TYPE'S<", ">NOT PRINTED<", ">NOTHING STORED<", ">1.5-HOUR<", ">45-MINUTE<"]) expect(svg).toContain(text);
+      expect(sheetProof(sheet, SCHEDULE_REVIEW.sheetId, options).findings).toEqual([]);
     }
   });
 
@@ -1956,6 +1966,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-609",
       "FP-611",
       "FP-612",
+      "FP-613",
       "FP-614",
       "G-011",
       "G-012",
@@ -1974,6 +1985,7 @@ describe("createShowcaseDemoModel", () => {
       "G-034",
       "G-035",
       "G-036",
+      "G-038",
       "G-057",
       "G-058",
       "G-059",
@@ -2221,11 +2233,13 @@ describe("createShowcaseDemoModel", () => {
       "P-149",
       "P-150",
       "P-151",
+      "P-152",
       "P-153",
       "P-155",
       "P-156",
       "P-157",
       "P-158",
+      "P-159",
       "P-160",
       "P-161",
       "P-162",
@@ -2414,6 +2428,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-611") {
         const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
         for (const mark of ["SP-1", "SP-2", "SP-3", "SP-4"]) expect(labels).toContain(mark);
+      } else if (sh.number === "FP-613") {
+        const ink = (viewId: string, id: string) => elementInkIn(model, model.elements[viewId] as ViewElement, model.elements[id]!);
+        expect(["fp613-evac", "fp613-co"].map((id) => ink("view-fp613-grey", id).rule)).toEqual(["discipline", "discipline"]);
+        expect(["fp613-evac", "fp613-co"].map((id) => ink("view-fp613-ink", id).rule)).toEqual(["full_ink", "discipline"]);
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-612") {
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
@@ -3144,6 +3162,9 @@ describe("createShowcaseDemoModel", () => {
         // Three printed tables: unit types checked against IECC 2021 C403, the open items, and the values for COMcheck.
         expect(scene.primitives.length).toBeGreaterThan(200);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC VALUES TO TYPE INTO COMCHECK");
+      } else if (sh.number === SCHEDULE_REVIEW.number) {
+        // A four-row schedule, its review and a note, no plans.
+        expect(scene.primitives.length).toBeGreaterThan(70);
       } else if (sh.number === "M-306") {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -3279,10 +3300,14 @@ describe("createShowcaseDemoModel", () => {
         // Four short synthetic drains and one note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p151-angles")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-152") {
+        // Three short synthetic drains and one note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p152-line-codes")).toBe(true);
       } else if (sh.number === "P-161") {
         // One small section and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p161-equipment-connectors")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+        expect(sheetProof(showcaseInUnits(model, "metric"), sh.id).findings).toEqual([]);
       } else if (sh.number === "P-163") {
         // Two tanks, their drains and a note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p163-drain-direction")).toBe(true);
@@ -3304,6 +3329,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-158") {
         // One small plan and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p158-horizontal-branches")).toBe(true);
+      } else if (sh.number === "P-159") {
+        // One small section and its note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p159-stack-tie-ins")).toBe(true);
       } else if (sh.number === "P-157") {
         // Two plans of one room and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p157-hide-categories")).toBe(true);
@@ -4509,7 +4537,7 @@ describe("createShowcaseDemoModel", () => {
     expect(headings.slice(0, 2)).toEqual(["MARK", "KIND"]);
     // The schedule covers all 39 campus foundations and the four S-501 pads.
     expect(rows).toHaveLength(43);
-    for (const id of [...SHOWCASE_PRECAST_BAY_IDS.footings, ...SHOWCASE_STEEL_BAY_IDS.footings, ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...POST_ON_BEAM_IDS.footings, ...RAFTER_PLATES_IDS.footings, ROOF_FRAMING_IDS.strip, ...STRUCTURAL_ANNOTATION_FOOTINGS, DOUBLE_TEE_TROUGH_IDS.footing, ...FOUNDATION_ANCHORS_IDS.footings, DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...Object.values(FOUNDATION_TYPES_ELEMENTS).flat(), PAD_DESIGN_FOOTING, PAD_HSS_FOOTING, ...STEM_WALLS_FOOTINGS.map((f) => f.id), ...GRAVITY_TRANSFER_IDS.footings, ...LATERAL_SHOWCASE_IDS.footings, ...RESIDENTIAL_DESIGN_IDS.footings, ...SLOPED_FOOTINGS, ...HOUSE_IDS.footings, ...MASONRY_IDS.footings, ...MASONRY_SUPPORTS_IDS.footings, ...FOUNDATION_LAYOUT_IDS.footings]) expect(elementIds.flat()).not.toContain(id);
+    for (const id of [...SHOWCASE_PRECAST_BAY_IDS.footings, ...SHOWCASE_STEEL_BAY_IDS.footings, ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...POST_ON_BEAM_IDS.footings, ...RAFTER_PLATES_IDS.footings, ROOF_FRAMING_IDS.strip, ROOF_FRAMING_IDS.ridgeStrip, ROOF_FRAMING_IDS.northStrip, ...STRUCTURAL_ANNOTATION_FOOTINGS, DOUBLE_TEE_TROUGH_IDS.footing, ...FOUNDATION_ANCHORS_IDS.footings, DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...Object.values(FOUNDATION_TYPES_ELEMENTS).flat(), PAD_DESIGN_FOOTING, PAD_HSS_FOOTING, ...STEM_WALLS_FOOTINGS.map((f) => f.id), ...GRAVITY_TRANSFER_IDS.footings, ...LATERAL_SHOWCASE_IDS.footings, ...RESIDENTIAL_DESIGN_IDS.footings, ...SLOPED_FOOTINGS, ...HOUSE_IDS.footings, ...MASONRY_IDS.footings, ...MASONRY_SUPPORTS_IDS.footings, ...FOUNDATION_LAYOUT_IDS.footings]) expect(elementIds.flat()).not.toContain(id);
     expect(elementIds.flat()).not.toContain(ROUTE_PROPOSALS.footingId);
     expect(rows.filter((row) => row[1] === "Pad")).toHaveLength(42);
     const entry = (id: string) => rows[elementIds.findIndex((ids) => ids.includes(id))]?.slice(0, 2);
@@ -4653,6 +4681,12 @@ describe("createShowcaseDemoModel", () => {
     }
     expect(lp.footings.find(f => f.id === ROOF_FRAMING_IDS.strip)?.columnIds.slice().sort()).toEqual([...ROOF_FRAMING_IDS.posts].sort());
     bay.add(ROOF_FRAMING_IDS.strip);
+    // The ridge and north strips take roof reactions in S-610's transfer study.
+    // Neither supports a column in the campus column-load model.
+    for (const id of [ROOF_FRAMING_IDS.ridgeStrip, ROOF_FRAMING_IDS.northStrip]) {
+      expect(lp.footings.find(f => f.id === id)?.columnIds).toEqual([]);
+      bay.add(id);
+    }
     // P-149 deliberately routes around a column on its own pad. Verify that
     // load path separately so it cannot hide a missing campus member.
     const { columnId, footingId } = ROUTE_PROPOSALS;
@@ -5042,8 +5076,9 @@ describe("createShowcaseDemoModel", () => {
       .map((v) => v.id);
     // S-617's coordination plan and the views of S-627, S-649 and S-650 have none on purpose: a view for one discipline leaves out every other trade's runs.
     // G-934's plan has none either: it is the plan an IFC import makes, which shows every trade.
+    // P-152's plan has none: it shows a condensate (mechanical) and a sanitary (plumbing) pipe together.
     // G-987's Building B installed-status plan shows shell and MEP stages together across trades.
-    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3", "view-s649-plan", "view-s649-drawn", "view-s649-moved", "view-s650-joists", "view-s650-wall", "view-g934-ifc-import-checks-plan", "view-plan-b-install-status"]);
+    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3", "view-s649-plan", "view-s649-drawn", "view-s649-moved", "view-s650-joists", "view-s650-wall", "view-p152-line-codes", "view-g934-ifc-import-checks-plan", "view-plan-b-install-status"]);
 
     // Verify new-feature showcase coverage:
     // 1. Live feeder kVA demand load tags enabled on both One-Line diagrams (#168)

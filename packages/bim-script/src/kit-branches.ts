@@ -73,18 +73,21 @@ import { ScriptBuildError, onWorkingIfAny, recordBranchAction, recordCoordinatio
 export { ScriptBuildError };
 
 const accessGrant = z.enum(["none", "view", "edit"]);
+const organizationShare = { organization: z.uuid(), previous: accessGrant, grant: accessGrant };
 export const modelAccessScriptRef = { key: "host.model-access", version: "1" } as const;
 export const modelAccessIdSchema = z.string().regex(/^[a-z0-9-]{1,120}$/);
 const forkRevision = z.int().nonnegative();
-const forkRecipient = {
+const forkReply = { requestId: z.uuid(), revision: forkRevision };
+const directShare = {
   recipientId: modelAccessIdSchema,
   grantId: modelAccessIdSchema,
-  revision: forkRevision,
 };
+const forkRecipient = { ...directShare, revision: forkRevision };
 /** Values for host.model-access. Ownership and current membership are checked by the host. */
 export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
   z.strictObject({ action: z.literal("inbox") }),
+  z.strictObject({ action: z.literal("forkRequests") }),
   z.strictObject({ action: z.literal("outgoing") }),
   z.strictObject({
     action: z.literal("invite"),
@@ -94,6 +97,10 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("cancelInvite"), invitationId: z.uuid() }),
   z.strictObject({ action: z.literal("answerInvite"), invitationId: z.uuid(), answer: z.enum(["accept", "decline"]) }),
   z.strictObject({ action: z.literal("forkStatus") }),
+  z.strictObject({ action: z.literal("requestFork"), grantId: modelAccessIdSchema, revision: forkRevision }),
+  z.strictObject({ action: z.literal("cancelForkRequest"), ...forkReply }),
+  z.strictObject({ action: z.literal("approveForkRequest"), ...forkReply }),
+  z.strictObject({ action: z.literal("declineForkRequest"), ...forkReply }),
   z.strictObject({ action: z.literal("allowFork"), ...forkRecipient }),
   z.strictObject({ action: z.literal("stopFork"), ...forkRecipient, permissionId: z.uuid() }),
   z.strictObject({
@@ -109,14 +116,22 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
     requestId: z.uuid(),
     name: z.string().trim().min(1).max(120),
     start: z.enum(["blank", "sample"]),
+    ownership: z.enum(["personal", "company"]).optional(),
     organization: z.uuid().optional(),
     grant: z.enum(["view", "edit"]).optional(),
-  }).refine(r => (r.organization === undefined) === (r.grant === undefined),
-    "Supply both organization and grant, or leave both out to create a private model."),
+  }).refine(r => r.ownership !== "company" || r.grant !== "view",
+    "Company ownership requires edit access.")
+    .refine(r => r.ownership === "company" || (r.organization === undefined) === (r.grant === undefined),
+      "To share a personal model, supply both organization and grant. To choose a company owner, set ownership to company."),
+  z.strictObject({ action: z.literal("share"), ...organizationShare }),
+  z.strictObject({ action: z.literal("companyStatus") }),
+  z.strictObject({ action: z.literal("adoptCompany"), organization: z.uuid() }),
+  z.strictObject({ action: z.literal("offerCompany"), organization: z.uuid(), grantId: modelAccessIdSchema, active: z.boolean() }),
+  z.strictObject({ action: z.literal("companyShare"), ...organizationShare }),
   z.strictObject({
-    action: z.literal("share"),
-    organization: z.uuid(),
-    previous: accessGrant,
+    action: z.literal("personalShare"),
+    ...directShare,
+    previous: z.enum(["view", "edit"]),
     grant: accessGrant,
   }),
 ]);
@@ -581,6 +596,7 @@ export const branches = {
   },
 
   /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox.
+   * Read forkStatus on the original for your direct share or pending requests.
    * Use forkStatus on your copy to read upstream revisions through the host. */
   modelAccess(_ctx: ScriptContext, request: ModelAccessRequest, modelId = "new"): ModelAccessCall {
     const result = modelAccessRequestSchema.safeParse(request);
@@ -592,9 +608,9 @@ export const branches = {
     if (values.action === "create" && modelId !== "new") {
       throw new ScriptBuildError('Use model id "new" to create a model.');
     }
-    const inbox = values.action === "inbox" || values.action === "answerInvite";
+    const inbox = values.action === "inbox" || values.action === "answerInvite" || values.action === "forkRequests";
     if (inbox && modelId !== "new") {
-      throw new ScriptBuildError('Use model id "new" for your invitation inbox and replies.');
+      throw new ScriptBuildError('Use model id "new" for invitations, replies and the fork request inbox.');
     }
     if (!modelAccessIdSchema.safeParse(modelId).success || (modelId === "new" && !inbox && values.action !== "status" && values.action !== "create")) {
       throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');

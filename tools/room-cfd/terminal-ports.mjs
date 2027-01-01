@@ -26,6 +26,11 @@ export function compilePorts(terminals,dimensionsM,widths) {
   if (new Set(list.map(t => t.id)).size !== list.length ||
       Math.abs(list.reduce((s,p) => s+sign(p)*p.flowM3s,0)) > 1e-10 ||
       !list.some(supply) || list.every(supply)) throw Error("Check terminal identities and balance supply against return and exhaust.");
+  return portGeometry(list,dimensionsM,widths);
+}
+
+export function portGeometry(list,dimensionsM,widths) {
+  if (list.length>24 || new Set(list.map(p=>p.id)).size!==list.length) throw Error("Use at most 24 distinct ports including opening bands.");
   const lines = widths.map(axis => {
     const edges = [0];
     for (const w of axis) edges.push(edges.at(-1)+w);
@@ -145,11 +150,14 @@ export async function terminalBudget(cwd,ports,start,dt,steps) {
       diffusiveJ -= q[i]*dt;
       advectiveJ -= 1005*(thermal[i]-293.15*kgS)*dt;
     }
-    records.push({id:p.id,kind:p.kind,patch:p.patch,areaM2:p.areaM2,massKg,advectiveJ,diffusiveJ,
+    records.push({id:p.id,kind:p.band ? "opening" : p.kind,patch:p.patch,areaM2:p.areaM2,massKg,advectiveJ,diffusiveJ,
       heatJ:advectiveJ+diffusiveJ,temperatureK:p.flowM3s === 0 ? null : 293.15-advectiveJ/(1005*massKg)});
   }
   const netJ = records.reduce((s,p) => s+p.heatJ,0);
   const imbalanceKg = records.reduce((s,p) => s+p.massKg,0);
   if (!Number.isFinite(netJ+imbalanceKg) || Math.abs(imbalanceKg)>1e-6*dt*steps) throw Error("Unbalanced terminal measurements.");
-  return {records,netJ,imbalanceKg};
+  const bands = records.filter(p=>p.kind==="opening");
+  const openingJ = bands.reduce((s,p)=>s+p.heatJ,0);
+  if (Math.abs(bands.reduce((s,p)=>s+p.massKg,0))>1e-6*dt*steps) throw Error("Unbalanced opening measurements.");
+  return {records,netJ,imbalanceKg,...(bands.length && {openingJ})};
 }
