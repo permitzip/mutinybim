@@ -1,7 +1,7 @@
 import { isReadonlyArray } from "../../is-readonly-array";
 import { drawingCaps, withDrawingCapitals } from "../../annotation/drawing-caps";
 import { paperTextWidth } from "../../annotation/text-layout";
-import { formatScheduleCell, isCutSheetColumn } from "../cell-links";
+import { isCutSheetColumn, isLiteralScheduleCell } from "../cell-links";
 import { fieldProviderRegistry } from "../../fields/providers";
 import { fieldText, type FieldOptions } from "../../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../../fields/template";
@@ -205,8 +205,7 @@ export function fitSingleLineList(form: EvaluatedForm, def: FormScheduleDefiniti
   if (![form.title, ...form.notes, ...form.header.flatMap(f => [f.label,f.value]), ...g.headings].every(text))
     return fail("Use one line for all schedule text");
   for (const field of form.header) {
-    const shown = formatScheduleCell(field.value,{heading:field.label});
-    if (isCutSheetColumn(null,field.label) || shown.text !== field.value || shown.href)
+    if (isCutSheetColumn(null,field.label) || !isLiteralScheduleCell(field.value))
       return fail("Use plain text for schedule header");
   }
   // A form can be cached before the drawing writer sets its capitals scope.
@@ -225,8 +224,7 @@ export function fitSingleLineList(form: EvaluatedForm, def: FormScheduleDefiniti
       if (!text(value)) return fail("Use one line for " + heading);
       // The shared paper renderer interprets some stored cells as hyperlinks;
       // these IDs and provenance text must print literally, never as Cut Sheet.
-      const shown = formatScheduleCell(value,{columnKey,heading});
-      if (shown.text !== value || shown.href) return fail("Use plain text for " + heading);
+      if (!isLiteralScheduleCell(value)) return fail("Use plain text for " + heading);
       need = Math.max(need, width(value, t));
     }
     need = Math.ceil((need + 2 * pad) * 100) / 100;

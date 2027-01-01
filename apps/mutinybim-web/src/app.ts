@@ -89,7 +89,7 @@ import { PermissionProposals } from "./permission-proposals";
 import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assistant-permissions";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessRequestSchema } from "@permitzip/bim-script";
-import { accessPanel, companyAction, companyInventory, creationLimit, resolveAudience } from "./company-access";
+import { accessPanel, companyAction, companyInventory, ownerSettingsAction, creationLimit, resolveAudience } from "./company-access";
 import { modelAccessActions, ModelAccessRefusal, type ForkAction } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { accountModelLimit, localScriptHost, meetingRelayAnswer, reservationLimit, type OAuthProviderConfig, type WebConfig } from "./config";
@@ -2630,6 +2630,18 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const action = form.get("action");
         const team = form.get("team") ?? "";
         const id = form.get("id") ?? "";
+        if (action === "ownerSettings") {
+          const mode = form.get("ownerRecovery");
+          const parsed = modelAccessRequestSchema.safeParse({ ...Object.fromEntries(form),
+            ownerRecovery: mode === "true" ? true : mode === "false" ? false : null });
+          if (!parsed.success || parsed.data.action !== "ownerSettings") {
+            throw new Refusal(400, "Check the primary owner and recovery policy in Organizations.");
+          }
+          await ownerSettingsAction(db, user, parsed.data, true, async () => {
+            if ((await sessionUser(req))?.id !== user.id) throw new Refusal(404, NOT_YOURS);
+          });
+          return redirect(res, `/organizations#org-${parsed.data.organization}`);
+        }
         let change: OrganizationChange;
         if (action === "create") {
           const name = oneLine(form.get("name") ?? "", 81);
@@ -3075,7 +3087,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const input = modelAccessRequestSchema.safeParse(fields.action === "offerCompany" && ["true", "false"].includes(fields.active ?? "")
         ? { ...fields, active: fields.active === "true" } : fields);
       if (!input.success || (input.data.action !== "offerCompany" && input.data.action !== "companyShare" && input.data.action !== "adoptCompany" &&
-          input.data.action !== "requestRecovery" && input.data.action !== "decideRecovery" && input.data.action !== "personalShare")) throw new Refusal(400, "Reopen Share and check the requested change.");
+          input.data.action !== "recoverCompany" && input.data.action !== "requestRecovery" && input.data.action !== "decideRecovery" && input.data.action !== "personalShare")) throw new Refusal(400, "Reopen Share and check the requested change.");
       const model = companyRoute[1];
       await companyAction(db, user, model, input.data, true, async () => {
         if ((await sessionUser(req))?.id !== user.id) throw new Refusal(404, NOT_YOURS);

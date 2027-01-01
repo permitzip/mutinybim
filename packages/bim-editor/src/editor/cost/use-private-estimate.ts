@@ -32,13 +32,14 @@ export function estimateAccess({
 type Port = EditorDataHost['privateEstimate']
 interface Snapshot {
   port: Port
+  scope: string
   branch: string
   book: PrivatePriceBook | null
   unavailable: boolean
 }
 
 /** Only the current host can authorize the read. Never report response bodies or validation errors. */
-export function usePrivateEstimate(port: Port, branch: string | null) {
+export function usePrivateEstimate(port: Port, branch: string | null, scope: string) {
   const [snapshot, set] = useState<Snapshot | null>(null)
   useEffect(() => {
     if (!port || !branch) {
@@ -56,7 +57,7 @@ export function usePrivateEstimate(port: Port, branch: string | null) {
     }
     const failure = () => {
       revision = undefined
-      set({ port, branch, book: null, unavailable: true })
+      set({ port, scope, branch, book: null, unavailable: true })
     }
     const refresh = async () => {
       if (document.hidden) {
@@ -84,7 +85,7 @@ export function usePrivateEstimate(port: Port, branch: string | null) {
         const result = privateEstimateAnswer.safeParse(raw)
         if (!result.success) return failure()
         revision = result.data.revision
-        set({ port, branch, book: result.data.book, unavailable: false })
+        set({ port, scope, branch, book: result.data.book, unavailable: false })
       } catch {
         if (!request.signal.aborted) failure()
       } finally {
@@ -104,6 +105,6 @@ export function usePrivateEstimate(port: Port, branch: string | null) {
       window.removeEventListener('focus', poll)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [port, branch])
-  return snapshot && snapshot.port === port && snapshot.branch === branch ? snapshot : null
+  }, [port, branch, scope])
+  return snapshot && snapshot.scope === scope && snapshot.port === port && snapshot.branch === branch ? snapshot : null
 }

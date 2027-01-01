@@ -1269,6 +1269,7 @@ plumbing.acidNeutralization :: acidNeutralization(ctx: ScriptContext, spec: Acid
 plumbing.acidNeutralizationBlock :: acidNeutralizationBlock(ctx: ScriptContext, spec: AcidNeutralizationBlockSpec): AcidNeutralizationBlockResult
 plumbing.boosterPumpSizing :: boosterPumpSizing(ctx: ScriptContext, spec: BoosterPumpSizingSpec): BoosterPumpSizingRun
 plumbing.boosterPumpSizingBlock :: boosterPumpSizingBlock(spec: BoosterPumpSizingSpec): BoosterPumpSizingBlockResult
+plumbing.compareWetCases :: compareWetCases(ctx: ScriptContext, spec: WetCasesSpec): WetCasesReport
 plumbing.compressedAirLoop :: compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport
 plumbing.compressedAirReceiver :: compressedAirReceiver(ctx: ScriptContext, spec: CompressedAirReceiverSpec): CompressedAirReceiverResult
 plumbing.compressedAirReceiverBlock :: compressedAirReceiverBlock(ctx: ScriptContext, spec: CompressedAirReceiverBlockSpec): CompressedAirReceiverBlockResult
@@ -1531,6 +1532,7 @@ structural.designWallHeader :: designWallHeader(ctx: ScriptContext, spec: WallHe
 structural.designWallStud :: designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo
 structural.equipmentMass :: equipmentMass(ctx: ScriptContext, partId: string): Measure | null
 structural.equipmentWeight :: equipmentWeight(input: EquipmentWeightInput): EquipmentWeightResult
+structural.exportShearPlateFabrication :: exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport
 structural.findConnectors :: findConnectors(ctx: ScriptContext, filter?: ConnectorProductFilter): ConnectorProductInfo[]
 structural.findWoodProducts :: findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]
 structural.fireBlocking :: fireBlocking(ctx: ScriptContext, spec: FireBlockingSpec): string

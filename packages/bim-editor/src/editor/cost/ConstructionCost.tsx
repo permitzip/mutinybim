@@ -18,7 +18,7 @@ import { useModelSelector } from '../use-model-selector'
 import { selectModel, type ModelStore } from '../model-store'
 import type { MeetRoom } from '../meet/room'
 import { PrivateBreakdown } from './PrivateBreakdown'
-import { usePrivateEstimate } from './use-private-estimate'
+import { useLinkedEstimate } from './LinkedEstimate'
 import { LocalBookInput } from './LocalBookInput'
 import { CostCard, formattedTotal } from './CostCard'
 
@@ -40,8 +40,6 @@ type Basis = 'lump' | 'ft2' | 'm2'
 interface Props {
   store: ModelStore
   projectId: string
-  branch?: string | null
-  opening?: boolean
   room: MeetRoom | null
 }
 function cents(value: string) {
@@ -72,11 +70,10 @@ function Send({ room, estimate }: { room: MeetRoom; estimate: MeetingEstimate })
   )
 }
 
-export function ConstructionCost({ store, projectId, room, branch = 'main', opening = false }: Props) {
+export function ConstructionCost({ store, projectId, room }: Props) {
   const [open, show] = useState(false)
-  const { costSource: port, privateEstimate } = useEditorHost().data
-  const snapshot = usePrivateEstimate(privateEstimate, branch)
-  const linked = opening ? null : snapshot
+  const port = useEditorHost().data.costSource
+  const linked = useLinkedEstimate()
   const [automatic, follow] = useState(true)
   const api = useMemo(() => priceBooksApiFrom(port), [port])
   const [books, list] = useState<readonly PriceBookSummary[]>([])
@@ -89,7 +86,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main', open
   const [manual, set] = useState<Record<Basis, Rates>>({ lump: {}, ft2: {}, m2: {} })
   const rates = manual[basis]
   const following = automatic && !picked && !local
-  const waiting = following && !!privateEstimate && (opening || (!!branch && !linked))
+  const waiting = following && !!linked?.waiting
   const linkedBook = following ? linked?.book : null
   const privateBook = local ?? linkedBook
   const selected = privateBook ?? book
@@ -106,6 +103,11 @@ export function ConstructionCost({ store, projectId, room, branch = 'main', open
   const amount = area || (measured > 0 ? String(Number(measured.toFixed(2))) : '')
   const takeoff = useMemo(() => {
     if (!selected) return null
+    if (linkedBook) {
+      const result = linked?.result
+      if (!result || linked?.model !== model) return 'Waiting for the model…'
+      return typeof result === 'string' ? result : result.estimate
+    }
     if (!model) return 'Waiting for the model…'
     try {
       const priced = 'book' in selected ? priceWithBook(model, selected) : pricePrivateBook(model, selected)
@@ -113,7 +115,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main', open
     } catch {
       return 'Could not price this book. Check the phase, amounts and units.'
     }
-  }, [model, selected])
+  }, [model, selected, linked, linkedBook])
   const result = useMemo<MeetingEstimate | string>(() => {
     try {
       if (waiting) return 'Loading estimate…'

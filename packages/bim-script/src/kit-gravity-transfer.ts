@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, UnitSystem } from "@permitzip/bim-kernel";
 import {
-  forceSum, GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, gravityTransferOf, gravityTransferPlacement, gravityTransferSets, isFloorFraming, isGravityTransfer, isRoofFraming, cfsDeckKind, LOAD_SOURCE_MAX, readTransferSettings, reviewValues,
+  forceSum, GRAVITY_TRANSFER_CATEGORY, GRAVITY_TRANSFER_CLASS, gravityTransferOf, gravityTransferPlacement, gravityTransferSets, isFloorFraming, isGravityTransfer, isRoofFraming, cfsDeckKind, LOAD_SOURCE_MAX, patternedSupports, readTransferSettings, reviewValues,
   transferSettingValues, type CaseForces, type StatedAddedLoad, type Target, type TransferCase,
 } from "@permitzip/bim-pack-structural";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -89,6 +89,8 @@ export interface GravityTransferInfo {
   /** Trusses, with the reactions their supplier states. */
   readonly trusses: readonly { readonly part: string; readonly mark: string; readonly bearings: readonly { readonly id: string; readonly on: string; readonly reaction: TransferForces }[] }[];
   readonly posts: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces }[];
+  /** Each support that carries more with live load left off another span of a continuous or cantilevered member. Designs use this load. Empty where there are none. */
+  readonly patterned: readonly { readonly kind: "wall" | "post" | "header" | "pack" | "foundation" | "handoff"; readonly id: string; readonly label: string; readonly heaviest: TransferForces }[];
   readonly foundations: readonly { readonly id: string; readonly reaction: TransferForces; readonly from: readonly string[] }[];
   readonly handedOff: readonly { readonly id: string; readonly load: TransferForces; readonly from: readonly string[] }[];
   readonly missing: readonly { readonly from: string; readonly why: string; readonly load: TransferForces }[];
@@ -163,6 +165,7 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
     })),
     trusses: r.trusses.map((t) => ({ part: t.id, mark: t.label, bearings: t.bearings.map((b) => ({ id: b.id, on: targetName(b.target), reaction: forces(b.load) })) })),
     posts: r.posts.map((p) => ({ id: p.id, label: p.label, carries: forces(p.load) })),
+    patterned: patternedSupports(r, read.heaviest).map((p) => ({ kind: p.kind, id: p.id, label: p.label, heaviest: forces(p.heaviest) })),
     foundations: r.foundations.map((f) => ({ id: f.id, reaction: forces(f.load), from: f.from })),
     handedOff: r.handoffs.map((h) => ({ id: h.id, load: forces(h.load), from: h.from })),
     missing: r.missing.map((m) => ({ from: m.from, why: m.why, load: forces(m.load) })),
