@@ -245,6 +245,22 @@ describe("cdp-browser-driver: unit tests with mocked CDP transport (#3508)", () 
     }
   });
 
+  it("preserves an initial navigation refusal when profile cleanup also fails", async () => {
+    const transport = new MockCdpTransport();
+    const cleanup = jest.fn().mockRejectedValue(new Error("Profile still busy"));
+    await expect(createCdpBrowserDriver({
+      transport,
+      allowedHosts: DEFAULT_ALLOW_LIST,
+      initialUrl: "https://outside.invalid/",
+      onCloseCleanup: cleanup,
+    })).rejects.toMatchObject({
+      name: "BrowserDriverGuardError",
+      cause: expect.objectContaining({ message: "Browser cleanup failed." }),
+    });
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(transport.closed).toBe(true);
+  });
+
   it("shares a single cleanup across concurrent and repeated closes", async () => {
     const transport = new MockCdpTransport();
     const cleanup = jest.fn().mockRejectedValue(new Error("Profile still busy"));

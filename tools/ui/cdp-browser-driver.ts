@@ -1707,8 +1707,10 @@ export async function createCdpBrowserDriver(
   if (options.initialUrl !== undefined) {
     const initialOutcome = await driver.navigate(options.initialUrl);
     if (initialOutcome.decision === "refuse") {
-      await driver.close();
-      throw new BrowserDriverGuardError(initialOutcome.code, initialOutcome.message);
+      await closeDriverInternal(initialOutcome.code);
+      const refusal = new BrowserDriverGuardError(initialOutcome.code, initialOutcome.message);
+      if (cleanupError) refusal.cause = cleanupError;
+      throw refusal;
     }
   }
 
@@ -1923,7 +1925,12 @@ export async function launchHardenedCdpDriver(
     });
   } catch (err) {
     await transport?.close().catch(() => {});
-    await cleanup();
+    // A failed launch can already have closed the driver. Do not replace the
+    // navigation refusal with the same rejected cleanup promise on the way out.
+    await cleanup().catch((cause: unknown) => {
+      if (!(err instanceof BrowserDriverGuardError)) throw cause;
+      err.cause ??= cause;
+    });
     throw err;
   }
 }
