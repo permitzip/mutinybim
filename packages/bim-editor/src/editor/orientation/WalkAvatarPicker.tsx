@@ -9,11 +9,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel
 /** Older viewers and test doubles lack some of these. */
 export type AvatarViewer = Partial<Pick<ModelViewer3D, 'avatarChoices' | 'wearAvatar' | 'avatarNow' | 'avatarPlainHere' | 'onAvatarsChange'>>
 
-/** The part type this person last chose to walk as, on this device, or `PLAIN_PERSON`. It applies in any model that has it. */
+/** Who this person last chose to walk as, on this device: a part type, a low-poly worker, or the `PLAIN_PERSON` of before. It applies in any model that has it. */
 const STORAGE_KEY = 'mutinybim:walk-avatar:v1'
 /** As long as an id may be when others are told it (`presenceSchema`). */
 const MAX_ID = 200
 const DEFAULT = 'default'
+/** `PLAIN_PERSON` of the viewer, which this page's own code doesn't load. */
+const PLAIN_BEFORE = ''
 /** A row's value in the menu. An id may be any word, `default` too. */
 const rowOf = (id: string) => `id:${id}`
 
@@ -51,7 +53,8 @@ export function WalkAvatarPicker({ viewer }: { viewer: AvatarViewer }) {
     return viewer.onAvatarsChange?.(look)
   }, [viewer])
   if (!viewer.avatarChoices || !viewer.wearAvatar) return null
-  const worn = choices.find((c) => c.id === chosen)
+  // Whoever chose the plain figure of before is one of the low-poly workers now.
+  const worn = choices.find((c) => c.id === (chosen === PLAIN_BEFORE ? now : chosen))
   const wear = (value: string) => {
     const id = value === DEFAULT ? null : value.slice(rowOf('').length)
     setChosen(id)
@@ -82,7 +85,7 @@ export function WalkAvatarPicker({ viewer }: { viewer: AvatarViewer }) {
         <DropdownMenuGroup>
           <DropdownMenuLabel>Avatar</DropdownMenuLabel>
           {viewer.avatarPlainHere?.() && (
-            <p className="px-2 pb-1.5 text-xs text-muted-foreground">This computer can’t draw this avatar, so you see the plain person. Others may see it in full.</p>
+            <p className="px-2 pb-1.5 text-xs text-muted-foreground">This computer can’t draw this avatar, so you see a low-poly worker instead. Others may see it in full.</p>
           )}
           <DropdownMenuRadioGroup value={worn ? rowOf(worn.id) : DEFAULT} onValueChange={wear}>
             <DropdownMenuRadioItem value={DEFAULT}>{given ? `Default: ${given.name}` : 'Default person'}</DropdownMenuRadioItem>

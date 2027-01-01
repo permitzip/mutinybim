@@ -8851,7 +8851,7 @@ export default defineScript({
       weld: { type: "fillet_both_sides", size: inch(5 / 16) },
       beamEndGap: inch(0.5),
       drawingUnits: "feet_inches",
-      paper: "ANSI-B",
+      paper: "ARCH-D",
     });
 
     // 3. What was made, what was checked and what wasn't.
@@ -8861,6 +8861,202 @@ export default defineScript({
     ctx.report("Warnings", report.warnings);
     ctx.report("Not covered", report.notCovered);
     ctx.label("B1: shear plate files, NOT FOR FABRICATION");
+  },
+});
+```
+
+## One-story steel frame: shop and erection drawings, machine files, 3D model and lists, not for fabrication
+
+Models 15 members in two bays: W10X33 columns, W18X35 girders to their flanges, W12X26 beams to their webs and fillers to the girders. Lists the 18 joints and what each needs with structural.checkSteelFrameFabrication, assigns a single-plate design to each by its position, copes one filler and puts a base plate under each column. Then writes a check print in one ZIP with structural.exportSteelFrameFabrication: piece, assembly, erection, field connection and anchor rod drawings, NC1 and DXF files, a 3D model, lists, registers and a job manifest. Run again on the saved steel, it gives out an issue that the model keeps, and structural.steelFrameIssues lists the earlier ones. The connection sizes and hardware are made up for the example and were not designed.
+
+Run it: `npm run example -- steel-frame-fabrication`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-frame-fabrication.ts`](../../packages/bim-script/examples/steel-frame-fabrication.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop and erection files for a one-story steel frame. NOT FOR FABRICATION.
+ *
+ * The members and grid lines come from the model. The connection designs, which one goes where, and the shop's preferences are stated
+ * here. The first check lists every joint and what it needs. The sizes and the hardware are made up to show the files. Nobody
+ * designed them, and no strength is checked.
+ *
+ * It works in two runs. The first models the steel and writes a check print with provisional marks. Once that steel is saved,
+ * the second finds it and gives out issue A, which the model then keeps. After a change, run it with another revision.
+ *
+ * Run it: `npm run example -- steel-frame-fabrication`.
+ */
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site", "struct.fabrication_issue"] },
+  parameters: {
+    revision: { type: "text", label: "Revision to give out", default: "A", maxLength: 3 },
+    date: { type: "text", label: "Date of this issue", default: "2026-12-30", maxLength: 10 },
+    note: { type: "text", label: "What it is for", default: "First issue", maxLength: 60 },
+  },
+  run(ctx, asked) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(1900 + 16 * x), y: ft(800 + 20 * y) });
+
+    // 1. The grid the drawings are set out from. A second run finds the steel by its marks.
+    const markOf = (values: unknown) => String((values as { readonly mark?: unknown } | undefined)?.mark ?? "");
+    const saved = new Map([...ctx.model.ofKind("beam"), ...ctx.model.ofKind("column")].map((e) => [markOf(e.values), String(e.id)])), again = saved.has("FX-C00");
+    if (!again) [0, 1, 2].forEach((x) => building.grid(ctx, { level, label: `F${x + 1}`, from: at(x, -0.3), to: at(x, 1.3) }));
+    if (!again) ["FA", "FB"].forEach((label, y) => building.grid(ctx, { level, label, from: at(-0.3, y), to: at(2.3, y) }));
+
+    // 2. The steel: two bays of 16 ft by 20 ft. A filler names the girders that carry it.
+    const columns = [0, 1, 2].flatMap((x) => [0, 1].map((y) => saved.get(`FX-C${x}${y}`) ?? building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(13), mark: `FX-C${x}${y}` })));
+    const beam = (mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>, values: Record<string, string> = {}) =>
+      saved.get(`FX-${mark}`) ?? building.beam(ctx, { level, from, to, section, grade: "A992", baseOffset: ft(12), mark: `FX-${mark}`, values });
+    const girders = [0, 1, 2].map((x) => beam(`G${x}`, "W18X35", at(x, 0), at(x, 1)));
+    const beams = [0, 1].flatMap((x) => [0, 1].map((y) => beam(`B${x}${y}`, "W12X26", at(x, y), at(x + 1, y))));
+    const fillers = [0, 1].map((x) => beam(`F${x}`, "W12X26", at(x, 0.5), at(x + 1, 0.5), { "struct.start_support": girders[x] ?? "", "struct.end_support": girders[x + 1] ?? "" }));
+
+    // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
+    // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
+    const common = {
+      kind: "single_plate", cope: "none", design, fastening,
+      plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
+      boltPitch: inch(3), boltVerticalEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5),
+    } as const;
+    const specifications: SteelFrameJob["specifications"] = {
+      column_flange: { ...common, support: "column_flange", plateWidth: inch(5), plateHeight: inch(12), boltRows: 4, boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(2.75), firstBoltBelowBeamTop: inch(4.25) },
+      column_web: { ...common, support: "column_web", plateWidth: inch(9), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(7), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      girder_web: { ...common, support: "girder_web", plateWidth: inch(8), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(6), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      // With its top corner cut away, a beam comes up to the girder's web on a shorter plate.
+      coped: {
+        ...common, support: "girder_web", cope: "top", copeLength: inch(3), copeDepth: inch(1.5), copeRadius: inch(0.5), plateWidth: inch(4.5), plateHeight: inch(8.5), boltRows: 3,
+        boltVerticalEdge: inch(1.25), boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(1.875), firstBoltBelowBeamTop: inch(3.125),
+      },
+      base: {
+        kind: "base_plate", design, modelFoot: "plate_underside", plateThickness: inch(0.75), plateLength: inch(15), plateWidth: inch(15), plateGrade: "A36", holeDiameter: inch(21 / 16),
+        rodDiameter: inch(0.75), rodGrade: "F1554 Gr 36", rodSpacingAlongDepth: inch(11), rodSpacingAcross: inch(11), rodProjection: inch(3), rodEmbedment: inch(12), groutThickness: inch(1.5),
+        washerSize: inch(2), washerThickness: inch(0.25), washerHole: inch(13 / 16), weldType: "fillet_all_around", weldSize: inch(0.25),
+        rodHardware: { nutsPerRod: 2, nutsUnderPlate: 1, nutGrade: "A563 A heavy hex", setting: "leveling nuts, test specification" },
+      },
+    };
+    const job = {
+      members: [...columns, ...girders, ...beams, ...fillers], specifications, columnBases: "in_this_job", bases: columns.map((column) => ({ column, specification: "base" })),
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
+      titleBlock: { project: "Steel frame example" },
+    } as const;
+
+    // 4. Every joint, found from the model. The rule that picks a design is this script's own: one for each position,
+    //    and the second filler coped.
+    const found = structural.checkSteelFrameFabrication(ctx, job);
+    ctx.report("Joints found", found.joints.map((j) => ({ joint: j.id, support: j.support, position: j.position, needs: j.reasons.join(". ") })));
+    const joints = found.joints.flatMap((j) => (j.position ? [{ beam: j.beam, end: j.end, specification: j.beam === fillers[1] ? "coped" : j.position }] : []));
+
+    // 5. The files, only if everything is ready. With `keepAs` the model keeps each issue: marks stay with their steel, a sheet
+    //    that did not change keeps its revision, and `changes` says what is different from the last one.
+    const issue = { revision: asked.revision, date: asked.date, note: asked.note };
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, ...(again ? { issue, keepAs: "Frame example" } : {}), output: "complete_job" });
+    if (again) ctx.report("Issues kept before this one", structural.steelFrameIssues(ctx, "Frame example").map((i) => `${i.revision}, ${i.date}: ${i.note}`));
+    ctx.report("Changes", report.changes?.members.filter((m) => m.change !== "unchanged") ?? "None to compare");
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Assemblies", report.assemblies);
+    ctx.report("Totals", report.totals);
+    ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Checks", report.checks.map((c) => c.check));
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel frame files, NOT FOR FABRICATION");
+  },
+});
+```
+
+## One steel piece of every family: channel, angles, tubes and a made-up wide flange, shop files, not for fabrication
+
+Models nine beams by their own outlines: a C and an MC channel, an equal and an unequal angle, rectangular, square and round tubes, a wide flange no catalog has and a tube with sharp corners. Writes one ZIP with structural.exportSteelFrameFabrication: a drawing for each, NC1 files for the eight whose corners are known, a 3D model, lists and registers. The export reads each shape from its outline. The sizes are typed in for the example.
+
+Run it: `npm run example -- mixed-profile-fabrication`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/mixed-profile-fabrication.ts`](../../packages/bim-script/examples/mixed-profile-fabrication.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop files for one piece of every steel family. NOT FOR FABRICATION.
+ *
+ * A channel, a miscellaneous channel, an equal and an unequal angle, a rectangular, a square and a round tube, and a wide flange no
+ * catalog has. Each is a beam with its own outline and a label. The export reads the shape from the outline: its kind, its sizes, its
+ * curves and how it lies. It knows no table of these sections. The sizes below are typed in for the example, so check them against
+ * your own steel tables before you use any.
+ *
+ * The last tube is drawn with sharp corners, as `building.hollowRectangle` draws one. Its real corners are not known, so it gets a
+ * drawing, a line in the lists and a solid in the 3D model, but no machine file, and `exceptions` says so.
+ *
+ * None of these beams is joined to anything here: `plainEnds` says their connections are not in this job.
+ *
+ * Run it: `npm run example -- mixed-profile-fabrication`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+type Point = readonly [number, number];
+/** A curve of radius r around a center, from one angle to another, in steps no eye or shop would see. */
+const arc = (x: number, y: number, r: number, from: number, to: number): Point[] => Array.from({ length: 13 }, (_, i) => { const a = ((from + ((to - from) * i) / 12) * Math.PI) / 180; return [x + r * Math.cos(a), y + r * Math.sin(a)]; });
+/** d deep, b wide, web tw, flange tf, fillet r. Its back stands on the member's line. */
+const channel = (d: number, b: number, tw: number, tf: number, r: number): Point[] => [[0, -d], [b, -d], [b, tf - d], ...arc(tw + r, tf - d + r, r, 270, 180), ...arc(tw + r, -tf - r, r, 180, 90), [b, -tf], [b, 0], [0, 0]];
+/** Long leg down, short leg on top, t thick, fillet r. The heel is on the member's line. */
+const angle = (long: number, short: number, t: number, r: number): Point[] => [[0, -long], [t, -long], ...arc(t + r, -t - r, r, 180, 90), [short, -t], [short, 0], [0, 0]];
+const wideFlange = (d: number, b: number, tw: number, tf: number, r: number): Point[] => {
+  const w = b / 2, m = tw / 2, low = tf - d;
+  return [[-w, -d], [w, -d], [w, low], ...arc(m + r, low + r, r, 270, 180), ...arc(m + r, -tf - r, r, 180, 90), [w, -tf], [w, 0], [-w, 0], [-w, -tf], ...arc(-m - r, -tf - r, r, 90, 0), ...arc(-m - r, low + r, r, 0, -90), [-w, low]];
+};
+/** A rectangle with rounded corners, its middle d/2 below the line. */
+const rounded = (d: number, b: number, r: number, middle: number): Point[] => { const x = b / 2 - r, y = d / 2 - r; return [...arc(x, middle + y, r, 0, 90), ...arc(-x, middle + y, r, 90, 180), ...arc(-x, middle - y, r, 180, 270), ...arc(x, middle - y, r, 270, 360)]; };
+/** The wall a tube is really made with, not its nominal one, and its outside corner. */
+const tube = (d: number, b: number, wall: number, corner: number) => ({ outline: rounded(d, b, corner, -d / 2), sectionHole: rounded(d - 2 * wall, b - 2 * wall, corner - wall, -d / 2) });
+const circle = (r: number, middle: number): Point[] => Array.from({ length: 72 }, (_, i) => [r * Math.cos((i * Math.PI) / 36), middle + r * Math.sin((i * Math.PI) / 36)]);
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic pieces. Nobody designed them, and they are not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const inches = (points: readonly Point[]) => points.map(([x, y]) => ({ x: inch(x), y: inch(y) }));
+
+    // 1. One piece of each family, 12 ft long, 3 ft apart. An outline is x to the left of the line and y up from it.
+    const shapes: readonly { readonly label: string; readonly outline: readonly Point[]; readonly sectionHole?: readonly Point[] }[] = [
+      { label: "C10X15.3", outline: channel(10, 2.6, 0.24, 0.436, 0.564) },
+      { label: "MC10X22", outline: channel(10, 3.32, 0.29, 0.575, 0.735) },
+      { label: "L4X4X3/8", outline: angle(4, 4, 0.375, 0.375) },
+      { label: "L6X4X1/2", outline: angle(6, 4, 0.5, 0.5) },
+      { label: "MADE-UP 12X6", outline: wideFlange(12, 6, 0.3125, 0.5, 0.375) },
+      { label: "HSS8X4X1/4", ...tube(8, 4, 0.233, 0.466) },
+      { label: "HSS6X6X3/8", ...tube(6, 6, 0.349, 0.698) },
+      { label: "HSS6.000X0.250", outline: circle(3, -3), sectionHole: circle(2.767, -3) },
+    ];
+    const at = (x: number, row: number) => ({ x: ft(1900 + x), y: ft(900 + 3 * row) });
+    const beams = shapes.map((s, row) => building.beam(ctx, { classId: "struct.beam_steel", level, from: at(0, row), to: at(12, row), baseOffset: ft(10), outline: inches(s.outline), ...(s.sectionHole ? { sectionHole: inches(s.sectionHole) } : {}), label: s.label, grade: "A992", mark: `MP-${row + 1}` }));
+    const sharp = building.hollowRectangle(ctx, { for: "beam", width: inch(5), depth: inch(5), wall: inch(0.25) });
+    beams.push(building.beam(ctx, { classId: "struct.beam_steel", level, from: at(0, shapes.length), to: at(12, shapes.length), baseOffset: ft(10), ...sharp, label: "SHARP TUBE 5X5", grade: "A992", mark: `MP-${shapes.length + 1}` }));
+
+    // 2. The files. The same call makes a frame's, and it finds each shape by itself.
+    const report = structural.exportSteelFrameFabrication(ctx, {
+      members: beams, plainEnds: beams, columnBases: "not_in_this_job",
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
+      titleBlock: { project: "Mixed profile example" }, output: "complete_job", fileName: "mixed-profiles",
+    });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces.map((p) => ({ mark: p.provisionalMark, profile: p.profile, lengthMm: p.lengthMm, weightKg: p.weightKg })));
+    ctx.report("Files", report.files);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("One piece of every steel family, NOT FOR FABRICATION");
   },
 });
 ```
@@ -11393,6 +11589,75 @@ export default defineScript({
       fallIn: Math.round(((high - low) / 25.4) * 100) / 100,
     });
     ctx.label("LAV-R's trap arm off the 2 in. riser at the waste's height, falling 1/4 in. per ft to the tee");
+  },
+});
+```
+
+## Sanitary drain with a 45° offset in height
+
+Three 4 in. PVC sanitary offsets with 1/8 bends, both sides at 1/4 in. per ft: one drawn between free ends, one between two drains already in place with no point given, and the default beside it, which drops straight down. The report gives each drop's angle.
+
+Run it: `npm run example -- sanitary-45-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sanitary-45-offset.ts`](../../packages/bim-script/examples/sanitary-45-offset.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * 45° offsets in height on a 4 in. sanitary drain.
+ *
+ * A height change is straight down (two quarter bends) unless the route says
+ * `riseStyle: "45"`. Then it is a diagonal with two eighth bends, and the
+ * drain either side keeps its slope. To place the offset yourself, give the
+ * lower height at the point where the drop starts, and a point after it for
+ * the drop to slope towards. Between two drains already in place, with no
+ * point given, the route finds the drop itself, at the slope asked for.
+ *
+ * A 45° turn in plan is a different thing: draw it with the points' x and y.
+ *
+ * The bends and the shortest piece of pipe are still checked. An offset with
+ * no room for them, or one that would run uphill, is refused.
+ *
+ * Run it: `npm run example -- sanitary-45-offset`.
+ */
+import { building, defineScript, routes, units, type ScriptContext } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(1960 + x), y: ft(1400 + y) });
+
+/** A piece's angle from level, in degrees. */
+function angleOf(ctx: ScriptContext, id: string): number {
+  const s = ctx.model.find(id);
+  if (s?.kind !== "run_segment") throw new Error("A piece of the drain was not made.");
+  const plan = Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+  return Math.round((Math.atan2(s.start.z - s.end.z, plan) * 1800) / Math.PI) / 10;
+}
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Route sanitary drains with a true 45° offset in height, between free ends and between fixed ones." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const drain = {
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(4), "pvc"),
+      system: { id: "offset-45-san", kind: "sanitary", name: "Sanitary (45° offset)" },
+      slope: { rise: units.in(0.25), per: ft(1) },
+    } as const;
+
+    // Free ends: down 2 ft from the second point, towards the third.
+    const drawn = routes.along(ctx, { ...drain, id: "offset-45-free", riseStyle: "45", height: ft(-1), points: [at(0, 0), { ...at(4, 0), height: ft(-3) }, at(12, 0)] });
+
+    // Fixed ends: two drains in place, 25 in. apart in height. The second pair leaves riseStyle out.
+    const joined = [{ id: "offset-45-fixed", y: 6, rise: { riseStyle: "45" as const } }, { id: "offset-45-default", y: 12, rise: {} }].map(({ id, y, rise }) => {
+      const upper = routes.along(ctx, { ...drain, id: `${id}-up`, height: ft(-1), points: [at(0, y), at(3, y)] });
+      const lower = routes.along(ctx, { ...drain, id: `${id}-low`, height: ft(-1 - 25 / 12), points: [at(17, y), at(20, y)] });
+      return routes.along(ctx, { ...drain, ...rise, id, from: routes.atRunEnd(upper.segment(1), "end"), to: routes.atRunEnd(lower.segment(1), "start"), points: [] });
+    });
+
+    ctx.report("drop angles in degrees", [drawn, ...joined].map((r) => ({ piece: r.segment(2), degrees: angleOf(ctx, r.segment(2)) })));
   },
 });
 ```
@@ -24379,6 +24644,11 @@ function steps(hip: readonly number[], knee: readonly number[], arm: number, elb
   });
 }
 
+/** A run: both feet are off the ground as one leg reaches and the other has pushed off. */
+function running(more: Readonly<Record<string, number>> = {}) {
+  return steps([36, 8, -24, 28], [38, 36, 20, 104], 44, 88, -30).map((p, i) => ({ ...p, values: { ...p.values, ...(i % 2 ? { drop: 35 } : {}), ...more } }));
+}
+
 /** Hand over hand: one arm up while the other draws down past the chest, each with the leg across from it. */
 function climbing(more: Readonly<Record<string, number>> = {}) {
   const pose = (name: string, up: "l" | "r", low: "l" | "r") => ({ name, values: { [`shoulder_${up}`]: 142, [`elbow_${up}`]: 26, [`shoulder_${low}`]: 62, [`elbow_${low}`]: 96, [`hip_${low}`]: 74, [`knee_${low}`]: 104, [`hip_${up}`]: 22, [`knee_${up}`]: 28, drop: 0, ...more } });
@@ -24449,9 +24719,13 @@ function siteWorker(): PartBuilder {
   done();
   return b.avatar({
     eyeHeight: mm(1650), look: "look", hands: { hand: LEATHER, sleeve: SHIRT },
+    // All of it leans into a start and a turn, and back into a stop.
+    lean: 1,
     motions: [
       { when: "still", seconds: 4, poses: [{ name: "Breathe in", values: { lean: 0, shoulder_l: 4, shoulder_r: 4, elbow_l: 14, elbow_r: 14 } }, { name: "Breathe out", values: { lean: 2, shoulder_l: 0, shoulder_r: 0, elbow_l: 18, elbow_r: 18 } }] },
-      { when: "walk", stride: mm(1450), poses: steps([25, 2, -21, 18], [4, 8, 18, 60], 26, 32, 50).map((p) => ({ ...p, values: { ...p.values, lean: 5 } })) },
+      // Who hurries goes from the walk to the run. Each says its stride and how long it takes, so a walker is told by their speed.
+      { when: "walk", stride: mm(1450), seconds: 1.05, poses: steps([25, 2, -21, 18], [4, 8, 18, 60], 26, 32, 50).map((p) => ({ ...p, values: { ...p.values, lean: 5 } })) },
+      { when: "run", stride: mm(2500), seconds: 0.76, poses: running({ lean: 12 }) },
       { when: "crouch", stride: mm(1200), poses: [{ name: "Low left", values: { hip_l: 88, hip_r: 62, knee_l: 128, knee_r: 122, lean: 24, shoulder_l: 30, shoulder_r: 50, elbow_l: 60, elbow_r: 60, drop: 440 } }, { name: "Low right", values: { hip_l: 62, hip_r: 88, knee_l: 122, knee_r: 128, lean: 24, shoulder_l: 50, shoulder_r: 30, elbow_l: 60, elbow_r: 60, drop: 440 } }] },
       { when: "air", seconds: 2.4, poses: [{ name: "Fly", values: { tilt: 52, lean: 0, shoulder_l: -10, shoulder_r: 168, elbow_l: 24, elbow_r: 4, hip_l: -8, hip_r: 14, knee_l: 18, knee_r: 40, drop: 0 } }, { name: "Drift", values: { tilt: 58, lean: 0, shoulder_l: -18, shoulder_r: 160, elbow_l: 30, elbow_r: 8, hip_l: -14, hip_r: 20, knee_l: 24, knee_r: 48, drop: -30 } }] },
       { when: "climb", stride: mm(900), poses: climbing({ lean: 4 }) },
@@ -24507,10 +24781,11 @@ function robot(): PartBuilder {
   done();
   const walk = steps([26, 2, -20, 18], [8, 12, 22, 54], 18, 46, 46);
   return b.avatar({
-    eyeHeight: mm(1650), look: "look", hands: { hand: STEEL, sleeve: SHELL },
+    eyeHeight: mm(1650), look: "look", hands: { hand: STEEL, sleeve: SHELL }, lean: 0.6,
     motions: [
       { when: "still", seconds: 5, poses: [{ name: "Ready", values: { turn: -6, elbow_l: 38, elbow_r: 38, grip: 8, thrust: 0 } }, { name: "Scan", values: { turn: 6, elbow_l: 44, elbow_r: 44, grip: 24, thrust: 0 } }] },
-      { when: "walk", stride: mm(1300), poses: walk.map((p, i) => ({ ...p, values: { ...p.values, turn: i % 2 ? 0 : (i ? 7 : -7) } })) },
+      { when: "walk", stride: mm(1300), seconds: 1.05, poses: walk.map((p, i) => ({ ...p, values: { ...p.values, turn: i % 2 ? 0 : (i ? 7 : -7) } })) },
+      { when: "run", stride: mm(2300), seconds: 0.74, poses: running({ tilt: 8 }) },
       { when: "crouch", poses: [{ name: "Crouch", values: { hip_l: 74, hip_r: 74, knee_l: 122, knee_r: 122, drop: 380, elbow_l: 80, elbow_r: 80 } }] },
       { when: "air", seconds: 0.5, poses: [{ name: "Thrust", values: { thrust: 250, tilt: 24, hip_l: 6, hip_r: -6, knee_l: 24, knee_r: 34, shoulder_l: -28, shoulder_r: -28, elbow_l: 20, elbow_r: 20, turn: 0, drop: 0 } }, { name: "Flicker", values: { thrust: 200, tilt: 24, hip_l: 4, hip_r: -8, knee_l: 26, knee_r: 32, shoulder_l: -30, shoulder_r: -30, elbow_l: 20, elbow_r: 20, turn: 0, drop: -14 } }] },
       { when: "climb", stride: mm(900), poses: climbing({ turn: 0, thrust: 0, grip: 4 }) },
@@ -53429,6 +53704,9 @@ export default defineScript({
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
 
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
+
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
@@ -53466,7 +53744,8 @@ Run it: `npm run example -- wood-engineering-checks`, or paste it to an assistan
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -53558,6 +53837,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -83242,7 +83533,7 @@ Run it: `npm run example -- pdf-markup`, or paste it to an assistant connected t
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -83265,7 +83556,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { setPriority } from "node:os";
 import { parentPort, workerData, type MessagePort, type Worker } from "node:worker_threads";
-import { storedZip, type ZipEntry } from "@permitzip/bim-kernel/stored-zip";
 import { encodePng } from "./encode";
-import { buildTraceScene, toneMap, traceFrame, type TraceCamera, type TraceLighting, type TraceMesh, type TraceScene } from "./path-tracer";
+import { framesFile, meanLuma, type RenderedFrames, type RenderFramesJob } from "./frame-runner";
+import { tracePreparedFrame, type PreparedFrames, type RenderFrameSpec } from "./frames";
+import { buildTraceScene, toneMap, type TraceScene } from "./path-tracer";
 import { startRenderThread } from "./thread";
 
 /**
- * A render job's thread (`job.ts` starts it). The job thread builds the
+ * A render job's thread (`thread-frames.ts` starts it). The job thread builds the
  * hierarchy on shared memory, starts `threads - 1` helper threads that share
  * it, and splits every frame's rows between them and itself. It tone maps
  * and encodes each frame and answers with the file's bytes. It reads nothing
@@ -21,35 +22,16 @@ import { startRenderThread } from "./thread";
  * machine) rather than leave a slow render unexplained.
  */
 
-export interface RenderFrameSpec {
-  readonly camera: TraceCamera;
-  readonly lighting: TraceLighting;
-}
-
-export interface RenderJobData {
+export interface RenderJobData extends RenderFramesJob {
   readonly role: "job";
-  readonly mesh: TraceMesh;
-  readonly frames: readonly RenderFrameSpec[];
-  readonly width: number;
-  readonly height: number;
-  readonly samples: number;
-  readonly bounces: number;
   readonly threads: number;
-  /** One PNG, or a ZIP of `frame-0001.png`… plus `extras`. */
-  readonly output: "png" | "zip";
-  readonly pngText: Readonly<Record<string, string>>;
-  readonly extras?: readonly { readonly name: string; readonly text: string }[];
 }
 
-interface HelperData {
+interface HelperData extends Omit<PreparedFrames, "mesh" | "frames"> {
   readonly role: "helper";
   readonly scene: TraceScene;
   readonly index: number;
   readonly step: number;
-  readonly width: number;
-  readonly height: number;
-  readonly samples: number;
-  readonly bounces: number;
 }
 
 interface HelperTask {
@@ -70,11 +52,7 @@ export interface RenderJobProgress {
 const PROGRESS_MS = 250;
 
 export type RenderJobAnswer =
-  | {
-      readonly ok: true; readonly bytes: Uint8Array; readonly frames: number; readonly triangles: number; readonly buildMs: number; readonly traceMs: number; readonly threads: number; readonly meanLuma: number;
-      /** Processor time every thread spent tracing, summed, ms; absent where Node can't tell. */
-      readonly traceCpuMs?: number;
-    }
+  | ({ readonly ok: true } & RenderedFrames)
   | { readonly ok: false; readonly message: string };
 
 function jobPort(): MessagePort {
@@ -109,7 +87,7 @@ function runHelper(h: HelperData): void {
   port.on("message", (task: HelperTask) => {
     try {
       const cpu = threadCpuMs();
-      traceFrame(h.scene, task.spec.camera, task.spec.lighting, { width: h.width, height: h.height, samples: h.samples, bounces: h.bounces, seed: task.frame + 1 }, { out: task.out, start: h.index, step: h.step });
+      tracePreparedFrame(h.scene, h, task.spec, task.frame, { out: task.out, start: h.index, step: h.step });
       const after = threadCpuMs();
       port.postMessage({ done: task.frame, ...(cpu !== undefined && after !== undefined ? { cpuMs: after - cpu } : {}) });
     } catch (err) {
@@ -143,13 +121,6 @@ function helperDone(worker: Worker, frame: number): Promise<number | undefined> 
   });
 }
 
-/** Mean Rec. 709 luma of 8-bit sRGB pixels, 0–255. */
-function meanLuma(rgb: Uint8Array): number {
-  let sum = 0;
-  for (let i = 0; i < rgb.length; i += 3) sum += 0.2126 * (rgb[i] ?? NaN) + 0.7152 * (rgb[i + 1] ?? NaN) + 0.0722 * (rgb[i + 2] ?? NaN);
-  return rgb.length > 0 ? sum / (rgb.length / 3) : 0;
-}
-
 async function runJob(job: RenderJobData): Promise<void> {
   const started = Date.now();
   const cpuAtStart = threadCpuMs();
@@ -161,10 +132,8 @@ async function runJob(job: RenderJobData): Promise<void> {
     for (let i = 1; i < step; i += 1) {
       helpers.push(startRenderThread({ role: "helper", scene, index: i, step, width: job.width, height: job.height, samples: job.samples, bounces: job.bounces } satisfies HelperData, { resourceLimits: { maxOldGenerationSizeMb: 256 } }));
     }
-    const files: ZipEntry[] = [];
+    const pngs: Uint8Array[] = [];
     let lumaSum = 0;
-    let png: Uint8Array | null = null;
-    const pad = Math.max(4, String(job.frames.length).length);
     // This thread traces every `step`th row from 0, as each helper does from its own: its share is the job's progress.
     const ownRows = Math.max(1, Math.ceil(job.height / step));
     let posted = Date.now();
@@ -185,7 +154,7 @@ async function runJob(job: RenderJobData): Promise<void> {
       const waits = helpers.map((w) => helperDone(w, f));
       for (const w of helpers) w.postMessage({ frame: f, spec, out } satisfies HelperTask);
       const cpu = threadCpuMs();
-      traceFrame(scene, spec.camera, spec.lighting, { width: job.width, height: job.height, samples: job.samples, bounces: job.bounces, seed: f + 1 }, {
+      tracePreparedFrame(scene, job, spec, f, {
         out,
         start: 0,
         step,
@@ -197,13 +166,10 @@ async function runJob(job: RenderJobData): Promise<void> {
       progress((f + 1) / job.frames.length, true);
       const rgb = toneMap(out, spec.lighting.exposure);
       lumaSum += meanLuma(rgb);
-      const encoded = encodePng(rgb, job.width, job.height, job.output === "png" ? job.pngText : {});
-      if (job.output === "png") png = encoded;
-      else files.push({ name: `frame-${String(f + 1).padStart(pad, "0")}.png`, data: encoded });
+      pngs.push(encodePng(rgb, job.width, job.height, job.output === "png" ? job.pngText : {}));
     }
-    if (job.output === "png" && !png) throw new Error("A still has no frame to draw.");
-    const bytes = png ?? storedZip([...files, ...(job.extras ?? []).map((e) => ({ name: e.name, data: new TextEncoder().encode(e.text) }))]);
-    const answer: RenderJobAnswer = { ok: true, bytes, frames: job.frames.length, triangles: Math.floor(job.mesh.indices.length / 3), buildMs, traceMs: Date.now() - started - buildMs, threads: step, meanLuma: lumaSum / job.frames.length, ...(traceCpuMs !== undefined ? { traceCpuMs: Math.round(traceCpuMs) } : {}) };
+    const bytes = framesFile(job, pngs);
+    const answer: RenderJobAnswer = { ok: true, bytes, buildMs, traceMs: Date.now() - started - buildMs, threads: step, meanLuma: lumaSum / job.frames.length, ...(traceCpuMs !== undefined ? { traceCpuMs: Math.round(traceCpuMs) } : {}) };
     port.postMessage(answer, [bytes.buffer as ArrayBuffer]);
   } finally {
     await Promise.all(helpers.map((w) => w.terminate()));

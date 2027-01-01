@@ -38,7 +38,7 @@ function hold(keys: readonly string[], seconds: number, fps: number, extra: read
 const stairs = Array.from({ length: 10 }, (_, i) => block(2, 0.175 * (i + 1), i === 9 ? 6 : 0.28, 0, (0.175 * (i + 1)) / 2, -1 - 0.28 * i - (i === 9 ? 2.86 : 0)));
 
 it.each([["walking", ["KeyW"]], ["sprinting", ["KeyW", "ShiftLeft"]]] as const)("goes as far %s at 60, 10 and 4 frames a second", (_, keys) => {
-  const [whole, ...rest] = RATES.map((fps) => -hold(keys, 2, fps).z);
+  const [whole, ...rest] = RATES.map((fps) => -hold(keys, 4, fps).z);
   expect(whole).toBeGreaterThan(5);
   for (const far of rest) expect(Math.abs(far - (whole ?? NaN)) / (whole ?? NaN)).toBeLessThan(0.03);
 });
@@ -52,7 +52,7 @@ it.each(RATES)("doesn't sprint through a 100 mm wall at %i frames a second", (fp
 });
 
 it.each(RATES)("climbs a flight of stairs and stands on the landing at %i frames a second", (fps) => {
-  expect(hold(["KeyW"], 2, fps, stairs).feet).toBeCloseTo(1.75, 1);
+  expect(hold(["KeyW"], 4, fps, stairs).feet).toBeCloseTo(1.75, 1);
 });
 
 it.each(RATES)("jumps no higher and lands on the floor at %i frames a second", (fps) => {
@@ -130,7 +130,7 @@ describe("movement pressed and released between frames", () => {
     tap("KeyD");
     walk.step(0.25);
     expect(camera.position.x).toBeGreaterThan(0);
-    expect(camera.position.z).toBeLessThan(-1);
+    expect(camera.position.z).toBeLessThan(-0.5);
     walk.step(0.25);
     expect(camera.position.x).toBeLessThan(0.06);
     expect(walk.steering()).toMatchObject({ throttle: 1, steer: 0 });

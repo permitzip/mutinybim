@@ -84,6 +84,7 @@ import { z } from "zod";
 import type { PermissionProposals } from "./permission-proposals";
 import { permissionReference, requiredPermissions, type StandingPermission } from "./assistant-permissions";
 import { modelAccessHelp, modelAccessPreviews, modelAccessScript } from "./model-access-script";
+import { publishingCompany } from "./showcase-authority";
 import { ReleaseRefusal, type showcaseActions } from "./showcase-actions";
 import { assistantTokenDigest, digest, digestSha512 } from "./secrets";
 import { MergeRefusal, stale } from "./hosted-pull-access";
@@ -876,11 +877,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (!initial) throw denied;
         // Authority comes from the signed-in person's Connect page only.
         // Never infer it from an assistant name, a script flag or a branch rule.
-        const delegated = initial.access !== "owner";
+        const company = await publishingCompany(db, person.id, modelId, initial.access);
+        const delegated = initial.access !== "owner" && !company;
         if (delegated && request.action !== "status" && !publicCover) throw denied;
         const checkAccess = async () => {
           const current = await accessTo(modelId);
-          if (!current || (current.access !== "owner") !== delegated) throw denied;
+          if (!current || current.access !== initial.access ||
+              (await publishingCompany(db, person.id, modelId, current.access))?.id !== company?.id) throw denied;
           if (!await db.assistantGrantExists(grant.grantId)) throw new ReleaseRefusal(403, DISCONNECTED);
         };
         await checkAccess();

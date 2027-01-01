@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, lookFor, builtinPartType, builtinPartTypes, materialOf, partMaterial, partPoser, type AvatarHands, type BodyPoints, type GroundTouch, type HeldPoint, type HeldPoints, type MaterialTextureMaps, type PartAvatar, type PartTypeDefinition, type Steps } from "@permitzip/bim-kernel";
+import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, lookFor, builtinPartType, builtinPartTypes, mat4Of, materialOf, partMaterial, partPoser, PartStance, type AvatarHands, type BodyPoints, type GroundTouch, type HeldPoint, type HeldPoints, type MaterialTextureMaps, type PartAvatar, type PartStanding, type PartTypeDefinition, type Steps } from "@permitzip/bim-kernel";
 import { getDeviceBudgets } from "./device-profile";
 import { frameShare, within } from "./frame-time";
 import { DEFAULT_GAME_WALK_CONFIG, type GameWalkController } from "./game-walk";
@@ -9,6 +9,7 @@ import { paintedGeometry } from "./paint-geometry";
 import { ensureBoxUVs } from "./procedural-textures";
 import { SkinShapes, type SkinFinish, type WornSkins } from "./skin-meshes";
 import type { Figure, FigureStep } from "./walk-figure";
+import { isLowPoly, LOW_POLY_LOOKS, lowPolyFor } from "./walk-low-poly";
 import { FootShadows, GONE_M as FOOT_SHADOW_REACH_M, spreadOf, type Spread } from "./walk-foot-shadows";
 import type { HandColors } from "./walk-hands";
 import { avatar } from "./walk-together";
@@ -31,7 +32,7 @@ const TRY_ON_AWAY_M = 3;
 export interface OfferedLooks {
   /** A walk began: read whom there are. */
   begin(): void;
-  /** Who people who chose nobody look like. Null until that is known. */
+  /** Who people who chose nobody look like. Null until that is known, empty when it can't be. */
   everyday(): readonly string[] | null;
   choices(): readonly AvatarChoice[];
   /** Whether the host offers this one. Null while it is being asked. */
@@ -40,6 +41,8 @@ export interface OfferedLooks {
   figure(typeId: string): PartTypeDefinition | null;
   /** The hands whoever is this one sees of themselves, which are known before its figure is. Null: it names none. */
   hands?(typeId: string): AvatarHands | null;
+  /** The low-poly worker (`LOW_POLY_LOOKS`) who stands in for this one where it can't be drawn. Undefined: no one in particular. */
+  lowPoly?(typeId: string): string | undefined;
   /** Whether its figure is still being read. */
   awaits(typeId: string): boolean;
   /** The model id its files are held under, null for a type that isn't one of these. */
@@ -48,7 +51,7 @@ export interface OfferedLooks {
   onChange(listener: () => void): () => void;
 }
 
-/** Chosen by someone who wants to be the plain person, not one of those everyone starts as. No part type can have this id: an id is never empty. */
+/** Saved by whoever chose the one plain figure there was before the low-poly workers. They are the low-poly worker that is theirs. No part type can have this id: an id is never empty. */
 export const PLAIN_PERSON = "";
 
 /** What drawing worn parts needs from the scene that draws the model. */
@@ -85,6 +88,8 @@ interface Shapes {
   readonly footing: AvatarFooting;
   /** Its joints, read once. */
   readonly pose: ReturnType<typeof partPoser>;
+  /** How it stands on its two legs. Null: it has others, or none. */
+  readonly standing: PartStanding | null;
 }
 
 /** A type somebody wears or waits for. */
@@ -123,6 +128,9 @@ export class Wardrobe {
   /** How many figures it has made: each breathes and blinks in its own time. */
   private dressed = 0;
 
+  /** Who the view says people are who chose nobody. Undefined: the host's own. */
+  private looks: readonly string[] | undefined;
+
   /** The patches under everyone in the walk. */
   readonly shadows = new FootShadows();
 
@@ -133,12 +141,17 @@ export class Wardrobe {
     return this.host.floorUnder?.(at, FOOT_SHADOW_REACH_M) ?? null;
   }
 
+  viewWears(looks: readonly string[] | undefined): void {
+    this.looks = looks;
+  }
+
   /** The type a walker named, from this model, the built-in library or the host's people, if it is an avatar and can be drawn here. */
   wearable(typeId: string | undefined): PartTypeDefinition | null {
-    // The plain person is no part type, so nobody is asked for it.
     if (typeId === undefined || typeId === PLAIN_PERSON) return null;
     const definition = this.host.definition(typeId) ?? builtinPartType(typeId)?.definition;
     if (definition) return avatarOf(definition) ? definition : null;
+    // The low-poly workers are no part types, so the host isn't asked for one.
+    if (isLowPoly(typeId)) return null;
     // Their files and pictures are more than a machine without a real graphics card has room for.
     return getDeviceBudgets().realPictures ? this.host.offered?.()?.figure(typeId) ?? null : null;
   }
@@ -147,6 +160,7 @@ export class Wardrobe {
   handsOf(typeId: string | undefined): HandColors | null {
     if (typeId === undefined || typeId === PLAIN_PERSON || this.plainHere(typeId)) return null;
     const definition = this.host.definition(typeId) ?? builtinPartType(typeId)?.definition;
+    if (!definition && isLowPoly(typeId)) return null;
     const hands = definition ? avatarOf(definition)?.hands : this.host.offered?.()?.hands?.(typeId);
     const color = (ref: string | undefined) => {
       const of = (definition ? partMaterial(definition, ref) : materialOf(ref))?.color;
@@ -162,23 +176,37 @@ export class Wardrobe {
   known(typeId: string): boolean | null {
     const definition = this.host.definition(typeId) ?? builtinPartType(typeId)?.definition;
     if (definition) return avatarOf(definition) !== null;
+    if (isLowPoly(typeId)) return true;
     const offered = this.host.offered?.();
     return offered ? offered.has(typeId) : false;
   }
 
-  /** Who this person is when they chose nobody. Undefined: the plain person, also while it isn't known yet. */
-  everyday(personId: string, looks = this.host.offered?.()?.everyday()): string | undefined {
+  /** Who somebody is who says they are `said`, and who the walk makes them when they said nobody. Undefined while that isn't known. */
+  lookOf(personId: string, said: string | undefined): string | undefined {
+    if (said === PLAIN_PERSON) return lowPolyFor(personId);
+    // One nobody has is no choice, so everyone draws the same person for them.
+    if (said !== undefined && this.known(said) !== false) return said;
+    const offered = this.host.offered?.();
+    const looks = this.looks ?? (offered ? offered.everyday() : []);
     if (!looks) return undefined;
     const known = looks.map((id) => this.known(id));
     // Settled once, so nobody changes twice.
     if (known.includes(null)) return undefined;
-    return lookFor(personId, looks.filter((_, i) => known[i]));
+    return lookFor(personId, looks.filter((_, i) => known[i])) ?? lowPolyFor(personId);
+  }
+
+  /** The low-poly worker who stands in for somebody where who they are can't be had or drawn. */
+  standIn(personId: string, look: string | undefined): string {
+    const named = look !== undefined && !isLowPoly(look) ? this.host.offered?.()?.lowPoly?.(look) : look;
+    return named !== undefined && isLowPoly(named) ? named : lowPolyFor(personId);
   }
 
   choices(): AvatarChoice[] {
     // The model's own types come last, so they win over another with the same id.
     const all = new Map([...builtinPartTypes().map(({ id, definition }) => [id, definition] as const), ...this.host.types()]);
-    const out: AvatarChoice[] = [...this.host.offered?.()?.choices() ?? []].filter(({ id }) => !all.has(id));
+    // Match wearable(): a model or built-in type wins, then a low-poly worker, then the host's offer.
+    const out: AvatarChoice[] = [...this.host.offered?.()?.choices() ?? []].filter(({ id }) => !all.has(id) && !isLowPoly(id));
+    for (const [id, { name }] of Object.entries(LOW_POLY_LOOKS)) if (!all.has(id)) out.push({ id, name });
     for (const [id, definition] of all) {
       if (!avatarOf(definition)) continue;
       const { familyName, typeName } = definition;
@@ -187,14 +215,26 @@ export class Wardrobe {
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Whether this machine draws the plain person for one others see in full. */
+  /** Whether this machine draws a low-poly worker for one others see in full. */
   plainHere(typeId: string): boolean {
-    return !getDeviceBudgets().realPictures && !this.host.definition(typeId) && !builtinPartType(typeId);
+    return !getDeviceBudgets().realPictures && !isLowPoly(typeId) && !this.host.definition(typeId) && !builtinPartType(typeId);
   }
 
-  /** Whether the host is still sending this one. */
+  /** Whether the host is still sending this one, or where it isn't drawn, still saying who stands in for them. */
   awaits(typeId: string): boolean {
-    return getDeviceBudgets().realPictures && this.host.offered?.()?.awaits(typeId) === true;
+    const offered = this.host.offered?.();
+    if (!offered || typeId === PLAIN_PERSON || isLowPoly(typeId)) return false;
+    return getDeviceBudgets().realPictures ? offered.awaits(typeId) : offered.everyday() === null || this.known(typeId) === null;
+  }
+
+  /** Whether it was tried and can't be made, so nobody waits for it. */
+  cantMake(definition: PartTypeDefinition): boolean {
+    return this.broken.has(definition);
+  }
+
+  /** Whether nobody says who people are who chose nobody: no view, and no host, or one that couldn't be asked. */
+  get nobodySays(): boolean {
+    return this.looks === undefined && !this.host.offered?.()?.everyday()?.length;
   }
 
   /** Whether a type somebody wants to wear is still being made. */
@@ -275,7 +315,8 @@ export class Wardrobe {
     yield;
     const footing = yield* AvatarFooting.steps(points);
     const spread = spreadOf(groundPoints(points));
-    return { pieces, skins, spread, footing, topM: Math.max(skins?.topM ?? 0, ...pieces.map((p) => p.top)), pose: partPoser(definition) };
+    const pose = partPoser(definition);
+    return { pieces, skins, spread, footing, topM: Math.max(skins?.topM ?? 0, ...pieces.map((p) => p.top)), pose, standing: pose && PartStance.of(definition, worn, pose, footing) };
   }
 }
 
@@ -309,7 +350,11 @@ const SMALL_MOVES_M = 12;
 /** How fast a figure comes to stand on the ground, or leaves it, per second. */
 const SETTLE_RATE = 10;
 const NOTHING: HeldPoints = {};
+const WALKER_TO_PART = PART_TO_WALKER.clone().invert();
+const onGround = new THREE.Matrix4();
 const toPart = new THREE.Matrix4();
+const leaning = new THREE.Matrix4();
+const tilt = new THREE.Euler();
 const point = new THREE.Vector3();
 const out = new THREE.Vector3();
 
@@ -319,6 +364,7 @@ class WornPart implements Figure {
   readonly spread: Spread;
   touches: readonly GroundTouch[] = [];
   private readonly footing: AvatarFooting;
+  private readonly stance: PartStance | null;
   /** 1 while it stands or walks, 0 while it flies, climbs or sits. */
   private grounded = 1;
   private readonly bodies = new Map<string, THREE.Mesh[]>();
@@ -331,6 +377,7 @@ class WornPart implements Figure {
     this.topM = shapes.topM;
     this.spread = shapes.spread;
     this.footing = shapes.footing;
+    this.stance = shapes.standing && new PartStance(shapes.standing);
     this.root.matrixAutoUpdate = false;
     this.root.matrix.copy(PART_TO_WALKER);
     for (const { bodyId, geometry, material } of shapes.pieces) {
@@ -346,27 +393,45 @@ class WornPart implements Figure {
     if (this.skins) this.root.add(this.skins.root);
   }
 
-  step({ seconds, movedM, pitch, yaw, crouched, airborne, seated, reach, holds, climb, awayM = 0 }: FigureStep): void {
+  step({ seconds, movedM, headed = 0, pitch, yaw, crouched, airborne, seated, reach, holds, faces = false, climb, awayM = 0 }: FigureStep): void {
     if (!this.reach) return;
     const turn = yaw === undefined || this.yaw === null ? 0 : yaw - this.yaw;
     this.yaw = yaw ?? null;
-    const values = this.gait.step({ seconds, movedMm: movedM / MM, crouched, airborne, climbedMm: climb && climb.risenM / MM, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), far: awayM > SMALL_MOVES_M });
+    const turnedRad = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const far = awayM > SMALL_MOVES_M;
+    const values = this.gait.step({ seconds, movedMm: movedM / MM, headedDeg: THREE.MathUtils.radToDeg(headed), crouched, airborne, climbedMm: climb && climb.risenM / MM, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(turnedRad), far, faces: faces || holds?.some((hold) => hold !== null) === true });
     const held = this.heldNow(holds);
     const stands = Number(!airborne && !climb && !seated);
     const settling = this.grounded !== stands;
     this.grounded += (stands - this.grounded) * (1 - Math.exp(-SETTLE_RATE * seconds));
     if (Math.abs(stands - this.grounded) < 1e-3) this.grounded = stands;
-    if (!settling && !this.gait.moving && this.reach.resting(held)) return;
+    if (!settling && !this.gait.moving && !this.stance?.active && this.reach.resting(held)) {
+      this.stance?.rest();
+      return;
+    }
     // Its root turns with the look; the body follows it.
-    this.root.matrix.multiplyMatrices(this.turned.makeRotationY(-THREE.MathUtils.degToRad(this.gait.behindDeg)), PART_TO_WALKER);
+    const { ahead, left } = this.gait.lean;
+    const facing = -THREE.MathUtils.degToRad(this.gait.behindDeg);
+    this.root.matrix.multiplyMatrices(this.turned.makeRotationY(facing), PART_TO_WALKER);
+    if (ahead !== 0 || left !== 0) this.root.matrix.premultiply(leaning.makeRotationFromEuler(tilt.set(-ahead, 0, left)));
     this.root.matrixWorldNeedsUpdate = true;
     // Null where a joint would pass its limit: it holds the pose it had.
-    const posed = this.reach.step(values, held, seconds);
+    let posed = this.reach.step(values, held, seconds);
     if (posed) {
+      const { elements: m } = this.root.matrix;
+      const up = [m[1] ?? 0, m[5] ?? 0, m[9] ?? 1] as const;
+      let lift = this.footing.lift(posed, this.gait.settling, up);
+      if (this.stance) {
+        onGround.multiplyMatrices(WALKER_TO_PART, this.root.matrix).elements[14] = this.grounded * lift;
+        const stood = this.stance.step(posed, mat4Of(onGround.elements), { seconds, ahead: (movedM / MM) * Math.cos(headed), left: (movedM / MM) * Math.sin(headed), turned: turnedRad, facing, stands: stands === 1 && !crouched && !far });
+        if (stood) {
+          posed = stood.posed;
+          lift -= stood.dropMm;
+        }
+      }
       this.skins?.place(posed);
-      const lift = this.footing.lift(posed);
       this.liftM = this.grounded * lift * MM;
-      this.touches = this.grounded < 1 ? [] : this.footing.touches(posed, lift).map((touch) => this.underRoot(touch));
+      this.touches = this.grounded < 1 ? [] : this.footing.touches(posed, lift, up).map((touch) => this.underRoot(touch));
     }
     // Whatever it stands on stays on the ground, whoever made its poses.
     this.root.matrix.elements[13] = this.liftM;
@@ -421,8 +486,6 @@ export class WalkAvatars {
   /** What a game dresses them in, over what they chose. */
   private costume: string | null = null;
   private self = "";
-  /** Who the view says people are who chose nobody. Undefined: the host's own. */
-  private looks: readonly string[] | undefined;
   private shown: { readonly body: ReturnType<typeof avatar>; left: number } | null = null;
 
   constructor(host: WardrobeHost) {
@@ -432,25 +495,23 @@ export class WalkAvatars {
     this.group.visible = false;
   }
 
-  /** What others should draw this person as. Undefined: the plain person. Also one that can't be drawn on this machine: others may. */
+  /** Who this person is, also where this machine can't draw them. Undefined while it isn't known. */
   worn(): string | undefined {
-    const picked = this.picked();
-    return picked === PLAIN_PERSON ? undefined : picked ?? this.given();
+    return this.wardrobe.lookOf(this.self, this.picked());
   }
 
-  /** Who the walk makes them when they choose nobody. Undefined: the plain person. */
-  private given(): string | undefined {
-    return this.wardrobe.everyday(this.self, this.looks);
+  /** Who they tell others they are. Undefined where nobody here can say: others may know, and draw them as that. */
+  said(): string | undefined {
+    return this.picked() === undefined && this.wardrobe.nobodySays ? undefined : this.worn();
   }
 
-  /** Who there is to choose. The plain person is one of them where nobody is it without choosing. */
   choices(): AvatarChoice[] {
-    return [...this.given() === undefined ? [] : [{ id: PLAIN_PERSON, name: "Plain person" }], ...this.wardrobe.choices()];
+    return this.wardrobe.choices();
   }
 
-  /** What a game or they themselves put on them. */
+  /** What a game or they themselves put on them, also while the host is asked about it: nobody is somebody else first. */
   private picked(): string | undefined {
-    return [this.costume, this.chosen].find((id): id is string => id !== null && (id === PLAIN_PERSON || this.wardrobe.known(id) === true));
+    return [this.costume, this.chosen].find((id): id is string => id !== null && (id === PLAIN_PERSON || this.wardrobe.known(id) !== false));
   }
 
   wear(typeId: string | null): void {
@@ -463,7 +524,7 @@ export class WalkAvatars {
   }
 
   viewWears(looks: readonly string[] | undefined): void {
-    this.looks = looks;
+    this.wardrobe.viewWears(looks);
   }
 
   /** Dress them for a game; null gives them back what they chose. */
@@ -471,7 +532,7 @@ export class WalkAvatars {
     this.costume = typeId;
   }
 
-  /** The hands this person sees in front of them: those of whom others see them as, chosen or given. Null, for the plain person and an avatar that names none: dark gloves with the colour others see them in as an accent. */
+  /** The hands this person sees in front of them: those of whom others see them as, chosen or given. Null, for a low-poly worker and an avatar that names none: dark gloves with the colour others see them in as an accent. */
   hands(): HandColors | null {
     return this.wardrobe.handsOf(this.worn());
   }
@@ -492,7 +553,7 @@ export class WalkAvatars {
     const { x, y, z, yaw } = at;
     const worn = this.worn();
     const body = avatar({
-      id: name, name,
+      id: this.self, name,
       pose: { x: x - Math.sin(yaw) * TRY_ON_AWAY_M, y, z: z - Math.cos(yaw) * TRY_ON_AWAY_M, yaw: Math.atan2(-Math.sin(yaw), -Math.cos(yaw)), pitch: 0, eyeHeight: DEFAULT_GAME_WALK_CONFIG.eyeHeightM, ...(worn ? { avatar: worn } : {}) },
     }, 0, this.wardrobe);
     this.group.add(body.root);

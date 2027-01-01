@@ -5,7 +5,7 @@
  *   node --import tsx tools/characters/convert.ts <recipe.json> --from <folder> --to <folder>
  *
  * The recipe says which characters, how each is named, how it stands and
- * walks, and which marks in its pictures are covered. It writes a file for
+ * goes along, and which marks in its pictures are covered. It writes a file for
  * each, named by its digest, and `figures.json`, the list a host offers them
  * from. The files are never put in this repository. See README.md.
  */
@@ -13,16 +13,23 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readRiggedGltf } from "@permitzip/bim-geometry";
-import { writeSkinFile } from "@permitzip/bim-kernel";
+import { writeSkinFile, type SkinFile } from "@permitzip/bim-kernel";
 import { FIGURE_LIST_FORMAT, figureFileName, figureListSchema, type FigureList, type OfferedFigure } from "@permitzip/bim-library";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { z } from "zod";
+import { armsClear, type Limbs } from "./clear";
 import { figureToGlb, type FigureMaterial } from "./figure";
 import { handsOf } from "./hands";
 import { covered, greenTurned, readTga, roughnessPicture, shrunk, slopesAgree, writeJpeg, writePng, type Cover } from "./pictures";
 
 const share = z.number().min(0).max(1);
 const corner = z.tuple([share, share]);
+/** What each movement is called in a file. They are in this order in it. */
+const NAMES = { still: "Idle", walk: "Walk", run: "Jog", sprint: "Sprint", crouch: "Crouch", sit: "Sit" } as const;
+const WHENS = ["still", "walk", "run", "sprint", "crouch", "sit"] as const;
+/** In these the hands belong on the thighs. */
+const HANDS_ON: ReadonlySet<string> = new Set([NAMES.crouch, NAMES.sit]);
+
 const recipeSchema = z.strictObject({
   source: z.strictObject({ author: z.string(), license: z.string(), url: z.string(), copyright: z.string(), revision: z.string() }),
   /** Joints of one leg from the hip down, the head, and the bones that keep still. */
@@ -31,13 +38,19 @@ const recipeSchema = z.strictObject({
   still: z.string(),
   /** The forearm and the hand on one side, whose colors whoever walks as them sees. */
   arm: z.tuple([z.string(), z.string()]),
+  /** Keeps the arms out of a belt or a vest: the bones they may not go into, and for the left and the right arm the bone that takes it out and those that must stay clear. Patterns, but for `upper`. */
+  clear: z.strictObject({ trunk: z.string(), left: z.strictObject({ upper: z.string(), lower: z.string() }), right: z.strictObject({ upper: z.string(), lower: z.string() }) }).optional(),
+  /** How much they lean into starts, stops and turns, 0 to 1. */
+  lean: share.optional(),
   figures: z.array(z.strictObject({
     id: z.string(), name: z.string(),
     /** The character's folder: an FBX in Export, pictures in Textures. */
     folder: z.string(),
-    motions: z.record(z.enum(["still", "walk"]), z.string()),
+    motions: z.partialRecord(z.enum(WHENS), z.string()),
     /** They wear gloves. Without it their hands are bare. */
     gloves: z.boolean().optional(),
+    /** The low-poly worker drawn in their place in a walk where they can't be. */
+    lowPoly: z.string().optional(),
     /** Prints, labels and makers' marks to cover, by the surface they are on. */
     cover: z.record(z.string(), z.array(z.strictObject({ at: corner, size: corner, from: corner.optional() }))).optional(),
     /** Longest sides of its pictures that differ from `SIDE`, for a smaller file. */
@@ -84,6 +97,10 @@ const fbx = (bytes: Uint8Array) => {
   return new FBXLoader().parse(Uint8Array.from(bytes).buffer, "");
 };
 
+export function limbsOf({ trunk, left, right }: NonNullable<Recipe["clear"]>): Limbs {
+  return { trunk: new RegExp(trunk), arms: [{ out: 1, upper: left.upper, lower: new RegExp(left.lower) }, { out: -1, upper: right.upper, lower: new RegExp(right.lower) }] };
+}
+
 /** One figure of the recipe as a character file, with what a list says of it. */
 export async function convertFigure(recipe: Recipe, figure: Recipe["figures"][number], from: string) {
   const at = (...path: string[]) => join(from, ...path);
@@ -91,17 +108,21 @@ export async function convertFigure(recipe: Recipe, figure: Recipe["figures"][nu
   if (!model) throw new Error(`There is no ${basename(figure.folder)}.fbx in ${figure.folder}/Export.`);
   // f008_body_color.tga: whose, which surface, and what it says of it.
   const pictures = new Map(readdirSync(at(figure.folder, "Textures")).filter((f) => f.endsWith(".tga")).map((f) => [f.slice(f.indexOf("_") + 1, -4), new Uint8Array(readFileSync(at(figure.folder, "Textures", f)))]));
-  const names = { still: "Idle", walk: "Walk" } as const;
-  const clips = (["still", "walk"] as const).flatMap((when) => { const file = figure.motions[when]; return file ? [{ name: names[when], from: fbx(readFileSync(at(file))) }] : []; });
+  const given = WHENS.flatMap((when) => { const file = figure.motions[when]; return file ? [{ when, name: NAMES[when], from: fbx(readFileSync(at(file))) }] : []; });
   const glb = figureToGlb(fbx(readFileSync(at(figure.folder, "Export", model))), {
-    clips, leg: recipe.leg, still: new RegExp(recipe.still), copyright: recipe.source.copyright,
+    clips: given, leg: recipe.leg, still: new RegExp(recipe.still), copyright: recipe.source.copyright,
     material: (own) => { const name = own.slice(own.indexOf("_") + 1); return pictured(name, pictures, figure.cover?.[name] ?? [], { ...SIDE, ...figure.sides }); },
   });
   const { author, license, url } = recipe.source;
   const source = { title: figure.name, author, license, url };
-  const file = writeSkinFile(readRiggedGltf(glb, { stand: names.still }), source);
-  if (typeof file === "string") throw new Error(`${figure.name}: ${file}`);
-  return { file, glb, listed: { id: figure.id, name: figure.name, digest: file.info.digest, bytes: file.bytes.length, source, motions: Object.fromEntries(clips.map(({ name }) => [name === names.still ? "still" : "walk", name])), head: recipe.head, hands: await handsOf(file, recipe.arm, figure.gloves) } };
+  const must = (made: SkinFile | string) => { if (typeof made === "string") throw new Error(`${figure.name}: ${made}`); return made; };
+  const rig = readRiggedGltf(glb, { stand: NAMES.still });
+  const recorded = must(writeSkinFile(rig, source));
+  // An arm that has gone out can be drawn by other joints, so look again.
+  let file = recorded;
+  if (recipe.clear) for (let pass = 0; pass < 2; pass++) file = must(writeSkinFile({ ...rig, moves: armsClear(file, limbsOf(recipe.clear), HANDS_ON) }, source));
+  const runs = given.some(({ when }) => when === "run" || when === "sprint");
+  return { file, glb, listed: { id: figure.id, name: figure.name, digest: file.info.digest, bytes: file.bytes.length, source, motions: Object.fromEntries(given.map(({ when, name }) => [when, name])), ...(runs && recipe.lean !== undefined ? { lean: recipe.lean } : {}), head: recipe.head, ...(figure.lowPoly ? { lowPoly: figure.lowPoly } : {}), hands: await handsOf(file, recipe.arm, figure.gloves) } };
 }
 
 export function readRecipe(text: string): Recipe {
