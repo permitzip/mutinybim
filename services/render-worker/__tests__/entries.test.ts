@@ -154,12 +154,14 @@ it("the fetch entry goes by a new secret though its memory was kept", async () =
   expect(await renderedBy((request) => worker.fetch(request, { MUTINYBIM_RENDER_SECRET: SECRET }))).toBe(true);
   // A render it is making still counts when a setting changes: the next waits for its turn.
   const busy: number[] = [];
-  let held: Response | undefined;
+  let held: Promise<Response> | undefined;
   expect(await renderedBy(async (request) => {
-    if (!held) held = await worker.fetch(request.clone(), { MUTINYBIM_RENDER_SECRET: SECRET, MUTINYBIM_RENDER_MEMORY_MB: "96" });
+    // Kept before it is awaited, as both parts ask at once.
+    held ??= worker.fetch(request.clone(), { MUTINYBIM_RENDER_SECRET: SECRET, MUTINYBIM_RENDER_MEMORY_MB: "96" });
+    const first = await held;
     const answer = await worker.fetch(request, { MUTINYBIM_RENDER_SECRET: SECRET, MUTINYBIM_RENDER_MEMORY_MB: "94" });
     busy.push(answer.status);
-    if (busy.length === 2) await held.body?.cancel();
+    if (busy.length === 2) await first.body?.cancel();
     return answer;
   })).toBe(true);
   expect(busy.slice(0, 2)).toEqual([503, 503]);
