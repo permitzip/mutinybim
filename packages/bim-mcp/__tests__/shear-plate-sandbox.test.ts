@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * The shear plate example in the real script process, from its own source file, and its ZIP through the exporter the
+ * The steel fabrication examples in the real script process, each from its own source file, and its ZIP through the exporter the
  * script tools use: the same report and the same bytes every time.
  */
 // SPDX-License-Identifier: Apache-2.0
@@ -17,7 +17,7 @@ import { buildScriptRunner } from "../../bim-script-runner/src/build";
 import { superviseRun } from "../../bim-script-runner/src/supervisor";
 import { exportScriptRequests } from "../src/scripts/export-files";
 
-const root = resolve(__dirname, "../../.."), source = readFileSync(join(root, "packages/bim-script/examples/shear-plate-fabrication.ts"), "utf8");
+const root = resolve(__dirname, "../../.."), example = (name: string) => readFileSync(join(root, `packages/bim-script/examples/${name}.ts`), "utf8");
 let dir = "", childFile = "";
 beforeAll(async () => {
   installFirstPartyAddOns();
@@ -35,7 +35,10 @@ async function run(text: string) {
   return { output };
 }
 
-it("runs in the script process and exports the same ZIP twice", async () => {
+it.each([
+  ["shear-plate-fabrication", "NOT-FOR-FABRICATION_shear-plates.zip", "SHEAR_PLATE_OUT"], ["steel-frame-fabrication", "NOT-FOR-FABRICATION_steel-frame.zip", "STEEL_FRAME_OUT"],
+])("runs %s in the script process and exports the same ZIP twice", async (name, fileName, out) => {
+  const source = example(name);
   const [first, second] = [await run(source), await run(source)];
   expect(first.refused).toBeUndefined();
   expect(second).toEqual(first);
@@ -50,15 +53,16 @@ it("runs in the script process and exports the same ZIP twice", async () => {
   const files: Uint8Array[] = [];
   const write = () => exportScriptRequests(model, output.exports ?? [], { timeStamp: "2026-12-30T00:00:00Z", persist: async (f) => { files.push(f.bytes); } });
   const [a, b] = [await write(), await write()];
-  expect(a[0]).toMatchObject({ fileName: "NOT-FOR-FABRICATION_shear-plates.zip" });
+  expect(a[0]).toMatchObject({ fileName });
   expect(b).toEqual(a);
   expect(files).toHaveLength(2);
   expect(Buffer.from(files[0] ?? []).equals(Buffer.from(files[1] ?? []))).toBe(true);
-  if (process.env.SHEAR_PLATE_OUT) writeFileSync(process.env.SHEAR_PLATE_OUT, files[0] ?? new Uint8Array());
+  const to = process.env[out];
+  if (to) writeFileSync(to, files[0] ?? new Uint8Array());
 }, 120_000);
 
 it("stops the script when the connection contradicts itself", async () => {
-  const wrong = source.replace("height: inch(9)", "height: inch(10)");
+  const source = example("shear-plate-fabrication"), wrong = source.replace("height: inch(9)", "height: inch(10)");
   expect(wrong).not.toBe(source);
   expect((await run(wrong)).refused).toMatch(/plateHeight/);
 }, 120_000);

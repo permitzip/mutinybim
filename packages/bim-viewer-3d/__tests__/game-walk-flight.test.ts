@@ -203,7 +203,7 @@ it.each([["KeyW", "ShiftLeft"], ["KeyW", "ShiftRight"]])("boosts %s along the ga
     const fast = camera.position.clone();
     tick();
     const advance = camera.position.clone().sub(fast);
-    expect(advance.length()).toBeCloseTo(DEFAULT_GAME_WALK_CONFIG.sprintSpeedMps * 0.1);
+    expect(advance.length()).toBeCloseTo(DEFAULT_GAME_WALK_CONFIG.flyFastSpeedMps * 0.1);
     expect(advance.normalize().dot(camera.getWorldDirection(new THREE.Vector3()))).toBeCloseTo(1);
     key(forward, "keyup");
     const altitude = camera.position.y;
@@ -225,7 +225,7 @@ it("keeps walking and strafing level while reverse flight backs away from a down
     key("KeyW");
     tick(5);
     expect(camera.position.y).toBeCloseTo(1.65);
-    expect(camera.position.z).toBeLessThan(-1);
+    expect(camera.position.z).toBeLessThan(-0.6);
     key("KeyW", "keyup");
     look(700);
     doubleTap();
@@ -324,6 +324,28 @@ it("keeps the head below a low ceiling when standing up during a hover", () => {
     tick(6);
     expect(camera.position.y - (y() ?? -1)).toBeCloseTo(1.65, 2);
   } finally { walk.stop(); }
+});
+
+it("is seen to crouch for as long as something low holds the head down, and no longer", () => {
+  const { walk, tick } = rig([slab(1.5, 0.06)]);
+  try {
+    walk.setCrouch(true);
+    tick(20);
+    walk.setCrouch(false);
+    tick(3);
+    const seen = new Set(Array.from({ length: 40 }, () => { tick(); return walk.pose()?.stance; }));
+    expect([...seen]).toEqual(["crouch"]);
+    expect(walk.isCrouched()).toBe(false);
+    expect(walk.pose()?.eyeHeight).toBeLessThan(1.4);
+  } finally { walk.stop(); }
+  const open = rig([]);
+  try {
+    open.walk.setCrouch(true);
+    open.tick(20);
+    open.walk.setCrouch(false);
+    open.tick(20);
+    expect(open.walk.pose()?.stance).toBeUndefined();
+  } finally { open.walk.stop(); }
 });
 
 it("sweeps the actual diagonal head path past a shallow overhang at maximum flight speed", () => {

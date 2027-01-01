@@ -542,6 +542,7 @@ import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseShearPlateMembers, showcaseShearPlateSheet } from "./showcase-shear-plate-fabrication";
+import { showcaseSteelFrameMembers, showcaseSteelFrameSheet } from "./showcase-steel-frame-fabrication";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
@@ -10135,6 +10136,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-545: the steel a shear plate fabrication export reads (structural.exportShearPlateFabrication). Its files are not drawn here.
   m = runCmds(m, showcaseShearPlateMembers());
   m = runCmds(m, showcaseShearPlateSheet(m));
+  // S-546: the frame a steel frame fabrication job reads (structural.exportSteelFrameFabrication). Its files are not drawn here.
+  m = runCmds(m, showcaseSteelFrameMembers());
+  m = runCmds(m, showcaseSteelFrameSheet(m));
   // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
   m = runCmds(m, showcaseMemberMoveCopy());
   m = runCmds(m, showcaseMemberMoveCopySheet());
@@ -11306,10 +11310,17 @@ function buildShowcase(modelId: string): ModelState {
   // documents.recordEvidence(ctx, recordId) lists them. Two schedule cells disagree and stay on separate rows.
   m = runCmds(m, [showcaseRecordEvidenceDecision()]);
   m = runCmds(m, pdfMarkupCommands("q-g019-pdf-clearance", {
-    elementIds: ["d-104"], style: "rect", note: "Does D104 leave the 950 mm clearance shown on the sample page?",
+    elementIds: ["d-104"], style: "cloud", note: "Does D104 leave the 950 mm clearance shown on the sample page?",
     evidence: { assetRef: "g19-synthetic-drawing.pdf",
       digest: "sha384:0f46f38a5173ecd7f46285d90ba16a3b2affc864af18eceeadf0f9a670e6c49d72a585ee077f83d0cc727d550851cb6f",
       reading: "direct", locator: { kind: "pdf_page", page: 2, region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
+  }));
+  m = runCmds(m, pdfMarkupCommands("q-g019-pdf-leader", {
+    elementIds: ["d-104"], style: "leader", note: "Schedule cells B2 and B3 say 900 and 925 mm. Which one governs?",
+    evidence: { assetRef: "g19-synthetic-drawing.pdf",
+      digest: "sha384:0f46f38a5173ecd7f46285d90ba16a3b2affc864af18eceeadf0f9a670e6c49d72a585ee077f83d0cc727d550851cb6f",
+      reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+    points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
   }));
   m = runCmds(m, showcaseRecordEvidenceSheet(m));
   // Sheet G-112 (#2315): where each value two results use came from (a measured wall thickness, a height scaled off

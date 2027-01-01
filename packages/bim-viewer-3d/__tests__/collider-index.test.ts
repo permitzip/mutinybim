@@ -564,6 +564,7 @@ describe("walk colliders", () => {
     camera.position.set(154.35, 1.65, 152);
     const walk = new GameWalkController();
     walk.start(camera, null, () => [root]);
+    walk.setSpeedScale(2);
     const time = () => {
       const startZ = camera.position.z;
       const from = performance.now();

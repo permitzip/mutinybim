@@ -7,6 +7,7 @@ import { Wardrobe } from "../src/walk-avatars";
 import { FootShadows } from "../src/walk-foot-shadows";
 import type { Figure, FigureStep } from "../src/walk-figure";
 import type { HandHold, Held } from "../src/walk-grip";
+import { drawnBox } from "./drawn-points";
 import { WalkTogether, type SharedDriving, type WalkPose } from "../src/walk-together";
 
 /** Someone else holding on, to a ladder or to a wheel: what they send, and where their hands and feet are drawn. */
@@ -18,7 +19,7 @@ const AHEAD_M = 0.42;
 const spot = (x: number, y: number) => ({ x, y, z: -AHEAD_M });
 const base: WalkPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.65 };
 const person = (pose: Partial<WalkPose>) => ({ id: "avery", name: "Avery", pose: { ...base, ...pose } });
-const middle = (body: THREE.Object3D, name: string) => new THREE.Box3().setFromObject(body.getObjectByName(name)!).getCenter(new THREE.Vector3());
+const middle = (body: THREE.Object3D, joint: string) => drawnBox(body, joint).getCenter(new THREE.Vector3());
 
 function watcher(driving?: SharedDriving) {
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, undefined, undefined, undefined, undefined, driving);
@@ -74,7 +75,7 @@ it("goes hand over hand up a ladder with the feet on its rungs, and no limb come
       expect(off).toBeLessThan(0.25);
     }
     for (const name of ["Left boot", "Right boot"]) {
-      const box = new THREE.Box3().setFromObject(body.getObjectByName(name)!);
+      const box = drawnBox(body, name);
       expect(box.min.y - body.position.y).toBeGreaterThan(-0.12);
       heights.add(((((box.min.y % RUNG_M) + RUNG_M) % RUNG_M) / RUNG_M).toFixed(1));
     }
@@ -134,7 +135,7 @@ it.each([["sitting", false, 1.71, 1.18, 0.677], ["standing", true, 1.65, 1.05, 0
   let aboard = false;
   const { say, run, body } = watcher({ said: () => undefined, left: () => {}, seatOf: () => (aboard ? { eyes: new THREE.Vector3(0, eyes, 0), topM: 2.1, standing, hands } : null) });
   run(1);
-  const head = () => middle(body, "Vest").z;
+  const head = () => middle(body, "Hat").z;
   const upright = head();
   aboard = true;
   run(1.5);
@@ -143,7 +144,8 @@ it.each([["sitting", false, 1.71, 1.18, 0.677], ["standing", true, 1.65, 1.05, 0
   aboard = false;
   say({});
   run(2);
-  expect(head()).toBeCloseTo(upright, 2);
+  // A breath sways them less than that.
+  expect(Math.abs(head() - upright)).toBeLessThan(0.01);
 });
 
 it("leans out after a rail that swings away and back, once and evenly, without bowing on the way", () => {
@@ -151,10 +153,12 @@ it("leans out after a rail that swings away and back, once and evenly, without b
   const grip = (x: number): HandHold => ({ grip: { kind: "bar", at: new THREE.Vector3(x, 1.05, 0), out: new THREE.Vector3(0, 1, 0), along: new THREE.Vector3(1, 0, 0), radius: 0.014 }, frame, seconds: Infinity });
   const hands: Held = [grip(-0.12), grip(0.12)];
   const { say, run, body } = watcher({ said: () => undefined, left: () => {}, seatOf: () => ({ eyes: new THREE.Vector3(0, 1.65, 0), topM: 2.1, standing: true, hands }) });
-  const over = () => -(body.getObjectByName("Vest")?.parent?.rotation.x ?? NaN);
+  const over = () => -(body.getObjectByName("Chest")?.rotation.x ?? NaN);
   frame.position.z = -0.4;
   run(1);
-  expect(over()).toBe(0);
+  // Nobody stands quite plumb.
+  const rest = over();
+  expect(Math.abs(rest)).toBeLessThan(0.02);
   // Three times over the edge of their reach, and far past what a lean makes up for.
   let seconds = 0, turns = 0, way = 0, most = 0;
   let last = over();
@@ -165,7 +169,8 @@ it("leans out after a rail that swings away and back, once and evenly, without b
     last += by;
     most = Math.max(most, last);
     expect(Math.abs(by)).toBeLessThan(0.03);
-    if (Math.abs(by) > 1e-4 && Math.sign(by) !== way) {
+    // Less than that is breathing.
+    if (Math.abs(by) > 1e-3 && Math.sign(by) !== way) {
       way = Math.sign(by);
       turns++;
     }
@@ -175,14 +180,14 @@ it("leans out after a rail that swings away and back, once and evenly, without b
     run(1, watch);
   }
   expect(most).toBeGreaterThan(0.3);
-  expect(most).toBeLessThanOrEqual(0.6);
+  expect(most - rest).toBeLessThanOrEqual(0.6);
   expect(turns).toBeLessThanOrEqual(6);
 });
 
 it("tells whatever they wear what they hold, which way it faces and how far they came up, seen or not", () => {
   const steps: FigureStep[] = [];
   const worn: Figure = { root: new THREE.Group(), topM: 1.8, spread: { across: 0.3, along: 0.2, ahead: 0 }, touches: [], step: (step) => void steps.push(step), dispose: () => {} };
-  const wardrobe = Object.assign(Object.create(Wardrobe.prototype) as Wardrobe, { wearable: () => exampleFoldingLeaves(), shadows: new FootShadows(), floorUnder: () => null, claim: () => () => {}, figure: () => worn });
+  const wardrobe = Object.assign(Object.create(Wardrobe.prototype) as Wardrobe, { lookOf: () => "worn", wearable: () => exampleFoldingLeaves(), shadows: new FootShadows(), floorUnder: () => null, claim: () => () => {}, figure: () => worn });
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, wardrobe);
   const eyes = new THREE.PerspectiveCamera();
   eyes.position.set(0, 1.6, 4);

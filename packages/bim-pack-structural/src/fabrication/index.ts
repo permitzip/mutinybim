@@ -3,10 +3,15 @@ import { utf8Bytes } from "@permitzip/bim-kernel";
 import { ExportTargetError, type ExportTargetDef } from "@permitzip/bim-kernel/formats";
 import { storedZip } from "@permitzip/bim-kernel/stored-zip";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
+import { z } from "zod";
+import { framePackage, type FramePackage } from "./frame-package";
 import { FABRICATION_LABEL, shearPlatePackage } from "./shear-plate";
 
 export const SHEAR_PLATE_FABRICATION_ID = "struct.shear_plate_fabrication";
 const said = (problems: readonly string[]): string => problems.map((p) => (p.endsWith(".") ? p : `${p}.`)).join(" ");
+
+const zipped = (files: FramePackage["files"]): Uint8Array => storedZip(files.map(({ name, data }) => ({ name, data: typeof data === "string" ? utf8Bytes(data) : data })));
+const stemOf = (name: string, other: string): string => name.replace(/\.zip$/i, "").replace(/^NOT[-_ ]FOR[-_ ]FABRICATION/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[._-]+|[.-]+$/g, "") || other;
 
 /** The report a script reads before it asks for the files. It makes and checks every file, then leaves them out. */
 export const SHEAR_PLATE_FABRICATION_READ: PackReadDef = {
@@ -32,13 +37,69 @@ export const SHEAR_PLATE_FABRICATION_EXPORT_TARGET: ExportTargetDef = {
     const made = shearPlatePackage(model, input, { timeStamp });
     if ("problems" in made) throw new ExportTargetError(`${said(made.problems)} Nothing was written.`);
     const { report, files } = made;
-    const stem = (fileName ?? `${report.members.beam.name}-shear-plates`).replace(/\.zip$/i, "").replace(/^NOT[-_ ]FOR[-_ ]FABRICATION/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[._-]+|[.-]+$/g, "") || "shear-plates";
     return {
-      bytes: storedZip(files.map(({ name, data }) => ({ name, data: typeof data === "string" ? utf8Bytes(data) : data }))),
-      fileName: `NOT-FOR-FABRICATION_${stem}.zip`,
+      bytes: zipped(files),
+      fileName: `NOT-FOR-FABRICATION_${stemOf(fileName ?? `${report.members.beam.name}-shear-plates`, "shear-plates")}.zip`,
       summary: `${FABRICATION_LABEL}: 1 beam, 2 plates and ${report.bolts.count} bolts, 2 drawings and 2 NC1 files`,
       warnings: [`${FABRICATION_LABEL}. ${report.note}`, ...report.warnings],
       counts: { drawings: 2, nc1: 2, bolts: report.bolts.count },
+    };
+  },
+};
+
+export const FRAME_FABRICATION_ID = "struct.steel_frame_fabrication";
+
+/** Why a job cannot be written the way it was asked for, or null. A complete job lacks nothing. Ready pieces need one. */
+function withheldBecause({ report, files }: FramePackage, output: unknown): string | null {
+  if (output !== "complete_job" && output !== "ready_pieces") return "Say output: \"complete_job\", or \"ready_pieces\" to leave out what is not ready.";
+  if (report.complete || (output === "ready_pieces" && files.length)) return null;
+  const open = report.joints.filter((j) => j.geometry !== "ready"), blocked = report.members.filter((m) => m.reasons.length && !open.some((j) => j.reasons.some((r) => r.includes(`${m.id} is not ready`))) && !open.some((j) => m.reasons.includes(`${j.id} is not ready`)));
+  const why = [...report.missing.map((m) => `The job does not state ${m}`), ...open.map((j) => `${j.id} (${j.geometry}): ${j.reasons.join(". ")}`), ...blocked.map((m) => `${m.id}: ${m.reasons.join(". ")}`)];
+  return `${output === "complete_job" ? "The job is not complete" : "No piece is ready"}. ${said(why.slice(0, 12))}${why.length > 12 ? ` And ${why.length - 12} more.` : ""}`;
+}
+
+/** Every joint of a frame with what it still needs and, once there are pieces to make, the checked package without its files. */
+export const FRAME_FABRICATION_READ: PackReadDef = {
+  id: FRAME_FABRICATION_ID,
+  label: "Structural: lists the joints of a small steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication",
+  run(model, input, scope) {
+    if (!scope) return { refused: "The host must confirm which kinds of element the script holds before this can look for other members that meet the job's." };
+    const made = framePackage(model, input, { scope });
+    if ("problems" in made) return { refused: said(made.problems) };
+    const asked = typeof input === "object" && input !== null && "output" in input && input.output !== undefined ? withheldBecause(made, input.output) : null;
+    return asked ? { refused: asked } : { ...made.report, files: made.files.map((f) => f.name) };
+  },
+};
+
+const REQUEST_PIECES = z.array(z.string());
+/** An export's options are flat and short, so the request travels as JSON text cut into pieces: request1, request2 and on. */
+function requestFrom(options: Readonly<Record<string, unknown>>): unknown {
+  const parts = Object.keys(options).map((_key, i) => REQUEST_PIECES.safeParse(options[`request${i + 1}`])), pieces = parts.flatMap((p) => p.data ?? []);
+  if (!pieces.length || !parts.every((p) => p.success)) throw new ExportTargetError("Ask for these files with structural.exportSteelFrameFabrication. Nothing was written.");
+  try { return JSON.parse(pieces.join("")); } catch { throw new ExportTargetError("The request for these files is damaged. Nothing was written."); }
+}
+
+/** The whole package as one ZIP. A failed check leaves none. Pieces that are not ready are left out only where that was asked for. */
+export const FRAME_FABRICATION_EXPORT_TARGET: ExportTargetDef = {
+  id: FRAME_FABRICATION_ID,
+  label: "Steel frame fabrication files, experimental (ZIP)",
+  extension: ".zip",
+  mediaType: "application/zip",
+  scopes: ["elements"],
+  write({ model, scope, options, fileName, timeStamp }) {
+    const input = requestFrom(options ?? {}), made = framePackage(model, input, { timeStamp });
+    if ("problems" in made) throw new ExportTargetError(`${said(made.problems)} Nothing was written.`);
+    const { report, files } = made, ids = new Set<string>(scope.kind === "elements" ? scope.ids : []);
+    if (ids.size !== report.members.length || !report.members.every((m) => ids.has(m.id))) throw new ExportTargetError("Choose the job's own members. Nothing was written.");
+    const why = withheldBecause(made, typeof input === "object" && input !== null && "output" in input ? input.output : undefined);
+    if (why) throw new ExportTargetError(`${why} Nothing was written.`);
+    const partial = report.complete ? "" : "PARTIAL_", drawings = files.filter((f) => f.name.endsWith(".pdf")).length, nc1 = files.filter((f) => f.name.endsWith(".nc1")).length, out = report.members.filter((m) => m.state === "withheld");
+    return {
+      bytes: zipped(files),
+      fileName: `NOT-FOR-FABRICATION_${partial}${stemOf(fileName ?? "steel-frame", "steel-frame").replace(/^PARTIAL[._-]*/i, "")}.zip`,
+      summary: `${FABRICATION_LABEL}${partial ? ", PARTIAL" : ""}: ${report.totals.pieces} pieces, ${report.totals.bolts} bolts, ${drawings} drawings and ${nc1} NC1 files`,
+      warnings: [`${FABRICATION_LABEL}. ${report.note}`, ...(out.length ? [`PARTIAL. Withheld: ${out.map((m) => m.id).join(", ")}`] : []), ...report.warnings],
+      counts: { drawings, nc1, bolts: report.totals.bolts, withheld: out.length },
     };
   },
 };
