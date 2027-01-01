@@ -6,6 +6,7 @@ import { canonicalJson } from "../canonical";
 import { authoredFieldValue, finish, guard, PLACE_PREFIX, refuse, sameValue, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { fineLengthText, lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
+import { geometryAt } from "../math/geometry-index";
 import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
 import { recognizes } from "../registry/recognition";
@@ -52,6 +53,7 @@ import { recessesOnPlacement } from "../joins/keep-recesses";
 import { wallWithCut } from "../hosting/wall-cut-command";
 import { currentSchemaVersion } from "../schema-version/registry";
 import { draftElements, elementsOfKind, isLiveElement } from "../store";
+import { outlineCrossesItself } from "../spaces/space-geometry";
 import { strictCommands } from "../strict-commands";
 import { disciplineSchema, GLOBAL_PARTITION } from "../partition";
 import { disciplineLabel, disciplineWriteProblem } from "../disciplines/registry";
@@ -67,7 +69,7 @@ import { asElementId, KNOWN_LOCK_STATES, type BimElement, type Component, type E
 import { GRIDS_ARC_FEATURE } from "./create-feature";
 import { gridArcOf, gridArcOfPath, gridArcProblem } from "../datums/grid-curve";
 import { coreElementName, ELEMENT_CORE_KINDS, ELEMENT_TYPES_FEATURE, elementCoreWritable, elementName, FITTING_FINISH_FEATURE, peerReads, isClassifiedElement, isCoreElement, type ClassifiedElement, type CoreElement, type ElementCoreKind } from "./feature";
-import { ARC_GRID_OLDER_SERVER, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
+import { ARC_GRID_OLDER_SERVER, checkedKindPlacement, checkSurfaceBindings, createCommandSchemas, executeCreateCommand, FLOOR_CROSSES_ITSELF, isCreateCommand, surfaceBindingSchema, toBinding } from "./create";
 import { withLockChange } from "./lock";
 import { upgradeToElementCore } from "./upgrade";
 import { sectionParameterDetailedBy, sectionParameterFor } from "./section-parameter-point";
@@ -1023,6 +1025,9 @@ function placed(el: CoreElement, p: GeometricPlacement): CoreElement {
   }
 }
 
+/** The same corners in the same order, as they are stored. */
+const sameOutline = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.length === b.length && a.every((p, i) => sameVec(roundVec(p), roundVec(geometryAt(b, i))));
+
 function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlacement): void {
   const allowed = PLACEMENT_KINDS[el.kind];
   const name = coreElementName(el);
@@ -1051,6 +1056,8 @@ function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlac
       if (a && b && b.stationMm <= a.stationMm) refuse("invalid_value", `${name}'s profile stations must go up along the path (${lengthText(b.stationMm, unitSystemOf(reader.model))} comes after ${lengthText(a.stationMm, unitSystemOf(reader.model))})`, [el.id]);
     }
   }
+  // A floor saved crossed before this was refused can still be raised or sloped: only a new outline is checked.
+  if (p.kind === "area" && el.kind === "slab" && !sameOutline(p.outline, el.outline) && outlineCrossesItself(p.outline)) refuse("invalid_value", FLOOR_CROSSES_ITSELF, [el.id]);
   if (p.kind === "area" && areaOf(p).planAreaMm2 <= 0) refuse("invalid_value", `${name}'s outline, less its holes, has no area`, [el.id]);
   if (p.kind === "area") {
     const holeProblem = areaHolesProblem(p.outline, p.holes);

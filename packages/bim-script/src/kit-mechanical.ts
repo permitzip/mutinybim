@@ -2961,8 +2961,8 @@ export const mechanical = {
   },
 
   /**
-   * AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44 / ASHRAE 90.1
-   * §6.5.1.2 counterflow plate-and-frame liquid-to-liquid heat exchanger
+   * AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44
+   * counterflow plate-and-frame liquid-to-liquid heat exchanger
    * thermal and hydraulic sizing. Edits nothing. Put
    * `mech.plate_heat_exchanger` in `reads.calc`.
    */
