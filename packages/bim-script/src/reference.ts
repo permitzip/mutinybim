@@ -8374,6 +8374,10 @@ export interface ScanLinkRead {
   readonly sampleSpacing: Measure;
   readonly boundsMm: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
 }
+/** The linked sample after placement. Each x, y, z triple is in model millimetres. */
+export interface ScanOverlay extends ScanLinkRead {
+  readonly pointsMm: readonly number[];
+}
 /** A horizontal cut through a linked point cloud. Pass it to building.fitWalls. */
 export interface ScanSlice {
   readonly link: string;

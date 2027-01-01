@@ -271,6 +271,7 @@ building.roomProgramComparison :: roomProgramComparison(ctx: ScriptContext, spec
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
+building.scanOverlay :: scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay
 building.scanSlice :: scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice
 building.sectionalDoor :: sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
 building.setBeamBlockouts :: setBeamBlockouts(ctx: ScriptContext, beamId: string, blockouts: readonly BeamBlockout[] | null): void

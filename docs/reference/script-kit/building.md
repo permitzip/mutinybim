@@ -68,6 +68,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.alignWall`](#buildingalignwall): Moves an existing structural wall across its footing: `align` center, left or right (that face flush with the footing's edge), or `offset`, any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right) that keeps the whole wall over the footing.
 - [`building.setWallSupport`](#buildingsetwallsupport): Stands an existing wall on a footing, or frees it. `footing` is the footing's id, or `null` to free the wall: it stays exactly where it is and records no footing. `associative` (default true) sets the base to the footing's top and keeps following it; `false` keeps the wall's elevation and only records the footing.
 - [`building.scanLinks`](#buildingscanlinks): The point clouds the host links to the model, without their points: link id, label, the file's `sha384:` digest and LAS version, the `units` and `basis` (placement) the person stated when linking it, any coordinate system records the file carries (cited with the WKT text, never interpreted: no unit, datum or transformation is read from them), `synthetic` for a made-up demo cloud, the file's point count and the run's sample size and spacing.
+- [`building.scanOverlay`](#buildingscanoverlay): Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres.
 - [`building.scanSlice`](#buildingscanslice): A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero.
 - [`building.fitWalls`](#buildingfitwalls): Straight wall candidates fitted to a `building.scanSlice` cut, longest first.
 - [`building.fitHorizontalPlanes`](#buildingfithorizontalplanes): Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending.
@@ -3071,6 +3072,48 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Linked scans", building.scanLinks(ctx).map((s) => ({ link: s.link, units: s.units, basis: s.basis.kind, crs: s.crs.wkt ?? "none cited", points: s.pointCount, sample: s.samplePoints })));
+  },
+});
+```
+
+</details>
+
+## building.scanOverlay
+
+Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres. The host has already applied the stated units and placement. Use `boundsMm` to check its position. Includes the same metadata as `building.scanLinks` and the same bounded sample (up to 60,000 points) used by `building.scanSlice`. Declare `reads: { pointClouds: true }` or the link ids. Read only. The script gets no file path and creates no model elements.
+
+```ts
+scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay
+```
+
+Topics: point cloud, scan overlay, 3D point cloud, LAS, model coordinates, existing conditions
+
+Search phrases: point cloud viewer, show scan in 3D, registered scan, read point cloud XYZ, LAS overlay
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check the synthetic room scan against the model coordinates on G-928.
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { pointClouds: ["showcase-scan"] },
+  parameters: {},
+  run(ctx) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("3D scan overlay", "The synthetic showcase-scan link is unavailable for this run.");
+      return;
+    }
+    const overlay = building.scanOverlay(ctx, { link: scan.link });
+    // The host applied the placement. Report a small check instead of printing the full sample.
+    ctx.report("3D scan overlay", {
+      link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
+      sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
+      boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+    });
   },
 });
 ```
