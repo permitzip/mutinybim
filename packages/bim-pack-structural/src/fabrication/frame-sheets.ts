@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import { printStep } from "./request";
 import { near, printedMm, readSheet, rowPlaces, type Check } from "./checks";
 import type { FrameCoreAssembly, FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
-import type { ExpectedBase, ExpectedJoint, ExpectedMember } from "./frame-expected";
-import type { FrameRead } from "./frame-joints";
+import type { ExpectedBase, ExpectedMember } from "./frame-expected";
+import type { FrameRead, Vec3 } from "./frame-joints";
+import { jobBolts, jobParts, type JobPart } from "./frame-parts";
 import { drawingWords, drawn, lettered, unreadable } from "./frame-page";
 
 /** Checks on the assembly, erection, field connection and anchor rod sheets, read back from the finished PDFs. */
@@ -14,28 +16,33 @@ function lacks(printed: readonly string[], words: readonly string[]): readonly s
 }
 const tally = <T>(items: readonly T[], key: (t: T) => string): readonly (readonly [string, number])[] => { const m = new Map<string, number>(); for (const t of items) m.set(key(t), (m.get(key(t)) ?? 0) + 1); return [...m]; };
 
-/** True when some figures printed one after another put these positions where they belong, from either end. */
+/** True when some figures printed one after another put these positions where they belong, from either end: their spaces, or where a space has no room, the running positions. */
 function dimensioned(printed: readonly string[], at: readonly number[], inches: boolean): boolean {
   const end = at.at(-1) ?? 0, back = at.map((v) => end - v).reverse();
+  const step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3, running = (from: readonly number[], i: number) => from.every((v, k) => near(printedMm(printed[i + k] ?? "", inches) ?? Number.NaN, v, whole(v) ? 0.005 : step / 2));
+  if (printed.some((_, i) => running(at, i) || running([...at].reverse(), i))) return true;
   return printed.some((_, i) => Array.from({ length: at.length - 1 }, (_n, k) => printed.slice(i, i + k + 1)).some((row) => row.length && (rowPlaces(row, at, inches) || rowPlaces(row, back, inches))));
 }
 
-/** One assembly: its pieces, its welds, and where each plate sits along the member. */
-export function checkAssemblySheet(pdf: Uint8Array, a: FrameCoreAssembly, core: FrameCoreResult, main: ExpectedMember, joints: readonly ExpectedJoint[], base: ExpectedBase | undefined, size: (mm: number) => string, inches: boolean): Check {
+export const WELD_WORDS: Readonly<Partial<Record<JobPart["role"], string>>> = { plate: "both sides of the plate to its support", "base plate": "all around the column to its base plate", "end plate": "all around the beam's end to its plate", "flange plate": "both sides of the flange plate to its support" };
+/** One assembly: its pieces, its welds, and where each of them sits along the member. */
+export function checkAssemblySheet(pdf: Uint8Array, a: FrameCoreAssembly, core: FrameCoreResult, main: ExpectedMember, parts: readonly JobPart[], base: ExpectedBase | undefined, size: (mm: number) => string, inches: boolean): Check {
   const printed = drawingWords(pdf).flatMap((t) => (/^[a-z]\d+(, [a-z]\d+)+$/.test(t.text) ? t.text.split(", ") : [t.text])), markOf = (id: string) => core.marks.find((m) => m.ids.includes(id))?.mark ?? "", step = inches ? 25.4 / 16 : 1, mm = inches ? "" : " mm";
-  const own = markOf(main.member.id), foot = base ? markOf(base.plateId) : "", plates = [...tally(joints, (j) => markOf(j.plateId)), ...(base ? [[foot, 1] as const] : [])], welds = tally(joints, (j) => `${size(j.spec.weldSize)}${mm} fillet weld, both sides of the plate to its support (${own} to ${markOf(j.plateId)})`);
-  const problems = [...lacks(printed, [`Assembly ${a.mark}`, own, ...plates.map(([m]) => m), ...welds.map(([w, n]) => `${w}${n > 1 ? `, ${n} places` : ""}.`),
-    ...(base ? [`${size(base.spec.weldSize)}${mm} fillet weld, all around the column to its base plate (${own} to ${foot}).`] : [])]), ...unreadable(pdf)];
+  const own = markOf(main.member.id), welds = tally(parts.filter((p) => p.weldSize !== null), (p) => `${size(p.weldSize ?? 0)}${mm} fillet weld, ${WELD_WORDS[p.role] ?? ""} (${own} to ${markOf(p.id)})`);
+  const problems = [...lacks(printed, [`Assembly ${a.mark}`, own, ...tally(parts, (p) => markOf(p.id)).map(([m]) => m), ...welds.map(([w, n]) => `${w}${n > 1 ? `, ${n} places` : ""}.`)]), ...unreadable(pdf)];
   if (!printed.some((t) => t.endsWith(`. ${a.count} REQUIRED`))) problems.push(`does not say ${a.count} are to be made`);
-  // A column's sheet starts at the underside of its base plate.
-  const under = base?.spec.plateThickness ?? 0, from = (p: readonly number[]) => p.reduce((n, v, i) => n + (v - (main.member.origin[i] ?? 0)) * (main.member.axes.x[i] ?? 0), 0) - main.startCut + under;
-  // A plate seen on its edge and under 30 mm thick is dimensioned to its face nearer the start.
-  const edges = joints.flatMap((j) => { const flat = Math.abs(j.axes.up[2] * main.member.axes.x[2]) > 0.5, half = (flat ? j.spec.plateHeight : j.spec.plateThickness) / 2, at = from(j.plateAt); return !flat && 2 * half < 30 ? [at - half] : [at - half, at + half]; });
-  const stations = [0, under, ...edges, under + main.piece.lengthMm].sort((x, y) => x - y).filter((v, i, all) => i === 0 || v - (all[i - 1] ?? 0) > 0.5);
+  // Each piece's own two ends along the member. The sheet starts at whatever stands out farthest there, such as the underside of a base plate.
+  const X = main.member.axes.x, along = (p: readonly number[]) => p.reduce((n, v, i) => n + (v - (main.member.origin[i] ?? 0)) * (X[i] ?? 0), 0) - main.startCut, turned = (v: Vec3) => Math.abs(v[0] * X[0] + v[1] * X[1] + v[2] * X[2]);
+  const spans = parts.map((p) => { const half = (turned(p.axes.x) * p.piece.lengthMm + (p.section ? turned(p.axes.u) * p.piece.flangeMm + turned(p.axes.v) * p.piece.heightMm : turned(p.axes.u) * p.piece.heightMm + turned(p.axes.v) * p.piece.thicknessMm)) / 2, at = along(p.at); return { from: at - half, to: at + half, end: at < 0 || at > main.piece.lengthMm }; }), first = Math.min(0, ...spans.map((s) => s.from)), last = Math.max(main.piece.lengthMm, ...spans.map((s) => s.to));
+  // One seen on its edge and under 30 mm thick is dimensioned to its face nearer the start.
+  const edges = spans.flatMap((s) => (s.end ? [] : s.to - s.from < 30 ? [s.from] : [s.from, s.to]));
+  const stations = [first, 0, ...edges, main.piece.lengthMm, last].map((v) => v - first).sort((x, y) => x - y).filter((v, i, all) => i === 0 || v - (all[i - 1] ?? 0) > 0.5);
   // Running positions stand on end under the view, and all stop at one height.
   const running = new Map<number, { readonly x: number; readonly mm: number }[]>();
   for (const t of drawn(pdf).texts) { const value = t.s > 0.999 ? printedMm(t.text, inches) : null, key = Math.round((t.y + t.width) * 5); if (value !== null) running.set(key, [...(running.get(key) ?? []), { x: t.x, mm: value }]); }
-  if (![...running.values()].some((row) => row.length === stations.length && row.sort((p, q) => p.x - q.x).every((s, i) => near(s.mm, stations[i] ?? 0, step / 2 + 0.01)))) problems.push(`does not dimension the plates at ${stations.map(size).join(", ")} along the member`);
+  // One row can hold the member's own holes too.
+  const holesAt = main.piece.holes.map((h) => h.x - first), held = (row: readonly { readonly mm: number }[]) => row.length >= stations.length && stations.every((v) => row.some((s) => near(s.mm, v, step / 2 + 0.01))) && row.every((s) => [...stations, ...holesAt].some((v) => near(s.mm, v, step / 2 + 0.01)));
+  if (![...running.values()].some(held)) problems.push(`does not dimension the pieces at ${stations.map(size).join(", ")} along the member. Its rows read ${[...running.values()].filter((r) => r.length > 1).map((r) => r.map((q) => size(q.mm)).join(", ")).join(" / ")}`);
   if (base) for (const [length, spacing] of [[base.spec.plateLength, base.spec.rodSpacingAlongDepth], [base.spec.plateWidth, base.spec.rodSpacingAcross]] as const) if (!dimensioned(printed, [0, (length - spacing) / 2, length / 2, (length + spacing) / 2, length], inches)) problems.push(`does not dimension the base plate's holes at ${size(spacing)}`);
   return { check: `Assembly sheet ${a.mark}: labels, pieces, welds and the place of each plate, read back from the PDF, with no words printed over`, problems };
 }
@@ -69,17 +76,27 @@ export function checkFieldSheets(sheets: readonly Uint8Array[], plans: readonly 
     problems.push(...unreadable(pdf));
     for (const [n, i] of starts.entries()) { if (seen.has(all[i] ?? "")) problems.push(`has two details ${all[i]}`); seen.set(all[i] ?? "", all.slice(i + 1, starts[n + 1] ?? all.length)); }
   }
-  const kindOf = (j: ExpectedJoint) => `${j.spec.boltRows} x BOLT Ø${size(j.spec.boltDiameter)} x ${size(j.spec.boltLength)} ${j.spec.boltGrade}|${markOf(j.plateId)}`, wanted = new Map(tally(e.joints, kindOf)), found = new Map<string, number>();
+  const parts = jobParts(e), bolts = jobBolts(e), keys = [...new Set([...e.joints, ...e.links].map((j) => j.key))], count = (list: readonly string[]) => tally(list, (v) => v);
+  const kindOf = (key: string) => [...count(bolts.filter((b) => b.joint === key && !b.shop).map((b) => `BOLT Ø${size(b.diameter)} x ${size(b.length)} ${b.grade}`)).map(([b, n]) => `${n} x ${b}`), "|", ...count(parts.filter((p) => p.joint === key).map((p) => markOf(p.id))).map(([m, n]) => `${n} × ${m}  `)].sort().join("\n");
+  const wanted = new Map(tally(keys, kindOf)), found = new Map<string, number>();
   for (const [name, texts] of seen) {
-    const count = Number(texts.map((t) => /^(\d+) REQUIRED: /.exec(t)?.[1]).find((v) => v) ?? Number.NaN), key = [...wanted.keys()].find((k) => { const [bolts = "", plate = ""] = k.split("|"); return texts.includes(bolts) && texts.some((t) => t.startsWith(`1 × ${plate}  `)); }), j = e.joints.find((q) => kindOf(q) === key);
-    if (!key || !j) { problems.push(`${name} shows bolts or a plate that no joint has`); continue; }
-    found.set(key, (found.get(key) ?? 0) + count);
-    const { plateWidth, plateHeight, boltLineFromSupport, boltVerticalEdge, boltPitch, boltRows } = j.spec;
-    if (!dimensioned(texts, [0, boltLineFromSupport, plateWidth], inches) || !dimensioned(texts, [0, ...Array.from({ length: boltRows }, (_, i) => boltVerticalEdge + i * boltPitch), plateHeight], inches)) problems.push(`${name} does not dimension its bolts from the support and the plate's edges`);
+    const places = Number(texts.map((t) => /^(\d+) REQUIRED: /.exec(t)?.[1]).find((v) => v) ?? Number.NaN), kind = [...wanted.keys()].filter((k) => k.split("\n").every((w) => w === "|" || (w.includes("BOLT") ? texts.includes(w) : texts.some((t) => t.startsWith(w))))).sort((p, q) => q.length - p.length)[0], key = keys.find((k) => kindOf(k) === kind);
+    if (kind === undefined || !key) { problems.push(`${name} shows bolts or a plate that no joint has`); continue; }
+    found.set(kind, (found.get(kind) ?? 0) + places);
+    const says = (at: readonly number[], what: string) => { if (!dimensioned(texts, at, inches)) problems.push(`${name} does not dimension ${what} at ${at.map(size).join(", ")}`); }, rows = (first: number, n: number, pitch: number) => Array.from({ length: n }, (_, i) => first + i * pitch);
+    const j = e.joints.find((q) => q.key === key), l = e.links.find((q) => q.key === key)?.spec;
+    if (j && !l) {
+      const { plateWidth, plateHeight, boltLineFromSupport, boltVerticalEdge, boltPitch, boltRows } = j.spec;
+      if (!dimensioned(texts, [0, boltLineFromSupport, plateWidth], inches) || !dimensioned(texts, [0, ...rows(boltVerticalEdge, boltRows, boltPitch), plateHeight], inches)) problems.push(`${name} does not dimension its bolts from the support and the plate's edges`);
+    }
+    if (l?.kind === "end_plate") { says([0, ...rows(l.firstRowBelowPlateTop, l.boltRows, l.boltPitch), l.plateHeight], "its bolt rows"); says([0, (l.plateWidth - l.boltGauge) / 2, (l.plateWidth + l.boltGauge) / 2, l.plateWidth], "its gauge"); }
+    if (l?.kind === "clip_angles") says([0, ...rows(l.boltVerticalEdge, l.boltRows, l.boltPitch), l.angleLength], "its bolt rows");
+    if (l?.kind === "moment_plates") says([0, (l.plateWidth - l.boltGauge) / 2, (l.plateWidth + l.boltGauge) / 2, l.plateWidth], "its gauge");
+    if (l?.kind === "splice_plates" && e.members.some((m) => m.member.kind === "beam" && key.startsWith(`${m.member.id}:`))) says([0, (l.flangePlateWidth - l.flangeBoltGauge) / 2, (l.flangePlateWidth + l.flangeBoltGauge) / 2, l.flangePlateWidth], "its gauge");
   }
   if (found.size !== wanted.size || [...wanted].some(([k, n]) => found.get(k) !== n)) problems.push("the details do not stand for every joint once");
   const called = plans.flatMap((p) => drawingWords(p).map((t) => t.text)).filter((t) => D.test(t));
-  if (called.length < e.joints.length || new Set(called).size !== seen.size || called.some((t) => !seen.has(t))) problems.push("the plan does not call out a detail at every joint");
+  if (called.length < keys.length || new Set(called).size !== seen.size || called.some((t) => !seen.has(t))) problems.push("the plan does not call out a detail at every joint");
   return { check: "Field connections: one detail for each kind of joint, with its bolts, plate, dimensions and count, called out on the plan", problems };
 }
 
@@ -96,7 +113,7 @@ export function checkAnchorSheet(sheets: readonly Uint8Array[], e: ExpectedJob, 
   for (const [top, n] of tally(e.bases, (b) => `T.O. PL ${heightText(b.plateAt[2] + b.spec.plateThickness / 2, inches, size)}`)) if (printed.filter((t) => t === top).length !== n) problems.push(`does not give the top of ${n} plates as ${top}`);
   for (const b of e.bases) {
     const s = b.spec, [x, y, z] = b.plateAt, row = on(grids.y, y), line = on(grids.x, x), mark = core.assemblies.find((a) => a.ids.includes(b.column))?.mark ?? "";
-    // Away from the grid the plan gives the column's own place, which is not checked here.
+    // Away from the grid the plan gives the column's own name, which is not checked here.
     if (!follows([row && line ? `${row}/${line}` : null, mark, null, `PL${across(s.plateThickness)}x${across(s.plateWidth)} x ${across(s.plateLength)}`, null, heightText(z + s.plateThickness / 2, inches, size)])) problems.push(`does not list the base of ${b.column} at ${row && line ? `${row}/${line}` : "its place"} with its plate and height`);
     for (const [length, spacing] of [[s.plateLength, s.rodSpacingAlongDepth], [s.plateWidth, s.rodSpacingAcross]] as const) if (!dimensioned(printed, [0, (length - spacing) / 2, length / 2, (length + spacing) / 2, length], inches)) problems.push(`does not dimension the rods of ${b.column} at ${size(spacing)}`);
   }

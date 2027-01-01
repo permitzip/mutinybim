@@ -331,7 +331,22 @@ export class ApprovalBook {
     return new Promise((resolve) => {
       const started = Date.now();
       let staleLooks = 0;
+      let checking = false, claiming = false, timedOut = false;
       const look = async () => {
+        // The page can answer on another worker. Only the exact retry that
+        // was handed back by that worker is spendable. Never claim an edit.
+        if (item.kind === "retry" && item.key !== null) {
+          const row = await this.get(item.userId, item.id);
+          if (this.waiters.get(item.id) !== finish) return;
+          if (!row || row.kind !== "retry" || row.key !== item.key || row.modelId !== item.modelId) return;
+          if (row.state === "declined") return finish("declined");
+          if (row.state === "landed" || savedByNewer(row.landing)) return finish("saved");
+          if (row.state === "approved") {
+            claiming = true;
+            if (await this.claimRetry(row, true)) finish("approved");
+            return;
+          }
+        }
         const standing = await this.standingOf(item);
         if (!standing || standingAllowsApproval(standing)) staleLooks = 0;
         // A conflict is final. "stale" can also be a history read while another change was landing: look twice.
@@ -339,9 +354,22 @@ export class ApprovalBook {
       };
       const ticker = setInterval(() => {
         tick(Date.now() - started);
-        void look();
+        if (checking || this.waiters.get(item.id) !== finish) return;
+        checking = true;
+        void look().catch((err: unknown) => {
+          console.error("[mutinybim-web] reading a pending approval failed", { id: item.id, err });
+        }).finally(() => {
+          checking = false;
+          claiming = false;
+          if (timedOut) finish("timeout");
+        });
       }, PROGRESS_EVERY_MS);
-      const timer = setTimeout(() => finish("timeout"), ms);
+      // A successful atomic claim must reach its caller, even when the
+      // reply comes back after the timer. A slow read alone never claims.
+      const timer = setTimeout(() => {
+        if (claiming) timedOut = true;
+        else finish("timeout");
+      }, ms);
       const finish = (answer: "approved" | "declined" | "timeout" | "outdated" | "saved") => {
         clearInterval(ticker);
         clearTimeout(timer);
@@ -490,32 +518,37 @@ export class ApprovalBook {
 
   /** A retry of a request the person already approved on the page: used once. */
   async takeApprovedRetry(userId: string, key: string, followLanding = false): Promise<PendingApproval | null> {
-    for (const item of await this.of(userId)) {
-      // An approved row may be ready for retry, in flight or unconfirmed.
-      // Only the explicit retry outcome (also written by older versions) is spendable.
-      if (item.kind === "retry" && item.key === key && item.state === "approved" && !this.applying.has(item.id) && item.outcome === SEND_AGAIN_WORDS) {
-        // A pinned preview can still race another edit after it was approved.
-        // Consume the approval now, but say it landed only when the model confirms it.
-        const used: PendingApproval = followLanding ? { ...item, outcome: APPLYING_WORDS } : { ...item, state: "failed", outcome: "Approved, but the save could not be confirmed. Check the model before asking again." };
-        this.applying.add(item.id);
-        let taken = false;
-        try {
-          // The claim keeps the approved state while waiting for confirmation.
-          // Compare the prior outcome atomically across app processes.
-          taken = await this.db.updateAssistantApproval(toRow(used), "approved", SEND_AGAIN_WORDS);
-        } finally {
-          if (!taken || !followLanding) this.applying.delete(item.id);
-        }
-        if (!taken) continue;
-        if (!followLanding) this.changed(userId);
-        return item;
-      }
-    }
-    return null;
+    const item = await this.latestRetry(userId, key);
+    return item && await this.claimRetry(item, followLanding) ? item : null;
   }
 
-  /** A retry the person hasn't answered yet (so a second call doesn't add a second request). */
-  async waitingRetry(userId: string, key: string): Promise<PendingApproval | null> {
-    return (await this.of(userId, "waiting")).find((i) => i.kind === "retry" && i.key === key && i.state === "waiting") ?? null;
+  /** A newer decision, including a decline, always supersedes an older approval. */
+  private async latestRetry(userId: string, key: string) {
+    return (await this.of(userId)).find(item => item.kind === "retry" && item.key === key);
+  }
+
+  /** A resumed request and a live waiter must use the same one-time claim. */
+  private async claimRetry(item: PendingApproval, followLanding: boolean): Promise<boolean> {
+    // An approved row may be ready for retry, in flight or unconfirmed.
+    // Only the explicit retry outcome (also written by older versions) is spendable.
+    if (item.state !== "approved" || this.applying.has(item.id) || item.outcome !== SEND_AGAIN_WORDS) return false;
+    const used: PendingApproval = followLanding ? { ...item, outcome: APPLYING_WORDS } : { ...item, state: "failed", outcome: "Approved, but the save could not be confirmed. Check the model before asking again." };
+    this.applying.add(item.id);
+    let taken = false;
+    try {
+      taken = await this.db.updateAssistantApproval(toRow(used), "approved", SEND_AGAIN_WORDS);
+    } finally {
+      if (!taken || !followLanding) this.applying.delete(item.id);
+    }
+    if (taken && !followLanding) this.changed(item.userId);
+    return taken;
+  }
+
+  /** A page may have answered or another worker claimed the retry since
+   * takeApprovedRetry. Read once before asking for a new decision. */
+  async retryAtPrompt(userId: string, key: string, followLanding: boolean) {
+    const item = await this.latestRetry(userId, key);
+    if (!item || (item.state !== "waiting" && item.state !== "approved")) return null;
+    return { item, claimed: followLanding && await this.claimRetry(item, true) };
   }
 }

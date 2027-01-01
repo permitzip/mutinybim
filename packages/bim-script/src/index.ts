@@ -351,7 +351,7 @@ export { disciplinesInUseRead, type DisciplineInUseRow, type DisciplinesInUseRep
 export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReachability } from "./kit-reachability";
 export type { BlockedResultInput, BlockingInput, BlockingInputsReport } from "@permitzip/bim-kernel";
 export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBlanksSpec, SavedDuctCutList } from "./kit-duct-blanks";
-export type { BasePlateSpecification, ShearPlateFabricationReport, ShearPlateFabricationSpec, SinglePlateSpecification, SteelFrameExport, SteelFrameFabricationReport, SteelFrameIssue, SteelFrameJob, SteelFrameJobRecord } from "./kit-steel-fabrication";
+export type { BasePlateSpecification, BoltedConnectionDesign, ClipAngleSpecification, EndPlateSpecification, MomentPlateSpecification, ShearPlateFabricationReport, ShearPlateFabricationSpec, SinglePlateSpecification, SteelFrameExport, SteelFrameFabricationReport, SplicePlateSpecification, SteelFrameIssue, SteelFrameJob, SteelFrameJobRecord, SteelFrameKeptJob } from "./kit-steel-fabrication";
 export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec, FabricDuctResult, FabricDuctRowResult, FabricDuctRowSpec, FabricDuctSpec, SourcedValue } from "./kit-fabric-duct";
 export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 export type {

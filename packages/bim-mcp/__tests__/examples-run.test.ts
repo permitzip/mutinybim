@@ -2362,6 +2362,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
   }, 120_000);
 
+  it("check-wheel-loads answers for both dumpers on G-480 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-wheel-loads"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => (row.value as { verdict?: string }).verdict)).toEqual(["met", "met", "met", "not_proven", "met", "short"]);
+  }, 120_000);
+
   it("check-trailer-hitch tells the three declared paths apart without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.steps).toBe(0);

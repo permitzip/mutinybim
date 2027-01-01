@@ -49,6 +49,28 @@ describe("discipline computed on read", () => {
     expect(queryElements(m, { kinds: ["sheet"], discipline: "fire_protection" }).rows.map((r) => r.id)).toEqual(["s-fp"]);
   });
 
+  it("counts live sheets once and skips unneeded area work beyond the returned page", () => {
+    const head = model();
+    const later = head.elements["s-m"];
+    const removed = head.elements["s-x"];
+    if (later?.kind !== "sheet" || removed?.kind !== "sheet") throw new Error("Expected both sheets");
+    const number = jest.fn(() => later.number);
+    const elements = freezeElements({
+      ...head.elements,
+      "s-m": { ...later, get number() { return number(); } },
+      "s-x": { ...removed, deleted: true },
+    });
+    const m = { ...head, elements };
+    number.mockClear();
+    const page = queryElements(m, { kinds: ["sheet", "sheet"], limit: 1 });
+    expect(page.rows.map(row => row.id)).toEqual(["s-e"]);
+    expect(page.total).toBe(3);
+    expect(number).not.toHaveBeenCalled();
+    expect(queryElements(m, { kinds: ["sheet"], discipline: "mechanical", limit: 1 }).rows.map(row => row.id)).toEqual(["s-m"]);
+    expect(queryElements(m, { kinds: ["sheet"], ids: ["s-x", "s-fp", "f-h1"] }).rows.map(row => row.id)).toEqual(["s-fp"]);
+    expect(queryElements(m, { kinds: [] }).total).toBe(0);
+  });
+
   it("honors model order, scope, unique totals and limits when reading specific ids", () => {
     const head = model();
     const m = { ...head, elements: freezeElements(head.elements) };

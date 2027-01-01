@@ -5,7 +5,9 @@ import { storedZip } from "@permitzip/bim-kernel/stored-zip";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { FABRICATION_ISSUE, fabricationIssues } from "./issue-record";
+import { DELETE_FABRICATION_JOB, FABRICATION_JOB, fabricationJobId, fabricationJobs, saveFabricationJob } from "./job-record";
 import { framePackage, type FramePackage } from "./frame-package";
+import { FABRICATION_TEXT } from "./request";
 import { FABRICATION_LABEL, shearPlatePackage } from "./shear-plate";
 
 export const SHEAR_PLATE_FABRICATION_ID = "struct.shear_plate_fabrication";
@@ -86,6 +88,26 @@ export const FRAME_ISSUES_READ: PackReadDef = {
       const { revision, date, note, modelRevision } = record.revisions.at(-1) ?? { revision: "", date: "", note: "", modelRevision: 0 }, drawings = new Map(record.sheets.map((s) => [s.sheet, { number: s.number, revision: s.rev, date: s.date }]));
       return { id, revision, date, note, modelRevision, drawings: [...drawings.values()], members: record.members.map((m) => ({ id: m.id, mark: m.mark, assembly: m.assembly })), files: record.files.map((f) => ({ name: f.name, revision: f.rev, sha384: f.sha384 })) };
     }) };
+  },
+};
+
+/** The jobs a model keeps for its fabrication view, or the edit that keeps one, changes it or removes it. */
+export const FRAME_JOBS_READ: PackReadDef = {
+  id: "struct.steel_frame_jobs",
+  label: "Structural: lists the steel fabrication jobs a model keeps for its 3D fabrication view, and gives the edit that saves or removes one",
+  run(model, input, scope) {
+    const asked = z.strictObject({ save: z.strictObject({ name: FABRICATION_TEXT, request: z.looseObject({ members: z.array(z.string()).min(1) }) }).optional(), remove: FABRICATION_TEXT.optional() }).safeParse(input);
+    if (!asked.success) return { refused: "Give the job a short name of plain letters and at least one member." };
+    const { save, remove } = asked.data;
+    if (save) return { edit: saveFabricationJob(save.name, save.request) };
+    if (!scope?.holdsAll(FABRICATION_JOB)) return { refused: `Add "${FABRICATION_JOB}" to the script's reads.kinds.` };
+    if (remove !== undefined) {
+      const id = fabricationJobId(remove);
+      return model.elements[id] ? { edit: { type: DELETE_FABRICATION_JOB, id } } : { refused: `The model keeps no steel fabrication job named "${remove}".` };
+    }
+    const { jobs, damaged } = fabricationJobs(model);
+    if (damaged.length) return { refused: `These fabrication jobs are damaged: ${damaged.join(", ")}. Remove them, or save them again.` };
+    return { jobs: jobs.map(({ id, job, request }) => ({ id, name: job, members: request.members, specifications: Object.keys(typeof request.specifications === "object" && request.specifications !== null ? request.specifications : {}) })) };
   },
 };
 
