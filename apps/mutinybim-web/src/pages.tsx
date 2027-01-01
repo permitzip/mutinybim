@@ -1280,6 +1280,25 @@ function OwnershipCard({ panel }: { panel: import("./company-access").AccessPane
   </Card>;
 }
 
+function OfferCompany({ panel }: { panel: import("./company-access").AccessPanel }) {
+  const choices = panel.groups.filter(g => g.canOffer);
+  if (!panel.directGrantId || !choices.length) return null;
+  return <Card>
+    <CardHeader><CardTitle>Work with your company</CardTitle>
+      <CardDescription>Identify your company to the model administrators so they can give all members access. They choose whether to share. Withdrawing leaves existing access unchanged.</CardDescription>
+    </CardHeader>
+    <CardContent className="flex flex-col gap-2">
+      {choices.map(g => <ConfirmForm key={g.team} action={`/models/${panel.modelId}/company-access`}
+        question={g.offered ? `Withdraw ${g.name}? Existing access stays in place.` : `Let ${panel.owner} choose to share this model with everyone in ${g.name}?`}>
+        <input type="hidden" name="action" value="offerCompany" />
+        <input type="hidden" name="organization" value={g.team} />
+        <input type="hidden" name="grantId" value={panel.directGrantId ?? ""} />
+        <Button type="submit" variant="outline" name="active" value={String(!g.offered)}>{g.offered ? "Withdraw" : "Identify"} {g.name}</Button>
+      </ConfirmForm>)}
+    </CardContent>
+  </Card>;
+}
+
 function CompanyAccess({ panel, user, options, model }: { panel: import("./company-access").AccessPanel; user: UserRow; options: ShareOptions; model: ModelRow }) {
   const partners = panel.groups.filter(g => g.team !== panel.organization);
   const route = `/models/${model.id}/company-access`;
@@ -1291,14 +1310,15 @@ function CompanyAccess({ panel, user, options, model }: { panel: import("./compa
         <CardDescription>Give another organization access without changing who owns the model. This applies to current and future members.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
-        {!partners.length && <p className="text-sm text-(--mutiny-muted)">You can share with other organizations you belong to. For an outside collaborator, use Invite someone below.</p>}
+        {!partners.length && <p className="text-sm text-(--mutiny-muted)">For an outside firm, invite an owner or admin by email below. After accepting, they can identify their company here. You decide whether to share with its members.</p>}
         {partners.map(g => <ConfirmForm key={g.team} action={route} question={`Change access for all of ${g.name}?`} className={row}>
           <input type="hidden" name="action" value="companyShare" />
           <input type="hidden" name="organization" value={g.team} />
           <input type="hidden" name="previous" value={g.grant ?? "none"} />
-          <div className="min-w-36 flex-1"><strong>{g.name}</strong><p className="text-sm">{g.grant === "edit" ? "Can edit" : g.grant ? "View only" : "No access"}</p></div>
-          {(g.role || g.grant === "edit") && g.grant !== "view" && <Button type="submit" name="grant" value="view" variant="outline" size="sm">Allow viewing</Button>}
-          {g.role && g.grant !== "edit" && <Button type="submit" name="grant" value="edit" variant="outline" size="sm">Allow editing</Button>}
+          <div className="min-w-36 flex-1"><strong>{g.name}</strong><p className="text-sm">{g.grant === "edit" ? "Can edit" : g.grant ? "View only" : "No access"}</p>
+            {g.offeredBy && <p className="text-sm [overflow-wrap:anywhere]">Identified by {g.offeredBy}</p>}</div>
+          {(g.role || g.offered || g.grant === "edit") && g.grant !== "view" && <Button type="submit" name="grant" value="view" variant="outline" size="sm">Allow viewing</Button>}
+          {(g.role || g.offered) && g.grant !== "edit" && <Button type="submit" name="grant" value="edit" variant="outline" size="sm">Allow editing</Button>}
           {g.grant && <Button type="submit" name="grant" value="none" variant="ghost" size="sm">Stop sharing</Button>}
         </ConfirmForm>)}
       </CardContent>
@@ -1338,6 +1358,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
     <>
       <PageTitle lede={`${intro} Recipients accept on My models after confirming their email. Anyone with access can invite others up to their own access level. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
       {panel && <OwnershipCard panel={panel} />}
+      {company && !panel.canManage && <OfferCompany panel={panel} />}
       {company && panel.canManage && <CompanyAccess panel={panel} user={user} options={options} model={model} />}
       {!owner && options.mayFork !== undefined && (!company || options.directFork || options.mayFork) && <Card>
         <CardHeader><CardTitle>Independent copy</CardTitle>
@@ -1453,6 +1474,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
       {options.audience ? (
         <WhoCanOpenCard
           audience={options.audience}
+          company={company ? panel.owner : undefined}
           modelId={model.id}
           modelName={model.name}
           pendingTransferRecipientId={options.offer?.recipient_id ?? null}

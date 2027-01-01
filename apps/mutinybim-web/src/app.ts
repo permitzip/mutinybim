@@ -3061,8 +3061,10 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const companyRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/company-access$/);
     if (user && method === "POST" && companyRoute?.[1]) {
       if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email to manage this model.");
-      const input = modelAccessRequestSchema.safeParse(Object.fromEntries(await readForm(req)));
-      if (!input.success || (input.data.action !== "companyShare" && input.data.action !== "adoptCompany" &&
+      const fields = Object.fromEntries(await readForm(req));
+      const input = modelAccessRequestSchema.safeParse(fields.action === "offerCompany" && ["true", "false"].includes(fields.active ?? "")
+        ? { ...fields, active: fields.active === "true" } : fields);
+      if (!input.success || (input.data.action !== "offerCompany" && input.data.action !== "companyShare" && input.data.action !== "adoptCompany" &&
           input.data.action !== "personalShare")) throw new Refusal(400, "Reopen Share and check the requested change.");
       const model = companyRoute[1];
       await companyAction(db, user, model, input.data, true, async () => {

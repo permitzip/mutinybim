@@ -44,6 +44,7 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
     case "companyStatus":
     case "adoptCompany":
     case "personalShare":
+    case "offerCompany":
     case "companyShare":
     case "forkRequests":
     case "forkStatus":

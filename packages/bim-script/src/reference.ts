@@ -6178,13 +6178,15 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
-/** Values for host.model-access. Use status on "new" for company memberships.
+/** Values for host.model-access. Use status on "new" for memberships and the first 100 companyModels.
  * When creating without ownership or sharing options, the host uses your sole company, asks for
  * a choice among several, or uses personal ownership with no memberships. For company ownership
  * choose an organization (optional with one membership). Company members have edit access.
  * A personal model can have both organization and grant to share it, or neither for private access.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
+ * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
+ * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
  * On "new" use forkRequests for your incoming and outgoing requests. Check forkStatus on the source Main.
  * Use forkRequest.requestId and forkRequest.revision to cancel, approve or decline a pending request.
@@ -6210,6 +6212,7 @@ export type ModelAccessRequest =
   | { action: "companyStatus" }
   | { action: "adoptCompany"; organization: string }
   | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
+  | { action: "offerCompany"; organization: string; grantId: string; active: boolean }
   | { action: "companyShare"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
 export interface ModelAccessCall {

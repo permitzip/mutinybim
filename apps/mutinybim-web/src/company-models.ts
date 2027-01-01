@@ -11,6 +11,7 @@ import {
 } from "./company-personal-shares";
 
 const binding = z.object({ team: z.string(), name: z.string(), creatorId: z.string(), canManage: z.boolean() });
+const offers = z.array(z.object({ team: z.string(), name: z.string(), grantId: z.string(), offeredBy: z.string() }));
 const partners = z.array(z.object({ team: z.string(), name: z.string(), grant: z.enum(["view", "edit"]) }));
 export type CompanyModel = z.infer<typeof binding>;
 
@@ -20,6 +21,8 @@ export interface CompanyModels {
   custodian(actor: string, team: string): Promise<string | null>;
   adoptionBlocked(actor: string, modelId: string, team: string, limit: number): Promise<boolean>;
   adopt(actor: string, modelId: string, team: string, limit: number): Promise<boolean>;
+  offer(actor: string, modelId: string, team: string, grantId: string, active: boolean): Promise<boolean>;
+  offers(actor: string, modelId: string): Promise<z.infer<typeof offers>>;
   partners(actor: string, modelId: string): Promise<z.infer<typeof partners>>;
   share(actor: string, modelId: string, team: string, previous: ShareRole | null, grant: ShareRole | null): Promise<boolean>;
   personal: ChangePersonalShare;
@@ -46,6 +49,14 @@ export function hostedCompanyModels(rpc: (name: string, args: Record<string, unk
     },
     async adopt(actor, modelId, team, limit) {
       return await rpc("web_adopt_company_model", { p_actor: actor, p_model: modelId, p_team: team, p_limit: limit }) === true;
+    },
+    async offer(actor, modelId, team, grantId, active) {
+      return await rpc("web_offer_company_partner", {
+        p_actor: actor, p_model: modelId, p_team: team, p_grant: grantId, p_active: active,
+      }) === true;
+    },
+    async offers(actor, modelId) {
+      return offers.parse(await rpc("web_company_partner_offers", { p_actor: actor, p_model: modelId }) ?? []);
     },
     async partners(actor, modelId) {
       return partners.parse(await rpc("web_company_partners", { p_actor: actor, p_model: modelId }) ?? []);
@@ -75,6 +86,31 @@ CREATE TABLE IF NOT EXISTS company_models (
   FOREIGN KEY(model_id, team_id) REFERENCES team_shares(model_id, team_id)
 );
 CREATE INDEX IF NOT EXISTS company_models_team ON company_models(team_id);
+
+-- A recipient can nominate their own team as a target. Only the source
+-- company can grant access, through the ordinary team_shares table.
+CREATE TABLE IF NOT EXISTS company_partner_offers (
+  grant_id TEXT NOT NULL REFERENCES model_shares(grant_id) ON DELETE CASCADE,
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  offered_by TEXT NOT NULL,
+  PRIMARY KEY(grant_id,team_id)
+);
+CREATE INDEX IF NOT EXISTS company_partner_delegate ON company_partner_offers(team_id,offered_by);
+CREATE TRIGGER IF NOT EXISTS retire_company_partner_offers AFTER DELETE ON organization_permissions
+  WHEN OLD.permission='admin' BEGIN
+    DELETE FROM company_partner_offers WHERE team_id=OLD.team_id AND offered_by=OLD.user_id;
+  END;
+CREATE VIEW IF NOT EXISTS company_offer_targets AS
+  SELECT s.model_id, s.grant_id, s.user_id AS offered_by, a.team_id
+  FROM model_shares s JOIN company_models c ON c.model_id=s.model_id
+  JOIN models m ON m.id=s.model_id AND NOT m.is_template
+  JOIN users u ON u.id=s.user_id AND u.email_confirmed_at IS NOT NULL
+  JOIN organization_authority a ON a.user_id=s.user_id AND a.team_id<>c.team_id
+  WHERE (a.role='owner' OR a.rights='admin')
+    AND NOT EXISTS (SELECT 1 FROM model_transfers WHERE model_id=s.model_id AND state='open');
+CREATE VIEW IF NOT EXISTS live_company_offers AS
+  SELECT x.* FROM company_offer_targets x JOIN company_partner_offers USING(grant_id,team_id,offered_by);
+
 CREATE TRIGGER IF NOT EXISTS protect_company_share BEFORE UPDATE OF role ON team_shares
   WHEN NEW.role <> 'edit' AND EXISTS (SELECT 1 FROM company_models WHERE model_id=OLD.model_id AND team_id=OLD.team_id)
   BEGIN SELECT RAISE(ABORT,'The owning company keeps edit access'); END;
@@ -102,7 +138,7 @@ function bindings(db: DatabaseSync, actor: string, modelId: string | null) {
     .all(modelId === null ? { $actor: actor } : { $actor: actor, $model: modelId });
   return new Map(rows.map(row => {
     const member = row.role && authority.parse({
-      role: row.role, rights: row.rights, policy: row.policy && JSON.parse(z.string().parse(row.policy)),
+      role: row.role, rights: row.rights, policy: row.policy && (JSON.parse(z.string().parse(row.policy)) as unknown),
     });
     return [z.string().parse(row.model_id), binding.parse({
       team: row.team, name: row.name, creatorId: member ? row.created_by : "",
@@ -150,6 +186,22 @@ export function sqliteCompanyModels(db: DatabaseSync, write: <T>(body: () => T) 
         return true;
       });
     },
+    async offer(actor, modelId, team, grantId, active) {
+      return write(() => {
+        if (!db.prepare(`SELECT 1 FROM company_offer_targets WHERE model_id=? AND team_id=? AND grant_id=? AND offered_by=?`)
+          .get(modelId, team, grantId, actor)) return false;
+        const sql = active
+          ? "INSERT INTO company_partner_offers(grant_id,team_id,offered_by) VALUES(?,?,?) ON CONFLICT DO NOTHING"
+          : "DELETE FROM company_partner_offers WHERE grant_id=? AND team_id=? AND offered_by=?";
+        return db.prepare(sql).run(grantId, team, actor).changes === 1;
+      });
+    },
+    async offers(actor, modelId) {
+      const manager = canManageCompany(db, actor, modelId);
+      return offers.parse(db.prepare(`SELECT x.team_id AS team,t.name,x.grant_id AS grantId,x.offered_by AS offeredBy
+        FROM live_company_offers x JOIN teams t ON t.id=x.team_id WHERE x.model_id=? AND (? OR x.offered_by=?)
+        ORDER BY t.name,t.id,x.grant_id`).all(modelId, Number(manager), actor));
+    },
     async partners(actor, modelId) {
       if (!canManageCompany(db, actor, modelId)) return [];
       return partners.parse(db.prepare(`SELECT t.id AS team,t.name,s.role AS 'grant' FROM team_shares s
@@ -163,7 +215,8 @@ export function sqliteCompanyModels(db: DatabaseSync, write: <T>(body: () => T) 
         if ((row?.role ?? null) !== previous) return false;
         if (grant === null) return db.prepare("DELETE FROM team_shares WHERE model_id=? AND team_id=?").run(modelId, team).changes === 1;
         // Narrowing an existing grant is safe even after leaving the partner.
-        if (!(previous === "edit" && grant === "view") && !companyMembership(db, actor, team)) return false;
+        if (!(previous === "edit" && grant === "view") && !companyMembership(db, actor, team) &&
+            !db.prepare("SELECT 1 FROM live_company_offers WHERE model_id=? AND team_id=?").get(modelId, team)) return false;
         db.prepare(`INSERT INTO team_shares(model_id,team_id,role,shared_by,created_at) VALUES (?,?,?,?,?)
           ON CONFLICT(model_id,team_id) DO UPDATE SET role=excluded.role,shared_by=excluded.shared_by,created_at=excluded.created_at`)
           .run(modelId, team, grant, actor, new Date().toISOString());

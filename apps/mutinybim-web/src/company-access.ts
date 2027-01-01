@@ -68,29 +68,41 @@ export async function accessPanel(db: WebStore, user: UserRow, id: string) {
   ]);
   const manager = binding ? binding.canManage : access === "owner";
   const member = binding && directory.groups.some(g => g.id === binding.team && g.role);
-  const [partners, personal, creator, shared] = await Promise.all([
+  const [partners, shares, creator, shared, offers] = await Promise.all([
     binding?.canManage ? db.companyModels.partners(user.id, id) : [],
-    manager ? db.sharesOf(id) : [],
+    manager || binding ? db.sharesOf(id) : [],
     member ? db.userById(binding.creatorId) : null,
     !binding && !manager ? db.sharedWith(user.id) : [],
+    binding ? db.companyModels.offers(user.id, id) : [],
   ]);
+  const personal = manager ? shares : [];
+  const directGrantId = shares.find(s => s.user_id === user.id)?.grant_id ?? null;
   const via = shared.find(m => m.id === id)?.team_names ?? [];
-  const groups = directory.groups.filter(g => g.role || (!binding && manager && g.grant)).map(g => ({
+  const choices = directory.groups.filter(g => g.role || (!binding && manager && g.grant)).map(g => ({
     team: g.id, name: g.name, role: roleOf(g), grant: binding
       ? partners.find(p => p.team === g.id)?.grant ?? (binding.team === g.id ? "edit" as const : null)
       : g.grant,
   }));
-  for (const partner of partners) if (!groups.some(g => g.team === partner.team)) groups.push({ ...partner, role: null });
+  for (const partner of partners) if (!choices.some(g => g.team === partner.team)) choices.push({ ...partner, role: null });
+  for (const { team, name } of offers) if (manager && !choices.some(g => g.team === team)) {
+    choices.push({ team, name, role: null, grant: null });
+  }
+  const groups = choices.map(g => {
+    const nomination = offers.find(o => o.team === g.team);
+    const contact = personal.find(s => s.grant_id === nomination?.grantId);
+    return { ...g, offered: !!nomination, offeredBy: contact?.email ?? null,
+      canOffer: !!binding && !manager && !!directGrantId && g.team !== binding.team && (g.role === "admin" || g.role === "owner") };
+  });
   const [latest, current] = await Promise.all([db.accessTo(user.id, id), db.companyModels.read(user.id, id)]);
   if (!latest || latest.model.owner_id !== model.owner_id || latest.access !== access ||
       current?.team !== binding?.team || current?.canManage !== binding?.canManage) throw denied;
   return { access, modelId: id, name: model.name, owner: binding?.name ?? holder?.display_name ?? "Model owner",
     ownership: binding ? "company" as const : "personal" as const, organization: binding?.team ?? null,
-    via, creator: creator?.display_name, creatorId: creator?.id, canManage: manager, groups, personal, ownerId: model.owner_id };
+    via, directGrantId, creator: creator?.display_name, creatorId: creator?.id, canManage: manager, groups, personal, ownerId: model.owner_id };
 }
 
 export type AccessPanel = Awaited<ReturnType<typeof accessPanel>>;
-type Change = Extract<ModelAccessRequest, {action:"companyStatus" | "adoptCompany" | "personalShare" | "companyShare"}>;
+type Change = Extract<ModelAccessRequest, {action:"companyStatus" | "adoptCompany" | "personalShare" | "companyShare" | "offerCompany"}>;
 
 export async function companyAction(db: WebStore, user: UserRow, id: string, request: Change, apply: boolean,
   recheck: () => Promise<void>, limit: Limits, refresh: (id: string) => Promise<void>): Promise<Record<string, unknown>> {
@@ -107,11 +119,18 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
       const eligibleForAdoption = candidate && !await db.companyModels.adoptionBlocked(user.id, id, g.team,
         await creationLimit(db, limit, user.id, await db.organizations.read(user.id),
           { company_owned: true, organization_id: g.team, organization_role: "edit" }));
-      return { id: g.team, name: g.name, role: g.role, grant: g.grant ?? "none", eligibleForAdoption };
+      return { id: g.team, name: g.name, role: g.role, grant: g.grant ?? "none", eligibleForAdoption,
+        canOffer: g.canOffer, offered: g.offered, offeredBy: g.offeredBy };
     }));
     await recheck();
-    return { ...details, action: request.action, organizations, shares: panel.personal.map(s => ({ recipientId: s.user_id, grantId: s.grant_id, name: s.display_name,
+    return { ...details, action: request.action, directGrantId: panel.directGrantId, organizations, shares: panel.personal.map(s => ({ recipientId: s.user_id, grantId: s.grant_id, name: s.display_name,
       email: s.email, grant: s.role, canChange: s.user_id !== user.id })) };
+  }
+  if (request.action === "offerCompany") {
+    const partner = panel.groups.find(g => g.team === request.organization);
+    if (!partner?.canOffer || request.grantId !== panel.directGrantId || partner.offered === request.active) throw stale;
+    if (apply && !await db.companyModels.offer(user.id, id, partner.team, request.grantId, request.active)) throw stale;
+    return { ...details, ...request, company: partner.name };
   }
   if (!canManage) throw denied;
   if (request.action === "personalShare") {
@@ -140,11 +159,11 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
     return { ...request, modelId, name, previousOwner: owner, company: group.name,
       ownership: "company", existingPersonalShares: panel.personal.length };
   }
-  if (ownership !== "company" || panel.organization === group.team || (!group.role && request.grant !== "none" && !(group.grant === "edit" && request.grant === "view"))) throw denied;
+  if (ownership !== "company" || panel.organization === group.team || (!group.role && !group.offered && request.grant !== "none" && !(group.grant === "edit" && request.grant === "view"))) throw denied;
   if ((group.grant ?? "none") !== request.previous || request.grant === request.previous) throw stale;
   if (apply) {
     if (!await db.companyModels.share(user.id, id, group.team, group.grant, request.grant === "none" ? null : request.grant)) throw stale;
     await refresh(id);
   }
-  return { ...details, ...request, company: group.name };
+  return { ...details, ...request, company: group.name, offeredBy: group.offeredBy };
 }

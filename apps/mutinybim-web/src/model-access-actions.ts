@@ -57,7 +57,7 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       return access.model;
     }
 
-    if (action === "companyStatus" || action === "adoptCompany" || action === "companyShare" || action === "personalShare") {
+    if (action === "companyStatus" || action === "adoptCompany" || action === "companyShare" || action === "offerCompany" || action === "personalShare") {
       return companyAction(db, account, modelId, request, apply, recheck, modelLimit, refresh);
     }
 

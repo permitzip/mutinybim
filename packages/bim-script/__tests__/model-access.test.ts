@@ -21,6 +21,7 @@ const permissionId = "40000000-1111-4000-8000-000000000003";
 const grantId = "40000000-1111-4000-8000-000000000005";
 const companyStatus = { action: "companyStatus" } as const;
 const adopt = { action: "adoptCompany", organization } as const;
+const offer = { action: "offerCompany", organization, grantId, active: true } as const;
 const partner = { ...share, action: "companyShare" } as const;
 const direct = { action: "personalShare", recipientId: "u-12", grantId, previous: "edit", grant: "view" } as const;
 const requestFork = { action: "requestFork", grantId, revision: 7 } as const;
@@ -65,12 +66,13 @@ it("prepares inert arguments for account status, private or shared creation, ins
 
 it("preserves automatic, personal, legacy shared and company ownership for the host to resolve", async () => {
   const status = await preview({});
-  for (const options of [
+  const choices: { ownership?: "personal" | "company"; organization?: string; grant?: "view" | "edit" }[] = [
     {}, { ownership: "personal" }, { organization, grant: "edit" },
     { ownership: "personal", organization, grant: "view" },
     { ownership: "company" }, { ownership: "company", organization },
     { ownership: "company", organization, grant: "edit" },
-  ] as const) {
+  ];
+  for (const options of choices) {
     const request = { ...create, ...options };
     expect(await preview({ action: "create", requestId, name: create.name, ...options }))
       .toEqual({ ...status, report: report("new", request) });
@@ -81,7 +83,8 @@ it("preserves automatic, personal, legacy shared and company ownership for the h
 it("prepares inspection, adoption, partner and direct access only on Main", async () => {
   const status = await preview({});
   for (const request of [
-    companyStatus, adopt, partner, { ...partner, previous: "view", grant: "none" },
+    companyStatus, adopt, offer, { ...offer, active: false }, { ...offer, grantId: "abcdef0123456789abcdef0123456789" },
+    partner, { ...partner, previous: "view", grant: "none" },
     direct, { ...direct, previous: "view", grant: "none" },
   ] as const) {
     expect(await preview({ modelId, ...request })).toEqual({ ...status, report: report(modelId, request) });
@@ -96,6 +99,9 @@ it("rejects partial ownership, forged decisions and ambiguous share targets", as
     { ...create, ownership: "personal", grant: "edit" }, { ...create, ownership: "company", organization, grant: "view" },
     { ...create, ownership: "company", grant: "none" }, { ...companyStatus, owner: true },
     { ...adopt, organization: undefined }, { ...adopt, organization: "not-a-uuid" }, { ...adopt, approved: true },
+    { ...offer, organization: undefined }, { ...offer, organization: "other" }, { ...offer, grantId: undefined },
+    { ...offer, grantId: "bad id" }, { ...offer, active: undefined }, { ...offer, active: "true" },
+    { ...offer, grant: "edit" }, { ...offer, previous: "none" }, { ...offer, recipientId: "other" },
     { ...partner, previous: undefined }, { ...partner, organization: undefined }, { ...partner, grant: "owner" },
     { ...direct, recipientId: "" }, { ...direct, grantId: undefined }, { ...direct, previous: "none" },
     { ...direct, previous: undefined }, { ...direct, grant: "owner" }, { ...direct, organization },
@@ -186,6 +192,8 @@ it("refuses partial sharing, unknown fields, invalid identifiers and mismatched 
 it("finds hosted model access in the first three hits and exposes a typed runnable example", () => {
   for (const query of ["create hosted model", "new model", "list organizations", "share with company",
     "company owned model", "create company model", "create personal model", "company ownership", "who owns this model",
+    "list company models", "offer company", "offer my company", "offer organization", "offer partner company",
+    "withdraw company offer", "withdraw organization offer", "external partner sharing", "share with another company",
     "move model to company", "adopt company model", "share with partner", "remove direct share", "change personal access",
     "remove company access", "grant edit access", "create sample project", "unshare model",
     "request fork permission", "request a fork", "ask to fork", "request a copy", "pending fork requests", "fork request inbox", "my fork requests",
@@ -195,13 +203,13 @@ it("finds hosted model access in the first three hits and exposes a typed runnab
     expect(searchReference(query, 3).map(h => h.name)).toContain("branches.modelAccess");
   }
   for (const topic of ["branches.modelAccess", "model-access", "host.model-access",
-    "companyStatus", "adoptCompany", "companyShare", "personalShare",
+    "companyStatus", "adoptCompany", "offerCompany", "companyShare", "personalShare",
     "forkRequests", "requestFork", "cancelForkRequest", "approveForkRequest", "declineForkRequest"]) {
     expect(referenceTopic(topic)).toMatchObject({ name: "branches.modelAccess" });
   }
   const source = kitExample("model-access")?.source;
   if (!source) throw new Error("Missing model-access");
-  for (const request of [companyStatus, adopt, partner, direct]) expect(source).toContain(request.action);
+  for (const request of [companyStatus, adopt, offer, partner, direct]) expect(source).toContain(request.action);
   expect(source).toContain("ownership");
   expect(source).toContain("forkRequests");
   for (const request of [requestFork, ...decisions]) expect(source).toContain(request.action);

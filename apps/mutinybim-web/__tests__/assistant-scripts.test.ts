@@ -4779,6 +4779,45 @@ test("hosted company creation defaults to the member's only company and checks p
   }
 }, 120_000);
 
+test("an outside administrator identifies a partner without granting access and the owning company approves separately", async () => {
+  const { db, owner, guest, run, apply } = await companyFixture();
+  const organization = randomUUID();
+  expect(await db.organizations.change(guest.id, { action: "create", team: organization, name: "Consultants" })).toBe(true);
+  const director = await connect(await signInAssistant(owner.cookie), () => "accept");
+  const partner = await connect(await signInAssistant(guest.cookie), () => "accept");
+  try {
+    const created = await apply(director, await run(director, "new", {
+      action: "create", requestId: randomUUID(), name: "Clinic", start: "blank",
+    }));
+    const { modelId } = created.modelAccess as { modelId: string };
+    expect(await db.share({ modelId, userId: guest.id, role: "view", invitedBy: owner.id })).toBeTruthy();
+    const grant = { action: "companyShare", organization, previous: "none", grant: "edit" };
+    expect(await run(director, modelId, grant)).toMatchObject({ status: "refused" });
+    const initial = await run(partner, modelId);
+    expect(initial).toMatchObject({ modelAccess: { canManage: false, shares: [], organizations: [
+      { id: organization, canOffer: true, offered: false },
+    ] } });
+    const { directGrantId: grantId } = initial.modelAccess as { directGrantId: string };
+    const offer = { action: "offerCompany", organization, grantId, active: true };
+    expect(await apply(partner, await run(partner, modelId, offer))).toMatchObject({ status: "saved" });
+    expect((await db.accessTo(guest.id, modelId))?.access).toBe("view");
+    const first = await run(director, modelId, grant);
+    expect(first).toMatchObject({ modelAccess: { offeredBy: guest.email, company: "Consultants" } });
+    const withdraw = { ...offer, active: false };
+    expect(await apply(partner, await run(partner, modelId, withdraw))).toMatchObject({ status: "saved" });
+    expect(await apply(director, first)).toMatchObject({ status: "refused" });
+    expect(await apply(partner, await run(partner, modelId, offer))).toMatchObject({ status: "saved" });
+    expect(await apply(director, await run(director, modelId, grant))).toMatchObject({ status: "saved" });
+    expect(await apply(partner, await run(partner, modelId, withdraw))).toMatchObject({ status: "saved" });
+    expect((await db.accessTo(guest.id, modelId))?.access).toBe("edit");
+    expect(await apply(director, await run(director, modelId, { ...grant, previous: "edit", grant: "none" }))).toMatchObject({ status: "saved" });
+    expect((await db.accessTo(guest.id, modelId))?.access).toBe("view");
+  } finally {
+    await director.close();
+    await partner.close();
+  }
+}, 120_000);
+
 test("hosted company creation cannot fall back to a standing personal grant when membership ends", async () => {
   const { db, team, designer, owner, run, apply } = await companyFixture();
   const token = await signInAssistant(designer.cookie);

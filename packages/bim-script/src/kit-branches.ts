@@ -126,6 +126,7 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("share"), ...organizationShare }),
   z.strictObject({ action: z.literal("companyStatus") }),
   z.strictObject({ action: z.literal("adoptCompany"), organization: z.uuid() }),
+  z.strictObject({ action: z.literal("offerCompany"), organization: z.uuid(), grantId: modelAccessIdSchema, active: z.boolean() }),
   z.strictObject({ action: z.literal("companyShare"), ...organizationShare }),
   z.strictObject({
     action: z.literal("personalShare"),

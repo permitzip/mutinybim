@@ -123,3 +123,45 @@ test("hosted creation never falls back to a personal grant when migrations are a
   ready = true;
   expect(await db.reserveCreation(receipt, 2)).toEqual(receipt);
 });
+
+test("a recipient can nominate a firm without granting access, tied to a live personal grant and admin role", async () => {
+  const { db, change } = await setup();
+  try {
+    const { offer, offers, share } = db.companyModels;
+    await db.reserveCreation(receipt, 2);
+    await db.finishCreation("designer", "key", "ready");
+    const direct = async (userId: string) => {
+      await db.share({ modelId: "lab", invitedBy: "owner", userId, role: "view" });
+      return (await db.sharesOf("lab")).find(s => s.user_id === userId)!.grant_id;
+    };
+    const grantId = await direct("guest");
+    expect(await offer("designer", "lab", "client", grantId, true)).toBe(false);
+    expect(await offer("guest", "lab", "client", grantId, true)).toBe(true);
+    expect(await offer("guest", "lab", "client", grantId, true)).toBe(false);
+    const nomination = [{ team: "client", name: "Client", grantId, offeredBy: "guest" }];
+    expect(await offers("designer", "lab")).toEqual([]);
+    expect(await offers("guest", "lab")).toEqual(nomination);
+    expect(await offers("owner", "lab")).toEqual(nomination);
+    expect(await db.companyModels.partners("owner", "lab")).toHaveLength(1);
+    expect(await share("owner", "lab", "client", null, "view")).toBe(true);
+    expect(await offer("guest", "lab", "client", grantId, false)).toBe(true);
+    expect(await share("owner", "lab", "client", "view", "edit")).toBe(false);
+    expect(await offer("guest", "lab", "client", grantId, true)).toBe(true);
+    expect(await share("owner", "lab", "client", "view", "edit")).toBe(true);
+    expect(await db.unshare("lab", "guest", "owner")).toBe(true);
+    expect(await offers("owner", "lab")).toEqual([]);
+    expect(await db.accessTo("guest", "lab")).toMatchObject({ access: "edit" });
+    expect(await direct("guest")).not.toBe(grantId);
+    expect(await offer("guest", "lab", "client", grantId, true)).toBe(false);
+
+    const id = await direct("designer");
+    const { members } = await db.organizations.read("guest", undefined, true);
+    const member = { action: "permissions" as const, team: "client", person: "designer", since: members.find(m => m.id === "designer")!.since };
+    expect(await offer("designer", "lab", "client", id, true)).toBe(false);
+    expect(await change("guest", { ...member, previous: "member:", rights: ["admin"] })).toBe(true);
+    expect(await offer("designer", "lab", "client", id, true)).toBe(true);
+    expect(await change("guest", { ...member, previous: "member:admin", rights: [] })).toBe(true);
+    expect(await change("guest", { ...member, previous: "member:", rights: ["admin"] })).toBe(true);
+    expect(await offers("owner", "lab")).toEqual([]);
+  } finally { await db.close(); }
+});

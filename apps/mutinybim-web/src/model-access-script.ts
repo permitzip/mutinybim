@@ -36,6 +36,9 @@ const help = {
   adoptCompany: { tool: "bim_run_script", args: { script, model_id: "<your personal Main ID>", values: {
     action: "adoptCompany", organization: "<existing edit organization ID>",
   } } },
+  offerCompany: { tool: "bim_run_script", args: { script, model_id: "<company Main ID>", values: {
+    action: "offerCompany", organization: "<your organization ID>", grantId: "<directGrantId>", active: true,
+  } } },
   companyShare: { tool: "bim_run_script", args: { script, model_id: "<company Main ID>", values: {
     action: "companyShare", organization: "<partner ID>", previous: "none", grant: "view",
   } } },
@@ -63,6 +66,7 @@ const help = {
   instructions: [
     'Read status on "new" for organizations or on a native Main model for current grants. Use modelAccess.organizations. On "new", modelAccess.modelLimit is the maximum number of models this account can own, or null for unlimited slots. Storage limits still apply.',
     'Start blank or sample. Read defaultOwner on "new". With one organization, create defaults to a company model editable by all members. For multiple memberships choose ownership "company" and organization. Use ownership "personal" for private work. An explicit organization and grant without ownership retains personal ownership and shares access. Reuse requestId on retries.',
+    'For an outside firm, first invite its admin personally. After acceptance, that admin can use companyStatus.directGrantId and a canOffer organization in offerCompany with active true. This reveals their company to model administrators without granting access. The owner can then use companyShare. Withdrawing an offer leaves existing grants intact.',
     'Read companyStatus on Main to see its owner and canManage. To move your own model already shared for editing, choose adoptCompany and an eligible organization. Company owners and admins use companyShare for partner organizations and personalShare for existing individuals. Supply the current previous grant and set grant to view, edit or none. These decisions require separate approval.',
     'To share or remove access, use the current grant as previous and choose none, view or edit. This does not publish a showcase.',
     'To invite one person, choose view or edit on Main. Viewers can only invite others to view. The model owner or a company admin can read outgoing and cancelInvite using the invitationId from modelAccess.invitations.',
@@ -223,6 +227,13 @@ function describeChange(values: Exclude<ModelAccessRequest, Inspection>,
       ],
     };
   }
+  if (values.action === "offerCompany") return {
+    target: ["offerCompany", model, values.organization],
+    summary: values.active ? "Identify your organization for sharing" : "Withdraw your sharing offer",
+    reasons: [`${JSON.stringify(modelAccess.name)} belongs to ${JSON.stringify(modelAccess.owner)}.`,
+      values.active ? `Let its administrators share this model with everyone in ${JSON.stringify(modelAccess.company)}. They decide whether to grant access.`
+        : `Withdraw the offer for ${JSON.stringify(modelAccess.company)}. Existing shares stay in place.`],
+  };
   if (values.action === "adoptCompany") return {
     target: ["adoptCompany", model], summary: "Move the model and its history into the company",
     reasons: [`Move ${JSON.stringify(modelAccess.name)} from ${JSON.stringify(modelAccess.previousOwner)} to ${JSON.stringify(modelAccess.company)}.`,
@@ -235,6 +246,7 @@ function describeChange(values: Exclude<ModelAccessRequest, Inspection>,
       summary: personal ? "Change an individual model share" : "Change a partner organization's access",
       reasons: [`Model ${JSON.stringify(modelAccess.name)} belongs to ${JSON.stringify(modelAccess.owner)}.`,
         `${JSON.stringify(personal ? modelAccess.email : modelAccess.company)} · ${values.previous} → ${values.grant}.`,
+        ...(modelAccess.offeredBy ? [`Partner identified by ${JSON.stringify(modelAccess.offeredBy)}.`] : []),
         personal ? "Any team access stays in place." : "Applies to every current and future member of this partner organization."],
     };
   }
@@ -359,7 +371,7 @@ export function modelAccessScript(options: Options) {
     if (name === "bim_script_reference") {
       // Leave example lookups to the kit so its runnable preparation script stays available.
       const lookup = z.strictObject({ topic: z.string().optional(), search: z.string().optional() }).safeParse(args);
-      if (lookup.success && /^(?:host\.)?(?:model[- ](?:access|slots?|limits?)|(?:create|share|unshare|fork)(?: a)?(?: new)? model|company[- ]?(?:access|status|share|ownership)|adopt[- ]?company|personal[- ]?share|(?:allow|stop|request)[- ]?fork|(?:(?:approve|decline|cancel)[- ]?)?fork[- ]?requests?|fork(?:[- ]?(?:status|permissions?|origin|updates))?|upstream(?:[- ]?(?:status|changes|revision))?|revisions since fork|inbox|outgoing|(?:(?:model|answer|cancel|accept|decline)[- ]?)?invit(?:e|ation)s?)$/i.test(
+      if (lookup.success && /^(?:host\.)?(?:model[- ](?:access|slots?|limits?)|(?:create|share|unshare|fork)(?: a)?(?: new)? model|company[- ]?(?:access|status|share|ownership)|(?:adopt|offer)[- ]?company|personal[- ]?share|(?:allow|stop|request)[- ]?fork|(?:(?:approve|decline|cancel)[- ]?)?fork[- ]?requests?|fork(?:[- ]?(?:status|permissions?|origin|updates))?|upstream(?:[- ]?(?:status|changes|revision))?|revisions since fork|inbox|outgoing|(?:(?:model|answer|cancel|accept|decline)[- ]?)?invit(?:e|ation)s?)$/i.test(
         lookup.data.search ?? lookup.data.topic ?? "",
       )) return Promise.resolve(reply(help));
     }

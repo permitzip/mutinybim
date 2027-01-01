@@ -3,7 +3,8 @@
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
-// Run status on "new" before creating. With no options the host chooses your
+// Run status on "new" to see the first 100 modelAccess.companyModels.
+// Before creating, check the default. With no options the host chooses your
 // only company, asks you to choose among several, or uses personal if none.
 // Use ownership "company" and the company UUID to choose a company explicitly.
 // A personal model can be shared by setting organization and grant together.
@@ -11,6 +12,10 @@
 // company or changing access. Only the owning organization’s owner and admins
 // manage company models. Use companyShare for a partner company and
 // personalShare with recipientId and grantId for an existing direct share.
+// After accepting a direct share, a partner owner or admin can use offerCompany.
+// Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
+// Use that grantId, the eligible organization ID and active true to offer it.
+// Use active false to withdraw. Existing access stays until companyShare changes it.
 // Run forkStatus on the original Main. To ask for an independent copy, set
 // action to requestFork with modelAccess.grantId and the current revision.
 // Use forkRequests with modelId "new" for your incoming and outgoing requests.
@@ -39,6 +44,7 @@ export default defineScript({
         { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
         { value: "adoptCompany", label: "Move my personal model to a company" },
         { value: "share", label: "Share a personal model with a company" },
+        { value: "offerCompany", label: "Offer or withdraw my company as a sharing target" },
         { value: "companyShare", label: "Manage access for a partner company" },
         { value: "personalShare", label: "Change or remove an existing direct share" },
         { value: "invite", label: "Invite one person to this model" },
@@ -83,6 +89,7 @@ export default defineScript({
         { value: "company", label: "Company" },
       ],
     },
+    active: { type: "boolean", label: "Offer my company (turn off to withdraw the offer)", default: true },
     organization: { type: "text", label: "Company UUID from status or companyStatus", default: "", maxLength: 36 },
     previous: {
       type: "choice", label: "Current access from status", default: "none",
@@ -94,7 +101,7 @@ export default defineScript({
     },
   },
   run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer, ownership }) {
+    email, role, invitationId, answer, ownership, active }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
@@ -107,6 +114,8 @@ export default defineScript({
       }, modelId));
     } else if (action === "adoptCompany") {
       ctx.report(label, branches.modelAccess(ctx, { action, organization }, modelId));
+    } else if (action === "offerCompany") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, grantId, active }, modelId));
     } else if (action === "personalShare") {
       if (previous !== "view" && previous !== "edit") throw new Error("Check current direct access.");
       ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, previous, grant }, modelId));
