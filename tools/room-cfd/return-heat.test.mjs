@@ -7,6 +7,7 @@ import { replay } from "./coupled-window.mjs";
 import { hvacBalance, returnTransfers, returnsSettled } from "./live-hvac.mjs";
 import { faceLedger } from "./face-ledger.mjs";
 import { patches } from "./room-faces.mjs";
+import { sensibleHeatJ } from "./reference-air.mjs";
 
 const duration = 60;
 function port(id,kind,massKg,temperatureK,diffusiveJ=0) {
@@ -44,6 +45,39 @@ test("meter only the signed return difference for each handler, with outdoor and
   assert.throws(()=>hvacBalance(hvac,hvac,ventilation,duration,watts+1));
   const off = {airLoops:[{returnK:294,ports:[{id:"r",kind:"return"}]}]};
   assert.equal(returnTransfers(off,{records:[port("r","return",0,null)]},duration).watts,0);
+});
+
+test("the host reference must match both supplies and returns across all handlers",()=>{
+  const {hvac,ventilation} = pair();
+  const cp = 1020;
+  for (const p of ventilation.records) {
+    p.advectiveJ = -cp*p.massKg*(p.temperatureK-293.15);
+    p.heatJ = p.advectiveJ+p.diffusiveJ;
+  }
+  ventilation.netJ = ventilation.records.reduce((s,p)=>s+p.heatJ,0);
+  ventilation.openingJ = ventilation.records.slice(4).reduce((s,p)=>s+p.heatJ,0);
+  hvac.sensibleW = -204;
+  for (const loop of hvac.airLoops) loop.sensibleW = -102;
+  const {watts} = returnTransfers(hvac,ventilation,duration,cp);
+  assert.ok(Math.abs(watts+20.4)<1e-9);
+  const result = hvacBalance(hvac,hvac,ventilation,duration,watts,cp);
+  assert.ok(Math.abs(result.differenceJ)<1e-9);
+  assert.deepEqual(result.airLoops.map(b=>Math.round(b.returnJ)),[-2448,1224]);
+
+  ventilation.specificHeatJkgK = cp;
+  assert.throws(()=>returnTransfers(hvac,ventilation,duration),/return heat/);
+  assert.throws(()=>hvacBalance(hvac,hvac,ventilation,duration,watts),/components/);
+  for (const limit of [1000,1400]) assert.equal(sensibleHeatJ(1,294.15,limit),limit);
+  for (const invalid of [0,-1,999.99,1400.01,NaN,Infinity,null,"1020"]) {
+    assert.throws(()=>sensibleHeatJ(1,294.15,invalid),/specific heat/);
+    assert.throws(()=>returnTransfers(hvac,ventilation,duration,invalid),/specific heat/);
+    assert.throws(()=>hvacBalance(hvac,hvac,ventilation,duration,watts,invalid),/specific heat/);
+  }
+  // A dry supply reading cannot be concealed by offsetting its diffusive heat.
+  const supply = ventilation.records[2];
+  supply.advectiveJ = port(supply.id,"supply",supply.massKg,supply.temperatureK).advectiveJ;
+  supply.diffusiveJ = supply.heatJ-supply.advectiveJ;
+  assert.throws(()=>hvacBalance(hvac,hvac,ventilation,duration,watts,cp),/components/);
 });
 
 test("opposing return shifts cannot converge on zone watts alone or reuse a previous clock",()=>{

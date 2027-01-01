@@ -2,6 +2,7 @@
 import { liveJetSpec, jetSpec } from "./jet-profile.mjs";
 import { outdoorBalance, outdoorReport, outdoorSettled } from "./outdoor-air.mjs";
 import { airReport, airSelection, branchBalances, checkAirPaths, checkReading, loopDifferences } from "./air-loop-report.mjs";
+import { checkSpecificHeat, SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
 import { z } from "zod";
 export { returnTransfers, returnsSettled } from "./air-loop-report.mjs";
 
@@ -68,9 +69,10 @@ export function checkLiveCase(liveHVAC, terminals, jets) {
   }
 }
 
-// The CFD air uses dry, constant heat capacity and the outlet temperature
+// The CFD air uses a fixed reference heat capacity and the outlet temperature
 // measured on the mesh. EnergyPlus uses its zone return and air properties.
-export function hvacBalance(applied, measured, ventilation, durationS, returnW) {
+export function hvacBalance(applied, measured, ventilation, durationS, returnW, specificHeatJkgK=SPECIFIC_HEAT_J_KG_K) {
+  checkSpecificHeat(specificHeatJkgK);
   const nodes = {supplyNode:measured.supplyNode,returnNode:measured.returnNode,outdoorNode:measured.outdoorNode};
   if (measured.airLoops) {
     const delta = loopDifferences(airReport.parse(applied),airReport.parse(measured),true);
@@ -78,7 +80,7 @@ export function hvacBalance(applied, measured, ventilation, durationS, returnW) 
   } else if (!checkHVAC(nodes,measured,applied)) throw Error("Unconfirmed live HVAC operating point.");
   const nativeJ = measured.sensibleW*durationS;
   const corrected = returnW!==undefined;
-  const airLoops = measured.airLoops && branchBalances(measured,applied,ventilation,durationS,corrected);
+  const airLoops = measured.airLoops && branchBalances(measured,applied,ventilation,durationS,corrected,specificHeatJkgK);
   const rawDifferenceJ = ventilation.netJ-(ventilation.openingJ ?? 0)-nativeJ;
   const returnJ = corrected ? returnW*durationS : 0;
   if (corrected && (!airLoops || !Number.isFinite(returnW) ||

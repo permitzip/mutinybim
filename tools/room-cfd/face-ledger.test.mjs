@@ -94,3 +94,27 @@ test("window convection enters the ledger once while transmitted radiation stays
   runs[2].steps[0].envelope.solar.windows[0].toAirW = 4;
   assert.throws(()=>read(runs),/Window heat readback/);
 });
+
+test("every grid must use the same native humid-air reference before release",()=>{
+  const humidity = {humidityRatio:0.009,outdoorHumidityRatio:0.007,pressurePa:101325,relativeHumidityPct:46,
+    openingLatentW:0,internalLatentW:0,mechanicalWaterKgS:0,systemSteps:1,
+    airLoops:[{handlerId:"unit",dryKg:0,supplyWaterKg:0,returnWaterKg:0}]};
+  const specificHeatJkgK = 1004.84+1858.95*humidity.humidityRatio;
+  const runs = [trial(0),trial(0),trial(0)];
+  for (const run of runs) {
+    run.parent = {steps:[{humidity:{...humidity}}]};
+    run.steps[0].envelope.humidity = {...humidity,humidityRatio:0.008};
+    run.specificHeatJkgK = specificHeatJkgK;
+  }
+  const humidLedger = grids => faceLedger(grids,[0,0,0],[2,2,2],{meshFraction:0.15,timeFraction:0.05},undefined,true);
+  assert.equal(humidLedger(runs).specificHeatJkgK,specificHeatJkgK);
+  assert.throws(()=>read(runs),/dry room/);
+  for (const change of [
+    r=>delete r.parent, r=>delete r.specificHeatJkgK, r=>r.specificHeatJkgK=1005,
+    r=>r.parent.steps[0].humidity.humidityRatio+=0.001, r=>delete r.steps[0].envelope.humidity,
+  ]) {
+    const altered = structuredClone(runs);
+    change(altered[1]);
+    assert.throws(()=>humidLedger(altered),/capacity|humidity/);
+  }
+});

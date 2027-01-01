@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The EnergyPlus zone is the moisture control volume. The dry OpenFOAM
 // solver supplies measured aperture masses, never a synthetic RH field.
-import { DENSITY_KG_M3 } from "./reference-air.mjs";
+import { DENSITY_KG_M3, SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
 import { z } from "zod";
 import { psychrometricState } from "../../packages/bim-pack-mechanical/src/calc/psychrometrics/engine.ts";
 
@@ -18,6 +18,19 @@ export const humidityReport = z.looseObject({
   })).min(1).max(4),
 });
 
+// EnergyPlus 26.1 PsyCpAirFnW, in J/(kg dry air K). Use the first
+// unmodified zone endpoint so every grid and retry has the same reference.
+export function roomSpecificHeat(parent,withHumidity) {
+  const first = parent?.steps?.[0]?.humidity;
+  if (!withHumidity) {
+    if (first!==undefined) throw Error("Unexpected humidity in a dry room study.");
+    return SPECIFIC_HEAT_J_KG_K;
+  }
+  const report = humidityReport.safeParse(first);
+  if (!report.success) throw Error("Check the first native zone humidity measurement.");
+  return 1004.84+1858.95*Math.max(1e-5,report.data.humidityRatio);
+}
+
 export function reviewHumidity(spec,liveHVAC,openings) {
   if (!spec.withHumidity) return;
   if (!spec.withAirLoops || !spec.withModelHVAC || !liveHVAC?.airLoops?.length ||
@@ -25,6 +38,7 @@ export function reviewHumidity(spec,liveHVAC,openings) {
     throw Error("Zone humidity requires detailed model air loops and exterior openings only.");
   }
   return "One well-mixed EnergyPlus zone. Check weather or design-day moisture, latent gains and supply conditions. "+
+    "CFD fixes specific heat across all intervals and grids using the zone humidity ratio at the end of the first native EnergyPlus interval. "+
     "Exterior openings use site humidity and measured dry-air transfer. No spatial humidity, condensation or moisture buoyancy.";
 }
 

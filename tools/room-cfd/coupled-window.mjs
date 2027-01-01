@@ -9,7 +9,7 @@ import { reviewOutdoorAir } from "./outdoor-air.mjs";
 import { apertureFlow, apertureDifference } from "./dynamic-openings.mjs";
 import { checkHVAC, checkLiveCase, hvacBalance, hvacReport, returnTransfers, returnsSettled } from "./live-hvac.mjs";
 import { JetRangeError, jetAtFlow } from "./jet-profile.mjs";
-import { checkHumidity, checkMoistureResponse, humidityReport, openingLatentW, reviewHumidity } from "./humidity.mjs";
+import { checkHumidity, checkMoistureResponse, humidityReport, openingLatentW, reviewHumidity, roomSpecificHeat } from "./humidity.mjs";
 import { checkSolar, solarConverged, solarReport } from "./solar.mjs";
 import { examineExchange } from "./surface-exchange.mjs";
 import { domainFaces } from "./domain-faces.mjs";
@@ -177,12 +177,15 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
   if (dimensionsM.some((v,i) => Math.abs(parent.dimensionsM[i]-v) > 1e-6)) {
     throw Error("The thermal export dimensions differ from the room.");
   }
+  // A single Boussinesq reference for all retries and accepted intervals.
+  // The uncoupled parent is independent of the mesh and the starting guess.
+  const specificHeatJkgK = roomSpecificHeat(parent,spec.withHumidity);
   const controller = new AbortController();
   let room, inFlight;
   const fallback = reason => ({mode:"one-way",parent,reason});
   const accepted = [], loads = [], steps = [], fields = [];
   try {
-    room = await thermalRoom({domain,mapping,turbulence,fitTerminals:domain ? spec.withModelHVAC : spec.withModelTerminals,captureFrames,dimensionsM,originM,occupied,initialK:parent.steps[0].initialK,maxCellM,terminals,jets,openings,layers:spec.layers ?? 4},AbortSignal.any([signal,controller.signal]));
+    room = await thermalRoom({domain,mapping,specificHeatJkgK,turbulence,fitTerminals:domain ? spec.withModelHVAC : spec.withModelTerminals,captureFrames,dimensionsM,originM,occupied,initialK:parent.steps[0].initialK,maxCellM,terminals,jets,openings,layers:spec.layers ?? 4},AbortSignal.any([signal,controller.signal]));
     for (const base of parent.steps) {
       const durationS = base.durationS;
       const stepId = base.environment+"/"+base.index;
@@ -228,7 +231,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
           if (humidityLoads) latentW = openingLatentW(air,envelope ?? initial,durationS);
           if (returnLoads) {
             previousTransfers = transfers;
-            transfers = returnTransfers(appliedHVAC,air.ventilation,durationS);
+            transfers = returnTransfers(appliedHVAC,air.ventilation,durationS,specificHeatJkgK);
           }
           previousW = terminalW;
           terminalW = (mixed ? air.ventilation.openingJ : air.ventilation?.netJ ?? 0)/durationS;
@@ -241,7 +244,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
           solarConverged(appliedSolar,envelope.solar) &&
           (!humidityLoads || Math.abs(latentW-openingLatentW(air,envelope,durationS))<=0.05) &&
           (!returnLoads || (returnsSettled(previousTransfers,transfers) &&
-            returnsSettled(transfers,returnTransfers(envelope.hvac,air.ventilation,durationS)))) &&
+            returnsSettled(transfers,returnTransfers(envelope.hvac,air.ventilation,durationS,specificHeatJkgK)))) &&
           (!liveHVAC || checkHVAC(liveHVAC,envelope.hvac,appliedHVAC)),
         async trialEnvelope({replaceConvection},deadline) {
           rates = byPatch((_,i) => -replaceConvection[i].toSolidW);
@@ -281,7 +284,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
         ...(outcome.failureCode && {failureCode:outcome.failureCode}),reason:outcome.reason,history:outcome.history};
       // Commit exactly the trial that satisfied both solvers. Never recompute it.
       if (liveHVAC) {
-        try { hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW); }
+        try { hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW,specificHeatJkgK); }
         catch { return {...fallback("Check the sensible heat difference between CFD and live HVAC."),failureCode:"hvac-heat"}; }
       }
       if (captureFrames) fields.push(...await room.capture(air));
@@ -296,6 +299,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
       steps.push({stepId,durationS,...timing,appliedGainsJ:gains*durationS,history:outcome.history,air,envelope,...(appliedSolar && {appliedSolar}),...(liveHVAC && {appliedHVAC})});
     }
     return {mode:"two-way",qualified:false,parent,counts:room.counts,steps,
+      ...(spec.withHumidity && {specificHeatJkgK}),
       ...(captureFrames && {fields:{widths:room.widths,...(domain && {activeCells:room.activeCells}),frames:fields}})};
   } catch {
     signal.throwIfAborted();
