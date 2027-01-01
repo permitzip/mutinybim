@@ -351,6 +351,7 @@ export { disciplinesInUseRead, type DisciplineInUseRow, type DisciplinesInUseRep
 export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReachability } from "./kit-reachability";
 export type { BlockedResultInput, BlockingInput, BlockingInputsReport } from "@permitzip/bim-kernel";
 export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBlanksSpec, SavedDuctCutList } from "./kit-duct-blanks";
+export type { ShearPlateFabricationReport, ShearPlateFabricationSpec } from "./kit-steel-fabrication";
 export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec, FabricDuctResult, FabricDuctRowResult, FabricDuctRowSpec, FabricDuctSpec, SourcedValue } from "./kit-fabric-duct";
 export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 export type {
@@ -648,6 +649,7 @@ export type { TrussReactionsSpec, WoodEngineeringInfo, WoodEngineeringSpec } fro
 export type { WoodPanelsInfo, WoodPanelsSpec, WoodPricesSpec, WoodPurchaseInfo, WoodPurchaseSpec } from "./kit-wood-purchase";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";
 export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";
+export type { SteelBuildingComparison, SteelBuildingPreview, SteelBuildingSearch, SteelSetOnPath } from "./kit-steel-building";
 export type { SteelFloorSearch, SteelFramingComparison, SteelFramingPreview, SteelFramingSearch, SteelRoofSearch, SteelWallSearch } from "./kit-steel-options";
 export type { SteelDeckInfo, SteelDeckMember, SteelFloorSpec, SteelRoofSpec } from "./kit-steel-deck";
 export type { FoundationColumnSpec, FoundationInfo, FoundationSpec, FoundationWallSpec, LaidFoundation } from "./kit-foundation-layout";
@@ -737,7 +739,7 @@ export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";
 export { reconciliationReport } from "./reconciliation-report";
 export { reconciliationModelId, reconciliationSelection, reconciliationScriptRef, reconciliationValuesSchema, type ReconciliationRequest, type ReconciliationCall } from "./reconciliation";
-export { modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
+export { modelAccessScope, modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
 export type { ClassificationCodeRead, ClassificationRead } from "./kit-classification";
 export { branches, MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchReviewRulesSpec, type BranchApproveMergeSpec, type BranchReverseMergeSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchReopenSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec, type CompareToBaseSpec, type CompareToBaseMetricsSpec, type CompareToBaseMetricsResult, type CompareToBaseOptionMetricsReview, type CompareToBaseOptionNote, type CompareToBaseOptionReview, type CompareToBaseReviewResult, type CompareToBaseRequirement, type CompareToBaseAssumption, type CompareToBaseRole, type SavedVersionGuardSpec } from "./kit-branches";
 export * from "./self-clash";

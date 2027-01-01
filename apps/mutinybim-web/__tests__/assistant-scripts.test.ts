@@ -25,6 +25,7 @@ import { promisify } from "node:util";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -4729,6 +4730,143 @@ async function companyFixture() {
   };
   return { db, owner, designer, guest, team, company, role, script, run, apply };
 }
+
+async function legacyStudio(enrolled = false) {
+  const studio = await companyFixture();
+  const { db, owner, designer, guest, team } = studio;
+  if (enrolled) expect(await studio.role("member:", "admin")).toBe(true);
+  const id = randomUUID();
+  expect(await db.organizations.change(owner.id, { action: "invite", team, invitations: [{ id, email: guest.email }] })).toBe(true);
+  expect(await db.organizations.change(guest.id, { action: "accept", id })).toBe(true);
+  await post("/models", { name: "Original studio project", audience: "edit:" + team, start: "blank" }, designer.cookie);
+  const model = (await db.modelsOf(designer.id))[0]!.id;
+  const sql = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
+  try {
+    const joined = "2026-10-01T00:00:00.000Z";
+    const created = "2026-11-12T00:00:00.000Z";
+    sql.prepare("UPDATE teams SET created_at=? WHERE id=?").run(joined, team);
+    sql.prepare("UPDATE team_members SET created_at=? WHERE team_id=?").run(joined, team);
+    sql.prepare("UPDATE models SET created_at=? WHERE id=?").run(created, model);
+    sql.prepare("UPDATE team_shares SET created_at=? WHERE model_id=?").run(created, model);
+    sql.prepare("INSERT INTO organization_co_owners(team_id,user_id,granted_at) VALUES(?,?,?)")
+      .run(team, guest.id, "2026-12-01T00:00:00.000Z");
+    if (enrolled) sql.prepare("INSERT INTO organization_owner_recovery_access(team_id) VALUES(?)").run(team);
+  } finally { sql.close(); }
+  return { ...studio, model };
+}
+
+test("an enrolled company owner can recover with a fresh policy and personal approval across Share and MCP", async () => {
+  const { db, owner, designer, guest, team, run, apply, model, script } = await legacyStudio(true);
+  const client = await connect(await signInAssistant(guest.cookie), () => "accept");
+  const other = await connect(await signInAssistant(owner.cookie), () => "accept");
+  const staff = await connect(await signInAssistant(designer.cookie), () => "accept");
+  const read = async () => {
+    const result = await run(client, "new", { action: "status" });
+    return (result.modelAccess as { organizations: { id: string; settingsVersion: string }[] }).organizations.find(g => g.id === team)!;
+  };
+  const share = "/models/" + model + "/share";
+  const html = (cookie: string) => fetch(base + share, { headers: { cookie } }).then(r => r.text());
+  try {
+    const group = await read();
+    expect(group).toMatchObject({ role: "owner", primaryOwnerId: owner.id, ownerRecovery: false, ownerRecoveryAvailable: true });
+    expect(await call(client, "bim_check_output", { script })).toMatchObject({
+      ownerSettings: { args: { model_id: "new" } }, recoverCompany: { args: { values: { action: "recoverCompany" } } },
+    });
+    const request = { action: "requestRecovery", ownerId: designer.id, organization: team, reason: "Design agreement on file." };
+    const saved = await apply(client, await run(client, model, request));
+    const { requestId } = saved.modelAccess as { requestId: string };
+    const settings = { action: "ownerSettings", primaryOwnerId: guest.id, organization: team,
+      previousVersion: group.settingsVersion, ownerRecovery: true };
+    const direct = { ...request, action: "recoverCompany", previousRequest: requestId, settingsVersion: group.settingsVersion };
+    expect(await run(client, model, direct)).toMatchObject({ status: "refused" });
+    expect(await run(staff, "new", settings)).toMatchObject({ status: "refused" });
+    expect(await run(client, "new", { ...settings, primaryOwnerId: designer.id })).toMatchObject({ status: "refused" });
+    expect(await apply(client, await run(client, "new", settings))).toMatchObject({ status: "saved" });
+    const latest = await read();
+    expect(latest).toMatchObject({ primaryOwnerId: guest.id, ownerRecovery: true });
+    expect(latest.settingsVersion).not.toBe(group.settingsVersion);
+    expect(await run(client, "new", settings)).toMatchObject({ status: "refused" });
+    expect(await run(client, model, direct)).toMatchObject({ status: "refused" });
+    const move = { ...direct, settingsVersion: latest.settingsVersion };
+    expect(await run(other, model, move)).toMatchObject({ status: "refused" });
+    expect(await run(staff, model, move)).toMatchObject({ status: "refused" });
+    expect(await run(client, model, { ...move, previousRequest: randomUUID() })).toMatchObject({ status: "refused" });
+    const preview = await run(client, model, move);
+    expect(await html(guest.cookie)).toContain("Recover for Studio");
+    expect(await html(owner.cookie)).not.toContain("Recover for Studio");
+    expect(await html(designer.cookie)).not.toContain("Recover for Studio");
+    const form = { ...settings, previousVersion: latest.settingsVersion, ownerRecovery: "false" };
+    expect((await post("/organizations", form, owner.cookie)).status).toBe(303);
+    expect(await apply(client, preview)).toMatchObject({ status: "refused" });
+    expect((await db.accessTo(designer.id, model))?.access).toBe("owner");
+    expect((await post("/organizations", { ...form, previousVersion: (await read()).settingsVersion, ownerRecovery: "true" }, guest.cookie)).status).toBe(303);
+    const current = { ...move, settingsVersion: (await read()).settingsVersion };
+    const confirmed = await run(client, model, current);
+    expect(await apply(client, confirmed)).toMatchObject({ status: "saved", modelAccess: { direct: true, state: "recovered" } });
+    expect(await apply(client, confirmed)).toMatchObject({ status: "refused" });
+    expect(await run(other, model)).toMatchObject({ modelAccess: {
+      ownership: "company", owningOrganization: team, creatorId: designer.id, canManage: true,
+      recoveries: [{ state: "recovered", direct: true, requestedBy: guest.id, decidedBy: null }],
+    } });
+    expect(await html(guest.cookie)).toContain("Recovered directly by");
+    expect((await db.accessTo(designer.id, model))?.access).toBe("edit");
+  } finally {
+    await Promise.all([client.close(), staff.close(), other.close()]);
+  }
+}, 120_000);
+
+test("legacy recovery requires a different owner and a fresh request across browser and hosted MCP", async () => {
+  const { db, owner, designer, guest, team, run, apply, script, model } = await legacyStudio();
+  const review = { action: "recoveryStatus" };
+  const request = { action: "requestRecovery", organization: team, ownerId: designer.id, reason: "Studio contract <A123>." };
+  const status = (cookie: string, url: string) => fetch(base + url, { headers: { cookie } }).then(r => r.text());
+  const share = "/models/" + model + "/share";
+  const route = "/models/" + model + "/company-access";
+  const requester = await connect(await signInAssistant(guest.cookie), () => "accept");
+  const reviewer = await connect(await signInAssistant(owner.cookie), () => "accept");
+  try {
+    expect(await call(requester, "bim_check_output", { script })).toMatchObject({
+      status: "ok", requestRecovery: { args: { values: { action: "requestRecovery" } } },
+    });
+    expect(await run(requester, "new", { action: "status" })).toMatchObject({
+      modelAccess: { recoveries: [{ modelId: model, canRequest: true }], moreRecoveries: false },
+    });
+    expect(await run(requester, model, review)).toMatchObject({
+      status: "reported", modelAccess: { recoveries: [{ state: "eligible", ownerId: designer.id }] },
+    });
+    expect(await status(guest.cookie, "/organizations")).toContain("Start recovery");
+    expect(await status(designer.cookie, share)).not.toContain("Request recovery");
+    expect(await run(requester, model, { ...request, ownerId: owner.id })).toMatchObject({ status: "refused" });
+    const pending = await apply(requester, await run(requester, model, request));
+    expect(pending).toMatchObject({ status: "saved", modelAccess: { state: "pending" } });
+    const { requestId } = pending.modelAccess as { requestId: string };
+    expect(await status(owner.cookie, "/models")).toContain("Review recovery");
+    expect(await status(owner.cookie, share)).toContain("Studio contract &lt;A123&gt;.");
+    const approve = { action: "decideRecovery", organization: team, requestId, decision: "approve" };
+    expect(await run(requester, model, approve)).toMatchObject({ status: "refused" });
+    const previous = await run(reviewer, model, approve);
+    expect((await post(route, { ...approve, decision: "cancel" }, guest.cookie)).status).toBe(303);
+    expect((await post(route, request, guest.cookie)).status).toBe(409);
+    expect((await post(route, { ...request, previousRequest: requestId }, guest.cookie)).status).toBe(303);
+    expect(await apply(reviewer, previous)).toMatchObject({ status: "refused" });
+    expect((await post(route, approve, owner.cookie)).status).toBe(409);
+    expect((await db.accessTo(designer.id, model))?.access).toBe("owner");
+    const [current] = await db.companyModels.recoveries(owner.id, model);
+    expect(current).toMatchObject({ state: "pending", canDecide: true, requestedBy: guest.id });
+    const fresh = await run(reviewer, model, { ...approve, requestId: current!.requestId });
+    expect(await apply(reviewer, fresh)).toMatchObject({ status: "saved", modelAccess: { state: "recovered" } });
+    expect(await apply(reviewer, fresh)).toMatchObject({ status: "refused" });
+    expect(await run(requester, model)).toMatchObject({ modelAccess: {
+      ownership: "company", owningOrganization: team, creatorId: designer.id, canManage: true,
+      recoveries: [{ state: "recovered", requestedBy: guest.id, decidedBy: owner.id, canRequest: false }],
+    } });
+    expect(await status(guest.cookie, share)).toContain("Company owned");
+    expect((await db.accessTo(designer.id, model))?.access).toBe("edit");
+  } finally {
+    await requester.close();
+    await reviewer.close();
+  }
+}, 120_000);
 
 test("hosted company creation defaults to the member's only company and checks partner access on every approval", async () => {
   const { db, owner, designer, guest, team, company, run, apply, script } = await companyFixture();

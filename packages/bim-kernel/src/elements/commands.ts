@@ -63,7 +63,7 @@ import { voidAboveWallTop } from "../hosting/voids";
 import { DRIVE_USE_ID } from "../part-model/drive";
 import { isTieSetting, settableUse, USE_SETTING_PREFIX, useSettingsProblem } from "../use/settings";
 import { usablesOf } from "../use/usable";
-import { OPENING_COMBINE_KEY, OPENING_CUT_KEYS, OPENING_PAST_TOP_KEY, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, openingArrangementProblem, openingRunsPastTop, openingsCombine, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHolesOverlap, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
+import { OPENING_COMBINE_KEY, OPENING_CUT_KEYS, OPENING_PAST_TOP_KEY, OPENING_SHAPE_KEY, OPENING_SILL_KEY, OPENING_VOID_ROW, openingArrangementProblem, openingRunsPastTop, openingStationInWall, openingsCombine, hasOpeningCut, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingHolesOverlap, openingHoleSpan, openingSillMm, openingWallFit, roundOpening } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { asElementId, KNOWN_LOCK_STATES, type BimElement, type Component, type ElementId, type ElementTypeElement, type ElementTypeSize, type ModelState, type Opening, type ParamValue, type PartInstance, type SlabEdgeThickening, type Vec2 } from "../types";
 import { GRIDS_ARC_FEATURE } from "./create-feature";
@@ -795,7 +795,7 @@ function checkResizedOpening(opening: Opening, nextWidth: number, nextHeight: nu
   const units = unitSystemOf(model);
   const what = opening.openingType.replace(/_/g, " ");
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
-  if (opening.offset - nextWidth / 2 < 0 || opening.offset + nextWidth / 2 > len) {
+  if (openingStationInWall(opening.offset, nextWidth, len) === null) {
     refuse("invalid_value", `The ${what} would be ${lengthText(nextWidth, units)} wide and wouldn't fit on its wall (${lengthText(len, units)} long). Move it along the wall or pick a narrower type`, [opening.id, host.id]);
   }
   const { sillMm: newLo, problem } = openingWallFit(opening, working, {
@@ -1833,7 +1833,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           if (!host || !line) refuse(host ? "wrong_kind" : "element_not_found", `The ${what} needs a wall before it can be resized`, [el.id]);
           const hostName = isCoreElement(host) || isClassifiedElement(host) ? elementName(host) : "its wall";
           const wallLength = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
-          if (base.offset - width / 2 < -0.5 || base.offset + width / 2 > wallLength + 0.5) refuse("invalid_value", `The ${what} would be ${len(width)} wide, which runs past the end of ${hostName} (${len(wallLength)} long). Move it along the wall first or make it narrower`, [el.id]);
+          if (openingStationInWall(base.offset, width, wallLength) === null) refuse("invalid_value", `The ${what} would be ${len(width)} wide, which runs past the end of ${hostName} (${len(wallLength)} long). Move it along the wall first or make it narrower`, [el.id]);
           const { problem } = openingWallFit(base, working, { what, heightMm: height, hostName, hostHeightMm: host.kind === "wall" ? host.height : null, units });
           if (problem) refuse("invalid_value", problem, [el.id]);
           if (command.widthMm !== undefined) authored.push({ elementId: el.id, field: "width", value: width });
