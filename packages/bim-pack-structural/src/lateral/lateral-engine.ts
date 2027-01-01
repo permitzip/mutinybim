@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { bandArea, bandSecondMoment, extentAlong, perpOf, perpRange, shapeArea, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
+import { bandArea, bandSecondMoment, extentAlong, otherDirection, perpOf, perpRange, shapeArea, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
 
 /**
  * The lateral engine: statics on what it is given, nothing read from a model.
@@ -80,7 +80,7 @@ export interface DiaphragmSpan {
   readonly at: number;
   /** The diaphragm's depth there (its extent along the lines), mm. */
   readonly depth: number;
-  /** The greatest moment over depth in the span: the chord force, N. Where the depth narrows it can govern away from the peak moment. */
+  /** The greatest chord force in the span, N: moment over depth plus half the axial force in magnitude. The critical section can lie away from the peak moment. */
   readonly chord: number;
   /** The greatest moment in the span, N·mm, and where. */
   readonly peakMoment: number;
@@ -307,8 +307,7 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
     if (!sup.length || refused.has(dir)) continue;
     const pts = input.points.filter((p) => p.dir === dir);
     const [lo, hi] = perpRange(input.shape, dir);
-    const momentAt = diaphragmMoment(input, forces, dir);
-    const axialAt = crossForce(input, forces, dir);
+    const actionsAt = sectionActions(input, forces, dir);
     const depthAt = (s: number) => extentAlong(input.shape, dir, s).reduce((t, [a, b]) => t + (b - a), 0);
     // Where the chord force can peak: at a support or a point load (the moment's kinks), either side of a change in
     // the diaphragm's depth (an outline or hole vertex), and where the shear is zero (found by sampling, then refined).
@@ -326,10 +325,10 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
       let peak = { m: 0, at: c0 };
       let gov = { chord: 0, m: 0, at: c0, depth: 0 };
       const visit = (st: number) => {
-        const m = momentAt(st);
+        const { moment: m, axial } = actionsAt(st);
         if (Math.abs(m) > Math.abs(peak.m)) peak = { m, at: st };
         const depth = depthAt(st);
-        const chord = depth > 1 ? Math.abs(m) / depth + Math.abs(axialAt(st)) / 2 : 0;
+        const chord = depth > 1 ? Math.abs(m) / depth + Math.abs(axial) / 2 : 0;
         if (chord > gov.chord) gov = { chord, m, at: st, depth };
       };
       for (const st of stations) visit(st);
@@ -340,11 +339,11 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
       for (let it = 0; it < 40 && b - a > 0.01; it++) {
         const x1 = b - 0.618034 * (b - a);
         const x2 = a + 0.618034 * (b - a);
-        if (Math.abs(momentAt(x1)) >= Math.abs(momentAt(x2))) b = x2;
+        if (Math.abs(actionsAt(x1).moment) >= Math.abs(actionsAt(x2).moment)) b = x2;
         else a = x1;
       }
       visit((a + b) / 2);
-      if (Math.abs(peak.m) < 1) continue;
+      if (Math.abs(peak.m) < 1 && gov.chord < 1e-6) continue;
       const from = sup.find((x) => Math.abs(x.position - c0) < 1)?.lines.map((l) => l.id).join("/") ?? null;
       const to = sup.find((x) => Math.abs(x.position - c1) < 1)?.lines.map((l) => l.id).join("/") ?? null;
       const depth = gov.chord > 0 ? gov.depth : depthAt(peak.at);
@@ -376,6 +375,11 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
  * off centre: a load per area that grows from one edge to the other. Without them the diagram doesn't close.
  */
 export function diaphragmMoment(input: StoryCaseInput, lineForces: ReadonlyMap<string, number>, dir: LateralDirection): (s: number) => number {
+  const actionsAt = sectionActions(input, lineForces, dir);
+  return (s) => actionsAt(s).moment;
+}
+
+function sectionActions(input: StoryCaseInput, lineForces: ReadonlyMap<string, number>, dir: LateralDirection) {
   const whole = shapeArea(input.shape);
   const uniform = input.stated?.dir === dir && whole.area > 0 ? input.stated.force / whole.area : 0;
   const sup = supportsOf(input.lines, dir);
@@ -387,29 +391,50 @@ export function diaphragmMoment(input: StoryCaseInput, lineForces: ReadonlyMap<s
   const reactions = sup.map((x) => ({ at: x.position, f: x.lines.reduce((t, l) => t + (lineForces.get(l.id) ?? 0), 0) }));
   const cross = crossForces(input, lineForces, dir);
   const lean = leaning(input, dir);
+  const other = otherDirection(dir);
+  const across = input.distribution === "rigid" && input.stated?.dir === other && whole.area > 0 ? input.stated.force / whole.area : 0;
+  const crossLean = leaning(input, other);
   return (s: number) => {
-    const below = uniform !== 0 ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };
+    const below = uniform !== 0 || lean ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };
     let m = uniform * below.area * (s - below.at);
     for (const p of pts) if (p.position < s) m += p.force * (s - p.position);
     for (const r of reactions) if (r.at < s) m -= r.f * (s - r.at);
-    if (cross.length) {
+    let axial = 0;
+    if (cross.length || across || crossLean) {
       const ext = extentAlong(input.shape, dir, s);
       const mid = ((ext[0]?.[0] ?? 0) + (ext[ext.length - 1]?.[1] ?? 0)) / 2;
-      for (const c of cross) m += c.f * shareBelow(c.extent, s) * (c.at - mid);
+      for (const c of cross) {
+        const f = c.f * shareBelow(c.extent, s);
+        axial += f;
+        m += f * (c.at - mid);
+      }
+      // An orthogonal cut sees the applied floor pressure as well as the wall reactions.
+      // Integrate over the same clipped area, using lever arms along the cut.
+      if (across || crossLean) {
+        const band = bandArea(input.shape, dir, lo - 1, s, other);
+        const f = across * band.area;
+        axial += f;
+        m += f * (band.at - mid);
+        if (crossLean) {
+          const { slope, centre } = crossLean;
+          const added = slope * band.area * (band.at - centre);
+          axial += added;
+          m += slope * bandSecondMoment(input.shape, dir, lo - 1, s, centre, other) + added * (centre - mid);
+        }
+      }
     }
     if (lean) {
       // The load a(u) = slope x (u - centre) per area below s, each part times its distance to s.
-      const under = bandArea(input.shape, dir, lo - 1, s);
-      m += lean.slope * ((s - lean.centre) * under.area * (under.at - lean.centre) - bandSecondMoment(input.shape, dir, lo - 1, s, lean.centre));
+      m += lean.slope * ((s - lean.centre) * below.area * (below.at - lean.centre) - bandSecondMoment(input.shape, dir, lo - 1, s, lean.centre));
     }
-    return m;
+    return { moment: m, axial };
   };
 }
 
 /** The loads and line forces across `dir`, in a rigid diaphragm: loads as they act, lines pushing back. */
 function crossForces(input: StoryCaseInput, lineForces: ReadonlyMap<string, number>, dir: LateralDirection): readonly { readonly at: number; readonly f: number; readonly extent: readonly (readonly [number, number])[] }[] {
   if (input.distribution !== "rigid") return [];
-  const other = dir === "x" ? "y" : "x";
+  const other = otherDirection(dir);
   return [
     ...input.points.filter((p) => p.dir === other).map((p) => ({ at: p.position, f: p.force })),
     ...input.lines.filter((l) => l.dir === other).map((l) => ({ at: l.position, f: -(lineForces.get(l.id) ?? 0) })),
@@ -420,12 +445,6 @@ function crossForces(input: StoryCaseInput, lineForces: ReadonlyMap<string, numb
 function shareBelow(extent: readonly (readonly [number, number])[], s: number): number {
   const len = extent.reduce((t, [a, b]) => t + b - a, 0);
   return len > 0 ? extent.reduce((t, [a, b]) => t + Math.min(Math.max(s, a), b) - a, 0) / len : 0;
-}
-
-/** What the cross forces leave along the span at a section, N: zero where they all run the whole way. Half goes in each chord. */
-function crossForce(input: StoryCaseInput, lineForces: ReadonlyMap<string, number>, dir: LateralDirection): (s: number) => number {
-  const cross = crossForces(input, lineForces, dir);
-  return (s) => cross.reduce((t, c) => t + c.f * shareBelow(c.extent, s), 0);
 }
 
 /** Accidental torsion as a load per area, growing with the distance from the centroid; it adds no net force. */

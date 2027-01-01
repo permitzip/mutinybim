@@ -101,3 +101,29 @@ describe("a rigid diaphragm's chords with the lines across it", () => {
     expect(Math.sign(M(20 * FT))).toBe(-1);
   });
 });
+
+describe("rigid floor forces across the other cut", () => {
+  it.each(["x", "y"] as const)("closes the transverse diagram with the %s load and both signs of torsion", (dir) => {
+    const lines = [line("x", "A", 0, 8), line("x", "B", 40, 12), line("y", "1", 0, 20), line("y", "2", 60, 20)];
+    for (const way of [-1, 0, 1]) {
+      const input = story({ shape: { outline: rect(0, 0, 60, 40), holes: [] }, distribution: "rigid", lines,
+        stated: { dir, force: 20_000 }, accidentalMoment: way * 20_000 * 2 * FT });
+      const result = solveStoryCase(input);
+      const other = dir === "x" ? "y" : "x";
+      const M = diaphragmMoment(input, result.lineForces, other);
+      const end = (other === "x" ? 40 : 60) * FT;
+      // Parallel wall reactions and the applied force grow in the same proportion.
+      // The transverse reactions make up the remaining couple at every cut.
+      for (const s of [end / 3, end / 2, end]) expect(Math.abs(M(s))).toBeLessThan(1);
+      expect(result.spans.filter((span) => span.dir === other)).toEqual([]);
+    }
+  });
+
+  it("does not create a net end couple across an off-centre opening", () => {
+    const lines = [line("x", "A", 0), line("x", "B", 40), line("y", "1", 0), line("y", "2", 60)];
+    const input = story({ shape: { outline: rect(0, 0, 60, 40), holes: [rect(15, 6, 32, 13)] },
+      distribution: "rigid", lines, accidentalMoment: -40_000 * FT }, 20_000);
+    const result = solveStoryCase(input);
+    expect(Math.abs(diaphragmMoment(input, result.lineForces, "y")(60 * FT))).toBeLessThan(1);
+  });
+});

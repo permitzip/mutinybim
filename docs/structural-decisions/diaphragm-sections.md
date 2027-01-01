@@ -11,6 +11,8 @@ Where a wood diaphragm's shear and chord force are read. The code is in `package
 | DS-5, 2026-12-31 | Accidental torsion is the story force moved off centre: a load that grows from one edge to the other | Rejected: a moment at one point, which puts a false step in the chord force | Shear and moment both close | Proposed | - |
 | DS-6, 2027-01-01 | Keep `struct.diaphragm_shear` as the calculation for one rectangle on two lines, and hold this engine to it in a test | That calculation takes one even load on two supports, and says it leaves out openings, more lines and torsion. Rejected: calling it from the engine, which would leave two methods in one result as soon as a floor had a third line, a neck or a hole | The two can't drift apart: the test fails if reactions, shear or chord force differ | Proposed | It takes more than two lines, or a changing depth |
 
+A rigid floor loaded along x also needs a check across y, and conversely. Both the wall reactions and the applied pressure act along that cut. For each side, integrate the pressure over the clipped floor area, including its eccentric part, about the centre of the cut. Any unbalanced axial force is shared by the two chords. In the 60 × 40 ft test with 20,000 lb at 2 ft eccentricity, considering only the wall reactions left a 40,000 lb-ft moment at a free edge and a fictitious 11,000 lb chord. Including the pressure gives zero for both. The tests cover both signs of eccentricity, both axes and an offset opening.
+
 ## What was compared
 
 Each was worked by hand from statics first. All are in `lateral-sections.test.ts`.
