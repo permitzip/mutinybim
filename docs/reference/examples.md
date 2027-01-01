@@ -55443,13 +55443,15 @@ export default defineScript({
     const words = (i: (typeof items)[number]) => ({ item: i.key, action: i.action, pieces: i.members, because: i.because, findings: i.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.report("1. Proposed", items.filter((i) => i.kind !== "wall" || i.elementIds[0] === middle || i.elementIds[0] === closet).map(words));
 
-    // The closet is 2x4: leave it out here and frame it on its own.
+    // The closet uses 2x4s. Check it on its own once the joists are in.
+    // If the floor is still undecided, its walls must wait, including the closet.
     const made = structural.applyHouseFraming(ctx, items, { skip: [`wall:${closet}`] });
-    structural.frameWall(ctx, { wall: closet, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1, kingsPerSide: 1 });
+    const closetItems = structural.proposeHouseFraming(ctx, { only: [closet], walls: { ...spec.walls, studSize: "2x4", headerSize: "2-2x6" } });
+    const closetSets = structural.applyHouseFraming(ctx, closetItems);
     const floorId = made[`floor:${floor}`];
-    ctx.report("2. Applied", { sets: Object.keys(made).length, floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
+    ctx.report("2. Applied", { sets: Object.keys(made).length + Object.keys(closetSets).length, closet: closetItems.map(words), floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
 
-    // Again: everything is kept.
+    // The second proposal keeps every set we placed.
     ctx.report("3. Proposed again", structural.proposeHouseFraming(ctx, spec).map((i) => `${i.key}: ${i.action}`));
     ctx.label("House framing set up from stated lumber. SAMPLE sizes; not a design.");
   },
