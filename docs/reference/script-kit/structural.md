@@ -133,8 +133,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.woodPricesFromCsv`](#structuralwoodpricesfromcsv): Read prices from a CSV with the columns woodPurchaseOf writes, for example a list a supplier filled in.
 - [`structural.woodPurchaseOf`](#structuralwoodpurchaseof): Read a purchase list: a line for each thing to buy with a stable key, what the model measures, what to buy and the allowance in it, its price or why it has none, totals by currency and kind of price, what is missing, and the list as CSV.
 - [`structural.woodPieces`](#structuralwoodpieces): List the pieces to cut for wood framing sets, and draw the ones with sloped or angled cuts.
-- [`structural.woodPiecesOf`](#structuralwoodpiecesof): Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
-- [`structural.issueWoodPieces`](#structuralissuewoodpieces): Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count.
+- [`structural.woodPiecesOf`](#structuralwoodpiecesof): Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
+- [`structural.issueWoodPieces`](#structuralissuewoodpieces): Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count.
 - [`structural.woodSchedulesOf`](#structuralwoodschedulesof): One register for a piece list's framing: members, trusses, connections, anchors, shear walls, braced wall lines, diaphragms, sheathing, fire blocking and services through framing.
 - [`structural.woodHouseStatus`](#structuralwoodhousestatus): Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout, purchase list and piece list.
 - [`structural.woodTakeoff`](#structuralwoodtakeoff): What a wood house is built from, counted from its sets: lumber (its lumber order's own plan, or net lengths when there is none), engineered wood, trusses, wall, floor and roof faces to sheathe, connectors by model, anchors, fire blocks, draftstopping and gypsum board under stairs. missing lists what could not be counted and what would supply it: nothing is written as zero for want of knowing.
@@ -19738,14 +19738,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -19797,9 +19798,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -19814,7 +19821,7 @@ export default defineScript({
 
 ## structural.woodPiecesOf
 
-Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
+Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
 
 ```ts
 woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo
@@ -19838,14 +19845,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -19897,9 +19905,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -19914,7 +19928,7 @@ export default defineScript({
 
 ## structural.issueWoodPieces
 
-Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count. Later changes to the framing then show as new marks, other counts and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.
+Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count. Later changes to the framing or a service then show as new marks, other counts, changed holes and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.
 
 ```ts
 issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void
@@ -19938,14 +19952,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -19997,9 +20012,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -20038,14 +20059,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -20097,9 +20119,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {

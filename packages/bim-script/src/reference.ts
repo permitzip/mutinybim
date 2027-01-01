@@ -888,14 +888,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.woodPiecesOf",
-    summary: "Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.",
+    summary: "Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.",
     topics: ["structural", "wood", "fabrication", "shop drawing", "piece mark", "cut list", "cut angle", "bevel", "birdsmouth", "plumb cut", "cheek cut", "seat cut", "hip", "valley", "jack rafter", "rafter", "schedule", "revision", "residential"],
     signature: "woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo",
     example: kitExampleSource("wood-pieces"),
   },
   {
     name: "structural.issueWoodPieces",
-    summary: "Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count. Later changes to the framing then show as new marks, other counts and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.",
+    summary: "Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count. Later changes to the framing or a service then show as new marks, other counts, changed holes and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.",
     topics: ["structural", "wood", "fabrication", "shop drawing", "piece mark", "cut list", "cut angle", "bevel", "birdsmouth", "plumb cut", "cheek cut", "seat cut", "hip", "valley", "jack rafter", "rafter", "schedule", "revision", "residential"],
     signature: "issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void",
     example: kitExampleSource("wood-pieces"),
@@ -4213,8 +4213,11 @@ export interface WoodPieceInfo {
   readonly seats: readonly { readonly on: string; readonly alongIn: number; readonly seatIn: number; readonly heelIn: number; readonly leftPlumbIn: number; readonly leftSquareIn: number }[];
   readonly backing: { readonly deg: readonly number[]; readonly dropIn: number } | null;
   readonly wood: string | null; readonly hardware: readonly string[]; readonly joints: readonly string[];
-  readonly services: readonly { readonly member: string; readonly service: string; readonly class: string }[];
-  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count"; readonly drawn: boolean;
+  /** Holes and notches for services, to the middle of each: along the member from the end that fromEnd names, before a slanted cut, and across its depth from the edge that fromEdge names (bottom, low, or a side of the plan). */
+  readonly services: readonly { readonly set: string; readonly member: string; readonly service: string; readonly class: string; readonly hole: { readonly shape: "hole" | "notch" | "cut_through"; readonly fromEnd: string; readonly alongIn: number; readonly fromEdge: string; readonly upIn: number; readonly lengthIn: number; readonly heightIn: number; readonly diameterIn: number | null } | null }[];
+  /** They aren't the ones issued. */
+  readonly holesChanged: boolean;
+  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count" | "changed_holes"; readonly drawn: boolean;
   readonly members: readonly { readonly set: string; readonly key: string }[];
   readonly open: readonly string[];
 }
