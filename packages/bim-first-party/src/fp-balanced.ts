@@ -4,7 +4,7 @@ import { activePackSet, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/pac
 import { FP_PIN, solvePinned } from "./fp-schedule";
 import { formUnits } from "./fp-form-units";
 
-function liveBalance(model: Pick<ModelState,"elements"> & Partial<ModelState>, def: FormScheduleDefinition) {
+export function liveBalance(model: Pick<ModelState,"elements"> & Partial<ModelState>, def: FormScheduleDefinition) {
   if (!forms.completeModel(model)) throw Error(forms.INCOMPLETE_SCOPE);
   if (!def.elementId) throw Error("Select a wet sprinkler system");
   verifyIds([def.elementId]);
@@ -30,7 +30,7 @@ function runStudy(model: ModelState, systemId: string) {
   return solvePinned(model,pin);
 }
 
-function requireColumns(def: FormScheduleDefinition, keys: string[]) {
+export function requireColumns(def: FormScheduleDefinition, keys: string[]) {
   const columns = forms.templateColumnKeys(def);
   for (const key of keys) {
     if (columns.filter(column => column === key.slice(1,-1)).length !== 1)
@@ -45,12 +45,12 @@ const fittingTitle = "FITTING LOSSES / SYNTHETIC WET TREE";
 const legacyOutlet = "Centreline lengths. Valve and transition losses included. Tee loss omitted. No supply assessment. Study only.";
 const legacyFitting = "Dimensionless body K at upstream bore. Tee losses omitted. Valve positions are study inputs.";
 
-function printed(value: number, places: number) {
+export function printed(value: number, places: number) {
   const fixed = value.toFixed(places);
   return value !== 0 && Number(fixed) === 0 ? value.toExponential(places) : fixed;
 }
 
-function verifyIds(ids: string[]) {
+export function verifyIds(ids: string[]) {
   const seen = new Map<string,string>();
   for (const id of ids) {
     const key = drawingCaps(id);
@@ -65,14 +65,18 @@ function sourceText(value: string) {
   return value;
 }
 
+/** Fixed stand-ins for a receipt's revision and digests, at least as wide as what prints. */
+export const widestRevision = "0".repeat(10);
+// "d" is as wide as any hexadecimal digit, in capitals too.
+export const widestDigest = (digest: string) => digest.replace(/:.*$/,rest=>":"+"d".repeat(rest.length-1));
+
 /** Which saved model the study read. Any edit to the model changes these, so they aren't the sheet's own content. */
 function receiptNotes(result:Pick<ReturnType<typeof liveBalance>,"systemId"|"revision"|"receipt">, widest = false) {
   const { snapshotDigest,studyDigest,resultDigest } = result.receipt;
   const prefixes = [snapshotDigest,studyDigest,resultDigest].map(d=>d.slice(0,23));
   return [
-    {mark:"R",text:"System "+result.systemId+" rev "+(widest ? "0".repeat(10) : result.revision)+". Receipt prefixes for snapshot, request, result:"},
-    // "d" is as wide as any hexadecimal digit, in capitals too.
-    {mark:"D",text:prefixes.map(d=>widest ? d.replace(/:.*$/,rest=>":"+"d".repeat(rest.length-1)) : d).join(" / ")},
+    {mark:"R",text:"System "+result.systemId+" rev "+(widest ? widestRevision : result.revision)+". Receipt prefixes for snapshot, request, result:"},
+    {mark:"D",text:prefixes.map(d=>widest ? widestDigest(d) : d).join(" / ")},
   ];
 }
 
@@ -112,7 +116,7 @@ function withStudyNote(def: FormScheduleDefinition, title: string, result:Return
 }
 
 // Subject lists can use elements alone. Both calculations need the complete connection graph.
-const wetSubjects: NonNullable<FormScheduleDef["subjects"]> = ({ elements }) => elementsOfKind(elements,"mep_system")
+export const wetSubjects: NonNullable<FormScheduleDef["subjects"]> = ({ elements }) => elementsOfKind(elements,"mep_system")
     .filter(s => isLiveElement(s) && s.systemKind === "fire_protection_wet" && s.domain === "pipe")
     .map(s => ({ id:s.id, name:s.name }));
 

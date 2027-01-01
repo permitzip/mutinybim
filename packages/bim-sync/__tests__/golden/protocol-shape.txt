@@ -248,6 +248,7 @@ viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
 viewsReferenceLabels = views:reference_labels
 viewsRoomLabelFormat = views:room_label_format
+viewsRunLabelAside = views:run_label_aside
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -499,6 +500,7 @@ views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
 views:room_label_format
+views:run_label_aside
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -748,6 +750,7 @@ views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
 views:room_label_format
+views:run_label_aside
 views:run_label_moves
 views:site_imagery
 views:surface_colors

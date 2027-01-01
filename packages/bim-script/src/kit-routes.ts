@@ -880,7 +880,10 @@ export const routes = {
    * less than `minSlabCover` — geometric slab-thickness check only, not anchor
    * capacity design). Also returns `runSpacing` with consecutive support gaps
    * and end distances along each carried straight run, flagging any over
-   * caller-supplied `maxSpacing` / `maxSpacingByRun` / `maxEndDistance`.
+   * caller-supplied `maxSpacing` / `maxSpacingByRun` / `maxEndDistance`. With
+   * `maxSpacing` or `maxEndDistance`, `runsNotChecked` counts the runs with no
+   * supports at all and names up to ten; those named in `maxSpacingByRun` get
+   * findings instead.
    * Points with nothing above are in `unhosted`, never in `points`. A
    * whole-model read: needs `reads: { all: true }`. `placeAnchorPoints` puts
    * the same holes on a sheet, live.
