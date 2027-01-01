@@ -751,7 +751,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         const along = d.x * ux + d.y * uy;
         const across = d.x * nx + d.y * ny;
         const requested = el.offset + along;
-        const nextOffset = movedOpeningOffset(el, p.working, requested, len);
+        const nextOffset = movedOpeningOffset(el, p.working, requested, len, len);
         const nextPos = roundVec(openingPosition(host, nextOffset, el));
         const flipSide = Math.abs(across) > host.thickness * 1.1 && Math.abs(across) > Math.abs(along) * 1.5;
         const currentSide = el.values?.["host.side"] === -1 ? -1 : 1;

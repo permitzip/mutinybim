@@ -34,3 +34,7 @@ For an ordered return-to-supply loop across two to four rooms, follow the
 For scheduled [door and window airflow](dynamic-openings.md), request
 `withOpenings` and review every protected opening schedule, pressure
 reference, effective area and mesh before authorizing the study.
+
+For a [temperature and velocity playback](field-report.md), match
+`playbackFrames` in the plan and the protected case. Review the
+export scope before signing and use `--html` for an offline section.

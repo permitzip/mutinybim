@@ -19,6 +19,7 @@ export const STEEL_SPLICES_GROUP = "group-s547-steel-splices";
 export const STEEL_SPLICES_SHEET = "sheet-s547";
 export const STEEL_SPLICES_JOB_NAME = "S-547 splices and tubes";
 
+const TUBE_SECTION = "HSS8X4X1/4";
 const TUBE = tube(8, 4, 0.233, 0.466), mm = (corners: readonly (readonly [number, number])[], up: number) => corners.map(([x, y]) => ({ x: x * IN, y: (y + up) * IN }));
 /** Feet: where each column stands, its foot and its height. The last two are one column in two lengths. */
 const COLUMNS = [
@@ -66,7 +67,7 @@ export const STEEL_SPLICES_JOB = saveFabricationJob(STEEL_SPLICES_JOB_NAME, {
   bases: COLUMNS.filter((c) => c.foot === 0).map((c) => ({ column: c.id, specification: c.tube ? "TUBE BASE" : "WIDE FLANGE BASE" })),
   joints: [...both("b0", "PLATE ON TUBE"), ...both("b1", "PLATE ON TUBE", "PLATE ON WEB"), joint("g1", "start", "DEEP PLATE ON TUBE"), joint("g2", "end", "DEEP PLATE ON TUBE"), ...both("b2", "PLATE ON TUBE", "PLATE ON WEB"), ...both("c0", "PLATE ON TUBE"), ...both("c1", "PLATE ON TUBE"), ...both("c2", "PLATE ON FLANGE")],
   // A column drawn by its own outline has no name in the model, so the job gives it.
-  shapes: { members: Object.fromEntries(COLUMNS.filter((c) => c.tube).map((c) => [c.id, "HSS8X4X1/4"])) },
+  shapes: { members: Object.fromEntries(COLUMNS.filter((c) => c.tube).map((c) => [c.id, TUBE_SECTION])) },
   splices: [{ members: ["s547-g1", "s547-g2"], specification: "BEAM SPLICE" }, { members: ["s547-w1", "s547-w1-upper"], specification: "COLUMN SPLICE" }],
   fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
 });
@@ -77,7 +78,7 @@ export function showcaseSteelSplicesMembers(): readonly Command[] {
     ...GRIDS.map((g): Command => ({ type: "create_element", elementId: g.id, levelId: "L1", kind: "grid", label: g.label, placement: { kind: "line", start: at(g.from[0] ?? 0, g.from[1] ?? 0), end: at(g.to[0] ?? 0, g.to[1] ?? 0) } })),
     ...COLUMNS.map((c): Command => ({
       type: "create_element", elementId: c.id, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(c.x, c.y), rotationDeg: 0 }, size: { heightMm: c.high * FT }, ...(c.foot ? { baseOffsetMm: c.foot * FT } : {}),
-      ...(c.tube ? { sectionOutline: mm(TUBE.outline, 4), sectionHole: mm(TUBE.hole, 4) } : {}), values: { ...(c.tube ? {} : { "struct.section": "W10X33" }), "struct.grade": c.tube ? "A500 Gr C" : "A992", mark: c.mark },
+      ...(c.tube ? { sectionOutline: mm(TUBE.outline, 4), sectionHole: mm(TUBE.hole, 4) } : {}), values: { ...(c.tube ? { "struct.profile_label": TUBE_SECTION } : { "struct.section": "W10X33" }), "struct.grade": c.tube ? "A500 Gr C" : "A992", mark: c.mark },
     })),
     ...BEAMS.map((b): Command => ({
       type: "create_element", elementId: b.id, levelId: "L1", kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: at(b.from[0] ?? 0, b.from[1] ?? 0), end: at(b.to[0] ?? 0, b.to[1] ?? 0) }, baseOffsetMm: 12 * FT,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { elementPlacementOf, elementTypeValue, type PackReadScope } from "@permitzip/bim-pack/runtime";
-import { frameOf, steelSectionOf, type FrameBeam, type FrameColumn } from "../frame";
+import { frameOf, outlineLabelOf, sectionNameOf, steelSectionOf, STRUCT_KEYS, type FrameBeam, type FrameColumn } from "../frame";
 import { SAME_MM } from "./request";
 import { catalogSection, readSection, type JobShapes, type MemberSectionMm } from "./section-profile";
 
@@ -47,7 +47,8 @@ export function readCommon(elements: ModelState["elements"], id: string, kind: "
   const type = el.typeId === undefined ? undefined : elements[el.typeId];
   if (el.typeId !== undefined && type?.kind !== "element_type") no(`${id}'s type ${el.typeId} is not in the model`);
   const values = { ...(type?.kind === "element_type" ? type.values : {}), ...el.values };
-  const unknown = [...extra(el, FIELDS[kind]).filter((k) => !shapes || !SHAPED.has(k)), ...extra(values, VALUES)];
+  const unknown = [...extra(el, FIELDS[kind]).filter((k) => !shapes || !SHAPED.has(k)), ...extra(values, VALUES).filter((k) =>
+    k !== STRUCT_KEYS.profileLabel || !shapes || !outlineLabelOf(el) || !!sectionNameOf(elements, el))];
   if (unknown.length) no(`${id} has ${unknown.join(", ")}, which this package cannot put on a drawing`);
   const s = shapes ? null : steelSectionOf(elements, el), read = shapes ? readSection(elements, el, shapes.job) : null;
   if (read) { if ("problem" in read) { no(read.problem); if (read.missing) shapes?.missing.push(read.problem); } else notes.push(...read.notes); }
