@@ -1670,6 +1670,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("sampled-airflow"),
   },
   {
+    name: "thermal.attachTemperatureCloud",
+    summary: "Show dynamic 3D temperature clouds and airflow arrows together in Thermal & loads → Airflow playback → Show in 3D. Attach external temperature samples once to a current thermal.importVelocityFrames plan with reads: { all: true }. Match its runId and every frame time in seconds. Give three increasing arrays of absolute cell boundaries (X,Y,Z in mm, 2–129 edges per axis) covering the arrows and within the floor and ceiling. Give 260–340 K or null per cell, X fastest, then Y then Z. Use one fixed air mask and at most 32768 samples across all frames. Read view.props.velocityPlayback.temperatureCloud for the saved samples. A new velocity run clears the volume. Printed arrows stay unchanged. This import does not run or certify CFD.",
+    topics: ["thermal", "temperature clouds", "airflow playback", "3D CFD"],
+    searchPhrases: ["temperature clouds", "combined airflow", "dynamic temperature cloud", "3D air temperatures", "temperature and airflow", "CFD temperature playback", "thermal volume"],
+    signature: 'attachTemperatureCloud(ctx: ScriptContext, viewId: string, spec: { runId: string, edgesMm: [number[], number[], number[]], frames: { seconds: number, temperaturesK: (number | null)[] }[] }): void',
+    example: kitExampleSource("sampled-airflow"),
+  },
+  {
     name: "thermal.hoodTracerBalance",
     summary: "Balance measured gross tracer release, hood capture, spill and storage in one control volume. A kitchen heat table reports room gains in watts and cannot establish gross tracer emissions. Review the measurement interval and outlets before using the result.",
     topics: ["hood capture", "hood tracer balance", "kitchen plume", "cookline spill", "tracer capture efficiency"],
