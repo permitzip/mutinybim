@@ -64,25 +64,56 @@ afterEach(() => {
 const buildWith = (carried: OptIn) => buildScriptRunner(dir, ROOT, { optInAddOns: [carried.module] });
 const digest = (file: string) => createHash("sha256").update(readFileSync(join(dir, file))).digest("hex");
 
-it("uses the loaded local kit only for its own default build, with identical script and lookup programs", async () => {
+/** Stops a build that asks a separate copy of the kit for the catalog. */
+const stopAtCatalog = async (args: readonly string[]) => {
+  if (args.includes("--catalog")) throw new Error("asked a separate kit");
+};
+
+it("takes the catalog from the loaded kit, with the same programs as a standalone build", async () => {
   const options = { repoRoot: ROOT, outDir: dir, optInAddOns: [] };
   const { child } = await buildScriptRunner(dir, ROOT, { optInAddOns: [] });
   const standalone = readFileSync(child + ".bundle");
-  const catalogs: string[] = [];
-  mockBeforeAsk = async (args) => {
-    if (args.includes("--catalog")) catalogs.push("catalog");
-  };
+  mockBeforeAsk = stopAtCatalog;
   const local = new LocalScriptRunner(options);
-  const custom = new LocalScriptRunner({ ...options, tsconfig: join(ROOT, "tsconfig.json") });
   try {
     expect(await local.availability()).toEqual({ ok: true });
-    expect(catalogs).toHaveLength(0);
     expect(readFileSync(child + ".bundle").equals(standalone)).toBe(true);
-    expect(await custom.availability()).toEqual({ ok: true });
-    expect(catalogs).toHaveLength(1);
   } finally {
     local.dispose();
-    custom.dispose();
+  }
+}, 120_000);
+
+it("asks a separate kit whenever the loaded one may not be the one being bundled", async () => {
+  mockBeforeAsk = stopAtCatalog;
+  const options = { repoRoot: ROOT, outDir: dir, optInAddOns: [] };
+  const separate = async (over: Partial<ConstructorParameters<typeof LocalScriptRunner>[0]> = {}) => {
+    const runner = new LocalScriptRunner({ ...options, ...over });
+    try {
+      expect(await runner.availability()).toMatchObject({ ok: false, reason: expect.stringContaining("asked a separate kit") });
+    } finally {
+      runner.dispose();
+    }
+  };
+  await expect(buildScriptRunner(dir, ROOT, { optInAddOns: [] })).rejects.toThrow("asked a separate kit");
+  await separate({ tsconfig: join(ROOT, "tsconfig.json") });
+  await separate({ optInAddOns: [ONE.module] });
+  const elsewhere = join(dir, "checkout");
+  symlinkSync(ROOT, elsewhere, "junction");
+  await separate({ repoRoot: elsewhere });
+  const before = process.env.TSX_TSCONFIG_PATH;
+  process.env.TSX_TSCONFIG_PATH = join(ROOT, "tsconfig.json");
+  try {
+    await separate();
+  } finally {
+    if (before === undefined) delete process.env.TSX_TSCONFIG_PATH;
+    else process.env.TSX_TSCONFIG_PATH = before;
+  }
+  // A file changed since the process started, as after an edit or a pull.
+  const started = jest.spyOn(performance, "timeOrigin", "get").mockReturnValue(0);
+  try {
+    await separate();
+  } finally {
+    started.mockRestore();
   }
 }, 120_000);
 

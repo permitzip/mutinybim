@@ -3,7 +3,7 @@
  * `script-child.cjs` (loader), its V8 cache and `.bundle` (the kit, kernel, library, units, zod and the add-ons it
  * carries, `addons.ts`, inside, with the opt-in add-ons in
  * `MUTINYBIM_OPT_IN_ADDONS`, `opt-in.ts`; then the small program that answers
- * reference lookups, `lookup-child.ts`, with the catalog the first one wrote), plus `opt-in-addons.json`, the
+ * reference lookups, `lookup-child.ts`, with the catalog of that same kit), plus `opt-in-addons.json`, the
  * inventory of those opt-in add-ons. A bad opt-in list fails the build, in
  * words. A sealed host bakes the output directory into its image,
  * root-owned; `LocalScriptRunner` builds it once into a cache directory.
@@ -13,7 +13,7 @@
 import { build, type Plugin } from "esbuild";
 import { z } from "zod";
 import { execFile, execFileSync } from "node:child_process";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -242,6 +242,12 @@ function olderThan(path: string, ms: number): boolean {
   return made !== undefined && Date.now() - made > ms;
 }
 
+/** Either time: a file moved or unpacked into place keeps its old modified time. False for what a build plugin made up. */
+function changedSinceStart(path: string): boolean {
+  const info = statSync(path, { throwIfNoEntry: false });
+  return info !== undefined && Math.max(info.mtimeMs, info.ctimeMs) > performance.timeOrigin;
+}
+
 function isStaging(path: string): boolean {
   try {
     if (!lstatSync(path).isDirectory()) return false;
@@ -353,15 +359,17 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
     // Local names and whitespace count against every child's heap. Keep class and function
     // names via keepNames above, and preserve property names used by scripts and DXF readers.
+    let sourceChanged = false;
     const program = async (entry: string, extra: Common): Promise<string> => {
       const bundled = await build({
         ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
-        minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
+        minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false, metafile: true,
         banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
         footer: { js: "})" },
       });
       const text = bundled.outputFiles[0]?.text;
       if (!text) throw new Error("The script machine's program wasn't built.");
+      sourceChanged ||= Object.keys(bundled.metafile.inputs).some((file) => changedSinceStart(resolve(repoRoot, file)));
       return asciiProgram(text);
     };
     /** What the child prints when the build asks it for a file. Same flags and empty environment as a real run: only the builder writes files. */
@@ -376,11 +384,11 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     // build, another checkout, or a build carrying opt-ins needs its own probe.
     const localKit = options.local && !optInAddOns.length && options.tsconfig === undefined
       && !process.env.TSX_TSCONFIG_PATH && import.meta.url === pathToFileURL(resolve(repoRoot, HERE, "build.ts")).href;
-    const catalogData = async () => {
-      if (localKit) {
-        const { ctxEntriesJson, lookupCatalog } = await import("./addons");
-        return { ctx: ctxEntriesJson(), rows: JSON.stringify(await lookupCatalog()) };
-      }
+    const loadedCatalog = async () => {
+      const [{ ctxEntriesJson }, { lookupCatalog }] = await Promise.all([import("./ctx-entries"), import("./addons")]);
+      return { ctx: ctxEntriesJson(), rows: JSON.stringify(await lookupCatalog()) };
+    };
+    const bundledCatalog = async () => {
       const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot)] });
       writeFileSync(child + ".bundle", `//${catalogBuilder.length}\n${catalogBuilder}`);
       const catalogLines = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n");
@@ -389,11 +397,14 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
       if (!ctxEntries || !catalog) throw new Error("The script machine didn't write its lookup catalog.");
       return { ctx: ctxEntries.slice(CTX_ENTRIES_LINE.length), rows: catalog.slice(CATALOG_LINE.length) };
     };
-    const { ctx, rows } = await catalogData();
-    const [scripts, lookups] = await Promise.all([
+    const programs = ({ ctx, rows }: { readonly ctx: string; readonly rows: string }) => Promise.all([
       program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctx)] }),
       program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [makePrebuiltReferencePlugin(rows)], define: childCommon.define }),
     ]);
+    let built = localKit ? await programs(await loadedCatalog()) : null;
+    // Somebody edited or pulled the kit after this process loaded it: the programs have the new kit, the catalog the old.
+    if (!built || sourceChanged) built = await programs(await bundledCatalog());
+    const [scripts, lookups] = built;
     writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
     // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
     // Wait for both readers before removing the staging directory, even on failure.
