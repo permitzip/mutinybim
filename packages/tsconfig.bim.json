@@ -85,6 +85,7 @@
       "@permitzip/bim-pack-rc": ["./bim-pack-rc/src/index.ts"],
       "@permitzip/bim-pack-bridge": ["./bim-pack-bridge/src/index.ts"],
       "@permitzip/bim-pack-rail": ["./bim-pack-rail/src/index.ts"],
+      "@permitzip/bim-pack-geotech": ["./bim-pack-geotech/src/index.ts"],
       "@permitzip/bim-pack-ohdoor": ["./bim-pack-ohdoor/src/index.ts"],
       "@permitzip/bim-pack-fire-sprinkler": ["./bim-pack-fire-sprinkler/src/index.ts"],
       "@permitzip/bim-pack-fabric": ["./bim-pack-fabric/src/index.ts"],

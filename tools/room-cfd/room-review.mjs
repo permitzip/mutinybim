@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { liveHVACSchema } from "./live-hvac.mjs";
 import { jetSpec, liveJetSpec } from "./jet-profile.mjs";
+import { openingSpec } from "./dynamic-openings.mjs";
 import { terminalSpec } from "./terminal-ports.mjs";
 import { radiationSpec } from "./occupied-radiation.mjs";
 import { occupiedSelection } from "./occupied-sampling.mjs";
@@ -19,6 +20,7 @@ const binding = z.strictObject({
   source:z.strictObject({modelId:id,revision,spaceId:id,caseId:id,zone:id}),
   epJSON:z.looseObject({Zone:dictionary}),
   terminals:terminalSpec.optional(),
+  openings:openingSpec.optional(),
   liveHVAC:liveHVACSchema.optional(),
   jets:z.union([jetSpec,liveJetSpec]).optional(),
   occupied:occupiedSelection.optional(),
@@ -56,6 +58,7 @@ export function currentCase(file) {
     throw Error("The thermal export and current space do not match.");
   }
   return {model,caseId:source.caseId,spaceId:source.spaceId,epJSON,epw,occupied:parsed.data.occupied,
+    ...(parsed.data.openings && {openings:parsed.data.openings}),
     radiation:parsed.data.radiation,...(terminals && {terminals}),...(jets && {jets}),...(liveHVAC && {liveHVAC})};
 }
 

@@ -52,7 +52,7 @@ import { anchorOf } from "../model";
 import { noteAlignColumnFor, noteAlignGroupColumns, noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
 import { textMaskReach } from "./printed-text";
 import { registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
-import { systemLineCode } from "../routing/service-line-code";
+import { runLineCode } from "../routing/service-line-code";
 import { evaluateChart } from "../charts/evaluate";
 import type { ChartReads } from "../charts/contract";
 import { chartReadsChange, chartViewPrimitives } from "../charts/view";
@@ -128,7 +128,7 @@ import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphi
 import type { RoomLabelFormat, SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
 import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
-import { PartLabelIndex, autoPartMark, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
+import { PartLabelIndex, autoPartMark, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
@@ -1644,7 +1644,7 @@ function drawPlan(
   const gridHeads = planGridHeads(model, view, p, shownAs, candidates);
   // Inline codes still print when automatic sizes and part marks are switched off.
   const hasPartLabels = candidates.some((el) => {
-    if (el.kind === "run_segment") return view.props?.showLineCodes !== false && !!systemLineCode(model.elements, el.systemId);
+    if (el.kind === "run_segment") return view.props?.showLineCodes !== false && !!runLineCode(model.elements, el);
     if (el.kind !== "part") return false;
     const t = model.elements[el.typeId];
     const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
@@ -1928,9 +1928,9 @@ function drawPlan(
           : null;
         const effectiveDetail = look.detailLevel ?? display.detail;
         const showCodes = view.props?.showLineCodes !== false;
-        const sys = systemLine(model, el.systemId);
+        const lineCode = showCodes ? runLineCode(model.elements, el) : undefined;
         const frameRot = frame.rotationDeg ?? 0;
-        const inlineText = showCodes && sys.lineCode
+        const inlineText = lineCode
           ? (at: Vec2, text: string, size: number, rotationDeg: number, gapMm: number, snug: boolean): boolean => {
               if (!labels.reserve(el, at, text, size, rotationDeg, gapMm, snug)) return false;
               let paperDeg = rotationDeg + frameRot;
@@ -1961,7 +1961,7 @@ function drawPlan(
         drawRunSegment(model, el, segLine, label, frame.scale, {
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
-          ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode, inlineText } : {}),
+          ...(lineCode ? { lineCode, inlineText } : {}),
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
           clipBounds: { min: p.min, max: p.max },
           fittingHidden: f => hiddenById(view.props, f.id),
@@ -3105,10 +3105,10 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
   const stored = view.props?.section;
   if (!stored) return;
-  const { cut, axis, reach, projector, classGraphics, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail);
   const floor = viewFloor(model, view);
-
   const shownAs = organizationDisplay(model, view);
+  const { cut, axis, reach, projector, classGraphics, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail, (el) => !hidden(model, view, el) && shownAs(el).visible);
+
   const levelHeads = drawLevelLines(model, view, p, floor);
   drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen, shownAs);
   const matchesSectionUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
@@ -6775,7 +6775,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
       const look = elementLook(model, view, el);
       if (!look.visible || !shownAs(el).visible) continue;
       const effectiveDetail = look.detailLevel ?? display.detail;
-      const code = showCodes ? systemLine(model, el.systemId).lineCode : undefined;
+      const code = showCodes ? runLineCode(model.elements, el) : undefined;
       if (!withSize && !code) continue;
       const displayOffset = runOffsets.get(el.id);
       const endOffs = runLayout.endpointOffsets.get(el.id);
