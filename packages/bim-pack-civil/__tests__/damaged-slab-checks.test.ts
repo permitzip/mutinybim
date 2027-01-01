@@ -1264,6 +1264,18 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(found(16.1 / 450)).not.toContain("FAR");
   });
 
+  it.each<[string, Vec2[], boolean]>([
+    ["make a shed that only touches the slab's west side", box([-4_000, 1_000], [-50, 3_000]), true],
+    ["make a shed that only touches the slab's south side", box([1_000, -4_000], [3_000, -50]), true],
+    ["go all round the slab", box([-500, -500], [4_500, 4_500]), false],
+  ])("tells whether walls that %s can show a use of it", (_, shed, fails) => {
+    // The deck is a roof only if the slab under it is in use.
+    const walls = shed.map((p, i) => wall(`w-${i}`, p, shed[(i + 1) % 4] ?? p, 3_000));
+    const lot = smallLot(...walls, slab("low", [0, 0], [4_000, 4_000]), slab("deck", [2_500, 2_500], [7_500, 7_500], { levelId: "L2" }), slab("wing", [14_000, 0], [16_000, 2_000]));
+    const lost = bothStoredAs(withLimits(lot, { [P.maxFar]: 22 / 450 }), "low", box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)));
+    expect(/FAR/.test(outcome(lost, false).found)).toBe(fails);
+  });
+
   it("takes each of six pads away once when either of two damaged slabs may have served them", () => {
     const halves = [slab("low", [0, 0], [2_000, 4_000]), slab("other", [2_000, 0], [4_000, 4_000])];
     const lot = damagedAs(damagedAs(smallLot(...halves, room("rm", [500, 500], [3_500, 3_500]), ...AROUND), "low", "an empty list"), "other", "an empty list");

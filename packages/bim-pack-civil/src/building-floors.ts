@@ -393,6 +393,8 @@ function walledIn(elements: Elements, p: Vec2, walls: readonly StoreyWall[]): bo
   return false;
 }
 
+const meanOf = (ring: readonly Vec2[]): Vec2 => ({ x: ring.reduce((s, q) => s + q.x, 0) / ring.length, y: ring.reduce((s, q) => s + q.y, 0) / ring.length });
+
 /** The middle of a shape's largest convex piece, so always inside it. */
 function middleOf(shape: Shape): Vec2 {
   let best: readonly Vec2[] = shape.outline;
@@ -401,8 +403,59 @@ function middleOf(shape: Shape): Vec2 {
     const a = Math.abs(convexIntersectionArea(piece, piece));
     if (a > area) [best, area] = [piece, a];
   }
-  return { x: best.reduce((s, q) => s + q.x, 0) / best.length, y: best.reduce((s, q) => s + q.y, 0) / best.length };
+  return meanOf(best);
 }
+
+/** How far from the middle of the gap a lost corner is tried, in sizes of what is left. */
+const LOST_STEPS = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3, 5, 9];
+interface Box {
+  readonly west: number;
+  readonly east: number;
+  readonly south: number;
+  readonly north: number;
+}
+/**
+ * Where the middle of a slab that lost one corner can have been: a box for each place the corner could have been.
+ * `middleOf` is far from the sides of most slabs, so a space that only touches the slab doesn't hold it. Undefined when nothing is known.
+ */
+function possibleMiddles(stored: unknown): readonly Box[] | undefined {
+  const limits = limitsOf(stored);
+  if (!limits) return undefined;
+  const corners: readonly unknown[] = Array.isArray(stored) ? Array.from<unknown>(stored) : [];
+  const at = corners.findIndex((c) => !hasCoordinates(c)), { outline } = limits.left;
+  const sizeOf = (of: (p: Vec2) => number): number => Math.max(...outline.map(of)) - Math.min(...outline.map(of));
+  const size = Math.max(sizeOf((p) => p.x), sizeOf((p) => p.y)), [a, b] = limits.side;
+  const steps = [...LOST_STEPS.map((s) => -s).reverse(), 0, ...LOST_STEPS].map((s) => s * size);
+  const rows = steps.map((dy) => steps.map((dx): { readonly middle: Vec2; readonly nearly: readonly Vec2[] } | undefined => {
+    const corner = { x: (a.x + b.x) / 2 + dx, y: (a.y + b.y) / 2 + dy };
+    if (limits.lines.length > 1 && limits.lines.some((line) => line(corner) < 0)) return undefined;
+    const ring = outline.toSpliced(at, 0, corner);
+    if (selfIntersects(ring)) return undefined;
+    // A piece that is nearly as large can be the largest a little further on.
+    const shape = shapeOf(ring), sizes = shape.pieces.map((piece) => areaOf([piece])), largest = Math.max(0, ...sizes);
+    return { middle: middleOf(shape), nearly: shape.pieces.filter((_, i) => (sizes[i] ?? 0) >= largest / 2).map(meanOf) };
+  }));
+  return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((_, j) => {
+    const known = [rows[i]?.[j], rows[i]?.[j + 1], row[j], row[j + 1]].filter((p) => p !== undefined);
+    if (known.length === 0) return [];
+    // Between the four places tried, it can lie a little outside them.
+    const range = (of: (p: Vec2) => number): readonly [number, number] => {
+      const at = known.map((p) => of(p.middle)), low = Math.min(...at), high = Math.max(...at), spare = (high - low) / 4 + size / 100, nearly = known.flatMap((p) => p.nearly.map(of));
+      return [Math.min(low - spare, ...nearly), Math.max(high + spare, ...nearly)];
+    };
+    const [west, east] = range((p) => p.x), [south, north] = range((p) => p.y);
+    return [{ west, east, south, north }];
+  }));
+}
+
+/** The part of some areas where one of these middles can be. */
+const holding = (pieces: Pieces, middles: readonly Box[] | undefined): Pieces => !middles ? pieces : pieces.flatMap((piece) => {
+  if (piece.length < 3) return [];
+  const [x, y] = [piece.map((p) => p.x), piece.map((p) => p.y)];
+  const box = { west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
+  return middles.filter((m) => m.west < box.east && m.east > box.west && m.south < box.north && m.north > box.south)
+    .map(({ west, east, south, north }) => clipTo(piece, [{ x: west, y: south }, { x: east, y: south }, { x: east, y: north }, { x: west, y: north }]));
+});
 
 export interface FloorInDoubt {
   readonly slab: Slab;
@@ -476,7 +529,7 @@ const toCarry = (points: readonly Vec2[]): Reach | false => points.length > 1 &&
   return { to: second + edge, from: (heights.at(-2) ?? Infinity) - edge, span: second - first + 2 * edge };
 });
 
-/** To have its middle in an area. The middle is inside the slab, so any area will do, or false when there is none. */
+/** To have its middle in an area, or false when there is none. */
 const toEnter = (pieces: Pieces): Reach | false => areaOf(pieces) > 1 && ((slope) => {
   const heights = pieces.flatMap((piece) => piece.map((p) => p.x * slope.x + p.y * slope.y));
   return { to: Math.min(...heights), from: Math.max(...heights), span: 0 };
@@ -625,6 +678,11 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
 /** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
 function enclosedUses(all: Elements, walls: readonly StoreyWall[]): Use[] {
   const uses: Use[] = [];
+  const known = new Map<unknown, readonly Box[] | undefined>();
+  const middlesOf = (stored: unknown): readonly Box[] | undefined => {
+    if (!known.has(stored)) known.set(stored, possibleMiddles(stored));
+    return known.get(stored);
+  };
   // A wall with no end stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in a copy only this uses.
   const elements: Elements = Object.fromEntries(Object.entries(all).filter(([, el]) => el?.kind !== "wall" || (hasCoordinates(el.start) && hasCoordinates(el.end))));
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
@@ -641,7 +699,7 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[]): Use[] {
       const key = [...near].join();
       const places = traced.get(key) ?? enclosuresOf(elements, levelId, onLevel.filter((w) => near.has(w.id)));
       traced.set(key, places);
-      for (const { at, within } of places) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: (stored) => toEnter(within(stored)), at });
+      for (const { at, within } of places) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: (stored) => { const inside = within(stored); return areaOf(inside) > 1 && toEnter(holding(inside, middlesOf(stored))); }, at });
     }
   }
   return uses;
@@ -860,11 +918,13 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
     return under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some(isUsed) && !coveredBy(s, isLiveElement)));
   };
+  /** True when `s` is a pad of `o` if `o` is in use. */
+  const canServe = (o: Floor, s: Floor): boolean => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline);
   /** A pad, if it isn't a roof deck and nothing shows that it is in use. */
-  const isPad = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => slabs.some((o) => isUsed(o) && near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline));
+  const isPad = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => slabs.some((o) => isUsed(o) && canServe(o, s));
   /** The damaged records without which `s` may not be a pad: each slab it is a pad of lost a corner, or is in use only by a room or space that did. */
   const mayNotPad = (s: Floor): (Slab | Room | Space)[] => {
-    const serves = slabs.filter((o) => isPad(s, (other) => other === o && used.has(o)));
+    const serves = slabs.filter((o) => used.has(o) && canServe(o, s));
     const unsure = serves.map((o) => [...(o.damaged && (slopeOf(o.slab) || lostCorner(o.slab.outline) !== "nothing") ? [o.slab] : []), ...(maybeUsed.get(o) ?? [])]);
     return unsure.every((because) => because.length > 0) ? unsure.flat() : [];
   };
@@ -898,7 +958,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
         return edge && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
           && s.areaMm2 - noise <= (o.top.largestMm2(Math.min(highest, use.toMm)) + noise) * PAD_SHARE);
       }).map((o) => o.slab),
-      shownBy: slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
+      shownBy: slabs.filter((o) => canServe(o, s)).flatMap((o) => mayUse(o, s)),
     };
   };
   /** The least area `s` can have had, if it is a floor however large it was: nothing is low enough to make it a roof deck, or large enough to make it a pad. */
@@ -928,7 +988,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     if (roof.length > 0) inDoubt.push({ slab: s.slab, maybe: "roof", because: [...new Set([...shownBy, ...roof])] });
     else if (!pad) {
       // The slabs it would be a pad of if it isn't in use itself, and those it may be a pad of.
-      const now = shownBy.length > 0 ? slabs.filter((o) => isPad(s, (other) => other === o && isUsed(o))) : [], may = mayPad(s);
+      const now = shownBy.length > 0 ? slabs.filter((o) => isUsed(o) && canServe(o, s)) : [], may = mayPad(s);
       if (now.length + may.of.length + may.shownBy.length === 0) continue;
       const isServed = may.shownBy.length > 0 || now.some((o) => !o.damaged);
       inDoubt.push({ slab: s.slab, maybe: "pad", because: [...new Set([...shownBy, ...may.of, ...may.shownBy])], ...(isServed ? {} : { hosts: [...new Set([...may.of, ...now.map((o) => o.slab)])] }) });
