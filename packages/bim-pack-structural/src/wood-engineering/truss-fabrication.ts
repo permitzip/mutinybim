@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { canonicalBytes, convexIntersectionArea, sha384Digest } from "@permitzip/bim-kernel";
+import { csvField } from "@permitzip/bim-kernel/csv-field";
 import { z } from "zod";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import type { WordSystem } from "../calc-words";
@@ -303,10 +304,8 @@ export const WOOD_TRUSS_FABRICATION_CALC = defineCalc({
   run: (input) => runWoodTrussFabrication(input),
 });
 
-const cell = (v: string | number): string => {
-  const s = typeof v === "string" && /^[\s]*[=+\-@]/.test(v) ? "'" + v : String(v);
-  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-};
+// Preserve negative-looking string identifiers as text, while numeric cut dimensions stay numeric.
+const cell = (v: string | number): string => csvField(typeof v === "string" && v.trimStart().startsWith("-") ? "'" + v : String(v), typeof v === "string");
 const csv = (rows: readonly (readonly (string | number)[])[]): string => rows.map((r) => r.map(cell).join(",")).join("\n");
 
 const xml = (s: string): string => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
