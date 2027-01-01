@@ -2249,6 +2249,19 @@ it("sorts slabs as it always did when a height nearby can't be read", () => {
   expect(runPackCalc(SET, { calc: "civil.check_zoning", inputs: {}, model })).toEqual(runPackCalc(SET, { calc: "civil.check_zoning", inputs: {}, model: { ...model, elements: Object.assign({ ...model.elements }, { rm: plan.elements["rm"], L2: plan.elements["L2"] }) } }));
 });
 
+it.each([["nothing", undefined], ["the room", "rm"], ["the floor", "low"]] as const)("takes a landing exactly 1 m away for a pad wherever the building lies, with %s damaged", (_, hurt) => {
+  const floor = box([-8_171.2, 0], [1_828.8, 5_000]), rm = box([-6_000, 1_000], [0, 4_000]);
+  const plan = build(slab("low", [-8_171.2, 0], [1_828.8, 5_000]), slab("landing", [2_828.8, 0], [4_828.8, 2_000]), room("rm", [-6_000, 1_000], [0, 4_000]),
+    zone("line", SITE_LAYOUT_CLASS.setback, [-9_500, -1_000], [2_500, 5_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [3_000, 0], [4_500, 1_500]));
+  // The gap is 1000.0000000000002 mm as the computer subtracts these numbers.
+  const model = !hurt ? plan : hurt === "low" ? bothStoredAs(plan, "low", floor.with(1, {} as Vec2)) : { ...plan, elements: Object.assign({ ...plan.elements }, { rm: { ...plan.elements["rm"], outline: rm.with(3, {} as Vec2) } }) };
+  const { floors, inDoubt } = withPackSet(SET, () => buildingSlabs(model)), read = withPackSet(SET, () => evaluateSiteStatistics(model));
+  if (hurt !== "low") expect(floors.map((s) => s.id)).toEqual(["low"]);
+  else expect(inDoubt).toMatchObject([{ slab: { id: "landing" }, maybe: "pad" }]);
+  expect(read.setbacks.encroachments.filter((e) => e.buildingId === "landing" && !e.inDoubt)).toEqual([]);
+  expect(read.easements.flatMap((e) => e.buildingConflictIds.filter((id) => !e.conflictIdsInDoubt?.includes(id)))).toEqual([]);
+});
+
 it("counts two easements that were stored with one id", () => {
   const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
   const printed = (model: ModelState) => JSON.stringify(withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })));

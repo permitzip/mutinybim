@@ -524,6 +524,9 @@ function beside(a: readonly Vec2[], b: readonly Vec2[]): boolean {
 const gapOf = (a: Box, b: Box): number => a.west > a.east || b.west > b.east ? Infinity
   : Math.hypot(Math.max(0, a.west - b.east, b.west - a.east), Math.max(0, a.south - b.north, b.south - a.north));
 
+/** True when two boxes may be within a pad's reach of each other. Measured from corner to corner that distance rounds differently than along a side, so this has some to spare. */
+const mayBeBeside = (a: Box, b: Box): boolean => gapOf(a, b) <= PAD_REACH_MM + SAME_HEIGHT_MM;
+
 /** The box round some points. */
 function boxOf(points: readonly Vec2[]): Box {
   const [x, y] = [points.map((p) => p.x), points.map((p) => p.y)];
@@ -1164,7 +1167,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     return under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some(isUsed) && !coveredBy(s, isLiveElement)));
   };
   /** True when `s` is a pad of `o` if `o` is in use. */
-  const canServe = (o: Floor, s: Floor): boolean => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && gapOf(s.box, o.box) <= PAD_REACH_MM && beside(s.outline, o.outline);
+  const canServe = (o: Floor, s: Floor): boolean => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && mayBeBeside(s.box, o.box) && beside(s.outline, o.outline);
   /** A pad, if it isn't a roof deck and nothing shows that it is in use. */
   const isPad = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => slabs.some((o) => isUsed(o) && canServe(o, s));
   const sortedAs = new Map<Floor, "floor" | "pad">();
@@ -1298,7 +1301,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
         of: lost.filter((o) => {
           const edge = toNeighbour(adjoinable(s.outline, o.slab.outline));
           // The slab is no higher than what shows its use allows, and so no larger than its slope lets it be there.
-          return edge && uses.some((use) => (gapOf(s.box, o.box) <= PAD_REACH_MM || gapOf(s.box, useBox(use)) <= PAD_REACH_MM) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
+          return edge && uses.some((use) => (mayBeBeside(s.box, o.box) || mayBeBeside(s.box, useBox(use))) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
             && s.areaMm2 - noise <= (o.top.largestMm2(Math.min(highest, use.toMm)) + noise) * PAD_SHARE);
         }).map((o) => o.slab),
         shownBy: slabs.filter((o) => canServe(o, s)).flatMap((o) => mayUse(o, s)),
