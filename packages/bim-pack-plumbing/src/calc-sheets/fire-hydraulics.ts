@@ -97,7 +97,7 @@ function shortBranchText(b: FireHydraulicsShortAddedBranch, minOperatingPsi: num
  * Builds the live `plumbing.fire_hydraulics` calculation sheet block:
  * - Design Basis inputs (hazard/density, remote head, branch K-factor, hose allowances, totals)
  * - Branch & Main Segment Schedule (compact table, zero overlap)
- * - Water Supply Margin Summary (demand vs available, margin, utilization, short heads, overall PASS/FAIL)
+ * - Water Supply Margin Summary (demand vs available, margin, utilization, short heads, tested range and overall status)
  */
 export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest, metric = false): CalcSheetSpec | { readonly refused: string } {
   const decoded = fireHydraulicsInputFromOptions(request.options);
@@ -162,8 +162,8 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest, metric =
       totals.totalDeviceLossPsi > 0 ? "Explicit entered device/backflow loss" : "None entered",
       2,
     ),
-    typed("demand_p", "Total demand pressure at POC", u.pressure, round(u.p(supply.demandPsi), 3), `At Q_total = ${fmt(u.q(supply.totalFlowGpm), 1)} ${u.flow} (sprinkler+inside ${fmt(u.q(supply.sprinklerAndInsideFlowGpm), 1)} ${u.flow})`, 2),
-    typed("avail_p", "Available supply pressure", u.pressure, round(u.p(supply.availablePsi), 3), `${supply.source}${supply.extrapolated ? " [EXTRAPOLATED]" : ""}`, 2),
+    typed("demand_p", "Total demand pressure at POC", u.pressure, u.p(supply.demandPsi), `At Q_total = ${fmt(u.q(supply.totalFlowGpm), 1)} ${u.flow} (sprinkler+inside ${fmt(u.q(supply.sprinklerAndInsideFlowGpm), 1)} ${u.flow})`, 2),
+    typed("avail_p", "Available supply pressure", u.pressure, u.p(supply.availablePsi), `${supply.source}${supply.extrapolated ? " [EXTRAPOLATED]" : ""}`, 2),
     typed(
       "max_vel",
       "Peak pipe velocity",
@@ -198,6 +198,7 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest, metric =
     ["Sprinkler + Inside Hose Flow", `${fmt(u.q(supply.sprinklerAndInsideFlowGpm), 2)} ${u.flow}`],
     ["Outside Hose Allowance", `${fmt(u.q(supply.outsideHoseGpm), 1)} ${u.flow}`],
     ["Total Combined Demand Flow", `${fmt(u.q(supply.totalFlowGpm), 2)} ${u.flow}`],
+    [`Supply Curve Q^${supply.exponent}`, `Tested to ${fmt(u.q(supply.testFlowGpm), 4)} ${u.flow} (${supply.extrapolated ? "EXTRAPOLATED" : "WITHIN TEST"})`],
     ["Required Demand Pressure at POC", `${fmt(u.p(supply.demandPsi), 2)} ${u.pressure}`],
     ["Available Supply Pressure at Q_total", `${fmt(u.p(supply.availablePsi), 2)} ${u.pressure}`],
     ["Pressure Margin (Available - Demand)", `${supply.marginPsi >= 0 ? "+" : ""}${fmt(u.p(supply.marginPsi), 2)} ${u.pressure} (req >= ${fmt(u.p(supply.safetyMarginPsi), 1)} ${u.pressure})`],
