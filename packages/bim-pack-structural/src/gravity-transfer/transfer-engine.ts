@@ -66,6 +66,11 @@ export type Target =
   | { readonly kind: "handoff"; readonly id: string }
   | { readonly kind: "missing"; readonly why: string };
 
+/** Signed end B reactions, one load case at a time. A cantilever load may land beyond a seat. */
+export function simpleEndReaction(load: CaseForces, station: number, length: number): CaseForces {
+  return length < 1e-9 ? NO_FORCE : scaleForces(load, station / length);
+}
+
 /** How a load got where it went. */
 export type TransferVia = "bearing" | "hung" | "header" | "through_floor" | "deck_spread" | "post" | "ridge_board";
 
@@ -586,7 +591,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
       find(`cont:${n.id}`, { code: "continuous-not-solved", severity: "error", ids: [n.id], at: n.a, z: n.baseZ, message: `${n.label} is continuous, and its reactions can't be worked out from its supports: it is carried as a simple span between its ends. Check its bearings.` });
     }
     // Statics: the end b takes the load's moment about a over the span; a takes the rest.
-    const toB = n.allToA || length < 1e-9 ? NO_FORCE : scaleForces(total, n.ownAt / length);
+    const toB = n.allToA ? NO_FORCE : simpleEndReaction(total, n.ownAt, length);
     const toA = addForces(total, scaleForces(toB, -1));
     const r = spanR.get(n.id) as { a: CaseForces; b: CaseForces };
     r.a = addForces(r.a, toA);
@@ -716,7 +721,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
       return;
     }
     if (n.continuous) find(`cont:${n.id}`, { code: "continuous-not-solved", severity: "error", ids: [n.id], at: n.a, z: n.baseZ, message: `Check the supports of ${n.label}. Its point loads could only be carried as a simple span.` });
-    const toB = scaleForces(p.load, station / length);
+    const toB = simpleEndReaction(p.load, station, length);
     const toA = scaleForces(p.load, 1 - station / length);
     r.a = addForces(r.a, toA);
     r.b = addForces(r.b, toB);

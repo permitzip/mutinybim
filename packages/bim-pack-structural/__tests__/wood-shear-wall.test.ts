@@ -28,6 +28,7 @@ import {
   woodShearWallInputsFromOptions,
   woodShearWallSheetOptions,
   woodShearWallSheetSpec,
+  type WoodShearWallInput,
   type WoodShearWallResult,
 } from "../src";
 
@@ -48,6 +49,14 @@ function refused(inputs: unknown): string {
 }
 const val = (r: Run, key: string) => r.values.find((v) => v.key === key)?.value;
 const unit = (r: Run, key: string) => r.values.find((v) => v.key === key)?.unit;
+
+function sheet(values: WoodShearWallInput): string {
+  const spec = woodShearWallSheetSpec({ options: woodShearWallSheetOptions(values) });
+  if ("refused" in spec) throw new Error(spec.refused);
+  const ev = evaluateCalcSheet({ elements: {} }, spec, { tables: { table: () => null }, limits: {} });
+  if ("refused" in ev) throw new Error(ev.refused);
+  return renderCalcSheet(spec, ev).text;
+}
 
 const BASE_SEISMIC_ASD = {
   basis: "ASD" as const,
@@ -179,6 +188,29 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     ).toMatch(/4\.3\.5\.5\.1/);
   });
 
+  it("withholds a 10d pass until the hold-down face is known on both the result and the sheet", () => {
+    // At 350 plf the outside face passes (1000/2.8), the inside face fails (920/2.8).
+    const input = { ...BASE_SEISMIC_ASD, nail_size: "10d_common" as const, nominal_unit_shear_plf: s(1000) };
+    const outside = { ...input, hold_down_face: "outside" as const };
+    const inside = { ...input, hold_down_face: "inside" as const };
+    expect(val(run(outside), "passes")).toBe(true);
+    expect(val(run(inside), "passes")).toBe(false);
+    const omitted = run(input);
+    expect(val(omitted, "base_design_capacity_plf")).toBe(357.14);
+    expect(val(omitted, "passes")).toBe(false);
+    expect(val(omitted, "shear_passes")).toBe(false);
+    expect((omitted.detail as WoodShearWallResult).segments[0]!.shearPass).toBe(false);
+    expect(omitted.steps.find((step) => step.label.startsWith("Segment SW-1"))?.detail).toContain(" OPEN)");
+    expect(omitted.issues.some((issue) => issue.message.includes("unit shear v ="))).toBe(false);
+    expect(val(run(outside), "shear_passes")).toBe(true);
+    const overloaded = { ...input, nominal_unit_shear_plf: s(970) };
+    expect(run(overloaded).issues.some((issue) => issue.message.includes("unit shear v ="))).toBe(true);
+    expect(sheet(input)).toContain("INCOMPLETE (state the hold-down face for 10d common nails)");
+    expect(sheet(overloaded)).toContain("FAIL (unit shear exceeded)");
+    expect(sheet(outside)).toContain("PASS (ASD seismic");
+    expect(sheet(inside)).toContain("FAIL (unit shear exceeded)");
+  });
+
   it("applies 0.92 factor for 10d common nails with inside hold-down and warns if hold_down_face omitted", () => {
     const inside = run({ ...BASE_SEISMIC_ASD, nail_size: "10d_common", hold_down_face: "inside", nominal_unit_shear_plf: s(1000) });
     expect((inside.detail as WoodShearWallResult).tenDFactor).toBe(0.92);
@@ -187,6 +219,19 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     const omitted = run({ ...BASE_SEISMIC_ASD, nail_size: "10d_common", nominal_unit_shear_plf: s(1000) });
     expect((omitted.detail as WoodShearWallResult).tenDFactor).toBe(1);
     expect(omitted.issues.some((i) => i.severity === "warning" && i.message.includes("Footnote 10"))).toBe(true);
+  });
+
+  it("distinguishes aspect failure from an actual shear overload on the sheet", () => {
+    const slender = { id: "SW-S", length_ft: 2.5, height_ft: 10 };
+    const rejected = { ...BASE_SEISMIC_ASD, segments: [slender] };
+    expect(val(run(rejected), "max_shear_utilization")).toBeNull();
+    expect(sheet(rejected)).toContain("FAIL (aspect ratio > Table 4.3.3 limit)");
+    // The 8 ft segment takes all 2.8 kip. Only 970 / 2.8 plf is less than 350 plf.
+    const mixed = { ...BASE_SEISMIC_ASD, segments: [slender, ...BASE_SEISMIC_ASD.segments] };
+    expect(sheet(mixed)).not.toContain("unit shear exceeded");
+    const overloaded = { ...mixed, nominal_unit_shear_plf: s(970) };
+    expect(val(run(overloaded), "max_shear_utilization")).toBeNull();
+    expect(sheet(overloaded)).toContain("FAIL (aspect ratio > Table 4.3.3 limit; unit shear exceeded)");
   });
 
   it("fails closed when aspect ratio exceeds Table 4.3.3 limits (3.5 blocked, 2.0 unblocked)", () => {
@@ -253,11 +298,11 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     expect(refused({ ...BASE_SEISMIC_ASD, bogus_key: 1 })).toMatch(/Unrecognized/);
   });
 
-  it("runs all 5 pinned reference cases on v1.0.0", () => {
-    expect(WOOD_SHEAR_WALL_CALC.info.version).toBe("1.0.0");
+  it("pins all 5 reference cases to v1.0.1", () => {
+    expect(WOOD_SHEAR_WALL_CALC.info.version).toBe("1.0.1");
     expect(WOOD_SHEAR_WALL_REFERENCES.length).toBe(5);
     for (const ref of WOOD_SHEAR_WALL_REFERENCES) {
-      expect(ref.version).toBe("1.0.0");
+      expect(ref.version).toBe("1.0.1");
     }
   });
 

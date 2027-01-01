@@ -5848,6 +5848,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
 
   it("sheet-layout-edits: a viewport moved down the sheet (top-left frame), a static table's rows edited, a sheet note, and the custom title block reported", async () => {
     const r = await run("sheet-layout-edits");
+    expect(r.report?.find((x) => x.label === "Staged sheet changes")?.value).toMatchObject({
+      number: "G-062", reasons: expect.arrayContaining(["New sheet added", "Sheet note added"]),
+    });
     expect(r.label).toBe("Lay out a sheet, move its plan, edit its table and note the frame");
     const sheet = ofKind(r.model, "sheet").find((s) => field<string>(s, "number") === "G-062");
     expect(sheet).toBeDefined();

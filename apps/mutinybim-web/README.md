@@ -2114,8 +2114,18 @@ async function previewPdf(call, model_id, name, bytes) {
 }
 ```
 
-Show the file name, size, SHA-384 digest and shared destination. On approval,
-pass `preview.apply_with.args` unchanged to `bim_apply_output`. The host checks
+The default is to ask for every upload. On **Connect → Assistants signed in**,
+an owner can expand **Shared PDF uploads** on one connection and choose
+**Allow PDF uploads** for a model they own. Everyone with access to that
+model can read the files on all branches. This covers only new PDF uploads.
+Choose **Revoke PDF permission** there to restore prompting. Switching the
+setting invalidates pending previews. Disconnecting ends the permission.
+Ordinary branch rules never authorize these shared uploads.
+
+Show the file name, size, SHA-384 digest and shared destination. Pass
+`preview.apply_with.args` unchanged to `bim_apply_output`. When
+`preview.standingApproval` is true the host can apply the upload without
+a separate prompt. Otherwise it asks for approval. The host checks
 access again, verifies the stored bytes, then commits the file. Use the resulting
 `assetRef` and `digest` for PDF page evidence. A preview does not edit the model.
 

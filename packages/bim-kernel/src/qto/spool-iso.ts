@@ -4,13 +4,13 @@ import { anchor3dOnElement, MIN_MEASURABLE_RATIO } from "../annotation/view3d-an
 import type { Command } from "../commands";
 import { lengthText, roundedMark, unitSystemOf, type UnitSystem } from "../display-units";
 import { paperTextWidth } from "../annotation/text-layout";
-import { DEFAULT_ISOMETRIC_SCALES, fitIsometricScale, type IsometricCell, type IsometricCropBox } from "../drawing/staged-iso";
+import { stagedIsoFrame } from "../drawing/staged-iso-frame";
+import { type IsometricCell, type IsometricCropBox } from "../drawing/staged-iso";
 import { isReadonlyArray } from "../is-readonly-array";
 import { geometryAt } from "../math/geometry-index";
-import { organizationOf, phaseCreatedOf } from "../organization/model";
 import { add3, scale3, segmentAxis } from "../routing/geometry";
 import { sizeHeight, sizeWidth } from "../routing/rules";
-import { boxAabb, cameraFrame, cameraLookingFrom, cameraWindow, elementFloorMm, elementsAabb, normalizeBox, printedBodiesInCrops, type Aabb3, type Point3 } from "../view3d";
+import { boxAabb, cameraFrame, cameraLookingFrom, cameraWindow, elementFloorMm, normalizeBox, printedBodiesInCrops, type Point3 } from "../view3d";
 import type { ModelState, RunFitting, RunSegment, Vec2 } from "../types";
 import { spoolMembers, spoolTakeoff, type SpoolPiece, type SpoolTakeoff } from "./spools";
 
@@ -57,10 +57,6 @@ export interface SpoolIsoPicture {
   /** The phase the view shows the model as of: the latest any member is built in. Absent when the model has no phases. */
   readonly phaseId?: string;
 }
-
-/** Room round the spool inside the crop box, model mm. */
-const PAD_MM = 300;
-const PICTURE_SCALES = DEFAULT_ISOMETRIC_SCALES;
 
 /**
  * The cell a spool's isometric takes on a sheet with drawing area `area`: the
@@ -148,44 +144,12 @@ function fitPicture(model: ModelState, spool: SpoolForPicture, sheetNumber: stri
   const { number } = spool;
   const memberIds = [...new Set([...spool.segmentIds, ...spool.fittingIds])];
   if (spool.segmentIds.length === 0) return null;
-  const box = elementsAabb(model, memberIds, { printedDetail: "fine" });
-  if (!box) return null;
-  const crop: Aabb3 = {
-    min: { x: box.min.x - PAD_MM, y: box.min.y - PAD_MM, z: box.min.z - PAD_MM },
-    max: { x: box.max.x + PAD_MM, y: box.max.y + PAD_MM, z: box.max.z + PAD_MM },
-  };
-  const cropBox: SpoolIsoCropBox = {
-    center: { x: Math.round((crop.min.x + crop.max.x) / 2), y: Math.round((crop.min.y + crop.max.y) / 2), z: Math.round((crop.min.z + crop.max.z) / 2) },
-    halfSize: { x: Math.round((crop.max.x - crop.min.x) / 2), y: Math.round((crop.max.y - crop.min.y) / 2), z: Math.round((crop.max.z - crop.min.z) / 2) },
-    rotationDeg: 0,
-  };
-  // Use the shared isometric scale fitter (allowCustomScale so long spools never overflow 1:192).
-  const scale = fitIsometricScale(cropBox, cell, {
-    scales: PICTURE_SCALES,
-    widthFill: 0.9,
-    heightFill: 0.8,
-    allowCustomScale: true,
-    maxScale: 100000,
-  });
-  if (scale === null) return null;
-
-  const org = organizationOf(model);
-  let phaseId: string | undefined;
-  for (const id of memberIds) {
-    const el = model.elements[id];
-    if (!el) continue;
-    const phase = phaseCreatedOf(org, el);
-    const at = org.phaseIndex.get(phase);
-    if (at !== undefined && (phaseId === undefined || at > (org.phaseIndex.get(phaseId) ?? -1))) phaseId = phase;
-  }
-
+  const frame = stagedIsoFrame(model, memberIds, cell);
+  if (!frame) return null;
   return {
+    ...frame,
     name: `Spool ${number} isometric (${sheetNumber.trim()})`.slice(0, 120),
-    cropBox,
-    scale,
-    center: { x: Math.round(cell.x + cell.width / 2), y: Math.round(cell.y + cell.height / 2) },
     memberIds: [...memberIds].sort(),
-    ...(phaseId !== undefined ? { phaseId } : {}),
   };
 }
 

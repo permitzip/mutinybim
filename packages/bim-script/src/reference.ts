@@ -390,7 +390,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations. List the floor and roof framing sets, wood or steel (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
+    summary: "Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations. List the floor and roof framing sets, wood or steel (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. A hip or valley on a ridge board puts all its load on its low end unless hipBraces names a support below its peak. Name the framing set if the key repeats. Check each brace, its ends, lateral thrust and uplift separately. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "carrying beam", "beam pocket", "timber post", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -1218,7 +1218,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodConnection",
-    summary: "Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main and side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
+    summary: "Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main, side and, for bolts in double shear whose two sides aren't alike, other_side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
     topics: ["structural", "wood", "connection", "nail", "screw", "lag screw", "bolt", "toe-nail", "ledger", "withdrawal", "shear", "yield limit", "group action", "edge distance", "end distance", "NDS", "struct.wood_connection"],
     signature: "checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
     example: kitExampleSource("wood-connections"),
@@ -1232,8 +1232,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodEngineering",
-    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
-    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "splice", "lap", "built-up beam", "ply joint", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_member_splice", "struct.wood_truss_analysis", "residential"],
+    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. multiple_shear is bolts through four to nine members along one line (struct.wood_multiple_shear, NDS 2018 only): bolt, members in order with load_lb each (signed, adding to zero), rows, per_row and layout; the lowest single shear value serves every plane, each plane takes the force the members' loads put in it, and an inner member is held to crushing at both its planes. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
+    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "splice", "lap", "built-up beam", "ply joint", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_member_splice", "struct.wood_multiple_shear", "multiple shear", "knife plate", "struct.wood_truss_analysis", "residential"],
     signature: "checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo",
     example: kitExampleSource("wood-engineering-checks"),
   },
@@ -5481,6 +5481,7 @@ export interface FirePumpNfpa20Result {
   readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
   readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number; readonly pumpBoostAtOverloadPsi: number; readonly curveAnchorsOk: boolean; readonly curveConflicts: readonly string[];
   readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
   readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
   readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
@@ -5573,7 +5574,7 @@ export interface WoodCheckInfo {
   readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface WoodEngineeringSpec {
-  readonly kind: "cut_section" | "fastener_group" | "member_splice" | "truss_analysis" | "truss_fabrication"; readonly name: string;
+  readonly kind: "cut_section" | "fastener_group" | "member_splice" | "multiple_shear" | "truss_analysis" | "truss_fabrication"; readonly name: string;
   /** cut_section: the framing set and the member's key in it. */
   readonly member?: { readonly framing: string; readonly key: string };
   /** The calc's input, without what the model gives: nds, and for a cut the size, the length and the services' cuts. */
@@ -5911,6 +5912,8 @@ export interface GravityTransferSpec {
   readonly floorLoads?: { readonly dead?: StatedLoad; readonly live?: StatedLoad };
   readonly roofLoads?: { readonly dead?: StatedLoad; readonly roofLive?: StatedLoad; readonly snow?: StatedLoad; readonly windDown?: StatedLoad; readonly windUp?: StatedLoad };
   readonly addedLoads?: readonly AddedLoadSpec[];
+  /** Braces under the tops of hips and valleys that meet a ridge board. hip is the key in its roof framing (H1); framing is its set, where there is more than one; on is the wall, beam or column it stands on. */
+  readonly hipBraces?: readonly { readonly hip: string; readonly framing?: string; readonly on: string; readonly source: string }[];
   readonly id?: string;
 }
 export interface TransferForces { readonly dead: Measure; readonly floorLive: Measure; readonly roofLive: Measure; readonly snow: Measure; readonly windDown: Measure; readonly windUp: Measure }
@@ -7701,7 +7704,7 @@ export interface BranchRevisionStatus {
 /** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its pending merge (state "open" or "partly_merged"), null when none, absent when the host can't tell. Open proposals may already be approved. */
 export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal | null }
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
-export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
+export interface BranchCreateSpec { readonly name: string; readonly confirm?: boolean; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
 /** Values for host.model-access. Use status on "new" for memberships and the first 100 companyModels.
  * When creating without ownership or sharing options, the host uses your sole company, asks for
@@ -7775,6 +7778,7 @@ export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_on
 export interface ReconciliationRequest {
   readonly snapshot?: string;
   readonly markReviewed?: boolean;
+  readonly confirm?: boolean;
   readonly unlink?: boolean;
   readonly includeDependencies?: boolean;
   readonly source: string;
@@ -7918,8 +7922,8 @@ export interface BranchMergeIntoSpec { readonly source?: string; readonly target
 export type BranchApprovals = "each_step" | "none" | "none_including_merges";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.reviewRules / branches.setReviewRules (#4417): independent rule on Main listing source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically without a separate confirmation. Empty on unconfigured models (ask every time). Never allows unattended edits or approves/lands a merge. */
-export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[] }
-export interface BranchReviewRulesSpec { readonly autoSubmitBranches: readonly string[] }
+export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[]; readonly autoCreateBranches?: readonly string[] }
+export interface BranchReviewRulesSpec { readonly autoSubmitBranches?: readonly string[]; readonly autoCreateBranches?: readonly string[] | null }
 /** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
 export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
 /** Exact closed branch id from branches.list. Reopen on Main. */
@@ -16090,7 +16094,8 @@ export interface JointPathAnswer extends Pick<MoveAnswer, "state" | "coverage" |
   leaves: number;
 }
 /** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
-export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "coverage" | "basis" | "unresolved"> {
+  state: Exclude<MoveAnswer["state"], "seated">;
   kind: "turn"; contacts: {partId:string;obstacleId:string;atDeg:number;overlapMm:number;loDeg:number;hiDeg:number;widthDeg:number}[];
   /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
   firstContactDeg: {loDeg:number;hiDeg:number;widthDeg:number} | null;
@@ -16100,20 +16105,24 @@ export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | 
   minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
 }
 /** One step of a sequence. "by" counts from where the steps before it left the part: a length to slide, an angle to turn. */
+/** \`gone\`: ids of what has been taken away before this step starts, and stays away. How it left isn't checked. */
 export type MoveStepSpec =
-  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[] }
-  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[] };
+  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[]; gone?: readonly string[] }
+  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[]; gone?: readonly string[] };
 export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
 export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> {
   kind: "sequence";
-  /** Which step is blocked, and the first that isn't clear. Both count from 0. */
+  /** Which step is blocked, and the first that is neither clear nor seated. Both count from 0. */
   blockedAt: number | null; firstNotClear: number | null;
-  /** In order. Null: not asked, because an earlier step is blocked or has no readable end. */
+  /** In order. Null: not asked, because an earlier step is blocked, has no readable end or was refused. */
   steps: readonly (MoveAnswer | TurnMoveAnswer | null)[];
 }
 /** Straight travel reports touching as contact (\`basis.contact: "closed"\`, \`toleranceMm: 0\`) and excludes a limiting contact/uncertainty endpoint (\`prefix.includesLimit: false\`), whereas separated clear travel has \`prefix.includesLimit: true\`. Unlike \`checks.uses\`, which measures intrusion and does not block flush touching. */
 export interface MoveAnswer {
-  state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
+  /** seated: clear all the way, and at the very end it touches what restsOn names, and nothing else. Only a slide can be. */
+  state: "clear" | "seated" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
+  /** Only when seated: the supports it is proven to touch there. */
+  seatedOn?: readonly string[];
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
   /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
@@ -23784,7 +23793,7 @@ export interface ShearPlateFabricationSpec {
   readonly beamGrade?: string;
   readonly columnGrade?: string;
   readonly drawingUnits: "feet_inches" | "millimeters";
-  readonly paper: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+  readonly paper: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
   readonly label?: string;
   readonly fileName?: string;
 }
@@ -23792,7 +23801,7 @@ export interface ShearPlateFabricationSpec {
 export interface ShearPlateFabricationReport {
   readonly status: "NOT FOR FABRICATION";
   readonly note: string;
-  /** \`TEMP-\` marks are provisional. Never use one as a piece mark. */
+  /** Marks are provisional: they can change the next time the files are made. */
   readonly pieces: readonly { readonly provisionalMark: string; readonly piece: "beam" | "plate"; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
   readonly bolts: { readonly count: number; readonly diameterMm: number; readonly lengthMm: number; readonly grade: string };
   readonly checks: readonly { readonly check: string; readonly passed: true }[];
@@ -23802,13 +23811,38 @@ export interface ShearPlateFabricationReport {
   readonly files: readonly string[];
 }
 
+/**
+ * How a joint's bolts go in and are tightened, as the shop or its tool's data sheet says. Nothing here has a default: a part of the
+ * check with an input missing reads NOT CHECKED. No wrench or socket is known to the kit, so never guess one.
+ */
+export interface BoltAccess {
+  /** The side the bolt is pushed in from, where its head ends up. */
+  readonly headSide?: "plate" | "beam_web";
+  /** Across the corners. */
+  readonly headAcross?: Measure; readonly headHeight?: Measure; readonly nutAcross?: Measure; readonly nutHeight?: Measure; readonly washerAcross?: Measure; readonly washerThickness?: Measure;
+  /** Free space wanted around and behind the bolt, nut and washers while they go in. */
+  readonly insertClearance?: Measure;
+  /** Which end the tool turns. */
+  readonly turned?: "nut" | "head";
+  /** The space the tool takes, from the end it turns outward, as up to five round lengths, and the free space it needs around and behind it. */
+  readonly tool?: { readonly name?: string; readonly source?: { readonly basis: "manufacturer_data" | "shop_envelope" | "synthetic_example"; readonly document: string; readonly revision: string }; readonly steps?: readonly { readonly diameter: Measure; readonly length: Measure }[]; readonly radialClearance?: Measure; readonly axialClearance?: Measure };
+  /** Which steel is up when these bolts go in. Without it, other steel in the way reads NOT CHECKED, since no erection sequence is assumed. */
+  readonly steelInPlace?: "whole_job" | "this_joint";
+}
+
 /** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
 export interface SinglePlateSpecification {
-  /** Only \`single_plate\` is covered. Any other kind makes its joints \`unsupported\`. */
+  /** Only \`single_plate\` is covered at a beam's end. Any other kind makes its joints \`unsupported\`. */
   readonly kind: "single_plate" | (string & {});
   readonly support?: "column_flange" | "column_web" | "girder_web";
-  /** Copes are not covered: \`coped\` makes its joints \`unsupported\`. */
-  readonly cope?: "none" | "coped";
+  /** \`top\` cuts the beam's top corner away at a girder's web and needs the three sizes below. No other cope is covered. */
+  readonly cope?: "none" | "top";
+  /** In from the beam's own end. */
+  readonly copeLength?: Measure;
+  /** Down from the beam's top. */
+  readonly copeDepth?: Measure;
+  /** Of the cope's inside corner. */
+  readonly copeRadius?: Measure;
   /** The document the sizes come from and its revision, never a person. */
   readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
   readonly plateThickness?: Measure;
@@ -23832,13 +23866,56 @@ export interface SinglePlateSpecification {
   readonly weldSize?: Measure;
   /** From the support's nearest steel to the beam's end: a column's flange, or the tips of the flanges beside a web. */
   readonly beamEndGap?: Measure;
+  /** What the design says of the fasteners beside their size. Anything left out is printed as not stated and listed. */
+  readonly fastening?: {
+    readonly holeType?: "standard" | "oversize"; readonly nutsPerBolt?: number; readonly nutGrade?: string; readonly washersPerBolt?: number; readonly washerGrade?: string;
+    /** Which side the washer is on, and how the bolts are tightened, in the document's words. */
+    readonly washerPlace?: string; readonly installation?: string;
+    /** What the check of the room to put the bolts in and tighten them needs. Without it every joint reads NOT CHECKED. */
+    readonly access?: BoltAccess;
+  };
 }
 
+/** A base plate under a column, with four rods set in concrete by others. */
+export interface BasePlateSpecification {
+  readonly kind: "base_plate";
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  /** What the foot of the column in the model is. With \`plate_underside\` the shaft is cut back by the plate's thickness. */
+  readonly modelFoot?: "plate_underside" | "plate_top";
+  readonly plateThickness?: Measure;
+  /** Along the column's depth. */
+  readonly plateLength?: Measure;
+  /** Across the column's flanges. */
+  readonly plateWidth?: Measure;
+  readonly plateGrade?: string;
+  readonly holeDiameter?: Measure;
+  readonly rodDiameter?: Measure;
+  readonly rodGrade?: string;
+  readonly rodSpacingAlongDepth?: Measure;
+  readonly rodSpacingAcross?: Measure;
+  /** Above the top of the plate. */
+  readonly rodProjection?: Measure;
+  /** Below the underside of the grout. */
+  readonly rodEmbedment?: Measure;
+  readonly groutThickness?: Measure;
+  /** A square plate washer on each rod, shipped loose. */
+  readonly washerSize?: Measure;
+  readonly washerThickness?: Measure;
+  readonly washerHole?: Measure;
+  readonly weldType?: "fillet_all_around";
+  readonly weldSize?: Measure;
+  /** What the design says of the rods beside their size. Anything left out is printed as not stated and listed. */
+  readonly rodHardware?: { readonly nutsPerRod?: number; /** Of these, how many go under the plate, to level it. */ readonly nutsUnderPlate?: number; readonly nutGrade?: string; /** How the plate is set and leveled, in the document's words. */ readonly setting?: string };
+}
+
+/** The \`job-record.json\` of the last ZIP, whole and unchanged. */
+export type SteelFrameJobRecord = Readonly<Record<string, unknown>>;
+
 export interface SteelFrameJob {
-  /** Beams and columns, 60 at most. Their place, section and grade come from the model. */
+  /** Beams and columns, 250 at most. Their place, section and grade come from the model. */
   readonly members: readonly string[];
   /** The designs somebody supplied, by name. */
-  readonly specifications?: Readonly<Record<string, SinglePlateSpecification>>;
+  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | BasePlateSpecification>>;
   /** Which design goes at which beam end. Leave it out and the report lists every joint and what it needs. */
   readonly joints?: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[];
   /** The shop's own preferences and where they come from. They never override a design's size. */
@@ -23847,10 +23924,34 @@ export interface SteelFrameJob {
     /** The side of the beam's web the plate is on, for someone at the support looking along the beam. */
     readonly plateSide?: "left_from_support" | "right_from_support";
     readonly drawingUnits?: "feet_inches" | "millimeters";
-    readonly paper?: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+    readonly paper?: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
   };
-  /** Base plates are not covered, so say so: every column's base detail is missing. */
-  readonly columnBases?: "not_in_this_job";
+  /**
+   * Members that are no wide flange from Mutiny's catalog need no more than an outline and a label: a channel, angle, tube or made-up wide
+   * flange drawn with its rounded corners is read from the model. This adds what a model lacks.
+   */
+  readonly shapes?: {
+    /** A steel catalogue in Mutiny's own format, with only the rows this job uses. It gives a labelled shape its published weight and the curves its outline lacks, and has to agree with the outline. */
+    readonly catalogue?: unknown;
+    /** A name for a member whose own record has none, by its ID. */
+    readonly members?: Readonly<Record<string, string>>;
+    /** Which wall a tube named only by its designation is made with. */
+    readonly tubeWall?: "design" | "nominal";
+  };
+  /** Beams made with plain ends, whose connections are not in this job. The report says so. */
+  readonly plainEnds?: readonly string[];
+  /** \`in_this_job\` needs a base plate in \`bases\` for every column. \`not_in_this_job\` leaves every column's base detail out and says so. */
+  readonly columnBases?: "in_this_job" | "not_in_this_job";
+  /** Which base plate goes under which column. */
+  readonly bases?: readonly { readonly column: string; readonly specification: string }[];
+  /** What the model does not know, for the title block of every sheet. Left out, a cell reads NOT STATED. Nobody can be named as having checked or approved. */
+  readonly titleBlock?: { readonly project?: string; readonly job?: string; readonly drawnBy?: string };
+  /** The revision these files are given out as. Marks are then kept, and the ZIP carries \`job-record.json\` for the next issue. */
+  readonly issue?: { readonly revision: string; readonly date: string; readonly note: string };
+  /** The name the model keeps this job's issues under, such as \`"Frame 1"\`. The export then adds one edit that saves this issue in the model, and goes on from the last one by itself. Needs \`issue\`, \`"struct.fabrication_issue"\` in \`reads.kinds\`, and steel that is already saved. */
+  readonly keepAs?: string;
+  /** Only for a job with no issue in the model yet: the record from the last ZIP. Marks stay with their steel, an unchanged sheet keeps its revision, and the report says what changed. */
+  readonly previous?: SteelFrameJobRecord;
   /** Needed only where the model states no grade. One that disagrees with the model is refused. */
   readonly beamGrade?: string;
   readonly columnGrade?: string;
@@ -23873,18 +23974,48 @@ export interface SteelFrameFabricationReport {
   readonly joints: readonly {
     /** The beam and its end, such as \`B1:start\`. */
     readonly id: string; readonly beam: string; readonly end: "start" | "end"; readonly support: string | null; readonly position: string | null; readonly specification: string | null;
-    readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
+    readonly geometry: "ready" | "missing_input" | "unsupported" | "blocked"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
+    /** Whether the bolts have room to go in and be tightened, for the stated sizes only. A FAIL makes the joint \`blocked\`. Null until the joint has its geometry. */
+    readonly boltAccess: {
+      readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly scenario: string; readonly method: string | null; readonly envelope: string | null;
+      /** The worst bolt's answer to each question. Room is in mm. */
+      readonly answers: readonly { readonly question: "fit" | "entry" | "nut" | "tool"; readonly bolt: number; readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly why: string; readonly radial: { readonly required: number; readonly available: number; readonly atLeast: boolean } | null; readonly axial: { readonly required: number; readonly available: number; readonly atLeast: boolean } | null; readonly part: string | null; readonly side: "plate" | "beam_web" | null; readonly next: string | null }[];
+    } | null;
   }[];
   readonly members: readonly { readonly id: string; readonly name: string; readonly state: "included" | "withheld"; readonly reasons: readonly string[] }[];
-  /** \`TEMP-\` marks are provisional. Never use one as a piece mark. */
+  /** Without an issue, marks are provisional: they can change the next time the files are made. */
   readonly pieces: readonly { readonly provisionalMark: string; readonly piece: string; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
   readonly assemblies: readonly { readonly provisionalMark: string; readonly pieces: readonly string[]; readonly quantity: number; readonly weightKg: number }[];
-  readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly holes: number; readonly weldLengthMm: number };
+  readonly bases: readonly { readonly id: string; readonly column: string; readonly specification: string | null; readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[] }[];
+  readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly anchorRods: number; readonly holes: number; readonly weldLengthMm: number };
+  /** Every drawing with its number, revision and file. */
+  readonly drawings: readonly { readonly number: string; readonly title: string; readonly kind: string; readonly revision: string; readonly date: string; readonly state: string; readonly file: string; /** The main view's scale and its share of the sheet's drawing room, measured on the PDF. */ readonly layout: { readonly scale: string; readonly width: number; readonly height: number; readonly verdict: string } }[];
+  /** What a person has to know before using the files, each named by what it is about. */
+  readonly exceptions: readonly { readonly kind: string; readonly about: string; readonly says: string }[];
+  /** With \`previous\`: what is different from the files given out before. Otherwise null. */
+  readonly changes: {
+    readonly from: string; readonly to: string;
+    readonly members: readonly { readonly id: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    readonly marks: readonly { readonly mark: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    /** Joints whose bolts have another answer, or other room around them, than before. */
+    readonly boltAccess: readonly { readonly joint: string; readonly from: string; readonly to: string }[];
+    readonly files: readonly { readonly name: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly revision: string | null; readonly previous: string | null }[];
+  } | null;
   readonly checks: readonly { readonly check: string; readonly passed: true }[];
   readonly warnings: readonly string[];
   /** What nobody has checked. Read it to the person before they use the files. */
   readonly notCovered: readonly string[];
   readonly files: readonly string[];
+}
+
+/** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
+export interface SteelFrameIssue {
+  readonly id: string; readonly revision: string; readonly date: string; readonly note: string; readonly modelRevision: number;
+  /** Every drawing as it stood at that issue, with its own revision. */
+  readonly drawings: readonly { readonly number: string; readonly revision: string; readonly date: string }[];
+  /** Every member with the marks it had. */
+  readonly members: readonly { readonly id: string; readonly mark: string; readonly assembly: string }[];
+  readonly files: readonly { readonly name: string; readonly revision: string; readonly sha384: string }[];
 }
 
 export interface FabricDuctOutletsSpec extends FabricDuctBodySpec {
@@ -28938,6 +29069,11 @@ export interface InstallSequence {
   readonly checkpointProblems: readonly InstallCheckpointProblem[];
   readonly complete: boolean;
 }
+/** A corner or ordered list of corners can turn the isometric toward the work. */
+export type InstallStepCorner = "south_west" | "south_east" | "north_west" | "north_east";
+export interface InstallStepSheetsSpec extends InstallSequenceSpec { readonly numbers: readonly string[]; readonly titleBlock?: string; readonly lookFrom?: InstallStepCorner | readonly InstallStepCorner[] }
+export interface InstallStepPage { readonly number: string; readonly sheetId: string; readonly blockId: string; readonly viewId: string; readonly viewportId: string; readonly lookFrom: InstallStepCorner }
+export interface InstallStepSheetsResult { readonly sequence: InstallSequence; readonly pages: readonly InstallStepPage[]; readonly scale: number }
 /** What documents.installSheet made. viewIds: one 3D view per step, empty when pictures is false. */
 export interface InstallSheetResult { readonly sheetId: string; readonly blockId: string; readonly viewIds: readonly string[]; readonly viewportIds: readonly string[]; readonly sequence: InstallSequence; readonly unassigned: readonly string[]; readonly unknown: readonly string[] }
 /** Product selection state reported in a bill of materials or long-lead timeline. */
@@ -30507,6 +30643,16 @@ export interface LayerProductSpec {
   /** Added to the measured area, such as units.of("ratio", 10, "%"). */
   readonly waste: Measure;
 }
+/** Whole packs for new work. Spares and stock are pieces. Give a source for each pack size. */
+export interface PurchasePack {
+  readonly typeId: string; readonly perPack: number; readonly source: string; readonly spares?: number; readonly onHand?: number;
+}
+export interface PurchasePacksSpec { readonly products: readonly PurchasePack[] }
+export interface PurchasePackRow extends Required<PurchasePack> {
+  readonly label: string; readonly product: string; readonly selectionState: ProductSelectionState; readonly partIds: readonly string[];
+  readonly placed: number; readonly shortfall: number; readonly packs: number; readonly ordered: number; readonly overage: number;
+}
+export interface PurchasePackTakeoff { readonly rows: readonly PurchasePackRow[]; readonly unordered: readonly string[]; readonly unused: readonly string[] }
 export interface LayerPackagesSpec {
   readonly products: readonly LayerProductSpec[];
   /** Only these elements. Left out: every wall, slab and roof. */
@@ -33543,6 +33689,32 @@ export interface DesignValueDecisionInput {
   readonly from: "model" | ScenarioOverlay;
   readonly to: "model" | ScenarioOverlay;
 }
+export interface WalkDeckOptions {
+  /** A captured view or selection. An empty selection must stay empty. */
+  readonly ids?: readonly string[];
+  readonly discipline?: string;
+  readonly search?: string;
+  readonly section?: "decisions" | "parts" | "reports";
+  readonly index?: number;
+}
+export interface WalkSlide {
+  readonly id: string;
+  readonly title: string;
+  readonly section: "decisions" | "parts" | "reports";
+  readonly discipline: string;
+  readonly source: string;
+  readonly subjectId?: string;
+  readonly text: string;
+  readonly incomplete: boolean;
+}
+export interface WalkDeck {
+  readonly revision: number;
+  readonly disciplines: readonly string[];
+  readonly total: number;
+  readonly index: number;
+  readonly slide: WalkSlide | null;
+}
+
 export interface DesignValueSpec {
   /** One to four decisions. */
   readonly decisions: readonly DesignValueDecisionInput[];

@@ -13,7 +13,7 @@ import { framedSurfaceOf } from "../wood-roof/framed-surface";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
 import {
-  addForces, byCase, NO_FORCE, scaleForces, solveTransfer, takesPatterns, TRANSFER_CASES,
+  addForces, byCase, simpleEndReaction, NO_FORCE, scaleForces, solveTransfer, takesPatterns, TRANSFER_CASES,
   type AddedLoad, type AppliedLoad, type BelowResolver, type CaseForces, type PostNode, type SpanNode, type Target, type TrussNode, type TransferCase, type TransferEdge, type TransferNode, type TransferResult, type TransferVia, type WallNode,
 } from "./transfer-engine";
 import { patternedSupports } from "./transfer-patterns";
@@ -220,6 +220,8 @@ interface Group {
 
 const FLOOR_AREA_ROLES = new Set(["joist", "tail_joist", "trimmer"]);
 const ROOF_AREA_ROLES = new Set(["rafter", "jack_rafter", "tail_rafter", "trimmer"]);
+/** Members that gather a roof's load toward the ridge's end. */
+const HIP_ROLES = new Set(["hip_rafter", "valley_rafter"]);
 const CONCENTRATED_ROLES = new Set(["girder", "header", "ridge_beam", "hip_rafter", "valley_rafter", "purlin"]);
 
 export interface Ply {
@@ -702,7 +704,50 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   // A remote model element can take a reaction only when explicitly listed.
   const modelSupport = (setId: string, id: string) => listedSupports.get(setId)?.has(id) ? elements[id] : undefined;
 
-  const targetOf = (g: Group, end: 0 | 1, at: Vec2): { target: Target; via: TransferVia; centre: [Vec2, Vec2] | null; allToA?: boolean } => {
+  // The braces the engineer states under hips and valleys on a ridge board.
+  const braced = new Set<number>();
+  type End = { target: Target; via: TransferVia; centre: [Vec2, Vec2] | null; allToA?: boolean; seat?: { at: Vec2; z: number } };
+  const braceUnder = (g: Group, at: Vec2): End | null => {
+    if (!HIP_ROLES.has(g.role) || !settings.hipBraces.length) return null;
+    // A roof-specific entry and an unqualified one can both name this same joint.
+    // Never let their order decide which support receives the reaction.
+    const matches = settings.hipBraces.filter((b, i) => {
+      if (b.hip !== g.label || (b.framing ?? g.setId) !== g.setId) return false;
+      braced.add(i);
+      return true;
+    });
+    const [b] = matches;
+    if (!b) return null;
+    const missing = (why: string): End => ({ target: { kind: "missing", why }, via: "post", centre: null });
+    if (matches.length > 1) return missing(`More than one brace is stated under ${g.label} in ${g.setId}. Specify a single support for this joint`);
+    if (!b.framing && groups.some(o => o.setId !== g.setId && o.label === g.label && HIP_ROLES.has(o.role))) {
+      return missing(`${g.label} occurs in more than one roof. State the framing set for its brace`);
+    }
+    const support = elements[b.on];
+    dependsOn.add(b.on);
+    if (support && !modeled.compatible(g.setId, b.on)) return missing(`${b.on} is in another structure or phase`);
+    const wall = support?.kind === "wall" ? wallNode(b.on) : null;
+    let seat: End["seat"];
+    if (wall) {
+      const p = onSegment(wall.a, wall.b, at);
+      if (p.length <= 0 || p.s < -PLAN_SLACK_MM || p.s > p.length + PLAN_SLACK_MM) return missing(`the brace under ${g.label} would land past the end of wall ${b.on}`);
+      const t = Math.min(1, Math.max(0, p.s / p.length));
+      seat = { at: { x: wall.a.x + t * (wall.b.x - wall.a.x), y: wall.a.y + t * (wall.b.y - wall.a.y) }, z: wall.topZ };
+    } else if (support?.kind === "beam" || support?.kind === "column") {
+      const loc = modeled.bearingAt(b.on, at);
+      if (!loc) return missing(`check the placement and size of ${b.on} under ${g.label}`);
+      seat = loc;
+    } else return missing(`its brace stands on ${b.on}, which is not a straight wall, a beam or a column in the model`);
+    const over = Math.hypot(seat.at.x - at.x, seat.at.y - at.y);
+    const drop = g.topZ - seat.z;
+    if (!(drop > 0)) return missing(`${b.on} is not below the top of ${g.label}. Check the brace heights`);
+    // The angle is a coordination flag. R802.4.5 covers purlin braces, not a hip brace design.
+    if (over > PLAN_SLACK_MM) findings.push({ code: "hip-brace-leans", severity: over > drop ? "error" : "warning", ids: [b.on, g.id], message: `The brace under ${g.label} stands on ${b.on}, ${len(over)} to the side of the hip's top. Its horizontal thrust is not carried here.${over > drop ? " It lies flatter than 45 degrees." : ""} Stand it under the ridge, or design it for the push.` });
+    if (over > drop) return missing(`verify the steepness and lateral restraint of the brace under ${g.label}`);
+    return { target: wall ? { kind: "node", id: b.on } : modeled.target(b.on), via: "post", centre: null, seat };
+  };
+
+  const targetOf = (g: Group, end: 0 | 1, at: Vec2): End => {
     const name = g.bearsOn[end];
     const support = g.ends[end];
     const via: TransferVia = support === "hung" ? "hung" : "bearing";
@@ -731,6 +776,8 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     const best = cands[0];
     const board = best ? undefined : ridgeBoards.get(g.setId)?.find((m) => m.key === name);
     // A ridge board carries nothing: the two rafters lean on each other through it.
+    const brace = board && end === 1 ? braceUnder(g, at) : null;
+    if (brace) return brace;
     if (board) return { target: { kind: "node", id: `${g.setId}~${name}` }, via: "ridge_board", centre: [board.a, board.b], allToA: true };
     if (!best) return { target: { kind: "missing", why: `it names ${name}, which is not a member of ${g.setId}` }, via, centre: null };
     return { target: { kind: "node", id: best.c.id }, via, centre: [best.c.p0, best.c.p1] };
@@ -886,6 +933,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     }
     spans.push({
       kind: "span", id: g.id, label: g.label, setId: g.setId, role: g.role, a, b, baseZ: g.baseZ, topZ: g.topZ,
+      ...(t1.seat ? { seats: [{ at: a, z: g.baseZ }, t1.seat] as const } : {}),
       supports: [t0.target, ridgeBoard ? t0.target : t1.target], vias: [t0.via, t1.via], ownLoad: own, ownAt, loadIds: TRANSFER_CASES.some((k) => own[k] !== 0) ? loadIds(family) : [],
       ...(ridgeBoard ? { allToA: true } : {}), ...(CONCENTRATED_ROLES.has(g.role) ? { concentrated: true } : {}),
       keys: g.keys, widthMm: g.widthMm, ...(loaded ? { loaded } : {}), ...(pieces.length ? { ownPieces: pieces } : {}),
@@ -1099,6 +1147,29 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     else posts.push(n);
   }
 
+  settings.hipBraces.forEach((b, i) => { if (!braced.has(i)) findings.push({ code: "hip-brace-unused", severity: "error", ids: [el.id], message: `A brace is stated under ${b.hip}${b.framing ? ` of ${b.framing}` : ""}, which is not a hip or valley that ends on a ridge board in this transfer: it holds nothing. Change it or take it out.` }); });
+  // The same simple-span reactions a brace would take. Never combine different design cases.
+  const hips = new Map(spans.filter(n => HIP_ROLES.has(n.role)).map(n => [n.id, n]));
+  const unsupported = new Map<string, { label: string; reactions: string }[]>();
+  for (const s of result.spans) {
+    const hip = hips.get(s.id);
+    if (!hip || s.spanMm <= 1) continue;
+    if (!hip.allToA) {
+      if (hip.seats && TRANSFER_CASES.some(c => s.reactionB[c] < -1)) findings.push({
+        code: "hip-brace-uplift", severity: "warning", ids: [el.id, s.setId],
+        message: `The brace under ${s.label} takes uplift. Verify tension resistance at both ends before relying on this load path.`,
+      });
+      continue;
+    }
+    const top = s.pointLoads.reduce((sum, p) => addForces(sum, simpleEndReaction(p.load, p.station, s.spanMm)), simpleEndReaction(s.applied, hip.ownAt, s.spanMm));
+    const reactions = TRANSFER_CASES.filter(c => Math.abs(top[c]) > 1).map(c => `${force(Math.abs(top[c]))} ${c.replace("_", " ")}${top[c] < 0 ? " (uplift)" : ""}`).join(", ");
+    const rows = unsupported.get(s.setId) ?? [];
+    rows.push({ label: s.label, reactions: reactions || "no significant reaction in the stated cases" });
+    unsupported.set(s.setId, rows);
+  }
+  for (const [set, rows] of unsupported) {
+    findings.push({ code: "hip-on-ridge-board", severity: "warning", ids: [el.id, set], message: `${rows.map(x => x.label).join(", ")} in ${set} end on a ridge board with nothing stated under their tops, so all their load is put on their low ends here. That needs the corners tied against the push. Held up at the top instead, each would bring there: ${rows.map(x => `${x.label} ${x.reactions}`).join("; ")}. Under IRC R802.4.3, verify the brace to a bearing partition or the design for that load. State hipBraces, use a ridge beam on posts, or design the corner.` });
+  }
   // Solving discovers additional carrying beams below walls and posts.
   // Include these in the pattern check, reusing the same resolver.
   const heaviest = takesPatterns(spans) ? solveTransfer(graph, { force, length: len }, true) : result;
