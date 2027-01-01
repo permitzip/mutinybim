@@ -39,7 +39,7 @@ recorded.
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
-| Shear walls and diaphragms | `lateral/`; `lateral-engine`, `lateral-sdpws`, `lateral-stories`, `lateral-extensions`, sheet S-645 | Partial | SDPWS 2021. Forces and nominal values are the engineer's. No deflection of a diaphragm with an opening or another shape. A semi-rigid floor is the larger of the flexible and rigid answers, not a stiffness analysis. SDPWS gives no method for the forces round an opening, so they are statics | A drift with a part missing is refused, since half a drift looks like a pass |
+| Shear walls and diaphragms | `lateral/`; `lateral-engine`, `lateral-sdpws`, `lateral-stories`, `lateral-extensions`, sheet S-645 | Partial | SDPWS 2021. Forces and nominal values are the engineer's. No deflection of a diaphragm with an opening or another shape. A semi-rigid floor is the larger of the flexible and rigid answers, not a stiffness analysis. Shear is checked at the lines and at every section between them. Collectors are worked out line by line, so two lines on one gridline aren't added up. SDPWS gives no method for the forces round an opening, so they are statics | A drift with a part missing is refused, since half a drift looks like a pass |
 
 ## Connections, spaces and services
 

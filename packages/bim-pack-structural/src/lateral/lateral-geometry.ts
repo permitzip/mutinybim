@@ -109,6 +109,22 @@ export function bandArea(shape: DiaphragmShape, dir: LateralDirection, c0: numbe
   return area > 1e-6 ? { area, at: moment / area } : { area: 0, at: (c0 + c1) / 2 };
 }
 
+/** The net area's second moment between two positions across a direction's lines, about a position `about`, mm⁴. */
+export function bandSecondMoment(shape: DiaphragmShape, dir: LateralDirection, c0: number, c1: number, about: number): number {
+  let out = 0;
+  for (const [poly, sign] of [[shape.outline, 1], ...shape.holes.map((h) => [h, -1] as const)] as const) {
+    const band = clipBand(poly, dir, c0, c1);
+    let i2 = 0;
+    band.forEach((p, i) => {
+      const q = band[(i + 1) % band.length] as Vec2;
+      const [u, v] = [perpOf(dir, p) - about, perpOf(dir, q) - about];
+      i2 += (alongOf(dir, p) * v - alongOf(dir, q) * u) * (u * u + u * v + v * v);
+    });
+    out += (sign * Math.abs(i2)) / 12;
+  }
+  return out;
+}
+
 /** The net area and centroid of the whole diaphragm. */
 export function shapeArea(shape: DiaphragmShape): { readonly area: number; readonly cx: number; readonly cy: number } {
   let area = 0;
