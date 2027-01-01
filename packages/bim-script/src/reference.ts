@@ -1381,6 +1381,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });\n  },\n});\n`,
   },
   {
+    name: "thermal.planInterzoneExchange",
+    summary: "Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.",
+    topics: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"],
+    searchPhrases: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"],
+    signature: "planInterzoneExchange(ctx: ScriptContext, spec: InterzoneSpec): InterzonePlan",
+    example: kitExampleSource("interzone-exchange"),
+  },
+  {
     name: "thermal.planRoomExchange",
     summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.",
     topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"],
@@ -2996,6 +3004,14 @@ function tiedHitOrder(a: ReferenceHit, b: ReferenceHit): number {
 /** Most functions a bare namespace word ("branch") lists in full by default; bigger families keep the short default. */
 const SMALL_NAMESPACE_FAMILY = 12;
 
+/** Put the common workflow first for a bare namespace. Descriptions and
+ * option names change as the kit grows, so word counts alone cannot keep
+ * these actions reachable in the short list. Exact and trade queries still
+ * use the usual ranking. */
+const NAMESPACE_OVERVIEWS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["branches.", ["branches.current", "branches.list", "branches.status", "branches.create", "branches.checkout", "branches.rebase", "branches.proposeMerge", "branches.approvals"]],
+]);
+
 /** What the reference has on a topic ("how do I make a rooftop unit"), best first: recipes, kit functions and commands. */
 export function searchReference(query: string, requestedLimit?: number): readonly ReferenceHit[] {
   const limit = requestedLimit ?? 8;
@@ -3006,7 +3022,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   // like "branches.*" may expand the caller's result limit.
   const nsPrefix = explicitPrefix ?? KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase) ?? null;
   if (q.length === 0 && !nsPrefix) return [];
-  const hits: { hit: ReferenceHit; score: number }[] = [];
+  const hits: { hit: ReferenceHit; score: number; priority?: number }[] = [];
   const recipes = allKitRecipes();
   // When the query names a recipe, prefer the helpers that recipe uses
   // over equally tagged functions that only mention the same subject.
@@ -3035,6 +3051,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
       : score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
+  const overview = nsPrefix && !explicitPrefix ? NAMESPACE_OVERVIEWS.get(nsPrefix) : undefined;
   let nsMatches = 0;
   for (const e of KIT_ENTRIES) {
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
@@ -3045,7 +3062,8 @@ export function searchReference(query: string, requestedLimit?: number): readonl
       : baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
-    if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
+    const position = inNs && overview ? overview.indexOf(e.name) : -1;
+    if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s, priority: position < 0 ? Number.MAX_SAFE_INTEGER : position });
   }
   for (const read of scriptAddOnReads()) {
     const inNs = nsPrefix !== null && read.name.toLowerCase().startsWith(nsPrefix);
@@ -3073,7 +3091,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   // An explicit "branches.*" lists the whole family; a bare namespace word with no limit asked does too while the family is small.
   const effectiveLimit = nsPrefix && nsMatches > limit && (explicitPrefix || (requestedLimit === undefined && nsMatches <= SMALL_NAMESPACE_FAMILY)) ? nsMatches : limit;
   return hits
-    .sort((a, b) => b.score - a.score || tiedHitOrder(a.hit, b.hit))
+    .sort((a, b) => (a.priority ?? Number.MAX_SAFE_INTEGER) - (b.priority ?? Number.MAX_SAFE_INTEGER) || b.score - a.score || tiedHitOrder(a.hit, b.hit))
     .slice(0, effectiveLimit)
     .map((h) => h.hit);
 }
@@ -6065,6 +6083,12 @@ export interface SourceDocumentPin { readonly id: string; readonly revision: str
 /** Whole minor units of one currency, such as USD cents. */
 export interface MoneyAmount { readonly minor: number; readonly currency: string }
 export interface CostReportScope { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string }
+export interface BranchRevisionStatus {
+  readonly branchId: string; readonly parentBranchId: string | null; readonly parentOnly: boolean;
+  readonly baseRevision: number; readonly headRevision: number | null; readonly parentRevision: number | null;
+  readonly ahead: number | null; readonly behind: number | null;
+  readonly status: "current" | "ahead" | "behind" | "diverged" | "merged" | "closed" | "parent_merged" | "parent_closed" | "protected" | "unknown";
+}
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 /** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its pending merge (state "open" or "partly_merged"), null when none, absent when the host can't tell. Open proposals may already be approved. */
 export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal | null }
@@ -6105,6 +6129,7 @@ export interface VariantPin { lineageId: string; versionId: string; revision: nu
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
 /** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
 export interface ReconciliationRequest {
+  readonly markReviewed?: boolean;
   readonly source: string;
   readonly revision?: number;
   readonly destination?: number;
@@ -9454,7 +9479,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; optionCopies?: true | string[]; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchStatus?: true | string[]; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; optionCopies?: true | string[]; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -26349,6 +26374,18 @@ export interface ScriptAnalysisRequest {
 export type BuildingTerrain = "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass" | "no_mass" | "default";
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
+export interface InterzoneSpec {
+  readonly rooms: readonly { readonly spaceId: string; readonly caseId: string }[];
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type InterzonePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly plans: readonly Exclude<RoomExchangePlan, { readonly refused: string }>[];
+};
+
 export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
   readonly withRadiation?: boolean;
@@ -27466,6 +27503,8 @@ export interface DesignOptionCarbon {
   readonly coverage: DesignOptionCarbonCoverage;
   readonly missingCount: number;
   readonly unfactored: readonly string[];
+  /** Elements the source has a factor for that were there before the job: they add no carbon, and are in no other figure here. Absent when there are none. */
+  readonly existingElementCount?: number;
   readonly lines: readonly DesignOptionCarbonLine[];
 }
 export interface DesignOptionMaintenanceRate {

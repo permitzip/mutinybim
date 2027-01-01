@@ -1,4 +1,4 @@
-import { reconciliationCall, type ReconciliationCall, type ReconciliationRequest } from "./reconciliation";
+import { reconciliationModelId, reconciliationScriptRef, reconciliationCall, type ReconciliationCall, type ReconciliationRequest } from "./reconciliation";
 import type { ScriptContext } from "./context";
 import { z } from "zod";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -17,6 +17,7 @@ import {
   isScopeEmpty,
   MAX_COORDINATION_SOURCES,
   normalizeCoordinationScope,
+  type BranchRevisionStatus,
   type CompareToBaseOption,
   type CoordinationAssignmentRole,
   type CoordinationAssignmentStatus,
@@ -554,7 +555,12 @@ function validateMergeIntoResolutions(raw: BranchMergeIntoSpec["resolutions"]) {
 }
 
 export const branches = {
-  /** Prepare a hosted comparison or branch preview. Filters affect report rows only. The sandbox never opens another model. */
+  /** List accessible sources with personal review markers or accepted matches on destination Main. */
+  reconciliationUpdates(_ctx: ScriptContext, modelId: string): ReconciliationCall {
+    if (!reconciliationModelId.safeParse(modelId).success) throw new ScriptBuildError("Choose a native destination model.");
+    return { model_id: modelId, script: { ...reconciliationScriptRef }, values: { updates: true } };
+  },
+  /** Prepare a hosted comparison, personal review marker or branch preview. Filters affect report rows only. The sandbox never opens another model. */
   reconcileModel(_ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall {
     return reconciliationCall(modelId, request);
   },
@@ -611,6 +617,13 @@ export const branches = {
   list(ctx: ScriptContext): readonly SliceBranchInfo[] {
     const known = workingSlice(ctx, "branches.list")?.branches;
     return known ? [...known] : [];
+  },
+
+  /** Distances from each branch's own fork pin. Null on a host without this read. */
+  status(ctx: ScriptContext): readonly BranchRevisionStatus[] | null {
+    const slice = workingSlice(ctx, "branches.status");
+    if (!slice?.reads.branchStatus) throw new ScriptBuildError("branches.status: declare reads.branchStatus as true or up to 16 branch ids.");
+    return slice.branchStatus ?? null;
   },
 
   /** Check the declared selection only. Never open another model from the sandbox. */
