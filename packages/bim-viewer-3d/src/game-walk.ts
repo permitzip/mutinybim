@@ -457,6 +457,8 @@ function slideAtHeights(
 
 /** How much of a line of sight is tested at once. */
 const LOOK_STRETCH_M = 16;
+/** Held down further than this share of the way into a crouch, someone is seen to crouch. */
+const HELD_CROUCH = 0.3;
 /** As far away as a walker can point at something. */
 export const POINT_REACH_M = 200;
 
@@ -474,6 +476,8 @@ export class GameWalkController {
   private navigationPaused = false;
   private pointerLocked = false;
   private crouched = false;
+  /** Something low keeps their head down, though they would stand. */
+  private heldDown = false;
   private readonly sprintKeys = new Set<string>();
   private get sprinting(): boolean {
     return this.sprintKeys.size > 0 && this.config.abilities.sprint;
@@ -567,7 +571,7 @@ export class GameWalkController {
   pose() {
     if (!this.active || !this.camera) return null;
     const { x, z } = this.camera.position;
-    const stance: "air" | "crouch" | undefined = this.airborne ? "air" : this.crouched ? "crouch" : undefined;
+    const stance: "air" | "crouch" | undefined = this.airborne ? "air" : this.crouched || (this.heldDown && this.stoop() > HELD_CROUCH) ? "crouch" : undefined;
     return { x, y: this.footY, z, yaw: Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)), pitch: this.pitch, eyeHeight: this.currentEyeHeight, ...(stance ? { stance } : {}) };
   }
 
@@ -627,6 +631,7 @@ export class GameWalkController {
     this.stopKeyLook();
     this.resetAir(flying);
     this.crouched = pose.stance === "crouch";
+    this.heldDown = false;
     this.velocity.set(0, 0, 0);
     this.yaw = pose.yaw;
     this.pitch = THREE.MathUtils.clamp(pose.pitch, -WALK_MAX_PITCH_RAD, WALK_MAX_PITCH_RAD);
@@ -889,7 +894,7 @@ export class GameWalkController {
   /** Sit down in something that moves: the keys steer it (`steering`), and `carry` puts the eyes where its seat goes. */
   ride(yaw: number): void {
     this.resetAir();
-    this.crouched = false;
+    this.crouched = this.heldDown = false;
     this.velocity.set(0, 0, 0);
     this.sprintPace = 0;
     if (this.camera) this.widenView(this.camera, 0);
@@ -1027,7 +1032,7 @@ export class GameWalkController {
     if (!this.active || !camera || !getColliders) return;
     this.edge.set(0, 0);
     this.resetAir();
-    this.crouched = false;
+    this.crouched = this.heldDown = false;
     this.stopStride(camera);
     this.stopKeyLook();
     this.velocity.set(0, 0, 0);
@@ -1562,6 +1567,7 @@ export class GameWalkController {
     const head = this.footY + this.currentEyeHeight + HEAD_CLEARANCE_M;
     const ceiling = rise > 0 ? this.verticalHit(camera.position, head, rise) : undefined;
     this.currentEyeHeight += ceiling ? THREE.MathUtils.clamp(ceiling.point.y - head, 0, rise) : rise;
+    this.heldDown = ceiling !== undefined;
     if (ceiling) this.eyeSpeed = 0;
     if (ceiling || this.crouched || this.eyeSpeed === 0) this.landing = false;
     camera.position.y = this.footY + this.currentEyeHeight;

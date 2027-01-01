@@ -377,8 +377,9 @@ export interface WalkerBodySpec {
   /** True starts the walk seen from behind the walker, false from their eyes. Default: the way that person last chose. They can switch with 2. */
   readonly startBehind?: boolean;
   /**
-   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, or people the host offers,
-   * such as "people.construction-man". Each person keeps one of them. One nobody here has is passed over. []: the plain person.
+   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, people the host offers,
+   * such as "people.construction-man", or the low-poly workers "low-poly.woman", "low-poly.man" and "low-poly.foreman". Each person keeps one of them.
+   * One nobody here has is passed over. []: the low-poly workers, who also stand in for the others on a computer without a real graphics card.
    * Default: the host's own, people in work clothes on MutinyBIM.
    */
   readonly wear?: readonly string[];

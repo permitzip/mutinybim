@@ -71,8 +71,9 @@ export const walkProfileSchema = z.object({
   startBehind: z.boolean().optional(),
   /**
    * Avatars for whoever chose none, by part type id: the model's own, a
-   * built-in one or a figure the host offers. Each person keeps one of them
-   * (`lookFor`). One nobody here has is passed over. Empty: the plain person.
+   * built-in one, a figure the host offers or a low-poly worker. Each person
+   * keeps one of them (`lookFor`). One nobody here has is passed over. Empty:
+   * the low-poly workers.
    * Left out: the host's own.
    */
   wear: z.array(z.string().min(1).max(200)).max(16).readonly().optional(),

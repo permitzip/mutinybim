@@ -2542,13 +2542,13 @@ describe("createShowcaseDemoModel", () => {
           expect(type?.kind === "part_type" ? playInteractions(type.definition).length : 0).toBeGreaterThan(0);
         }
       } else if (sh.number === "G-442") {
-        // The built-in avatars, walking, standing, climbing and flying. Each can be worn while walking.
+        // The built-in avatars, walking, running, standing, climbing and flying. Each can be worn while walking.
         const svg = sceneToSvg(scene);
-        for (const mark of ["AVATAR-1", "AVATAR-2", "AVATAR-3", "AVATAR-4", "AVATAR-5"]) expect(svg).toContain(mark);
+        for (const mark of ["AVATAR-1", "AVATAR-2", "AVATAR-3", "AVATAR-4", "AVATAR-5", "AVATAR-6"]) expect(svg).toContain(mark);
         for (const id of ["worker", "robot", "dragon"]) {
           const part = model.elements[`showcase-avatar-${id}`];
           const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
-          expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", "crouch", "air", "climb", ...(id === "dragon" ? [] : ["use"])]);
+          expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", ...(id === "dragon" ? [] : ["run"]), "crouch", "air", "climb", ...(id === "dragon" ? [] : ["use"])]);
         }
       } else if (sh.number === "G-449") {
         // One part down and raised: its hoses follow both of its bodies.

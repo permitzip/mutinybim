@@ -7,6 +7,7 @@ import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
 import { placeOf } from "./walk-climb";
+import { Dressing } from "./walk-dress";
 import { Reach, type Figure, type FigureHold } from "./walk-figure";
 import type { HandHold, Held } from "./walk-grip";
 import type { WalkPerson } from "./walk-play";
@@ -29,21 +30,23 @@ export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>,
   readonly climb?: WalkClimb | null | undefined;
   /** Where their hand-held viewer is open. Absent: it isn't. */
   readonly inside?: WalkInside | undefined;
-  /** The part type this person wears, by id (walk-avatars.ts). Absent, or not in this model: the default person. */
+  /** The part type this person wears, by id (walk-avatars.ts). Absent: whoever the walk makes them. */
   readonly avatar?: string | undefined;
 };
-/** `picture` is a profile picture the host already holds, for the face of a person who wears no avatar. */
+/** `picture` is a profile picture the host already holds, shown beside their name. */
 export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined; /** They came in by a guest link. */ guest?: boolean | undefined };
 
 /** A name on a dark plate, in its person's color. */
-export function nameTag(name: string, accent: THREE.Color) {
+export function nameTag(name: string, accent: THREE.Color, picture?: CanvasImageSource) {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   const font = "600 40px system-ui, sans-serif";
   ctx.font = font;
-  canvas.width = Math.min(560, Math.ceil(ctx.measureText(name).width) + 82);
+  // A picture takes the place of the dot, and is as high as the plate with a rim in their colour.
+  const mark = picture ? 34 : 11, left = picture ? 86 : 56;
+  canvas.width = Math.min(560, Math.ceil(ctx.measureText(name).width) + left + 26);
   canvas.height = 80;
   ctx.font = font;
   ctx.fillStyle = "rgba(13,23,37,0.92)";
@@ -52,11 +55,19 @@ export function nameTag(name: string, accent: THREE.Color) {
   ctx.fill();
   ctx.fillStyle = accent.getStyle();
   ctx.beginPath();
-  ctx.arc(32, 40, 11, 0, 2 * Math.PI);
+  ctx.arc(picture ? 40 : 32, 40, mark, 0, 2 * Math.PI);
   ctx.fill();
+  if (picture) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(40, 40, mark - 4, 0, 2 * Math.PI);
+    ctx.clip();
+    ctx.drawImage(picture, 10, 10, 60, 60);
+    ctx.restore();
+  }
   ctx.fillStyle = "white";
   ctx.textBaseline = "middle";
-  ctx.fillText(name, 56, 39, canvas.width - 80);
+  ctx.fillText(name, left, 39, canvas.width - left - 24);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false, fog: false }));
@@ -102,8 +113,6 @@ export interface OtherWalker {
   readonly root: THREE.Object3D;
 }
 
-/** A type that isn't drawn yet (its shapes are being made, or its files are loading) is asked for again this often. */
-const DRESS_AGAIN_SECONDS = 0.25;
 /** Someone climbing says again what they hold this often, so a lost message costs no more than that. */
 const TELL_CLIMB_MS = 1000;
 /** What somebody wore who went quiet, as a page in the background does, stays made this long: they are themselves at once when they come back. */
@@ -135,10 +144,12 @@ function aimMoved(a: WalkInside | undefined, b: WalkInside | undefined): boolean
 }
 
 const middle = new THREE.Vector3();
+/** Where the name goes of somebody who isn't here to see yet. */
+const NOBODY_YET_M = 1.84;
 /** Room for arms, wings and a wide load beside someone this tall. */
 const ROUND_THEM = 1.6;
 /** Long enough for a figure to settle into what its wearer does now. */
-const SETTLE_SECONDS = 0.6;
+const SETTLE_SECONDS = 1.2;
 /** How fast it follows a change of pace, per second. */
 const PACE_RATE = 10;
 
@@ -168,29 +179,10 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
   const color = walkerAccent(person.id);
   const root = new THREE.Group();
   root.name = "Walk together";
-  let wears = wardrobe?.wearable(person.pose.avatar) ?? null;
-  /** Gives up what they wait for. Null when they wait for nothing. */
-  let waiting: (() => void) | null = null;
-  const stopWaiting = () => {
-    waiting?.();
-    waiting = null;
-  };
-  let sinceDressed = 0;
-  /** What they wear, or null while it is being made. */
-  const dress = (): Figure | null => {
-    // Asked for before the last is given up: it can be the same.
-    const claim = (wears && wardrobe?.claim(wears)) || null;
-    stopWaiting();
-    waiting = claim;
-    const body = (wears && wardrobe?.figure(wears)) || null;
-    if (body) stopWaiting();
-    sinceDressed = 0;
-    return body;
-  };
-  const plain = () => new PersonFigure({ name: person.name, color, picture: person.picture }, crowd);
-  let figure: Figure = dress() ?? plain();
-  root.add(figure.root);
-  const tag = nameTag(person.name, color);
+  const body = new Dressing({ id: person.id, name: person.name, color }, wardrobe, crowd);
+  body.step(0, person.pose.avatar);
+  if (body.figure) root.add(body.figure.root);
+  const tag = nameTag(person.name, color, person.picture);
   if (tag) root.add(tag.sprite);
   root.position.copy(person.pose);
   root.rotation.y = person.pose.yaw;
@@ -207,6 +199,13 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
   let aboard = false;
   const unseen = { seconds: 0, movedM: 0, risenM: 0 };
   let paceMPerS = 0;
+  // Which way they last went, radians round the upright. NaN: they haven't.
+  let way = NaN;
+  const wentM = (dx: number, dz: number) => {
+    const far = Math.hypot(dx, dz);
+    if (far > 1e-5) way = Math.atan2(-dx, -dz);
+    return far;
+  };
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
   const walkedAt = new THREE.Vector3();
@@ -220,18 +219,9 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
   const driven: [left: FigureHold | null, right: FigureHold | null] = [null, null];
   let sinceHeld = 0;
   const shadow = wardrobe?.shadows.add();
-  /** Put on what they want once it is made. */
   const dressed = (dt: number, avatar: string | undefined) => {
-    sinceDressed += dt;
-    const wanted = wardrobe?.wearable(avatar) ?? null;
-    if (wanted === wears && !(waiting && sinceDressed >= DRESS_AGAIN_SECONDS)) return;
-    wears = wanted;
-    // Until what they put on is made they stay as they were.
-    const next = dress() ?? (wears ? null : plain());
-    if (!next) return;
-    figure.dispose();
-    figure = next;
-    root.add(figure.root);
+    if (!body.step(dt, avatar) || !body.figure) return;
+    root.add(body.figure.root);
     // In its stride from the first frame, not from standing.
     unseen.seconds = Math.max(unseen.seconds, 2 * SETTLE_SECONDS);
     unseen.movedM = Math.max(unseen.movedM, paceMPerS * unseen.seconds);
@@ -242,16 +232,17 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
     seen: now,
     root,
     /** What they wear, or wait for. */
-    get wears() { return wears; },
+    get wears() { return body.wears; },
     get casting() { return !Number.isNaN(shadowAt.x); },
     /** Stand in the sun as the model does, lit by `lit` (null: no sun follows people). True when the shadow they cast is out of date. */
     cast(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
       // Without cascades the same figure needs its shadow flags cleared just once.
+      const { figure } = body;
       if (!lit && unlitFigure === figure) return false;
       unlitFigure = lit ? null : figure;
       const { x, y, z } = root.position, turn = root.rotation.y;
-      const casts = root.visible && lit !== null && root.position.distanceTo(eye) < SHADOW_REACH_M;
-      figure.root.traverse((o) => {
+      const casts = figure !== null && root.visible && lit !== null && root.position.distanceTo(eye) < SHADOW_REACH_M;
+      figure?.root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         o.castShadow = casts;
         o.receiveShadow = lit !== null;
@@ -286,11 +277,11 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
     },
     step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null, otherView: boolean | "defer" = false) {
       const p = this.target;
-      const before = figure;
+      const before = body.figure;
       dressed(dt, p.avatar);
       // Keep the clock running for breathing, but don't repaint a whole building for it.
       // A custom figure, a seat or a grip can animate independently of the pose stream.
-      const moving = (p !== previous && changedPose(p, previous)) || wears || before !== figure || driver || climbed;
+      const moving = (p !== previous && changedPose(p, previous)) || body.wears || before !== body.figure || driver || climbed;
       previous = p;
       redraw = !!moving || settling > 0 || reach > 0;
       settling = moving ? SETTLE_SECONDS : Math.max(0, settling - dt);
@@ -307,7 +298,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
           seat.y = THREE.MathUtils.lerp(root.position.y, p.y, alpha);
           aside.y = 0;
           // Once they are at the handle, not while they are still being drawn up to it.
-          if (aboard && walkedAt.distanceTo(seat) < 4) stride = Math.hypot(seat.x - walkedAt.x, seat.z - walkedAt.z);
+          if (aboard && walkedAt.distanceTo(seat) < 4) stride = wentM(seat.x - walkedAt.x, seat.z - walkedAt.z);
           walkedAt.copy(seat);
         }
         if (aside.length() > 4) aside.set(0, 0, 0);
@@ -323,7 +314,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
         }
       } else {
         const snap = root.position.distanceTo(p) > 4;
-        if (!snap) stride = Math.hypot(p.x - root.position.x, p.z - root.position.z) * alpha;
+        if (!snap) stride = wentM(p.x - root.position.x, p.z - root.position.z) * alpha;
         root.position.lerp(p, snap ? 1 : alpha);
       }
       aboard = driver !== null;
@@ -347,16 +338,17 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
     frame(camera: THREE.Camera, otherView = false) {
       if (!framePending) return false;
       framePending = false;
-      const p = this.target, driver = frameDriver;
+      const p = this.target, driver = frameDriver, { figure } = body;
+      const topM = figure?.topM ?? NOBODY_YET_M;
       const distance = root.position.distanceTo(camera.position);
       // Out of sight nobody moves. When they come back into view, the first frame shows them as they are now: one step
       // for what they did meanwhile, and one at the pace they have come to, so nobody stands who has started to walk.
       // Include the far corner of a wide name plate even if the wearer is outside the picture.
       const h = THREE.MathUtils.clamp(distance * TAG_SIZE.perMetre, TAG_SIZE.least, TAG_SIZE.most);
-      const labelRadius = tag ? Math.hypot(h * tag.aspect / 2, figure.topM / 2 + .2 + h * 1.1) : 0;
-      const visible = otherView || inSight(root.position, figure.topM, camera, labelRadius);
-      if (visible) {
-        const now = { pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, awayM: distance };
+      const labelRadius = tag ? Math.hypot(h * tag.aspect / 2, topM / 2 + .2 + h * 1.1) : 0;
+      const visible = otherView || inSight(root.position, topM, camera, labelRadius);
+      if (visible && figure) {
+        const now = { headed: unseen.movedM > 1e-5 && !Number.isNaN(way) ? way - root.rotation.y : undefined, pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, awayM: distance };
         const rising = (risenM: number) => (climbed && !driver ? { risenM } : undefined);
         if (unseen.seconds > SETTLE_SECONDS) {
           const movedM = Math.min(unseen.movedM, paceMPerS * SETTLE_SECONDS);
@@ -373,17 +365,17 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
       // On whatever they stand on. Someone off the ground is looked under, and one aboard something stands on that.
       const off = p.stance === "air" || climbed !== null;
-      if (!root.visible || driver) shadow?.hide();
+      if (!root.visible || driver || !figure) shadow?.hide();
       else shadow?.lay(root.position, off ? wardrobe?.floorUnder(root.position) ?? null : root.position.y, root.rotation.y, figure.spread, figure.touches);
       if (tag) {
         // Over the roof of what they drive, where it can be read.
-        tag.sprite.position.y = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
+        tag.sprite.position.y = Math.max(topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
       // The standing person's foot patches fit inside the same generous body
       // sphere. A custom footprint, a lower floor, a seat or a sun shadow may
       // reach further. Keep those, secondary cameras and the frame they leave.
-      const separateShadow = !!shadow && (off || !(figure instanceof PersonFigure));
+      const separateShadow = !!shadow && figure !== null && (off || !(figure instanceof PersonFigure));
       const inFrame = visible || separateShadow || !!driver;
       const draw = redraw && (inFrame || wasInFrame || this.casting);
       wasInFrame = inFrame;
@@ -397,9 +389,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
     },
     dispose() {
       root.removeFromParent();
-      stopWaiting();
       shadow?.dispose();
-      figure.dispose();
+      body.dispose();
       tag?.sprite.material.map?.dispose();
       tag?.sprite.material.dispose();
     },

@@ -5,7 +5,7 @@ const file = meshFileOf({ positions: Float64Array.from([0, 0, 0, 900, 0, 0, 0, 9
 const definition = (typeName: string): PartTypeDefinition => ({
   familyName: typeName, typeName, category: 'generic', typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [], symbol: [], tagFields: [], source: { kind: 'builtin', libraryVersion: '1' }, model: meshFilePartModel(file.info),
 })
-const list = { everyday: ['ann'], figures: [{ id: 'ann', name: 'Ann', hands: { hand: '#c48d76', finish: 'skin' } }, { id: 'ben', name: 'Ben', hands: { hand: 'red' } }] }
+const list = { everyday: ['ann'], figures: [{ id: 'ann', name: 'Ann', hands: { hand: '#c48d76', finish: 'skin' }, lowPoly: 'low-poly.woman' }, { id: 'ben', name: 'Ben', hands: { hand: 'red' }, lowPoly: 7 }] }
 const reply = (status: number, { body, bytes }: { readonly body?: unknown; readonly bytes?: Uint8Array } = {}) => ({
   ok: status === 200, status, json: async () => body, text: async () => JSON.stringify(body), arrayBuffer: async () => Uint8Array.from(bytes ?? []).buffer,
 })
@@ -40,6 +40,7 @@ test('asks nothing before a walk begins, then who there are, and reads one figur
   expect(read).toHaveBeenCalledTimes(1)
   expect([people.everyday(), people.has('ben'), told.mock.calls.length]).toEqual([['ann'], true, 1])
   // Their hands come with the list, before any figure.
+  expect([people.lowPoly('ann'), people.lowPoly('ben')]).toEqual(['low-poly.woman', undefined])
   expect([people.hands('ann'), people.hands('ben')]).toEqual([{ hand: '#c48d76', finish: 'skin' }, null])
   expect(send).not.toHaveBeenCalled()
   const drawings = importedBodiesEpoch()
@@ -119,9 +120,11 @@ test('knows nobody while the host cannot say, and asks again on the next walk', 
   at = host({ listed: false })
   at.people.begin()
   await settle(50)
-  expect(at.people.everyday()).toBeNull()
+  // Nobody waits for an answer that isn't coming.
+  expect(at.people.everyday()).toEqual([])
   at.state.listed = true
   at.people.begin()
+  expect(at.people.everyday()).toBeNull()
   await settle(50)
   expect(at.people.everyday()).toEqual(['ann'])
 })

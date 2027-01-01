@@ -24,6 +24,8 @@ export interface FigureStep {
   readonly seconds: number;
   /** Ground covered, metres. */
   readonly movedM: number;
+  /** Which way that was from where `root` looks, to the left positive, radians. Absent: straight ahead. */
+  readonly headed?: number | undefined;
   /** Radians, up is positive. */
   readonly pitch: number;
   /** Which way they look, radians round the upright, so a body can turn after its head. `root` already stands turned this way. Absent: they turn as one. */

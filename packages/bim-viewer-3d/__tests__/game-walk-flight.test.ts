@@ -326,6 +326,28 @@ it("keeps the head below a low ceiling when standing up during a hover", () => {
   } finally { walk.stop(); }
 });
 
+it("is seen to crouch for as long as something low holds the head down, and no longer", () => {
+  const { walk, tick } = rig([slab(1.5, 0.06)]);
+  try {
+    walk.setCrouch(true);
+    tick(20);
+    walk.setCrouch(false);
+    tick(3);
+    const seen = new Set(Array.from({ length: 40 }, () => { tick(); return walk.pose()?.stance; }));
+    expect([...seen]).toEqual(["crouch"]);
+    expect(walk.isCrouched()).toBe(false);
+    expect(walk.pose()?.eyeHeight).toBeLessThan(1.4);
+  } finally { walk.stop(); }
+  const open = rig([]);
+  try {
+    open.walk.setCrouch(true);
+    open.tick(20);
+    open.walk.setCrouch(false);
+    open.tick(20);
+    expect(open.walk.pose()?.stance).toBeUndefined();
+  } finally { open.walk.stop(); }
+});
+
 it("sweeps the actual diagonal head path past a shallow overhang at maximum flight speed", () => {
   const lip = new THREE.Mesh(new THREE.BoxGeometry(2, 0.02, 0.16), new THREE.MeshBasicMaterial());
   lip.position.set(0, 1.82, -0.1);

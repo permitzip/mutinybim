@@ -8836,7 +8836,7 @@ export interface PartSkinFileSpec extends Omit<BodyOptions, "cut" | "material"> 
 /** How a part becomes a whole figure from a file (\`PartBuilder.skinFigure\`). */
 export interface PartSkinFigureSpec extends Omit<PartSkinFileSpec, "bodies">, Omit<PartAvatarSpec, "motions" | "look" | "turn"> {
   /** Which of the file's movements it does when: \`{ still: "Idle", walk: "Walk" }\`. The names are in \`file.moves\`. */
-  readonly motions?: Readonly<Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>>;
+  readonly motions?: Readonly<Partial<Record<"still" | "walk" | "run" | "sprint" | "crouch" | "air" | "climb" | "sit" | "use", string>>>;
   /** The ground one time round \`walk\` covers, where the file doesn't say well. */
   readonly stride?: Length;
   /** The bone of its head, which then follows where its wearer looks. */
@@ -8859,12 +8859,12 @@ export interface PartAvatarSpec {
   readonly hands?: { readonly hand: string; readonly sleeve?: string; readonly finish?: "skin" | "glove" };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
-    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight), \`sit\` (driving something with a seat). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
-    readonly when: "still" | "walk" | "crouch" | "air" | "sit" | "use" | (string & {});
+    /** \`still\`: always, under the others. \`walk\`, \`run\` and \`sprint\`: whichever is nearest the wearer's speed, blended into the next; with a \`run\` or a \`sprint\`, each of them takes both \`stride\` and \`seconds\`. \`crouch\`, \`air\` (a jump or a flight), \`sit\` (driving something with a seat). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
+    readonly when: "still" | "walk" | "run" | "sprint" | "crouch" | "air" | "climb" | "sit" | "use" | (string & {});
     readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
-    /** One time round, by the clock. */
+    /** One time round, by the clock. With \`stride\`: how long that took at its own pace. */
     readonly seconds?: number;
-    /** One time round, by the ground covered. */
+    /** One time round, by the ground covered; for \`climb\`, by the height gained. */
     readonly stride?: Length;
     /** Points that stay where they landed while the wearer passes over them: a heel, the ball of a foot. The angles in \`with\` are altered to hold them. Needs \`stride\`. */
     readonly plants?: readonly {
@@ -8877,6 +8877,8 @@ export interface PartAvatarSpec {
       readonly with: readonly string[];
     }[];
   }[];
+  /** How much it leans into a start, back into a stop and into a turn: 0 (the default) to 1. Needs a \`run\` or a \`sprint\`. */
+  readonly lean?: number;
   /** Its hands, so they close round what the wearer holds, such as a wheel: \`at\` is the hollow of the palm and \`back\` a point on the back of the hand, both as drawn, \`with\` the angles of that arm, and \`values\` how the fingers close. */
   readonly holds?: readonly { readonly side: "left" | "right"; readonly body: string; readonly at: SkinPoint; readonly back?: SkinPoint; readonly with: readonly string[]; readonly values?: Readonly<Record<string, number>> }[];
   /** Small movements over whatever else it does, each adding its difference from the part's own values: a breath, a blink, a tail that sways. */
@@ -29916,8 +29918,9 @@ export interface WalkerBodySpec {
   /** True starts the walk seen from behind the walker, false from their eyes. Default: the way that person last chose. They can switch with 2. */
   readonly startBehind?: boolean;
   /**
-   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, or people the host offers,
-   * such as "people.construction-man". Each person keeps one of them. One nobody here has is passed over. []: the plain person.
+   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, people the host offers,
+   * such as "people.construction-man", or the low-poly workers "low-poly.woman", "low-poly.man" and "low-poly.foreman". Each person keeps one of them.
+   * One nobody here has is passed over. []: the low-poly workers, who also stand in for the others on a computer without a real graphics card.
    * Default: the host's own, people in work clothes on MutinyBIM.
    */
   readonly wear?: readonly string[];
