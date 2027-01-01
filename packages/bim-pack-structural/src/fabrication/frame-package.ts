@@ -3,7 +3,7 @@ import { printedName } from "./section-profile";
 import { fineLengthText, sha384Digest, unitSystemOf, utf8Bytes, levelOf } from "@permitzip/bim-kernel";
 import type { ModelState } from "@permitzip/bim-kernel/types";
 import type { PackReadScope } from "@permitzip/bim-pack/runtime";
-import { boltClearances, clearanceWords, type JointClearance } from "./frame-clearance";
+import { boltClearances, boltRoom, clearanceWords, roomGap, roomWords, type BoltRoom, type JointClearance, type Purpose } from "./frame-clearance";
 import { checkLayouts, layoutOf } from "./frame-layout";
 import { checkDxf, checkNc1, checkSheet, inchText, type Check, type ExpectedPiece } from "./checks";
 import { CONNECTION_SETTINGS, runFrameCore, type CoreLevel, type FrameCoreResult, type FrameSteel } from "./core.js";
@@ -62,6 +62,10 @@ export interface FrameReport {
   readonly status: typeof FABRICATION_LABEL; readonly note: string;
   /** True when every joint and member is ready, so `complete_job` can be exported. */
   readonly complete: boolean;
+  /** `validated` only for a complete job asked for as `validated_job` with room for the bolts at every joint. Everything else is a preview. Neither is release for fabrication. */
+  readonly purpose: Purpose;
+  /** Room for the bolts over the whole job, with every joint that is not a PASS. */
+  readonly boltRoom: BoltRoom;
   /** Inputs the whole job needs, whichever joints are ready. */
   readonly missing: readonly string[];
   readonly joints: readonly FrameJointReport[];
@@ -195,7 +199,9 @@ export function historyOf(model: ModelState, job: FrameJob, members: readonly Me
   return { job: { ...job, previous: clean?.record ?? null }, given, previousId, reused: clean?.reused ?? [], modelRevision: given?.record.revisions.at(-1)?.modelRevision ?? Number(model.revision) };
 }
 /** Files given out once are the same each time they are written. A difference means the steel, the job or this program changed. */
-function notAsGiven(given: FabricationIssue, now: JobRecord): readonly string[] {
+function notAsGiven(given: FabricationIssue, now: JobRecord, output: FrameJob["output"]): readonly string[] {
+  const { purpose } = given.record, asked = output === null ? undefined : now.purpose, last = given.record.revisions.at(-1)?.revision;
+  if (asked !== undefined && asked !== (purpose ?? "preview")) return [`revision ${last} was given out ${purpose ? `as ${purpose}` : "before issues said whether room for their bolts was validated"}, so it cannot be given out as ${asked} now. Use a new revision`];
   const was = new Map(given.record.files.map((f) => [f.name, f.sha384])), is = new Map(now.files.map((f) => [f.name, f.sha384])), off = [...new Set([...was.keys(), ...is.keys()])].filter((n) => was.get(n) !== is.get(n)), said = given.record.revisions.at(-1);
   return off.length || JSON.stringify(said) !== JSON.stringify(now.revisions.at(-1)) ? [`revision ${said?.revision} was already given out on ${said?.date}, and the steel or the job is not as it was then: ${off.slice(0, 4).join(", ") || "its date or note"}${off.length > 4 ? ` and ${off.length - 4} more files differ` : ""}. Files under one revision never change, so use a new one`] : [];
 }
@@ -211,7 +217,7 @@ export function memberRecords(model: ModelState, expected: ExpectedJob, core: Fr
   }));
 }
 /** This issue's record, for the next one to go on from. */
-function recordOf(job: FrameJob, model: ModelState, expected: ExpectedJob, clearance: readonly JointClearance[], core: FrameCoreResult, files: readonly JobFile[], modelRevision: number): JobRecord | null {
+function recordOf(job: FrameJob, model: ModelState, expected: ExpectedJob, clearance: readonly JointClearance[], core: FrameCoreResult, files: readonly JobFile[], modelRevision: number, purpose: Purpose): JobRecord | null {
   if (!job.issue || !core.log) return null;
   const { revision, date, note } = job.issue;
   // A machine file goes with its piece's drawing. The lists and the 3D model are for the whole job, so they are written anew each time.
@@ -219,7 +225,7 @@ function recordOf(job: FrameJob, model: ModelState, expected: ExpectedJob, clear
   return JOB_RECORD.parse({
     status: FABRICATION_LABEL, recordVersion: RECORD_VERSION, model: String(model.modelId), revisions: [...(job.previous?.revisions ?? []), { revision, date, note, modelRevision }], sheets: core.log, marks: core.kept,
     members: memberRecords(model, expected, core),
-    boltAccess: clearance.map((c) => ({ joint: c.joint, result: c.result, digest: sha384Digest(utf8Bytes(JSON.stringify([c.scenario, c.method, c.envelope, c.answers.map((a) => [a.question, a.result, a.part, ...[a.radial, a.axial].map((r) => r && [r.required.toFixed(2), r.available.toFixed(2)])])]))).slice(7, 23) })),
+    boltAccess: clearance.map((c) => ({ joint: c.joint, result: c.result, digest: sha384Digest(utf8Bytes(JSON.stringify([c.scenario, c.method, c.envelope, c.answers.map((a) => [a.question, a.result, a.part, ...[a.radial, a.axial].map((r) => r && [r.required.toFixed(2), r.available.toFixed(2)])])]))).slice(7, 23) })), purpose,
     files: files.map((f) => ({ name: f.name, sha384: sha384Digest(typeof f.data === "string" ? utf8Bytes(f.data) : f.data), rev: f.shows === "lists" || f.shows === "model" ? revision : revOf.get(sheetOf(f)) ?? "" })),
   });
 }
@@ -250,9 +256,9 @@ export function framePackage(model: ModelState, input: unknown, options: FrameOp
   // Given out files carry the issue's own day, so the same issue is written the same way every time.
   const date = job.issue ? `${job.issue.date}T00:00:00.000Z` : options.timeStamp ?? null, shop = job.fabricator, note = job.issue ? ISSUED_NOTE : FRAME_NOTE, notCovered = [...FRAME_NOT_COVERED, ...unverifiedInModel(s.expected), job.issue ? RECORDED : UNRECORDED];
   if (date !== null && Number.isNaN(Date.parse(date))) return { problems: ["the time stamp is not a date"] };
-  const open = [...s.joints, ...s.feet].filter((j) => j.status !== "ready"), held = new Set(s.withheld);
+  const open = [...s.joints, ...s.feet].filter((j) => j.status !== "ready"), room = boltRoom(s.clearance, s.joints.flatMap((j) => (j.status === "ready" ? [j.key] : []))), purpose: Purpose = job.output === "validated_job" && s.complete && room.open.length === 0 ? "validated" : "preview", held = new Set(s.withheld);
   const base = {
-    status: FABRICATION_LABEL, note: `${note}.`, complete: s.complete, missing: job.missing, joints: jointReport(s), bases: baseReport(s),
+    status: FABRICATION_LABEL, note: `${note}.`, complete: s.complete, purpose, boltRoom: room, missing: job.missing, joints: jointReport(s), bases: baseReport(s),
     members: s.members.map((m) => ({ id: m.id, name: m.name, state: held.has(m.id) ? "withheld" as const : "included" as const, reasons: m.reasons.length ? m.reasons : held.has(m.id) ? open.filter((j) => j.touches.includes(m.id)).map((j) => `${j.key} is not ready`) : [] })),
     notCovered,
   };
@@ -262,8 +268,9 @@ export function framePackage(model: ModelState, input: unknown, options: FrameOp
   const gaps = [
     ...(s.complete ? [] : [`PARTIAL: ${s.withheld.length} of ${s.members.length} members withheld, ${open.filter((j) => "beam" in j).length} of ${s.joints.length} joints not ready${s.feet.length ? `, ${open.filter((j) => !("beam" in j)).length} of ${s.feet.length} bases not ready` : ""}`]),
     ...(!job.bases && expected.members.some((m) => m.member.kind === "column") ? ["COLUMN BASE DETAILS ARE MISSING"] : []),
+    ...roomGap(room),
   ];
-  const listGaps = [...gaps, ...s.withheld.map((id) => `Withheld: ${id}`), ...open.map((j) => `Not ready: ${j.key}`)];
+  const listGaps = [...gaps, ...s.withheld.map((id) => `Withheld: ${id}`), ...open.map((j) => `Not ready: ${j.key}`), ...room.open.map((j) => `Room for bolts ${j.result}: ${j.joint}`)];
   const inches = shop.drawingUnits === "feet_inches", size = (mm: number): string => (inches ? inchText(mm) : String(mm)), across = (mm: number): string => (inches ? inchText(mm, 96) : String(mm)), state = coreState(s.members, expected, s.grids, shop, String(model.modelId));
   for (const { type, params } of state.connections) {
     const unset = CONNECTION_SETTINGS[type].filter((k) => params[k] === undefined);
@@ -326,14 +333,14 @@ export function framePackage(model: ModelState, input: unknown, options: FrameOp
   checks.push(checkFrameLists(core.lists, core, expected, FABRICATION_LABEL, listGaps, size, inches), ...inFile.checks);
   files.push({ name: `${stem("lists", "material-assemblies-bolts-welds")}.csv`, shows: "lists", of: core.marks.map((m) => m.mark), data: core.lists }, { name: `${stem("model", "3D")}.ifc`, shows: "model", of: core.assemblies.map((a) => a.mark), data: core.ifc });
 
-  const record = recordOf(job, model, inModel, s.clearance, core, files, modelRevision), changes = record && job.previous ? changesFrom(job.previous, record) : null, exceptions = [...[...refusedNc1].map(([mark, why]): FrameException => ({ kind: "unsupported", about: mark, says: `no machine file: ${why}. Its drawing, its line in the lists and its solid in the 3D model are made` })), ...found(changes, warnings)];
+  const record = recordOf(job, model, inModel, s.clearance, core, files, modelRevision, purpose), changes = record && job.previous ? changesFrom(job.previous, record) : null, exceptions = [...[...refusedNc1].map(([mark, why]): FrameException => ({ kind: "unsupported", about: mark, says: `no machine file: ${why}. Its drawing, its line in the lists and its solid in the 3D model are made` })), ...found(changes, warnings)];
   const drawings = core.drawings.map((d): DrawingRow => ({ number: d.number, title: d.title, kind: d.kind, revision: d.rev, date: d.date, state: !job.previous ? "new" : !d.changed ? "unchanged" : job.previous.sheets.some((x) => x.sheet === d.id) ? "changed" : "new", file: sheetFiles.get(d.id) ?? "", layout: layoutOf(billed.find((q) => q.number === d.number)?.pdf ?? new Uint8Array(), d.kind) }));
   const identity = `${JSON.stringify(identityMap({ model, origin: from, members: s.members, expected: inModel, core, files, drawings, manifest: MANIFEST_NAME }))}\n`;
   checks.push(checkIdentityMap(identity, inFile.inFile, inFile.relationIds, files.map((f) => f.name)));
-  const register: RegisterInput = { head: `${FABRICATION_LABEL}. ${note}. Mutiny model revision ${modelRevision}${job.issue ? `, issue ${job.issue.revision}` : ""}`, job, members: s.members, joints: s.joints, feet: s.feet, expected, core, clearance: s.clearance, drawings, exceptions };
+  const register: RegisterInput = { head: `${FABRICATION_LABEL}. ${note}. Mutiny model revision ${modelRevision}${job.issue ? `, issue ${job.issue.revision}` : ""}. ${purpose === "validated" ? "Validated for room for bolts alone" : "Preview, not validated"}. ${roomWords(room)}`, job, members: s.members, joints: s.joints, feet: s.feet, expected, core, clearance: s.clearance, drawings, exceptions };
   const written = { pieces: pieceRegister(register), bolts: boltRegister(register), access: accessRegister(register), drawings: drawingRegister(register), exceptions: exceptionReport(register) };
   checks.push(checkRegisters(written, register, files.map((f) => f.name)));
-  const problems = [...failed(checks), ...(given && record ? notAsGiven(given, record) : [])];
+  const problems = [...failed(checks), ...(given && record ? notAsGiven(given, record, job.output) : [])];
   if (problems.length) return { problems };
   const LAST = checkJobFiles([]).check, all = core.marks.map((m) => m.mark);
   files.push(...Object.entries(written).map(([what, data]): JobFile => ({ name: `${stem("register", what)}.csv`, shows: "register", of: all, data })), { name: `${stem("register", "checks")}.csv`, shows: "register", of: all, data: validationReport(register.head, [...checks, { check: LAST, problems: [] }], notCovered) });
@@ -341,7 +348,7 @@ export function framePackage(model: ModelState, input: unknown, options: FrameOp
   files.push({ name: `${stem("model", "information-requirements")}.ids`, shows: "requirements", of: all, data: steelRequirements(inModel) });
   files.push({ name: `${stem("model", "identity-map")}.json`, shows: "identity", of: all, data: identity });
   if (record) files.push({ name: RECORD_NAME, shows: "record", of: all, data: `${JSON.stringify(given?.record ?? record)}\n` });
-  const manifest = jobManifest({ job, request: input, revision: modelRevision, complete: s.complete, timeStamp: date, members: s.members.map((m) => ({ ...m, reasons: base.members.find((q) => q.id === m.id)?.reasons ?? [] })), joints: s.joints.map((j) => ({ ...j, at: axes.placeInModel(j.at), away: axes.wayInModel(j.away) })), feet: s.feet, expected: inModel, clearance: s.clearance, core, files, refusedNc1, checks: [...checks.map((c) => c.check), LAST], gaps: listGaps, notCovered, modelFile, note: `${note}.` });
+  const manifest = jobManifest({ job, request: input, revision: modelRevision, complete: s.complete, purpose, boltRoom: room, timeStamp: date, members: s.members.map((m) => ({ ...m, reasons: base.members.find((q) => q.id === m.id)?.reasons ?? [] })), joints: s.joints.map((j) => ({ ...j, at: axes.placeInModel(j.at), away: axes.wayInModel(j.away) })), feet: s.feet, expected: inModel, clearance: s.clearance, core, files, refusedNc1, checks: [...checks.map((c) => c.check), LAST], gaps: listGaps, notCovered, modelFile, note: `${note}.` });
   const out = [...files.map(({ name, data }) => ({ name, data })), { name: MANIFEST_NAME, data: manifest }], last = checkJobFiles(out);
   if (last.problems.length) return { problems: failed([last]) };
   const rods = core.bolts.filter((b) => b.kind === "ANCHORBOLT").length;

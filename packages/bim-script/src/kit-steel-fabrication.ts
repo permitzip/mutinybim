@@ -305,8 +305,12 @@ export interface SteelFrameJob {
   readonly columnGrade?: string;
 }
 export interface SteelFrameExport extends SteelFrameJob {
-  /** `complete_job` writes nothing until every joint is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. */
-  readonly output: "complete_job" | "ready_pieces";
+  /**
+   * `validated_job` writes nothing until every joint is ready and room for its bolts reads PASS. NOT CHECKED stops it as much as FAIL does.
+   * `complete_job` needs every joint ready, and is a preview. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL.
+   * A preview says on every sheet where room for bolts is not checked. None of the three is release for fabrication.
+   */
+  readonly output: "validated_job" | "complete_job" | "ready_pieces";
   readonly label?: string;
   readonly fileName?: string;
 }
@@ -318,6 +322,10 @@ export interface SteelFrameFabricationReport {
   readonly note: string;
   /** True when every joint and member is ready. */
   readonly complete: boolean;
+  /** `validated` only from a `validated_job`, and only of the room for its bolts. */
+  readonly purpose: "preview" | "validated";
+  /** The worst answer of any joint, and every joint that is not a PASS with what it lacks. Null where nothing is bolted. */
+  readonly boltRoom: { readonly result: "PASS" | "FAIL" | "NOT CHECKED" | null; readonly joints: number; readonly open: readonly { readonly joint: string; readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly says: readonly string[] }[] };
   /** Inputs the whole job still needs. */
   readonly missing: readonly string[];
   /** Three separate statements: whether its geometry can be made, what the design's document is, and that nothing is released. */
@@ -432,6 +440,8 @@ export function removeSteelFrameJob(ctx: ScriptContext, name: string): void {
 /** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
 export interface SteelFrameIssue {
   readonly id: string; readonly revision: string; readonly date: string; readonly note: string; readonly modelRevision: number;
+  /** What it was given out as. Null for an issue made before this was kept: it is not validated. */
+  readonly purpose: "preview" | "validated" | null;
   /** Every drawing as it stood at that issue, with its own revision. */
   readonly drawings: readonly { readonly number: string; readonly revision: string; readonly date: string }[];
   /** Every member with the marks it had. */
@@ -494,7 +504,7 @@ export function checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJo
 
 export function exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport {
   assertKnownOptions(spec, FRAME_EXPORT_KEYS, FRAME_EXPORT);
-  if (spec.output !== "complete_job" && spec.output !== "ready_pieces") throw new ScriptRunError(`${FRAME_EXPORT}: say output: "complete_job", or "ready_pieces" to leave out what is not ready.`);
+  if (spec.output !== "validated_job" && spec.output !== "complete_job" && spec.output !== "ready_pieces") throw new ScriptRunError(`${FRAME_EXPORT}: say output: "validated_job", "complete_job", or "ready_pieces" to leave out what is not ready.`);
   const input = { ...frameInput(spec, FRAME_EXPORT), output: spec.output };
   // The read makes and checks every file, so a job that can't be written fails here and leaves no export behind.
   const { report, keep } = readFrame(ctx, input), partial = report.complete ? "" : " PARTIAL";
