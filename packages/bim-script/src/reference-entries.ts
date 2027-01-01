@@ -829,6 +829,13 @@ export default defineScript({
     example: kitExampleSource("catalog-match"),
   },
   {
+    name: "cost.purchasePacks",
+    summary: 'How many whole boxes of counted parts to buy. Give products with typeId, perPack and source. Optional spares and onHand are pieces. Uses the new work in schedule.billOfMaterials, adds spares, deducts stock and rounds up once per part type. Each row gives placed, shortfall, packs, ordered pieces, overage beyond spares and selectionState. Check generic products, allowances and instance options before buying. unordered lists bill type ids without a pack size. unused lists supplied ids absent from the bill. No prices or orders. Requires reads: { all: true }. For a live sheet use documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", at, { subjectId: typeId, options: { perPack: 4, source: "Example carton" } }).',
+    signature: "purchasePacks(ctx: ScriptContext, spec: PurchasePacksSpec): PurchasePackTakeoff",
+    topics: ["whole boxes", "whole packs", "pack size", "hardware order", "carton count", "stock on hand", "spares", "part shortfall", "packs to buy", "fasteners", "joist hangers", "E-153"],
+    example: kitExampleSource("purchase-packs"),
+  },
+  {
     name: "cost.layerPackages",
     summary: "Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab. For each product give materialId, covers (an area, or width and length) and waste; add thickness when one material comes in two. The area is cost.layerTakeoff's, net of openings, and each layer counts, so board on both faces is two. Each product is rounded up once for the lot. Nothing is assumed: layers no product covers are in unordered, products nothing uses in unused, elements with no layers in notMeasured. It counts by area. It doesn't lay out sheets, so leave enough waste for narrow or tall walls. To print it on a sheet and have it follow the walls, place the live block: documents.placeCalcBlock(ctx, sheet, \"architecture.layer_packages\", at, { subjectId: wallId, options: { products: \"architecture.gypsum_partition, 2.973, 10\" } }), with products as material, m2 each, waste % and an optional thickness in mm, semicolons between them, and more elements in elementIds with commas between. No prices. Set reads: { all: true }. Edits nothing.",
     signature: "layerPackages(ctx: ScriptContext, spec: LayerPackagesSpec): LayerPackageTakeoff",

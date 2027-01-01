@@ -30414,6 +30414,16 @@ export interface LayerProductSpec {
   /** Added to the measured area, such as units.of("ratio", 10, "%"). */
   readonly waste: Measure;
 }
+/** Whole packs for new work. Spares and stock are pieces. Give a source for each pack size. */
+export interface PurchasePack {
+  readonly typeId: string; readonly perPack: number; readonly source: string; readonly spares?: number; readonly onHand?: number;
+}
+export interface PurchasePacksSpec { readonly products: readonly PurchasePack[] }
+export interface PurchasePackRow extends Required<PurchasePack> {
+  readonly label: string; readonly product: string; readonly selectionState: ProductSelectionState; readonly partIds: readonly string[];
+  readonly placed: number; readonly shortfall: number; readonly packs: number; readonly ordered: number; readonly overage: number;
+}
+export interface PurchasePackTakeoff { readonly rows: readonly PurchasePackRow[]; readonly unordered: readonly string[]; readonly unused: readonly string[] }
 export interface LayerPackagesSpec {
   readonly products: readonly LayerProductSpec[];
   /** Only these elements. Left out: every wall, slab and roof. */

@@ -1453,6 +1453,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design metrics", "gross area", "area by use", "area by level", "live cost", "cost per area", "change", "massing", "feasibility", "schedule"],
   },
   {
+    name: "purchase-packs",
+    title: "Whole packs of counted parts",
+    builds: "Counts clips for new work, reserves two spares, uses stock on hand and prints the number of whole boxes to buy on a live sheet.",
+    topics: ["whole packs", "hardware order", "stock on hand", "spares", "whole boxes", "fasteners", "pack size", "procurement"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
