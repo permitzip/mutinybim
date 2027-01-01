@@ -146,6 +146,24 @@ describe("one scope and one count", () => {
     expect(bought(both).findings.map((f) => f.code)).toContain("panels-twice");
   });
 
+  it("combines complementary fastening rows on the same framing and does not let an empty list claim them", () => {
+    const rows = stated().fastening!;
+    expect(rows.length).toBeGreaterThan(1);
+    const counts = (elements: ModelState["elements"]) => woodTakeoffOf(elements, stated().framing).lines
+      .filter((l) => l.group === "fasteners").map((l) => [l.item, l.quantity]);
+    const split = withList(withList(house.elements, { fastening: rows.slice(0, 1) }), { fastening: rows.slice(1) }, "zz-supplement");
+    expect(counts(split)).toEqual(counts(house.elements));
+    expect(counts(withList(house.elements, { fastening: [] }, "00-empty"))).toEqual(counts(house.elements));
+  });
+
+  it("keeps a role missing when its only schedule entry excludes that set", () => {
+    const framing = stated().framing;
+    const row = { id: "stud", roles: ["stud"], joint: "base", fastener: "nail", per: "end" as const, count: 1, source: "sample" };
+    const count = (sets?: string[]) => fasteningOf(house.elements, { framing, fastening: [{ ...row, sets }] }).unstated.find((r) => r.role === "stud")?.members ?? 0;
+    expect(count()).toBe(0);
+    expect(count(["a different wall"])).toBeGreaterThan(0);
+  });
+
   it("tells a truss of another span or ply apart, in either unit system", () => {
     const keys = (units: "imperial" | "metric") => woodPurchaseOf(house.elements, list(), units)!.lines.filter((l) => l.group === "trusses").map((l) => l.key);
     expect(keys("imperial")).toEqual(keys("metric"));

@@ -16,7 +16,7 @@ import { readRoofSettings } from "../wood-roof/roof-framing-settings";
 import { readFramingSettings } from "../wood-framing/wall-framing-settings";
 import { woodPanelsFor, woodPanelsOf } from "../wood-panels/panels-from-model";
 import { isWoodPanels } from "../wood-panels/panel-settings";
-import { fasteningOf } from "../wood-purchase/fastening";
+import { fasteningForLists } from "../wood-purchase/fastening";
 import { isWoodPurchase, readWoodPurchase } from "../wood-purchase/purchase-settings";
 import { isWoodSet, type Elements } from "./house-scope";
 
@@ -238,19 +238,12 @@ export function woodTakeoffOf(elements: Elements, framing: readonly string[], un
   if (anchors === 0) missing.push({ group: "anchors", why: "No anchorage is stated on a connector set, so no anchor bolt is counted." });
 
   const lists = elementsOfKind(elements, "component").filter(isWoodPurchase).sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((el) => { const s = readWoodPurchase(el).settings; return s && s.framing.some((x) => house.has(x)) ? [{ id: el.id, s }] : []; });
-  const nailed = new Set<string>();
-  for (const { id, s } of lists) {
-    deps.add(id);
-    const own = [...new Set(s.framing)].filter((x) => scope.has(x));
-    const first = own.filter((x) => !nailed.has(x));
-    if (first.length < own.length) missing.push({ group: "fasteners", why: `${id} states nailing for ${own.filter((x) => nailed.has(x)).slice(0, 3).join(", ")}, which another purchase list already does. Its nails between members are counted once, from the first list by ID.` });
-    if (!first.length) continue;
-    for (const x of first) nailed.add(x);
-    const f = fasteningOf(elements, { ...s, framing: first }, units);
-    dep(f.dependsOn);
-    for (const c of f.counts) nail(c.row.fastener, c.count, "framing", [id]);
-    for (const u of f.unstated) missing.push({ group: "fasteners", why: `${id} states no fastening for ${u.members} ${u.role.replace(/_/g, " ")}.` });
-  }
+  for (const { id } of lists) deps.add(id);
+  const { read, repeats, source } = fasteningForLists(elements, lists.map(({ id, s }) => ({ id, s: { ...s, framing: s.framing.filter((x) => scope.has(x)) } })), units);
+  dep(read.dependsOn);
+  for (const id of repeats) missing.push({ group: "fasteners", why: `${id} states nailing for a joint which another purchase list already does. The first list by ID supplies the count for that joint, framing set and role.` });
+  for (const c of read.counts) nail(c.row.fastener, c.count, "framing", [source.get(c.row)!]);
+  for (const u of read.unstated) missing.push({ group: "fasteners", why: `No list states fastening for ${u.members} ${u.role.replace(/_/g, " ")}.` });
   if (lists.length === 0) missing.push({ group: "fasteners", why: "No purchase list states the nailing between framing members (structural.woodPurchase)." });
   for (const [k, f] of [...fasteners].sort((a, b) => (a[0] < b[0] ? -1 : 1))) lines.push({ group: "fasteners", item: k, unit: "ea", quantity: f.n, from: [...f.from], basis: `counted one by one in ${[...f.where].sort().join(", ")}; no allowance` });
 
