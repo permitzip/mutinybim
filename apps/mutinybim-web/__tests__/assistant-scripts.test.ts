@@ -19,7 +19,7 @@
  * The runner here is the open local one (this test runs on any computer);
  * the sealed box it runs in on the server is script-sandbox.test.ts.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -56,7 +56,7 @@ import { hostedPlans } from "../src/ifc-plan-backgrounds";
 import { hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
-import type { WebConfig } from "../src/config";
+import { readConfig, type WebConfig } from "../src/config";
 import { localScripts, type HostedScripts } from "../src/script-sandbox";
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
@@ -80,7 +80,7 @@ function config(p: number): WebConfig {
   return { port: p, host: "127.0.0.1", origin: `http://127.0.0.1:${p}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false };
 }
 
-async function start(approvalWaitMs = 1_500, applyAnswerMs?: number): Promise<void> {
+async function start(approvalWaitMs = 1_500, applyAnswerMs?: number, extra: Partial<WebConfig> = {}): Promise<void> {
   if (!port) {
     const probe = createApp(config(0), { editor: false, scripts });
     await new Promise<void>((resolve) => probe.server.listen(0, "127.0.0.1", resolve));
@@ -89,7 +89,7 @@ async function start(approvalWaitMs = 1_500, applyAnswerMs?: number): Promise<vo
     port = address.port;
     await probe.close();
   }
-  app = createApp(config(port), { editor: false, approvalWaitMs, scripts, storage: roomyStorage, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
+  app = createApp({ ...config(port), ...extra }, { editor: false, approvalWaitMs, scripts, storage: roomyStorage, ...(applyAnswerMs !== undefined ? { applyAnswerMs } : {}) });
   await app.listen();
   base = `http://127.0.0.1:${port}`;
 }
@@ -4688,6 +4688,62 @@ test("hosted model access lets a viewer approve an independent fork only while t
   } finally {
     await engineer.close();
     await architect.close();
+  }
+}, 120_000);
+
+test("hosted model slots follow current membership across My models, import and private script creation", async () => {
+  const team = randomUUID();
+  const { unlimitedModelOrganizations } = readConfig({ MUTINYBIM_WEB_UNLIMITED_MODEL_ORGANIZATIONS: ` ${team}, ` });
+  await app?.close();
+  await start(1_500, undefined, { modelLimit: 1, unlimitedModelOrganizations });
+  if (!app) throw new Error("Missing host");
+  const db = app.db;
+  const email = "member@example.test";
+  const cookie = await signUp(email, "Member");
+  await signUp("team@example.test", "Office");
+  confirmAddress(dataDir, email);
+  confirmAddress(dataDir, "team@example.test");
+  const owner = (await db.userByEmail("team@example.test"))!;
+  const member = (await db.userByEmail(email))!;
+  const org = db.organizations;
+  const invite = randomUUID();
+  expect(await org.change(owner.id, { action: "create", team, name: "Design office" })).toBe(true);
+  expect(await org.change(owner.id, { action: "invite", team, invitations: [{ id: invite, email }] })).toBe(true);
+  await makeModel(cookie, "Original");
+  const page = async (path: string) => (await fetch(base + path, { headers: { cookie } })).text();
+  const client = await connect(await signInAssistant(cookie), async () => "accept" as const);
+  const script = { key: "host.model-access", version: "1" };
+  const run = (values: Body = { action: "status" }) => call(client, "bim_run_script", { script, model_id: "new", values });
+  const preview = () => run({ action: "create", requestId: randomUUID(), name: "Library", start: "blank" });
+  const apply = (result: Body) => call(client, "bim_apply_output", (result.apply_with as { args: Body }).args);
+  try {
+    expect(await call(client, "bim_script_reference", { search: "model slots" })).toMatchObject({
+      script, instructions: expect.stringContaining("modelAccess.modelLimit"),
+    });
+    expect(await run()).toMatchObject({ modelAccess: { modelLimit: 1, organizations: [] } });
+    expect(await page("/models/import")).toContain('data-testid="import-slots-full"');
+    expect(await org.change(member.id, { action: "accept", id: invite })).toBe(true);
+    expect(await run()).toMatchObject({ modelAccess: { modelLimit: null, organizations: [{ id: team, role: "member" }] } });
+    expect(await page("/models")).toContain("model · unlimited");
+    expect(await page("/models/import")).toContain('data-testid="import-package-form"');
+    expect(await apply(await preview())).toMatchObject({ status: "saved", modelAccess: { ready: true } });
+
+    expect(await page("/models")).toContain("models · unlimited");
+
+    const pending = await preview();
+    const seat = (await org.read(owner.id, undefined, true)).members.find(m => m.id === member.id)!;
+    expect(await org.change(owner.id, { action: "remove", team, person: member.id, since: seat.since })).toBe(true);
+    expect(await run()).toMatchObject({ modelAccess: { modelLimit: 1, organizations: [] } });
+    expect(await apply(pending)).toMatchObject({ status: "refused" });
+    for (const path of ["/models", "/models/import"]) {
+      const over = await page(path);
+      expect(over).toContain("You use 2 model slots. Your limit is 1. Existing models stay available.");
+      expect(over).toContain("Free 2 slots to add another.");
+    }
+    expect((await post("/models", { name: "Late", start: "blank" }, cookie)).status).toBe(409);
+    expect(await db.countModelsOf(member.id)).toBe(2);
+  } finally {
+    await client.close();
   }
 }, 120_000);
 
