@@ -1,4 +1,8 @@
 {
+  "packages/bim-pack-geotech/__tests__/geotech-pack.test.ts": [
+    "geotech.boring_name_shared",
+    "geotech.boring_not_placed"
+  ],
   "packages/bim-script/__tests__/linked-ifc-fixture-converter-834.test.ts": [
     "linked-copy-delta"
   ],

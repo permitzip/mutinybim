@@ -11,6 +11,7 @@ import { ROUTE_COMPARE_GROUP } from "./showcase-route-compare";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
 import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
+import { LINE_CODES_GROUP } from "./showcase-line-codes";
 import { UNEQUAL_DRAINS_GROUP } from "./showcase-unequal-drains";
 import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
@@ -177,6 +178,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,
   DRAINAGE_ANGLES_GROUP,
+  LINE_CODES_GROUP,
   UNEQUAL_DRAINS_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,

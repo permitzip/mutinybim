@@ -353,7 +353,36 @@ export type { BlockedResultInput, BlockingInput, BlockingInputsReport } from "@p
 export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBlanksSpec, SavedDuctCutList } from "./kit-duct-blanks";
 export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec, FabricDuctResult, FabricDuctRowResult, FabricDuctRowSpec, FabricDuctSpec, SourcedValue } from "./kit-fabric-duct";
 export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
+export type {
+  Ashrae621AirDistribution,
+  Ashrae621CustomRatesSpec,
+  Ashrae621EvMethod,
+  Ashrae621OccupancyCategory,
+  Ashrae621SystemType,
+  Ashrae621VrpBlock,
+  Ashrae621VrpBlockSpec,
+  Ashrae621VrpSpec,
+  Ashrae621VrpZoneSpec,
+} from "./kit-ashrae621-vrp";
+export type { CoolingTowerBlockOptions, CoolingTowerBlockSpec, CoolingTowerRedundancy, CoolingTowerSizingDetail, CoolingTowerSizingResult, CoolingTowerSizingSpec, CoolingTowerType } from "./kit-cooling-tower";
+export type {
+  AshraeClimateZone,
+  ErvAirStateIp,
+  ErvCodeCheckResult,
+  ErvCodeComplianceStatus,
+  ErvDeviceType,
+  ErvFanBalanceResult,
+  ErvFrostResult,
+  ErvOverallStatus,
+  ErvPsychrometricBlockResult,
+  ErvPsychrometricSizingDetail,
+  ErvPsychrometricSizingResult,
+  ErvPsychrometricSizingSpec,
+  ErvSeasonConditionSpec,
+  ErvSeasonResult,
+} from "./kit-erv-sizing";
 export type { DryerElbowConstruction, DryerExhaustSpec } from "./kit-dryer-exhaust";
+export type { CleanroomIso14644Block, CleanroomIso14644BlockSpec, CleanroomIso14644Spec, CleanroomIsoClass } from "./kit-cleanroom-iso14644";
 export type { CondensationRiskBlock, CondensationRiskBlockSpec, CondensationRiskLayerSpec, CondensationRiskSpec } from "./kit-condensation-risk";
 export type {
   PlateHeatExchangerApplication,
@@ -371,6 +400,75 @@ export type {
   DataCenterRedundancyMode,
   DataCenterThermalClass,
 } from "./kit-data-center-cooling";
+export type {
+  HydronicFittingSpec,
+  HydronicFluidType,
+  HydronicPipeMaterial,
+  HydronicPumpHeadBlockOptions,
+  HydronicPumpHeadSpec,
+  HydronicSegmentSpec,
+  HydronicStandardFittingType,
+  HydronicSuctionSpec,
+} from "./kit-hydronic-pump-head";
+export type {
+  Ashrae901FanComplianceOption,
+  Ashrae901FanDriveType,
+  Ashrae901FanPowerBlockOptions,
+  Ashrae901FanPowerBlockSpec,
+  Ashrae901FanPowerDetail,
+  Ashrae901FanPowerFanRow,
+  Ashrae901FanPowerResult,
+  Ashrae901FanPowerSpec,
+  Ashrae901FanPowerStandard,
+  Ashrae901FanPowerStatus,
+  Ashrae901FanRole,
+  Ashrae901FanSpec,
+  Ashrae901FanSystemType,
+  Ashrae901PressureDropAdjustmentKind,
+  Ashrae901PressureDropAdjustmentRow,
+  Ashrae901PressureDropAdjustmentSpec,
+} from "./kit-ashrae901-fan-power";
+export type {
+  CondensateReturnResult,
+  CondensateReturnType,
+  FlashSteamResult,
+  SaturatedSteamProperties,
+  SteamPipeSchedule,
+  SteamPipeSizingBlockOptions,
+  SteamPipeSizingBlockSpec,
+  SteamPipeSizingDetail,
+  SteamPipeSizingResult,
+  SteamPipeSizingSpec,
+  SteamPressureRegime,
+  SteamReturnDpGrade,
+  SteamServiceType,
+} from "./kit-steam-pipe";
+export type {
+  ChillerCompliancePath,
+  ChillerEfficiencyInputMode,
+  ChillerPlantAshrae901Limit,
+  ChillerPlantBlockOptions,
+  ChillerPlantBlockSpec,
+  ChillerPlantDetail,
+  ChillerPlantGlycolProperties,
+  ChillerPlantSizingResult,
+  ChillerPlantSizingSpec,
+  ChillerRatingBasis,
+  ChillerRedundancy,
+  ChillerType,
+} from "./kit-chiller-plant";
+export type { ChilledBeamBlockResult, ChilledBeamCondensationRisk, ChilledBeamDetail, ChilledBeamHeatingDetail, ChilledBeamMode, ChilledBeamSizingResult, ChilledBeamSizingSpec, ChilledBeamStatus } from "./kit-chilled-beam";
+export type { KitchenCookingDuty, KitchenHoodBlock, KitchenHoodBlockSpec, KitchenHoodExhaustSpec, KitchenHoodType } from "./kit-kitchen-hood";
+export type { StairwellPressurizationBlock, StairwellPressurizationBlockSpec, StairwellPressurizationSpec, StairwellWallLeakageClass } from "./kit-stairwell-pressurization";
+export type { Ashrae15Application, Ashrae15OccupancyClass, Ashrae15RefrigerantRclBlock, Ashrae15RefrigerantRclBlockSpec, Ashrae15RefrigerantRclSpec, Ashrae34SafetyGroup } from "./kit-ashrae15-refrigerant-rcl";
+export type {
+  LabFumeHoodExhaustBlock,
+  LabFumeHoodExhaustBlockSpec,
+  LabFumeHoodExhaustSpec,
+  LabHoodGroupSpec,
+  LabHoodType,
+  LabRoomPressureMode,
+} from "./kit-lab-fume-hood-exhaust";
 export type { ClearDuctSize, DuctAcousticsResult, DuctAcousticsSpec, OctaveBandHz, OctaveBandLevels, OctaveBandValues, RoomCrosstalkResult, RoomCrosstalkSpec, SoundAbsorption, SoundIssue, SoundPathPiece, SoundPathResult, SoundRoomSpec, SoundSurfaceSpec } from "./kit-duct-acoustics";
 export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, ConcentrationUnit, ContaminantEmission, EmissionUnit, IaqAirResult, IaqOutcome, IaqTable, IndoorAirQualityReport, IndoorAirQualitySpec, IndoorContaminantSpec, KnownContaminantId } from "./kit-indoor-air-quality";
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";
@@ -619,6 +717,7 @@ export type {
 } from "./civil-zoning-envelope";
 export type { CivilCadastralParcel, CivilCadastralParcels, CivilCadastralParcelSpec, CivilCadastralParcelsSpec } from "./civil-parcel-file";
 export type { CompareMassingSpec, MassingComparison, MassingComparisonRow, MassingBandSpec, MassingBuildingSpec, MassingEnvelopeSpec, MassingFit, MassingFitBreachRead, MassingFitSpec, StackFloorsSpec, StackedBandResult, StackedBuildingResult, StackedOption } from "./kit-massing";
+export type { DiggsBoringsReport, ReadDiggsSpec, ReviseSoilBoringSpec, SoilBoringLog, SoilBoringSpec, SoilLogUnit } from "./kit-soil-borings";
 export type { PoolFeatureKind, PoolFeatureSpec, PoolPartUse, PoolReport, PoolReportSpec, PoolSpec } from "./kit-pools";
 export type { RoadPoint, RoadPoints, RoadPointsSpec } from "./kit-road-points";
 export type { AlignmentSpec, GradeRoadSpec, RoadGroundReport, RoadGroundSide, RoadGroundSpec, RoadReport, RoadReportSpec, RoadSectionPoint, RoadSpec, RoadStripQuantity, RoadStripSpec, RoadStripUse, JunctionSpec, RoadJunctionPart, RoadJunctionReport, RoadNetwork } from "./kit-roads";
@@ -744,6 +843,20 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  HydronicColdStartCheck,
+  HydronicFreezeCheckStatus,
+  HydronicGlycolApplication,
+  HydronicGlycolBasis,
+  HydronicGlycolBlockResult,
+  HydronicGlycolCharge,
+  HydronicGlycolDeratingDetail,
+  HydronicGlycolDeratingResult,
+  HydronicGlycolDeratingSpec,
+  HydronicGlycolProtectionMode,
+  HydronicGlycolStatus,
+  HydronicGlycolType,
+} from "./kit-glycol-derating";
 export type {
   FirePumpNfpa20BlockResult,
   FirePumpNfpa20CheckResult,

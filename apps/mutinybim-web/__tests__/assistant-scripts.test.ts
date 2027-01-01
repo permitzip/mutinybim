@@ -4848,10 +4848,42 @@ test("a shared editor can carry decisions through a retained snapshot only while
   try {
     const host = await app.models.host(model_id);
     expect(await preview()).toMatchObject({ status: "reported", reconciliation: { handoff: { action: "requestPermission" } } });
-    const grant = { action: "allow", recipient: share.user_id, grant_id: share.grant_id, source_revision: "0" };
-    expect((await post("/models/" + source + "/fork-permission", grant, owner)).status).toBe(303);
+    const access = { key: "host.model-access", version: "1" };
+    const fork = (values: Body) => call(client, "bim_run_script", { model_id: source, script: access, values });
+    const ask = { action: "requestFork", grantId: share.grant_id, revision: 0 };
+    expect(await fork({ action: "forkStatus" })).toMatchObject({ modelAccess: {
+      requestsAvailable: true, grantId: share.grant_id, forkRequest: null,
+    } });
+    expect(await fork({ ...ask, revision: 1 })).toMatchObject({ status: "refused" });
+    const first = await fork(ask);
+    expect(first.status).toBe("previewed");
+    const sent = await apply(first);
+    expect(sent).toMatchObject({ status: "saved", modelAccess: { state: "pending" } });
+    const { requestId } = sent.modelAccess as { requestId: string };
+    const answer = { action: "approveForkRequest", requestId, revision: 0 };
+    expect(await fork(answer)).toMatchObject({ status: "refused" });
+    expect(await fork(ask)).toMatchObject({ status: "refused" });
+    const reviewer = await connect(await signInAssistant(owner), () => "accept");
+    try {
+      const inspect = (values: Body, model_id = source) => call(reviewer, "bim_run_script", { model_id, script: access, values });
+      expect(await inspect({ action: "forkRequests" }, "new")).toMatchObject({ status: "reported",
+        modelAccess: { requests: [{ direction: "incoming", modelId: source, requestId, revision: 0 }] } });
+      expect(await inspect({ action: "forkStatus" })).toMatchObject({ modelAccess: {
+        shares: [{ forkRequest: { requestId, state: "pending" } }],
+      } });
+      const accept = await inspect(answer);
+      expect(accept.status).toBe("previewed");
+      const save = (result: Body) => call(reviewer, "bim_apply_output", (result.apply_with as { args: Body }).args);
+      expect(await apply(await fork({ ...answer, action: "cancelForkRequest" }))).toMatchObject({ status: "saved" });
+      expect(await save(accept)).toMatchObject({ status: "refused" });
+      expect(await apply(first)).toMatchObject({ status: "refused" });
+      const retry = await apply(await fork(ask));
+      const latest = (retry.modelAccess as { requestId: string }).requestId;
+      expect(await save(await inspect({ ...answer, requestId: latest }))).toMatchObject({
+        status: "saved", modelAccess: { state: "approved" },
+      });
+    } finally { await reviewer.close(); }
     expect(await preview()).toMatchObject({ status: "reported", reconciliation: { canStage: false, handoff: { action: "fork" } } });
-    const fork = (values: Body) => call(client, "bim_run_script", { model_id: source, script: { key: "host.model-access", version: "1" }, values });
     const status = await fork({ action: "forkStatus" });
     const { permissionId } = (status.modelAccess as { permission: { permissionId: string } }).permission;
     const pending = await fork({ action: "fork", permissionId, revision: 0, name: "Survey snapshot", requestId: "172b380c-884d-46cf-a18d-425cc075342c" });

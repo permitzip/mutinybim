@@ -38,6 +38,7 @@ export interface MyModels {
   readonly directory?: Directory;
   readonly models: readonly ModelRow[];
   readonly shared: readonly SharedModelRow[];
+  readonly forkRequests?: readonly import("./fork-permissions").ForkRequest[];
   readonly forkable?: ReadonlyMap<string, number>;
   readonly upstream?: ReadonlyMap<string, ForkUpdate>;
   readonly flash?: Flash;
@@ -188,7 +189,7 @@ function OwnModel({ m, organizations, upstream }: { m: ModelRow; organizations: 
   );
 }
 
-function SharedModel({ m, forkable }: { m: SharedModelRow; forkable: number | undefined }) {
+function SharedModel({ m, forkable, request }: { m: SharedModelRow; forkable: number | undefined; request: import("./fork-permissions").ForkRequest | undefined }) {
   const whose = `${m.owner_name}${m.team_names.length > 0 ? ` via ${m.team_names.join(", ")}` : ""}`;
   return (
     <Tile name={m.name} find={`${m.name} ${whose}`} href={cardHref(m.id)} paper={<Picture id={m.id} />} testid="shared-model" actions={<>
@@ -198,6 +199,8 @@ function SharedModel({ m, forkable }: { m: SharedModelRow; forkable: number | un
         {forkable !== undefined && <MenuLink href={`/models/${m.id}/fork`}>Check fork and copy to My models</MenuLink>}
       </MoreMenu>
     </>}>
+      {request && (request.state === "pending" || request.state === "declined") &&
+        <a className="underline" href={`/models/${m.id}/share`}>Fork {request.state} · Rev {request.revision}</a>}{" "}
       {forkable !== undefined && <Badge variant="outline">Fork permission · Rev {forkable}</Badge>} <MainLink id={m.id} />{whose}, <Day iso={m.updated_at} relative />{m.role === "edit" ? null : ", view only"}
     </Tile>
   );
@@ -553,7 +556,13 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
   const counted = [...(templates.length > 0 ? ["templates"] : []), ...(pending.length > 0 ? ["unfinished models"] : [])];
   const listed = [...projects.map((m) => ({ m, own: true as const })), ...shared.map((m) => ({ m, own: false as const }))].sort((a, b) => newest(a.m, b.m));
   const first = !atLimit && listed.length + pending.length + inbox.length + invitations.length === 0;
+  const waiting = new Set(view.forkRequests?.filter(r => r.ownerId === user.id && r.state === "pending").map(r => r.modelId));
+  const mine = new Map(view.forkRequests?.filter(r => r.recipientId === user.id).map(r => [r.modelId, r]));
   const notices: ReactNode[] = [
+    ...projects.filter(m => waiting.has(m.id)).map(m =>
+      <NoticeRow key={"fork-" + m.id} role="status" title={<>Fork requested for “{m.name}”</>}>
+        <a href={`/models/${m.id}/share`}>Review fork requests</a> to see who wants a copy and which revision they requested.
+      </NoticeRow>),
     view.directory && <OrganizationInvites key="organizations" inbox={view.directory.inbox} />,
     view.offer && <EarlyAccessInvite key="early" user={user} offer={view.offer} />,
     ...projects.flatMap((m) => {
@@ -574,7 +583,7 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
           {inbox.map((offer) => <OwnershipSheet key={offer.id} offer={offer} needed={atLimit ? used - limit + 1 : 0} />)}
           {invitations.map((invite) => <InvitationSheet key={invite.id} invite={invite} />)}
           {pending.map((request) => <UnfinishedSheet key={request.model_id} request={request} />)}
-          {listed.map((row) => row.own ? <OwnModel key={row.m.id} m={row.m} upstream={view.upstream?.get(row.m.id)} organizations={byModel.get(row.m.id)?.join(", ") ?? ""} /> : <SharedModel key={row.m.id} m={row.m as SharedModelRow} forkable={view.forkable?.get(row.m.id)} />)}
+          {listed.map((row) => row.own ? <OwnModel key={row.m.id} m={row.m} upstream={view.upstream?.get(row.m.id)} organizations={byModel.get(row.m.id)?.join(", ") ?? ""} /> : <SharedModel key={row.m.id} m={row.m as SharedModelRow} forkable={view.forkable?.get(row.m.id)} request={mine.get(row.m.id)} />)}
         </ul>
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="outline"><a href="/organizations">Organizations</a></Button>
