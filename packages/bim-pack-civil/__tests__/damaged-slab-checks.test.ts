@@ -725,6 +725,17 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound, false).found).toBe("FAR");
     expect(outcome(bothStoredAs(sound, "low", gable.map((p, i) => (i === 3 ? {} : p))), false).found).toMatch(/^FAR, (totals, )?unread$/);
   });
+  it.each([["starts at the floor of the deck", 0], ["starts above it", 3_000]])("still fails for a deck under a damaged ramp that %s", (_, offsetMm) => {
+    const ramp = store(roomy(smallLot(slab("low", [14_000, 0], [19_000, 4_000]), room("rm", [14_500, 500], [18_500, 3_500]), slab("deck", [14_000, 0], [19_000, 4_000], { levelId: "L2" }), slab("ramp", [0, 0], [24_000, 5_000], { levelId: "L2", offsetMm })), 0.05), "ramp", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise: 0.125 } } }));
+    expect(outcome(ramp, false).found).toBe("FAR");
+    expect(outcome(outlineLost(ramp, "ramp"), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
+  it("names a damaged room by its id when its stored name isn't text", () => {
+    const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
+    const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });
+    expect(outcome(damaged, false).found).toBe("totals");
+    expect(withPackSet(SET, () => evaluateSiteStatistics(damaged)).doubtCauses).toEqual([{ id: "rm", name: "rm", kind: "room" }]);
+  });
   it("counts no deck as proof under a damaged roof slab whose placement is out of date", () => {
     const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
     const ell = [[0, 0], [10_000, 0], [10_000, 1_000], [1_000, 1_000], [1_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));

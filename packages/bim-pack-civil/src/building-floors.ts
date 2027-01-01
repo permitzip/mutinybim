@@ -16,6 +16,7 @@ import {
   selfIntersects,
   signedPolygonArea,
   slabSlopeGradient,
+  slabTopAt,
   slabTopRange,
   structureAboveAt,
   wallSpan,
@@ -43,6 +44,8 @@ const WALL_STEP_MM = 300;
 const PAD_REACH_MM = 1000;
 /** A pad is at most this share of the floor it serves. A bigger slab could be a wing with no walls yet. */
 export const PAD_SHARE = 0.25;
+/** A slab whose underside is no higher than this over another's top rests on it, as `structureAboveAt` reads it, mm. */
+const REST_MM = 50;
 /** A wall's centreline this close to a slab's edge is on the edge, mm. */
 const EDGE_MM = 25;
 
@@ -241,8 +244,8 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
     const near = lost.deep(p) > -1 ? lost.whole(lost.along(p), lost.deep(p) + 1) : undefined;
     return !(near ? [near, ...lost.round()] : lost.round()).some((ring) => !pointInOutline(p, ring));
   };
-  // The rest of a slope is never lower than its low edge.
-  const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(withSoundCorners(slab)).lowMm - slab.thickness > s.topMm;
+  // A slope rises from its low edge. The lost corner can only have put that edge further back, and the slope over the point higher.
+  const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopAt(withSoundCorners(slab), p) - slab.thickness > s.topMm + REST_MM;
   return readOr(() => (!slabSlopeGradient(slab) || isOver()) && isIn(), false);
 }
 

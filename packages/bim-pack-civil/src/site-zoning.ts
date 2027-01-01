@@ -566,7 +566,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     floorsInDoubt: mayDropArea,
     footprintInDoubt: mayBeRoof.length > 0,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
-    doubtCauses: [...new Set([...doubtful, ...mayBeRoof].flatMap(({ because }) => because))].map((el) => ({ id: el.id, name: (el.kind === "slab" ? "" : el.name) || el.id, kind: el.kind })),
+    doubtCauses: [...new Set([...doubtful, ...mayBeRoof].flatMap(({ because }) => because))].map((el) => ({ id: el.id, name: el.kind !== "slab" && typeof el.name === "string" && el.name ? el.name : el.id, kind: el.kind })),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
