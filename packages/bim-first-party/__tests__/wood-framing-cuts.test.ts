@@ -44,6 +44,10 @@ describe("the limits by hand", () => {
     ["a duct 75% of the stud's depth is over, round or not", STUD, bore(0.7, 4.825, { round: false }), "over"],
     ["a duct 1/2 in from the edge is over too", STUD, bore(0.5, 2, { round: false }), "over"],
     ["a duct within both has no diameter to judge", STUD, bore(1.65, 3.85, { round: false }), "review"],
+    ["over 40% by 0.005 in still needs doubled studs", STUD, bore(1.65, 3.855), "review"],
+    ["over 60% by 0.005 in", PARTITION, bore(1.1, 4.405), "over"],
+    ["5/8 in from the edge", STUD, bore(0.625, 2), "ok"],
+    ["0.005 in under 5/8 in from the edge", STUD, bore(0.62, 2), "over"],
     ["3.4 in is over 60%", STUD, bore(1.05, 4.45), "over"],
     ["1/2 in from the edge", STUD, bore(0.5, 1.5), "over"],
     ["a 25% notch", STUD, notch(1.375, [40, 41]), "ok"],
@@ -189,12 +193,14 @@ describe("a framed wall, floor and roof", () => {
     const bored = await run(house, (ctx) => { ids.h = pipe(ctx, "H", 2.5, [2, 0, 40], [9, 0, 40]); });
     const set = bored.elements[ids.wall!] as Extract<ModelState["elements"][string], { kind: "component" }>;
     const wallId = cutBoxesOf(bored.elements, set).wallId!;
-    const read = (external: boolean | undefined) => {
+    const read = (external: boolean | undefined, inherited?: boolean) => {
       const wall = bored.elements[wallId]!;
-      const elements = { ...bored.elements, [set.id]: { ...set, values: { ...set.values, [FRAMING_KEYS.bearing]: "non_bearing" } }, [wallId]: { ...wall, values: { ...("values" in wall ? wall.values : {}), ...(external === undefined ? {} : { "architecture.is_external": external }) } } } as ModelState["elements"];
+      const elements = { ...bored.elements, [set.id]: { ...set, values: { ...set.values, [FRAMING_KEYS.bearing]: "non_bearing" } }, "type-ext": { id: "type-ext", kind: "element_type", version: 1, authoredRev: {}, name: "Exterior test", values: { "architecture.is_external": inherited } },
+        [wallId]: { ...wall, ...(inherited !== undefined ? { typeId: "type-ext" } : {}), values: { ...("values" in wall ? wall.values : {}), ...(external === undefined ? {} : { "architecture.is_external": external }) } } } as ModelState["elements"];
       return framingCutsOf(elements, elements[set.id]!)!.groups[0]!.status;
     };
     // Copper type L, nominal 2-1/2 in: 2.625 in outside, 48% of a 2x6.
+    expect([read(undefined, false), read(undefined, true), read(true, false), read(false, true)]).toEqual(["ok", "review", "review", "ok"]);
     expect([read(true), read(false), read(undefined)]).toEqual(["review", "ok", "review"]);
   });
   it("a riser through the plates touches no stud, and one inside a stud is a clash", async () => {
