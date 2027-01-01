@@ -108,7 +108,7 @@ describe("automatic branch review submissions and updates (#4417)", () => {
       mode: "elicitation",
       async decide(extra, proposal) {
         seenProposals.push(proposal);
-        if (withdrawAtGate && proposal.branchReviewRule) withdrawn = true;
+        if (withdrawAtGate && (proposal.branchReviewRule || proposal.branchCreationRule)) withdrawn = true;
         return inner.decide(extra, proposal, { confirm: async () => { asked += 1; return "approved"; } });
       },
     };
@@ -377,4 +377,35 @@ describe("automatic branch review submissions and updates (#4417)", () => {
     expect(afterClear).not.toHaveProperty("submits_without_confirmation");
     expect((await applyCounting(afterClear)).asked).toBe(true);
   }, 240_000);
+
+  it("limits unattended creation to matching current Main requests and honors one-time confirmation", async () => {
+    const main = { branch: "main" };
+    const configure = (patterns: string) => preview(script(`branches.setReviewRules(ctx, { autoCreateBranches: ${patterns} });`), main);
+    const create = (name: string, options = "") => preview(script(`branches.create(ctx, { name: "${name}"${options} });`), main);
+    expect(await applyCounting(await configure('["review/*"]'))).toMatchObject({ asked: true, result: { status: "saved" } });
+    const auto = await create("review/base");
+    expect(auto.lands_without_approval).toBe(true);
+    expect(await applyCounting(auto)).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
+    expect((await applyCounting(await create("review/confirm"), { ask_first: true })).asked).toBe(true);
+    const forced = await create("review/once", ", confirm: true");
+    expect(forced).not.toHaveProperty("lands_without_approval");
+    expect(forced).toMatchObject({ approval: "ask_every_time" });
+    expect((await applyCounting(forced)).asked).toBe(true);
+    expect((await applyCounting(await create("Manual"))).asked).toBe(true);
+    expect(await create("review/child", ', from: "review/base"')).not.toHaveProperty("lands_without_approval");
+    try {
+      const ready = await create("review/revoked");
+      expect(ready.lands_without_approval).toBe(true);
+      withdrawAtGate = true;
+      expect(await apply(ready)).toMatchObject({ status: "refused", nothing_changed: true });
+    } finally {
+      withdrawAtGate = false;
+      withdrawn = false;
+    }
+    const stale = await create("review/stale");
+    expect(await applyCounting(await configure("[]"))).toMatchObject({ asked: true, result: { status: "saved" } });
+    expect(await apply(stale)).not.toMatchObject({ approved_by: "branch_rule" });
+    expect(await create("review/after")).not.toHaveProperty("lands_without_approval");
+    expect((await applyCounting(await configure("null"))).asked).toBe(true);
+  }, 180_000);
 });

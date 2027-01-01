@@ -12,6 +12,7 @@
 import { t } from './i18n.js';
 
 const IN = 25.4;
+// MutinyBIM change: `print`, how much larger than laid out a big sheet is printed, so its letters and lines are the size a full size sheet has and still read at half size. w and h are what the layout has; a view's scale is said as it is printed (sheet-units.js).
 export const PAPERS = {
   A4: { key: 'A4', w: 297, h: 210, family: 'iso' },
   A3: { key: 'A3', w: 420, h: 297, family: 'iso' },
@@ -20,7 +21,8 @@ export const PAPERS = {
   A0: { key: 'A0', w: 1189, h: 841, family: 'iso' },
   'ANSI-B': { key: 'ANSI-B', w: 17 * IN, h: 11 * IN, family: 'ansi', inches: '11 × 17' },
   'ANSI-C': { key: 'ANSI-C', w: 22 * IN, h: 17 * IN, family: 'ansi', inches: '17 × 22' },
-  'ANSI-D': { key: 'ANSI-D', w: 34 * IN, h: 22 * IN, family: 'ansi', inches: '22 × 34' },
+  'ANSI-D': { key: 'ANSI-D', w: 34 * IN / 1.7, h: 22 * IN / 1.7, print: 1.7, family: 'ansi', inches: '22 × 34' },
+  'ARCH-D': { key: 'ARCH-D', w: 36 * IN / 1.8, h: 24 * IN / 1.8, print: 1.8, family: 'ansi', inches: '24 × 36' },
   'ANSI-E': { key: 'ANSI-E', w: 44 * IN, h: 34 * IN, family: 'ansi', inches: '34 × 44' },
 };
 /** The standard sheets, landscape then upright: what lists offer. A custom size is a key of its own (customKey). */
