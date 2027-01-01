@@ -41548,9 +41548,9 @@ export default defineScript({
 });
 ```
 
-## Automatic branch review submissions and updates
+## Automatic branch creation, reconciliation and review submissions
 
-Reports Main's independent branch review rule (step "inspect"), or for a model manager on Main configures source branch names or glob patterns (step "set") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.
+Use creation to match new branch names for automatic creation and reconciliation, or inherit to follow branch work. Reports Main's independent branch review rule (step "inspect"), or for a model manager on Main configures source branch names or glob patterns (step "set") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.
 
 Run it: `npm run example -- branch-review-rules`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-review-rules.ts`](../../packages/bim-script/examples/branch-review-rules.ts).
 
@@ -41591,6 +41591,8 @@ export default defineScript({
       default: "inspect",
       choices: [
         { value: "inspect", label: "Report the branch review submission rule" },
+        { value: "creation", label: "Allow creation and reconciliation by name (blank always asks)" },
+        { value: "inherit", label: "Follow branch work for creation and reconciliation" },
         { value: "set", label: "Set automatic review branch patterns (manager on Main)" },
       ],
     },
@@ -41605,6 +41607,11 @@ export default defineScript({
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
+    if (step === "creation" || step === "inherit") {
+      branches.setReviewRules(ctx, { autoCreateBranches: step === "inherit" ? null : parsed });
+      ctx.label("Change approvals for branch creation and reconciliation");
+      return;
+    }
     if (step === "set") {
       branches.setReviewRules(ctx, { autoSubmitBranches: parsed });
       ctx.label(
@@ -41617,6 +41624,7 @@ export default defineScript({
     const rules = branches.reviewRules(ctx);
     ctx.report("Branch review submission rules", {
       autoSubmitBranches: rules.autoSubmitBranches,
+      autoCreateBranches: rules.autoCreateBranches ?? "Follow branch work",
       on: branches.current(ctx)?.name ?? "Main",
       scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
       independentOfUnattendedEdits: true,

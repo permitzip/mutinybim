@@ -270,5 +270,6 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
     revision: snapshot ? revision : source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
     missing: plan.missing, removed: plan.removed, branches, branchScope, branchCheck, branchImpacts, records: plan.writes.map(w => w.record) };
   const creates = plan.writes.filter(w => !main.elements[w.elementId]).length;
-  return { review, markReviewed, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
+  return { main: { modelId: main.modelId, revision: main.revision, settings: main.settings },
+    review, markReviewed, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
 }

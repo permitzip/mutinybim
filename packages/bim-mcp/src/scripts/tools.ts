@@ -5,7 +5,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, hash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { asRevision, withTypeInstances, DEFAULT_COORDINATION_POLICY, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork, branchModelId, branchNameMatchesReviewRules, branchReviewRulesOf } from "@permitzip/bim-kernel";
+import { asRevision, withTypeInstances, DEFAULT_COORDINATION_POLICY, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState, type ScanCloud, MAIN_LINE_ID, partWithoutPictures, picturesLeftWords, timedWork, branchModelId, allowsBranchCreation, branchNameMatchesReviewRules, branchReviewRulesWords, branchReviewRulesOf } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, MAX_SCRIPT_SOURCE_CHARS, scriptItemSchema, scriptReadsSchema, type PartTypeItem, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -117,7 +117,7 @@ import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedMetricsSeries,
 import { readSavedRiskTrend } from "./saved-risk-trend";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
-import { BRANCH_REVIEW_RULE_NOTE, BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, approvalIoFromRequest, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchReviewRuleGrant, type BranchRuleGrant } from "../approvals";
+import { branchCreationGrant, BRANCH_CREATION_NOTE, BRANCH_REVIEW_RULE_NOTE, BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, approvalIoFromRequest, APPROVAL_ANSWER_MS, APPROVAL_IN_CALL_MS, boxAnswer, gateFor, type ApprovalIo, type ApprovalProposal, type BranchReviewRuleGrant, type BranchRuleGrant } from "../approvals";
 import {
   MERGE_EXECUTION_UNAVAILABLE_MESSAGE,
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
@@ -2192,7 +2192,11 @@ async function checkRun(
   }));
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   if (output.kind === "branch_action") {
-    const change = branchActionChange(output);
+    // A configured creation override also excludes session-wide consent for unmatched names.
+    const requireCreationApproval = output.branchAction.action === "create" &&
+      run.head.settings.branchReviewRules?.autoCreateBranches !== undefined &&
+      (!currentMainCreation(output.branchAction, run) || !allowsBranchCreation(run.head.settings, output.branchAction.name));
+    const change = branchActionChange(output, requireCreationApproval);
     if (output.branchAction.action === "create" && output.branchAction.from !== undefined) {
       const createSource = resolveBranchSource(run.branches ?? [], output.branchAction.from, run.branchRef ?? null, !!run.mergeIntoAvailable);
       // A closed source's name can be reused between preview and approval.
@@ -2965,8 +2969,8 @@ function staleBaseToolResult(
 }
 
 /** A saved result with the branch rule's note when it landed without asking. */
-function withRuleNote(result: ToolResult, approved: { by?: string }): ToolResult {
-  if (approved.by === "branch_rule") return withSavedFields(result, { approved_by: "branch_rule", approval_note: BRANCH_RULE_NOTE });
+function withRuleNote(result: ToolResult, approved: { by?: string; creation?: boolean }): ToolResult {
+  if (approved.by === "branch_rule") return withSavedFields(result, { approved_by: "branch_rule", approval_note: approved.creation ? BRANCH_CREATION_NOTE : BRANCH_RULE_NOTE });
   if (approved.by === "branch_review_rule") return withSavedFields(result, { approved_by: "branch_review_rule", approval_note: BRANCH_REVIEW_RULE_NOTE });
   return result;
 }
@@ -3426,7 +3430,7 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  * because its request went stale (`outdated`) gets the same answer.
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness, approved?: { by?: string }, onPage?: (url: string) => void): Promise<ToolResult | null> {
-  const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals), changesBranchReviewRules: Boolean(proposal.changesBranchReviewRules), approvesBranchMerge: Boolean(proposal.approvesBranchMerge), confirmsQuestionDecision: Boolean(proposal.confirmsQuestionDecision) });
+  const approvals = gateFor(helpers.approvals, { explicitConfirmation: Boolean(proposal.explicitConfirmation), exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals), changesBranchReviewRules: Boolean(proposal.changesBranchReviewRules), approvesBranchMerge: Boolean(proposal.approvesBranchMerge), confirmsQuestionDecision: Boolean(proposal.confirmsQuestionDecision) });
   setApplyPhase("approval");
   const hooks = applyApprovalHooks();
   // An apply answers pending while the person decides. Any other call lasts only as long as its client waits.
@@ -5142,6 +5146,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const previewRule = ok && (mainAction || eligibleBranchAction(previewAct, run))
             ? await branchRuleFor(helpers, extra, args.project_id, run.head.modelId, mergePreview?.result, mainAction)
             : undefined;
+          const previewCreation = ok && creationFor(args.project_id, previewAct, run);
           const previewProposalTargetId = previewAct.action === "propose_merge"
             ? proposalTargetBranchId(previewAct.target, proposalPlan?.plan.targetId, run.branches)
             : undefined;
@@ -5154,7 +5159,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           // The approval tier stays bound to the apply request. A verified
           // branch grant can still let this merge land without a prompt.
           const mergeGrant = mergePreview && previewRule;
-          const branchApprovalAsked = previewAct.action === "approve_merge"
+          const forceConfirm = previewAct.action === "create" ? tier.tier === "ask_every_time"
+            : previewAct.action === "propose_merge" && previewAct.confirm === true;
+          const branchApprovalAsked = forceConfirm
+            ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: false, explicitConfirmation: true }) }
+            : previewAct.action === "approve_merge"
             ? { approval_asks: approvalAsks(helpers.approvals, { exportsFiles: false, approvesBranchMerge: true }) }
             : approvalAsked;
           let branchMessage = liveProblem ?? mergeProblem ?? reverseMergePreview?.message;
@@ -5195,6 +5204,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...report,
             approval,
             ...branchRuleFields(previewRule),
+            ...(previewCreation && { lands_without_approval: true, approval_rule: BRANCH_CREATION_NOTE }),
             ...branchReviewRuleFields(previewReviewRule),
             ...(approval === "ask_every_time" && tier.tier === "ask_every_time" ? {
               approval_reasons: previewRule?.mainAction
@@ -5222,7 +5232,6 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               : boundHash;
           const byId = await notePreviewQuietly(store, kept, { ...ran, outputHash });
           const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values };
-          const forceConfirmProposal = previewAct.action === "propose_merge" && previewAct.confirm === true;
           return withImages({
             ...body,
             apply_with: {
@@ -5246,7 +5255,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     ? { creates: reverseMergePreview.result.creates.length, edits: reverseMergePreview.result.edits.length, deletes: reverseMergePreview.result.deletes.length }
                     : { creates: 0, edits: 0, deletes: 0 },
                 approval,
-                ...(forceConfirmProposal ? { ask_first: true as const } : {}),
+                ...(forceConfirm ? { ask_first: true as const } : {}),
               },
             },
             next: previewRule
@@ -5745,7 +5754,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const reviewTargetId = branchAction.action === "propose_merge"
             ? proposalTargetBranchId(branchAction.target, approvedProposal?.targetId, run.branches)
             : undefined;
-          const explicitConfirm = Boolean(args.ask_first || (branchAction.action === "propose_merge" && branchAction.confirm));
+          const creation = !args.ask_first && creationFor(normArgs.project_id, branchAction, run);
+          const explicitConfirm = Boolean(args.ask_first || (branchAction.action === "create" && got.change.tier.tier === "ask_every_time") ||
+            (branchAction.action === "propose_merge" && branchAction.confirm));
           const mainAction = plannedMainAction(branchAction, run.head.modelId, approvedProposal, approvedMergePlan);
           const branchRule = !explicitConfirm && (mainAction || eligibleBranchAction(branchAction, run))
             ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge, mainAction)
@@ -5753,7 +5764,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const branchReviewRule = !branchRule && !explicitConfirm && branchAction.action === "propose_merge"
             ? await branchReviewRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, reviewTargetId)
             : undefined;
-          const ruleApproved: { by?: string } = {};
+          const ruleApproved: { by?: string; creation?: boolean } = { creation: !!creation };
           const declined = await gate(helpers, server, extra, {
             tool: SCRIPT_APPLY_TOOL,
             projectId: normArgs.project_id,
@@ -5764,7 +5775,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(branchAction.action === "pull_comment" && branchAction.image ? { pullPicture: branchAction.image } : {}),
             ...(branchAction.action === "propose_merge" ? { submitsBranchReview: true as const } : {}),
             ...(branchAction.action === "approve_merge" ? { approvesBranchMerge: true as const } : {}),
-            tier: branchAction.action === "pull_comment" || branchAction.action === "propose_merge" || branchAction.action === "approve_merge" || branchAction.action === "reverse_merge" || branchAction.action === "close" || branchAction.action === "reopen" || branchAction.action === "merge_into" ? "ask_every_time" : "session_allowed",
+            ...(explicitConfirm && { explicitConfirmation: true }),
+            tier: explicitConfirm ? "ask_every_time" : got.change.tier.tier,
             outputEvidence: { baseRevision: run.slice.revision, previewHash, outputHash: args.output_hash },
             ...(branchAction.action === "propose_merge" ? { reasons: [BRANCH_PROPOSAL_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "approve_merge" ? { reasons: [BRANCH_APPROVE_MERGE_APPROVAL_REASON] } : {}),
@@ -5773,6 +5785,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(branchAction.action === "close" ? { reasons: [BRANCH_CLOSE_APPROVAL_REASON] } : {}),
             ...(branchAction.action === "merge_into" ? { reasons: [BRANCH_MERGE_INTO_APPROVAL_REASON] } : {}),
             ...(branchRule ? { branchRule } : {}),
+            ...(creation ? { branchCreationRule: creation, createsBranch: creation.name } : {}),
             ...(branchReviewRule ? { branchReviewRule } : {}),
           }, {}, undefined, ruleApproved);
           if (declined) return declined;
@@ -5839,6 +5852,14 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 });
               }
               if (branchAction.action === "create") {
+                if (ruleApproved.by === "branch_rule") {
+                  const main = session.model();
+                  if (!creation || session.canWrite() === false || session.branch?.() ||
+                      main.modelId !== creation.modelId || main.revision !== creation.revision ||
+                      !branchCreationGrant(normArgs.project_id, main, branchAction.name)) {
+                    return { status: "refused", message: RULE_CHANGED } as const;
+                  }
+                }
                 return branchActions.start({
                   session,
                   name: branchAction.name,
@@ -7048,6 +7069,16 @@ function plannedMainAction(action: ScriptBranchAction, ranOn: string | undefined
   return action.action;
 }
 
+function currentMainCreation(action: ScriptBranchAction, run: RunOnModel) {
+  return action.action === "create" && !run.branchRef && !parseBranchModelId(run.head.modelId) &&
+    action.fromRevision === undefined && (action.from === undefined || action.from === "main");
+}
+
+function creationFor(projectId: string, action: ScriptBranchAction, run: RunOnModel) {
+  if (action.action !== "create" || action.confirm || !currentMainCreation(action, run)) return undefined;
+  return branchCreationGrant(projectId, run.head, action.name);
+}
+
 /** Ordinary branch work under either unattended rule. */
 function eligibleBranchAction(action: ScriptBranchAction, run: RunOnModel): boolean {
   if (action.action === "pull_comment") {
@@ -7278,14 +7309,12 @@ function editsProposal(
     ...(change.branchApprovalChange || change.coordinationPolicyChange ? { changesBranchApprovals: true as const } : {}),
     ...(change.branchReviewRulesChange ? { changesBranchReviewRules: true as const } : {}),
     summary: (change.branchApprovalChange === "none_including_merges"
-      ? "Allow unattended development branch work, including permission for authorized agents to propose, approve and land merges into Main. Direct Main edits still require approval. "
+      ? "Allow unattended development branch work, including creation and reconciliation unless limited by name rules, and permission for authorized agents to propose, approve and land merges into Main. Direct Main edits still require approval. "
       : change.branchApprovalChange === "none"
-      ? "Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model, including comments and pictures on their own pull requests. Merges into Main still require approval. Review submission rules apply separately. "
+      ? "Allow unattended branch creation and reconciliation unless limited by name rules. Allow unattended agent edits, deletes, merges and rebases on eligible development branches of this model, including comments and pictures on their own pull requests. Merges into Main still require approval. Review submission rules apply separately. "
       : change.branchApprovalChange === "each_step" ? "Require approval for every agent edit on this model’s branches. " : "") +
       (change.branchReviewRulesChange
-        ? (change.branchReviewRulesChange.autoSubmitBranches.length > 0
-          ? `Allow automatic review submissions and updates for open development branches matching ${change.branchReviewRulesChange.autoSubmitBranches.map((p) => `"${p}"`).join(", ")}. Unattended edits and approving or landing merges remain separate. `
-          : "Require confirmation before submitting or updating any branch review. ")
+        ? `Branch rules: ${branchReviewRulesWords(change.branchReviewRulesChange)}. Unattended edits and approving or landing merges remain separate. `
         : "") +
       `land "${label}" (the agent's description) in model ${args.model_id} as one undo step: ${s.creates} new, ${s.edits} changed, ${s.deletes} deleted${postSteps.length ? `, then ${postSteps.join(" and ")}` : ""}`,
     tier: exports.length > 0 || hasAnalysisWriteback ? "ask_every_time" : change.tier.tier,

@@ -7701,7 +7701,7 @@ export interface BranchRevisionStatus {
 /** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its pending merge (state "open" or "partly_merged"), null when none, absent when the host can't tell. Open proposals may already be approved. */
 export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal | null }
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
-export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
+export interface BranchCreateSpec { readonly name: string; readonly confirm?: boolean; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
 /** Values for host.model-access. Use status on "new" for memberships and the first 100 companyModels.
  * When creating without ownership or sharing options, the host uses your sole company, asks for
@@ -7775,6 +7775,7 @@ export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_on
 export interface ReconciliationRequest {
   readonly snapshot?: string;
   readonly markReviewed?: boolean;
+  readonly confirm?: boolean;
   readonly unlink?: boolean;
   readonly includeDependencies?: boolean;
   readonly source: string;
@@ -7918,8 +7919,8 @@ export interface BranchMergeIntoSpec { readonly source?: string; readonly target
 export type BranchApprovals = "each_step" | "none" | "none_including_merges";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.reviewRules / branches.setReviewRules (#4417): independent rule on Main listing source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically without a separate confirmation. Empty on unconfigured models (ask every time). Never allows unattended edits or approves/lands a merge. */
-export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[] }
-export interface BranchReviewRulesSpec { readonly autoSubmitBranches: readonly string[] }
+export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[]; readonly autoCreateBranches?: readonly string[] }
+export interface BranchReviewRulesSpec { readonly autoSubmitBranches?: readonly string[]; readonly autoCreateBranches?: readonly string[] | null }
 /** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
 export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
 /** Exact closed branch id from branches.list. Reopen on Main. */
