@@ -1345,6 +1345,51 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(found(lost)).not.toContain("FAR");
   });
 
+  const study = (...ids: string[]): Command[] => [zone("study", SITE_LAYOUT_CLASS.parcel, [-60_000, -60_000], [60_000, 60_000]), { type: "set_element_values", elementIds: ["study", ...ids].map(asElementId), values: { [P.massingStudy]: "study" } }];
+  const level = (name: string, elevationMm: number): Command => ({ type: "create_level", levelId: asElementId(name), name, elevationMm });
+  const spaceAt = (levelId: string, min: Pt, max: Pt): Command => ({ type: "create_space", spaces: [{ spaceId: asElementId("sp"), number: "1", name: "Space", levelId: asElementId(levelId), outline: box(min, max) }] });
+  const halfLost = (model: ModelState, min: Pt, max: Pt): ModelState => withBounds(model, "sp", box(min, max).slice(0, 2));
+
+  it("keeps a failure whatever happened to a curb nearby", () => {
+    const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
+    const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));
+    expect(outcome(damagedAs(halfLost(deck, [500, 500], [4_500, 4_500]), "site-slab-curb", "one corner lost"), false).found).toMatch(/impervious, open space/);
+    const porch = withLimits(smallLot(slab("tower", [0, 0], [10_000, 10_000]), slab("porch", [10_000, 0], [14_000, 4_000]), room("rm", [500, 500], [9_500, 9_500]), room("shop", [15_000, 0], [23_000, 5_000]), curb, ...study("tower")), { [P.maxFar]: 0.03 });
+    expect(outcome(damagedAs(roomAs(porch, ONE_CORNER), "site-slab-curb", "one corner lost"), false).found).toContain("FAR");
+  });
+
+  it("lets a floor and a pad change places", () => {
+    // In use, the 4 m2 slab is the only floor and the 16 m2 one is a pad. The damaged room may have been on the larger one instead.
+    const lot = withBounds(smallLot(slab("tower", [0, 0], [10_000, 10_000]), slab("annex", [-10_000, 0], [-2_000, 8_000]), slab("small", [-2_000, 0], [0, 2_000]), slab("large", [10_000, 0], [14_000, 4_000]), room("rm", [-1_900, 100], [9_500, 1_900]), room("shop", [-9_500, 100], [-2_500, 7_500]), ...study("tower", "annex")), "lot", box([-10_000, -5_000], [25_000, 10_000]));
+    const sound = withLimits(lot, { [P.maxFar]: 0.02, [P.parkingRatioPer1000Sf]: 1 });
+    expect(outcome(sound, false).found).not.toContain("FAR");
+    expect(outcome(roomAs(sound, ONE_CORNER.map((p, i) => (i === 0 ? { x: -1_900, y: 100 } : p))), false).found).not.toContain("FAR");
+  });
+
+  it("can leave any floor on the ground when the rooms would give more", () => {
+    // Every ground slab may be a roof. The smallest is a pad, which doesn't keep the rooms from counting. A floor of 20 m2 does.
+    const lot = smallLot(level("B", -3_000), level("D", 500), spaceAt("B", [100, 100], [7_800, 3_900]), slab("pit", [0, 0], [8_000, 4_000], { levelId: "B" }), slab("pit2", [9_000, 0], [14_000, 4_000], { levelId: "B" }), slab("small", [0, 0], [2_000, 2_000]), slab("large", [2_000, 0], [8_000, 4_000]), slab("other", [9_000, 0], [14_000, 4_000]),
+      slab("dock", [-5_000, 0], [0, 4_000], { levelId: "D" }), room("shop", [-4_800, 4_500], [5_500, 9_500]), room("rm", [-4_800, 100], [-100, 3_900]));
+    const sound = withLimits(lot, coverOf(6));
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(halfLost(sound, [100, 100], [7_800, 3_900]), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it.each([8, 9, 12])("takes only one of each landing and its canopy away when there are %s", (count) => {
+    const pairs = Array.from({ length: count }, (_, i) => [0, 1].map((up) => slab(`${up ? "canopy" : "landing"}${i}`, [1_600 * i, -2_000], [1_600 * (i + 1), 0], up ? { levelId: "L2" } : {}))).flat();
+    const lost = roomAs(smallLot(slab("low", [0, 0], [20_000, 5_000]), room("rm", [0, 0], [20_000, 5_000]), ...pairs), [{ x: 0, y: 0 }, { x: 20_000, y: 0 }, {}, {}]);
+    const found = (areaM2: number) => outcome(withLimits(lost, { [P.maxFar]: areaM2 / 450 }), false).found, least = 100 + count * 3.2;
+    expect(found(least - 0.1)).toContain("FAR");
+    expect(found(least + 0.1)).not.toContain("FAR");
+  });
+
+  it("goes on when a slab that isn't counted has a level that isn't text", () => {
+    const lot = smallLot(level("B", -4_000), level("M", -2_000), spaceAt("M", [100, 100], [9_500, 4_500]), slab("low", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("middle", [0, 0], [10_000, 5_000], { levelId: "B", offsetMm: 2_000 }), slab("top", [5_000, 0], [10_000, 5_000]));
+    const lost = halfLost(lot, [100, 100], [9_500, 4_500]), { middle } = lost.elements;
+    const garbled = { ...lost, elements: { ...lost.elements, middle: { ...middle, partition: { ...middle?.partition, level: 5 } } as unknown as NonNullable<typeof middle> } };
+    expect(statistics(garbled).totalGfaSqFt).toBe(statistics(lost).totalGfaSqFt);
+  });
+
   it("doesn't take both a landing and the canopy over it away", () => {
     // The landing is a pad only when it isn't in use. The canopy is a roof only when it is. So 24 m2 of floor is left at least.
     const lot = smallLot(slab("low", [0, 0], [4_000, 5_000]), slab("landing", [4_000, 0], [6_000, 2_000]), slab("canopy", [4_000, 0], [6_000, 2_000], { levelId: "L2" }), room("rm", [0, 0], [6_000, 5_000]));

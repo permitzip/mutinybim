@@ -58,7 +58,7 @@ export function isSiteSlab(elements: Elements, slab: Slab): boolean {
 }
 
 /** A slab that could be a building's floor: not a roof, and not the site's own paving, walks, lawns or beds. */
-function isBuildingSlab(elements: Elements, slab: Slab): boolean {
+export function isBuildingSlab(elements: Elements, slab: Slab): boolean {
   if (isSiteSlab(elements, slab)) return false;
   return !("role" in slab && slab.role === "roof");
 }
