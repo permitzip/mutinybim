@@ -87,3 +87,12 @@ it("plans an ordered closed loop on one clock without disclosing host data", () 
   const unsafe = { ...group, rooms: [{ ...rooms[0], approved: true }, rooms[1]] };
   expect(() => thermal.planInterzoneExchange(ctx, unsafe)).toThrow(/approved/);
 });
+
+it("plans outdoor air with terminals and leaves the node binding to the operator", () => {
+  const request = { ...spec, withTerminals: true, withOutdoorAir: true };
+  expect(thermal.planRoomExchange(ctx, request)).toMatchObject({
+    spec: request, review: expect.arrayContaining([expect.stringContaining("relief path")]),
+  });
+  expect(thermal.planRoomExchange(ctx, { ...spec, withOutdoorAir: true })).toHaveProperty("refused");
+  expect(() => thermal.planRoomExchange(ctx, { ...request, ...{ outdoorNode: "script" } })).toThrow(/outdoorNode/);
+});
