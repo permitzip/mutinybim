@@ -709,7 +709,7 @@ import {
 } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSchedule } from "./kit-checklists";
-import { installSequenceRead, installSheet, proposeInstallSequenceRead } from "./kit-install-sheet";
+import { installSequenceRead, installSheet, installStepSheets, proposeInstallSequenceRead } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, metricsSeriesRead, verifySignedMetricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
 import { metricsPackageSeriesIntact, type MetricSet, type MetricsPackageSeries, type MetricsSectionRequest } from "@permitzip/bim-kernel";
@@ -5912,6 +5912,8 @@ export const documents = {
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
   installSheet,
+  /** One numbered sheet per install step, each with live instructions and a large staged isometric. */
+  installStepSheets,
   /**
    * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
    * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours

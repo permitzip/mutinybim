@@ -1444,6 +1444,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["installed", "install status", "view filter", "colour by status", "color by status", "printed hatch", "monochrome hatch", "late", "4d", "site", "legend"],
   },
   {
+    name: "step-pages",
+    title: "One installation sheet per step",
+    builds: "Creates three numbered sheets for a small equipment stand with documents.installStepSheets. Each shows the current instruction and live parts with a large, isolated 3D view of the assembly.",
+    topics: ["one sheet per step", "installation guide", "step pages", "assembly instructions", "large isometric", "staged assembly"],
+  },
+  {
     name: "earned-value",
     title: "Earned value (PV, EV, SV, SPI) from priced installed quantity",
     builds: "Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.",

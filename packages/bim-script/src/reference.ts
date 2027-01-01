@@ -29061,6 +29061,11 @@ export interface InstallSequence {
   readonly checkpointProblems: readonly InstallCheckpointProblem[];
   readonly complete: boolean;
 }
+/** A corner or ordered list of corners can turn the isometric toward the work. */
+export type InstallStepCorner = "south_west" | "south_east" | "north_west" | "north_east";
+export interface InstallStepSheetsSpec extends InstallSequenceSpec { readonly numbers: readonly string[]; readonly titleBlock?: string; readonly lookFrom?: InstallStepCorner | readonly InstallStepCorner[] }
+export interface InstallStepPage { readonly number: string; readonly sheetId: string; readonly blockId: string; readonly viewId: string; readonly viewportId: string; readonly lookFrom: InstallStepCorner }
+export interface InstallStepSheetsResult { readonly sequence: InstallSequence; readonly pages: readonly InstallStepPage[]; readonly scale: number }
 /** What documents.installSheet made. viewIds: one 3D view per step, empty when pictures is false. */
 export interface InstallSheetResult { readonly sheetId: string; readonly blockId: string; readonly viewIds: readonly string[]; readonly viewportIds: readonly string[]; readonly sequence: InstallSequence; readonly unassigned: readonly string[]; readonly unknown: readonly string[] }
 /** Product selection state reported in a bill of materials or long-lead timeline. */

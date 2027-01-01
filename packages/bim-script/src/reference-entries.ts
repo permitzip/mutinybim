@@ -405,6 +405,13 @@ export default defineScript({
     example: kitExampleSource("commissioning-checklist"),
   },
   {
+    name: "documents.installStepSheets",
+    summary: "Create one sheet per step for a reviewed assembly (Showcase M-732 to M-734). Pass assembly, members, steps and optional on as for documents.installSequence, plus numbers in step order (one unused sheet number each). Each page has its own live instruction, parts and checkpoint, assembly-wide CHECK and one large 3D view. Earlier parts are grey, current parts hatched. Later parts and nearby objects are hidden at creation. Recheck the crop and hidden list after adding or moving objects. lookFrom accepts one isometric corner or one per step (south_west by default, south_east, north_east, north_west). Use ARCH D (default), ANSI B (11 x 17), ISO A3 or larger. Needs reads: { all: true }.",
+    signature: "installStepSheets(ctx: ScriptContext, spec: InstallStepSheetsSpec): InstallStepSheetsResult",
+    topics: ["one sheet per step", "one page per step", "installation guide", "install steps", "assembly instructions", "large isometric", "staged assembly", "step pages", "installStepSheets", "M-732"],
+    example: kitExampleSource("step-pages"),
+  },
+  {
     name: "documents.proposeInstallSequence",
     summary: "Propose a deterministic, connection-based step-by-step install order for an assembly (supports and hosts before primary units and main runs, branches and fittings after mains, terminals last) for human review. Writes nothing and never applies automatically (reviewRequired is always true). Disconnected members are listed in disconnected without guessing; dependency cycles are broken by element id and surfaced in ambiguous; missing ids are listed in missing. Returns draft (an InstallSequenceSpec ready to review, edit and pass to documents.installSequence or documents.installSheet). Needs reads: { all: true }.",
     signature: "proposeInstallSequence(ctx: ScriptContext, spec: ProposeInstallSequenceSpec): InstallSequenceProposal",
