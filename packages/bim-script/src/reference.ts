@@ -172,7 +172,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.aciPunchingShearCheck",
-    summary: "Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min, utilization, and PASS/FAIL. Requires explicit `{ value, source }` for `fc_psi`. Read only.",
+    summary: "Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min and utilization. For an edge or corner, enter mu_kip_ft about the critical section centroid, including explicit zero, or the result is NOT CHECKED. Requires explicit `{ value, source }` for `fc_psi`. Read only.",
     topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "slab-column", "flat slab", "flat plate", "unbalanced moment", "moment transfer", "gamma_v", "Jc", "critical section", "b0", "lambda_s", "size effect", "Table 22.6.5.2", "interior column", "edge column", "corner column", "struct.aci_punching_shear", "read only"],
     signature: "aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult",
     example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const spec = {\n      mark: "C-1 (Interior)",\n      column_location: "interior" as const,\n      c1_in: 20,\n      c2_in: 20,\n      d_in: 8,\n      fc_psi: { value: 4000, source: "Project structural notes, normalweight concrete" },\n      vu_kip: 140,\n      mu_kip_ft: 45,\n    };\n    const res = structural.aciPunchingShearCheck(ctx, spec);\n    ctx.report("ACI 318-19 punching shear check", { status: res.status, utilization: res.utilization, governingEq: res.detail.governingVcEquation, vuMaxPsi: res.detail.vuMaxPsi, phiVcPsi: res.detail.phiVcPsi });\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock(spec);\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "C-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
@@ -200,7 +200,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.aciAnchorBoltCheck",
-    summary: "Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Read only.",
+    summary: "Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Check status for incomplete seismic or partial-contact cases. Read only.",
     topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318", "ACI 318-19", "Chapter 17", "17.6", "17.7", "17.8", "17.10.5.4", "concrete breakout", "tension breakout", "shear breakout", "pullout", "side-face blowout", "pryout", "tension-shear interaction", "F1554", "A307", "A193", "grout pad", "struct.anchor_bolt_aci318", "base plate", "read only"],
     signature: "aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult",
     example: kitExampleSource("aci-anchor-bolt"),
@@ -4290,6 +4290,10 @@ export interface AciAnchorBoltCheckSpec {
   readonly v_ua_kip?: number;
 }
 export interface AciAnchorBoltResult {
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE";
+  readonly peakTensionKip: number;
+  readonly peakFactor: number;
+  readonly partialContact: boolean;
   readonly anchorCount: number;
   readonly nx: number;
   readonly ny: number;
@@ -4387,6 +4391,7 @@ export interface AciAnchorBoltResult {
   readonly passes: boolean;
 }
 export interface AciAnchorBoltCheckResult {
+  readonly status: AciAnchorBoltResult["status"];
   readonly calc: "struct.anchor_bolt_aci318";
   readonly passes: boolean;
   readonly overallUtilization: number;
@@ -4689,6 +4694,8 @@ export interface AciPunchingShearCheckSpec {
   readonly is_isolated_footing?: boolean;
 }
 export interface AciPunchingShearResult {
+  readonly missingMoment: boolean;
+  readonly minimumSlabSteelTriggered: boolean | null;
   readonly mark: string;
   readonly columnLocation: AciPunchingColumnLocation;
   readonly c1In: number;
@@ -4732,11 +4739,11 @@ export interface AciPunchingShearResult {
   readonly vuGoverningPsi: number;
   readonly freeEdgeReversalGoverns: boolean;
   readonly utilization: number;
-  readonly status: "PASS" | "FAIL";
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
 }
 export interface AciPunchingShearCheckResult {
   readonly calc: "struct.aci_punching_shear";
-  readonly status: "PASS" | "FAIL";
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
   readonly utilization: number;
   readonly detail: AciPunchingShearResult;
   readonly calculation: RunResult;
@@ -4973,11 +4980,12 @@ export type RcShearWallShearCapMode = "single_wall" | "wall_group";
 export type RcShearWallDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcShearWallSbeStatus = "required" | "not_required" | "not_applicable";
 export type RcShearWallSbeMethod = "displacement_18_10_6_2" | "stress_18_10_6_3" | "not_applicable";
-export type RcShearWallStatus = "PASS" | "FAIL";
+export type RcShearWallStatus = "PASS" | "FAIL" | "NOT CHECKED";
 export interface RcShearWallSourcedValue { readonly value: number; readonly source: string }
 export interface RcShearWallWebBarsSpec { readonly bar_size: RcShearWallBarSize; readonly spacing_in: number }
 export interface RcShearWallBoundaryBarsSpec { readonly count: number; readonly bar_size: RcShearWallBarSize }
 export interface RcShearWallCheckSpec {
+  readonly vu_amplified?: boolean;
   readonly mark?: string; readonly category: RcShearWallCategory; readonly lw_in: number; readonly h_in: number; readonly hw_in: number;
   readonly h_story_in?: number; readonly fc_psi: RcShearWallSourcedValue; readonly fy_psi: RcShearWallSourcedValue;
   readonly lambda?: number; readonly curtains?: 1 | 2;
@@ -4991,6 +4999,7 @@ export interface RcShearWallCheckSpec {
 }
 export interface RcShearWallOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
 export interface RcShearWallResult {
+  readonly shearDemandConfirmed: boolean;
   readonly status: RcShearWallStatus; readonly failedChecks: readonly string[]; readonly category: RcShearWallCategory;
   readonly lwIn: number; readonly hIn: number; readonly hwIn: number; readonly hStoryIn: number | null; readonly storySlenderness: number | null;
   readonly agIn2: number; readonly acvIn2: number; readonly sElasticIn3: number; readonly hwOverLw: number; readonly alphaC: number;
@@ -5260,7 +5269,7 @@ export type RcCorbelBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "
 export type RcCorbelConcreteType = "normalweight" | "sand_lightweight" | "all_lightweight";
 export type RcCorbelInterfaceCondition = "monolithic" | "roughened_cold_joint" | "unroughened_cold_joint";
 export type RcCorbelGoverningAscCriterion = "flexure_plus_tension" | "shear_friction_plus_tension" | "minimum_steel";
-export type RcCorbelStatus = "PASS" | "FAIL";
+export type RcCorbelStatus = "PASS" | "FAIL" | "REQUIRED AREA";
 export interface RcCorbelBracketSpec {
   readonly mark?: string; readonly width_in: number; readonly depth_at_face_in: number; readonly effective_depth_in?: number;
   readonly cover_to_tie_centroid_in?: number; readonly depth_at_outer_bearing_in: number; readonly shear_span_in: number;
