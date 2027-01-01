@@ -262,7 +262,7 @@ it('stores the volume with the original airflow and clears it on a newer run', (
   expect(field?.probeK(2, 1500, 500, 3900)).toBeNull()
   expect(() => airflowTemperatureCommand(paired, 'plan', cloud)).toThrow(/new airflow run/)
   const next = velocityPlaybackCommand(paired, 'plan', { ...spec, replacesRunId: 'A', runId: 'B', ranAt: '2026-05-01T00:00:00Z' })
-  expect(next.props.velocityPlayback.temperatureCloud).toBeUndefined()
+  expect(next.props.velocityPlayback).not.toHaveProperty('temperatureCloud')
 })
 
 it('refuses stale inputs, shifted fields, unsafe temperatures, moving masks and mismatched clocks', () => {
