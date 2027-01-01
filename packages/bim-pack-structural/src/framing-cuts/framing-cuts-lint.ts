@@ -144,7 +144,7 @@ const run = (rule: string, severity: "error" | "warning") => (ctx: RuleContext, 
  * as does a service sunk in one face.
  */
 function framingSpeaksForWall(ctx: RuleContext, wall: BimElement, service: BimElement): boolean {
-  if (wall.kind !== "wall" || (service.kind !== "run_segment" && service.kind !== "run_fitting" && service.kind !== "part") || isRatedWall(wall)) return false;
+  if (wall.kind !== "wall" || (service.kind !== "run_segment" && service.kind !== "run_fitting" && service.kind !== "part") || isRatedWall(ctx.model.elements, wall)) return false;
   const depth = ctx.once(`struct.framed_wall:${wall.id}`, () => {
     const set = standingFramingOf(ctx.model.elements, wall.id);
     const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
