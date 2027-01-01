@@ -726,6 +726,7 @@ export type {
   RcBeamCheckResult,
   RcBeamCheckSpec,
   RcBeamDuctilityClass,
+  RcBeamMinShearSteelStatus,
   RcBeamOutputItem,
   RcBeamResult,
   RcBeamSectionBehavior,

@@ -2014,7 +2014,8 @@ export function scriptAddOnReadTopic(name: string) {
     const read = readEntry(packId, pack.version, row);
     const example = pack.firstParty || isFirstPartyPackId(packId)
       ? KIT_EXAMPLES.find((x) => x.topics.includes(row.id))?.source
-      : OPT_IN_EXAMPLE_SOURCES[row.id.replace(/[._]/g, "-")] ?? (row.id === `${packId}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined);
+      : OPT_IN_EXAMPLE_SOURCES[row.id.replace(/[._]/g, "-")]
+        ?? (row.id === `${packId}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES[`${packId}-live-sheets`] ?? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined);
     return example ? { ...read, example } : read;
   }
   return undefined;
@@ -4775,7 +4776,8 @@ export type RcBeamBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#1
 export type RcBeamSectionBehavior = "rectangular" | "rectangular_in_flange" | "t_beam";
 export type RcBeamDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcBeamAsMinStatus = "PASS" | "RELIEVED_9_6_1_3" | "FAIL";
-export type RcBeamStatus = "PASS" | "FAIL";
+export type RcBeamMinShearSteelStatus = "PASS" | "NOT_REQUIRED" | "NOT_PROVEN" | "FAIL";
+export type RcBeamStatus = "PASS" | "FAIL" | "INCOMPLETE";
 export interface RcBeamSourcedValue { readonly value: number; readonly source: string }
 export interface RcBeamTensionBarsSpec { readonly count: number; readonly bar_size: RcBeamBarSize }
 export interface RcBeamStirrupsSpec { readonly legs: number; readonly bar_size: RcBeamBarSize; readonly spacing_in: number; readonly fyt_psi?: RcBeamSourcedValue }
@@ -4800,12 +4802,13 @@ export interface RcBeamResult {
   readonly mnKipFt: number; readonly phiMnKipFt: number; readonly muKipFt: number; readonly flexureUtilization: number; readonly flexureOk: boolean;
   readonly asMinIn2: number; readonly asReqIn2: number | null; readonly fourThirdsAsReqIn2: number | null; readonly asMinStatus: RcBeamAsMinStatus; readonly asMinOk: boolean;
   readonly rootFcShearPsi: number; readonly hasStirrups: boolean; readonly stirrupsLabel: string | null;
-  readonly avIn2: number; readonly fytPsi: number | null; readonly spacingIn: number | null; readonly avMinIn2: number | null; readonly hasMinShearReinf: boolean;
+  readonly avIn2: number; readonly fytPsi: number | null; readonly fytDesignPsi: number | null; readonly spacingIn: number | null; readonly avMinIn2: number | null; readonly hasMinShearReinf: boolean;
+  readonly minShearTriggerKip: number; readonly minShearSteelStatus: RcBeamMinShearSteelStatus;
   readonly vcEquation: "Table 22.5.5.1(a)" | "Table 22.5.5.1(c)"; readonly lambdaS: number; readonly lambdaSApplied: boolean; readonly rhoW: number;
   readonly vcKip: number; readonly vsKip: number; readonly vsMaxKip: number; readonly vsLimitOk: boolean;
   readonly vnKip: number; readonly phiShear: number; readonly phiVcKip: number; readonly phiVnKip: number;
   readonly vuKip: number; readonly shearUtilization: number; readonly shearOk: boolean;
-  readonly sMaxIn: number; readonly shearExceedsHalfPhiVc: boolean; readonly spacingChecked: boolean; readonly spacingOk: boolean;
+  readonly sMaxIn: number; readonly shearExceedsHalfPhiVc: boolean; readonly spacingChecked: boolean; readonly spacingCountedOn: boolean; readonly phiVcNoStirrupsKip: number; readonly spacingOk: boolean;
   readonly outputs: Readonly<Record<string, RcBeamOutputItem>>;
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
@@ -7958,10 +7961,10 @@ export interface SlabAnnotationSpec {
   readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null;
 }
 export interface DeckAnnotationSpec {
-  readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
+  readonly as?: "roof_deck" | "floor_deck" | "slab_on_deck"; readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
   readonly selfWeightPsf?: number | null; readonly superimposedDeadPsf?: number | null; readonly allowableLoadPsf?: number | null; readonly maxSpan?: Measure | null; readonly capacitySource?: string | null;
 }
-export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg"> {
+export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg" | "as"> {
   readonly level: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg: number;
   readonly depth?: Measure; readonly occupancy?: string; readonly baseOffset?: Measure; readonly id?: string; readonly mark?: string;
 }
@@ -19340,6 +19343,7 @@ export interface FireHydraulicsSupplyOutput {
 }
 export interface FireHydraulicsResult {
   readonly runKey: string;
+  /** PASS only when the supply margin passes and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure; supply.status is the supply margin alone. */
   readonly status: "PASS" | "FAIL";
   readonly remoteHeadPressurePsi: number;
   readonly remoteHeadFlowGpm: number;
@@ -20192,6 +20196,8 @@ export interface SpaceAnalyticalBoundaries {
   readonly spaceRole: SpaceRole;
   readonly levelId?: string;
   readonly verticalBounds: SpaceVerticalBounds;
+  /** Present for multiple valid outlines, in room ID order. */
+  readonly outlineBounds?: readonly SpaceVerticalBounds[];
   readonly surfaces: readonly AnalyticalSurface[];
   readonly closureFluxM2: number;
   readonly watertight: boolean;
@@ -22109,6 +22115,10 @@ export interface CivilSheetPileWallBlock {
   readonly template: "civil.sheet_pile_wall";
   readonly options: Readonly<Record<string, string | number>>;
 }
+export interface CivilStormBlocksSpec {
+  /** Rain by block, from 0 min, all one length. Dry time is a block with no rain. A plain number is inches. */
+  readonly blocks: readonly { readonly startMin: number; readonly endMin: number; readonly depth: Measure | number }[];
+}
 export type CivilDeepFoundationType = "drilled_shaft" | "driven_pipe_closed" | "driven_concrete_square" | "driven_h_pile";
 export type CivilSoilLayerType = "clay" | "sand" | "rock_socket";
 export type CivilFoundationDesignMethod = "LRFD" | "ASD";
@@ -22183,7 +22193,9 @@ export interface CivilGravitySewerBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 export interface CivilDetentionRoutingSpec {
-  readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
+  /** Give storm (rain over time) or rainfallIn (a single burst, whose peak reads far higher), not both. */
+  readonly storm?: CivilDesignStormSpec | CivilStormBlocksSpec; readonly rainfallIn?: number;
+  readonly area: Measure | number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;
   readonly basin: Record<string, unknown>; readonly outlets: readonly Record<string, unknown>[];
 }
