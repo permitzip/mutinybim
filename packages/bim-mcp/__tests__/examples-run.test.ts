@@ -2208,6 +2208,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
   });
 
+  it("schedule-review tells a stored rating the schedule doesn't print from a door with none", async () => {
+    const result = await run("schedule-review");
+    const review = result.report?.[0]?.value as { counts: Record<string, number>; schedules: { rows: number; agree: number }[]; findings: { kind: string; stored: string }[] };
+    expect(review.counts).toEqual({ not_printed: 1, differs_from_type: 0, not_stored: 1, empty_column: 0 });
+    expect(review.findings.map((f) => [f.kind, f.stored])).toEqual([["not_printed", "90 min"], ["not_stored", ""]]);
+    expect(review.schedules).toMatchObject([{ rows: 3, agree: 7 }]);
+  });
+
   it("clearance-evidence says why each soft clash was reported: the round pair's least gap, the rectangular pair's exact gap", async () => {
     const result = await run("clearance-evidence");
     const byLabel = new Map((result.report ?? []).map((r) => [r.label, r.value]));

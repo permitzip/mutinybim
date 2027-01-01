@@ -7,6 +7,7 @@ import type { ModelState } from "../../types";
 import { completeModel, empty, type EvaluatedForm } from "./support";
 import type { FormScheduleDefinition, FormTemplate } from "./types";
 import type { ScheduleSource } from "../definition";
+import type { FormCellSource } from "./source";
 
 export type { EvaluatedForm, FormAlign, FormGrid } from "./support";
 
@@ -30,6 +31,8 @@ export interface FormScheduleDef {
   /** A connection-aware form must receive an entire snapshot. Never reuse an elements-only result. */
   readonly requiresWholeModel?: true;
   evaluate(model: Pick<ModelState, "elements"> & Partial<ModelState>, def: FormScheduleDefinition): EvaluatedForm;
+  /** Where the cell in the row of `ids` and the column of `field` comes from (`traceFormCell` checks the answer). Null: it can't say. */
+  sourceOf?(model: ModelState, def: FormScheduleDefinition, ids: readonly string[], field: string): FormCellSource | null;
   /** What a person calls it (the menus' words). Absent: the kind. */
   readonly label?: string;
   /** The built-in template a new one starts from (before a firm saves its own). Absent: the kind can't be made new. */
