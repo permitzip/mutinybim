@@ -350,7 +350,8 @@ describe("hosted reviewed merge reversal (#1488)", () => {
       expect((await host.main.sequencer.head()).elements["wall-lobby"]).toBeUndefined();
     } finally {
       for (const dispose of disposers) dispose();
-      db.close();
+      await store.flush();
+      await db.close();
       await rm(dir, { recursive: true, force: true });
     }
   });
