@@ -1517,9 +1517,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOutdoorAir with terminals for a live outdoor-air system.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -7540,6 +7540,8 @@ export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_on
 /** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
 export interface ReconciliationRequest {
   readonly markReviewed?: boolean;
+  readonly unlink?: boolean;
+  readonly includeDependencies?: boolean;
   readonly source: string;
   readonly revision?: number;
   readonly destination?: number;
@@ -7677,8 +7679,8 @@ export interface BranchRebaseFromMainSpec { readonly summary?: string; readonly 
 export interface BranchRebaseSpec { readonly onto?: "parent" | "main"; readonly summary?: string; readonly resolutions?: readonly BranchRebaseResolution[] }
 /** branches.mergeInto: source (default: current branch) into target, by id or exact name. target is never "main" (use branches.proposeMerge). ours = target, theirs = source; ours on a whole element also keeps the target's copy of an element without a conflict (e.g. one locked on the target: a locked_on_target conflict). A single group may keep explicit target ids, up to ${MAX_MERGE_INTO_CHOICES} total choices including ordinary entries. */
 export interface BranchMergeIntoSpec { readonly source?: string; readonly target: string; readonly summary?: string; readonly resolutions?: readonly (BranchRebaseResolution | { readonly choose: "ours"; readonly elementIds: readonly string[] })[]; readonly includeIds?: readonly string[]; readonly closeSource?: boolean }
-/** branches.approvals / branches.setApprovals: "each_step" (default) asks for approval. "none" allows unattended agent work on verified development branches, including comments with pictures on their own pull requests. Main and requests for review always ask unless matched by branches.setReviewRules. */
-export type BranchApprovals = "each_step" | "none";
+/** branches.approvals / branches.setApprovals: "each_step" (default) asks for approval. "none" allows unattended agent work on verified development branches, including comments with pictures on their own pull requests. "none_including_merges" also covers explicit proposals and approvals from the active development branch into Main subject to merge access and protection rules. Direct Main edits still ask. */
+export type BranchApprovals = "each_step" | "none" | "none_including_merges";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.reviewRules / branches.setReviewRules (#4417): independent rule on Main listing source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically without a separate confirmation. Empty on unconfigured models (ask every time). Never allows unattended edits or approves/lands a merge. */
 export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[] }
@@ -27932,6 +27934,7 @@ export type InterzonePlan = { readonly refused: string } | {
 export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
   readonly withRadiation?: boolean;
+  readonly withOutdoorAir?: boolean;
   readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;

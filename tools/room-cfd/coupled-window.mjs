@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { reviewOutdoorAir } from "./outdoor-air.mjs";
 import { checkHVAC, checkLiveCase, hvacBalance, hvacReport } from "./live-hvac.mjs";
 import { JetRangeError, jetAtFlow } from "./jet-profile.mjs";
 import { examineExchange } from "./surface-exchange.mjs";
@@ -85,6 +86,7 @@ export async function solveWindow({model,weather,dimensionsM,spec,originM,occupi
     maxCellM:number.positive(),substeps:z.int().min(1).max(2000)}).parse(spec);
   const { start, intervals, substeps, maxCellM } = spec;
   checkLiveCase(liveHVAC,terminals,jets);
+  reviewOutdoorAir(spec,liveHVAC,model);
   const terminalLoads = terminals === undefined || liveHVAC ? undefined : [];
   const native = Array(intervals).fill(null);
   const parent = await replay(model,start,native,weather,signal,terminalLoads && native,liveHVAC);

@@ -2048,7 +2048,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -2064,6 +2064,7 @@ export default defineScript({
   parameters: {
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
+    withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
@@ -2072,13 +2073,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withLiveJets, withRadiation, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withLiveJets, withRadiation, withTerminals,
     }));
   },
 });
@@ -16907,11 +16908,14 @@ export default defineScript({
     ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, markReviewed: true,
     }));
+    ctx.report("Preview stopping personal tracking", branches.reconcileModel(ctx, destination, {
+      source, destination: 12, unlink: true,
+    }));
     ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
     }));
     ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
-      source, revision: 7, destination: 12, name: "Survey review",
+      source, revision: 7, destination: 12, name: "Survey review", includeDependencies: true,
       choices: [
         { id: "datum", action: "keep", target: "level-1" },
         { id: "screen", action: "adopt" },
@@ -38497,7 +38501,7 @@ export default defineScript({
 
 ## Branch approval rule
 
-Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; "each_step" asks, as on Main. Main always asks.
+Inspect the model’s branch approval rule or set it as the owner on Main. The default each_step requires confirmation. The none option permits unattended edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests. The none_including_merges option also permits authorized proposals and approvals into Main subject to merge protections.
 
 Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-approval-rule.ts`](../../packages/bim-script/examples/branch-approval-rule.ts).
 
@@ -38508,10 +38512,11 @@ Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant c
  * By default a person approves every step. On Main a model manager may
  * enable unattended agent work for all authorized editors on all verified
  * development branches. This includes edits of any size, deletes, merges
- * into the active development branch and rebases. The preview then says
- * `lands_without_approval`. Main still requires a person’s approval.
- * Sign-offs and locks, library writes, file exports, `branches.proposeMerge`
- * and `branches.close` ask every time whatever the rule.
+ * into the active development branch and rebases. Only `none_including_merges`
+ * also permits explicit merge proposals and approvals from the current open
+ * development branch into Main. Agents still need merge access and must
+ * satisfy required reviews, protections and revision checks. The hosted
+ * preview reports `lands_without_approval`. Direct edits to Main always ask.
  *
  * Step "inspect" (the default) reports the rule. Step "set" is for the model's
  * owner, on Main: it previews setting the rule to `approvals`, a person
@@ -38540,15 +38545,21 @@ export default defineScript({
       type: "choice", label: "Branches", default: "each_step",
       choices: [
         { value: "each_step", label: "Ask a person at each step (default)" },
-        { value: "none", label: "Allow unattended edits, deletes, merges and rebases on all eligible development branches" },
+        { value: "none", label: "Allow unattended work on eligible development branches" },
+        { value: "none_including_merges", label: "Also allow unattended merge proposals and approvals into Main" },
       ],
     },
   },
   run(ctx, { step, approvals }) {
-    const rule = approvals === "none" ? "none" : "each_step";
+    const meanings = {
+      each_step: "Ask for approval at each step",
+      none: "Allow unattended work on eligible development branches",
+      none_including_merges: "Allow unattended development branch work and authorized merge proposals and approvals into Main",
+    };
     if (step === "set") {
+      const rule = approvals === "none" || approvals === "none_including_merges" ? approvals : "each_step";
       branches.setApprovals(ctx, { approvals: rule });
-      ctx.label(rule === "none" ? "Allow unattended work on all eligible development branches" : "Branches: ask at each step");
+      ctx.label(meanings[rule]);
       return;
     }
     const current = branches.approvals(ctx);
@@ -38556,9 +38567,7 @@ export default defineScript({
       approvals: current,
       on: branches.current(ctx)?.name ?? "Main",
       scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
-      meaning: current === "none"
-        ? "Unattended agent work is enabled on eligible development branches, including deletes, merges and rebases. Main always asks."
-        : "Every agent result on a branch asks a person, as on Main.",
+      meaning: meanings[current],
     });
   },
 });
@@ -38575,7 +38584,8 @@ Run it: `npm run example -- branch-review-rules`, or paste it to an assistant co
  * Automatic branch review submissions and updates (#4417).
  *
  * By default every `branches.proposeMerge` asks a person for confirmation,
- * even if unattended edits were enabled via `branches.setApprovals`. On Main
+ * including under `none`. The separate `none_including_merges` mode permits
+ * authorized explicit proposals and approvals into Main. On Main
  * a model manager can set an independent rule listing source branch names or
  * glob patterns (`*` and `?`) that may submit and update merge reviews
  * automatically.
@@ -38589,7 +38599,7 @@ Run it: `npm run example -- branch-review-rules`, or paste it to an assistant co
  * Main all stay strictly enforced.
  *
  * Step "inspect" (the default) reports Main's rule. Step "set" configures
- * `patterns` (comma-separated, or blank to restore asking every time) on Main.
+ * `patterns` (comma-separated, or blank to clear patterns) on Main.
  *
  * Read-only start: npm run example -- branch-review-rules
  */
@@ -38611,7 +38621,7 @@ export default defineScript({
     },
     patterns: {
       type: "text",
-      label: "Branch names or patterns (comma-separated; blank asks every time)",
+      label: "Branch names or patterns (comma-separated; blank clears patterns)",
       default: "agent/*, option-*",
     },
   },
@@ -38625,7 +38635,7 @@ export default defineScript({
       ctx.label(
         parsed.length > 0
           ? `Allow automatic review submissions for ${parsed.join(", ")}`
-          : "Require confirmation for every branch review submission",
+          : "Clear automatic review submission patterns",
       );
       return;
     }
@@ -38638,7 +38648,7 @@ export default defineScript({
       editApprovals: branches.approvals(ctx),
       meaning: rules.autoSubmitBranches.length > 0
         ? `Matching open development branches (${rules.autoSubmitBranches.join(", ")}) may submit and update reviews automatically. Approving or landing a merge still requires a separate decision.`
-        : "Every review submission asks for confirmation (default).",
+        : "No automatic submissions by branch name. Check the branch approval rule for explicit proposals into Main.",
     });
   },
 });
