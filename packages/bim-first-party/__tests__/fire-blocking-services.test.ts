@@ -114,6 +114,23 @@ describe("services through fireblocked framing", () => {
     const wall = found(m).find((f) => f.elementIds.includes(id) && f.message.includes("plate"))!;
     expect(wall.message).toMatch(/top plate of a stud wall, rated 1 HR: it needs a listed penetration firestop, not fireblocking$/);
   });
+  it("reads a rating as hours, as part of an hour, or from the wall's type, and a note clears none of them", async () => {
+    let id = "";
+    const m = await run(house, (ctx) => { id = pipe(ctx, "a", 2.6); fire(ctx, { decisions: [{ at: `service:${id}`, do: "noted", note: "fire caulk", source: "test" }] }, ids.fb); });
+    const plate = (x: ModelState) => found(x, [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("plate")).map((f) => /rated ([^:]+):/.exec(f.message)?.[1]);
+    const own = (values: object) => apply(m, [{ type: "set_element_values", elementIds: [ids.south!], values } as Command]);
+    expect(plate(m)).toEqual([]);
+    expect([{ "arch.fire_resistance": 1 }, { "arch.fire_resistance": 0.5 }, { "arch.fire_resistance": "0.5 HR" }, { "arch.fire_rating": "45 min" }].map((v) => plate(own(v)))).toEqual([["1 hour"], ["0.5 hour"], ["0.5 HR"], ["45 min"]]);
+    expect([{ "arch.fire_resistance": 0 }, { "arch.fire_resistance": "NR" }, { "arch.fire_resistance": "0 HR" }, { "arch.fire_rating": "non-rated" }].map((v) => plate(own(v)))).toEqual([[], [], [], []]);
+    const typed = apply(m, [
+      { type: "create_element_type", typeId: "wt-1h", name: "1 hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } } as Command,
+      { type: "set_element_type", elementIds: [ids.south!], typeId: "wt-1h" } as Command,
+    ]);
+    expect(plate(typed)).toEqual(["1 hour"]);
+    expect(plate(own({ "arch.fire_resistance": "old entry", "arch.fire_rating": "2 hours" }))).toEqual(["2 hours"]);
+    const override = apply(typed, [{ type: "set_element_values", elementIds: [ids.south!], values: { "arch.fire_rating": "45 min" } } as Command]);
+    expect(plate(override)).toEqual(["1 hour"]);
+  });
 });
 
 describe("services through the lining under a stair, a rated wall and a chimney's clearance", () => {
@@ -169,6 +186,8 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 1, permits: { host: "wall" as "wall" | "floor", constructions: ["wood joists"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "either" as const }, built: { construction: "wood joists" }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
     expect(await floor({ assemblies: [listed] })).toEqual([expect.stringMatching(/listed for a wall, not a floor/)]);
     expect(await floor({ assemblies: [{ ...listed, permits: { ...listed.permits, host: "floor" } }] })).toEqual([]);
+    // One listing for the pipe in walls, and its own for this floor.
+    expect(await floor({ assemblies: [listed, { ...listed, id: "F2", covers: [`${id}@${slab.id}`], permits: { ...listed.permits, host: "floor" } }] })).toEqual([]);
   });
   it("asks about a duct or pipe inside a chimney's clearance", async () => {
     let id = "";
@@ -177,6 +196,10 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     const near = async (clear: number) => found(await run(m, (ctx) => { fire(ctx, chimney(clear), ids.fb); }), [SERVICES]).filter((f) => f.elementIds.includes(id)).map((f) => f.message);
     expect(await near(1)).toEqual([]);
     expect(await near(4)).toEqual([expect.stringMatching(/stands inside the clearance round chimney CH/)]);
+    // How its opening is sealed doesn't answer that. A note at the clearance itself does.
+    const noted = async (at: string) => found(await run(m, (ctx) => { fire(ctx, { ...chimney(4), decisions: [{ at, do: "noted", note: "as stated", source: "test" }] }, ids.fb); }), [SERVICES]).filter((f) => f.elementIds.includes(id));
+    expect(await noted(`service:${id}`)).toHaveLength(1);
+    expect(await noted(`service:${id}@chimney:CH/clearance`)).toEqual([]);
   });
 });
 

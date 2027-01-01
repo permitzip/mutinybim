@@ -64,11 +64,28 @@ function sourceText(value: string) {
   return value;
 }
 
+/** Which saved model the study read. Any edit to the model changes these, so they aren't the sheet's own content. */
+function receiptNotes(result:Pick<ReturnType<typeof liveBalance>,"systemId"|"revision"|"receipt">, widest = false) {
+  const { snapshotDigest,studyDigest,resultDigest } = result.receipt;
+  const prefixes = [snapshotDigest,studyDigest,resultDigest].map(d=>d.slice(0,23));
+  return [
+    {mark:"R",text:"System "+result.systemId+" rev "+(widest ? "0".repeat(10) : result.revision)+". Receipt prefixes for snapshot, request, result:"},
+    // "d" is as wide as any hexadecimal digit, in capitals too.
+    {mark:"D",text:prefixes.map(d=>widest ? d.replace(/:.*$/,rest=>":"+"d".repeat(rest.length-1)) : d).join(" / ")},
+  ];
+}
+
+function studyForm(model:Pick<ModelState,"elements">, study:ReturnType<typeof withStudyNote>, rows:Parameters<typeof forms.listForm>[2], result:ReturnType<typeof liveBalance>) {
+  const { paper, receiptStart } = study;
+  const widest = receiptNotes(result,true);
+  const provenance = Object.fromEntries(widest.map((n, i) => [receiptStart + i, `[${n.mark}] ${n.text}`]));
+  return forms.fitSingleLineList({ ...forms.listForm(model,paper,rows,result.systemId),provenance },paper);
+}
+
 function withStudyNote(def: FormScheduleDefinition, title: string, result:ReturnType<typeof liveBalance>, u:ReturnType<typeof formUnits>) {
   const notes = def.template.notes.filter(n => !(n.mark === "S" && n.text === legacyOutlet) && !(n.mark === "K" && n.text === legacyFitting));
-  const { snapshotDigest,studyDigest,resultDigest } = result.receipt;
-  notes.push({mark:"R",text:"System "+result.systemId+" rev "+result.revision+". Receipt prefixes for snapshot, request, result:"});
-  notes.push({mark:"D",text:[snapshotDigest,studyDigest,resultDigest].map(d=>d.slice(0,23)).join(" / ")});
+  const receiptStart = notes.length;
+  notes.push(...receiptNotes(result));
   const { supplyCurve:curve, junctions } = result.audit;
   const omitted = junctions.filter(j => j.loss === "tee loss omitted").length;
   const scope = !junctions.length ? "No tees." : !omitted ? "Tee losses included." :
@@ -90,7 +107,7 @@ function withStudyNote(def: FormScheduleDefinition, title: string, result:Return
       notes.push({mark:"P",text:answer});
     }
   }
-  return { ...def,template:{ ...def.template,title,notes } };
+  return { paper: { ...def,template:{ ...def.template,title,notes } }, receiptStart };
 }
 
 // Subject lists can use elements alone. Both calculations need the complete connection graph.
@@ -145,7 +162,7 @@ export const FP_BALANCED: FormScheduleDef = {
         return { ids:[h.id,row.runId], value:(path: string) => values[path] ?? "" };
       });
       const paper = withStudyNote(u.columns(def,FP_BALANCED),outletTitle,result,u);
-      return forms.fitSingleLineList(forms.listForm(model,paper,rows,result.systemId),paper);
+      return studyForm(model,paper,rows,result);
     } catch (err) {
       return forms.empty(def,outletTitle,err instanceof Error ? err.message : "Invalid wet tree");
     }
@@ -190,7 +207,7 @@ export const FP_LOSSES: FormScheduleDef = {
         rows.push({ids:[tee.id,row.runId,tee.markerId],value:(path:string)=>values[path] ?? ""});
       }
       const paper = withStudyNote(u.columns(def,FP_LOSSES),fittingTitle,result,u);
-      return forms.fitSingleLineList(forms.listForm(model,paper,rows,result.systemId),paper);
+      return studyForm(model,paper,rows,result);
     } catch (err) {
       return forms.empty(def,fittingTitle,err instanceof Error ? err.message : "Invalid fitting data");
     }
