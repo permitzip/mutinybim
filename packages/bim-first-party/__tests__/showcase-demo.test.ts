@@ -588,6 +588,12 @@ describe("createShowcaseDemoModel", () => {
     expect(branch.s + branch.half).toBeCloseTo(layout.hi, 1);
     expect(hostedSlidePlan(layout)).toEqual({ ok: true, slides: [] });
 
+    // The 8" drain falls 1/16" per ft (4.427 mm over 850 mm), which is accepted.
+    const large = model.elements["p001-dwv-large-s1"];
+    if (large?.kind !== "run_segment") throw new Error("Missing the P-001 8 in. drain");
+    expect(large.start.z - large.end.z).toBeCloseTo(4.427, 2);
+    expect(validateModel(model).filter((i) => i.elementIds.includes(large.id))).toEqual([]);
+
     const viewport = model.elements["vp-p001-dwv-rules"];
     expect(viewport?.kind === "viewport" && viewport.sheetId).toBe("sheet-p001");
     const proof = sheetProof(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
@@ -3162,7 +3168,7 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("LAYERS KEPT FROM THE IFC FILE");
       } else if (sh.number === "G-919") {
-        // One small plan (three pipes) beside each pipe's choice read from the model and the note.
+        // One small plan (five pipes and an elbow) beside each pipe's choice read from the model and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WHAT EACH PIPE CAME IN AS");
       } else if (sh.number === "A-106") {
