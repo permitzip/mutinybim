@@ -1,5 +1,5 @@
 import type { Slab } from "@permitzip/bim-kernel";
-import { PAD_SHARE, type SlabLink } from "./building-floors";
+import { lowestOf, PAD_SHARE, type SlabLink } from "./building-floors";
 
 // The least area a building can have while damaged records hide which of its slabs are floors, pads or roof decks.
 
@@ -247,19 +247,19 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
   };
 
   const rest = open.reduce<Sizes>((sum, { slab }) => { const size = sizesOf(slab).now; return [sum[0] - size[0], sum[1] - size[1]]; }, now);
-  const lowestOf = (sums: Sums): number => Math.min(...[...sums.values()].flatMap(([floors, pads, isChanged, rooms, as, isTied]) => {
+  const leastIn = (sums: Sums): number => lowestOf([...sums.values()].flatMap(([floors, pads, isChanged, rooms, as, isTied]) => {
     if (!isChanged) return [];
     const [building, others] = totalOf(rest[0] + floors, rest[1] + pads, rooms, isTied || isCoarse ? undefined : sortedAs(as));
     return [isCoarse ? building + others - roundingSqFt : rounded(building) + rounded(others)];
   }));
   const exact = search(open, new Map());
-  if (steps <= MAX_STEPS) return Math.min(before, lowestOf(exact));
+  if (steps <= MAX_STEPS) return Math.min(before, leastIn(exact));
   // Too many different sums: keep only the smallest ones, and allow for their rounding.
   isCoarse = true;
   steps = 0;
   solved.clear();
   const coarse = search(open, new Map());
-  if (steps <= MAX_STEPS) return Math.min(before, Math.max(0, lowestOf(coarse)));
+  if (steps <= MAX_STEPS) return Math.min(before, Math.max(0, leastIn(coarse)));
   // Too many to try: no total is further under the least sum than rounding takes it.
   return Math.min(before, Math.max(0, rest[0] + rest[1] + leastApart() + lostSqFt - roundingSqFt));
 }

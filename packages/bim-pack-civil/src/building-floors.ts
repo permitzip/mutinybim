@@ -143,6 +143,10 @@ const OVERLAP_SPLITS = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1];
 /** Where an outside corner is tried, as shares of the distance between the corners beside it: along that line and out from it. */
 const OUTSIDE_CORNERS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].flatMap((on) => [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 1, 2].map((out) => [on, out] as const));
 
+/** The lowest and the highest of a list of any length: `Math.min(...list)` runs out of stack on a long one. */
+export const lowestOf = (values: readonly number[]): number => values.reduce((a, b) => Math.min(a, b), Infinity);
+export const highestOf = (values: readonly number[]): number => values.reduce((a, b) => Math.max(a, b), -Infinity);
+
 const areaOf = (rings: Pieces): number => rings.reduce((sum, ring) => sum + Math.abs(signedPolygonArea(ring)), 0);
 
 /** What a convex piece shares with another. */
@@ -318,13 +322,11 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   const isIn = (): boolean => {
     const lost = lostCorner(slab.outline);
     if (lost === "anything") return false;
-    const isLeft = pointInOutline(p, slab.outline.filter(hasCoordinates));
-    // The side between the corners beside the lost one ran through the slab, so a point on it was covered. That is the middle of a slab under an equal one.
-    // At either end it is on the slab's own corner, which can be in or out.
-    if (lost === "nothing") {
-      const side = limitsOf(slab.outline)?.side ?? [];
-      return !side.some((end) => Math.hypot(p.x - end.x, p.y - end.y) <= SAME_HEIGHT_MM) && (isLeft || distanceToOutline(p, side) <= SAME_HEIGHT_MM);
-    }
+    const isLeft = pointInOutline(p, slab.outline.filter(hasCoordinates)), side = limitsOf(slab.outline)?.side ?? [];
+    // On a corner beside the lost one, the lost one decides whether the point is in or out.
+    if (side.some((end) => Math.hypot(p.x - end.x, p.y - end.y) <= SAME_HEIGHT_MM)) return false;
+    // The side between those two ran through the slab, so a point on it was covered. That is the middle of a slab under an equal one.
+    if (lost === "nothing") return isLeft || distanceToOutline(p, side) <= SAME_HEIGHT_MM;
     if (!isLeft) return false;
     // An inside corner just past the point leaves it out, if the outline can reach there at all. Past it is between its directions from the two corners beside the lost one.
     const on = lost.along(p), up = Math.max(0, lost.deep(p)), before = Math.hypot(on, up) || 1, after = Math.hypot(on - lost.length, up) || 1;
@@ -385,7 +387,7 @@ function coverable(pieces: Pieces, stored: unknown): Pieces {
   // What is left can also run past the line between the lost corner's neighbours. Count that part once.
   return pieces.flatMap((piece) => {
     const behind = clipConvexHalfPlane(piece, (p) => -beyond(p));
-    return [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...limits.left.pieces.map((q) => clipTo(behind, q))];
+    return [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...limits.left.pieces.map((q) => clipTo(behind, q))].filter((ring) => ring.length > 2);
   });
 }
 
@@ -448,7 +450,7 @@ function beside(a: readonly Vec2[], b: readonly Vec2[]): boolean {
 function besideBox(outline: readonly Vec2[], points: readonly Vec2[]): boolean {
   const gap = (of: (p: Vec2) => number): number => {
     const [a, b] = [outline.map(of), points.map(of)];
-    return Math.max(0, Math.min(...a) - Math.max(...b), Math.min(...b) - Math.max(...a));
+    return Math.max(0, lowestOf(a) - highestOf(b), lowestOf(b) - highestOf(a));
   };
   return points.length > 0 && Math.hypot(gap((p) => p.x), gap((p) => p.y)) <= PAD_REACH_MM;
 }
@@ -494,7 +496,7 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
   if (!limits) return undefined;
   const corners: readonly unknown[] = Array.isArray(stored) ? Array.from<unknown>(stored) : [];
   const at = corners.findIndex((c) => !hasCoordinates(c)), { outline } = limits.left;
-  const sizeOf = (of: (p: Vec2) => number): number => Math.max(...outline.map(of)) - Math.min(...outline.map(of));
+  const sizeOf = (of: (p: Vec2) => number): number => highestOf(outline.map(of)) - lowestOf(outline.map(of));
   const size = Math.max(sizeOf((p) => p.x), sizeOf((p) => p.y)), [a, b] = limits.side;
   const steps = [...LOST_STEPS.map((s) => -s).reverse(), 0, ...LOST_STEPS].map((s) => s * size);
   const rows = steps.map((dy) => steps.map((dx): { readonly middle: Vec2; readonly nearly: readonly Vec2[] } | undefined => {
@@ -511,7 +513,7 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
     if (known.length === 0) return [];
     // Between the four places tried, it can lie a little outside them.
     const range = (of: (p: Vec2) => number): readonly [number, number] => {
-      const at = known.map((p) => of(p.middle)), low = Math.min(...at), high = Math.max(...at), spare = (high - low) / 4 + size / 100, nearly = known.flatMap((p) => p.nearly.map(of));
+      const at = known.map((p) => of(p.middle)), low = lowestOf(at), high = highestOf(at), spare = (high - low) / 4 + size / 100, nearly = known.flatMap((p) => p.nearly.map(of));
       return [Math.min(low - spare, ...nearly), Math.max(high + spare, ...nearly)];
     };
     const [west, east] = range((p) => p.x), [south, north] = range((p) => p.y);
@@ -523,7 +525,7 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
 const holding = (pieces: Pieces, middles: readonly Box[] | undefined): Pieces => !middles ? pieces : pieces.flatMap((piece) => {
   if (piece.length < 3) return [];
   const [x, y] = [piece.map((p) => p.x), piece.map((p) => p.y)];
-  const box = { west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
+  const box = { west: lowestOf(x), east: highestOf(x), south: lowestOf(y), north: highestOf(y) };
   return middles.filter((m) => m.west < box.east && m.east > box.west && m.south < box.north && m.north > box.south)
     .map(({ west, east, south, north }) => clipTo(piece, [{ x: west, y: south }, { x: east, y: south }, { x: east, y: north }, { x: west, y: north }]));
 });
@@ -599,15 +601,52 @@ interface Climb {
 /** The climb to one thing, for a plane that rises by `slope` per mm in plan x and y. */
 type Reach = (slope: Vec2) => Climb;
 
+/** How many steps `widestAcross` takes a slope in. */
+const SLOPE_STEPS = 1e6;
+
+/**
+ * The most that some convex pieces measure across a slope at one height, mm. One pass up the slope: each side adds or takes away where it is across, from
+ * its lower end to its upper one. Ends within a step of each other count as level, so two pieces that meet are never both counted there.
+ */
+function widestAcross(pieces: Pieces, slope: Vec2, lowest: number, highest: number): number {
+  const size = Math.hypot(slope.x, slope.y), stepsPerMm = SLOPE_STEPS / (highest - lowest);
+  /** Where the width changes, as `base + steepness * step`. */
+  const changes: { readonly step: number; readonly isEnd: boolean; readonly base: number; readonly steepness: number }[] = [];
+  for (const piece of pieces) {
+    const [first] = piece, turn = Math.sign(signedPolygonArea(piece));
+    if (!first) continue;
+    const ends = piece.map((p) => ({ step: Math.round((p.x * slope.x + p.y * slope.y - lowest) * stepsPerMm), across: (turn * ((p.y - first.y) * slope.x - (p.x - first.x) * slope.y)) / size }));
+    ends.forEach((a, i) => {
+      const b = ends[(i + 1) % ends.length] ?? a;
+      if (a.step === b.step) return;
+      const steepness = (b.across - a.across) / (b.step - a.step), base = a.across - steepness * a.step, isUp = b.step > a.step;
+      const added = isUp ? { base: -base, steepness: -steepness } : { base, steepness };
+      changes.push({ step: Math.min(a.step, b.step), isEnd: false, ...added }, { step: Math.max(a.step, b.step), isEnd: true, base: -added.base, steepness: -added.steepness });
+    });
+  }
+  changes.sort((a, b) => a.step - b.step || Number(b.isEnd) - Number(a.isEnd));
+  let widest = 0, base = 0, steepness = 0;
+  changes.forEach((change, i) => {
+    const { step } = change, before = changes[i - 1], after = changes[i + 1];
+    // Just below a height, before anything ends there, and just above it, once all that starts there has.
+    if (before?.step !== step) widest = Math.max(widest, base + steepness * step);
+    base += change.base;
+    steepness += change.steepness;
+    if (after?.step !== step) widest = Math.max(widest, base + steepness * step);
+  });
+  return widest;
+}
+
 /** To overlap an area by more than `MIN_OVERLAP_MM2`, or false when it is smaller. */
 const toOverlap = (pieces: Pieces): Reach | false => areaOf(pieces) > MIN_OVERLAP_MM2 && ((slope) => {
   const rise = (p: Vec2): number => p.x * slope.x + p.y * slope.y;
-  /** The area between two heights on the slope. */
-  const between = (low: number, high: number): number => pieces.reduce((sum, piece) =>
-    sum + Math.abs(signedPolygonArea(clipConvexHalfPlane(clipConvexHalfPlane(piece, (p) => rise(p) - low), (p) => high - rise(p)))), 0);
-  const heights = pieces.flatMap((piece) => piece.map(rise));
-  const lowest = Math.min(...heights);
-  const highest = Math.max(...heights);
+  const sized = pieces.filter((piece) => piece.length > 2).map((piece) => {
+    const heights = piece.map(rise);
+    return { piece, areaMm2: areaOf([piece]), low: lowestOf(heights), high: highestOf(heights) };
+  });
+  const lowest = lowestOf(sized.map(({ low }) => low)), highest = highestOf(sized.map(({ high }) => high));
+  const below = (to: number): number => sized.reduce((sum, { piece, areaMm2, low, high }) => sum + (high <= to ? areaMm2 : low >= to ? 0 : areaOf([clipConvexHalfPlane(piece, (p) => to - rise(p))])), 0);
+  const above = (from: number): number => sized.reduce((sum, { piece, areaMm2, low, high }) => sum + (low >= from ? areaMm2 : high <= from ? 0 : areaOf([clipConvexHalfPlane(piece, (p) => rise(p) - from)])), 0);
   /** How far in from one end the area passes the smallest overlap. */
   const depth = (area: (depth: number) => number): number => {
     let short = 0;
@@ -619,10 +658,10 @@ const toOverlap = (pieces: Pieces): Reach | false => areaOf(pieces) > MIN_OVERLA
     }
     return short;
   };
-  // The widest place is at a corner, so a thin slice on each side of every corner gives the most area a climb can cover.
-  const slice = (highest - lowest) * 1e-6;
-  const most = Math.max(...heights.flatMap((h) => [between(h - slice, h), between(h, h + slice)])) / slice;
-  return { to: lowest + depth((d) => between(lowest, lowest + d)), from: highest - depth((d) => between(highest - d, highest)), span: MIN_OVERLAP_MM2 / most };
+  return {
+    to: lowest + depth((d) => below(lowest + d)), from: highest - depth((d) => above(highest - d)),
+    span: highest > lowest ? (MIN_OVERLAP_MM2 * Math.hypot(slope.x, slope.y)) / widestAcross(sized.map(({ piece }) => piece), slope, lowest, highest) : 0,
+  };
 });
 
 /** To have a wall stand on it at two of these points, by `runsOver`, or false when there is no second one. */
@@ -636,14 +675,14 @@ const toCarry = (points: readonly Vec2[]): Reach | false => points.length > 1 &&
 /** To have its middle in an area, or false when there is none. */
 const toEnter = (pieces: Pieces): Reach | false => areaOf(pieces) > 1 && ((slope) => {
   const heights = pieces.flatMap((piece) => piece.map((p) => p.x * slope.x + p.y * slope.y));
-  return { to: Math.min(...heights), from: Math.max(...heights), span: 0 };
+  return { to: lowestOf(heights), from: highestOf(heights), span: 0 };
 });
 
 /** To come within a pad's reach of these points, or false when there are none. */
 const toNeighbour = (points: readonly Vec2[]): Reach | false => points.length > 0 && ((slope) => {
   const heights = points.map((p) => p.x * slope.x + p.y * slope.y);
   const reach = PAD_REACH_MM * Math.hypot(slope.x, slope.y);
-  return { to: Math.min(...heights) - reach, from: Math.max(...heights) + reach, span: 0 };
+  return { to: lowestOf(heights) - reach, from: highestOf(heights) + reach, span: 0 };
 });
 
 /** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. `reach` takes a damaged slab's stored outline, and gives false when that could not. Undefined, or without it, where the use is can't be read. */
@@ -765,7 +804,7 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
   };
   const groups = joinedWalls(elements, walls).map((group) => {
     const [x, y] = [group.flatMap((w) => [w.a.x, w.b.x]), group.flatMap((w) => [w.a.y, w.b.y])];
-    return { group, west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
+    return { group, west: lowestOf(x), east: highestOf(x), south: lowestOf(y), north: highestOf(y) };
   });
   // The room finder leaves out a hall round a core. Without the walls that stand free inside it, it finds the hall too.
   const found = [...roomsOf(walls), ...groups.flatMap((g) => {
@@ -777,7 +816,7 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
   const isMixed = Object.values(elements).some((el) => el && !ids.has(el.id) && readOr(() => (boundingElementRow(el.kind)?.segments(el, elements, levelId).length ?? 0) > 0, true));
   const rooms: Pick<Found, "outline" | "centre">[] = isMixed ? [] : found;
   // Nothing outside all of these walls is between them.
-  const extent = { west: Math.min(...groups.map((g) => g.west)), east: Math.max(...groups.map((g) => g.east)), south: Math.min(...groups.map((g) => g.south)), north: Math.max(...groups.map((g) => g.north)) };
+  const extent = { west: lowestOf(groups.map((g) => g.west)), east: highestOf(groups.map((g) => g.east)), south: lowestOf(groups.map((g) => g.south)), north: highestOf(groups.map((g) => g.north)) };
   if (isMixed) for (const { outline, centre } of [...found, ...noted(roomsOnLevel())]) for (const p of [centre, ...besideSides(outline)]) {
     if (p.x < extent.west || p.x > extent.east || p.y < extent.south || p.y > extent.north || rooms.some((room) => pointInOutline(p, room.outline))) continue;
     const loop = loopFrom(p);
@@ -815,8 +854,8 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
  */
 function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonly Pick<Lost, "slab" | "top">[]): Use[] {
   const canReach = (near: readonly StoreyWall[], fromMm: number, toMm: number): boolean => {
-    const margin = 1_000 + Math.max(...near.map((w) => halfThickness(all, w))), [x, y] = [near.flatMap((w) => [w.a.x, w.b.x]), near.flatMap((w) => [w.a.y, w.b.y])];
-    const [west, east, south, north] = [Math.min(...x) - margin, Math.max(...x) + margin, Math.min(...y) - margin, Math.max(...y) + margin];
+    const margin = 1_000 + highestOf(near.map((w) => halfThickness(all, w))), [x, y] = [near.flatMap((w) => [w.a.x, w.b.x]), near.flatMap((w) => [w.a.y, w.b.y])];
+    const [west, east, south, north] = [lowestOf(x) - margin, highestOf(x) + margin, lowestOf(y) - margin, highestOf(y) + margin];
     const round = [{ x: west, y: south }, { x: east, y: south }, { x: east, y: north }, { x: west, y: north }];
     return lost.some(({ slab, top }) => {
       const lowestMm = top.lowestMm();
@@ -901,7 +940,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
         if (!limits || !beyond) return Infinity;
         // The lost corner and the two beside it make a triangle. It is largest with that corner as far out as the sides and the rise let it be.
         const rise = (p: Vec2): number => p.x * slope.x + p.y * slope.y, most = 2 * (topMm - edgeMm + SAME_HEIGHT_MM);
-        const room = [...beside, (p: Vec2) => Math.min(...own) + most - rise(p), (p: Vec2) => rise(p) - Math.max(...own) + most].reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), siteAround(limits.side[0]));
+        const room = [...beside, (p: Vec2) => lowestOf(own) + most - rise(p), (p: Vec2) => rise(p) - highestOf(own) + most].reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), siteAround(limits.side[0]));
         const [a, b] = limits.side;
         return limits.left.areaMm2 + (Math.hypot(b.x - a.x, b.y - a.y) * Math.max(0, ...room.map(beyond))) / 2;
       },

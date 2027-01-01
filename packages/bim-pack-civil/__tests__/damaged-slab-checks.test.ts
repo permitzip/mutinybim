@@ -2032,3 +2032,40 @@ it("keeps the conflicts of a deck that a damaged roof surely covers, also beside
   // A roof that may have left the deck open still leaves them in doubt.
   expect(outcome(bothStoredAs(roomLost, "top", over.with(1, {} as Vec2))).found).not.toMatch(/setback|easement/);
 });
+
+it("leaves the conflicts of a deck open when its middle is on the corner beside the one a U-shaped roof lost", () => {
+  const P = SITE_LAYOUT_PARAM, plan = [[0, 0], [10_000, 0], [10_000, 10_000], [7_000, 10_000], [7_000, 3_000], [3_000, 3_000], [3_000, 10_000], [0, 10_000]].map(([x = 0, y = 0]) => ({ x, y }));
+  const lot = smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 }, { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([1_700, 1_700], [4_300, 4_300]) }] },
+    slab("pit", [1_500, 1_500], [4_500, 4_500], { levelId: "B" }), slab("deck", [1_000, 1_000], [5_000, 5_000]), slab("wing", [12_000, 0], [14_000, 2_000]), slab("top", [0, 0], [10_000, 10_000], { levelId: "L2" }),
+    zone("ease", SITE_LAYOUT_CLASS.easement, [3_000, 3_000], [4_000, 4_000]), zone("yard", SITE_LAYOUT_CLASS.setback, [4_000, -2_000], [17_000, 8_000]),
+    { type: "set_element_values", elementIds: [asElementId("lot")], values: { [P.maxFar]: 0.04, [P.maxImperviousPct]: 3, [P.minOpenSpacePct]: 97 } });
+  const roof = (outline: unknown) => store(withBounds(lot, "lot", box([-5_000, -3_000], [25_000, 12_000])), "top", () => ({ role: "roof", outline }));
+  expect(outcome(roof(plan)).found).not.toMatch(/setback|easement/);
+  expect(outcome(roof(plan.with(4, {} as Vec2))).found).not.toMatch(/setback|easement/);
+});
+
+describe("a damaged sloped slab with a very detailed outline", () => {
+  const sloped = (ring: readonly Vec2[], lostAt: number, upper: readonly Vec2[], ...rooms: Command[]): ModelState => {
+    const { x, y } = ring.reduce((a, p) => ({ x: Math.max(a.x, p.x), y: Math.max(a.y, p.y) }));
+    const model = bothStoredAs(build(slab("low", [0, 0], [x, y]), slab("top", [0, 0], [x, y], { levelId: "L2" }), ...rooms), "top", upper), outline = ring.with(lostAt, {} as Vec2);
+    return store(model, "low", (el) => ({ outline, placement: { ...el.placement, outline, slope: { rise: 0.02, directionDeg: 0 } } }));
+  };
+  const floorsOf = (model: ModelState) => withPackSet(SET, () => buildingSlabs(model)).floors.map(({ id }) => id);
+
+  it("is read quickly when one side curves", () => {
+    const bay = Array.from({ length: 501 }, (_, i) => ({ x: Math.round(10_000 + Math.sqrt(15_000 ** 2 - (20 * i - 5_000) ** 2)), y: 20 * i }));
+    const ring = [{ x: 0, y: 0 }, ...bay, { x: 9_000, y: 10_000 }, { x: 9_000, y: 6_000 }, { x: 4_000, y: 6_000 }, { x: 4_000, y: 10_000 }, { x: 0, y: 10_000 }];
+    const model = sloped(ring, ring.length - 4, ring, room("rm", [6_000, 2_000], [8_000, 4_000])), start = performance.now();
+    expect(floorsOf(model)).toContain("low");
+    // It takes a tenth of a second. Measuring every piece again at every corner took 40.
+    expect(performance.now() - start).toBeLessThan(10_000);
+  });
+
+  it("is read when it and the slab over it are gratings", () => {
+    const bars = 230, size = 200 * bars;
+    const grating = [{ x: 0, y: 0 }, { x: size, y: 0 }, { x: size, y: size }, ...Array.from({ length: bars }, (_, i) => 200 * (bars - 1 - i)).flatMap((x) => [{ x: x + 100, y: size }, { x: x + 100, y: 1_000 }, { x: x + 10, y: 1_000 }, { x: x + 10, y: size }]), { x: 0, y: size }];
+    const across = grating.map(({ x, y }) => ({ x: y, y: x })).reverse();
+    const ring = [...across.slice(0, -1), { x: 0, y: 500 }, { x: -500, y: 500 }, { x: -500, y: -500 }, { x: 500, y: -500 }, { x: 500, y: 0 }];
+    expect(() => floorsOf(sloped(ring, ring.length - 3, grating, room("rm", [-490, -490], [-10, -10])))).not.toThrow();
+  });
+});
