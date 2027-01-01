@@ -75,7 +75,7 @@ export function showcaseLinkedDoorsHiddenSheet(): Command[] {
       paragraphs: [
         { runs: [{ text: "SHOWCASE: DOORS AND WINDOWS HIDDEN IN A VIEW, FOR A LINKED FILE TOO", bold: true }] },
         { runs: [{ text: "Hiding Doors and windows in a view leaves out the doors and windows of a linked IFC file with our own, swings included, on plans, on screen and in 3D. The walls and their openings stay. Show the category again and they return. Other views don't change." }] },
-        { runs: [{ text: "Script: documents.setView(ctx, view, { hide: [\"doors_windows\"] }). See the hide-doors-and-windows example." }] },
+        { runs: [{ text: "Script: documents.setView(ctx, view, { hide: [\"doors_windows\"] }). Use the exact letter case in the hide-doors-and-windows example." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g860-shown", sheetId: SHEET, viewId: SHOWN, center: { x: 87, y: 95 }, scale: 120, northArrowOffsetMm: { x: -25, y: 0 } },
