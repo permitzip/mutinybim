@@ -1975,7 +1975,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "model-access",
     title: "Prepare a hosted model or company access request",
     builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "company ownership", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
+    topics: ["branches.modelAccess", "host.model-access", "linkedProjects", "linked projects", "find project by id", "model creation", "organization", "company access", "company ownership", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",

@@ -5,6 +5,8 @@ import type { ShareRole, UserRow, WebStore } from "./db";
 import { normalizeInviteEmail } from "./model-invitations";
 import { EMAIL_SHAPE } from "./mailer";
 import { isLinkedAlias } from "./linked-alias";
+import { linkedProjectReport } from "./linked-project-report";
+import type { LinkedModelsView } from "./my-models";
 import type { ModelCreator } from "./model-creation";
 import { roleOf } from "./organization-permissions";
 import type { Directory, Organization } from "./organizations";
@@ -19,6 +21,7 @@ export type ForkAction = (user: UserRow, model: string, request: ForkRequest,
   apply: boolean, recheck: () => Promise<void>, previousPermission?: string | null) => Promise<Record<string, unknown>>;
 
 interface Host {
+  linkedProjects?: (user: UserRow) => Promise<LinkedModelsView>;
   fork?: ForkAction;
   invite?: (sender: UserRow, modelId: string, name: string, email: string, role: ShareRole) => Promise<string>;
   refreshMember?: (modelId: string, person: string) => Promise<unknown>;
@@ -40,7 +43,7 @@ function audience(group: Organization | undefined, grant: ShareRole | "none") {
 
 /** Use the same creation receipt and organization share transaction as My models.
  * "new" denotes account scope. It never stands for an arbitrary existing model. */
-export function modelAccessActions({ db, creator, modelLimit, refresh, origin, fork, invite, refreshMember }: Host) {
+export function modelAccessActions({ linkedProjects, db, creator, modelLimit, refresh, origin, fork, invite, refreshMember }: Host) {
   return async (user: UserRow, modelId: string, request: ModelAccessRequest,
     apply: boolean, recheck: () => Promise<void>, previousPermission?: string | null): Promise<Record<string, unknown>> => {
     const { action } = request;
@@ -49,6 +52,11 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
     const stale = new ModelAccessRefusal(409, "Organization access changed. Check status and preview again.");
     const account = await db.userById(user.id);
     if (!account?.email_confirmed_at) throw new ModelAccessRefusal(403, "Confirm your email first.");
+
+    if (action === "linkedProjects") {
+      if (apply || modelId !== "new" || !linkedProjects) throw new ModelAccessRefusal(400, "Read linked projects on new.");
+      return linkedProjectReport(await linkedProjects(account), origin, request);
+    }
 
     async function owned(id: string) {
       if (id === "new" || parseBranchModelId(id) || isLinkedAlias(id)) throw unavailable;

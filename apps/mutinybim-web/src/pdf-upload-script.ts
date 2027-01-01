@@ -121,7 +121,7 @@ export function pdfUploads(host: PdfHost) {
     return (tool: string, args: unknown, extra: unknown) => {
       if (tool === "bim_script_reference") {
         const query = z.object({ topic: z.string().optional(), search: z.string().optional() }).strict().safeParse(args);
-        if (query.success && /^(?:host\.)?(?:pdf[- ]upload|upload (?:a )?pdf|upload cutsheet)$/i.test(query.data.topic ?? query.data.search ?? "")) return reply(help);
+        if (query.success && /^(?:host\.)?(?:pdf[- ]upload|(?:upload|attach) (?:a |the |shared )?(?:drawing )?pdfs?|upload (?:cutsheet|drawings?)|upload)$/i.test(query.data.topic ?? query.data.search ?? "")) return reply(help);
       }
       if (["bim_check_output", "bim_run_script", "bim_apply_output"].includes(tool) && key.safeParse(args).data?.script.key === script.key)
         return run(tool, args, extra);

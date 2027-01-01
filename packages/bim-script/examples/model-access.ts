@@ -36,9 +36,11 @@ export default defineScript({
   reads: {},
   notes: { publicNote: "Prepare a hosted model request without changing access." },
   parameters: {
+    projectId: { type: "text", label: "Exact linked project ID (optional)", default: "", maxLength: 256 },
     action: {
       type: "choice", label: "Request", default: "status",
       choices: [
+        { value: "linkedProjects", label: "Check linked project hosts and list matching models" },
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
@@ -100,11 +102,13 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+  run(ctx, { action, projectId, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
     email, role, invitationId, answer, ownership, active }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
-    if (action === "create") {
+    if (action === "linkedProjects") {
+      ctx.report(label, branches.modelAccess(ctx, { action, ...(projectId ? { projectId } : {}) }, modelId));
+    } else if (action === "create") {
       if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",

@@ -86,6 +86,7 @@ const forkRecipient = { ...directShare, revision: forkRevision };
 /** Values for host.model-access. Ownership and current membership are checked by the host. */
 export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
+  z.strictObject({ action: z.literal("linkedProjects"), projectId: z.string().min(1).max(256).optional(), page: z.int().min(1).max(1000000).optional() }),
   z.strictObject({ action: z.literal("inbox") }),
   z.strictObject({ action: z.literal("forkRequests") }),
   z.strictObject({ action: z.literal("outgoing") }),
@@ -608,9 +609,9 @@ export const branches = {
     if (values.action === "create" && modelId !== "new") {
       throw new ScriptBuildError('Use model id "new" to create a model.');
     }
-    const inbox = values.action === "inbox" || values.action === "answerInvite" || values.action === "forkRequests";
+    const inbox = values.action === "linkedProjects" || values.action === "inbox" || values.action === "answerInvite" || values.action === "forkRequests";
     if (inbox && modelId !== "new") {
-      throw new ScriptBuildError('Use model id "new" for invitations, replies and the fork request inbox.');
+      throw new ScriptBuildError('Use model id "new" for linked projects, invitations, replies and the fork request inbox.');
     }
     if (!modelAccessIdSchema.safeParse(modelId).success || (modelId === "new" && !inbox && values.action !== "status" && values.action !== "create")) {
       throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');
