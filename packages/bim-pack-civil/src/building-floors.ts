@@ -261,7 +261,11 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
     if (lost === "anything") return false;
     const isLeft = pointInOutline(p, slab.outline.filter(hasCoordinates));
     // The side between the corners beside the lost one ran through the slab, so a point on it was covered. That is the middle of a slab under an equal one.
-    if (lost === "nothing") return isLeft || distanceToOutline(p, limitsOf(slab.outline)?.side ?? []) <= SAME_HEIGHT_MM;
+    // At either end it is on the slab's own corner, which can be in or out.
+    if (lost === "nothing") {
+      const side = limitsOf(slab.outline)?.side ?? [];
+      return !side.some((end) => Math.hypot(p.x - end.x, p.y - end.y) <= SAME_HEIGHT_MM) && (isLeft || distanceToOutline(p, side) <= SAME_HEIGHT_MM);
+    }
     if (!isLeft) return false;
     // An inside corner just past the point leaves it out, if the outline can reach there at all.
     const near = lost.deep(p) > -1 ? lost.whole(lost.along(p), lost.deep(p) + 1) : undefined;

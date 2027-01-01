@@ -1375,6 +1375,20 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(halfLost(sound, [100, 100], [7_800, 3_900]), false).found).not.toMatch(/impervious|open space/);
   });
 
+  it("keeps a failure whatever happened to a roof nearby", () => {
+    const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])];
+    const lot = smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), slab("roof", [10_000, 0], [18_000, 5_000], { offsetMm: 4_000 }));
+    const lost = halfLost(withLimits(store(lot, "roof", () => ({ role: "roof" })), coverOf(5)), [500, 500], [4_500, 4_500]);
+    expect(outcome(damagedAs(lost, "roof", "one corner lost"), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("doesn't count on a damaged roof whose own corner is over the middle of a deck", () => {
+    const lot = smallLot(slab("low", [2_000, 2_000], [6_000, 6_000]), room("rm", [2_100, 2_100], [5_900, 5_900]), slab("deck", [2_000, 2_000], [6_000, 6_000], { levelId: "L2" }), slab("top", [0, 0], [4_100, 4_100], { levelId: "L2", offsetMm: 3_000 }));
+    const sound = withLimits(store(lot, "top", () => ({ role: "roof", outline: box([0, 0], [4_000, 4_000]) })), { [P.maxFar]: 0.05 });
+    expect(outcome(sound, false).found).not.toContain("FAR");
+    expect(outcome(outlineLost(sound, "top"), false).found).not.toContain("FAR");
+  });
+
   it.each([8, 9, 12])("takes only one of each landing and its canopy away when there are %s", (count) => {
     const pairs = Array.from({ length: count }, (_, i) => [0, 1].map((up) => slab(`${up ? "canopy" : "landing"}${i}`, [1_600 * i, -2_000], [1_600 * (i + 1), 0], up ? { levelId: "L2" } : {}))).flat();
     const lost = roomAs(smallLot(slab("low", [0, 0], [20_000, 5_000]), room("rm", [0, 0], [20_000, 5_000]), ...pairs), [{ x: 0, y: 0 }, { x: 20_000, y: 0 }, {}, {}]);
