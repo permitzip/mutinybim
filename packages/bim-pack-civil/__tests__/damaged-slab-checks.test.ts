@@ -1276,6 +1276,75 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(/FAR/.test(outcome(lost, false).found)).toBe(fails);
   });
 
+  const ft = 304.8, ONE_CORNER = [{ x: 500, y: 500 }, {}, {}, {}];
+  const coverOf = (maxImperviousPct: number) => ({ [P.maxImperviousPct]: maxImperviousPct, [P.minOpenSpacePct]: 100 - maxImperviousPct });
+  it("finds no rounding between the building and thirteen pads of different whole square feet", () => {
+    const pads = Array.from({ length: 13 }, (_, i) => slab(`pad${i}`, [5 * i * ft, -(4 + i) * ft], [(5 * i + 5) * ft, 0]));
+    const lot = withLimits(withBounds(smallLot(slab("low", [0, 0], [65 * ft, 20 * ft]), room("rm", [500, 500], [60 * ft, 18 * ft]), ...pads), "lot", box([-10 * ft, -20 * ft], [109.996 * ft, 30 * ft])), coverOf(32.5));
+    expect(outcome(roomAs(lot, ONE_CORNER), false).found).toMatch(/impervious, open space/);
+  });
+
+  it.each(["in order", "in reverse"])("gives the same result with two bases of about a square foot listed %s", (order) => {
+    // One is just over a square foot, so it can be a floor. The other is just under.
+    const ell = plan([0, 0], [8_000, 0], [8_000, 4_000], [4_000, 4_000], [4_000, 8_000], [0, 8_000]), bases = [slab("a", [5_100, 5_100], [5_404.8, 5_404.8]), slab("b", [6_400, 5_500], [6_704.8, 5_804.8])];
+    const lot = withBounds(smallLot(slab("low", [0, 0], [8_000, 8_000]), room("rm", [0, 0], [8_000, 8_000]), slab("court", [5_100, 5_500], [6_400, 6_800]), ...(order === "in order" ? bases : bases.reverse())), "lot", box([0, 0], [10_000, 10_000]));
+    const sound = withLimits(roomAs(bothStoredAs(lot, "low", ell), ell), coverOf(49.83));
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(roomAs(sound, ell.map((p, i) => (i === 3 ? {} : p))), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("keeps the failure of a shed when many damaged slabs may have served the same pads", () => {
+    const pads = Array.from({ length: 20 }, (_, i) => slab(`pad${i}`, [1_000 * i, -1_000 - 10 * i], [1_000 * (i + 1), 0]));
+    const hosts = Array.from({ length: 7 }, (_, i) => slab(`host${i}`, [3_000 * i, 0], [3_000 * (i + 1), 4_000]));
+    const lot = withLimits(smallLot(...hosts, slab("shed", [-4_000, 5_000], [16_000, 9_000]), room("store", [-3_900, 5_100], [15_900, 8_900]), room("rm", [100, 100], [20_900, 3_900]), ...pads), { [P.maxFar]: 0.15, [P.parkingRatioPer1000Sf]: 3 });
+    expect(outcome(hosts.reduce((model, _, i) => bothStoredAs(model, `host${i}`, []), lot), false).found).toContain("FAR, parking");
+  });
+
+  it("counts the rooms when the last slab on the ground may be a roof deck", () => {
+    const basement: Command[] = [{ type: "create_level", levelId: asElementId("B"), name: "B", elevationMm: -3_000 }, { type: "create_space", spaces: [{ spaceId: asElementId("sp"), number: "1", name: "Basement", levelId: asElementId("B"), outline: box([500, 500], [4_500, 4_500]) }] }];
+    const lot = smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]));
+    const lost = withBounds(lot, "sp", box([500, 500], [4_500, 4_500]).slice(0, 2));
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe])).toEqual([["deck", "roof"]]);
+    // The deck is 25 m2. Without it, the room gives 40 m2.
+    expect(outcome(withLimits(lost, coverOf(5)), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("counts the rooms when the last floor may be a pad of a massing study's slab", () => {
+    const lot = smallLot(zone("study", SITE_LAYOUT_CLASS.parcel, [-60_000, -60_000], [60_000, 60_000]), slab("tower", [0, 0], [10_000, 10_000]), slab("porch", [10_000, 0], [14_000, 4_000]), room("rm", [500, 500], [9_500, 9_500]), room("shop", [15_000, 0], [23_000, 5_000]),
+      { type: "set_element_values", elementIds: [asElementId("study"), asElementId("tower")], values: { [P.massingStudy]: "study" } });
+    const lost = roomAs(lot, ONE_CORNER);
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe])).toContainEqual(["porch", "pad"]);
+    expect(outcome(withLimits(lost, { [P.maxFar]: 0.03, [P.parkingRatioPer1000Sf]: 3 }), false).found).toContain("FAR, parking");
+  });
+
+  it("can leave the smallest floor when the rooms would give more than it", () => {
+    // Every slab but the tower's may be a pad of it. Were they all, the shop would count, at 40 m2. One of 4 m2 left is less.
+    const lot = smallLot(zone("study", SITE_LAYOUT_CLASS.parcel, [-60_000, -60_000], [60_000, 60_000]), slab("tower", [0, 0], [10_000, 10_000]), slab("porch", [10_000, 0], [14_000, 4_000]), slab("stoop", [-2_000, 0], [0, 2_000]), room("rm", [500, 500], [9_500, 9_500]), room("shop", [15_000, 0], [23_000, 5_000]),
+      { type: "set_element_values", elementIds: [asElementId("study"), asElementId("tower")], values: { [P.massingStudy]: "study" } });
+    const found = (maxFar: number) => outcome(withLimits(roomAs(lot, ONE_CORNER), { [P.maxFar]: maxFar }), false).found;
+    expect(found(3.9 / 450)).toContain("FAR");
+    expect(found(4.1 / 450)).not.toContain("FAR");
+  });
+
+  it("leaves the area of the rooms open while a pad may be the first floor", () => {
+    // The tower is a massing study. Without its inside corner it comes near the kiosk, which then reads as its pad. Then no floor counts, so the shop does.
+    const ell = plan([0, -4_000], [10_000, -4_000], [10_000, 0], [4_000, 0], [4_000, 6_000], [0, 6_000]);
+    const lot = smallLot(zone("study", SITE_LAYOUT_CLASS.parcel, [-60_000, -60_000], [60_000, 60_000]), slab("tower", [0, -4_000], [10_000, 6_000]), slab("kiosk", [6_500, 2_500], [8_500, 4_500]), room("rm", [500, -3_500], [9_500, -500]), room("shop", [15_000, 0], [23_000, 5_000]),
+      { type: "set_element_values", elementIds: [asElementId("study"), asElementId("tower")], values: { [P.massingStudy]: "study" } });
+    const sound = withLimits(bothStoredAs(lot, "tower", ell), { [P.maxFar]: 5 / 450 });
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(bothStoredAs(sound, "tower", ell.map((p, i) => (i === 3 ? {} : p))), false).found).not.toContain("FAR");
+  });
+
+  it("can take a slab away as a pad when it can't be a roof deck", () => {
+    // The step over the pit is a roof only if the pit is in use, and then the pit is a floor. As pads of the house, both go.
+    const lot = smallLot(slab("low", [0, 0], [8_000, 8_000]), room("rm", [500, 500], [7_500, 7_500]), slab("pit", [8_000, 0], [10_000, 2_000], { offsetMm: -800 }), slab("step", [8_200, 200], [10_200, 2_200], { offsetMm: 800 }));
+    const lost = roomAs(lot, ONE_CORNER), found = (model: ModelState) => outcome(withLimits(model, { [P.maxFar]: 65 / 450 }), false).found;
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe])).toEqual([["pit", "pad"], ["step", "roof"]]);
+    expect(found(lot)).toBe("");
+    expect(found(lost)).not.toContain("FAR");
+  });
+
   it("doesn't take both a landing and the canopy over it away", () => {
     // The landing is a pad only when it isn't in use. The canopy is a roof only when it is. So 24 m2 of floor is left at least.
     const lot = smallLot(slab("low", [0, 0], [4_000, 5_000]), slab("landing", [4_000, 0], [6_000, 2_000]), slab("canopy", [4_000, 0], [6_000, 2_000], { levelId: "L2" }), room("rm", [0, 0], [6_000, 5_000]));

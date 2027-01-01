@@ -471,6 +471,8 @@ export interface FloorInDoubt {
   readonly needs?: readonly Slab[];
   /** For a possible pad: the damaged slabs that serve as well, if large enough. */
   readonly hosts?: readonly Slab[];
+  /** For a possible roof deck that may be a pad instead: what it needs for that. */
+  readonly orPad?: { readonly needs: readonly Slab[]; readonly hosts: readonly Slab[] };
 }
 
 export interface BuildingSlabs {
@@ -999,17 +1001,18 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const isUsed = (o: Floor): boolean => isUsedWithout(o, s);
     const lostUnder = mayBeUnder(s), canBeUsed = (o: Floor): boolean => isUsed(o) || mayUse(o, s).length > 0;
     const roof = [...(shownBy.length > 0 && readOr(() => isRoof(s, isUsed), false) ? shownBy : []), ...mayRoof(s, lostUnder)];
+    // The sound slabs in use or maybe in use that it would be a pad of, and the damaged ones.
+    const padOf = (may: ReturnType<typeof mayPad>): { readonly needs: readonly Slab[]; readonly hosts: readonly Slab[] } => ({
+      needs: slabs.filter((o) => !o.damaged && canServe(o, s) && canBeUsed(o)).map((o) => o.slab),
+      hosts: [...new Set([...may.of, ...slabs.filter((o) => o.damaged && isUsed(o) && canServe(o, s)).map((o) => o.slab)])],
+    });
     if (roof.length > 0) {
       const needs = s.raisedMm > FLOOR_STEP_MM || lostUnder.length > 0 ? [] : slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o) && canBeUsed(o)).map((o) => o.slab);
-      inDoubt.push({ slab: s.slab, maybe: "roof", because: [...new Set([...shownBy, ...roof])], ...(needs.length > 0 ? { needs } : {}) });
-    }
-    else if (!pad) {
-      // The slabs it would be a pad of if it isn't in use itself, and those it may be a pad of.
-      const now = shownBy.length > 0 ? slabs.filter((o) => isUsed(o) && canServe(o, s)) : [], may = mayPad(s);
-      if (now.length + may.of.length + may.shownBy.length === 0) continue;
-      const needs = slabs.filter((o) => !o.damaged && canServe(o, s) && canBeUsed(o)).map((o) => o.slab);
-      const hosts = [...new Set([...may.of, ...now.flatMap((o) => (o.damaged ? [o.slab] : []))])];
-      inDoubt.push({ slab: s.slab, maybe: "pad", because: [...new Set([...shownBy, ...may.of, ...may.shownBy])], needs, hosts });
+      inDoubt.push({ slab: s.slab, maybe: "roof", because: [...new Set([...shownBy, ...roof])], ...(needs.length > 0 ? { needs, orPad: padOf(mayPad(s)) } : {}) });
+    } else if (!pad) {
+      const may = mayPad(s), { needs, hosts } = padOf(may);
+      const isNow = shownBy.length > 0 && slabs.some((o) => isUsed(o) && canServe(o, s));
+      if (isNow || may.of.length + may.shownBy.length > 0) inDoubt.push({ slab: s.slab, maybe: "pad", because: [...new Set([...shownBy, ...may.of, ...may.shownBy])], needs, hosts });
     } else {
       const floor = [...mayBeOn(s), ...mayNotPad(s)];
       if (floor.length > 0) inDoubt.push({ slab: s.slab, maybe: "floor", because: [...new Set(floor)] });
