@@ -26,11 +26,14 @@ export function pdfDrop(open: (item: OpenItem) => void) {
  * and selection links are forgotten on branch, account or connection change. */
 export function usePdfTabs(scope: string | null, active: OpenItem, link: string | null,
   open: (item: OpenItem) => void, consumeLink: () => void) {
-  const positions = useMemo(() => new Map<string, Position>(), [scope])
+  const { positions } = useMemo(() => ({ scope, positions: new Map<string, Position>() }), [scope])
   const [labels, setLabels] = useState({ positions, names: new Map<string, string>() })
   const [request, setRequest] = useState(0)
   const id = active.kind === 'pdf' ? active.id : null
-  const position: Position = useMemo(() => id ? positions.get(id) ?? {} : {}, [id, positions, request])
+  const { position, key } = useMemo(() => {
+    const position: Position = id ? positions.get(id) ?? {} : {}
+    return { position, key: request }
+  }, [id, positions, request])
   useEffect(() => {
     if (id) positions.set(id, position)
     // Reopening a file must re-authorize before showing its previous title.
@@ -74,7 +77,7 @@ export function usePdfTabs(scope: string | null, active: OpenItem, link: string 
     })
   }, [positions])
   return {
-    position, request, rememberName, forget,
+    position, request: key, rememberName, forget,
     name: (item: OpenItem) => item.kind === 'pdf' && scope && labels.positions === positions ? labels.names.get(item.id) : undefined,
     openFromTree(item: OpenItem) {
       if (item.kind === 'pdf' && positions.get(item.id)?.ids) {
