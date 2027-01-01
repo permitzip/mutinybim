@@ -107,6 +107,8 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
+import { wheelLoads } from "./kit-wheel-loads";
+export type { MeasureRange, PlaceRange, WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
 import { placedPartFit } from "./kit-placed-fit";
 export type { PlacedPartFitSpec } from "./kit-placed-fit";
 export type { PartPlacementAnswer } from "@permitzip/bim-moves";
@@ -2525,6 +2527,7 @@ export const checks = {
   timedVehiclePair,
   drivenMotion,
   trailerHitch,
+  wheelLoads,
   move,
   placedPartFit,
   /** Check a move (slide, turn/slew, steered vehicle, path) or standing position against live operational site-safety zones. */

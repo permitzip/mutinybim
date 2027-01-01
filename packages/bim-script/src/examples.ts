@@ -413,6 +413,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "mixed-profile-fabrication", title: "One steel piece of every family: channel, angles, tubes and a made-up wide flange, shop files, not for fabrication",
     builds: "Models nine beams by their own outlines: a C and an MC channel, an equal and an unequal angle, rectangular, square and round tubes, a wide flange no catalog has and a tube with sharp corners. Writes one ZIP with structural.exportSteelFrameFabrication: a drawing for each, NC1 files for the eight whose corners are known, a 3D model, lists and registers. The export reads each shape from its outline. The sizes are typed in for the example.",
     topics: ["steel", "fabrication", "channel", "MC channel", "angle", "unequal angle", "HSS", "tube", "round tube", "custom section", "section outline", "shop drawing", "NC1", "DSTV", "IFC", "structural.exportSteelFrameFabrication"] },
+  { name: "steel-connection-kinds", title: "End plates, clip angles, flange plates and a splice on one steel frame, kept for the 3D fabrication view, not for fabrication",
+    builds: "Models 15 members turned 30 degrees: W10X33 columns, W18X35 girders, one of them in two pieces, W12X26 beams and a filler. States an end plate, a pair of clip angles for a column's web and one for a girder's, flange plates with a plate on the web, and a beam splice. Keeps the job in the model with structural.saveSteelFrameJob, so Structural > Fabrication view shows its plates, angles, holes, bolts and welds in 3D, and writes a check print in one ZIP with structural.exportSteelFrameFabrication. The connection sizes are made up for the example and were not designed.",
+    topics: ["steel", "fabrication", "connection", "end plate", "clip angle", "double angle", "moment connection", "flange plate", "splice", "beam splice", "3D", "fabrication view", "shop drawing", "NC1", "DXF", "IFC", "structural.saveSteelFrameJob", "structural.steelFrameJobs", "structural.removeSteelFrameJob", "structural.exportSteelFrameFabrication"] },
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
@@ -899,6 +902,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
   { name: "check-moment-balance", title: "Check a spring against a deck opening moment", builds: "Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.", topics: ["moment balance", "spring", "checks.momentBalance", "G-446"] },
   { name: "check-loaded-handover", title: "Check a crate handover between two supports", fixture: "showcase", builds: "On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.", topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"] },
+  { name: "check-wheel-loads", title: "Work out how hard each wheel of a vehicle presses", fixture: "showcase", builds: "Reads the wheels of the two site dumpers on G-480 and gives each wheel and axle its lowest and highest load: level, with a pivoting rear axle, up and down a grade, towing, and with the skip raised until it tips. Weight, center of mass and limits are samples typed in the script. Changes nothing.", topics: ["wheel load", "axle load", "center of mass", "tipping", "towing", "ramp", "forklift", "checks.wheelLoads", "G-480"] },
   { name: "check-trailer-hitch", title: "Check how far a trailer folds when it backs up", builds: "Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.", topics: ["trailer", "hitch angle", "jackknife", "reversing", "checks.trailerHitch", "G-477"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
@@ -1597,9 +1601,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "raceway-product",
-    title: "Conduit body and manufactured sweep",
-    builds: "Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.",
-    topics: ["conduit fitting", "conduit body", "manufactured sweep", "raceway", "EMT", "hubs", "E-207"],
+    title: "Conduit body, sweep, coupling and connector",
+    builds: "Saves synthetic LL conduit body, 90 degree sweep, inline coupling and box/enclosure connector types for 3/4 inch EMT from dimensioned records. See the fittings on Showcase E-207.",
+    topics: ["conduit fitting", "conduit body", "manufactured sweep", "conduit coupling", "conduit connector", "EMT coupling", "EMT connector", "raceway", "EMT", "hubs", "E-207"],
   },
   {
     name: "clearance-evidence",
@@ -4380,6 +4384,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall opening", "sleeve", "wall head", "top of wall", "head of wall", "pastTop", "combine", "overlapping openings", "opening above the top", "would overlap", "pipe sleeve", "penetration", "louver", "coordination"],
   },
   {
+    name: "combine-openings",
+    title: "Raise a wall and run a new opening into one already there",
+    builds: "A 20 ft wall with a door and a louver opening, raised from 8 to 12 ft. A duct opening that starts inside the louver opening is refused, then lands with `combineWith`; the louver opening is then widened into a third the same way. Each keeps its own record, and the report gives what is cut from the wall before and after.",
+    topics: ["wall opening", "combineWith", "combine", "merge openings", "overlapping openings", "raise wall", "wall height", "resize opening", "would overlap", "louver", "architecture"],
+  },
+  {
     name: "duct-through-wall-opening",
     title: "Ducts through wall openings",
     builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
@@ -5029,6 +5039,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
+  },
+  {
+    name: "scan-overlay",
+    title: "Check a 3D scan overlay",
+    builds: "Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.",
+    topics: ["scan overlay", "3D point cloud", "XYZ", "LAS", "building.scanOverlay", "survey", "existing conditions"],
   },
   {
     name: "scan-to-walls",

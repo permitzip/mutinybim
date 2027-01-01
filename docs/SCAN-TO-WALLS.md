@@ -29,6 +29,26 @@ This slice reads uncompressed LAS 1.2 to 1.4, point formats 0 to 10, up to
 is added. A run gets a bounded sample: at most 60,000 points, thinned on a
 voxel grid that starts at 20 mm and doubles until the sample fits.
 
+## Compare a local LAS file in 3D
+
+In the live 3D editor, open **Display → Point cloud**. Choose an uncompressed
+LAS file up to 8 MiB and select its coordinate unit. Use zero offsets and zero
+rotation for a scan already aligned to the model. Otherwise enter the turn
+about Z in degrees and the offsets in model millimeters. The kernel applies
+the turn first. Select **Load points** and check the count and sample spacing.
+
+The viewer draws one point per retained sample. Use **See through surfaces**
+to find points behind a wall. Adjust point size and opacity, hide the sample
+to compare against the model, or remove it. The overlay is outside selection,
+quantities and drawings. The file stays in this tab. Changing branches or
+reloading clears it. A host link for a script is separate from this local
+preview. Neither workflow establishes survey accuracy.
+
+To compare the same sample as Showcase sheet G-928, use
+`packages/bim-script/examples/fixtures/scan-room-synthetic.las`. Select
+meters and enter X −60000, Y 92000, Z 0 and turn 0. The synthetic room is
+offset from the main building. The sample appears only in the live 3D view.
+
 ## In a script
 
 Scripts never open the file. Declare the read and the host sends the sample
@@ -39,6 +59,7 @@ reads: { levels: true, pointClouds: ["showcase-scan"] }, // or pointClouds: true
 ```
 
 - `building.scanLinks(ctx)`: the linked clouds, without points.
+- `building.scanOverlay(ctx, { link })` returns that metadata and the sampled XYZ triples in model millimeters. Run `npm run example -- scan-overlay` for a bounded comparison.
 - `building.scanSlice(ctx, { link, at, thickness, level })`: a horizontal cut.
 - `building.fitWalls(ctx, cut, spec)`: straight wall candidates, longest first.
   Each has `from`, `to` and `thickness` for `building.wall`. When the scan saw
@@ -99,8 +120,8 @@ one and names a source with rights to use it.
 
 ## Not in this slice
 
-- Showing the points in plan, section or 3D.
+- Showing the points in plan, section or on a printed sheet.
 - A stored deviation record on each placed wall.
 - LAZ, E57, PLY and CSV files.
-- Linking a file from the editor or the command line.
+- Saving or sharing the local preview as a persistent host link.
 - Curved walls, slabs, columns and openings.

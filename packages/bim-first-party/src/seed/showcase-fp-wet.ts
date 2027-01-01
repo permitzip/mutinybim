@@ -97,7 +97,7 @@ export function showcaseWetSheet(model: ModelState, key: WetSample = "fp602"): C
       paragraphs:[
         {runs:[{text:"SYNTHETIC WET TREE AT SEED TIME  /  "+result.totalGpm.toFixed(3)+" gpm at "+result.entryPsi.toFixed(3)+" psi at entry",bold:true}]},
         {runs:[{text:"Governing outlet: "+heads+". Hazen-Williams C = 120. "+(losses.length ? "Authored tee losses included." : "Tee losses omitted.")+(supply ? " Synthetic entry supply comparison; no compliance assessment." : " No supply or compliance assessment.")}]},
-        ...(supply && supply.availablePsi !== null && supply.marginPsi !== null ? [{runs:[{text:supply.source+" / "+supply.staticPsi+" psi static; "+supply.residualPsi+" psi at "+supply.residualGpm+" gpm; "+supply.availablePsi.toFixed(3)+" psi available; "+supply.marginPsi.toFixed(3)+" psi margin. No extrapolation."}]}] : []),
+        ...(supply && supply.availablePsi !== null && supply.marginPsi !== null ? [{runs:[{text:supply.source+" / "+supply.staticPsi+" psi static; "+supply.residualPsi+" psi at "+supply.residualGpm+" gpm; "+supply.availablePsi.toFixed(3)+" psi available; "+supply.marginPsi.toFixed(3)+" psi margin. Q^"+supply.exponent+". No extrapolation."}]}] : []),
         ...bodies.map(b => ({ runs: [{ text: b.id+"  /  K = "+b.k+"  /  inlet "+(25.4*b.referenceIn).toFixed(3)+" mm  /  "+
           b.flowGpm.toFixed(3)+" gpm  /  "+(0.3048*b.velocityFps).toFixed(3)+" m/s  /  "+b.psi.toFixed(4)+" psi ("+(6.894757*b.psi).toFixed(3)+" kPa) loss" }] })),
         ...losses.map(l => ({ runs: [{ text: `${l.role.toUpperCase()}  /  ${l.runId}  /  ${l.source}  /  ${l.flowGpm.toFixed(3)} gpm  /  K = ${l.k} based on outgoing velocity  /  ${l.psi.toFixed(4)} psi loss` }] })),

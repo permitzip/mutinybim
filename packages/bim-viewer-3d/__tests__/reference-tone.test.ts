@@ -191,6 +191,7 @@ function viewerWith(entries: Record<string, ReturnType<typeof fakeModel>["model"
   const references = new Map(Object.entries(entries).map(([id, model]) => [id, { model, info: { id, label: id, discipline: "architecture", loadMs: 0, levels: [] }, toIfc: new THREE.Matrix4(), hiddenIds: [], toneHiddenIds: [], categoryIds: new Map() }]));
   Object.assign(viewer, {
     references,
+    derived: { size: 0 },
     invalidateShadows: jest.fn(),
     referenceTones: new Map(),
     sessionHiddenReferences: new Set(),

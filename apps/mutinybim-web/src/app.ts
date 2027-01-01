@@ -89,6 +89,7 @@ import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assi
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessRequestSchema } from "@permitzip/bim-script";
 import { accessPanel, companyAction, companyInventory, ownerSettingsAction, creationLimit, resolveAudience } from "./company-access";
+import { trackConnection } from "./live-connections";
 import { modelAccessActions, ModelAccessRefusal, type ForkAction } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { accountModelLimit, localScriptHost, meetingRelayAnswer, reservationLimit, type OAuthProviderConfig, type WebConfig } from "./config";
@@ -100,6 +101,7 @@ import { NotePublication } from "./note-publication";
 import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
+import { elapsedWebTime } from "./web-latency";
 import { esc, formatWhen, setWaitingApprovals, withApprovalNotices, type Flash } from "./ui";
 import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, TEMPLATE_START } from "./models";
 import { summarize } from "./model-summary";
@@ -4530,6 +4532,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const guestSockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false, handleProtocols: () => GUEST_LINE });
   server.on("upgrade", (req, socket, head) => {
     if (closing) { socket.destroy(); return; }
+    const upgrading = performance.now();
     const onPreUpgradeError = () => {
       socket.destroy();
     };
@@ -4598,7 +4601,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     })().catch((err: unknown) => {
       console.error("[mutinybim-web] model socket upgrade failed", { err });
       socket.destroy();
-    }));
+    }).finally(() => elapsedWebTime("socket upgrade", upgrading)));
   });
 
   /** Open model connections, by base model, so losing access or revoking a session disconnects at once. */
@@ -4793,6 +4796,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     onJoined?: () => void,
   ): ReturnType<AttachModel> {
     let entry: LiveModelConnection | null = null;
+    let untrack: (() => void) | undefined;
     const seesPrivateNotes = () => entry?.access === "owner";
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
@@ -4920,9 +4924,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
           };
           entry = { base, modelId: requested, userId: person.id, access: found.access, canWrite: admitted.canWrite, connectionId: conn.id, principal, auth, active: true, endpoint, hub };
-          const set = live.get(base) ?? new Set();
-          set.add(entry);
-          live.set(base, set);
+          untrack = trackConnection(live, entry);
           if (!(await current(entry))) return;
           if (savedSnapshotReceipts && requested === base && found.access !== "view") {
             const binding = entry;
@@ -4943,7 +4945,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         await joined.handle(conn, raw);
       },
       async leave() {
-        if (entry) for (const set of live.values()) set.delete(entry);
+        untrack?.();
         await joined?.leave(conn);
       },
     };

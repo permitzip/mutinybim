@@ -35,6 +35,7 @@ import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTr
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
 import { changeHollowMetalWall, hollowMetalFrameWalls as hollowMetalFrameWallsImpl, hollowMetalFrameInputs as hollowMetalFrameInputsImpl, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
+import { combiningOpenings } from "./kit-opening-combine";
 import { removeWallRecess as removeWallRecessImpl, wallRecess as wallRecessImpl, wallRecesses as wallRecessesImpl, type WallRecessesRead, type WallRecessSpec } from "./kit-wall-recess";
 export type { WallRecessesRead, WallRecessSpec } from "./kit-wall-recess";
 import {
@@ -64,6 +65,7 @@ import {
   fitWalls as fitWallsImpl,
   scanDeviation as scanDeviationImpl,
   scanLinks as scanLinksImpl,
+  scanOverlay as scanOverlayImpl,
   scanSlice as scanSliceImpl,
   type CompareScanProgressReport,
   type CompareScanProgressSpec,
@@ -76,6 +78,7 @@ import {
   type ScanDeviationReport,
   type ScanDeviationSpec,
   type ScanLinkRead,
+  type ScanOverlay,
   type ScanSlice,
   type WallCandidate,
   type WallOpeningsReport,
@@ -2099,8 +2102,20 @@ export interface WallOpeningSpec extends OpeningSpec {
   readonly pastTop?: boolean;
   /** A name shared with the plain openings in this wall it may run into. Each keeps its own size and mark, and the wall is cut once. */
   readonly combine?: string;
+  /**
+   * The id, or ids, of plain openings already in this wall that this one is meant to run into. They get this opening's
+   * `combine` name (theirs, or a new one), and nothing else about them changes. Refused, with nothing changed, for a door or
+   * window, one in another wall, one this doesn't reach, or one that either would wholly cover.
+   */
+  readonly combineWith?: string | readonly string[];
 }
-const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, pastTop: true, combine: true, ...OPENING_KEYS });
+const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, pastTop: true, combine: true, combineWith: true, ...OPENING_KEYS });
+interface ResizeOpeningSpec {
+  readonly width?: Measure;
+  readonly height?: Measure;
+  /** Plain openings in the same wall this one may grow into, as `building.wallOpening` takes them. */
+  readonly combineWith?: string | readonly string[];
+}
 interface SetPartHostSpec { readonly parts: string | PlacedPart | readonly (string | PlacedPart)[]; readonly onSlab: string | null; readonly curb?: Measure | null }
 /** The kit accepts a single placement result, an id, or a list mixing the two. */
 function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
@@ -3080,6 +3095,10 @@ export const building = {
    */
   scanLinks(ctx: ScriptContext): readonly ScanLinkRead[] {
     return scanLinksImpl(ctx);
+  },
+  /** Read the linked 3D overlay as flat x, y, z triples in model mm. Requires the link in reads.pointClouds. */
+  scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay {
+    return scanOverlayImpl(ctx, spec);
   },
   /** A horizontal cut through a linked point cloud at `at` (above `level` when given), `thickness` thick (default 50 mm). */
   scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice {
@@ -4751,8 +4770,26 @@ export const building = {
   compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult {
     return compareWallAlternatives(ctx, spec);
   },
-  /** Resize about the existing centre station and sill. Give both dimensions for a round opening. */
-  resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void {
+  /**
+   * Resize about the existing centre station and sill. Give both dimensions for a round opening. A plain opening may grow
+   * into others in its wall when `combineWith` names them; each keeps its own record and the wall is cut once.
+   */
+  resizeOpening(ctx: ScriptContext, openingId: string, size: ResizeOpeningSpec): void {
+    if (size.combineWith !== undefined) {
+      const { combineWith, ...rest } = size;
+      const read = <T>(pick: (el: Opening) => T): T => onWorking(ctx, "building.resizeOpening", (model) => {
+        const el = model.elements[openingId];
+        if (el?.kind !== "opening" || el.openingType !== "opening") throw new Error(`Only a plain wall opening can grow into another; "${openingId}" isn't one this script read.`);
+        return pick(el);
+      });
+      const own = read((el) => el.values?.[OPENING_COMBINE_KEY]);
+      combiningOpenings(ctx, "building.resizeOpening", () => read((el) => el.hostId), combineWith, typeof own === "string" ? own : undefined, (combine) => {
+        if (own !== combine) ctx.edit({ type: "set_element_values", elementIds: [openingId], values: { [OPENING_COMBINE_KEY]: combine } });
+        building.resizeOpening(ctx, openingId, rest);
+        return openingId;
+      });
+      return;
+    }
     ctx.edit({
       type: "set_opening_size", elementIds: [openingId],
       ...(size.width !== undefined ? { widthMm: mm(size.width, "Opening width") } : {}),
@@ -5618,9 +5655,16 @@ export const building = {
    * Cut as a beam pocket, a girder or column through it meets no wall in the structure check (`struct.member_clash`). Give `diameter` or both `width` and `height`, plus `sill`; returns its id.
    * `pastTop: true` lets one run past the wall's top (a sleeve centred on it), and `combine` lets plain openings with the same name overlap.
    * A jamb may lie right on either end of the wall. Past the end by more than 0.5 mm is refused.
+   * `combineWith` names openings already in the wall that this one may run into, such as after the wall was raised.
    */
   wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string {
     assertKnownOptions(spec, WALL_OPENING_OPTIONS, "wallOpening");
+    if (spec.combineWith !== undefined) {
+      const { combineWith, ...rest } = spec;
+      const typed = spec.values?.[OPENING_COMBINE_KEY];
+      return combiningOpenings(ctx, "building.wallOpening", () => spec.wall, combineWith, spec.combine ?? (typeof typed === "string" ? typed : undefined),
+        (combine) => building.wallOpening(ctx, { ...rest, combine }));
+    }
     if (asRoof(ctx.model.get(spec.wall))) throw new Error(`${spec.wall} is a roof. Cut it with building.roofOpening.`);
     const arranged: Values = {
       ...(spec.pastTop === undefined ? {} : { [OPENING_PAST_TOP_KEY]: spec.pastTop }),

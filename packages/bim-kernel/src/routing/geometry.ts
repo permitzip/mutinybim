@@ -161,8 +161,16 @@ export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldC
 /** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
 export const CONNECTOR_RUN_MATERIAL = "kernel.run_material";
 
+/** A mounting port can mate with equipment but cannot terminate a routed run of any size. */
+export const CONNECTOR_MOUNT_ONLY = "kernel.mount_only";
+
+export function connectorMountOnly(c: ResolvedConnector): boolean {
+  return c.values?.[CONNECTOR_MOUNT_ONLY] === true;
+}
+
 /** Only a dimensional mismatch may be resolved by the router's ordinary transition. */
 export function connectorRunFit(c: ResolvedConnector, size: RunSize): "direct" | "transition" | { refused: string } {
+  if (connectorMountOnly(c)) return { refused: `${c.label} is a mounting port and cannot take a routed run` };
   const required = c.values?.[CONNECTOR_RUN_MATERIAL];
   if (required !== undefined) {
     const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
@@ -195,6 +203,7 @@ function connectorDimensionsFit(c: ResolvedConnector, size: RunSize): boolean {
 
 /** The run size a connector itself has, for a run of `like`'s domain and material (null: no size of its own). */
 export function connectorSize(c: ResolvedConnector, like: RunSize): RunSize | null {
+  if (connectorMountOnly(c)) return null;
   if (c.shape === "rect" && c.width !== undefined && c.height !== undefined) return { shape: "rect", width: c.width, height: c.height };
   if (c.shape === "round" && c.diameter !== undefined) {
     if (like.shape === "pipe") return { shape: "pipe", nominalMm: c.diameter, material: like.material };

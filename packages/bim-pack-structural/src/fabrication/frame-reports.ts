@@ -3,6 +3,7 @@ import { csvField } from "@permitzip/bim-kernel/schedules";
 import { csvRows, type Check } from "./checks";
 import type { FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
+import { jobBolts, jobParts } from "./frame-parts";
 import type { FootState, JointState, MemberState } from "./frame-joints";
 import type { JobChanges } from "./frame-record";
 import { QUESTION_WORDS, type JointClearance, type Room } from "./frame-clearance";
@@ -29,8 +30,7 @@ export const pieceRegister = ({ head, members, expected: e, core }: RegisterInpu
   const plate = (id: string, name: string, from: string, on: string) => { const p = parts.get(id); return [id, name, from, "included", mark.get(id) ?? "", held.get(on) ?? "", p?.profile ?? "", p?.material ?? "", mm(p?.lengthMm ?? 0), mm(p?.weightKg ?? 0), p?.holes.length ?? 0]; };
   return csv(head, ["Piece", "Name", "Comes from", "State", "Piece mark", "Assembly mark", "Section", "Grade", "Length (mm)", "Weight (kg)", "Holes"], [
     ...members.map((s) => { const m = made.get(s.id); return [s.id, s.name, "member in the model", m ? "included" : "withheld", mark.get(s.id) ?? "", held.get(s.id) ?? "", m?.member.section.name ?? "", m?.piece.grade ?? "", m ? mm(m.piece.lengthMm) : "", m ? mm(m.weightKg) : "", m?.piece.holes.length ?? ""]; }),
-    ...e.joints.map((j) => plate(j.plateId, "single plate", `${j.key}, specification ${j.spec.design.document} ${j.spec.design.revision}`, j.support)),
-    ...e.bases.flatMap((b) => [plate(b.plateId, "base plate", `${b.key}, specification ${b.spec.design.document} ${b.spec.design.revision}`, b.column), ...b.washerIds.map((id) => plate(id, "plate washer, ships loose", b.key, id))]),
+    ...jobParts(e).map((p) => plate(p.id, `${p.role === "plate" ? "single plate" : p.role}${p.shipsOn === null ? ", ships loose" : ""}`, p.role === "plate washer" ? p.joint : `${p.joint}, specification ${p.design.document} ${p.design.revision}`, p.shipsOn ?? p.id)),
   ]);
 };
 
@@ -39,9 +39,14 @@ const NONE = "not stated";
 const loose = (each: number | undefined, of: number, grade: string | undefined): readonly [Cell, Cell] => (each === 0 ? [0, ""] : [each === undefined ? NONE : each * of, grade ?? NONE]);
 /** Every place a bolt or rod goes, so the field can count them joint by joint. */
 export const boltRegister = ({ head, expected: e, core }: RegisterInput): string => {
-  const held = new Map(core.assemblies.flatMap((q) => q.ids.map((id) => [id, q.mark] as const))), plate = new Map(core.marks.flatMap((q) => q.ids.map((id) => [id, q.mark] as const)));
+  const all = jobBolts(e), held = new Map(core.assemblies.flatMap((q) => q.ids.map((id) => [id, q.mark] as const))), plate = new Map(core.marks.flatMap((q) => q.ids.map((id) => [id, q.mark] as const)));
   return csv(head, ["Joint", "Fastener", "Quantity", "Diameter (mm)", "Length (mm)", "Grip (mm)", "Hole (mm)", "Grade", "Nuts", "Nut grade", "Washers", "Washer grade", "Installation", "Joins", "To", "Plate mark"], [
     ...e.joints.map((j) => [j.key, "field bolt", j.spec.boltRows, mm(j.spec.boltDiameter), mm(j.spec.boltLength), mm(j.gripMm), mm(j.spec.holeDiameter), j.spec.boltGrade, ...loose(j.spec.fastening?.nutsPerBolt, j.spec.boltRows, j.spec.fastening?.nutGrade), ...loose(j.spec.fastening?.washersPerBolt, j.spec.boltRows, j.spec.fastening?.washerGrade), j.spec.fastening?.installation ?? NONE, held.get(j.beam) ?? "", held.get(j.support) ?? "", plate.get(j.plateId) ?? ""]),
+    ...e.links.flatMap((l) => {
+      const kinds = new Map<string, { readonly b: ReturnType<typeof jobBolts>[number]; n: number }>();
+      for (const b of all) if (b.joint === l.key && b.through.some((id) => l.parts.some((p) => p.id === id))) { const key = JSON.stringify([b.shop, b.diameter, b.length, mm(b.grip), b.grade, b.through.map((id) => plate.get(id))]), had = kinds.get(key); if (had) had.n++; else kinds.set(key, { b, n: 1 }); }
+      return [...kinds.values()].map(({ b, n }) => [l.key, b.shop ? "shop bolt" : "field bolt", n, mm(b.diameter), mm(b.length), mm(b.grip), mm(b.hole), b.grade, ...loose(b.fastening.nutsPerBolt, n, b.fastening.nutGrade), ...loose(b.fastening.washersPerBolt, n, b.fastening.washerGrade), b.fastening.installation ?? NONE, held.get(l.members[0]) ?? "", held.get(l.members[1]) ?? "", [...new Set(b.through.filter((id) => !l.members.includes(id)).map((id) => plate.get(id) ?? ""))].join(" + ")]);
+    }),
     ...e.bases.map((b) => [b.key, "anchor rod", 4, mm(b.spec.rodDiameter), mm(b.rodLengthMm), "", mm(b.spec.holeDiameter), b.spec.rodGrade, ...loose(b.spec.rodHardware?.nutsPerRod, 4, b.spec.rodHardware?.nutGrade), 4, `plate washer, ${b.spec.plateGrade}`, b.spec.rodHardware?.setting ?? NONE, held.get(b.column) ?? "", "concrete, by others", plate.get(b.plateId) ?? ""]),
   ]);
 };
@@ -49,7 +54,7 @@ export const boltRegister = ({ head, expected: e, core }: RegisterInput): string
 const far = (r: Room | null): readonly [Cell, Cell] => (r ? [mm(r.required), r.atLeast ? `over ${mm(r.available)}` : mm(r.available)] : ["", ""]);
 /** Every bolt with the four answers about the room around it, what it was measured against and what to do next. */
 export const accessRegister = ({ head, clearance }: Pick<RegisterInput, "head" | "clearance">): string => csv(head, ["Joint", "Bolt", "Question", "Result", "Why", "Worked from", "Bolt goes in toward (model x, y, z)", "Steel in the way or nearest", "Needed around the bolt (mm)", "There is (mm)", "Needed along the bolt (mm)", "There is along it (mm)", "Scenario", "Tightening method", "Tool envelope", "Next step"],
-  clearance.flatMap((c) => c.bolts.flatMap((b) => b.answers.map((a) => [c.joint, b.bolt, QUESTION_WORDS[a.question], a.result, a.why, a.side === "beam_web" ? "the beam web's side" : a.side ? "the plate's side" : "", b.toward.map((v) => Number(v.toFixed(6)) + 0).join(" "), a.part ?? "", ...far(a.radial), ...far(a.axial), c.scenario, c.method ?? NONE, c.envelope ?? NONE, a.next ?? ""]))));
+  clearance.flatMap((c) => c.bolts.flatMap((b) => b.answers.map((a) => [c.joint, b.bolt, QUESTION_WORDS[a.question], a.result, a.why, a.from ?? "", b.toward.map((v) => Number(v.toFixed(6)) + 0).join(" "), a.part ?? "", ...far(a.radial), ...far(a.axial), c.scenario, c.method ?? NONE, c.envelope ?? NONE, a.next ?? ""]))));
 
 const SCALE_WORDS = { "fills its room": "not needed", "full size": "is full size already", "the next larger scale does not fit": "does not fit", undersized: "would fit" } as const;
 export const drawingRegister = ({ head, drawings }: RegisterInput): string => csv(head, ["Drawing", "Title", "Kind", "Revision", "Date", "State", "File", "Main view scale", "Main view width (% of the room)", "Main view height (% of the room)", "Next larger scale"], drawings.map((d) => [d.number, d.title, d.kind, d.revision || "none", d.date, d.state, d.file, d.layout.scale, Math.round(100 * d.layout.width), Math.round(100 * d.layout.height), SCALE_WORDS[d.layout.verdict]]));
@@ -64,7 +69,7 @@ export function checkRegisters(files: { readonly pieces: string; readonly bolts:
   no(new Set(pieces.map((row) => row[0])).size !== pieces.length || included.length !== r.core.parts.length || pieces.length - included.length !== r.members.length - r.expected.members.length, "the piece register does not have every piece once");
   const marks = tally(included, 4);
   no(marks.size !== r.core.marks.length || r.core.marks.some((m) => marks.get(m.mark) !== m.ids.length), "the piece register and the material list count a mark differently");
-  for (const [kind, want] of [["field bolt", r.core.bolts.filter((b) => b.kind !== "ANCHORBOLT").length], ["anchor rod", r.core.bolts.filter((b) => b.kind === "ANCHORBOLT").length]] as const) no(bolts.filter((row) => row[1] === kind).reduce((n, row) => n + Number(row[2]), 0) !== want, `the bolt register does not add up to ${want} ${kind}s`);
+  for (const [kind, want] of [["field bolt", r.core.bolts.filter((b) => b.kind !== "ANCHORBOLT" && !b.shop).length], ["shop bolt", r.core.bolts.filter((b) => b.shop).length], ["anchor rod", r.core.bolts.filter((b) => b.kind === "ANCHORBOLT").length]] as const) no(bolts.filter((row) => row[1] === kind).reduce((n, row) => n + Number(row[2]), 0) !== want, `the bolt register does not add up to ${want} ${kind}s`);
   const sheets = names.filter((n) => n.endsWith(".pdf"));
   no(new Set(drawings.map((row) => row[6])).size !== drawings.length || drawings.length !== sheets.length || drawings.some((row) => !sheets.includes(row[6] ?? "")), "the drawing register does not name every drawing once");
   no(new Set(drawings.map((row) => row[0])).size !== drawings.length, "two drawings have one number");
@@ -84,7 +89,7 @@ export function exceptionsOf({ job, members, joints, feet, grids, notes, warning
   readonly notes: readonly string[]; readonly warnings: readonly { readonly ref: string; readonly text: string }[]; readonly notCovered: readonly string[]; readonly changes: JobChanges | null;
 }): readonly FrameException[] {
   const open = [...joints, ...feet].flatMap((j) => (j.status === "ready" || j.status === "blocked" ? [] : j.reasons.map((says): FrameException => ({ kind: j.status === "unsupported" ? "unsupported" : "missing_input", about: j.key, says }))));
-  const used = new Set([...joints, ...feet].flatMap((j) => (j.status === "ready" && j.specification ? [j.specification] : []))), left = [...job.specifications.values(), ...job.baseSpecifications.values()].flatMap((s) => (s.status === "ready" && used.has(s.name) ? notStated(s.value).map((k): FrameException => ({ kind: "not_stated", about: s.name, says: `${s.value.kind === "single_plate" ? "fastening" : "rodHardware"}.${k} is not stated, so the drawings and the bolt register say so` })) : []));
+  const used = new Set([...joints, ...feet].flatMap((j) => (j.status === "ready" && j.specification ? [j.specification] : []))), left = [...job.specifications.values(), ...job.baseSpecifications.values(), ...job.links.values()].flatMap((s) => (s.status === "ready" && used.has(s.name) ? notStated(s.value).map((k): FrameException => ({ kind: "not_stated", about: s.name, says: `${s.value.kind === "base_plate" ? "rodHardware" : "fastening"}.${k} is not stated, so the drawings and the bolt register say so` })) : []));
   const rooms = new Map<string, { readonly kind: ExceptionKind; readonly about: string[]; readonly says: string }>();
   for (const c of clearance) for (const a of c.answers) {
     if (a.result === "PASS") continue;

@@ -249,6 +249,8 @@ export function nfpa13FittingCMultiplier(cFactor: number): number {
   return (cFactor / 120) ** 1.85;
 }
 
+const SUPPLY_EXPONENT = 1.85;
+
 /**
  * NFPA 13 (2022) §28.2.2.1 water supply available pressure at flow Q (gpm):
  *   P_avail = P_s - (P_s - P_r) * (Q / Q_test)^1.85
@@ -259,7 +261,7 @@ export function nfpa13AvailableSupplyPsi(
   testFlowGpm: number,
   demandFlowGpm: number,
 ): number {
-  return staticPsi - (staticPsi - residualPsi) * (demandFlowGpm / testFlowGpm) ** 1.85;
+  return staticPsi - (staticPsi - residualPsi) * (demandFlowGpm / testFlowGpm) ** SUPPLY_EXPONENT;
 }
 
 // ------------------------------------------------------------------ Zod Input Schema
@@ -456,6 +458,7 @@ export interface FireHydraulicsSegmentResult {
 }
 
 export interface FireHydraulicsSupplyResult {
+  readonly exponent: 1.85;
   readonly staticPsi: number;
   readonly residualPsi: number;
   readonly testFlowGpm: number;
@@ -468,7 +471,8 @@ export interface FireHydraulicsSupplyResult {
   readonly marginPsi: number;
   readonly safetyMarginPsi: number;
   readonly utilization: number | null;
-  readonly status: "PASS" | "FAIL";
+  /** UNVERIFIED when the margin holds only by extrapolating past testFlowGpm. */
+  readonly status: "PASS" | "FAIL" | "UNVERIFIED";
   readonly extrapolated: boolean;
   readonly source: string;
 }
@@ -499,7 +503,7 @@ export interface FireHydraulicsDetail {
    * PASS only when the supply margin passes and no head, on the remote branch or on an added equivalent
    * branch line, is short of its design density or minimum pressure.
    */
-  readonly status: "PASS" | "FAIL";
+  readonly status: FireHydraulicsSupplyResult["status"];
   readonly designBasis: {
     readonly hazardClass: FireHazardClass;
     readonly hazardLabel: string;
@@ -1102,7 +1106,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportU
   const availablePsiRaw = nfpa13AvailableSupplyPsi(staticPsi, residualPsi, testFlowGpm, totalFlowGpm);
   const availablePsi = Math.max(0, availablePsiRaw);
   if (availablePsiRaw <= 0) {
-    const maxSupplyGpm = testFlowGpm * (staticPsi / (staticPsi - residualPsi)) ** (1 / 1.85);
+    const maxSupplyGpm = testFlowGpm * (staticPsi / (staticPsi - residualPsi)) ** (1 / SUPPLY_EXPONENT);
     const msg = `Total combined flow (${round(u.q(totalFlowGpm), 2)} ${u.flow}) exceeds the water supply theoretical maximum flow (${round(u.q(maxSupplyGpm), 1)} ${u.flow} at 0 ${u.pressure}).`;
     warnings.push(msg);
     issues.push({ severity: "warning", message: msg, cite: [CITE_SUPPLY] });
@@ -1110,7 +1114,9 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportU
 
   const marginPsi = availablePsi - demandPressurePsi;
   const utilization = availablePsi > 0 ? demandPressurePsi / availablePsi : null;
-  const status: "PASS" | "FAIL" = availablePsi > 0 && marginPsi + 1e-9 >= safetyMarginPsi ? "PASS" : "FAIL";
+  const status = availablePsi > 0 && marginPsi >= safetyMarginPsi
+    ? (extrapolated ? "UNVERIFIED" : "PASS")
+    : "FAIL";
 
   if (status === "FAIL") {
     const msg =
@@ -1137,9 +1143,10 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportU
     "No hydraulic friction loss is assumed for backflow preventers, meters, or control valves unless explicitly entered in device_loss_psi or fittings.",
   ];
 
+  const range = extrapolated ? "EXTRAPOLATED" : "WITHIN TEST";
   steps.push({
     label: "Water supply comparison",
-    detail: `Q_total=${round(totalFlowGpm, 2)} gpm (sprinkler+inside ${round(sprinklerAndInsideFlowGpm, 2)} + outside hose ${round(outsideHoseGpm, 2)}); P_avail=${round(availablePsi, 3)} psi vs P_demand=${round(demandPressurePsi, 3)} psi -> margin=${round(marginPsi, 3)} psi (safety margin ${round(safetyMarginPsi, 2)} psi) -> ${status}`,
+    detail: `Q^${SUPPLY_EXPONENT}, test flow ${testFlowGpm} gpm (${range}). Q_total=${round(totalFlowGpm, 2)} gpm (sprinkler+inside ${round(sprinklerAndInsideFlowGpm, 2)} + outside hose ${round(outsideHoseGpm, 2)}); P_avail=${round(availablePsi, 3)} psi vs P_demand=${round(demandPressurePsi, 3)} psi -> margin=${round(marginPsi, 3)} psi (safety margin ${round(safetyMarginPsi, 2)} psi) -> ${status}`,
     cite: [CITE_SUPPLY],
   });
 
@@ -1148,7 +1155,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportU
     ...shortAddedBranches.slice(0, FIRE_SHORT_BRANCHES_LISTED).map((b) => b.segment),
     ...(unlistedShortBranches > 0 ? [`and ${unlistedShortBranches} more`] : []),
   ];
-  const overallStatus: "PASS" | "FAIL" = status === "PASS" && shortHeads.length === 0 && shortAddedBranches.length === 0 ? "PASS" : "FAIL";
+  const overallStatus = shortHeads.length || shortAddedBranches.length ? "FAIL" : status;
   steps.push({
     label: "Overall result",
     detail: `Supply margin ${status}; heads short of water: ${shortHeads.join(", ") || "none"}${shortBranchNames.length > 0 ? `; added branch lines short of water: ${shortBranchNames.join(", ")}` : ""} -> ${overallStatus}`,
@@ -1199,6 +1206,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportU
       maxVelocitySegment,
     },
     supply: {
+      exponent: SUPPLY_EXPONENT,
       staticPsi,
       residualPsi,
       testFlowGpm,
@@ -1231,6 +1239,8 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportU
     { key: "total_elevation_psi", label: "Total static elevation head", value: round(totalElevationPsi, 3), unit: "psi", cite: [CITE_ELEV] },
     { key: "total_device_loss_psi", label: "Total device / backflow fixed loss", value: round(totalDeviceLossPsi, 3), unit: "psi", cite: [CITE_FITTING_MFG] },
     { key: "demand_pressure_psi", label: "System pressure demand at POC", value: round(demandPressurePsi, 3), unit: "psi", cite: [CITE_HAZEN, CITE_ELEV, CITE_SUPPLY] },
+    { key: "test_flow_gpm", label: "Hydrant test flow", value: testFlowGpm, unit: "gpm", cite: [CITE_SUPPLY] },
+    { key: "supply_range", label: `Supply curve Q^${SUPPLY_EXPONENT}`, value: range, unit: null, cite: [CITE_SUPPLY] },
     { key: "available_supply_psi", label: "Available supply pressure at total flow", value: round(availablePsi, 3), unit: "psi", cite: [CITE_SUPPLY] },
     { key: "pressure_margin_psi", label: "Pressure margin (available - demand)", value: round(marginPsi, 3), unit: "psi", cite: [CITE_SUPPLY] },
     { key: "utilization", label: "Supply pressure utilization", value: utilization === null ? null : round(utilization, 4), unit: "ratio", cite: [CITE_SUPPLY] },
@@ -1274,7 +1284,7 @@ export const fireHydraulicsCalc = defineCalc({
   domain: "plumbing",
   title: "Fire sprinkler hydraulics (NFPA 13 Hazen-Williams)",
   summary:
-    "NFPA 13 (2022) Hazen-Williams branch flows solved at each junction pressure, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. Passes only when the supply margin holds and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure.",
+    "NFPA 13 (2022) Hazen-Williams branch flows solved at each junction pressure, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. A favorable Q^1.85 margin beyond tested flow is UNVERIFIED. Passes only when the supply margin holds within the test range and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure.",
   codeFamily: null,
   needsModel: false,
   input: fireHydraulicsInputSchema,
