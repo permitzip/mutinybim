@@ -341,7 +341,7 @@ Set `MUTINYBIM_WEB_SUPABASE_URL` and `MUTINYBIM_WEB_SUPABASE_PUBLISHABLE_KEY` to
 
 1. If Postgres stores the app's accounts, apply each unapplied SQL file in `apps/mutinybim-web/db/migrations/` in filename order before updating the app.
    The handover migration adds the shared quota check, creation reservations and ownership offers. The next migration, `20261126000000_team_model_access.sql`, adds team grants and the queries used to open and list models.
-   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. The Files page reads and writes through `20261130000000_model_files.sql`. SQLite handles the update automatically.
+   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. The Files page reads and writes through `20261130000000_model_files.sql`. `npm run web:reset-password` needs `20270101100000_password_reset_create.sql`; the app itself doesn't, because Supabase Auth sends its own reset emails. SQLite handles the update automatically.
 2. In Supabase Auth → URL Configuration, add `<MUTINYBIM_WEB_ORIGIN>/auth/supabase/callback` to **Redirect URLs**.
 3. Keep **Confirm email** on (Supabase Auth → Sign In / Providers → Email). With it off, Supabase treats every address as confirmed at sign-up.
 4. In Supabase Auth → Providers → Google, enable Google and add your Google OAuth Client ID and Client Secret (with Google's authorized redirect URI set to `https://<project-ref>.supabase.co/auth/v1/callback`).
@@ -1894,6 +1894,10 @@ the storage factory and closes it after storage cleanup, including failed
 cleanup. Omitting `records` retains the existing configured Supabase or local
 SQLite choice. The host must enforce the records backend’s identity and access
 contract; this option does not provide shared model authority by itself.
+Check your store with `runWebStoreConformance(open)` from `src/db-conformance.ts`,
+on a disposable database. The built-in stores are held to the same checks.
+Each check passes, fails, or is skipped when your store leaves out the optional
+operations it is about.
 
 A host that needs the verified native session during backend calls can opt into
 `withVerifiedSession(session, action)`. The app looks up the existing cookie in
@@ -1998,6 +2002,7 @@ four uploads can be in flight per process. Busy clients receive 429.
 | `src/mailer.ts` | The `Mailer` interface, the fixed plain-text email templates and the SMTP transport (Nodemailer). |
 | `src/config.ts` | The settings above. |
 | `src/db.ts` | Accounts, sessions, models, shares, reset links, agent keys and assistant sign-ins (SQLite). |
+| `src/db-conformance.ts` | The checks every records store must pass. |
 | `src/assistant-auth.ts` | The assistants' sign-in: metadata, registration, PKCE codes, tokens. |
 | `src/assistant-tools.ts` | `/mcp` and `/packs/<family>/mcp`: the bim-mcp tool server hosted per person, with rights and approvals. |
 | `src/assistant-approvals.ts` | Asking the person before a change lands (kept in the database). |

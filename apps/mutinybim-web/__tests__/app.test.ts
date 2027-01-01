@@ -1949,15 +1949,15 @@ test("late SMTP replies preserve the newest delivered link and cannot revive a s
   const second = digest(randomToken());
   await db.resetMail.stage(first, user.id, expires);
   await db.resetMail.stage(second, user.id, expires);
-  db.resetMail.delivered(second);
-  db.resetMail.delivered(first);
+  await db.resetMail.delivered(second);
+  await db.resetMail.delivered(first);
   expect(await db.userByPasswordReset(first)).toBeNull();
   expect((await db.userByPasswordReset(second))?.id).toBe(user.id);
 
   const pending = digest(randomToken());
   await db.resetMail.stage(pending, user.id, expires);
   expect((await db.redeemPasswordReset(second, "scrypt$recovered"))?.id).toBe(user.id);
-  db.resetMail.delivered(pending);
+  await db.resetMail.delivered(pending);
   expect(await db.userByPasswordReset(pending)).toBeNull();
 });
 
