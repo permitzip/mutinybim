@@ -11855,6 +11855,84 @@ export default defineScript({
 });
 ```
 
+## Check where equipment's connectors land, then pipe it
+
+Four synthetic pits whose depth is set where they are placed. Two inlets follow the depth and are piped. The third is at a fixed height, so in a shallow pit it is under the base, and the fourth points along the wall it is on. checks.clashReport lists both as connector-misplaced, with the distance or the direction to give, and the script leaves them unpiped.
+
+Run it: `npm run example -- equipment-connector-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-connector-check.ts`](../../packages/bim-script/examples/equipment-connector-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check where equipment's connectors land at the size it is placed, then pipe it.
+ *
+ * A type can be right at its catalogue size and wrong once it is resized. Here
+ * the pit's depth is set where it is placed. An inlet written as a fixed height
+ * ends up under a shallow pit; one written as a formula of the depth follows it.
+ *
+ * `checks.clashReport` with `types: ["connectors"]` reports the first as
+ * `connector-misplaced`, with the part, the connector and the distance. Routing
+ * to it is refused, and nothing changes. The same check finds one on the right
+ * face that points along it or into the body, and says which direction to give.
+ * A connector on a face, recessed, or on a stub the part draws is fine.
+ *
+ * Run it: `npm run example -- equipment-connector-check`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, inches } = { ft: units.ft, inches: units.in };
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(2160 + x), y: ft(1500 + y) });
+const FT = 304.8;
+
+/** A synthetic 3 ft square pit. `inlet` is its inlet's height above its top, in mm. */
+const pit = (typeName: string, inlet: number | { formula: string }, direction = [-1, 0, 0]) => ({
+  familyName: "Synthetic pit", typeName, category: "mechanical_equipment", typeParams: [], typeValues: {},
+  instanceParams: [{ name: "depth", label: "Depth", kind: "length", default: 4 * FT }],
+  connectors: [{ id: "in", label: "Inlet", domain: "pipe", systemKind: "sanitary", position: [-1.5 * FT, 0, inlet], direction, shape: "round", diameter: 101.6, flowDirection: "in" }],
+  geometry: [{ kind: "box", center: [0, 0, { formula: "0 - depth / 2" }], size: [3 * FT, 3 * FT, { param: "depth" }] }],
+  symbol: [{ kind: "rect", center: [0, 0], size: [3 * FT, 3 * FT] }], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "example" },
+});
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Place four pits, check their inlets at the depth placed, and pipe the ones that are right." },
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting"] },
+  parameters: { depth: { type: "quantity", kind: "length", unit: "ft", default: units.ft(2), min: units.ft(1), max: units.ft(8), label: "Pit depth" } },
+  run(ctx, { depth: deep }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Synthetic pits",
+      types: [
+        { typeId: "example.pit-fixed", definition: pit("Inlet at a fixed height", -3 * FT) },
+        { typeId: "example.pit-follows", definition: pit("Inlet follows the depth", { formula: "0 - depth / 2" }) },
+        // On its face, but pointing along the wall.
+        { typeId: "example.pit-sideways", definition: pit("Inlet along the wall", { formula: "0 - depth / 2" }, [0, 1, 0]) },
+      ],
+    } as never);
+    const depth = units.in_(deep, "mm");
+    const place = (n: number, type: string, x: number, rotationDeg = 0) =>
+      equipment.place(ctx, { id: `connector-check-${n}`, type, level, at: at(x, 0), rotationDeg, mark: `SP-${n}`, values: { depth } });
+    const pits = [place(1, "example.pit-follows", 0), place(2, "example.pit-follows", 12, 90), place(3, "example.pit-fixed", 24), place(4, "example.pit-sideways", 36)];
+
+    const found = checks.clashReport(ctx, { scope: "touched", types: ["connectors"], onlyRules: ["connector-misplaced"], detail: "full" });
+    const wrong = new Set((found.findings ?? []).flatMap((f) => f.elementIds));
+    ctx.report("connectors to correct", (found.findings ?? []).map((f) => f.message));
+
+    const pipe = { level, domain: "pipe", system: { id: "connector-check-san", kind: "sanitary", name: "Drain (pit demo)" }, size: routes.pipe(inches(4), "pvc") } as const;
+    const middle = units.mm(-depth / 2);
+    const ends = [[at(-1.5, 0), at(-6, 0)], [at(12, -1.5), at(12, -6)], [at(22.5, 0), at(18, 0)]] as const;
+    pits.forEach((placed, i) => {
+      const points = ends[i];
+      if (!points || wrong.has(placed.id)) return;
+      routes.along(ctx, { ...pipe, id: `connector-check-run${i + 1}`, height: i === 2 ? ft(-3) : middle, from: placed.connector("in"), points });
+    });
+    ctx.report("piped", pits.filter((p) => !wrong.has(p.id)).map((p) => p.id));
+  },
+});
+```
+
 ## Join horizontal branches at, below and above a main
 
 A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.
@@ -26686,24 +26764,26 @@ export default defineScript({
 
 ## One-page site summary for Parcel B-1 (G-011)
 
-Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.
+Prints zoning fit, yield, cost, embodied carbon (A1–A3), optional side-by-side design options and an optional design risk block for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.
 
 Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A one-page site summary for Parcel B-1: zoning fit, yield, cost, embodied carbon (A1 to A3)
- * and optional side-by-side design options, each figure with its source and state, as on
- * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
- * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
- * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
- * "withheld" unless you turn showAmounts on. When includeCarbon is false, site carbon reads
- * "not estimated". Turn includeOptions on to print a separate unverified A1–A3 comparison.
- * It counts slab area only, so changing the glass leaves that estimate unchanged.
- * Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
- * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
- * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost, embodied carbon (A1 to A3),
+ * optional side-by-side design options and an optional design risk block (`checks.riskReport`),
+ * each figure with its source and state, as on Showcase sheet G-011. Every zoning control is
+ * stated with its source. Floors outside the parcel prevent a parcel FAR comparison. The pro
+ * forma and carbon assumptions are PLACEHOLDERS and stay in the script (never stored in the
+ * model). Amounts print as "withheld" unless you turn showAmounts on. When includeCarbon is
+ * false, site carbon reads "not estimated". Turn includeOptions on to print a separate unverified
+ * A1–A3 comparison (it counts slab area only, so changing the glass leaves that estimate unchanged).
+ * Turn includeRisk on to add the optional Design Risk block (counts by source, unlocated findings,
+ * highest-density rooms/levels side by side, no score). Turn metric on for m²/m/kgCO2e/m²/100 m²
+ * display, or refresh on to update an existing sheet in place. The page gives no verdict. Print
+ * Proof checks the page and gives its print hash; issue for decision via the drawing-set flow
+ * (purpose: "decision").
  *
  * npm run example -- site-summary-sheet --showcase
  */
@@ -26757,14 +26837,15 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
-    metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m², 100 m²)", default: false },
     includeOptions: { type: "boolean", label: "Compare glazing options using an illustrative slab factor", default: false },
     includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
+    includeRisk: { type: "boolean", label: "Include optional design risk block (clashes and open questions)", default: false },
     refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, refresh }) {
+  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, includeRisk, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
-    ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    ctx.note({ publicNote: "Print zoning fit, yield, cost, carbon and optional design risk for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
     const options = includeOptions ? checks.compareOptions(ctx, {
       options: [{
         scenario: { id: "triple-glazing", label: "Triple glazing", kind: "alternative" },
@@ -26786,6 +26867,7 @@ export default defineScript({
       units: metric ? "metric" : "imperial",
       refresh,
       ...(includeCarbon ? { carbon: illustrativeCarbon } : {}),
+      ...(includeRisk ? { risk: true } : {}),
     });
     ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
     const proof = documents.proofSheet(ctx, page.sheetId);
@@ -29214,16 +29296,17 @@ export default defineScript({
           typeId: "mep4.return-grille",
           definition: {
             familyName: "Synthetic return grille",
-            typeName: "Neck up (turned over for floor)",
+            typeName: "Side neck (turned over for floor)",
             category: "air_terminal",
             typeParams: [],
             typeValues: {},
             instanceParams: [],
             connectors: [
-              // Drawn with neck up (+Z) on top; turned_over flips (x, y, z) -> (x, -y, -z) so neck faces down (-Z), or west via offset.
+              // Turning over lifts the body above the floor. The side neck stays on its east face at +300 mm.
               { id: "neck", label: "Return neck", domain: "duct", systemKind: "return_air", flowDirection: "out", position: [200, 0, -300], direction: [1, 0, 0], shape: "rect", width: 300, height: 200 },
             ],
-            ...box([400, 400, 600]),
+            geometry: [{ kind: "box", center: [0, 0, -300], size: [400, 400, 600] }],
+            symbol: [{ kind: "rect", center: [0, 0], size: [400, 400] }],
             tagFields: ["mark"],
             source: { kind: "builtin", libraryVersion: "example" },
           },
@@ -41572,6 +41655,53 @@ export default defineScript({
 });
 ```
 
+## Stagger or hide door and window marks
+
+One wall with three doors and a window, printed twice on a sheet: with every mark where the plan puts it, and with the door marks staggered 4 mm apart and the window's mark left off. The doors, the window and their stored marks are the same in both.
+
+Run it: `npm run example -- stagger-door-window-marks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stagger-door-window-marks.ts`](../../packages/bim-script/examples/stagger-door-window-marks.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- stagger-door-window-marks
+ * A wall with three doors and a window close together. On one plan their marks are staggered and the window's is
+ * left off. The other plan prints every mark where it always did.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-951", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw one wall twice: with its door and window marks as printed, and with them staggered and one hidden." });
+    const level = building.level(ctx, { name: "Mark study", elevation: ft(400), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, height: ft(10), thickness: mm(150) });
+    const doors = [3, 6, 9].map((at, i) => building.door(ctx, { wall, along: ft(at), width: ft(2.5), height: ft(7), mark: `STORE-10${i + 1}` }));
+    const window = building.window(ctx, { wall, along: ft(14), width: ft(4), height: ft(4), sill: ft(3), mark: "WINDOW-A" });
+
+    const crop = { from: { x: ft(-2), y: ft(-6) }, to: { x: ft(22), y: ft(6) } };
+    const asPrinted = documents.planView(ctx, { level, name: "Marks as printed", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, asPrinted, crop);
+    const staggered = documents.planView(ctx, { level, name: "Marks staggered", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, staggered, crop);
+    // Each mark further along moves 4 mm further on paper. The doors and their marks in the schedule don't change.
+    documents.placeOpeningMark(ctx, { view: staggered, openings: doors, stagger: mm(-4) });
+    documents.placeOpeningMark(ctx, { view: staggered, openings: window, hidden: true });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DOOR AND WINDOW MARKS" });
+    documents.place(ctx, sheet, asPrinted, { x: mm(220), y: mm(130) });
+    documents.place(ctx, sheet, staggered, { x: mm(220), y: mm(280) });
+
+    ctx.report("Marks", { doors: doors.length, asPrinted, staggered });
+    ctx.label("Door and window marks, staggered on one plan");
+  },
+});
+```
+
 ## Room names and numbers on one line
 
 Two rooms on four plans of one sheet, labelled the usual way with the number under the name, on one line, by name only and by number only. The rooms' own names and numbers never change.
@@ -47217,10 +47347,17 @@ export default defineScript({
   reads: { calc: ["civil.detention_routing"] },
   parameters: {},
   run(ctx) {
-    ctx.label("Detention volume closure and unsupported storage range");
+    ctx.label("Detention storm timing, volume closure and unsupported storage range");
     const common = { area: 2.5, rainfallIn: 4.5, curveNumber: 86, tcMin: 15 };
     const bounded = civil.detentionRouting(ctx, {
       ...common,
+      basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 92, area_ft2: 6500 }, { stage_ft: 94, area_ft2: 9500 }, { stage_ft: 96, area_ft2: 13000 }] },
+      outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }],
+    });
+    // The same pond when a storm falls over a day, not in one burst. Don't compare the two peaks as before and after.
+    const timed = civil.detentionRouting(ctx, {
+      area: common.area, curveNumber: common.curveNumber, tcMin: common.tcMin,
+      storm: { durationMin: 24 * 60, returnPeriodYr: 10 },
       basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 92, area_ft2: 6500 }, { stage_ft: 94, area_ft2: 9500 }, { stage_ft: 96, area_ft2: 13000 }] },
       outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }],
     });
@@ -47245,6 +47382,9 @@ export default defineScript({
     ctx.report("Shifted chamber numerical control", shiftedChamber.ok
       ? { ok: true, values: shiftedChamber.run.values }
       : { ok: false, reason: shiftedChamber.reason });
+    ctx.report("Storm that falls over a day", timed.ok
+      ? { ok: true, values: timed.run.values.map(({ key, value, unit }) => ({ key, value, unit })), steps: timed.run.steps.map((step) => step.detail) }
+      : { ok: false, reason: timed.reason });
   },
 });
 ```
@@ -55950,6 +56090,74 @@ export default defineScript({
 });
 ```
 
+## Solid timber post with wind on both axes (NDS)
+
+Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.
+
+Run it: `npm run example -- wood-timber-post`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-timber-post.ts`](../../packages/bim-script/examples/wood-timber-post.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Checks a solid timber post with struct.wood_beam_column under gravity load
+ * and wind on both axes, by allowable stress design.
+ *
+ * The loads and design values are round SAMPLE numbers. A timber's values come
+ * from Table 4D of the NDS Supplement, by species, grade and classification:
+ * state yours. Check any result before it is used.
+ *
+ * Run it: `npm run example -- wood-timber-post`.
+ */
+import { defineScript, structural, type ScriptContext } from "@permitzip/bim-script";
+
+const POST = {
+  mark: "P-1",
+  method: "ASD",
+  values: {
+    id: "sample-post", family: "timber", species: "SAMPLE", grade: "No. 1, posts and timbers",
+    fb_psi: 1200, fv_psi: 170, fc_psi: 1000, fc_perp_psi: 600, e_psi: 1_600_000, emin_psi: 580_000,
+    source: { document: "SAMPLE values", edition: "2018", table: "SAMPLE" },
+  },
+  thickness_in: 5.5,
+  depth_in: 5.5,
+  length_in: 120,
+  ke: 1,
+  weak_axis: { unbraced_length_in: 120, ke: 1 },
+  axial: [{ case: "D", lb: 5000 }, { case: "S", lb: 8000 }],
+  side_load: [{ case: "W", plf: 40 }],
+  weak_side_load: [{ case: "W", plf: 20 }],
+  weak_axis_fb_psi: 1200,
+  load_source: "SAMPLE loads",
+  eccentricity_in: { strong: 0, weak: 0 },
+  compression_edge: "continuously_braced",
+  side_deflection: { limit: 180, wind_share: 0.42, source: "SAMPLE limit" },
+  bears_on: { top: "designed_elsewhere", bottom: "designed_elsewhere" },
+};
+
+/** A model with no Codes of Record gets SAMPLE ones, so the example runs. */
+function record(ctx: ScriptContext, family: "nds" | "asce7", instrument: string, edition: string): void {
+  const key = `code_of_record.structural.${family}`;
+  if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === key)) return;
+  ctx.edit({
+    type: "record_determination", determinationId: `det-code-structural-${family}-sample`, subject: { kind: "model" }, key, title: `Structural Code of Record: ${instrument} ${edition} (SAMPLE)`, value: `${instrument} ${edition}`,
+    inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+    reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+  });
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    record(ctx, "nds", "NDS", "2018");
+    record(ctx, "asce7", "ASCE 7", "2016");
+    const post = structural.checkWoodColumn(ctx, POST);
+    ctx.report("Timber post", { status: post.status, governing: post.governing, maxUtilisation: post.maxUtilisation, problems: post.problems });
+  },
+});
+```
+
 ## Storm network
 
 Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
@@ -56598,12 +56806,13 @@ export default defineScript({
       ],
     });
     const inlet = civil.inletCapacity(ctx, { placement: "on_grade", inletType: "combo", flowCfs: 2.25, longitudinalSlope: 0.015, crossSlope: 0.02, maxSpread: ft(8) });
-    const storm = civil.designStorm(ctx, { durationMin: 24 * 60, stepMin: 15, returnPeriodYr: 10 });
+    const designStorm = { durationMin: 24 * 60, returnPeriodYr: 10 };
+    const storm = civil.designStorm(ctx, designStorm);
     const rainfallIn = storm.ok ? storm.run.values.find((v) => v.key === "total_depth_in")?.value : undefined;
     if (typeof rainfallIn !== "number") throw new Error("Design storm returned no rainfall depth.");
     const detention = civil.detentionRouting(ctx, {
       area: 1.5,
-      rainfallIn,
+      storm: designStorm,
       curveNumber: 83,
       tcMin: 10,
       basin: {
@@ -57664,7 +57873,7 @@ export default defineScript({
       textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "TR-55 DETENTION ROUTING (MODIFIED PULS)", bold: true }] },
-        { runs: [{ text: `10-YR 24-HR DEPTH: ${rainfallIn.toFixed(2)} IN | 1.50 AC | CN=83 | Tc=10 MIN` }] },
+        { runs: [{ text: `10-YR 24-HR STORM, TIMED: ${rainfallIn.toFixed(2)} IN | 1.50 AC | CN=83 | Tc=10 MIN` }] },
         { runs: [{ text: `Q_in = ${detVal("peak_inflow_cfs").toFixed(2)} CFS | Q_out = ${detVal("peak_outflow_cfs").toFixed(2)} CFS | STAGE = ${detVal("peak_stage_ft").toFixed(2)}'` }] },
         { runs: [{ text: "OUTLET: 8\" ORIFICE (94.00') + 4.0' WEIR (97.20')." }] },
       ],
@@ -60358,7 +60567,7 @@ export default defineScript({
 
 ## NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)
 
-Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
+Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 synthetic timber, ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
 
 Run it: `npm run example -- nds-timber-column`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/nds-timber-column.ts`](../../packages/bim-script/examples/nds-timber-column.ts).
 
@@ -60371,9 +60580,9 @@ Run it: `npm run example -- nds-timber-column`, or paste it to an assistant conn
  * a live calculation block placed on a new structural sheet.
  *
  * Demonstrates:
- * 1. Sawn 6x6 (5.5 x 5.5 in) DF-Larch No. 1 interior post under ASD snow load -> PASS
+ * 1. Sawn 6x6 (5.5 x 5.5 in) sample timber interior post under ASD snow load -> PASS
  * 2. Glulam 6.75 x 12 in 24F-V4 DF beam-column with strong-axis wind moment -> PASS
- * 3. LRFD 5.5 x 5.5 in SP No. 2 exterior wet-service column under combined load -> FAIL
+ * 3. LRFD 5.5 x 5.5 in sample timber exterior wet-service column under combined load -> FAIL
  * 4. Excessive slenderness 4x4 (3.5 x 3.5 in) post at 16 ft (le/d = 54.86 > 50) -> FAIL
  *
  * Run it: `npm run example -- nds-timber-column`
@@ -60394,7 +60603,8 @@ export default defineScript({
     const sawnPost = structural.ndsTimberColumnCheck(ctx, {
       mark: "TC-1",
       design_basis: "ASD",
-      preset: "df_larch_no1",
+      member_type: "sawn_lumber", Fc_psi: 1500, E_min_psi: 620_000, Fc_perp_psi: 625,
+      design_value_source: "Synthetic hand-check inputs for a solid timber",
       b_in: 5.5,
       d_in: 5.5,
       lx_ft: 10,
@@ -60422,7 +60632,8 @@ export default defineScript({
     const lrfdWetFail = structural.ndsTimberColumnCheck(ctx, {
       mark: "TC-3-EXT",
       design_basis: "LRFD",
-      preset: "sp_no2",
+      member_type: "sawn_lumber", Fc_psi: 1120, Fb_psi: 1000, E_min_psi: 459_000,
+      design_value_source: "Synthetic timber values already adjusted for moisture",
       b_in: 5.5,
       d_in: 5.5,
       lx_ft: 14,
@@ -60431,7 +60642,7 @@ export default defineScript({
       Mx_kip_ft: 2.5,
       My_kip_ft: 1.0,
       lambda: 0.8,
-      wet_service: true,
+      wet_service: true, CM: 1,
     });
 
     const slenderFail = structural.ndsTimberColumnCheck(ctx, {
@@ -68666,7 +68877,7 @@ export default defineScript({
 
 ## Structural keys: reactions, studs, moment ends, reference TOS
 
-Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.
+Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated. A 5 in. concrete slab is stated to be on metal deck: it stays a slab and prints one note for its bars, its deck and its span.
 
 Run it: `npm run example -- structural-annotation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-annotation.ts`](../../packages/bim-script/examples/structural-annotation.ts).
 
@@ -68680,7 +68891,8 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
  * `building.annotateBeam` enters what the beam key prints: reactions in kips at the physical start and end, a stud
  * count, a typed grade note, and which ends are moment connections (a filled triangle at that end only).
  * `building.annotateColumn` enters the base plate and a typed grade note after it; the footing prints its own key.
- * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans.
+ * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans. It refuses an
+ * ordinary slab until `as` says what the slab is: `slab_on_deck` keeps a concrete slab and prints one note for both.
  *
  * Nothing here is calculated. A reaction, stud count or grade note that is not entered prints nothing. A camber of 0
  * stays in the model and prints nothing; a camber above zero prints `C=3/4"`. The top of steel prints as an offset
@@ -68706,7 +68918,10 @@ export default defineScript({
     building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"', gradeNote: "65 KSI" });
     const deck = building.floor(ctx, { level, points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 0 });
     building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
-    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
+    const slab = building.floor(ctx, { level, points: [p(40, 0), p(70, 0), p(70, 20), p(40, 20)], thickness: units.in(5), material: "architecture.concrete_slab" });
+    building.annotateSlab(ctx, slab, { barSize: "#4", barSpacing: units.in(12), barDirection: "EW", barLayer: "top" });
+    building.annotateDeck(ctx, slab, { as: "slab_on_deck", spanDirectionDeg: 90, profile: "1.5VL", gauge: "20", reference: "S0.02" });
+    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, slab, view: plan });
     ctx.label("Annotate framing plan");
   },
 });
@@ -74386,6 +74601,7 @@ Run it: `npm run example -- building-code-review`, or paste it to an assistant c
  * Check a small open parking garage and its stair tower against the building code
  * (IBC 2021 1011 stairs, 1015 guards, 406 parking garages): every result is a fail,
  * a pass with its measurement, or unverified when the model lacks what the check needs.
+ * A column left standing in the first flight is named too: that check is plain geometry, with no code section.
  * Then the project raises the garage clear height to 8'-2" for a van-accessible route
  * (ADA 2010 502.5) with checks.configureRules, and the same check reads the new limit.
  * Run locally with `npm run example -- building-code-review`.
@@ -74454,6 +74670,8 @@ export default defineScript({
     }));
     stair(p1, p2, 18);
     stair(p2, p3, 16);
+    // A column left standing in the first flight.
+    building.column(ctx, { level: p1, topLevel: p2, at: at(68, 5), section: "W8X31", width: inch(8), depth: inch(8) });
 
     const review = () => checks.buildingCode(ctx, { ids, status: ["fail", "unverified"] });
     const brief = (r: ReturnType<typeof review>) => ({
@@ -74462,6 +74680,7 @@ export default defineScript({
     });
     const before = review();
     ctx.report("Building code, as the IBC 2021 limits stand", brief(before));
+    ctx.report("Walls and columns standing in the stairs", checks.buildingCode(ctx, { ids, rules: ["architecture.stair_blocked"], status: ["fail"] }).items.map((i) => i.message));
     ctx.report("Openness of each garage tier", checks.buildingCode(ctx, { ids, rules: ["architecture.garage_openness"] }).items
       .map((i) => ({ tier: i.subject, status: i.status, ...i.values })));
 

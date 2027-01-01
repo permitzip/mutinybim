@@ -479,7 +479,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   junctions: [...WALL_ATTACHMENT_RULES, "wall-top-structure-gap"],
   // "connector-open-end" is not a lint rule: one finding per open run end or free part connector, the
   // same ends checks.openEnds lists, so a connectors check never reports 0 while ends are open.
-  connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch", "connector-open-end"],
+  connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch", "connector-misplaced", "connector-open-end"],
   // Add-on rules join by their `coordinationGroup` (the Structural add-on's member clashes, bearing and beam ends on nothing).
   structure: [],
   // Contributed by the Architecture add-on (coordinationGroup "door_clearance"): Beams, MEP and components in a door's swing or landing
@@ -2196,7 +2196,7 @@ const RISK_CLASH_OPTIONS = knownOptionKeys<NonNullable<RiskReportSpec["clashes"]
   skipRules: true, onlyRules: true, ruleParams: true, ruleParamBasis: true,
 });
 const CONFIGURE_RULES_OPTIONS = knownOptionKeys<ConfigureRulesSpec>({ layer: true, rules: true, replace: true, note: true });
-const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: true, bucket: true, levels: true, rooms: true, units: true, maxBuckets: true, changes: true });
+const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: true, bucket: true, levels: true, rooms: true, units: true, maxBuckets: true, orderBy: true, changes: true });
 const RISK_CHANGE_OPTIONS = knownOptionKeys<Omit<RiskChangeInput, "completeRead">>({ label: true, elementIds: true, changedCount: true });
 
 /** `checks.riskTrend`: compare risk reports across saved versions (declared in `reads.riskTrend`) or explicit milestone snapshots. */
@@ -3121,6 +3121,7 @@ export const checks = {
     }
     if (spec.bucket !== undefined && !RISK_BUCKETS.includes(spec.bucket)) throw new ScriptBuildError(`checks.riskReport: bucket is "room" or "level"; "${String(spec.bucket)}" was given.`);
     if (spec.units !== undefined && spec.units !== "imperial" && spec.units !== "metric") throw new ScriptBuildError(`checks.riskReport: units is "imperial" or "metric"; "${String(spec.units)}" was given.`);
+    if (spec.orderBy !== undefined && spec.orderBy !== "count" && spec.orderBy !== "density") throw new ScriptBuildError("checks.riskReport: orderBy must be count or density.");
     if (spec.maxBuckets !== undefined && (typeof spec.maxBuckets !== "number" || !Number.isInteger(spec.maxBuckets) || spec.maxBuckets < 1)) throw new ScriptBuildError("checks.riskReport: maxBuckets is a whole number, 1 or more.");
     const slice = sliceOf(ctx);
     // On a partial read an id the script didn't load is not proof it was removed.
@@ -3136,6 +3137,7 @@ export const checks = {
       ...(spec.levels !== undefined ? { levels: spec.levels } : {}),
       ...(spec.rooms !== undefined ? { rooms: spec.rooms } : {}),
       ...(spec.units !== undefined ? { units: spec.units } : {}),
+      ...(spec.orderBy !== undefined ? { orderBy: spec.orderBy } : {}),
       ...(spec.maxBuckets !== undefined ? { maxBuckets: spec.maxBuckets } : {}),
       ...(changes ? { changes } : {}),
     };
