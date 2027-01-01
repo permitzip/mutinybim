@@ -62,6 +62,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.scaleFigure`](#civilscalefigure): Places a scale figure: standing adult 1750 mm tall, or seated with hips on an 18 in. seat (on a bench or chair).
 - [`civil.siteLight`](#civilsitelight): Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or surface-mount pool light on a pool wall (onWall, height).
 - [`civil.siteZone`](#civilsitezone): Creates a civil parcel, setback, easement, parking bay, pavement, open-space, E&SC, or landscape zone.
+- [`civil.redrawSiteZone`](#civilredrawsitezone): Change a drawn parcel, parking bay or setback outline without deleting it.
 - [`civil.siteStatistics`](#civilsitestatistics): Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`).
 - [`civil.escTakeoff`](#civilesctakeoff): Phased E&SC BMP takeoffs (SF, SSF, CE, IP, LOD, seeding), soils & inlet checks (`civil.esc_quantities`).
 - [`civil.landscapeCompliance`](#civillandscapecompliance): Live Plant Schedule & interior/peripheral parking lot landscaping compliance (`civil.landscape_compliance`).
@@ -2083,6 +2084,32 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     civil.siteZone(ctx, { name: "Commercial Parcel", purpose: "civil.parcel", level: "L1", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(200), y: units.ft(0) }, { x: units.ft(200), y: units.ft(150) }, { x: units.ft(0), y: units.ft(150) }], values: { "civil.zoning_district": "C-2", "civil.max_far": 0.5 } });
+  },
+});
+```
+
+</details>
+
+## civil.redrawSiteZone
+
+Change a drawn parcel, parking bay or setback outline without deleting it. The same ID, level, heights and parameters remain. A zone made of spaces or derived from equipment cannot be redrawn.
+
+```ts
+redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string
+```
+
+Topics: civil, redraw existing site zone outline, edit parking bay, reshape parcel, setback, change boundary
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    civil.redrawSiteZone(ctx, "bay", [[0,0],[90,0],[90,18],[0,18]].map(([x,y]) => ({ x: units.ft(x), y: units.ft(y) })));
   },
 });
 ```

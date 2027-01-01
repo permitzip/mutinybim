@@ -297,6 +297,8 @@ export const spaceCommandSchemas = [
     .object({
       type: z.literal("edit_zone"),
       zoneId: id,
+      /** Redraw only a zone already defined by a polygon. Its level and vertical limits stay fixed. */
+      outline: outline.optional(),
       name: text(80).min(1).optional(),
       purpose: zonePurpose.optional(),
       addSpaceIds: z.array(id).max(2000).optional(),
@@ -1239,6 +1241,12 @@ function editZone(model: ModelState, command: Extract<SpaceDesignCommand, { type
   const e = begin(model);
   const z = current(e, command.zoneId, "zone", "zone");
   let next: Zone = { ...z, ...(command.name !== undefined ? { name: command.name } : {}), ...(command.purpose !== undefined ? { purpose: command.purpose as ZonePurpose } : {}) };
+  if (command.outline !== undefined) {
+    requireZoneBoundsWritable();
+    const bounds = zoneBoundsOf(z);
+    if (bounds.kind !== "outline") refuse("invalid_value", "Only a zone drawn as an outline can be redrawn. Change its spaces or source equipment instead", [z.id]);
+    next = { ...next, bounds: { ...bounds, outline: zoneOutline(command.outline) } };
+  }
   if ((command.removeSpaceIds?.length || command.addSpaceIds?.length) && !isSpacesZone(z)) {
     const b = zoneBoundsOf(z);
     refuse("invalid_value", `${z.name} ${b.kind === "outline" ? "is drawn as an outline" : b.kind === "derived" ? "comes from its equipment's code clearance" : "is a kind of zone this version can't change"}, so it has no spaces to add or take out. Make a zone from spaces instead`, [z.id]);

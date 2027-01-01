@@ -163,6 +163,20 @@ describe("r5z outlined zones", () => {
     expect(r.error.message).toMatch(/older version that can't read outlined or code zones yet.*reload/);
   });
 
+  it("redraws a saved outline in place and keeps its level, height and identity", () => {
+    const m = everyoneReads(() => space(base(), { type: "create_zone", zoneId: "bay", name: "Bay", purpose: "fire_area", outline }));
+    const shape = SQ(1, 2, 25);
+    const redraw = { type: "edit_zone" as const, zoneId: "bay", outline: shape };
+    const changed = everyoneReads(() => space(m, redraw));
+    expect(changed.elements.bay).toMatchObject({ id: "bay", name: "Bay", bounds: { kind: "outline", levelId: L1, top: 9 * FT, outline: shape } });
+    expect((m.elements.bay as Zone).bounds).toMatchObject({ outline: outline.outline });
+    expect(executeSpaceDesignCommand(m, redraw).ok).toBe(false);
+    expect(everyoneReads(() => executeSpaceDesignCommand(changed, redraw)).ok).toBe(false);
+    expect(everyoneReads(() => executeSpaceDesignCommand(m, { ...redraw, outline: [shape[0]!, shape[2]!, shape[1]!, shape[3]!] })).ok).toBe(false);
+    const group = space(withSpaces(base()), { type: "create_zone", zoneId: "group", name: "Group", purpose: "thermal", spaceIds: ["s1"] });
+    expect(everyoneReads(() => executeSpaceDesignCommand(group, { ...redraw, zoneId: "group" })).ok).toBe(false);
+  });
+
   it("draws a fire area across a corridor as an outline on the level, no spaces needed", () => {
     const m = everyoneReads(() => space(base(), { type: "create_zone", zoneId: "fa1", name: "Fire area 1", purpose: "fire_area", outline }));
     const z = m.elements.fa1 as Zone;

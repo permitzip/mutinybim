@@ -2124,6 +2124,13 @@ function culvertHydraulicsInputOf(spec: CivilCulvertHydraulicsSpec): Record<stri
   };
 }
 
+function siteZonePoints(points: CivilSiteZoneSpec["outline"], name: string): Vec2[] {
+  return points.map((pt, i) => ({
+    x: lengthMm(pt.x, `Zone "${name}" vertex ${i + 1} x`),
+    y: lengthMm(pt.y, `Zone "${name}" vertex ${i + 1} y`),
+  }));
+}
+
 export const civil = {
   /**
    * Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with
@@ -3520,10 +3527,7 @@ export const civil = {
   siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string {
     const levelId = levelOf(ctx, spec.level ?? "Level 1");
     const zoneId = spec.id ?? slugId("zone", spec.name);
-    const outline = spec.outline.map((pt, i) => ({
-      x: lengthMm(pt.x, `Zone "${spec.name}" vertex ${i + 1} x`),
-      y: lengthMm(pt.y, `Zone "${spec.name}" vertex ${i + 1} y`),
-    }));
+    const outline = siteZonePoints(spec.outline, spec.name);
     ctx.edit({
       type: "create_zone",
       zoneId,
@@ -3545,6 +3549,12 @@ export const civil = {
         stageId: spec.stageId,
       } satisfies Command);
     }
+    return zoneId;
+  },
+
+  /** Replace a drawn zone perimeter in place, retaining its id, level, heights, parameters and references. */
+  redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string {
+    ctx.edit({ type: "edit_zone", zoneId, outline: siteZonePoints(points, zoneId) } satisfies Command);
     return zoneId;
   },
 
