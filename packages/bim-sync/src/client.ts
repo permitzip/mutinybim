@@ -465,9 +465,17 @@ export class SyncClient implements SyncAdapter {
     this.send(msg);
   }
 
+  private forgetWelcome(): void {
+    // Outstanding reads may still hold the old cache.
+    this.cache = new WelcomeCache();
+    this.cacheScope = undefined;
+  }
+
   /** Replace the login token sent on the next hello (access tokens expire; refresh before reconnecting). */
   setToken(token: string | undefined): void {
-    if (!token || token !== this.token) this.cache = new WelcomeCache();
+    // This session keeps its actor and model across credential refreshes.
+    // The server still authorizes and filters every part before reuse.
+    if (!token) this.forgetWelcome();
     this.token = token;
   }
 
@@ -481,7 +489,7 @@ export class SyncClient implements SyncAdapter {
    * once; the server sends only partitions not already held.
    */
   setInterest(interest: Interest): void {
-    this.cache = new WelcomeCache();
+    this.forgetWelcome();
     this.interest = interest;
     this.pendingArea = null;
     if (this.confirmed) {
@@ -517,8 +525,11 @@ export class SyncClient implements SyncAdapter {
     if (this.meter && !this.reportTimer) this.reportTimer = setInterval(() => this.sendReport(), this.auth.reportEveryMs ?? REPORT_EVERY_MS);
   }
 
-  closed(code?: number): void {
-    if (code && code >= 4000) this.cache = new WelcomeCache();
+  closed(code?: number, reason?: string): void {
+    // The authority refreshes expiring credentials. Hosted sign-out also
+    // uses 4401, so only keep parts for the explicit renewal notice.
+    const refreshing = code === 4401 && reason === "sign-in expiring";
+    if (code && code >= 4000 && !refreshing) this.forgetWelcome();
     this.resetReads();
     this.copyGeneration = undefined;
     this.welcomeParts = null;
@@ -776,7 +787,7 @@ export class SyncClient implements SyncAdapter {
         if (!welcome && !this.welcomeParts) throw new Error("Invalid model transfer");
       } catch (error) {
         console.error("[bim-sync] failed to read the model transfer", error);
-        this.cache = new WelcomeCache();
+        this.forgetWelcome();
         this.resetReads();
         this.transport.close();
         return;
@@ -824,13 +835,13 @@ export class SyncClient implements SyncAdapter {
           if (asked) console.error("[bim-sync] asked for a branch, the server answered with another model; not shown", { asked: this.auth.modelId, got: msg.model.modelId, branch: msg.branch?.modelId ?? null });
           if (this.heartbeat) clearInterval(this.heartbeat);
           this.heartbeat = null;
-          this.cache = new WelcomeCache();
+          this.forgetWelcome();
           this.setStatus("denied");
           this.events.onDenied?.(NO_SUCH_MODEL);
           return;
         }
         const scope = JSON.stringify([msg.model.modelId, msg.branch?.modelId, msg.actor ?? this.actor, msg.canWrite, msg.canManage, msg.interest]);
-        if (this.cacheScope && this.cacheScope !== scope) this.cache = new WelcomeCache();
+        if (this.cacheScope && this.cacheScope !== scope) this.forgetWelcome();
         this.cacheScope = scope;
         const priorWelcomedBase = this.welcomedBranchBase;
         this.branchRef = msg.branch ?? null;
@@ -902,7 +913,7 @@ export class SyncClient implements SyncAdapter {
         return;
       }
       case "model_access":
-        this.cache = new WelcomeCache();
+        this.forgetWelcome();
         this.writeAccess = msg.canWrite;
         this.events.onWriteAccess?.(msg.canWrite, msg.canManage);
         if (this.markReceiptOnly(msg.canWrite)) {
@@ -1153,7 +1164,7 @@ export class SyncClient implements SyncAdapter {
         return;
       case "denied":
         this.resetReads();
-        this.cache = new WelcomeCache();
+        this.forgetWelcome();
         if (this.heartbeat) clearInterval(this.heartbeat);
         this.heartbeat = null;
         this.setStatus("denied");
@@ -1480,7 +1491,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   dispose(): void {
-    this.cache = new WelcomeCache();
+    this.forgetWelcome();
     this.resetReads();
     this.welcomeParts = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
