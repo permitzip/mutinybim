@@ -448,7 +448,7 @@ import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
 import { showcaseFullInkElement } from "./showcase-full-ink-element";
 import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
-import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetCasesSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
+import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetCasesSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers, showcaseWetSystemsSheet } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -5145,7 +5145,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, check companyStatus for voluntary transfers. Use recoveryStatus for older models shared for editing at creation. A second owner must approve recovery within seven days. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, use linkedProjects to find surveys and ownerSettings for company recovery. Check recoveryStatus on legacy projects. With canRecover, recoverCompany moves the model on approval. For two owners use requestRecovery. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -8493,7 +8493,7 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_sheet", sheetId: "sheet-c100", number: "C-100", name: "SITE PLAN & ZONING COMPLIANCE", discipline: "civil", group: "Civil", sortOrder: 49 },
     { type: "create_text_note", itemId: "site-reader-note", ownerId: "sheet-c100", at: { x: 55, y: 490 }, width: 420, textSize: 4,
-      paragraphs: [{ runs: [{ text: "BOL-1 carries card reader RDR-1. The access pedestal beside it, a point component, carries RDR-2. Move either post and its reader follows at 900 mm." }] }] },
+      paragraphs: [{ runs: [{ text: "BOL-1 carries card reader RDR-1. The access pedestal beside it, a point component, carries RDR-2. Move either post and its reader follows at 900 mm. Try redraw-site-zone to revise a parking bay while keeping its ID." }] }] },
     { type: "place_viewport", viewportId: "vp-civil-site-plan", sheetId: "sheet-c100", viewId: "view-civil-site-plan", center: { x: 255, y: 235 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-parking", sheetId: "sheet-c100", viewId: "view-sched-civil-parking", center: { x: 650, y: 120 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-easements", sheetId: "sheet-c100", viewId: "view-sched-civil-easements", center: { x: 650, y: 245 } },
@@ -11598,6 +11598,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFullInkElement());
   // FP-614: the sprinkler demand calculation twice on one supply; the branch with a head short of water fails.
   m = runCmds(m, showcaseSprinklerDemand());
+  // FP-616: every wet system in the Showcase, each solved alone.
+  m = runCmds(m, showcaseWetSystemsSheet());
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.

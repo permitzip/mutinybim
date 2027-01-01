@@ -16,13 +16,22 @@
 // Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
 // Use that grantId, the eligible organization ID and active true to offer it.
 // Use active false to withdraw. Existing access stays until companyShare changes it.
+// On "new" read status for modelAccess.organizations. For ownerSettings use
+// the organization ID, an existing owner from owners as primaryOwnerId,
+// settingsVersion as previousVersion and the desired ownerRecovery flag.
+// Only an operator-enabled organization can enable direct recovery. Changing
+// the primary contact preserves model custody and existing owner roles.
 // For a legacy project shared for editing at creation, check recoveries and
 // moreRecoveries in status on "new", then read recoveryStatus on the project Main.
 // With canRequest, use requestRecovery with organization and ownerId from the
 // row and a one-line reason (10 to 500 characters). If it exceeds the 400-character
 // input limit, put the last characters in reasonContinued. Requesting or approving
 // attests your authority to recover this company work. The audit is permanent.
-// Two distinct confirmed company owners must act, including the primary owner.
+// With canRecover, recoverCompany transfers control on personal approval.
+// Use organization, ownerId, reason and settingsVersion from a fresh check.
+// If a request is listed, copy requestId into previousRequest. This action
+// withdraws your own pending request and keeps creator attribution and shares.
+// The requestRecovery workflow needs two owners, including the custodian.
 // With canDecide, use decideRecovery with organization and requestId to approve
 // or decline within seven days. The requester can cancel with canCancel.
 // Run forkStatus on the original Main. To ask for an independent copy, set
@@ -45,11 +54,16 @@ export default defineScript({
   reads: {},
   notes: { publicNote: "Prepare a hosted model request without changing access." },
   parameters: {
+    projectId: { type: "text", label: "Exact linked project ID (optional)", default: "", maxLength: 256 },
+    page: { type: "number", label: "Linked projects page", integer: true, default: 1, min: 1, max: 1000000 },
     action: {
       type: "choice", label: "Request", default: "status",
       choices: [
+        { value: "linkedProjects", label: "Check linked project hosts and list matching models" },
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
+        { value: "ownerSettings", label: "Set the primary owner and recovery policy" },
+        { value: "recoverCompany", label: "Recover a company model directly on approval" },
         { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
         { value: "recoveryStatus", label: "Check recovery of an older company project" },
         { value: "requestRecovery", label: "Request company recovery and attest authority" },
@@ -86,6 +100,11 @@ export default defineScript({
       type: "choice", label: "Reply to this invitation", default: "choose",
       choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
     },
+    primaryOwnerId: { type: "text", label: "Existing owner ID from status", default: "", maxLength: 120 },
+    ownerRecovery: { type: "boolean", label: "Allow direct owner recovery where available", default: false },
+    previousVersion: { type: "text", label: "Settings version UUID from status", default: "", maxLength: 36 },
+    settingsVersion: { type: "text", label: "Settings version UUID from recoveryStatus", default: "", maxLength: 36 },
+    previousRequest: { type: "text", label: "Latest recovery request UUID, if present", default: "", maxLength: 36 },
     ownerId: { type: "text", label: "Original owner ID from recoveryStatus", default: "", maxLength: 120 },
     reason: { type: "text", label: "Why the company owns this work (at least 10 characters, one line)", default: "", maxLength: 400 },
     reasonContinued: { type: "text", label: "Optional continuation after 400 characters", default: "", maxLength: 100 },
@@ -124,17 +143,32 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision }) {
+  run(ctx, { action, projectId, page, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+    email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision,
+    primaryOwnerId, ownerRecovery, previousVersion, settingsVersion, previousRequest }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
-    if (action === "create") {
+    if (action === "linkedProjects") {
+      if (grant !== "none") throw new Error("A linked project lookup cannot grant access.");
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, ...(projectId ? { projectId } : {}), ...(page === 1 ? {} : { page }),
+      }, modelId));
+    } else if (action === "create") {
       if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
         ...(ownership === "automatic" ? {} : { ownership }),
         ...(organization ? { organization } : {}),
         ...(grant === "none" ? {} : { grant }),
+      }, modelId));
+    } else if (action === "ownerSettings") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, organization, primaryOwnerId, ownerRecovery, previousVersion,
+      }, modelId));
+    } else if (action === "recoverCompany") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, organization, ownerId, reason: reason + reasonContinued, settingsVersion,
+        ...(previousRequest ? { previousRequest } : {}),
       }, modelId));
     } else if (action === "requestRecovery") {
       ctx.report(label, branches.modelAccess(ctx, { action, organization, ownerId, reason: reason + reasonContinued }, modelId));

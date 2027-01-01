@@ -55,7 +55,10 @@ const CATCH_UP = 20;
 /** How far resting hands drop out of the way of someone looking up or down (m). */
 const REST_DROP_M = 0.045;
 /** Where arms start to swing as they do at a run, and where they do so fully (m/s). */
-const RUN_MPS = [4, 8] as const;
+const RUN_MPS = [3.2, 5.6] as const;
+/** From a walk to a hurried one, as in a game (m/s), and how fast arms swing at each (radians a second). */
+const WALK_MPS = [1.6, 3.2] as const;
+const WALK_SWING = [6.6, 8.6] as const;
 
 const view = new THREE.Matrix4();
 const frame = new THREE.Matrix4();
@@ -419,6 +422,7 @@ export class WalkHands {
   private gait = 0;
   /** 0 at a walk, 1 at a run. */
   private run = 0;
+  private hurry = 0;
   /** How far a turning view has left resting hands behind. */
   private readonly trail = new THREE.Vector2();
   private readonly eyeWas = new THREE.Vector3(NaN);
@@ -550,7 +554,7 @@ export class WalkHands {
     if (!moving && this.gait < 1e-3) this.gait = 0;
     const still = this.gait === 0 && this.hands.every((hand) => hand.settled());
     if (still && halfWidth === this.posedWidth && lens === this.posedLens) return false;
-    this.phase += this.gait * lerp(8.6, 12.5, this.run) * dt;
+    this.phase += this.gait * lerp(lerp(WALK_SWING[0], WALK_SWING[1], this.hurry), 12.5, this.run) * dt;
     const swing = Math.sin(this.phase) * this.gait * lerp(1, 2.8, this.run);
     const bob = Math.cos(2 * this.phase) * this.gait * lerp(0.005, 0.011, this.run);
     const [left, right] = this.hands;
@@ -569,7 +573,9 @@ export class WalkHands {
     const pace = this.calm ? 0 : Math.hypot(eye.x - this.eyeWas.x, eye.z - this.eyeWas.z) / Math.max(dt, 1e-4);
     // The first frame has none before it.
     if (Number.isNaN(this.eyeWas.x)) this.aheadWas.setFromMatrixColumn(camera.matrixWorld, 2);
-    this.run += (smoothstep(pace || 0, RUN_MPS[0], RUN_MPS[1]) - this.run) * (1 - Math.exp(-8 * dt));
+    const ease = 1 - Math.exp(-8 * dt);
+    this.run += (smoothstep(pace || 0, RUN_MPS[0], RUN_MPS[1]) - this.run) * ease;
+    this.hurry += (smoothstep(pace || 0, WALK_MPS[0], WALK_MPS[1]) - this.hurry) * ease;
     this.eyeWas.copy(eye);
     // What was straight ahead has gone to one side, and the hands with it.
     ahead.copy(this.aheadWas).transformDirection(view);

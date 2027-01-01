@@ -1303,29 +1303,46 @@ function RecoveryCard({ item }: { item: import("./company-access").AccessPanel["
     </CardHeader>
     <CardContent className="flex flex-col gap-3 text-sm">
       {item.requestedAt && <div className="flex flex-col gap-1 border-l-2 pl-3">
-        <p>Requested by {item.requesterName ?? item.requestedBy} on {item.requestedAt.slice(0, 10)} (UTC)</p>
+        <p>{item.direct ? "Recovered directly by" : "Requested by"} {item.requesterName ?? item.requestedBy} on {item.requestedAt.slice(0, 10)} (UTC)</p>
         <p><bdi>{item.reason}</bdi></p>
         {item.decidedAt && <p>Decision by {item.reviewerName ?? item.decidedBy} on {item.decidedAt.slice(0, 10)} (UTC)</p>}
         {item.state === "pending" && item.expiresAt && <p>Expires {item.expiresAt.slice(0, 16).replace("T", " ")} UTC</p>}
       </div>}
-      {(item.canRequest || item.canDecide) && <>
-        <p>Verify that {item.company} owns this work. Two owners, including the primary owner, must confirm within seven days.
-          Approval transfers the model and its history to {item.company}. Existing shares stay in place.
-          The creator loses individual control and keeps access through membership.</p>
-      </>}
-      {item.canRequest && <ConfirmForm action={route} className="flex flex-col items-start gap-3"
-        question={`Confirm you have authority to request recovery for ${item.company}. Another owner must approve the transfer.`}>
-        <input type="hidden" name="action" value="requestRecovery" />
+      {(item.canRecover || item.canRequest || item.canDecide) && <p>Verify that {item.company} owns this work.
+        The project, history and existing shares stay together. The creator loses individual control and keeps access through membership.</p>}
+      {item.canRecover && item.settingsVersion && <ConfirmForm action={route} className="flex flex-col items-start gap-3"
+        question={`Confirm your authority to transfer “${item.name}” to ${item.company} immediately.${item.canCancel ? " This also withdraws your pending request." : ""} This cannot be undone here.`}>
+        <input type="hidden" name="action" value="recoverCompany" />
         <input type="hidden" name="organization" value={item.organization} />
         <input type="hidden" name="ownerId" value={item.ownerId} />
-        <input type="hidden" name="previousRequest" value={item.requestId ?? ""} />
+        <input type="hidden" name="settingsVersion" value={item.settingsVersion} />
+        {item.requestId && <input type="hidden" name="previousRequest" value={item.requestId} />}
+        <p>As an eligible owner, you can transfer this model immediately without another owner’s approval.
+          {item.canCancel && " This withdraws your pending request and records a separate transfer."}</p>
         <Field>
-          <Label htmlFor="recovery-reason">Why does this project belong to {item.company}?</Label>
-          <Input id="recovery-reason" name="reason" required minLength={10} maxLength={500} />
-          <FieldHint>Use 10–500 characters. The company’s owners can read this explanation in the recovery record.</FieldHint>
+          <Label htmlFor="direct-recovery-reason">Why does this project belong to {item.company}?</Label>
+          <Input id="direct-recovery-reason" name="reason" required minLength={10} maxLength={500} />
+          <FieldHint>Use 10–500 characters. Company owners can read the recorded reason.</FieldHint>
         </Field>
-        <Button type="submit">Request recovery</Button>
+        <Button type="submit">Recover for {item.company}</Button>
       </ConfirmForm>}
+      {item.canRequest && <details open={!item.canRecover}>
+        <summary className="cursor-pointer font-medium">Request a second owner’s review</summary>
+        <ConfirmForm action={route} className="mt-3 flex flex-col items-start gap-3"
+          question={`Confirm you have authority to request recovery for ${item.company}. Another owner must approve the transfer.`}>
+          <input type="hidden" name="action" value="requestRecovery" />
+          <input type="hidden" name="organization" value={item.organization} />
+          <input type="hidden" name="ownerId" value={item.ownerId} />
+          <input type="hidden" name="previousRequest" value={item.requestId ?? ""} />
+          <p>Two owners, including the owner who holds the company’s model slots, must confirm within seven days.</p>
+          <Field>
+            <Label htmlFor="recovery-reason">Explain the company’s claim to this work</Label>
+            <Input id="recovery-reason" name="reason" required minLength={10} maxLength={500} />
+            <FieldHint>Use 10–500 characters. Company owners can read the recorded reason.</FieldHint>
+          </Field>
+          <Button type="submit">Request recovery</Button>
+        </ConfirmForm>
+      </details>}
       {item.canCancel && <><p>Waiting for another owner to review. Ownership has not changed.</p>{decision("cancel", "Cancel request")}</>}
       {item.canDecide && <div className="flex flex-wrap gap-2">{decision("approve", "Approve recovery")}{decision("decline", "Decline recovery")}</div>}
     </CardContent>

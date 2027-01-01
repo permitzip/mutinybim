@@ -102,8 +102,7 @@ describe("branches.approveMerge kit (#850)", () => {
     expect(decls).toContain("approveMerge(ctx: ScriptContext, spec?: BranchApproveMergeSpec): void");
 
     for (const q of ["approveMerge", "branches.approveMerge", "branches.merge", "approve and merge branch", "merge branch into main"]) {
-      const hits = searchReference(q, 8);
-      expect(hits.some((h) => h.name === "branches.approveMerge")).toBe(true);
+      expect(searchReference(q, 5).map(hit => hit.name)).toContain("branches.approveMerge");
     }
   });
 });

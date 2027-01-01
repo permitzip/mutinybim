@@ -29,6 +29,15 @@ const DOWNWARD = Float64Array.from([-0.35, 0, 0.35].flatMap((side) => Array.from
 const LOW = 0.4;
 /** A figure is moved no further than this, millimetres, so a hop stays a hop. */
 const MOST = 80;
+export interface Settling {
+  /** The furthest it is moved up or down, millimetres. Absent: 80, so a hop drawn into a walk stays one. */
+  readonly mostMm: number;
+  /** The share of the way down that it is moved. 0 leaves both feet of a run off the ground. */
+  readonly falls: number;
+}
+/** Which way is up in the part's own frame, one long: another way than +z where all of it leans. */
+export type Upright = readonly [x: number, y: number, z: number];
+const STRAIGHT: Upright = [0, 0, 1];
 /** Higher over the ground than this, millimetres, nothing touches it. */
 const CLOSE = 15;
 /** What touches it shades the ground under all of it that is lower than this, millimetres: the round of a boot, not only its sole. */
@@ -112,35 +121,45 @@ export class AvatarFooting {
     return new AvatarFooting(soles, base);
   }
 
+  /** The bodies that reach this near the ground as drawn, millimetres. */
+  within(mm: number): string[] {
+    return [...this.soles].filter(([, points]) => points.some((v, i) => i % 3 === 2 && v < this.base + mm)).map(([body]) => body);
+  }
+
   /** How far to move the whole part up, millimetres, less than zero for down, so its lowest point is where it was drawn. */
-  lift(posed: readonly Pick<ResolvedBody, "id" | "transform">[]): number {
+  lift(posed: readonly Pick<ResolvedBody, "id" | "transform">[], { mostMm, falls }: Settling = { mostMm: MOST, falls: 1 }, [ux, uy, uz]: Upright = STRAIGHT): number {
     let lowest = Infinity;
     for (const { id, transform: m } of posed) {
       const points = this.soles.get(id);
       if (!points) continue;
+      const up = (k: number) => ux * (m[k] ?? 0) + uy * (m[k + 1] ?? 0) + uz * (m[k + 2] ?? 0);
+      const [a, b, c, d] = [up(0), up(4), up(8), up(12)];
       for (let i = 0; i + 2 < points.length; i += 3) {
-        lowest = Math.min(lowest, (m[2] ?? 0) * (points[i] ?? 0) + (m[6] ?? 0) * (points[i + 1] ?? 0) + (m[10] ?? 0) * (points[i + 2] ?? 0) + (m[14] ?? 0));
+        lowest = Math.min(lowest, a * (points[i] ?? 0) + b * (points[i + 1] ?? 0) + c * (points[i + 2] ?? 0) + d);
       }
     }
-    return lowest === Infinity ? 0 : Math.min(MOST, Math.max(-MOST, this.base - lowest));
+    if (lowest === Infinity) return 0;
+    const by = Math.min(mostMm, Math.max(-mostMm, this.base - lowest));
+    return by < 0 ? by * falls : by;
   }
 
   /** Where each body touches the ground once the part is moved up by `lift`, in its own frame, millimetres. One that is off the ground has none. */
-  touches(posed: readonly Pick<ResolvedBody, "id" | "transform">[], lift: number): GroundTouch[] {
+  touches(posed: readonly Pick<ResolvedBody, "id" | "transform">[], lift: number, upright: Upright = STRAIGHT): GroundTouch[] {
     const out: GroundTouch[] = [];
     for (const { id, transform } of posed) {
       const points = this.soles.get(id);
-      const touch = points && groundTouch(placed(points, transform, lift - this.base));
+      const touch = points && groundTouch(placed(points, transform, lift - this.base, upright));
       if (touch) out.push(touch);
     }
     return out;
   }
 }
 
-function* placed(points: Float64Array, m: ResolvedBody["transform"], up: number): Generator<readonly [x: number, y: number, z: number]> {
+function* placed(points: Float64Array, m: ResolvedBody["transform"], up: number, [ux, uy, uz]: Upright): Generator<readonly [x: number, y: number, z: number]> {
   for (let i = 0; i + 2 < points.length; i += 3) {
     const x = points[i] ?? 0, y = points[i + 1] ?? 0, z = points[i + 2] ?? 0;
     const row = (k: number) => (m[k] ?? 0) * x + (m[k + 4] ?? 0) * y + (m[k + 8] ?? 0) * z + (m[k + 12] ?? 0);
-    yield [row(0), row(1), row(2) + up];
+    const [px, py, pz] = [row(0), row(1), row(2)];
+    yield [px, py, ux * px + uy * py + uz * pz + up];
   }
 }

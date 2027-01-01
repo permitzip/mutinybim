@@ -69,7 +69,7 @@ function Subject({
   return (
     <PortalContainerProvider container={container}>
       <EditorHostProvider host={host}>
-        <ReferenceMeasurements projectId="demo" underlay={underlay} submit={submit} editBlocked={null} />
+        <ReferenceMeasurements projectId="demo" underlay={underlay} units="imperial" submit={submit} editBlocked={null} />
       </EditorHostProvider>
     </PortalContainerProvider>
   )

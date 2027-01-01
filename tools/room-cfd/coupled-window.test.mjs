@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { solveWindow } from "./coupled-window.mjs";
+import { forecastHeat, solveWindow } from "./coupled-window.mjs";
 
 const spec = {start:0, intervals:2, substeps:60, maxCellM:0.5, layers:0};
 const dimensionsM = [3,3,2.5];
@@ -45,4 +45,25 @@ test("both engines advance exactly once per accepted occupied interval", {skip:!
   assert.deepEqual(fallback.parent,study.parent);
   assert.equal(fallback.steps,undefined);
   await assert.rejects(solveWindow({model,spec,dimensionsM:[3,3,4]}),/dimensions/);
+});
+
+test("forecast signed wall and return heat without advancing the accepted state",()=>{
+  const row = (index,q,returnW)=>({index,faces:{wall:{id:"surface",areaM2:4,toAirW:q}},returnW});
+  const accepted = [row(4,20,-5),row(5,23,-7)];
+  const seed = [row(4,19,-5),row(5,21,-6),row(6,22,-7)].map(envelope=>({envelope}));
+  const before = structuredClone({accepted,seed});
+  assert.equal(forecastHeat(accepted.slice(1)),undefined);
+  assert.deepEqual(forecastHeat(accepted),{walls:{wall:26},returnW:-9});
+  // Each grid has its own past. Borrow only the difference between minutes.
+  assert.deepEqual(forecastHeat(accepted,undefined,seed),{walls:{wall:24},returnW:-8});
+  assert.deepEqual({accepted,seed},before);
+  for (const active of [0,1,2]) {
+    const schedule = [0,1,2].map(i=>({fraction:i===active ? 0.1 : 0}));
+    assert.equal(forecastHeat(accepted,[{schedule}],seed),undefined);
+  }
+  assert.deepEqual(forecastHeat([row(4,-2,-30),row(5,3,-1)]),{walls:{wall:3},returnW:-1});
+  seed[2].envelope.faces.wall.areaM2++;
+  assert.throws(()=>forecastHeat(accepted,undefined,seed),/face changed/);
+  seed[2].envelope.index++;
+  assert.throws(()=>forecastHeat(accepted,undefined,seed),/clocks/);
 });

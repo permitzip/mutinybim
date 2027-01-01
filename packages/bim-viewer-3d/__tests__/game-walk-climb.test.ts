@@ -39,6 +39,8 @@ describe("clearance after a wall is added", () => {
     const scene = [block(60, 0.2, 60, 0, -0.2, 0), block(60, 2.7, 0.2, 0, 0, -away - 0.1)];
     const run = (steps: number) => { for (let n = 0; n < steps; n++) walk.step(1 / 60); };
     walk.start(camera, null, () => scene);
+    // In quick steps they come closest.
+    walk.setSpeedScale(2);
     try {
       if (sprint) press("ShiftLeft");
       press("KeyW");
