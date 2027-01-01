@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, readQuestionRecord, type BimElement, type Command, type ModelState, type Question } from '@permitzip/bim-kernel'
+import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, GRAPH_DETERMINATIONS_FEATURE, readQuestionRecord, withUpgradePolicy, type BimElement, type Command, type ModelState, type Question } from '@permitzip/bim-kernel'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
@@ -164,12 +164,17 @@ test('Project Hub promotes only an answered RFI with text and does not credit th
     id, kind: 'question', type: 'question', version: 1, authoredRev: {}, number: 'RFI-1', status: 'answered',
     text: 'Which finish?', askOf: 'Design team', answer: ' Brushed steel. ', anchor: { elementIds: [DECISION] },
   }
-  const apply = (source: Question) => executeCommand({ ...model, elements: { ...model.elements, [id]: source } }, command)
-  expect(apply(q).ok).toBe(true)
+  const apply = (source?: Question) => withUpgradePolicy(
+    feature => feature === GRAPH_DETERMINATIONS_FEATURE,
+    () => executeCommand(source ? { ...model, elements: { ...model.elements, [id]: source } } : model, command),
+  )
+  const recorded = apply(q)
+  if (!recorded.ok) throw new Error(recorded.error.message)
+  expect(recorded.ok).toBe(true)
   for (const change of [{ status: 'open' }, { answer: 'Paint' }, { version: 2 }] as const) {
     expect(apply({ ...q, ...change }).ok).toBe(false)
   }
-  expect(executeCommand(model, command).ok).toBe(false)
+  expect(apply().ok).toBe(false)
   unmount()
 })
 
