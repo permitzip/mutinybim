@@ -36,6 +36,7 @@ export async function runReconciliation(io: MutinyIo, p: Parsed, out: Out): Prom
   const input = reconciliationValuesSchema.safeParse({ source: source.model.modelId, ...values });
   if (!input.success) throw new UsageError(input.error.issues[0]?.message ?? "Check the selection.");
   const request = input.data;
+  if (request.markReviewed) throw new UsageError("Personal review markers require a connected account.");
   if (request.source !== source.model.modelId || (request.revision !== null && request.revision !== source.model.revision) ||
       (request.destination !== undefined && request.destination !== main.revision)) {
     throw new PlainError("The source or destination changed. Compare the two files again.");
