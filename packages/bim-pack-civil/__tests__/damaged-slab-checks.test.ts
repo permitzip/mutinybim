@@ -683,6 +683,19 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound, false).found).toBe("FAR");
     expect(outcome(store(sound, "top", () => ({ outline: ell.map((p, i) => (i === 2 ? {} : p)) })), false).found).toMatch(/^FAR, (totals, )?unread$/);
   });
+  it.each([0, 500_000_000])("counts no deck as proof over a slab and a space that both lost a corner, %d mm from the origin", (x0) => {
+    const at = (x: number, y: number): Pt => [x0 + x, y], ring = (a: Pt, b: Pt) => box(a, b).map((p, i) => (i === 2 ? {} : p));
+    const lot = withBounds(smallLot(slab("low", at(0, 0), at(5_000, 5_000)), spaceOn(at(3_000, 3_000), at(4_500, 4_500)), slab("deck", at(-500, -500), at(5_500, 5_500), { levelId: "L2" }), slab("shed", at(15_000, 0), at(18_000, 3_000))), "lot", box(at(-5_000, -5_000), at(25_000, 10_000)));
+    const sound = roomy(lot, 0.08);
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(withBounds(bothStoredAs(sound, "low", ring(at(0, 0), at(5_000, 5_000))), "sp", ring(at(3_000, 3_000), at(4_500, 4_500)) as Vec2[]), false).found).toBe("totals, unread");
+  });
+  it("still fails for a platform when a damaged space on it can't use the floor without using the platform", () => {
+    const space = (min: Pt) => roomy(smallLot(slab("low", [0, 0], [10_000, 5_000]), slab("platform", [8_000, 3_000], [10_000, 5_000], { offsetMm: 400 }), spaceOn(min, [10_000, 5_000])), 0.115);
+    const without = (min: Pt) => withBounds(space(min), "sp", box(min, [10_000, 5_000]).map((p, i) => (i === 2 ? {} : p)) as Vec2[]);
+    expect(outcome(space([9_400, 4_700]), false).found).toBe("FAR");
+    expect(outcome(without([9_400, 4_700]), false).found).toBe("FAR");
+  });
   it("counts no deck as proof under a damaged roof slab whose placement is out of date", () => {
     const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
     const ell = [[0, 0], [10_000, 0], [10_000, 1_000], [1_000, 1_000], [1_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
