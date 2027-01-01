@@ -3189,7 +3189,15 @@ export default defineScript({
     summary: "Check a composite struct.metal_deck against its current beam spacing, struct.deck_profile, struct.deck_gauge and loads. Reads the full model. Confirm sheet continuity where multiple bays exist. A project pass requires complete custom_deck values and deck_source.",
     signature: "steelDeckSdiFromModel(ctx: ScriptContext, deckId: string, spec: ModeledSteelDeckSpec): SteelDeckSdiCheckResult",
     example: layout(`    const [deck] = structural.metalDeckChecks(ctx);
-    if (deck) ctx.report("Composite check", structural.steelDeckSdiFromModel(ctx, deck.deckId, { slab_total_depth_in: 5.25, span_condition: "single", sdl_psf: 15, ll_psf: 50 }).status);`, "{ all: true }").replace("defineScript,", "defineScript, structural,"),
+    if (!deck) {
+      ctx.report("Composite check", "No metal deck found. Model a floor deck and its supporting beams first.");
+      return;
+    }
+    const result = structural.steelDeckSdiFromModel(ctx, deck.deckId, {
+      slab_total_depth_in: 5.25, span_condition: "single",
+      sdl_psf: deck.superimposedDeadPsf ?? 15, ll_psf: deck.liveLoadPsf ?? 50,
+    });
+    ctx.report("Example with a 5.25 in. slab and single span", { deckId: deck.deckId, status: result.status });`, "{ all: true }").replace("defineScript,", "defineScript, structural,"),
     topics: ["deck check", "metal deck", "deck span", "composite slab", "struct.metal_deck", "SDI"],
   },
   {

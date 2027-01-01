@@ -1333,7 +1333,15 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const [deck] = structural.metalDeckChecks(ctx);
-    if (deck) ctx.report("Composite check", structural.steelDeckSdiFromModel(ctx, deck.deckId, { slab_total_depth_in: 5.25, span_condition: "single", sdl_psf: 15, ll_psf: 50 }).status);
+    if (!deck) {
+      ctx.report("Composite check", "No metal deck found. Model a floor deck and its supporting beams first.");
+      return;
+    }
+    const result = structural.steelDeckSdiFromModel(ctx, deck.deckId, {
+      slab_total_depth_in: 5.25, span_condition: "single",
+      sdl_psf: deck.superimposedDeadPsf ?? 15, ll_psf: deck.liveLoadPsf ?? 50,
+    });
+    ctx.report("Example with a 5.25 in. slab and single span", { deckId: deck.deckId, status: result.status });
   },
 });
 ```
