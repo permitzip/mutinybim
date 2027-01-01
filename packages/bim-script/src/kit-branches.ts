@@ -17,6 +17,7 @@ import {
   isScopeEmpty,
   MAX_COORDINATION_SOURCES,
   normalizeCoordinationScope,
+  type BranchRevisionStatus,
   type CompareToBaseOption,
   type CoordinationAssignmentRole,
   type CoordinationAssignmentStatus,
@@ -616,6 +617,13 @@ export const branches = {
   list(ctx: ScriptContext): readonly SliceBranchInfo[] {
     const known = workingSlice(ctx, "branches.list")?.branches;
     return known ? [...known] : [];
+  },
+
+  /** Distances from each branch's own fork pin. Null on a host without this read. */
+  status(ctx: ScriptContext): readonly BranchRevisionStatus[] | null {
+    const slice = workingSlice(ctx, "branches.status");
+    if (!slice?.reads.branchStatus) throw new ScriptBuildError("branches.status: declare reads.branchStatus as true or up to 16 branch ids.");
+    return slice.branchStatus ?? null;
   },
 
   /** Check the declared selection only. Never open another model from the sandbox. */
