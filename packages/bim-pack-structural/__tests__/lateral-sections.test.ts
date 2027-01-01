@@ -4,7 +4,7 @@
  * A diaphragm's shear at every section and not only at its lines, and its chord force with the lines across it, each
  * worked by hand from statics. In lb and ft, turned to mm for the engine.
  */
-import { diaphragmMoment, diaphragmOpenings, diaphragmShearAt, solveStoryCase, type StoryCaseInput, type StoryLine } from "@permitzip/bim-pack-structural";
+import { diaphragmMoment, diaphragmOpenings, diaphragmShear, diaphragmShearAt, solveStoryCase, type StoryCaseInput, type StoryLine } from "@permitzip/bim-pack-structural";
 
 const FT = 304.8;
 const rect = (x0: number, y0: number, x1: number, y1: number) => ([[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as const).map(([x, y]) => ({ x: x * FT, y: y * FT }));
@@ -16,6 +16,18 @@ const inX = (input: StoryCaseInput) => {
   const r = solveStoryCase(input);
   return { r, cut: r.sections.find((s) => s.dir === "x")!, line: plf(Math.max(...input.lines.filter((l) => l.dir === "x").map((l) => r.unitShear.get(l.id)!))), M: diaphragmMoment(input, r.lineForces, "x"), V: diaphragmShearAt(input, r.lineForces, "x") };
 };
+
+describe("against struct.diaphragm_shear, where both apply: a rectangle on two lines", () => {
+  it.each([[0, 0], [10, 5], [30, 0]])("gives its reactions, shear and chord force with %i and %i ft past the lines", (a, b) => {
+    // 400 plf on a 60 ft span, 30 ft deep.
+    const calc = diaphragmShear({ w_plf: 400, span_ft: 60, depth_ft: 30, left_overhang_ft: a, right_overhang_ft: b });
+    const { r, cut } = inX(story({ shape: { outline: rect(0, 0, 30, 60 + a + b), holes: [] }, lines: [line("x", "A", a), line("x", "B", 60 + a)] }, 400 * (60 + a + b)));
+    const ends = calc.supportActions ?? { left: calc.endReactionKip, right: calc.endReactionKip };
+    expect([r.lineForces.get("A"), r.lineForces.get("B")]).toEqual([ends.left, ends.right].map((k) => expect.closeTo(k * 1000, 3)));
+    expect(Math.abs(plf(cut.unitShear) / calc.unitShearPlf - 1)).toBeLessThan(1e-3);
+    expect(Math.abs(Math.max(...r.spans.map((s) => s.chord)) / (calc.chordForceKip * 1000) - 1)).toBeLessThan(1e-3);
+  });
+});
 
 describe("a diaphragm's shear between its lines", () => {
   it("a neck: 10,250 lb over 20 ft, where the lines show no more than 279 plf", () => {

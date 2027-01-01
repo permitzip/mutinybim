@@ -9,6 +9,7 @@ Where a wood diaphragm's shear and chord force are read. The code is in `package
 | DS-3, 2026-12-31 | A section through an opening stays with the opening's own check | Rejected: counting it in both, which would show one problem twice | The two checks together cover the whole floor | Proposed | - |
 | DS-4, 2026-12-31 | In a rigid diaphragm, count the lines across the load in the chord force. Their force comes in evenly along the diaphragm | Without them the moment doesn't return to zero at the far edge. One open front read 10,000 lb at its free edge, and the answer is 2,500 lb at mid-depth. The even spread is what collectors already assume | Chord forces in rigid diaphragms go up or down | Proposed | Walls without a full-length collector are modelled |
 | DS-5, 2026-12-31 | Accidental torsion is the story force moved off centre: a load that grows from one edge to the other | Rejected: a moment at one point, which puts a false step in the chord force | Shear and moment both close | Proposed | - |
+| DS-6, 2027-01-01 | Keep `struct.diaphragm_shear` as the calculation for one rectangle on two lines, and hold this engine to it in a test | That calculation takes one even load on two supports, and says it leaves out openings, more lines and torsion. Rejected: calling it from the engine, which would leave two methods in one result as soon as a floor had a third line, a neck or a hole | The two can't drift apart: the test fails if reactions, shear or chord force differ | Proposed | It takes more than two lines, or a changing depth |
 
 ## What was compared
 
@@ -21,6 +22,8 @@ Each was worked by hand from statics first. All are in `lateral-sections.test.ts
 | Two lines on one gridline, 12,000 lb over 40 ft | 150 plf | 75 plf | 150 plf |
 | Rigid 60 x 40 ft roof, lines of unlike stiffness, 20,000 lb | wL²/8 over 60 ft = 1,667 lb chord | 1,163 lb | 1,667 lb |
 | Open front, 20 ft wide and 40 ft out, 10,000 lb | 2,500 lb chord at 20 ft | 10,000 lb at the free edge | 2,500 lb |
+
+A rectangle on two lines, with 0, 10 and 5, and 30 ft past them, gives the same reactions, shear and chord force as `struct.diaphragm_shear`.
 
 These are checks of the arithmetic by the same author, not a second opinion. No published SDPWS example was compared.
 
