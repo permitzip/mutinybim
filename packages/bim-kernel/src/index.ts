@@ -111,6 +111,7 @@ export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
 export * from "./documents/anonymised-facts";
 export * from "./documents/change-summary";
+export * from "./documents/location-density";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
@@ -186,10 +187,12 @@ export * from "./commands/levels";
 export * from "./routing/types";
 export * from "./routing/rules";
 export * from "./routing/geometry";
+export { barrelOverlapMm, type RunCylinder } from "./routing/cylinder-overlap";
 export { BRANCH_PORT, OPPOSITE_BRANCH_PORT, DOUBLE_STATION_TOL_MM, doubleFamiliesOf, doubleFamilyFor, isDoubleBranch, singleFamilyOf } from "./routing/hosted-double";
 export * from "./routing/topology";
 export { previewRunDelete, type RunDeleteKept, type RunDeleteOpening, type RunDeletePiece, type RunDeletePreview, type RunDeleteTag } from "./routing/delete-preview";
 export { collectHeightChange, type HeightChangeSet } from "./routing/height-change";
+export { planBranchReconnect, type BranchReconnect, type BranchReconnectPlan } from "./routing/reconnect-branch";
 export { collectRunLevelChange } from "./routing/run-level";
 export * from "./routing/commands";
 export { collectBranch } from "./routing/branch-system";
@@ -608,6 +611,7 @@ export type {
 } from "./branches/merge-types";
 export * from "./branches/rebase";
 export * from "./branches/history-graph";
+export * from "./branches/revision-status";
 // Dated coordination over explicitly supplied, content-pinned native models.
 export * from "./coordination/federation";
 export * from "./coordination/federation-scene";
