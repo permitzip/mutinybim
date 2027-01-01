@@ -100,7 +100,10 @@ export function independentFork(source: ModelState, modelId: string): ModelState
   if ((settings.branchReviewRules?.autoSubmitBranches.length ?? 0) > 0) {
     settings = { ...settings, branchReviewRules: DEFAULT_BRANCH_REVIEW_RULES };
   }
-  return { modelId, revision: asRevision(0), elements, connections: source.connections, settings };
+  return {
+    modelId, revision: asRevision(0), elements, connections: source.connections, settings,
+    ...(source.partialRead ? { partialRead: true as const } : {}),
+  };
 }
 
 // A comparison names a changed field in "key", a merge conflict in "path".

@@ -970,7 +970,11 @@ export interface ModelState {
    * saved or sent. Absent: the copy holds the whole model.
    */
   readonly storedFlows?: ReadonlySet<string>;
-  /** Working copy only. The host did not supply every element and connection, even if run flow inputs are complete. */
+  /**
+   * This copy was not given every element and connection (a script's reads, or
+   * the areas one session loaded), even if run flow inputs are complete. Every
+   * copy made from it keeps the mark; only a fresh whole copy is without it.
+   */
   readonly partialRead?: true;
 }
 

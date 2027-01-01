@@ -45,6 +45,7 @@ import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
+import { SLAB_ON_DECK_GROUP } from "./showcase-slab-on-deck";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { WALL_RECESS_GROUP } from "./showcase-wall-recesses";
@@ -106,6 +107,7 @@ import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 import { EXCLUDE_TAG_AUDIT } from "./showcase-tag-audit";
 import { GATE_COMPARE_GROUP } from "./showcase-gate-compare";
 import { TIMED_VEHICLE_PAIR_GROUP } from "./showcase-timed-vehicle-pair";
+import { OPENING_MARKS } from "./showcase-opening-marks";
 
 export const SEAM_REVIEW_GROUP = "group-a103-seam";
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
@@ -145,6 +147,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     WOOD_PRODUCTS_GROUP,
     STEEL_FRAMING_GROUP,
     STEEL_DECKS_GROUP,
+    SLAB_ON_DECK_GROUP,
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,
@@ -183,6 +186,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   CEILING_CROSSINGS_GROUP,
   WALL_RECESS_GROUP,
   WET_AREAS.groupId,
+  OPENING_MARKS.groupId,
   EQUIPMENT_AIR_GROUP,
   EMERGENCY_SOURCE_PORTS.groupId,
   HUNG_PANELS_GROUP,
