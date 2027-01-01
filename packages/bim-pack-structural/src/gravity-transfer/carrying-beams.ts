@@ -406,5 +406,14 @@ export function carryingMembers(ctx: Context) {
     const support: Target = best.problem ? { kind: "missing", why: best.problem } : target(best.id);
     return { target: support, at: best.at };
   }
-  return { target, compatible, padsAt, below, drain };
+  /** Locate an explicitly named bearing on its finite member, including a sloping beam's actual top here. */
+  function bearingAt(id: string, at: Vec2): { at: Vec2; z: number } | null {
+    const column = supports.columnById.get(id);
+    if (column) return { at: column.position, z: column.topZMm };
+    const beam = index().beams.get(id)?.();
+    if (!beam || beam.problem) return null;
+    const seat = beam.point(Math.max(0, Math.min(beam.length, beam.station(at))));
+    return { at: seat, z: beam.topAt(seat) };
+  }
+  return { target, compatible, padsAt, below, drain, bearingAt };
 }

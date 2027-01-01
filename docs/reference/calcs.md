@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **111/215 calcs** (407 cases, 121 edge-of-range) — `civil`: 16/28 (53 cases, 19 edge), `electrical`: 20/28 (71 cases, 22 edge), `mechanical`: 22/42 (84 cases, 30 edge), `plumbing`: 17/29 (60 cases, 20 edge), `struct`: 36/88 (139 cases, 30 edge).
+Reference case coverage: **111/215 calcs** (408 cases, 122 edge-of-range) — `civil`: 16/28 (53 cases, 19 edge), `electrical`: 20/28 (71 cases, 22 edge), `mechanical`: 22/42 (84 cases, 30 edge), `plumbing`: 17/29 (61 cases, 21 edge), `struct`: 36/88 (139 cases, 30 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
 | `civil` | 16 / 28 | 53 | 19 |
 | `electrical` | 20 / 28 | 71 | 22 |
 | `mechanical` | 22 / 42 | 84 | 30 |
-| `plumbing` | 17 / 29 | 60 | 20 |
+| `plumbing` | 17 / 29 | 61 | 21 |
 | `struct` | 36 / 88 | 139 | 30 |
-| **Total** | **111 / 215** | **407** | **121** |
+| **Total** | **111 / 215** | **408** | **122** |
 
 ## Calculations
 
@@ -126,7 +126,7 @@ Reference case coverage: **111/215 calcs** (407 cases, 121 edge-of-range) — `c
 | `plumbing.dhw_recirculation_loop` | DHW recirculation loop heat loss, pump sizing & erosion-corrosion velocity check | plumbing | Multi-segment domestic hot water (DHW) recirculation loop cylindrical radial heat loss, ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4 pipe insulation check, required circulator flow (GPM) and index-circuit TDH (ft w.c.), ASPE / CDA copper erosion-corrosion velocity check, pump input power, annual standby energy loss, and ASHRAE 188 / 90.1 §6.5.4.1 advisories. | 4 (4 hand; 1 edge) |
 | `plumbing.expansion_tank_sizing` | Thermal expansion tank sizing (IPC §607.3 / ASHRAE Ch. 13) | plumbing | Sizes thermal expansion tanks for potable domestic hot water (IPC §607.3) and closed-loop hydronic water or glycol systems (ASHRAE Ch. 13), computing fluid expansion, pipe expansion offset, barometric-adjusted acceptance factor (diaphragm/bladder or plain steel), static head, relief-valve margin, and selected tank verification. | 4 (4 hand; 1 edge) |
 | `plumbing.fire_hydraulics` | Fire sprinkler hydraulics (NFPA 13 Hazen-Williams) | plumbing | NFPA 13 (2022) Hazen-Williams branch flows solved at each junction pressure, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. Passes only when the supply margin holds and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure. | 4 (4 hand; 2 edge) |
-| `plumbing.fire_pump_nfpa20` | Stationary fire pump sizing (NFPA 20-2022) | plumbing | Sizes a stationary fire pump per NFPA 20-2022: standard Table 4.28(a) rating selection, hydrant Q^1.85 suction interpolation, 3-point curve & churn overpressure check (§4.7.6 / §6.2), electric motor (FLA/LRA) or altitude/temperature-derated diesel engine + fuel tank (Ch. 9 / Ch. 11), Table 4.28(a) pipe/valve minimums with 15 ft/s suction velocity check (§4.15.3.1), and jockey pump / controller pressure setpoints (§4.26). | 4 (4 hand; 1 edge) |
+| `plumbing.fire_pump_nfpa20` | Stationary fire pump sizing (NFPA 20-2022) | plumbing | Sizes a stationary fire pump per NFPA 20-2022: standard Table 4.28(a) rating selection, hydrant Q^1.85 suction interpolation, 3-point curve & churn overpressure check (§4.7.6 / §6.2), electric motor (FLA/LRA) or altitude/temperature-derated diesel engine + fuel tank (Ch. 9 / Ch. 11), Table 4.28(a) pipe/valve minimums with 15 ft/s suction velocity check (§4.15.3.1), and jockey pump / controller pressure setpoints (§4.26). | 5 (5 hand; 2 edge) |
 | `plumbing.gas_system` | Gas system sizing by pressure zone (IFGC 402.4) | plumbing | Sizes a drawn gas system zone by zone (each regulator starts a zone at its outlet pressure and allowable drop) from the Table 402.4(n) for the gas, material and pressure, by longest or branch length. Returns each pipe's needed size against the drawn size, findings (undersized pipe, regulator missing between zones, appliance below its minimum inlet), the gas equipment schedule, each outlet's developed length and sizing basis, and total input. Proposes only; bim_size_pipes applies it. | none yet |
 | `plumbing.grease_interceptor` | Grease interceptor flow and retention | plumbing | Required flow rating by the PDI G101 fixture-volume method (volume × fill factor / drain-down time) and the grease retention capacity from Table 1003.3.5.1 (twice the rating over 100 gpm); checks a rated unit. Given an interceptor in the model, sizes from its drain loads. A sink can use the live sheet’s numeric bowl_length_in, bowl_width_in, bowl_depth_in and bowl_count for one load covering all bowls. Never names a product. | 2 (2 hand; 1 edge) |
 | `plumbing.hunter_demand` | Water demand from fixture units (Hunter curve) | plumbing | Design flow (gpm) from water supply fixture units on a chosen curve: ASHRAE modified Curves A–D (default by building type) or the firm's IPC Appendix E import. Returns the chart points and operating point for the printed curve, and how far the old built-in fit was off. | none yet |

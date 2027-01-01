@@ -4888,9 +4888,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 approvals: {
                   main,
                   pending: save.pending > 0,
-                  submit: rule => live.setBranchApprovals(main, rule),
-                  submitReviewRules: rules => live.setBranchReviewRules(main, rules),
-                  submitCoordinationPolicy: policy => live.setCoordinationPolicy(main, policy),
+                  submit: (rule, rules, policy) => live.setBranchApprovals(main, rule, rules, policy),
                 },
               } : {})}
               versions={versionEntries}
@@ -6197,7 +6195,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
-          <WalkShell walk={walk} album={album} edit={walkEdit} readOnlyModel={!walkEdit ? currentModel : undefined} onAskAssistant={walkEdit ? handleWalkAskAssistant : undefined} onSubmitSuggestion={!walkEdit ? handleWalkSubmitSuggestion : undefined} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} />
+          <WalkShell deck={{ model: currentModel, subscribe: modelStore.subscribe, selection: selectedIds }} walk={walk} album={album} edit={walkEdit} readOnlyModel={!walkEdit ? currentModel : undefined} onAskAssistant={walkEdit ? handleWalkAskAssistant : undefined} onSubmitSuggestion={!walkEdit ? handleWalkSubmitSuggestion : undefined} shown={live3dOpen} units={unitSystem} link={meetLink} invite={invite} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} />
           {!gameWalking && toolHint && !dragHint && !blocker && (
             <ToolHintBar text={toolHint} tone={toolHint === refusal ? 'warning' : 'info'} style={propertiesOpen ? { right: propertiesWidth + 24 } : undefined} />
           )}

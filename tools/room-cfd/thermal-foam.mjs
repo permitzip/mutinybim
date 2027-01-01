@@ -202,7 +202,7 @@ export function fittedGrid(domain,mesh,maxCellM,layers,terminals,fit,mapping,wri
     const {widths} = graded(mesh,dims,layers,openings,terminals,maxCellM,fit,turbulent);
     box = {widths,ports:casePorts(terminals,openings,dims,widths)};
   }
-  return domainGrid(domain,dims,maxCellM,layers,terminals,fit,mapping,write,openings,box);
+  return domainGrid(domain,dims,maxCellM,layers,terminals,fit,mapping,write,openings,box,turbulent);
 }
 
 export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals,turbulent) {

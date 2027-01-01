@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { domainFaces } from "./domain-faces.mjs";
 import { domainGrid } from "./domain-grid.mjs";
 import { domainProbes, occupiedPoints } from "./occupied-sampling.mjs";
-import { thermalRoom } from "./thermal-foam.mjs";
+import { fittedGrid, thermalRoom } from "./thermal-foam.mjs";
 import { fieldMesh } from "./field-plane.mjs";
 import { projectPlayback } from "./project-playback.mjs";
 import { solveWindow } from "./coupled-window.mjs";
@@ -39,6 +39,21 @@ function shell(ring = footprintM) {
 
 const mapping = domainFaces({"BuildingSurface:Detailed":shell()},domain,dimensionsM);
 const grid = (ports=terminals)=>domainGrid(domain,dimensionsM,0.5,0,ports,true,mapping);
+
+test("an orthogonal room grades all axes and splits wall and ceiling plates in their own planes",()=>{
+  const side = {...supply,patch:"yMin",fromM:[1,1],toM:[1.5,1.5]};
+  const ports = [side,terminals[1]];
+  const plain = domainGrid(domain,dimensionsM,0.5,6,ports,true,mapping);
+  const grid = fittedGrid(domain,{dimensionsM},0.5,6,ports,true,mapping,true,undefined,true);
+  assert.ok(Math.abs(grid.airVolumeM3-17.25)<1e-8);
+  for (const [i,row] of grid.widths.entries()) {
+    assert.ok(Math.abs(row[0]-plain.widths[i][0]*(i===2 ? 1.25 : 1))<1e-10);
+    assert.ok(row.every(d=>d>0 && d<=0.5));
+    assert.ok(row[6]/row[5]<2.2 && row.at(-7)/row.at(-6)<2.2);
+  }
+  assert.match(grid.files.boundary,/port0 \{ type patch; nFaces 4;/);
+  assert.match(grid.files.boundary,/port1 \{ type patch; nFaces 4;/);
+});
 
 function splitSouth(left=1.17,right=left) {
   const surfaces = shell();

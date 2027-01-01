@@ -6,7 +6,7 @@
  * so the React surface stays a thin shell; created only after the surface's
  * chunk loads (three.js and That Open never reach first load).
  */
-import { gridArcOf, isReadonlyArray, branchApprovalsOf, coordinationPolicyOf, parseBranchModelId, type BranchApprovals, type CoordinationPolicy, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost, branchReviewRulesOf, normalizeBranchReviewPatterns, sameBranchReviewRules, type BranchReviewRules } from "@permitzip/bim-kernel";
+import { gridArcOf, isReadonlyArray, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, parseBranchModelId, type BranchApprovals, type CoordinationPolicy, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost, branchReviewRulesOf, branchReviewRulesEdit, branchReviewRulesWords, sameBranchReviewRules, type BranchReviewRules } from "@permitzip/bim-kernel";
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
 import type { AskChange, AskPlace } from '@permitzip/bim-sync/meetings'
@@ -1734,54 +1734,29 @@ export class ModelSession {
       this.serverFeatures()?.includes(this.syncModule.PROTOCOL_FEATURES.scriptExactReview) === true
   }
 
-  setBranchApprovals(reviewed: ModelState, approvals: BranchApprovals): string | null {
+  setBranchApprovals(reviewed: ModelState, approvals: BranchApprovals, rules?: BranchReviewRules, policy?: CoordinationPolicy): string | null {
     const head = this.confirmedModel()
     if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change branch approvals on Main.'
     if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
       return 'Main changed or has edits waiting to save. Review the saved rule and choose again.'
     const expected = branchApprovalsOf(reviewed.settings)
+    const current = branchReviewRulesOf(reviewed.settings)
+    const coordination = coordinationPolicyOf(reviewed.settings)
+    const commands = [
+      ...(approvals !== expected ? [{ type: 'set_branch_approvals' as const, expected, approvals }] : []),
+      ...(rules && !sameBranchReviewRules(current, rules) ? [branchReviewRulesEdit(current, rules)] : []),
+      ...(policy && !coordinationPolicyEquals(coordination, policy)
+        ? [{ type: 'set_coordination_policy' as const, expected: coordination, policy }] : []),
+    ]
+    if (!commands.length) return null
     return this.submitCommand({
       type: 'batch_edits', expectedHeadRevision: reviewed.revision,
-      label: approvals === 'none_including_merges'
-        ? 'Allow unattended agent work on development branches and merges into Main'
-        : approvals === 'none' ? 'Allow unattended agent work on development branches only' : 'Require approval at each agent step',
-      commands: [{ type: 'set_branch_approvals', expected, approvals }],
-    })
-  }
-
-  setBranchReviewRules(reviewed: ModelState, rules: BranchReviewRules): string | null {
-    const head = this.confirmedModel()
-    if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change branch review submission rules on Main.'
-    if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
-      return 'Main changed or has edits waiting to save. Review the saved rule and choose again.'
-    const checked = normalizeBranchReviewPatterns(rules.autoSubmitBranches)
-    if (!checked.ok) return checked.message
-    const expected = branchReviewRulesOf(reviewed.settings)
-    const next: BranchReviewRules = { autoSubmitBranches: checked.patterns }
-    if (sameBranchReviewRules(expected, next)) return null
-    return this.submitCommand({
-      type: 'batch_edits', expectedHeadRevision: reviewed.revision,
-      label: next.autoSubmitBranches.length > 0
-        ? `Allow automatic review submissions for ${next.autoSubmitBranches.join(', ')}`.slice(0, 160)
-        : 'Require confirmation for every branch review submission',
-      commands: [{
-        type: 'set_branch_review_rules',
-        expected: [...expected.autoSubmitBranches],
-        autoSubmitBranches: [...next.autoSubmitBranches],
-      }],
-    })
-  }
-
-  setCoordinationPolicy(reviewed: ModelState, policy: CoordinationPolicy): string | null {
-    const head = this.confirmedModel()
-    if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change coordination permissions on Main.'
-    if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
-      return 'Main changed or has edits waiting to save. Review the saved settings and choose again.'
-    const expected = coordinationPolicyOf(reviewed.settings)
-    return this.submitCommand({
-      type: 'batch_edits', expectedHeadRevision: reviewed.revision,
-      label: 'Update cross-branch coordination permissions',
-      commands: [{ type: 'set_coordination_policy', expected, policy }],
+      label: approvals !== expected
+        ? approvals === 'none_including_merges' ? 'Allow unattended branch work and merges into Main'
+          : approvals === 'none' ? 'Allow unattended agent work on development branches only' : 'Require approval at each agent step'
+        : rules && !sameBranchReviewRules(current, rules) ? branchReviewRulesWords(rules).slice(0, 160)
+          : 'Update cross-branch coordination permissions',
+      commands,
     })
   }
 

@@ -3,7 +3,7 @@
  * `script-child.cjs` (loader), its V8 cache and `.bundle` (the kit, kernel, library, units, zod and the add-ons it
  * carries, `addons.ts`, inside, with the opt-in add-ons in
  * `MUTINYBIM_OPT_IN_ADDONS`, `opt-in.ts`; then the small program that answers
- * reference lookups, `lookup-child.ts`, with the catalog the first one wrote), plus `opt-in-addons.json`, the
+ * reference lookups, `lookup-child.ts`, with the catalog of that same kit), plus `opt-in-addons.json`, the
  * inventory of those opt-in add-ons. A bad opt-in list fails the build, in
  * words. A sealed host bakes the output directory into its image,
  * root-owned; `LocalScriptRunner` builds it once into a cache directory.
@@ -13,10 +13,11 @@
 import { build, type Plugin } from "esbuild";
 import { z } from "zod";
 import { execFile, execFileSync } from "node:child_process";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { OPT_IN_INVENTORY_FILE, checkOptInProbe, optInAddOnNames, optInPacksModule, optInProbeModule, type OptInAddOn, type OptInProbe } from "./opt-in";
@@ -25,6 +26,8 @@ import { CATALOG_LINE, CTX_ENTRIES_LINE, KIT_EXPORTS_LINE, childEnv, childNodeAr
 const HERE = "packages/bim-script-runner/src";
 
 export interface BuildScriptRunnerOptions {
+  /** LocalScriptRunner can read the catalog from its own already loaded kit. */
+  readonly local?: boolean;
   /** A path map for the kit, kernel and add-ons; default: the checkout's tsconfig.json when it has one. */
   readonly tsconfig?: string | null;
   /** The opt-in add-on modules the child carries, each exporting `addOnPack`; default: the packages in `MUTINYBIM_OPT_IN_ADDONS`. */
@@ -77,7 +80,7 @@ export const prebuiltReferencePlugin: Plugin = makePrebuiltReferencePlugin();
 
 type KitExportMap = Readonly<Record<string, readonly [specifier: string, sourceKey: string]>>;
 
-const kitExportMapSchema: z.ZodType<KitExportMap> = z.record(z.string(), z.tuple([z.string(), z.string()]));
+const kitExportsSchema = z.object({ stars: z.record(z.string(), z.array(z.string())), names: z.array(z.string()) });
 
 interface ParsedKitBarrel {
   readonly stars: readonly string[];
@@ -111,38 +114,33 @@ function parseKitBarrel(source: string): ParsedKitBarrel {
   return { stars, named };
 }
 
-/**
- * Used only in the throwaway `--catalog` build: emits `kitExportMap()` from the
- * checkout's `packages/bim-script/src/index.ts` so `scriptRuntimeOnlyPlugin` can
- * replace that barrel with lazy `require()` getters without ever hardcoding export names.
- */
-function catalogExportMapPlugin(indexPath: string): Plugin {
+/** Both catalog paths use the actual runtime star exports. The module loaders
+ * enumerate keys differently, so normalize each star before generating code. */
+function kitExportMap(parsed: ParsedKitBarrel, stars: Readonly<Record<string, readonly string[]>>, publicNames: readonly string[]): KitExportMap {
+  const out: Record<string, [string, string]> = {};
+  const names = new Set(publicNames);
+  for (const spec of parsed.stars) {
+    for (const key of [...(stars[spec] ?? [])].sort()) {
+      if (names.has(key) && !Object.hasOwn(out, key)) out[key] = [spec, key];
+    }
+  }
+  for (const [spec, local, exported] of parsed.named) if (names.has(exported)) out[exported] = [spec, local];
+  const missing = publicNames.filter(key => !Object.hasOwn(out, key));
+  if (missing.length) throw new Error("Missing runtime kit exports: " + missing.join(", "));
+  return out;
+}
+
+/** A sealed, installed or opt-in build reads its runtime keys inside the
+ * throwaway catalog program, never from the kit in the building process. */
+function catalogExportMapPlugin(indexPath: string, parsed: ParsedKitBarrel): Plugin {
   return {
     name: "mutinybim-kit-export-map",
     setup(b) {
-      if (!existsSync(indexPath)) return;
-      const parsed = parseKitBarrel(readFileSync(indexPath, "utf8"));
-      const uniqueSpecs = [...new Set([...parsed.stars, ...parsed.named.map(([spec]) => spec)])];
-      const specIndex = new Map(uniqueSpecs.map((spec, i) => [spec, i]));
-      const imports = uniqueSpecs.map((spec, i) => `import * as __m${i} from ${JSON.stringify(spec)};`);
-      const starLines = parsed.stars.map((spec) => {
-        const i = specIndex.get(spec);
-        if (i === undefined) throw new Error(`Missing barrel index for ${spec}`);
-        return `for (const k of Object.keys(__m${i})) if (k !== "default" && !(k in out)) out[k] = [${JSON.stringify(spec)}, k];`;
-      });
-      const namedLines = parsed.named.map(([spec, local, exported]) => {
-        const i = specIndex.get(spec);
-        if (i === undefined) throw new Error(`Missing barrel index for ${spec}`);
-        return `if (Object.prototype.hasOwnProperty.call(__m${i}, ${JSON.stringify(local)})) out[${JSON.stringify(exported)}] = [${JSON.stringify(spec)}, ${JSON.stringify(local)}];`;
-      });
       const contents = [
-        ...imports,
-        "export function kitExportMap() {",
-        "  const out: Record<string, [string, string]> = {};",
-        ...starLines.map((l) => `  ${l}`),
-        ...namedLines.map((l) => `  ${l}`),
-        "  return out;",
-        "}",
+        ...parsed.stars.map((spec, i) => 'import * as __m' + i + ' from ' + JSON.stringify(spec) + ';'),
+        "export function starExports() { return {",
+        ...parsed.stars.map((spec, i) => JSON.stringify(spec) + ': Object.keys(__m' + i + '),'),
+        "}; }",
       ].join("\n");
       b.onLoad({ filter: /[\\/]bim-script-runner[\\/]src[\\/]kit-export-map\.ts$/ }, () => ({
         contents,
@@ -165,7 +163,7 @@ function lazyKitIndexModule(kitExports: KitExportMap): string {
   const specs = [...new Set(entries.map(([, [spec]]) => spec))];
   const loaderLines = specs.map((spec) => `  ${JSON.stringify(spec)}: () => require(${JSON.stringify(spec)}),`);
   return [
-    'const { KIT_NAMESPACE_NAMES, guardKitNamespace } = require("./kit-ctx-guard");',
+    'const { guardKitNamespace } = require("./kit-ctx-guard");',
     "let __exportWritersLoaded = false;",
     "function __ensureExportWriters() {",
     "  if (__exportWritersLoaded) return;",
@@ -192,7 +190,7 @@ function lazyKitIndexModule(kitExports: KitExportMap): string {
     "    get() {",
     '      if (name === "ifc" || name === "documents") __ensureExportWriters();',
     "      const value = __load(spec)[key];",
-    "      if (KIT_NAMESPACE_NAMES.has(name)) guardKitNamespace(name, value);",
+    "      guardKitNamespace(name, value);",
     "      Object.defineProperty(__kit, name, { value, enumerable: true, configurable: true, writable: false });",
     "      return value;",
     "    },",
@@ -213,6 +211,12 @@ function scriptRuntimeOnlyPlugin(ctxEntriesJson: string, kitExports: KitExportMa
   return {
     name: "mutinybim-script-runtime-only",
     setup(b) {
+      // The catalog already filtered ctx-first calls through the common registry.
+      // Loading the trade objects to repeat that filter defeats the lazy barrel.
+      b.onLoad({ filter: /[\\/]bim-script[\\/]src[\\/]kit-ctx-entries\.ts$/ }, () => ({
+        contents: 'import { KIT_ENTRIES } from "./reference"; export const guardEntries = () => KIT_ENTRIES;',
+        loader: "ts",
+      }));
       if (kitExports !== null && existsSync(indexPath)) {
         const lazyBarrel = lazyKitIndexModule(kitExports);
         const resolveDir = dirname(indexPath);
@@ -380,6 +384,12 @@ function olderThan(path: string, ms: number): boolean {
   return made !== undefined && Date.now() - made > ms;
 }
 
+/** Either time: a file moved or unpacked into place keeps its old modified time. False for what a build plugin made up. */
+function changedSinceStart(path: string): boolean {
+  const info = statSync(path, { throwIfNoEntry: false });
+  return info !== undefined && Math.max(info.mtimeMs, info.ctimeMs) > performance.timeOrigin;
+}
+
 function isStaging(path: string): boolean {
   try {
     if (!lstatSync(path).isDirectory()) return false;
@@ -495,15 +505,17 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
     // Local names and whitespace count against every child's heap. Keep class and function
     // names via keepNames above, and preserve property names used by scripts and DXF readers.
+    let sourceChanged = false;
     const program = async (entry: string, extra: Common): Promise<string> => {
       const bundled = await build({
         ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
-        minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false,
+        minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false, metafile: true,
         banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
         footer: { js: "})" },
       });
       const text = bundled.outputFiles[0]?.text;
       if (!text) throw new Error("The script machine's program wasn't built.");
+      sourceChanged ||= Object.keys(bundled.metafile.inputs).some((file) => changedSinceStart(resolve(repoRoot, file)));
       return asciiProgram(text);
     };
     /** What the child prints when the build asks it for a file. Same flags and empty environment as a real run: only the builder writes files. */
@@ -513,22 +525,54 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
       });
       return stdout;
     };
-    // Build-time-only full bundle emits the lookup catalog, ctx-first guard list, and barrel export map,
-    // so lookups describe the exact kit beside them while the shipped script program carries no docs/examples
-    // and initializes only the kit namespaces a script actually imports.
-    const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), catalogExportMapPlugin(kitIndex)] });
-    writeFileSync(child + ".bundle", `//${catalogBuilder.length}\n${catalogBuilder}`);
-    const catalogLines = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n");
-    const ctxEntries = catalogLines.findLast((line) => line.startsWith(CTX_ENTRIES_LINE));
-    const kitExportsLine = catalogLines.findLast((line) => line.startsWith(KIT_EXPORTS_LINE));
-    const catalog = catalogLines.findLast((line) => line.startsWith(CATALOG_LINE));
-    if (!ctxEntries || !catalog) throw new Error("The script machine didn't write its lookup catalog.");
-    const kitExports = kitExportsLine ? kitExportMapSchema.parse(JSON.parse(kitExportsLine.slice(KIT_EXPORTS_LINE.length))) : null;
-    const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctxEntries.slice(CTX_ENTRIES_LINE.length), kitExports, kitIndex)] });
-    const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [makePrebuiltReferencePlugin(catalog.slice(CATALOG_LINE.length))], define: childCommon.define });
+    const barrel = parseKitBarrel(readFileSync(kitIndex, "utf8"));
+    // A local host has loaded these modules already. Other checkouts, custom
+    // resolution, non-local exports and opt-ins always probe their own bundle.
+    const starPath = (spec: string) => resolve(dirname(kitIndex), spec + ".ts");
+    const localKit = options.local && !optInAddOns.length && options.tsconfig === undefined
+      && !process.env.TSX_TSCONFIG_PATH && import.meta.url === pathToFileURL(resolve(repoRoot, HERE, "build.ts")).href
+      && kitIndex === workspaceKit && !changedSinceStart(kitIndex)
+      && barrel.stars.every(spec => /^\.\/[a-z0-9-]+$/.test(spec) && existsSync(starPath(spec)) && !changedSinceStart(starPath(spec)));
+    const loadedCatalog = async () => {
+      const [{ ctxEntriesJson }, { lookupCatalog }, kit] = await Promise.all([import("./ctx-entries"), import("./addons"), import("@permitzip/bim-script")]);
+      const stars = await Promise.all(barrel.stars.map(async spec => {
+        const mod: unknown = await import(starPath(spec));
+        if (mod === null || typeof mod !== "object") throw new Error(`The script kit module ${spec} has no export namespace.`);
+        return [spec, Object.keys(mod)] as const;
+      }));
+      const exports = kitExportMap(barrel, Object.fromEntries(stars), Object.keys(kit));
+      return { ctx: ctxEntriesJson(), rows: JSON.stringify(await lookupCatalog()), exports };
+    };
+    const bundledCatalog = async () => {
+      const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), catalogExportMapPlugin(kitIndex, barrel)] });
+      writeFileSync(child + ".bundle", `//${catalogBuilder.length}\n${catalogBuilder}`);
+      const catalogLines = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n");
+      const ctxEntries = catalogLines.findLast((line) => line.startsWith(CTX_ENTRIES_LINE));
+      const kitExportsLine = catalogLines.findLast((line) => line.startsWith(KIT_EXPORTS_LINE));
+      const catalog = catalogLines.findLast((line) => line.startsWith(CATALOG_LINE));
+      if (!ctxEntries || !catalog || !kitExportsLine) throw new Error("The script machine didn't write its lookup catalog.");
+      const { stars, names } = kitExportsSchema.parse(JSON.parse(kitExportsLine.slice(KIT_EXPORTS_LINE.length)));
+      return { ctx: ctxEntries.slice(CTX_ENTRIES_LINE.length), rows: catalog.slice(CATALOG_LINE.length), exports: kitExportMap(barrel, stars, names) };
+    };
+    const programs = ({ ctx, rows, exports }: Awaited<ReturnType<typeof bundledCatalog>>) => Promise.all([
+      program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctx, exports, kitIndex)] }),
+      program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [makePrebuiltReferencePlugin(rows)], define: childCommon.define }),
+    ]);
+    let built = localKit ? await programs(await loadedCatalog()) : null;
+    // A pull or edit after this process started invalidates the loaded catalog.
+    if (!built || sourceChanged) built = await programs(await bundledCatalog());
+    const [scripts, lookups] = built;
     writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
     // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
-    writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
+    // Wait for both readers before removing the staging directory, even on failure.
+    const caches = await Promise.allSettled([
+      ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"),
+      ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery"),
+    ]);
+    writeFileSync(child + ".cache", Buffer.concat(caches.map((cache) => {
+      if (cache.status === "rejected") throw cache.reason;
+      return cache.value;
+    })));
     writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
     // Publish only complete files. The scripts and catalog change in a single
     // rename. Readers ignore a cache whose key doesn't match that bundle. The loader

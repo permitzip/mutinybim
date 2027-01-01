@@ -1978,6 +1978,8 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## set_branch_review_rules
 
+- autoCreateBranches?: string[] | null
+- expectedCreateBranches?: string[] | null
 - autoSubmitBranches: string[] (Source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically; [] asks every time)
 - expected: string[] (The autoSubmitBranches list in force now ([] on an unconfigured model))
 

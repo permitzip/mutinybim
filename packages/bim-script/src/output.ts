@@ -279,7 +279,7 @@ export type ScriptBranchMergeIntoResolution = ScriptBranchRebaseResolution | { r
 export type ScriptBranchAction =
   | ScriptPullComment
   /** `from` (#1339): the branch to start from (id or exact name), or "main"; absent: the thread's current branch (Main when on Main). */
-  | { readonly action: "create"; readonly name: string; readonly fromRevision?: number; readonly from?: string }
+  | { readonly action: "create"; readonly name: string; readonly confirm?: boolean; readonly fromRevision?: number; readonly from?: string }
   | { readonly action: "checkout"; readonly target: string }
   | { readonly action: "propose_merge"; readonly target?: string; readonly summary?: string; readonly confirm?: boolean }
   /** #850: approval-gated hosted branch merge execution into Main or the branch's parent. Subject to the branch approval rule and all project merge protections. */
@@ -677,7 +677,7 @@ export const scriptBranchRebaseResolutionSchema = mergeResolutionInputSchema;
 
 export const scriptBranchActionSchema = z.discriminatedUnion("action", [
   scriptPullCommentSchema,
-  z.object({ action: z.literal("create"), name: branchLabelText, fromRevision: z.number().int().min(0).optional(), from: branchLabelText.optional() }).strict(),
+  z.object({ action: z.literal("create"), name: branchLabelText, confirm: z.boolean().optional(), fromRevision: z.number().int().min(0).optional(), from: branchLabelText.optional() }).strict(),
   z.object({ action: z.literal("checkout"), target: branchLabelText }).strict(),
   z.object({ action: z.literal("propose_merge"), target: branchLabelText.optional(), summary: branchSummaryText, confirm: z.boolean().optional() }).strict(),
   z
