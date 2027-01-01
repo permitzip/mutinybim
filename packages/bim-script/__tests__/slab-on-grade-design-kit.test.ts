@@ -111,6 +111,16 @@ describe("structural.slabOnGradeDesign and structural.slabOnGradeDesignBlock", (
         badOption: true,
       } as never),
     ).toThrow(/badOption/);
+    expect(() =>
+      structural.slabOnGradeDesignBlock({
+        thickness_in: 8,
+        fc_psi: 4000,
+        subgrade_modulus_pci: 150,
+        wheel_load_lb: 8500,
+        contact_area_in2: 36,
+        joint_spacing_ft: { value: 12 },
+      } as never),
+    ).toThrow(/joint_spacing_ft/);
   });
 
   it("supports custom rectangular baseplate interior check with tested rupture and explicit sheet block title", async () => {

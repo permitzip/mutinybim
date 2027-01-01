@@ -232,7 +232,11 @@ function toWireOptions(spec: SlabOnGradeDesignSpec): Record<string, string | num
   // the registered calc owns their defaults, including density-based lambda.
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(spec)) {
-    if (typeof value === "string" || typeof value === "number") out[key] = value;
+    if (value === undefined) continue;
+    if (typeof value !== "number" && typeof value !== "string") {
+      throw new ScriptRunError(`structural.slabOnGradeDesign: ${key} must be a number or text.`);
+    }
+    out[key] = value;
   }
   return out;
 }
