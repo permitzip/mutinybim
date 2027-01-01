@@ -127,3 +127,10 @@ describe("rigid floor forces across the other cut", () => {
     expect(Math.abs(diaphragmMoment(input, result.lineForces, "y")(60 * FT))).toBeLessThan(1);
   });
 });
+
+it("two walls of stiffness 1 and 3, 20 ft apart, with 40 kip midway: 10 + 10 and 30 - 10 kip", () => {
+  // The one line across is at its own centre of rigidity, so it takes no torsion.
+  const r = solveStoryCase(story({ shape: { outline: rect(0, 0, 30, 20), holes: [] }, distribution: "rigid", lines: [line("x", "A", 0, 1), line("x", "B", 20, 3), line("y", "1", 12, 1)] }, 40));
+  expect([r.lineForces.get("A"), r.lineForces.get("B")]).toEqual([expect.closeTo(20, 6), expect.closeTo(20, 6)]);
+  expect(r.rigidity?.y! / FT).toBeCloseTo(15, 6);
+});

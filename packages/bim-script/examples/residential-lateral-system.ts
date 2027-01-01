@@ -139,10 +139,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],

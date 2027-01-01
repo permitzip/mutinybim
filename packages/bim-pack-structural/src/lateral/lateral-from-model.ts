@@ -17,7 +17,7 @@ import { collectorAlong, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSection, 
 import { lineShares, sdpwsDesign, usesSdpws, type DiaphragmDeflectionRead, type SegmentDeflection } from "./lateral-design";
 import { alongOf, extentAlong, fullHeightPieces, perpOf, perpRange, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
 import { storyForces, wallCarriers, withStoryForces, type StoryForce } from "./story-forces";
-import { distributionIn, isLateralSystem, LATERAL_SYSTEM_CLASS, readLateralSettings, type LateralDiaphragmSpec, type LateralSettings, type LateralWallType } from "./lateral-settings";
+import { distributionIn, isLateralSystem, linesWithoutRigidity, LATERAL_SYSTEM_CLASS, readLateralSettings, type LateralDiaphragmSpec, type LateralLineSpec, type LateralSettings, type LateralWallType } from "./lateral-settings";
 import { SDPWS_RULE, SDPWS_RULES, wallAspectOf, wallBlocked } from "./sdpws";
 
 /**
@@ -45,8 +45,11 @@ import { SDPWS_RULE, SDPWS_RULES, wallAspectOf, wallBlocked } from "./sdpws";
  *   construction is assumed along a line; a line mixing types is reported). A
  *   line whose walls are all SDPWS assemblies is shared in proportion to their
  *   capacities instead (SDPWS 4.3.5.5.1, exception 1).
- * - A rigid diaphragm's lines are springs as stiff as their counted length:
- *   an assumption the engineer elects with `rigid`.
+ * - A rigid diaphragm's lines are springs as stiff as the engineer states, or
+ *   as their counted length: an assumption the engineer elects with `rigid`.
+ * - A story's shear goes in at its deck. Where walls stand on that deck, the
+ *   depth from their feet down to the top of the walls below adds to the
+ *   height the walls below are overturned over.
  * - A segment holds up its line's diaphragm only where it is under it in plan.
  *   One wholly past the diaphragm's edge, or under a hole, is not counted: it
  *   would need a drag strut the model doesn't show, and its share goes to the
@@ -143,6 +146,8 @@ export interface LateralLine {
   readonly walls: readonly string[];
   readonly segments: readonly LateralSegment[];
   readonly countedLengthMm: number;
+  /** Its stiffness as the engineer states it, against the other lines of its diaphragm. */
+  readonly rigidity?: NonNullable<LateralLineSpec["rigidity"]>;
   readonly baseZ: number;
   readonly topZ: number;
   /** What it stands on: a diaphragm, the footings, both (each segment's `base` says which), or why nothing. */
@@ -346,7 +351,8 @@ export function lateralReviewSignatures(
     chords.map((c) => [c.from, c.to.kind, "id" in c.to ? c.to.id : ""]).filter((_, i, a) => a.findIndex((x) => x[0] === _[0] && x[1] === _[1]) === i),
     ...(pads.length ? [pads] : []),
   ]));
-  const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => [r1(s.dead.force), Math.round(s.dead.moment / 1000)])]));
+  const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => [r1(s.dead.force), Math.round(s.dead.moment / 1000)]),
+    ...(settings.lines.some((l) => l.rigidity) ? [settings.lines.map((l) => [l.id, l.rigidity ?? null])] : [])]));
   const capSig = digest(JSON.stringify([settings.wallTypes, segments.map((s) => [s.id, s.typeId]), settings.diaphragms.map((d) => d.allowable ?? null),
     // Only what a system states: a review recorded before these existed keeps its digest.
     ...(sdpws || settings.diaphragms.some((d) => d.chordCapacity || d.collectorCapacity) ? [settings.diaphragms.map((d) => [d.sdpws ?? null, d.chordCapacity ?? null, d.collectorCapacity ?? null]), sdpws?.ok ? [sdpws.record.edition, sdpws.record.source] : null] : []),
@@ -609,7 +615,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     if (unlimited.length) findings.push({ code: "aspect-unstated", severity: "info", ids: [el.id], message: `No greatest aspect ratio is stated for type ${unlimited.join(", ")}: every full-height piece of line ${spec.id} is counted, however narrow.` });
     if (walls.length && counted <= 0) findings.push({ code: "line-no-segments", severity: "error", ids: [el.id, ...walls], message: `Line ${spec.id} has no counted full-height segment: it resists nothing, so its share reaches nothing.` });
     if (!byDiaphragm.has(spec.supports)) findings.push({ code: "line-supports-unread", severity: "error", ids: [el.id], message: `Line ${spec.id} supports ${spec.supports}, which is not a readable listed diaphragm.` });
-    lines.push({ id: spec.id, dir, diaphragmId: spec.supports, position, walls, segments: segs, countedLengthMm: counted, baseZ: Number.isFinite(base) ? base : 0, topZ: Number.isFinite(top) ? top : 0, standsOn: { kind: "nothing", why: "not read" } });
+    lines.push({ id: spec.id, dir, diaphragmId: spec.supports, position, walls, segments: segs, countedLengthMm: counted, ...(spec.rigidity ? { rigidity: spec.rigidity } : {}), baseZ: Number.isFinite(base) ? base : 0, topZ: Number.isFinite(top) ? top : 0, standsOn: { kind: "nothing", why: "not read" } });
   }
 
   const offsetMm = (settings.options.holdDownOffsetIn?.in ?? 0) * 25.4;
@@ -734,6 +740,13 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     if (!f) foundationsMap.set(k, (f = { id, caseId, shearX: 0, shearY: 0, asStated: 0, reversed: 0, dead: 0, from: new Set() }));
     return f;
   };
+  // Lines that state a rigidity are compared by it, and only with each other.
+  const unstated = linesWithoutRigidity(settings.lines);
+  for (const m of unstated) findings.push({ code: "rigidity-unstated", severity: "error", ids: [el.id, m.supports], message: `Lines ${m.without.join(", ")} of diaphragm ${m.supports} state no rigidity and its other lines do. Every line is taken by its length. State a rigidity for each of them, or for none.` });
+  const byRigidity = new Set(settings.lines.filter((l) => l.rigidity && !unstated.some((m) => m.supports === l.supports)).map((l) => l.supports));
+  // The deck of each diaphragm walls stand on: the lowest of their feet. Its shear goes in there, over the top of the walls below.
+  const decks = new Map<string, number>();
+  for (const l of lines) for (const s of l.segments) if (s.counted) for (const b of s.base) if (b.on.kind === "diaphragm") decks.set(b.on.id, Math.min(decks.get(b.on.id) ?? Infinity, s.baseZ));
   // Every live segment's ends, for chords landing from above.
   const ends = segments.filter((s) => liveIds.has(s.id)).flatMap((s) => [{ s, end: 0 as const, at: s.a }, { s, end: 1 as const, at: s.b }]);
   const wallHits: WallHit[] = elementsOfKind(elements, "wall").flatMap((w) => (w.kind === "wall" && (!w.placement || w.placement.kind === "line") ? [{ id: w.id, a: w.start, b: w.end, ...wallGeom(elements, w), half: w.thickness / 2 }] : []));
@@ -751,7 +764,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
       const force = toN(spec?.forces[c.dir]?.[c.kind]);
       applied += force;
       const own = lines.filter((l) => l.diaphragmId === d.id && !detached.has(l.id));
-      const storyLines: StoryLine[] = own.map((l) => ({ id: l.id, dir: l.dir, position: l.position, stiffness: l.countedLengthMm }));
+      const storyLines: StoryLine[] = own.map((l) => ({ id: l.id, dir: l.dir, position: l.position, stiffness: byRigidity.has(d.id) && l.countedLengthMm > 0 ? l.rigidity?.relative ?? 0 : l.countedLengthMm }));
       const points: PointLoad[] = lines.map((l) => ({ dir: l.dir, position: l.position, force: (lineForce.get(l.id) ?? 0) * shareOn(l, d.id), from: `line ${l.id} above` })).filter((p) => p.force !== 0);
       const [lo, hi] = perpRange(d.shape, c.dir);
       const as = distributionIn(d, c);
@@ -801,7 +814,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
               dependsOn.add(pad.id);
             }
           }
-          const ot = segmentOverturning({ shear: v, heightMm: s.heightMm, lengthMm: s.lengthMm, offsetMm, dead: s.dead, deadFactor, ...(s.whole?.method === "perforated" ? { coupleArmMm: s.effectiveMm } : {}) });
+          const ot = segmentOverturning({ shear: v, heightMm: s.heightMm + Math.max(0, (decks.get(l.diaphragmId) ?? s.topZ) - s.topZ), lengthMm: s.lengthMm, offsetMm, dead: s.dead, deadFactor, ...(s.whole?.method === "perforated" ? { coupleArmMm: s.effectiveMm } : {}) });
           if (!ot.ok) {
             once({ code: "overturning-refused", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id}: ${ot.why}. Its overturning is not worked out.` });
             continue;

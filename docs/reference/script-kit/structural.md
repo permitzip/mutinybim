@@ -4199,7 +4199,7 @@ export default defineScript({
 
 ## structural.lateralSystem
 
-Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: "asd" | "strength", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion; semi_rigid: solved both ways and the larger taken everywhere, SDPWS 4.1.7.3), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level), an optional eccentricity { ratio, source } for accidental torsion (rigid and semi_rigid, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: "perforated", 4.3.5.6, or "ftao", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: loads works the story forces out from the model on every read, in place of typing them (leave forces {}): wind.x / .y { wallPsf, roofPsf } with one source is the net pressure on the projected face, half a story down and up plus the roof's own height, nothing taken as sheltered; seismic { cs, k, floorPsf, roofPsf, wallPsf?, source } shares cs times the weight by weight times height to the power k; every pressure, coefficient and weight is yours, at the system's basis; deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. A wall of gypsum board alone states sdpws.gypsum { endJointsStaggered, edgeDistanceIn } with vn and ga of Table 4.3C (4.3.7.5: 2:1 blocked, 1.5:1 not, no seismic in SDC E or F). A diaphragm of Table 4.2B states sdpws.highLoad, whose conditions (4.2.8.1.2) are checked. A floor opening in a diaphragm gets the unit shear beside it and the tie force along its edges by statics; openingTie { lb, source } is what the strap there can carry. anchorSlip.atLb lets a force transfer wall's deflection be worked out (APA T555). Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.
+Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: "asd" | "strength", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as each line's rigidity { relative, source } where stated, else as its counted length, with torsion; semi_rigid: solved both ways and the larger taken everywhere, SDPWS 4.1.7.3), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level), an optional eccentricity { ratio, source } for accidental torsion (rigid and semi_rigid, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: "perforated", 4.3.5.6, or "ftao", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: loads works the story forces out from the model on every read, in place of typing them (leave forces {}): wind.x / .y { wallPsf, roofPsf } with one source is the net pressure on the projected face, half a story down and up plus the roof's own height, nothing taken as sheltered; seismic { cs, k, floorPsf, roofPsf, wallPsf?, source } shares cs times the weight by weight times height to the power k; every pressure, coefficient and weight is yours, at the system's basis; deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. A wall of gypsum board alone states sdpws.gypsum { endJointsStaggered, edgeDistanceIn } with vn and ga of Table 4.3C (4.3.7.5: 2:1 blocked, 1.5:1 not, no seismic in SDC E or F). A diaphragm of Table 4.2B states sdpws.highLoad, whose conditions (4.2.8.1.2) are checked. A floor opening in a diaphragm gets the unit shear beside it and the tie force along its edges by statics; openingTie { lb, source } is what the strap there can carry. anchorSlip.atLb lets a force transfer wall's deflection be worked out (APA T555). Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.
 
 ```ts
 lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
@@ -4351,10 +4351,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
@@ -4522,10 +4531,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
@@ -4693,10 +4711,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
@@ -4864,10 +4891,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],

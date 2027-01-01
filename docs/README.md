@@ -46,6 +46,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: shear and chords across a diaphragm](structural-decisions/diaphragm-sections.md)
 - [Checking the wood calculations](WOOD-VERIFICATION.md): what each was compared with, and what is still to compare
 - [Decisions: checking the wood calculations](structural-decisions/wood-verification.md)
+- [Decisions: the stiffness of a shear wall line](structural-decisions/line-rigidity.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Compatibility](COMPATIBILITY.md): what is public in the script kit and the sync protocol, and how a change to it is announced
 - [Release a data pack](PACK-SDK.md): scaffold, test, build, sign and publish with `mutiny pack`

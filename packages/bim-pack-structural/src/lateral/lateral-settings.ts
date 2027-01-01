@@ -113,7 +113,7 @@ export function lateralSystemParameters(): PackParameterSet["parameters"] {
     ...[
     text(LATERAL_KEYS.basis, "Force basis", "JSON { basis: \"asd\" | \"strength\", source }: the level every stated force and capacity in this system is at. Nothing is converted between them.", "ForceBasis"),
     text(LATERAL_KEYS.diaphragms, "Diaphragms", "JSON list: each { id (a slab or roof), distribution (flexible | rigid | semi_rigid: the larger of the two), forces: { x?, y? } each { wind?, seismic? } as { lb, source }, eccentricity?: { ratio, source }, allowable?: { wind?, seismic? } as { plf, source } or sdpws?: the assembly, with its nominal unit shear by direction from SDPWS; chordCapacity?, collectorCapacity?: { lb, source } }.", "Diaphragms"),
-    text(LATERAL_KEYS.lines, "Shear wall lines", "JSON list: each { id, direction (x | y), supports (a diaphragm id), walls: [{ wall, type, method? (perforated | ftao: the whole wall as one, by SDPWS; left out, each full-height piece on its own) }] }. Engineer-defined: nothing is inferred.", "ShearWallLines"),
+    text(LATERAL_KEYS.lines, "Shear wall lines", "JSON list: each { id, direction (x | y), supports (a diaphragm id), walls: [{ wall, type, method? (perforated | ftao: the whole wall as one, by SDPWS; left out, each full-height piece on its own) }], rigidity?: { relative, source } (its stiffness against the other lines of a rigid diaphragm, in place of its length; for all of them or none) }. Engineer-defined: nothing is inferred.", "ShearWallLines"),
     text(LATERAL_KEYS.wallTypes, "Shear wall types", "JSON object of types: { unitShear?: { wind?, seismic? } as { plf, source }, maxAspect?: { ratio, source }, holdDown?: { lb, source, product? }, sillAnchorage?: { plf, source }, wallDead?: { psf, source }, sdpws?: a wood structural panel assembly with its nominal unit shear from SDPWS Table 4.3A, in place of unitShear, and otherFace? for sheathing on both; anchorBolts?: { diameterIn, washer, source } }. Never looked up.", "ShearWallTypes"),
     text(LATERAL_KEYS.options, "Lateral options", "JSON: loads?: { wind?: { x?, y? each { wallPsf, roofPsf }, source }, seismic?: { cs, k, floorPsf, roofPsf, wallPsf?, source } } (story forces worked out from the model), deadFactor?: { factor, source }, holdDownOffsetIn?: { in, source }, collectorFactor?: { factor, source }, gravityTransfer?: an id, seismicDesignCategory?: { sdc, source }, drift?: { wind?: { maxRatio, source }, seismic?: { maxRatio, cd, ie, source } }.", "LateralOptions"),
     text(LATERAL_KEYS.review, "Engineer's review", "Written when an engineer reviews the system, JSON: by, date, source, and digests of the geometry (diaphragm outlines and holes included), forces (with the Code of Record's edition and source) and capacities (with each wall's type) reviewed. A change to any of them makes the review stale.", "Review"),
@@ -154,6 +154,11 @@ const line = z.strictObject({
    * "perforated" and "ftao" take the whole wall as one, by SDPWS 4.3.5.6 or by force transfer around its openings.
    */
   walls: z.array(z.strictObject({ wall: ident, type: z.string().trim().min(1).max(40), method: z.enum(["perforated", "ftao"]).optional() })).min(1).max(40),
+  /**
+   * Its stiffness against the other lines of its diaphragm, in both directions: any one scale. For a rigid diaphragm,
+   * in place of its counted length. All of a diaphragm's lines state it, or none.
+   */
+  rigidity: z.strictObject({ relative: z.number().finite().positive().max(1_000_000_000), source }).optional(),
 });
 const wallType = z.strictObject({
   unitShear: byKind(plf).optional(),
@@ -287,6 +292,14 @@ export interface LateralSystemInput {
   readonly options?: LateralOptions;
 }
 
+/** Diaphragms where some lines state a rigidity and some don't, with the ones that don't. */
+export function linesWithoutRigidity(lines: readonly LateralLineSpec[]): readonly { readonly supports: string; readonly without: readonly string[] }[] {
+  return [...new Set(lines.filter((l) => l.rigidity).map((l) => l.supports))].flatMap((supports) => {
+    const without = lines.filter((l) => l.supports === supports && !l.rigidity).map((l) => l.id);
+    return without.length ? [{ supports, without }] : [];
+  });
+}
+
 /** The values to store for a system, each checked and within its limit, or why not. */
 export function lateralSettingValues(s: LateralSystemInput): { readonly values: Readonly<Record<string, string | null>> } | { readonly refused: string } {
   const checks = [
@@ -318,6 +331,8 @@ export function lateralSettingValues(s: LateralSystemInput): { readonly values: 
     if (!ds.includes(l.supports)) return { refused: `line ${l.id} supports ${l.supports}, which is not a listed diaphragm.` };
     for (const w of l.walls) if (!s.wallTypes[w.type]) return { refused: `line ${l.id} wall ${w.wall} is type ${w.type}, which is not a stated shear wall type.` };
   }
+  const mixed = linesWithoutRigidity(s.lines)[0];
+  if (mixed) return { refused: `lines ${mixed.without.join(", ")} of diaphragm ${mixed.supports} state no rigidity and its other lines do: a length can't be compared with one. State it for every line of the diaphragm, or for none.` };
   return { values: out };
 }
 

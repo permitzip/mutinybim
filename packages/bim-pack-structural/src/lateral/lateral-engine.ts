@@ -42,7 +42,7 @@ export interface StoryLine {
   readonly dir: LateralDirection;
   /** Where the line is, across its direction (y for an x line). */
   readonly position: number;
-  /** Its relative stiffness for a rigid diaphragm (counted full-height length, mm); 0 carries nothing. */
+  /** Its relative stiffness for a rigid diaphragm, on one scale for every line of it; 0 carries nothing. */
   readonly stiffness: number;
 }
 
