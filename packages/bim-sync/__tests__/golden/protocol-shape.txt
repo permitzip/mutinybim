@@ -71,6 +71,7 @@ geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
 geometryPartSkin2 = geometry:part_skin_2
 geometrySolidProgram2 = geometry:solid_program_2
+graphAnswerCheck = graph:answer_check
 graphDeterminations = graph:determinations
 gridsArc = grids:arc
 historyCoverageRead = history:coverage_read
@@ -231,6 +232,7 @@ viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsFlythroughReveal = views:flythrough-reveal
 viewsFlythroughTheme = views:flythrough-theme
+viewsFullInkElements = views:full_ink_elements
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -337,6 +339,7 @@ geometry:part_mechanism_1
 geometry:part_skin_1
 geometry:part_skin_2
 geometry:solid_program_2
+graph:answer_check
 graph:determinations
 graph:document_evidence
 graph:requirement_states
@@ -476,6 +479,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -723,6 +727,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks

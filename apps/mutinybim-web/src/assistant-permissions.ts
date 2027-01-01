@@ -41,10 +41,15 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
     case "status":
     case "inbox":
     case "outgoing":
+    case "forkRequests":
     case "forkStatus":
     case "invite":
     case "cancelInvite":
     case "answerInvite":
+    case "requestFork":
+    case "cancelForkRequest":
+    case "approveForkRequest":
+    case "declineForkRequest":
     case "allowFork":
     case "stopFork":
     case "fork": return [];

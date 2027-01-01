@@ -33,7 +33,7 @@ import {
   type WebStore,
 } from "./db";
 import type { Fetch } from "./oauth";
-import type { ForkPin } from "./fork-permissions";
+import { forkRequests, type ForkPin } from "./fork-permissions";
 import { withinLimit } from "./answer-limit";
 import { hostedReconciliationReviews } from "./reconciliation-reviews";
 import { hostedPrivateEstimates } from "./private-estimates";
@@ -191,6 +191,19 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
 
   return {
     forks: {
+      requests: {
+        async list(userId) {
+          const rows = await optionalRpc("web_fork_requests", { p_user: userId });
+          return rows === null ? null : forkRequests.parse(rows);
+        },
+        async save(request, action, previous, permissionId, actorId) {
+          if (request.state !== "pending") return false;
+          const { p_permission: p_request, ...pin } = forkArgs(request);
+          return (await optionalRpc("web_save_fork_request", {
+            ...pin, p_request, p_actor: actorId, p_action: action, p_previous: previous, p_permission: permissionId ?? null,
+          })) === true;
+        },
+      },
       async origins(userId, copyId) {
         const rows = await optionalRpc("web_fork_origins", { p_user: userId, p_copy: copyId ?? null });
         return new Map(forkOrigins.parse(rows ?? []).map(row => [row.copyId, { modelId: row.modelId, revision: row.revision, name: row.name }] as const));

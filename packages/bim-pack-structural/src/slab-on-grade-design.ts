@@ -646,7 +646,7 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
 
 export const SLAB_ON_GRADE_DESIGN_EXAMPLE: SlabOnGradeDesignInput = {
   mark: "SOG-1",
-  thickness_in: 8.0,
+  thickness_in: 12.0,
   fc_psi: 4000,
   subgrade_modulus_pci: 150,
   safety_factor: 2.0,

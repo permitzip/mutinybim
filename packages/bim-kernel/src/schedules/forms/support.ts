@@ -37,6 +37,13 @@ export interface EvaluatedForm {
   readonly summary: { readonly headings: readonly string[]; readonly rows: readonly (readonly string[])[] } | null;
   readonly totals: readonly { readonly label: string; readonly value: string }[];
   readonly notes: readonly string[];
+  /**
+   * The notes that say which model state the form was solved from (a receipt),
+   * keyed by row index so identical authored text stays literal. Each has fixed text at least as wide, which keeps whatever names the
+   * subject. They print as they are. A comparison reads the fixed text, and so
+   * does the table's width.
+   */
+  readonly provenance?: Readonly<Partial<Record<number, string>>>;
   /** What the demand figures rest on ("Demand: NEC 2023 Article 220"), or that they are connected loads only. */
   readonly footer: string;
   /** Why the schedule can't show its element (deleted, no longer a panel), in plain words. */
@@ -230,7 +237,7 @@ export function fitSingleLineList(form: EvaluatedForm, def: FormScheduleDefiniti
   }
   let total = Math.max(25.4, widths.reduce((a,b) => a + b, 0),
     width(form.title,t * 1.4,true) + 2 * pad);
-  for (const note of form.notes) total = Math.max(total, width(note,t) + 2 * pad);
+  for (const [i, note] of form.notes.entries()) total = Math.max(total, width(form.provenance?.[i] ?? note,t) + 2 * pad);
   for (const field of form.header) total = Math.max(total,form.headerColumns *
     (width(field.label + ":",t,true) + width(field.value,t) + 3 * pad));
   if (!Number.isFinite(total)) return fail("Invalid schedule size");
