@@ -8,7 +8,7 @@ import { structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
 import { RAFTER_PLATES_IDS, RAFTER_PLATES_SHEET } from "../src/seed/showcase-rafter-plates";
-import { checkAsBuilt, checkEdited } from "../testing/showcase";
+import { checkAsBuilt } from "../testing/showcase";
 
 const model: ModelState = createShowcaseDemoModel("showcase-s535");
 const mine = new Set<string>(Object.values(RAFTER_PLATES_IDS).flat());
@@ -18,7 +18,7 @@ const findings = (m: ModelState, onlyRules?: readonly string[]) => withModelStat
   const engine = new LintEngine();
   engine.build(m, []);
   const options = { config: DEFAULT_LINT_CONFIG };
-  const found = onlyRules ? engine.check({ ...options, onlyRules }) : m === model ? checkAsBuilt(engine, options) : checkEdited(engine, options, RAFTER_PLATES_SHEET);
+  const found = m === model && !onlyRules ? checkAsBuilt(engine, options) : engine.check({ ...options, ...(onlyRules ? { onlyRules } : {}) });
   return found.filter((f) => onlyRules || f.elementIds.some((id) => mine.has(id))).map((f) => `${f.rule}: ${f.message}`);
 });
 

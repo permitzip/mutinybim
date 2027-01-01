@@ -8,7 +8,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { FND_KEYS, FND_THICKNESS_KEY, readWallBracingSettings, WALL_BRACING_PLAN_GRAPHICS, WALL_BRACING_SHEET_ID, wallBracingOf, wallBracingSheetSpec, wallBracingValues, type PanelConstruction, type WallBracingLine } from "@permitzip/bim-pack-structural";
-import { GUEST_STUDY, checkAsBuilt, checkEdited, guestStudy } from "../testing/showcase";
+import { GUEST_STUDY, checkEdited, guestStudy } from "../testing/showcase";
 import { PORTAL_FRAMES_GROUP, PORTAL_FRAMES_IDS as ids, PORTAL_FRAMES_SHEET } from "../src/seed/showcase-portal-frames";
 
 const model = guestStudy("showcase-s622", PORTAL_FRAMES_GROUP);
@@ -39,7 +39,7 @@ describe("Showcase S-622: portal frames", () => {
     expect(read(model).findings.filter((f) => f.severity !== "info").map((f) => [f.line, f.code, f.message])).toEqual([["1", "panel-details", expect.stringMatching(/doesn't count as built. anchor in the concrete: unresolved: no calculation is named/)]]);
     expect(line(model, "1")).toMatchObject({ status: "ok", providedFt: expect.closeTo(14, 6) });
     expect(line(model, "1").panels.map((p) => [p.method, p.counted, p.checks.filter((c) => c.status !== "met").map((c) => c.key)])).toEqual([["WSP", true, expect.anything()], ["ABW", false, ["anchor"]]]);
-    const found = withModelStatePacks(model, () => { const e = new LintEngine(); e.build(model, []); return checkAsBuilt(e, { config: DEFAULT_LINT_CONFIG }); }).filter((f) => f.elementIds.includes(ids.bracing));
+    const found = withModelStatePacks(model, () => { const e = new LintEngine(); e.build(model, []); return e.check({ config: DEFAULT_LINT_CONFIG }); }).filter((f) => f.elementIds.includes(ids.bracing));
     expect(found.map((f) => f.message).join()).toMatch(/anchor in the concrete/);
     // Name its calculation and the panel counts as 48 in.
     const fixed = restate((l) => l, {}, (c) => (c.id === "NO-ANCHOR" ? { ...c, details: { ...c.details, holdDowns: { ...c.details!.holdDowns!, anchor: { allowableLb: 1900, calcEdgeIn: 5, calcEmbedIn: 8, edgeIn: 5, embedIn: 8, source: "test" } } } } : c));

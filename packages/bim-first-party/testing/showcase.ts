@@ -1,5 +1,6 @@
-import { copyOfShowcase, createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_LINT_CONFIG, LintEngine, type Finding, type LintConfig, type LintRunOptions } from "@permitzip/bim-lint";
+import { isDeepStrictEqual } from "node:util";
+import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
+import { DEFAULT_LINT_CONFIG, type LintEngine, type Finding, type LintConfig, type LintRunOptions } from "@permitzip/bim-lint";
 import { buildSheetSceneFor, commandSchema, executeCommand, UNDERLAY_VECTORS_KIND, underlayVectorsIdOf, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 
 /** Construct the full campus once per suite, in a hook rather than inside a
@@ -73,22 +74,25 @@ export function withoutSheetLabels(config: LintConfig): LintConfig {
 }
 
 declare global {
-  /** `make()`, worked out by the first test file of a Jest run to ask for `name` and read by the others. Set by tools/jest/setup.cjs. */
+  /** Exact copies returned by tools/jest/shared-showcase.js. */
+  var sharedShowcaseCopies: WeakSet<ModelState>;
+  /** The first suite builds the result. Other suites read their own copies. */
   var oncePerRun: <T>(name: string, make: () => T) => T;
 }
 
-/** What the two label checks find on the Showcase as built. Worked out once per Jest run, because it prints every sheet. */
-export function showcaseLabelFindings(): readonly Finding[] {
-  return globalThis.oncePerRun("label-findings", () => {
-    const engine = new LintEngine();
-    engine.build(createShowcaseDemoModel(), []);
-    return engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: SHEET_LABEL_RULES, projectName: "Showcase" });
-  });
-}
-
-/** A full check by an engine that has read the Showcase as built. A changed model needs `checkEdited`. */
+/** Reuse the two document rules only for matching full, unedited Showcase checks.
+ * The printed title includes the project name. Neither a scoped check nor an
+ * override can use all the default findings. Edited models that assert an exact
+ * set of findings must run the full check, including labels on other sheets. */
 export function checkAsBuilt(engine: LintEngine, options: LintRunOptions): Finding[] {
-  return [...engine.check({ ...options, config: withoutSheetLabels(options.config) }), ...showcaseLabelFindings()];
+  const { config, projectName, ...scope } = options;
+  if (!engine.model || !globalThis.sharedShowcaseCopies.has(engine.model) || engine.linked.length) return engine.check(options);
+  if (Object.keys(scope).length || (projectName && projectName !== "Showcase")
+    || (config.ruleset !== "default" && config.ruleset !== "issue")
+    || !isDeepStrictEqual(config, { ...DEFAULT_LINT_CONFIG, ruleset: config.ruleset })) return engine.check(options);
+  const key = `label-findings-${config.ruleset}-${projectName ? "named" : "unnamed"}`;
+  const labels = globalThis.oncePerRun(key, () => engine.check({ ...options, onlyRules: SHEET_LABEL_RULES }));
+  return [...engine.check({ ...options, config: withoutSheetLabels(config) }), ...labels];
 }
 
 /** A full check by an engine that has read a changed Showcase, except that only `sheetId` is printed to read its labels. */
