@@ -63,7 +63,7 @@ export const woodMultipleShearInputSchema = z.strictObject({
   const most = Math.max(...v.members.map((m) => Math.abs(m.load_lb)));
   const left = v.members.reduce((t, m) => t + m.load_lb, 0);
   if (most === 0) bad(["members"], "Give the members some load");
-  else if (Math.abs(left) > Math.max(1, 0.001 * most)) bad(["members"], `The members' loads leave ${n0(Math.abs(left))} lb with nothing to hold it: they have to add up to zero`);
+  else if (Math.abs(left) > 0.001 * most) bad(["members"], `The members' loads leave ${Math.abs(left) < 1 ? Number(Math.abs(left).toPrecision(3)) : n0(Math.abs(left))} lb with nothing to hold it: they have to add up to zero`);
   if (v.per_row > 1 && v.layout.spacing_in_row_in === undefined) bad(["layout", "spacing_in_row_in"], "State the spacing between bolts in a row");
   if (v.rows > 1 && v.layout.row_spacing_in === undefined) bad(["layout", "row_spacing_in"], "State the spacing between rows");
   if (v.service === "other" && v.wet_factor_lateral === undefined) bad(["wet_factor_lateral"], "State the wet service factor from Table 11.3.3");
@@ -96,8 +96,11 @@ export function woodMultipleShear(i: Parsed): Worked<WoodMultipleShearResult> | 
   const fe = (m: Parsed["members"][number]) => m.dowel_bearing_psi ?? dowelBearingStrength(m.specific_gravity ?? 0, b.diameter_in, m.load_to_grain_deg);
   const wood = i.members.filter((m) => m.material !== "steel");
   // l/D reads the lesser of what pulls one way and what pulls the other, as the main and side members of a double shear joint.
-  const through = ([true, false] as const).map((up) => wood.filter((m) => m.load_lb > 0 === up).reduce((t, m) => t + m.thickness_in, 0)).filter((t) => t > 0);
-  const geometry = fastenerGeometry({ layout: i.layout, diameterIn: b.diameter_in, rows: i.rows, per_row: i.per_row, members: i.members, bearingIn: Math.min(...through) });
+  // A member with no applied force still forms shear planes. It belongs to
+  // neither load direction when grouping thicknesses and axial stiffness.
+  const loaded = [i.members.filter(m => m.load_lb > 0), i.members.filter(m => m.load_lb < 0)] as const;
+  const through = loaded.map(side => side.filter(m => m.material !== "steel").reduce((t, m) => t + m.thickness_in, 0)).filter((t) => t > 0);
+  const geometry = fastenerGeometry({ layout: i.layout, diameterIn: b.diameter_in, rows: i.rows, per_row: i.per_row, members: i.members, bearingIn: through.length ? Math.min(...through) : wood.reduce((t, m) => t + m.thickness_in, 0) });
   if (geometry.refusals.length) return geometry.refusals.map((r) => `${r.message} (${r.clause})`).join(" ");
 
   let sum = 0;
@@ -115,9 +118,9 @@ export function woodMultipleShear(i: Parsed): Worked<WoodMultipleShearResult> | 
 
   // How the bolts of a row share, by the members' stiffness: the least of each pair, and of everything that pulls one way against the rest.
   const ea = (m: Parsed["members"][number]) => (m.e_psi ?? 0) * (m.gross_area_in2 ?? 0);
-  const way = (up: boolean) => i.members.filter((m) => m.load_lb > 0 === up).reduce((t, m) => t + ea(m), 0);
+  const stiffness = (side: 0 | 1) => loaded[side].reduce((t, m) => t + ea(m), 0);
   const share = (one: number, two: number, metalSide: boolean) => groupActionFactor({ n: i.per_row, spacingIn: i.layout.largest_spacing_in_row_in ?? i.layout.spacing_in_row_in ?? 0, diameterIn: b.diameter_in, mainStiffness: one, sideStiffness: two, metalSide });
-  const cg = i.per_row > 1 ? Math.min(...pairs.map((p) => share(ea(p.at), ea(p.next), p.metal)), share(way(true), way(false), i.members.some((m) => m.material === "steel"))) : 1;
+  const cg = i.per_row > 1 ? Math.min(...pairs.map((p) => share(ea(p.at), ea(p.next), p.metal)), share(stiffness(0), stiffness(1), loaded.some(side => side.some(m => m.material === "steel")))) : 1;
   const factors = i.load_duration_factor * (i.wet_factor_lateral ?? 1) * cg * geometry.factor;
   const zAdjusted = low.z * factors;
 

@@ -63,6 +63,23 @@ describe("bolts through four or more members", () => {
     expect(errors(runWoodMultipleShear({ ...EX, layout: { ...EX.layout, end_distance_in: 2 } }))).toMatch(/end distance is 2.00 in., under the least allowed/);
   });
 
+  it("keeps a zero-load ply on its planes without assigning it a direction", () => {
+    const run = (loads: number[]) => runWoodMultipleShear({
+      ...EX, members: loads.map((load_lb, i) => ({ ...EX.members[i]!, load_lb })),
+    });
+    const loads = [1000, 0, -500, -500];
+    const forward = run(loads);
+    const reverse = run(loads.map(load => -load));
+    expect(forward.detail?.planes.map(p => p.forceLb)).toEqual([1000, 1000, 500]);
+    expect(reverse.detail?.cg).toBeCloseTo(forward.detail!.cg, 12);
+    expect(reverse.detail?.zAdjusted).toBeCloseTo(forward.detail!.zAdjusted, 10);
+    const unbalanced = run([0.1, 0.1, 0.1, 0.1]);
+    expect(value(unbalanced, "status")).toBe("incomplete");
+    expect(errors(unbalanced)).toContain("leave 0.4 lb with nothing to hold it");
+    expect(unbalanced.detail).toBeNull();
+    expect(value(run([0.1, -0.1, 0.1, -0.1]), "status")).toBe("passes");
+  });
+
   it("refuses loads that don't balance, a short bolt, three members and another edition", () => {
     const four = [wood("A", 1.5, 500), wood("B", 1.5, -1000), wood("C", 1.5, 1000), wood("D", 1.5, -400)];
     expect(errors(one(four))).toMatch(/leave 100 lb with nothing to hold it/);
