@@ -7,6 +7,7 @@ import { gunzip, gzip } from "node:zlib";
 import { timedWork } from "@permitzip/bim-kernel";
 import { RUNNER_CONTRACT, type DiscoveryRequest, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
 import { RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "@permitzip/bim-script-runner/result";
+import { duringRelease } from "../scripts/apply-ledger";
 import { stage } from "../scripts/stages";
 import { BUILD_REFUSAL, buildWait } from "./build-wait";
 import { MAX_MACHINE_CLOCK_SKEW_MS, mac, reasonOf, sameMac, secretIssue, sha384, signingSecret, sizeWords, sleep } from "./signing";
@@ -720,7 +721,7 @@ export function scriptMachineRunner(options: ScriptMachineClientOptions): Script
           const remaining = builds.refused(message, startedAt);
           if (remaining > 0) {
             attempt += 1;
-            await stage("wait for the script machine's build to match", () => sleep(Math.min(remaining, 2_000, 200 * attempt)));
+            await duringRelease(() => stage("wait for the script machine's build to match", () => sleep(Math.min(remaining, 2_000, 200 * attempt))));
             continue;
           }
           return refused(builds.words(message, "script"), startedAt);

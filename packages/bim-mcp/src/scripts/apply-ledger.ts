@@ -39,6 +39,10 @@ import type { ToolResult } from "../host";
  * client learns that the same call reads the result before it gives up. The
  * result is for the model as it was when the run started.
  *
+ * So can a release: the script machine refuses another build, and the script is
+ * sent again for up to a minute (`duringRelease`). That is as long as a client
+ * waits, so without a pending answer it never reads why.
+ *
  * An apply often saves in seconds and then spends longer checking what landed or making files. Once the model server
  * has confirmed the save, a pending answer says so, with its revision (`noteApplySaved`): `save_confirmed: true`. Without
  * that field the save isn't confirmed.
@@ -63,7 +67,7 @@ export const ABANDONED_AFTER_MS = 30_000;
 /** How long an ended apply that answered pending can still be read. */
 const ENDED_KEEP_MS = 24 * 60 * 60_000;
 
-export type ApplyPhase = "checking" | "branch_checks" | "simulating" | "approval" | "saving" | "after_save" | "rendering";
+export type ApplyPhase = "checking" | "release" | "branch_checks" | "simulating" | "approval" | "saving" | "after_save" | "rendering";
 
 /** How far a long call is: `done` 0 to 1, and what it is doing, in words. */
 export interface LongCallProgress {
@@ -180,7 +184,14 @@ export const duringBranchChecks = <T>(work: () => Promise<T>): Promise<T> => dur
 /** Inside a ledger call: waits for external simulations. A run may answer pending from here on. They go on and run once, whoever waits. */
 export const duringAnalyses = <T>(work: () => Promise<T>): Promise<T> => duringLongWait("simulating", work);
 
-async function duringLongWait<T>(phase: "branch_checks" | "simulating", work: () => Promise<T>): Promise<T> {
+/**
+ * Inside a ledger call: the script machine refuses this server's build while a release goes on, and the run is sent
+ * again until the two match. It has not started. A run may answer pending from here on, so its client reads why it
+ * waits instead of giving up at about the moment the wait ends.
+ */
+export const duringRelease = <T>(work: () => Promise<T>): Promise<T> => duringLongWait("release", work);
+
+async function duringLongWait<T>(phase: "release" | "branch_checks" | "simulating", work: () => Promise<T>): Promise<T> {
   const running = current.getStore();
   if (!running) return work();
   const before = running.phase;
@@ -336,6 +347,7 @@ const READ_SAVED_AGAIN = "The change is saved. Do not preview it or send it as a
 const READ_CHECKS_AGAIN = "Call bim_run_script again with exactly the same arguments in a minute to read this run's answer. The checks go on on the server and run once: while they run the answer is pending again; once they end you get the run's whole answer. If the branch was saved meanwhile, the same call checks its new revision. Don't change the script or preview something else to hurry them.";
 const READ_RUN_AGAIN = "Call bim_run_script again with exactly the same arguments to read this run's answer. The render or print goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer with its exported_files, once. Changing the script, values or model starts a new render.";
 
+const READ_RELEASE_AGAIN = "Call bim_run_script again with exactly the same arguments in a minute. It joins this run while it waits for the update to finish; after that it reads the run's answer, or runs the script if this one was refused. Nothing needs changing in the script.";
 const READ_SIMULATION_AGAIN = "Call bim_run_script again with exactly the same arguments in a minute to read this run's answer. The simulation goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer, once, for the model as it was when the run started. Changing the script or values starts a new simulation.";
 
 interface ToolWords {
@@ -346,7 +358,7 @@ interface ToolWords {
   readonly nextIn?: Partial<Record<ApplyPhase, string>>;
   readonly tooMany: string;
   readonly failed: (message: string) => string;
-  /** A run answers pending only once it renders, simulates or waits for a branch's checks; an apply whenever it is late. */
+  /** A run answers pending only once it renders, simulates, waits for a release or waits for a branch's checks; an apply whenever it is late. */
   readonly pendingAtOnce: boolean;
 }
 
@@ -363,7 +375,7 @@ const TOOL_WORDS: Readonly<Record<LongCallTool, ToolWords>> = {
     idField: "run_id",
     idPrefix: "run_",
     next: READ_RUN_AGAIN,
-    nextIn: { branch_checks: READ_CHECKS_AGAIN, simulating: READ_SIMULATION_AGAIN },
+    nextIn: { release: READ_RELEASE_AGAIN, branch_checks: READ_CHECKS_AGAIN, simulating: READ_SIMULATION_AGAIN },
     tooMany: "Too many runs are still running on this connection. Wait for one to end, then send this again.",
     failed: (message) => `The script couldn't be run: ${message}. Nothing changed.`,
     pendingAtOnce: false,
@@ -375,6 +387,7 @@ function waitingWords(running: Running, tool: LongCallTool): string {
     const doing = running.progress?.message ?? "Rendering on the server.";
     return tool === "bim_apply_output" && running.savedRevision === undefined ? `The change is saved; its files are being made from the saved revision. ${doing}` : doing;
   }
+  if (running.phase === "release") return "This server is being updated: the app and its script machine run different builds, so the script is sent again until they match, for up to a minute. It hasn't started and nothing is saved.";
   if (running.phase === "branch_checks") return "The automated checks of the branch are still running on the server. A branch that changes many sheets takes minutes. Nothing is proposed or saved yet.";
   if (running.phase === "simulating") return "The simulation is still running on the server. Several in one script run in turn and can take minutes.";
   if (running.phase === "approval") {
