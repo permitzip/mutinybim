@@ -1467,9 +1467,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -6401,6 +6401,10 @@ export interface BranchCheckoutSpec { readonly target: string }
  * A personal model can have both organization and grant to share it, or neither for private access.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
+ * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
+ * recoveryStatus on Main for the original ownerId, organization and permitted actions. Recovery
+ * needs two distinct confirmed organization owners including the primary owner within seven days.
+ * Requesting or approving attests authority to recover the company work. Admins cannot sign.
  * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
  * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
@@ -6426,6 +6430,9 @@ export type ModelAccessRequest =
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "companyStatus" }
+  | { action: "recoveryStatus" }
+  | { action: "requestRecovery"; organization: string; ownerId: string; reason: string }
+  | { action: "decideRecovery"; organization: string; requestId: string; decision: "approve" | "decline" | "cancel" }
   | { action: "adoptCompany"; organization: string }
   | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "offerCompany"; organization: string; grantId: string; active: boolean }
@@ -30490,6 +30497,7 @@ export interface RoomExchangeSpec {
   readonly withRadiation?: boolean;
   readonly withOutdoorAir?: boolean;
   readonly withOpenings?: boolean;
+  readonly playbackFrames?: number;
   readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;

@@ -2101,8 +2101,8 @@ checks do not certify that a PDF is safe or that its contents are correct.
 
 ## Hosted model creation and sharing
 
-**Company model rollout.** Apply the company models, company personal shares
-and company partner offers migrations in timestamp order before deploying
+**Company model rollout.** Apply the company models, company personal shares,
+company partner offers and company model recovery migrations in timestamp order before deploying
 the web server. They leave existing model ownership and grants untouched.
 SQLite installs the tables on open. The company’s primary owner holds the
 model slot. A company binding keeps the creator’s attribution and protects
@@ -2116,6 +2116,24 @@ Resolve pending invitations, transfers, delegated access, direct grants to
 the custodian and fork rights first. Independent copies and models with
 fork history stay separate. Package imports and forks retain their existing
 ownership rules.
+
+**Legacy company recovery.** Under Organizations, open **Company recovery**
+or go to Share on an eligible project. Record the basis for company ownership.
+A second owner reviews it in My models and can approve or decline within
+seven days. The requester can cancel. One signer must be the primary owner.
+Approval preserves the model ID, history and existing shares. The creator
+keeps member access and attribution. Company owners and admins control access.
+Verify the contractual basis before requesting or approving a transfer.
+The audit retains the reason, actor IDs and timestamps even after deletion.
+
+Recovery applies only to projects created before 2027-01-01 03:43:27 UTC
+with a creation receipt and uninterrupted original edit grant to one company.
+The creator and both owners must have continuous memberships predating the
+project and confirmed addresses on the same work domain. Common personal
+mail providers are excluded. The co-owner designation must already exist
+when the request starts. Prior transfers, fork records, incompatible grants,
+pending invitations or a full company quota can prevent recovery. Later
+shares and privately created projects still require the individual owner.
 
 The [model-access guide](../../docs/CONNECT-AN-AGENT.md#create-a-hosted-model-and-manage-company-access) covers creating a model from an empty account, checking company grants and removing a share. The hosted script uses the same creation receipts, quota and organization transactions as My models. It requires a confirmed account and personal approval of each change. The sealed script runner only prepares arguments.
 

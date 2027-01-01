@@ -39,6 +39,7 @@ export interface MyModels {
   readonly directory?: Directory;
   readonly models: readonly ModelRow[];
   readonly shared: readonly SharedModelRow[];
+  readonly recoveries?: readonly import("./company-recovery").CompanyRecovery[];
   readonly forkRequests?: readonly import("./fork-permissions").ForkRequest[];
   readonly forkable?: ReadonlyMap<string, number>;
   readonly upstream?: ReadonlyMap<string, ForkUpdate>;
@@ -560,6 +561,10 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
   const waiting = new Set(view.forkRequests?.filter(r => r.recipientId !== user.id && r.state === "pending").map(r => r.modelId));
   const mine = new Map(view.forkRequests?.filter(r => r.recipientId === user.id).map(r => [r.modelId, r]));
   const notices: ReactNode[] = [
+    ...(view.recoveries ?? []).filter(r => r.canDecide).map(r =>
+      <NoticeRow key={"recovery-" + r.modelId} role="status" title={<>Company recovery requested for “{r.name}”</>}>
+        <a href={`/models/${r.modelId}/share#recovery`}>Review recovery</a> before transferring ownership to {r.company}.
+      </NoticeRow>),
     ...listed.map(row => row.m).filter(m => waiting.has(m.id)).map(m =>
       <NoticeRow key={"fork-" + m.id} role="status" title={<>Fork requested for “{m.name}”</>}>
         <a href={`/models/${m.id}/share`}>Review fork requests</a> to see who wants a copy and which revision they requested.
