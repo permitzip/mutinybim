@@ -2101,6 +2101,22 @@ checks do not certify that a PDF is safe or that its contents are correct.
 
 ## Hosted model creation and sharing
 
+**Company model rollout.** Apply the company models, company personal shares
+and company partner offers migrations in timestamp order before deploying
+the web server. They leave existing model ownership and grants untouched.
+SQLite installs the tables on open. The company’s primary owner holds the
+model slot. A company binding keeps the creator’s attribution and protects
+the company edit grant. Owners and admins manage shares from Organizations
+or Share. Membership alone never authorizes an independent copy.
+
+With one company, New model selects it automatically. With several, choose
+the owner. Choose Personal for private work. To move an existing personal
+model, its owner grants company edit access and selects **Move to** on Share.
+Resolve pending invitations, transfers, delegated access, direct grants to
+the custodian and fork rights first. Independent copies and models with
+fork history stay separate. Package imports and forks retain their existing
+ownership rules.
+
 The [model-access guide](../../docs/CONNECT-AN-AGENT.md#create-a-hosted-model-and-manage-company-access) covers creating a model from an empty account, checking company grants and removing a share. The hosted script uses the same creation receipts, quota and organization transactions as My models. It requires a confirmed account and personal approval of each change. The sealed script runner only prepares arguments.
 
 Apply the exact preview within 30 minutes on the same assistant grant. Previews are held in memory. After a host restart, recheck status and request a new preview. Reuse the original creation UUID and values to recover a saved model. Retrying creation never restores removed grants.

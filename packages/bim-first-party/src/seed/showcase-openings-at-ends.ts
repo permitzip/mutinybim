@@ -55,7 +55,7 @@ export function showcaseOpeningsAtEndsSheet(model: ModelState): readonly Command
   return [
     { type: "create_group", groupId, name: "A-1195 Openings at wall ends", description: "Synthetic walls shown only on A-1195.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: [square, corner, turned, ...ends(square), ...ends(turned)], groupId },
-    { type: "create_sheet", sheetId, number: "A-1195", name: "OPENINGS THAT MEET A WALL'S END", discipline: "architecture", group: "Architectural", sortOrder: 1195, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "A-1195", name: "WALL-END OPENINGS", discipline: "architecture", group: "Architectural", sortOrder: 1195, titleBlock: "ansi_b_mutinybim" },
     elevation(square, "Square wall, corner at left", at(-500, -800), at(6_500, -800)),
     elevation(turned, "Wall turned 30 degrees", along(-500, -800), along(6_500, -800)),
     { type: "create_view", viewId: "view-a1195-plan", name: "Plan of both walls", viewType: "floor_plan", crop: { min: at(-600, -700), max: at(6_800, 9_700) }, props: { ...shown, cutHeightMm: 1_200, scale: 96 } },

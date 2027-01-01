@@ -26,6 +26,7 @@ import { builtinRegistry } from "../registry/builtin";
 import { kindRowOf } from "../kinds/rows";
 import { kindCreateValueMax, type KindCreateInput } from "../registry/kind-row-faces";
 import { currentSchemaVersion } from "../schema-version/registry";
+import { outlineCrossesItself } from "../spaces/space-geometry";
 import { elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type Beam, type Column, type Component, type ElementId, type ElementTypeElement, type GridLine, type Level, type Opening, type ParamValue, type Partition, type SectionPoint, type Slab, type Vec2, type Wall } from "../types";
 import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, GRIDS_ARC_FEATURE } from "./create-feature";
@@ -476,6 +477,9 @@ function gridLabelFor(d: Draft, given: string | undefined, series: "numbers" | "
 
 const sameVec = (a: Vec2, b: Vec2): boolean => a.x === b.x && a.y === b.y;
 
+/** The words a ceiling's outline is refused in (`ceilings/commands.ts`), for a floor. */
+export const FLOOR_CROSSES_ITSELF = "The outline crosses itself. Click the corners in order around the floor";
+
 /** A peer that doesn't read arc grid lines would keep one as the straight line between its ends. */
 export const ARC_GRID_OLDER_SERVER = "A grid line can't be drawn on an arc yet: the model server this model is open on is an older version that would keep it as a straight line. Try again once the server is updated";
 
@@ -657,6 +661,7 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
       ...(placement.spanDirectionDeg !== undefined ? { spanDirectionDeg: placement.spanDirectionDeg } : {}),
       ...(placement.slope && placement.slope.rise !== 0 ? { slope: checkedFloorSlope(placement.slope) } : {}),
     };
+    if (outlineCrossesItself(outline)) refuse("invalid_value", FLOOR_CROSSES_ITSELF, [eid]);
     if (areaOf(p).planAreaMm2 <= 0) refuse("invalid_value", `${article(words(input.kind))}'s outline, less its holes, has no area; click at least three corners that enclose something`);
     const holeProblem = areaHolesProblem(outline, holes);
     if (holeProblem) refuse("invalid_value", `${article(words(input.kind))}'s ${holeProblem}`, [eid]);
