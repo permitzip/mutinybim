@@ -5,7 +5,7 @@
  * height on its last leg; every rule on sizes, fitting room, straight lengths, slope and flow still applies.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, asRevision, builtinPartType, commandSchema, executeCommand, planCommit, portInfo, validateModel, withUpgradePolicy, type Changeset, type Command, type ElementId, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, builtinPartType, commandSchema, executeCommand, planCommit, portInfo, straightPiece, validateModel, withUpgradePolicy, type Changeset, type Command, type ElementId, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 
 installFirstPartyAddOns();
 
@@ -114,5 +114,31 @@ describe("a leader at another height joins the nozzle (#448)", () => {
     expect(pieces(back.model)).toEqual([]);
     const part = back.model.elements.n;
     expect(part?.kind === "part" ? part.links?.in : null).toBeFalsy();
+  });
+});
+
+describe("fixed sanitary ends with an automatic height change", () => {
+  it.each([[20, 14, 45], [4, 24, 90]])("joins a %i ft gap and %i in drop with two %i° bends", (apart, drop, angle) => {
+    const ft = 304.8;
+    const pipe = { ...PIPE, size: { ...PIPE.size, material: "pvc" }, system: { id: "san", kind: "sanitary", name: "Sanitary" }, slopeInPerFt: 0.25 };
+    const upper = run(BASE, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      { ...pipe, idPrefix: "up", elevationMm: 8 * ft, points: [{ x: -4 * ft, y: 0 }, { x: 0, y: 0 }] });
+    const high = (upper.elements["up-s1"] as RunSegment).end.z;
+    const model = run(upper, { ...pipe, idPrefix: "low", elevationMm: high - drop * 25.4, points: [{ x: apart * ft, y: 0 }, { x: (apart + 6) * ft, y: 0 }] });
+    const join = { ...pipe, idPrefix: "r", from: { kind: "run_end", elementId: "up-s1", port: "end" }, to: { kind: "run_end", elementId: "low-s1", port: "start" }, points: [] };
+    const routed = run(model, join);
+    expect(Object.values(routed.elements).flatMap((e) => e.kind === "run_fitting" ? [e.angleDeg] : [])).toEqual([angle, angle]);
+    const segments = pieces(routed);
+    expect(segments).toHaveLength(3);
+    for (const segment of segments) {
+      expect(segment.start.z).toBeGreaterThan(segment.end.z);
+      expect(straightPiece(routed.elements, segment).lengthMm).toBeGreaterThan(-0.5);
+    }
+    expect(validateModel(routed)).toEqual([]);
+    if (angle === 45) {
+      // A square drop cannot fit in this gap. Never change a requested angle silently.
+      const reason = refused(model, { ...join, riseStyle: "vertical" });
+      expect(reason.match(/two elbows there need/g)).toHaveLength(1);
+    }
   });
 });
