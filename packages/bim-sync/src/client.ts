@@ -48,6 +48,8 @@ import type { CommitOutcome } from "./store";
 export interface SyncClientOptions {
   readonly token?: string;
   readonly modelId?: string;
+  /** Agents acting on a named model must reject a server fallback. Some browser hosts use project aliases. */
+  readonly requireExactModelId?: boolean;
   readonly interest?: Interest;
   /**
    * This editing session (one tab, one agent run). Defaults to a fresh random id
@@ -731,8 +733,11 @@ export class SyncClient implements SyncAdapter {
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).
         const asked = this.auth.modelId ? parseBranchModelId(this.auth.modelId) : null;
-        if (asked && (msg.branch?.modelId !== this.auth.modelId || msg.model.modelId !== this.auth.modelId)) {
-          console.error("[bim-sync] asked for a branch, the server answered with another model; not shown", { asked: this.auth.modelId, got: msg.model.modelId, branch: msg.branch?.modelId ?? null });
+        const wrongTarget = asked
+          ? msg.branch?.modelId !== this.auth.modelId || msg.model.modelId !== this.auth.modelId
+          : this.auth.requireExactModelId && (msg.model.modelId !== this.auth.modelId || msg.branch !== undefined);
+        if (wrongTarget) {
+          if (asked) console.error("[bim-sync] asked for a branch, the server answered with another model; not shown", { asked: this.auth.modelId, got: msg.model.modelId, branch: msg.branch?.modelId ?? null });
           if (this.heartbeat) clearInterval(this.heartbeat);
           this.heartbeat = null;
           this.setStatus("denied");

@@ -147,6 +147,8 @@ export interface AgentSessionOptions {
   readonly url: string;
   readonly token: string;
   readonly modelId: string;
+  /** Require each welcome to identify this exact model, including on a server that accepts aliases. */
+  readonly requireExactModelId?: boolean;
   readonly actor: Actor;
   /** Load only these areas. Absent: the whole model. */
   readonly interest?: Interest;
@@ -201,13 +203,19 @@ export class AgentSession {
               resolve(session as AgentSession);
             }
           },
-          onDenied: (reason) => fail(new AgentSessionError("denied", reason)),
+          onDenied: (reason) => {
+            if (settled && opts.requireExactModelId && session && !session.closedReason) {
+              // A resync can bring another welcome after open has resolved.
+              session.closedReason = reason || "Access denied";
+              session.close();
+            } else fail(new AgentSessionError("denied", reason));
+          },
           onOutcome: (req, outcome) => session?.deliver(req.idempotencyKey, outcome),
         },
         // Agents are short-lived; the head check still recovers a lost broadcast.
         5_000,
         // One session per agent run: the run's own earlier edits are not competing intent; another run's are.
-        { token: opts.token, modelId: opts.modelId, interest: opts.interest, clientSessionId: `run:${opts.actor.id}`.slice(0, 128) },
+        { token: opts.token, modelId: opts.modelId, requireExactModelId: opts.requireExactModelId === true, interest: opts.interest, clientSessionId: `run:${opts.actor.id}`.slice(0, 128) },
       );
       const socket = factory(syncUrlForModel(opts.url, opts.modelId), {
         onOpen: () => client.opened(),
