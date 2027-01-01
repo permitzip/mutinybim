@@ -95,6 +95,20 @@ describe("A unit run in whole stages", () => {
     expect(uneven.limits).toContainEqual("The run keeps times in whole minutes, so compressor minimum run (100 s) is rounded up.");
   });
 
+  it("applies dehumidification priority only to staged runs and rejects an unknown choice", () => {
+    const choice = (priority: string | undefined) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, dehumidification_priority: priority } }));
+    const legacy = choice(undefined);
+    const drying = choice("humidity");
+    expect(staged(legacy).dehumidificationPriority).toBe("economizer");
+    expect(staged(legacy).limits.join(" ")).toMatch(/Free cooling takes priority by default/);
+    expect(compile(legacy).jsonText).toBe(compile(choice("economizer")).jsonText);
+    expect(staged(drying).dehumidificationPriority).toBe("humidity");
+    expect(compile(drying).jsonText).not.toBe(compile(legacy).jsonText);
+    const ordinary = (from: ModelState) => compileModelToEpJson(from, { hvacMode: "auto" }).jsonText;
+    expect(ordinary(drying)).toBe(ordinary(legacy));
+    expect(refusal(choice("unknown")).join(" ")).toMatch(/RTU-S1.*dehumidification_priority.*humidity.*economizer/);
+  });
+
   it("says a unit with no stage 1 subcooling table dries with both stages", () => {
     const says = /^Its subcooling table starts at stage 2, so a cooling call in a humid room runs that stage/;
     expect(staged(driesAtStage2(model)).limits).toContainEqual(expect.stringMatching(says));

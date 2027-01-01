@@ -709,13 +709,13 @@ export default defineScript({
 
 ## routes.anchorPoints
 
-List where to drill for each hanger, trapeze or rack that carries a run, plus per-run support spacing. Each rod (a vertical cylinder up to 1-1/2 in. in the part type's geometry, else the insertion point) is projected up to the underside of the slab or deck above (deeper under a thickened slab edge), or to the bottom of a beam whose square-ended footprint holds it. Each point gives the support, its run, the host slab and modeled slab thickness, optional anchorType and embedment / embedmentMm read from the support or its type (anchor_type, anchor_embedment; omitted when unstated, never guessed), the hole in model and shared site coordinates, the drop, and the distance to the slab edge, beams and openings. Flags: on_beam, near_beam, slab_edge, opening (default zone 6 in.), and over_embedment when a stated embedment reaches or exceeds the host slab's modeled thickness or leaves less than minSlabCover (geometric slab-thickness check only, not anchor capacity design). runSpacing reports consecutive support gaps and end distances along each carried straight run segment, flagging any exceeding caller-supplied maxSpacing, maxSpacingByRun or maxEndDistance (never defaulted to a code table). Points with nothing above go in unhosted, never in points. Needs reads: { all: true }. To print the same points live on a sheet, use routes.placeAnchorPoints.
+List where to drill for each hanger, trapeze or rack that carries a run, plus per-run support spacing. Each rod (a vertical cylinder up to 1-1/2 in. in the part type's geometry, else the insertion point) is projected up to the underside of the slab or deck above (deeper under a thickened slab edge), or to the bottom of a beam whose square-ended footprint holds it. Each point gives the support, its run, the host slab and modeled slab thickness, optional anchorType and embedment / embedmentMm read from the support or its type (anchor_type, anchor_embedment; omitted when unstated, never guessed), the hole in model and shared site coordinates, the drop, and the distance to the slab edge, beams and openings. Flags: on_beam, near_beam, slab_edge, opening (default zone 6 in.), and over_embedment when a stated embedment reaches or exceeds the host slab's modeled thickness or leaves less than minSlabCover (geometric slab-thickness check only, not anchor capacity design). runSpacing reports consecutive support gaps and end distances along each carried straight run segment, flagging any exceeding caller-supplied maxSpacing, maxSpacingByRun or maxEndDistance (never defaulted to a code table). A run with no supports gets findings only when maxSpacingByRun names it; with maxSpacing or maxEndDistance set, runsNotChecked gives the count of the others and up to ten ids, longest first: not checked, so neither passed nor failed. Points with nothing above go in unhosted, never in points. Needs reads: { all: true }. To print the same points live on a sheet, use routes.placeAnchorPoints.
 
 ```ts
 anchorPoints(ctx: ScriptContext, options?: AnchorPointsOptions): AnchorPointSet
 ```
 
-Topics: anchor points, drill points, hanger anchors, ceiling anchors, drilling robot, layout points, trapeze rods, hanger rods, slab underside, insert layout, point file, overhead drilling, beam hit, slab edge distance, anchor points on a sheet, live anchor list, anchor type, anchor embedment, embedment depth, over embedment, slab thickness, hanger spacing, support spacing, anchor spacing, maxSpacing, runSpacing
+Topics: anchor points, drill points, hanger anchors, ceiling anchors, drilling robot, layout points, trapeze rods, hanger rods, slab underside, insert layout, point file, overhead drilling, beam hit, slab edge distance, anchor points on a sheet, live anchor list, anchor type, anchor embedment, embedment depth, over embedment, slab thickness, hanger spacing, support spacing, anchor spacing, maxSpacing, runSpacing, runsNotChecked, runs with no hangers
 
 <details><summary>Example script</summary>
 
@@ -783,6 +783,10 @@ export default defineScript({
         endGaps_mm: r.endGaps,
         overMaxSpacing: r.overMaxSpacing.map((f) => f.message),
       })));
+      const bare = anchors.runsNotChecked;
+      if (bare && bare.count > 0) {
+        ctx.report("Runs with no supports, spacing not checked", { count: bare.count, longest: bare.runIds });
+      }
     }
     if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
     const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
@@ -875,6 +879,10 @@ export default defineScript({
         endGaps_mm: r.endGaps,
         overMaxSpacing: r.overMaxSpacing.map((f) => f.message),
       })));
+      const bare = anchors.runsNotChecked;
+      if (bare && bare.count > 0) {
+        ctx.report("Runs with no supports, spacing not checked", { count: bare.count, longest: bare.runIds });
+      }
     }
     if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
     const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
