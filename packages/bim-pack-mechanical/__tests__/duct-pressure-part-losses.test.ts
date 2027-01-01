@@ -15,6 +15,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   DEFAULT_SETTINGS,
+  buildViewScene,
   builtinPartType,
   insertPartOnRun,
   planCommit,
@@ -291,6 +292,70 @@ describe("a loss coefficient", () => {
   it("gives way to an entered pressure drop on the same part", () => {
     const m = setValues(system(), "vd-part", { "mechanical.loss_coefficient": 0.52, "mechanical.pressure_drop": 0.03 });
     expect(report(m).elements["vd-part"]).toMatchObject({ basis: "rated_drop", ratedDropInWc: 0.03 });
+  });
+});
+
+describe("a part saved with a connector size that can't be worked out (#4886)", () => {
+  const plain = damperType({ typeParams: [{ name: "gap", label: "Gap", kind: "length" }], typeValues: { gap: 14 * IN } });
+  const good = system({
+    ...plain,
+    instanceParams: [{ name: "n", label: "Count", kind: "number", default: 1 }],
+    connectors: plain.connectors.map((c) => (c.id === "in" ? { ...c, width: { formula: "gap / n" } } : c)),
+  });
+  /** The model as saved with a count of none: an edit that sets one is refused. */
+  const held = (values: Record<string, number>): ModelState => {
+    const m = Object.keys(values).length > 0 ? setValues(good, "vd-part", values) : good;
+    const part = m.elements["vd-part"];
+    if (part?.kind !== "part") throw new Error("damper");
+    return { ...m, elements: { ...m.elements, [part.id]: { ...part, values: { ...part.values, n: 0 } } } };
+  };
+  const about = (r: SystemPressureReport) => r.warnings.filter((w) => w.includes("can't be worked out"));
+  const SIZE = "VD-1's Inlet connector size can't be worked out from its values";
+
+  it("leaves its loss coefficient out of the total, and the report and the calc both say so", () => {
+    const m = held({ "mechanical.loss_coefficient": 0.52 });
+    const r = report(m);
+    expect(r.elements["vd-part"]).toBeUndefined();
+    expect(r.totalPa).toBe(report(good).totalPa);
+    const words = `${SIZE}, so its loss coefficient has no velocity to act on. Its loss is left out; fix its values or enter its pressure drop instead`;
+    expect(about(r)).toEqual([words]);
+    const ran = builtinCalcRegistry().run({ calc: "mech.duct_system_pressure", inputs: { system_id: "sys-sa" }, model: m });
+    if (!ran.ok) throw new Error(ran.reason);
+    expect(ran.run.issues.map((i) => i.message)).toContain(words);
+    expect(ran.run.values.find((v) => v.key === "total_pa")?.value).toBe(r.totalPa);
+  });
+
+  it("marks the fan pressure on the critical path plan as an estimate while a loss is left out", () => {
+    const entered = { "mechanical.loss_coefficient": 0.52 };
+    const words = (m: ModelState) => {
+      const plan = commit(m, { type: "create_view", viewId: "crit", name: "Critical path", viewType: "floor_plan", props: { level: "lvl-1", scale: 48, hvacOverlay: { mode: "duct_critical_path" } } } as Command);
+      return buildViewScene(plan, "crit").scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
+    };
+    // SD-1 and SD-2 have their drops entered, so the damper is the only thing that can be missing.
+    const complete = ["sd-a", "sd-b"].reduce((m, id) => setValues(m, id, { "mechanical.pressure_drop": 0.01 }), setValues(good, "vd-part", entered));
+    const part = complete.elements["vd-part"];
+    if (part?.kind !== "part") throw new Error("damper");
+    const partial: ModelState = { ...complete, elements: { ...complete.elements, [part.id]: { ...part, values: { ...part.values, n: 0 } } } };
+    expect(report(complete).warnings).toEqual([]);
+    expect(words(complete)).toMatch(/REQ ESP \d/);
+    expect(words(complete)).toContain("Critical Path (Governing ESP)");
+    expect(words(partial)).toMatch(/EST ESP \d/);
+    expect(words(partial)).toContain("Critical Path (Estimated ESP)");
+    expect(words(partial)).not.toContain("REQ ESP");
+  });
+
+  it("still counts an entered pressure drop, which needs no size", () => {
+    const entered = { "mechanical.pressure_drop": 0.05 };
+    const r = report(held(entered));
+    expect(r.totalPa).toBe(report(setValues(good, "vd-part", entered)).totalPa);
+    expect(r.elements["vd-part"]).toMatchObject({ basis: "rated_drop", velocityFpm: 0 });
+    expect(about(r)).toEqual([`${SIZE}, so its air velocity isn't known and reads 0. Its entered pressure drop is counted`]);
+  });
+
+  it("is named for its size as well as for its missing entry when nothing is entered", () => {
+    const r = report(held({}));
+    expect(about(r)).toEqual([SIZE]);
+    expect(r.partsWithoutDrop.map((p) => p.elementId)).toContain("vd-part");
   });
 });
 

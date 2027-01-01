@@ -110,3 +110,12 @@ The bevel regression cuts a 1 m by 1 m triangle off a 3 m square and
 retains the same cabinet. Its 8.5 m² floor leaves 21 m³ of air. Two
 triangular prisms per layer each hold half a regular cell. The diagonal
 wall contributes 2.5√2 m² to the thermal envelope.
+
+### Substep storage
+
+Foundation 14's `wallHeatFlux` function writes two outputs by default.
+The worker retains the integrated heat log at every timestep and disables
+the unused spatial wall field with `objects ();`. See the usage note in
+[wallHeatFlux.H](https://github.com/OpenFOAM/OpenFOAM-14/blob/master/src/functionObjects/field/wallHeatFlux/wallHeatFlux.H).
+A missing wall or substep still refuses the interval. Restart fields and
+the requested temperature and velocity frames keep their original cadence.

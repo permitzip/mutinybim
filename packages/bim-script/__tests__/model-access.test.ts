@@ -303,3 +303,16 @@ it("finds hosted model access in the first three hits and exposes a typed runnab
   for (const request of [requestFork, ...decisions]) expect(source).toContain(request.action);
   expect(typeCheck(new Map([["/kit/bim-script.d.ts", kitDeclarations()], ["/ex/model-access.ts", source]]))).toEqual([]);
 }, 120_000);
+
+it("prepares linked project lookup only in account scope", async () => {
+  const lookup = { action: "linkedProjects", projectId: "sample-17" } as const;
+  expect(await preview(lookup)).toMatchObject({ steps: 0, report: report("new", lookup) });
+  const second = { ...lookup, page: 2 };
+  expect(() => resolveValues(example.manifest, { ...lookup, page: 1.5 })).toThrow(/whole number/);
+  expect(await preview(second)).toMatchObject({ steps: 0, batches: [], report: report("new", second) });
+  await expect(preview({ ...lookup, grant: "view" })).rejects.toThrow(/grant/);
+  await expect(preview({ ...lookup, modelId })).rejects.toThrow(/new/);
+  for (const extra of [{ page: 0 }, { page: 1.5 }, { page: 1000001 }, { grant: "edit" }, { user: "other" }, { projectId: "" }]) {
+    expect(modelAccessRequestSchema.safeParse({ ...lookup, ...extra }).success).toBe(false);
+  }
+});

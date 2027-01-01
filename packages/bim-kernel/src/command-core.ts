@@ -6,7 +6,7 @@ import { KernelError, type KernelErrorCode, type TrackedReader } from "./model";
 import { isFullyDerived, recomputeDerivedAfter, type DerivedResult } from "./derived";
 import { knownConsistent, markKnownIssues, shareNetwork } from "./network";
 import { canonicalJson } from "./canonical";
-import { checkEdit, placedPoseIssue, refreshValidationMessages, type ValidationIssue } from "./validate";
+import { checkEdit, heldFormulaIssue, placedPoseIssue, refreshValidationMessages, type HeldRecord, type ValidationIssue } from "./validate";
 import { changedTagPosition } from "./annotation/tag-position";
 import { documentFieldValue, isDocument } from "./document-fields";
 import { organizationFieldValue } from "./organization/fields";
@@ -19,7 +19,9 @@ import { serviceFingerprint } from "./connections/links";
 import { authoredShapeField, kindFieldValue, storedField } from "./kinds";
 import { storedCuts } from "./hosting/wall-cuts";
 import { connectorEndsTable } from "./kinds/ends";
-import type { BimElement, Connection, ElementId, ModelSettings, ModelState, Profile, RunSize, Vec2 } from "./types";
+import { asElementId, type BimElement, type Connection, type ElementId, type ModelSettings, type ModelState, type Profile, type RunSize, type Vec2 } from "./types";
+import { formulaRefusal } from "./parts";
+import { FormulaError } from "./part-model/formula";
 import type { SharedCoordinates, SitePoint } from "./site";
 import type { PortRef } from "./routing/types";
 import type { Command } from "./commands";
@@ -324,6 +326,11 @@ export interface StructuralChanges {
    * carry stays open (reported) instead of refusing the edit as one that changes them.
    */
   readonly storedIds?: readonly ElementId[];
+  /**
+   * The model just before the change an undo takes back. A part whose symbol or connector had no answer then goes back
+   * to that, as the model held it: only a failure the model never held refuses the undo.
+   */
+  readonly heldBefore?: HeldRecord;
 }
 
 /** The connection list after a command's cuts and additions (the same array when there are none). */
@@ -393,8 +400,9 @@ export function finish(
   // They keep their kind too, so carrying the organization index can skip them.
   const checkedIds = airflowOnly ? [...changed].filter((id) => !airflowOnly.has(id)) : [...changed];
   const stored = changes.storedIds && changes.storedIds.length > 0 ? new Set(changes.storedIds) : null;
-  const check = checkEdit(reader.model, base, derived.model, checkedIds, stored ? touchedIds.filter((id) => !stored.has(id)) : touchedIds, derived.derivation);
-  const err = issueError(check.refusal ?? placedPoseIssue(derived.model, checkedIds));
+  const check = checkEdit(reader.model, base, derived.model, checkedIds, stored ? touchedIds.filter((id) => !stored.has(id)) : touchedIds, derived.derivation, heldFormulaIssue(reader.model, derived.model, changes.heldBefore));
+  const held: HeldRecord[] = [(id) => reader.model.elements[id], ...(changes.heldBefore ? [changes.heldBefore] : [])];
+  const err = issueError(check.refusal ?? placedPoseIssue(derived.model, checkedIds, held));
   if (err) return err;
   markKnownIssues(derived.model, check.open, derived.derivation !== "preserved");
   carryOrganization(reader.model.elements, derived.model.elements, checkedIds);
@@ -474,6 +482,8 @@ export function guard(fn: () => ExecuteResult): ExecuteResult {
       if (missing) missingInputs.set(error, missing);
       return { ok: false, error };
     }
+    // The command needs a value of a part that no formula can give: it can't go on without one.
+    if (err instanceof FormulaError) return { ok: false, error: { code: "invalid_value", message: formulaRefusal(err), elementIds: err.part ? [asElementId(err.part.id)] : [] } };
     throw err;
   }
 }

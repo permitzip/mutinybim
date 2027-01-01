@@ -2997,6 +2997,15 @@ function withSavedFields(result: ToolResult, fields: Record<string, unknown>): T
   };
 }
 
+/** Inspect only explicit writes. A party note with text: null is a clear, even if no note exists. */
+function writesPrivateNote(command: Command): boolean {
+  const fields = command.type === "record_issued_artifact" ? command.artifact
+    : command.type === "add_local_rule" || command.type === "edit_local_rule" ? command.rule
+    : command;
+  return ("privateNote" in fields && fields.privateNote !== undefined)
+    || ("privateNotes" in fields && Array.isArray(fields.privateNotes) && fields.privateNotes.length > 0);
+}
+
 function checkLines(check: OutputCheck, liveProblem?: string | null) {
   if (check.kind === "branch_action") {
     const problems = liveProblem ? [...check.problems, liveProblem] : check.problems;
@@ -5253,8 +5262,16 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const status = got.check.ok && one && !exportIssue && actionSupported ? "previewed" : "has_issues";
           const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
             got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, status === "previewed" ? "staged" : "unattempted") : undefined;
+          // Read access is not a write grant. A host may accept a new note without exposing old ones.
+          // Inspect only the outgoing commands, never the model's hidden records or the script source.
+          const warnPrivateWrite = !allowPriv && got.output.batches.some(batch => batch.commands.some(writesPrivateNote));
           const previewWarnings = (() => {
             const raw = [
+              ...(warnPrivateWrite ? [{
+                line: 1, rule: "provenance", code: "private_note_write",
+                message: "This script writes a private note while using a shared view. The model server may require owner access to save it, even after approval.",
+                next: "If the note is optional, omit privateNote or privateNotes and preview again. Keep internal text out of publicNote.",
+              }] : []),
               ...(got.placement?.warnings ?? []),
               ...nativeFirstSourceWarnings(resolved.script.source),
               ...(got.check.kind === "edits" && got.check.warnings ? got.check.warnings : []),

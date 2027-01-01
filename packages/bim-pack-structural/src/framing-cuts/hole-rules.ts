@@ -32,6 +32,8 @@ const ROW = z.strictObject({
   from_support_mm: finite.nonnegative().max(20000),
   /** Clear wood to any other hole. */
   spacing_mm: finite.nonnegative().max(20000),
+  /** The longest span the row holds for. */
+  max_span_mm: finite.positive().max(60000).optional(),
   /** An I-joist's flange, each edge: never cut. */
   flange_mm: finite.positive().max(150).optional(),
   /** An I-joist's web thickness. With the flange depth it gives the joist's real outline, so a run in the recess beside the web is clear of it. */
@@ -40,14 +42,17 @@ const ROW = z.strictObject({
   zone: z.strictObject({ depth_from: share.optional(), depth_to: share.optional(), span_from: share.optional(), span_to: share.optional() }).optional(),
   source: z.string().trim().min(1).max(160),
   revision: z.string().trim().min(1).max(40),
+  /** The catalog record the row was copied from, so a record that changed since is caught. */
+  from: z.strictObject({ catalog: z.string().min(1).max(200), record: z.string().min(1).max(200), digest: z.string().min(1).max(40) }).optional(),
 });
 export type HoleRule = z.infer<typeof ROW>;
+export const holeRuleCatalogs = (rules: readonly HoleRule[]): string[] => [...new Set(rules.flatMap((r) => r.from?.catalog ?? []))];
 export const holeRulesSchema: z.ZodType<readonly HoleRule[]> = z.array(ROW).max(12);
 
 const CLASSES = [WALL_FRAMING_CLASS, FLOOR_FRAMING_CLASS, ROOF_FRAMING_CLASS];
 export const HOLE_RULES: JsonField<readonly HoleRule[]> = {
-  key: "struct.framing_hole_rules", max: 2400, label: "Engineered wood hole rules", property: "HoleRules", schema: holeRulesSchema,
-  description: "Holes the maker allows in the engineered members of this framing, as JSON rows from its hole chart: members, shape, max_mm, max_length_mm, from_support_mm, spacing_mm, flange_mm, web_mm, zone, source, revision.",
+  key: "struct.framing_hole_rules", max: 4800, label: "Engineered wood hole rules", property: "HoleRules", schema: holeRulesSchema,
+  description: "Holes the maker allows in the engineered members of this framing, as JSON rows from its hole chart: members, shape, max_mm, max_length_mm, from_support_mm, spacing_mm, max_span_mm, flange_mm, web_mm, zone, source, revision, from.",
 };
 export const holeRuleParameters = (): PackParameterSet["parameters"] => jsonParameters([HOLE_RULES], { classId: FLOOR_FRAMING_CLASS, group: "Holes in engineered wood", pset: "MutinyBIM_FramingHoles" }).map((p) => ({ ...p, classes: CLASSES }));
 
@@ -107,13 +112,14 @@ const IN = 25.4;
 const EPS = 1e-6; // Numerical noise in mm, not an allowance on a manufacturer limit.
 
 /** One cut in an engineered member against the maker's stated rows. `others`: the member's other cuts. */
-export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: readonly MemberCut[], rules: readonly HoleRule[], words: (mm: number) => string, problems: readonly string[] = []): HoleVerdict {
+export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: readonly MemberCut[], rules: readonly HoleRule[], words: (mm: number) => string, problems: readonly string[] = [], stale: string | null = null): HoleVerdict {
   const joist = m.product === "i_joist";
   const chart = `${m.maker ?? `the maker of ${m.label}`}: hole chart for ${m.label}, with its revision`;
   if (c.shape === "severed") return { status: "over", why: "it cuts the member right through" };
   if (joist && c.shape === "notch") return { status: "over", why: `it cuts the I-joist's ${c.edge ?? ""} flange, which is never cut`.replace("  ", " ") };
   if (c.shape === "notch") return { status: "insufficient", why: "a notch in engineered wood: only its maker or its design can allow one, and hole rows don't cover it", missing: `${m.maker ?? `the maker of ${m.label}`}: notching rule for ${m.label}` };
   if (problems.length) return { status: "insufficient", why: `its hole rules can't be read: ${problems.join("; ")}`, missing: chart };
+  if (stale) return { status: "insufficient", why: stale, missing: chart };
   const mine = rules.filter((r) => r.members.includes(m.label));
   if (mine.length === 0) return { status: "insufficient", why: `no hole rule is stated for ${m.label}`, missing: chart };
   const from = c.from * IN, to = c.to * IN, a = c.alongFrom * IN, b = c.alongTo * IN;
@@ -129,6 +135,8 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
   if (m.pastSupport) return { status: "insufficient", why: "it reaches past a support, or runs over one between its ends, and a hole's distance from that one isn't worked out here", missing: `${m.maker ?? `the maker of ${m.label}`}: its rule for a hole in a continuous or cantilevered ${m.label}` };
   const size = to - from;
   const fromSupport = m.bearingMm === null ? null : Math.min(a - m.bearingMm[0], m.lengthMm - m.bearingMm[1] - b);
+  // Center to center of its bearings. Where the framing doesn't say what carries it, its own length is the most it can be.
+  const span = m.bearingMm === null ? m.lengthMm : m.lengthMm - (m.bearingMm[0] + m.bearingMm[1]) / 2;
   const gap = others.reduce((least, o) => Math.min(least, cutClearanceIn(c, o) * IN), Infinity);
   const fails = (r: HoleRule): string[] => {
     const zone = r.zone;
@@ -138,6 +146,7 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
       ...(shape === "rectangular" && r.max_length_mm === undefined ? ["the row gives no length for a rectangular hole"] : []),
       ...(shape === "rectangular" && r.max_length_mm !== undefined && b - a > r.max_length_mm + EPS ? [`${words(b - a)} long, over ${words(r.max_length_mm)}`] : []),
       ...(fromSupport !== null && fromSupport < r.from_support_mm - EPS ? [`${words(Math.max(0, fromSupport))} from a support: ${words(r.from_support_mm)} is the least`] : []),
+      ...(m.bearingMm !== null && r.max_span_mm !== undefined && span > r.max_span_mm + EPS ? [`the member spans ${words(span)}: the row holds up to ${words(r.max_span_mm)}`] : []),
       ...(gap < r.spacing_mm - EPS ? [`${words(Math.max(0, gap))} from another hole: ${words(r.spacing_mm)} is the least`] : []),
       ...(within(zone?.depth_from, zone?.depth_to, from, to, m.depthMm) ? [] : ["outside the part of the depth the maker allows"]),
       ...(within(zone?.span_from, zone?.span_to, a, b, m.lengthMm) ? [] : ["outside the part of the span the maker allows"]),
@@ -146,9 +155,9 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
   const tried = rows.map((r) => ({ r, why: fails(r) })).sort((x, y) => x.why.length - y.why.length);
   // A row waiving the setback cannot waive it for a larger hole on another row.
   // Prefer an independently demonstrable pass, regardless of table order.
-  const supported = (r: HoleRule) => fromSupport !== null || r.from_support_mm === 0;
+  const supported = (r: HoleRule) => fromSupport !== null || (r.from_support_mm === 0 && (r.max_span_mm === undefined || span <= r.max_span_mm + EPS));
   const best = tried.find(({ r, why }) => supported(r) && !why.length) ?? tried[0];
-  if (best && !best.why.length && !supported(best.r)) return { status: "insufficient", why: "the framing doesn't say what carries this member, so its distance from a support isn't known", missing: "the member's supports" };
+  if (best && !best.why.length && !supported(best.r)) return { status: "insufficient", why: "the framing doesn't say what carries this member, so its distance from a support and its span aren't known", missing: "the member's supports" };
   if (!best) return { status: "insufficient", why: `no hole rule is stated for ${m.label}`, missing: chart };
   const source = `${best.r.source}, ${best.r.revision}`;
   return best.why.length ? { status: "over", why: `outside the maker's stated rule: ${best.why.join("; ")}`, source } : { status: "ok", why: `${words(size)} ${shape} hole within the maker's stated rule (${source})`, source };

@@ -1,5 +1,5 @@
 import {
-  connectorRoleOf, livePartType, paramValue, partConnectionTypeLoad, resolveConnectors,
+  connectorRoleOf, livePartType, paramValue, partConnectionTypeLoad, resolveConnectors, unlessFormulaFails,
   type BimElement, type MepSystem, type PartInstance, type PipeDesign,
 } from "@permitzip/bim-kernel";
 
@@ -11,8 +11,11 @@ export function fixtureLoad(elements: Elements, part: PartInstance, connectorId:
   if (connectorRoleOf(elements, part, connectorId) !== "load") return { value: 0, found: true };
   const type = livePartType(elements, part);
   if (!type) return { value: 0, found: false };
-  const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
-  if (c?.flow !== undefined) return { value: c.flow, found: true };
+  const c = resolveConnectors(type.definition, part.values, connectorId)[0];
+  const stated = unlessFormulaFails(() => c?.flow);
+  // The connector states a load that can't be worked out: not found, and nothing below stands in for it.
+  if (stated === null) return { value: 0, found: false };
+  if (stated !== undefined) return { value: stated, found: true };
   // The connection type the fixture names (P01, K07): one record with its load points.
   const fromType = partConnectionTypeLoad(elements, part, c?.systemKind ?? kind);
   if (fromType !== null) return { value: fromType, found: true };
