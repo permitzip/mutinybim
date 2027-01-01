@@ -4,7 +4,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptExportRequest } from "./output";
 
-/** `structural.exportShearPlateFabrication`: the drawings, checks and files are the Structural add-on's. */
+/** Steel fabrication exports: the drawings, checks and files are the Structural add-on's. */
 export interface ShearPlateFabricationSpec {
   /** A level steel beam. Its section, place and grade come from the model. */
   readonly beam: string;
@@ -59,9 +59,9 @@ const WELD_KEYS = knownOptionKeys<ShearPlateFabricationSpec["weld"]>({ type: tru
 const CALL = "structural.exportShearPlateFabrication", TARGET = "struct.shear_plate_fabrication";
 
 /** The host saves a file under the script's name for it, so that name has to carry the warning whatever the script asks for. */
-const zipName = (asked: string | undefined, other: string): string => {
+const zipName = (asked: string | undefined, other: string, partial = ""): string => {
   const stem = (asked ?? "").replace(/\.zip$/i, "").replace(/^NOT[-_ ]FOR[-_ ]FABRICATION/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[._-]+|[.-]+$/g, "");
-  return `NOT-FOR-FABRICATION_${stem || other}.zip`;
+  return `NOT-FOR-FABRICATION_${partial}${stem || other}.zip`;
 };
 
 export function exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport {
@@ -97,4 +97,133 @@ export function exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlate
   return report;
 }
 
-export const steelFabrication = { exportShearPlateFabrication };
+/** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
+export interface SinglePlateSpecification {
+  /** Only `single_plate` is covered. Any other kind makes its joints `unsupported`. */
+  readonly kind: "single_plate" | (string & {});
+  readonly support?: "column_flange" | "column_web" | "girder_web";
+  /** Copes are not covered: `coped` makes its joints `unsupported`. */
+  readonly cope?: "none" | "coped";
+  /** The document the sizes come from and its revision, never a person. */
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  readonly plateThickness?: Measure;
+  /** Out from the face the plate is welded to. */
+  readonly plateWidth?: Measure;
+  readonly plateHeight?: Measure;
+  readonly plateGrade?: string;
+  readonly plateTopBelowBeamTop?: Measure;
+  readonly boltDiameter?: Measure;
+  readonly holeDiameter?: Measure;
+  readonly boltGrade?: string;
+  readonly boltLength?: Measure;
+  readonly boltRows?: number;
+  readonly boltPitch?: Measure;
+  /** From the plate's top and bottom edges to the nearest bolt. */
+  readonly boltVerticalEdge?: Measure;
+  /** From the face the plate is welded to, to the bolts. */
+  readonly boltLineFromSupport?: Measure;
+  readonly firstBoltBelowBeamTop?: Measure;
+  readonly weldType?: "fillet_both_sides";
+  readonly weldSize?: Measure;
+  /** From the support's nearest steel to the beam's end: a column's flange, or the tips of the flanges beside a web. */
+  readonly beamEndGap?: Measure;
+}
+
+export interface SteelFrameJob {
+  /** Beams and columns, 60 at most. Their place, section and grade come from the model. */
+  readonly members: readonly string[];
+  /** The designs somebody supplied, by name. */
+  readonly specifications?: Readonly<Record<string, SinglePlateSpecification>>;
+  /** Which design goes at which beam end. Leave it out and the report lists every joint and what it needs. */
+  readonly joints?: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[];
+  /** The shop's own preferences and where they come from. They never override a design's size. */
+  readonly fabricator?: {
+    readonly source?: string;
+    /** The side of the beam's web the plate is on, for someone at the support looking along the beam. */
+    readonly plateSide?: "left_from_support" | "right_from_support";
+    readonly drawingUnits?: "feet_inches" | "millimeters";
+    readonly paper?: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+  };
+  /** Base plates are not covered, so say so: every column's base detail is missing. */
+  readonly columnBases?: "not_in_this_job";
+  /** Needed only where the model states no grade. One that disagrees with the model is refused. */
+  readonly beamGrade?: string;
+  readonly columnGrade?: string;
+}
+export interface SteelFrameExport extends SteelFrameJob {
+  /** `complete_job` writes nothing until every joint is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. */
+  readonly output: "complete_job" | "ready_pieces";
+  readonly label?: string;
+  readonly fileName?: string;
+}
+
+export interface SteelFrameFabricationReport {
+  readonly status: "NOT FOR FABRICATION";
+  readonly note: string;
+  /** True when every joint and member is ready. */
+  readonly complete: boolean;
+  /** Inputs the whole job still needs. */
+  readonly missing: readonly string[];
+  /** Three separate statements: whether its geometry can be made, what the design's document is, and that nothing is released. */
+  readonly joints: readonly {
+    /** The beam and its end, such as `B1:start`. */
+    readonly id: string; readonly beam: string; readonly end: "start" | "end"; readonly support: string | null; readonly position: string | null; readonly specification: string | null;
+    readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
+  }[];
+  readonly members: readonly { readonly id: string; readonly name: string; readonly state: "included" | "withheld"; readonly reasons: readonly string[] }[];
+  /** `TEMP-` marks are provisional. Never use one as a piece mark. */
+  readonly pieces: readonly { readonly provisionalMark: string; readonly piece: string; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
+  readonly assemblies: readonly { readonly provisionalMark: string; readonly pieces: readonly string[]; readonly quantity: number; readonly weightKg: number }[];
+  readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly holes: number; readonly weldLengthMm: number };
+  readonly checks: readonly { readonly check: string; readonly passed: true }[];
+  readonly warnings: readonly string[];
+  /** What nobody has checked. Read it to the person before they use the files. */
+  readonly notCovered: readonly string[];
+  readonly files: readonly string[];
+}
+
+const JOB_KEYS = { members: true, specifications: true, joints: true, fabricator: true, columnBases: true, beamGrade: true, columnGrade: true } as const;
+const FRAME_KEYS = knownOptionKeys<SteelFrameJob>(JOB_KEYS), FRAME_EXPORT_KEYS = knownOptionKeys<SteelFrameExport>({ ...JOB_KEYS, output: true, label: true, fileName: true });
+const FRAME_LENGTHS = new Set(["plateThickness", "plateWidth", "plateHeight", "plateTopBelowBeamTop", "boltDiameter", "holeDiameter", "boltLength", "boltPitch", "boltVerticalEdge", "boltLineFromSupport", "firstBoltBelowBeamTop", "weldSize", "beamEndGap"]);
+const FRAME_CHECK = "structural.checkSteelFrameFabrication", FRAME_EXPORT = "structural.exportSteelFrameFabrication", FRAME_TARGET = "struct.steel_frame_fabrication";
+
+const isLength = (v: unknown): v is Measure => typeof v === "object" && v !== null && "kind" in v && v.kind === "length";
+/** The job as plain data in millimeters. What was left out stays left out. */
+function frameInput(job: SteelFrameJob, call: string) {
+  const specifications = Object.fromEntries(Object.entries(job.specifications ?? {}).map(([name, spec]) => [name, Object.fromEntries(Object.entries(spec).filter(([, v]) => v !== undefined).map(([key, value]) => {
+    if (!FRAME_LENGTHS.has(key)) return [key, value];
+    if (!isLength(value)) throw new ScriptRunError(`${call}: specifications.${name}.${key} is a length, e.g. units.in(3).`);
+    return [key, Number(measureIn(value, "mm").toFixed(6))];
+  }))]));
+  return {
+    members: job.members, specifications, joints: job.joints ?? [], fabricator: job.fabricator ?? {},
+    ...(job.columnBases === undefined ? {} : { columnBases: job.columnBases }), ...(job.beamGrade === undefined ? {} : { beamGrade: job.beamGrade }), ...(job.columnGrade === undefined ? {} : { columnGrade: job.columnGrade }),
+  };
+}
+
+/** An export's options hold short text only, so the request goes as JSON in plain letters, cut into pieces. */
+function inPieces(input: unknown): Record<string, string[]> {
+  const text = JSON.stringify(input).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`), pieces = text.match(/.{1,200}/g) ?? [];
+  return Object.fromEntries(Array.from({ length: Math.ceil(pieces.length / 100) }, (_, i) => [`request${i + 1}`, pieces.slice(i * 100, (i + 1) * 100)]));
+}
+
+export function checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport {
+  assertKnownOptions(job, FRAME_KEYS, FRAME_CHECK);
+  return ctx.read<SteelFrameFabricationReport>(FRAME_TARGET, frameInput(job, FRAME_CHECK));
+}
+
+export function exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport {
+  assertKnownOptions(spec, FRAME_EXPORT_KEYS, FRAME_EXPORT);
+  if (spec.output !== "complete_job" && spec.output !== "ready_pieces") throw new ScriptRunError(`${FRAME_EXPORT}: say output: "complete_job", or "ready_pieces" to leave out what is not ready.`);
+  const input = { ...frameInput(spec, FRAME_EXPORT), output: spec.output };
+  // The read makes and checks every file, so a job that can't be written fails here and leaves no export behind.
+  const report = ctx.read<SteelFrameFabricationReport>(FRAME_TARGET, input), partial = report.complete ? "" : " PARTIAL";
+  ctx.export({
+    target: FRAME_TARGET, scope: { kind: "elements", ids: [...spec.members] }, options: inPieces(input),
+    label: `NOT FOR FABRICATION${partial}: ${spec.label?.trim() || "steel frame files"}`.slice(0, 160),
+    fileName: zipName(spec.fileName, "steel-frame", partial ? "PARTIAL_" : ""),
+  });
+  return report;
+}
+
+export const steelFabrication = { exportShearPlateFabrication, checkSteelFrameFabrication, exportSteelFrameFabrication };

@@ -63,6 +63,7 @@ it("reads a list somebody wrote, and says what is wrong with one", () => {
   expect(() => readFigureList("{", "our list")).toThrow(/our list isn't JSON/);
   expect(() => readFigureList(JSON.stringify(listOf({ ...offered("firm.reed", reed), digest: "md5:0" })), "our list")).toThrow(/our list can't be read.*sha384/s);
   expect(figureListSchema.safeParse(listOf(offered("a.b", reed), offered("a.b", sedge))).success).toBe(false);
+  expect([0, 1, 2, "much"].map((lean) => figureListSchema.safeParse({ ...list, figures: [{ ...offered("firm.reed", reed), lean }] }).success)).toEqual([true, true, false, false]);
   // Hands are optional, and in plain colors.
   const handed = (hands: unknown) => figureListSchema.safeParse({ ...list, figures: [{ ...offered("firm.reed", reed), hands }] }).success;
   expect([handed({ hand: "#336633" }), handed({ hand: "#336633", sleeve: "#0c3c73", finish: "skin" }), handed({ hand: "green" }), handed({ hand: "#336633", sleeve: "url(x)" }), handed({})]).toEqual([true, true, false, false, false]);
@@ -97,10 +98,10 @@ describe("people to walk as", () => {
     expect(await figures.lookFor("firm.nobody", true)).toBeNull();
   });
 
-  it("tells whoever walks what their hands are like, with the list and in the part type", async () => {
+  it("tells whoever walks what their hands are like, with the list and in the part type, and who stands in for them", async () => {
     const hands = { hand: "#336633", sleeve: "#224422", finish: "skin" } as const;
-    const figures = new OfferedFigures([list(["firm.reed"], { ...offered("firm.reed", reed), hands }, offered("firm.sedge", sedge))], files(reed, sedge));
-    expect((await figures.forWalks()).figures).toEqual([{ id: "firm.reed", name: "Someone called firm.reed", hands }, { id: "firm.sedge", name: "Someone called firm.sedge" }]);
+    const figures = new OfferedFigures([list(["firm.reed"], { ...offered("firm.reed", reed), hands, lowPoly: "low-poly.man" }, offered("firm.sedge", sedge))], files(reed, sedge));
+    expect((await figures.forWalks()).figures).toEqual([{ id: "firm.reed", name: "Someone called firm.reed", hands, lowPoly: "low-poly.man" }, { id: "firm.sedge", name: "Someone called firm.sedge" }]);
     const worn = async (id: string) => { const definition = await figures.lookFor(id); return definition && avatarOf(definition)?.hands; };
     expect([await worn("firm.reed"), await worn("firm.sedge")]).toEqual([hands, undefined]);
   });
@@ -133,6 +134,22 @@ describe("people to walk as", () => {
     // Whoever is seen is read, and checked.
     expect(await figures.lookFor("firm.reed")).not.toBeNull();
     expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes MutinyBIM's own people go from a walk to a run to a sprint, leaning, and nobody run on the spot", async () => {
+    const answer = await (await figuresFrom(null, withPeople())).partTypes(["people.vest-man"]);
+    const definition = "partTypes" in answer ? answer.partTypes["people.vest-man"] : undefined;
+    const avatar = definition && avatarOf(definition);
+    expect(avatar?.lean).toBe(1);
+    const pace = (when: string) => { const m = avatar?.motions?.find((one) => one.when === when); return (m?.strideMm ?? NaN) / 1000 / (m?.seconds ?? NaN); };
+    expect(pace("walk")).toBeCloseTo(1.6, 0);
+    expect(pace("run")).toBeGreaterThan(3);
+    expect(pace("sprint")).toBeGreaterThan(5.5);
+    const [man] = PEOPLE.figures.filter((f) => f.id === "people.vest-man");
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const wrong = new OfferedFigures([listOf({ ...man!, motions: { still: "Idle", walk: "Walk", run: "Idle" } })], withPeople());
+    expect(await wrong.partTypes(["people.vest-man"])).toEqual({ refused: expect.stringMatching(/"Idle" stays where it is, so nobody can run by it/) });
+    log.mockRestore();
   });
 
   it("has people in work clothes for MutinyBIM's own", async () => {

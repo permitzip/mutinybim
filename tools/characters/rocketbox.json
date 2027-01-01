@@ -9,15 +9,26 @@
   "leg": ["Bip01_L_Thigh", "Bip01_L_Calf", "Bip01_L_Foot"],
   "head": "Bip01_Head",
   "arm": ["Bip01_R_Forearm", "Bip01_R_Hand"],
+  "clear": {
+    "trunk": "Pelvis|Spine|Thigh",
+    "left": { "upper": "Bip01_L_UpperArm", "lower": "_L_(Forearm|Hand|Finger)" },
+    "right": { "upper": "Bip01_R_UpperArm", "lower": "_R_(Forearm|Hand|Finger)" }
+  },
+  "lean": 1,
   "still": "Footsteps|[Bb]row|Nose|Eye|Cheek|[Ll]ip|Mouth|Jaw|Tongue|Masseter|Caninus",
   "figures": [
     {
       "id": "people.casual-woman",
+      "lowPoly": "low-poly.woman",
       "name": "Woman in a T-shirt and jeans",
       "folder": "Assets/Avatars/Adults/Female_Adult_08",
       "motions": {
         "still": "Assets/Animations/all_animations_max_motextr_static/f_idle_breathe_01.max.fbx",
-        "walk": "Assets/Animations/all_animations_max_motextr_xy/f_walk_neutral.max.fbx"
+        "walk": "Assets/Animations/all_animations_max_motextr_xy/f_walk_neutral.max.fbx",
+        "run": "Assets/Animations/all_animations_max_motextr_xy/f_run_neutral.max.fbx",
+        "sprint": "Assets/Animations/all_animations_max_motextr_xy/f_run_fast_01.max.fbx",
+        "crouch": "Assets/Animations/all_animations_max_motextr_static/f_crouch_idle.max.fbx",
+        "sit": "Assets/Animations/all_animations_max_motextr_static/f_sit_chair_breathe_01.max.fbx"
       },
       "cover": {
         "body": [
@@ -30,11 +41,16 @@
     },
     {
       "id": "people.office-man",
+      "lowPoly": "low-poly.man",
       "name": "Man in a blue shirt",
       "folder": "Assets/Avatars/Adults/Male_Adult_08",
       "motions": {
         "still": "Assets/Animations/all_animations_max_motextr_static/m_idle_breathe_01.max.fbx",
-        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx"
+        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
+        "run": "Assets/Animations/all_animations_max_motextr_xy/m_run_neutral.max.fbx",
+        "sprint": "Assets/Animations/all_animations_max_motextr_xy/m_run_fast_01.max.fbx",
+        "crouch": "Assets/Animations/all_animations_max_motextr_static/m_crouch_idle.max.fbx",
+        "sit": "Assets/Animations/all_animations_max_motextr_static/m_sit_chair_breathe_01.max.fbx"
       },
       "cover": {
         "body": [
@@ -46,21 +62,31 @@
     },
     {
       "id": "people.casual-man",
+      "lowPoly": "low-poly.foreman",
       "name": "Man in a denim jacket",
       "folder": "Assets/Avatars/Adults/Male_Adult_12",
       "motions": {
         "still": "Assets/Animations/all_animations_max_motextr_static/m_idle_breathe_01.max.fbx",
-        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx"
+        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
+        "run": "Assets/Animations/all_animations_max_motextr_xy/m_run_neutral.max.fbx",
+        "sprint": "Assets/Animations/all_animations_max_motextr_xy/m_run_fast_01.max.fbx",
+        "crouch": "Assets/Animations/all_animations_max_motextr_static/m_crouch_idle.max.fbx",
+        "sit": "Assets/Animations/all_animations_max_motextr_static/m_sit_chair_breathe_01.max.fbx"
       }
     },
     {
       "id": "people.construction-woman",
+      "lowPoly": "low-poly.woman",
       "gloves": true,
       "name": "Woman in construction clothes",
       "folder": "Assets/Avatars/Professions/Construction_Female_01",
       "motions": {
         "still": "Assets/Animations/all_animations_max_motextr_static/f_idle_breathe_01.max.fbx",
-        "walk": "Assets/Animations/all_animations_max_motextr_xy/f_walk_neutral.max.fbx"
+        "walk": "Assets/Animations/all_animations_max_motextr_xy/f_walk_neutral.max.fbx",
+        "run": "Assets/Animations/all_animations_max_motextr_xy/f_run_neutral.max.fbx",
+        "sprint": "Assets/Animations/all_animations_max_motextr_xy/f_run_fast_01.max.fbx",
+        "crouch": "Assets/Animations/all_animations_max_motextr_static/f_crouch_idle.max.fbx",
+        "sit": "Assets/Animations/all_animations_max_motextr_static/f_sit_chair_breathe_01.max.fbx"
       },
       "cover": {
         "body": [
@@ -71,11 +97,16 @@
     },
     {
       "id": "people.construction-man",
+      "lowPoly": "low-poly.foreman",
       "name": "Man in coveralls with a tool belt",
       "folder": "Assets/Avatars/Professions/Construction_Male_03",
       "motions": {
         "still": "Assets/Animations/all_animations_max_motextr_static/m_idle_breathe_01.max.fbx",
-        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx"
+        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
+        "run": "Assets/Animations/all_animations_max_motextr_xy/m_run_neutral.max.fbx",
+        "sprint": "Assets/Animations/all_animations_max_motextr_xy/m_run_fast_01.max.fbx",
+        "crouch": "Assets/Animations/all_animations_max_motextr_static/m_crouch_idle.max.fbx",
+        "sit": "Assets/Animations/all_animations_max_motextr_static/m_sit_chair_breathe_01.max.fbx"
       },
       "sides": { "body": 1024, "normal": 512, "shine": 256 },
       "cover": {
@@ -97,11 +128,16 @@
     },
     {
       "id": "people.vest-man",
+      "lowPoly": "low-poly.man",
       "name": "Man in an orange safety vest",
       "folder": "Assets/Avatars/Professions/Construction_Male_07",
       "motions": {
         "still": "Assets/Animations/all_animations_max_motextr_static/m_idle_breathe_01.max.fbx",
-        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx"
+        "walk": "Assets/Animations/all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
+        "run": "Assets/Animations/all_animations_max_motextr_xy/m_run_neutral.max.fbx",
+        "sprint": "Assets/Animations/all_animations_max_motextr_xy/m_run_fast_01.max.fbx",
+        "crouch": "Assets/Animations/all_animations_max_motextr_static/m_crouch_idle.max.fbx",
+        "sit": "Assets/Animations/all_animations_max_motextr_static/m_sit_chair_breathe_01.max.fbx"
       },
       "sides": { "body": 1024, "normal": 512, "shine": 256 },
       "cover": {

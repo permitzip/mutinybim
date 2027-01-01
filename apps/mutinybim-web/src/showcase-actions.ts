@@ -7,6 +7,7 @@ import type { UserRow, WebStore } from "./db";
 import { mainDrawing, type ModelFileStore } from "./model-file-store";
 import type { ModelMeshFiles } from "./model-mesh-files";
 import { canRepresent, draftFields, drawing, freezeWalk, showcaseEmbed, type Release, type Showcases } from "./showcases";
+import { publishingCompany } from "./showcase-authority";
 import type { WebModels } from "./web-storage";
 
 export class ReleaseRefusal extends Error {
@@ -28,22 +29,30 @@ interface Host {
 /** The signed-in owner manages releases of Main. Scripts supply intent only.
  * The web form and the assistant use the same source, authority and storage. */
 export function showcaseActions({ bookings, origin, db, models, revisionOf, fileStore, meshFiles, releases, allowSave }: Host) {
-  async function owner(user: UserRow, model: string) {
+  async function authority(user: UserRow, model: string) {
     const access = await db.accessTo(user.id, model);
     if (!access || access.model.id !== model || access.model.is_template) {
       throw new ReleaseRefusal(404, "This model is unavailable.");
     }
-    if (access.access !== "owner") {
+    const company = await publishingCompany(db, user.id, model, access.access);
+    if (access.access !== "owner" && !company) {
       throw new ReleaseRefusal(403, "Only the model owner can manage releases on Main.");
     }
-    return access.model;
+    const mine = () => releases.mine(model, user.id).filter(item => company
+      ? item.companyRelease && item.organization === company.id
+      : !item.companyRelease);
+    return { model: access.model, company, mine };
+  }
+
+  async function owner(user: UserRow, model: string) {
+    return (await authority(user, model)).model;
   }
 
   async function options(user: UserRow, modelId: string) {
-    const model = await owner(user, modelId);
+    const { model, company, mine } = await authority(user, modelId);
     const revision = await revisionOf(modelId, modelId);
     if (revision === null) throw new ReleaseRefusal(404, "This model is unavailable.");
-    const items = releases.mine(modelId, user.id);
+    const items = mine();
     const revisions = new Set(items.map(item => item.revision));
     const files = [];
     const covers = [];
@@ -52,8 +61,9 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
           await eligibleRender(fileStore, file, modelId, file.revision)) covers.push(file);
       if (drawing(file, modelId, revision) && await mainDrawing(fileStore, file)) files.push(file);
     }
-    const groups = (await db.organizations.read(user.id, modelId)).groups.filter(canRepresent);
-    return { model, revision, files, groups, items, covers };
+    const groups = company ? [company] : (await db.organizations.read(user.id, modelId)).groups.filter(canRepresent);
+    const companyCovers = company ? await companyPage(user, modelId) : [];
+    return { model, revision, files, groups, items, covers, companyCovers, requiredCompany: company?.id };
   }
 
   // Enumerate fields deliberately: no account IDs, file digests or scene data.
@@ -193,7 +203,7 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
     }, grantId, checkPermission);
     if (action === "status") {
       const access = await db.accessTo(user.id, model);
-      if (access && access.access !== "owner") {
+      if (access && access.access !== "owner" && !await publishingCompany(db, user.id, model, access.access)) {
         await recheck();
         const listings = await companyPage(user, model);
         if (!listings.length) throw new ReleaseRefusal(403, "No public company covers available to manage on this model.");
@@ -203,25 +213,25 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
       const confirmed = !!(await db.userById(user.id))?.email_confirmed_at;
       const companies = new Map(info.groups.map(group => [group.id, group.name]));
       await recheck();
-      return { action, revision: info.revision, moreFiles: info.files.length > 100, moreOrganizations: info.groups.length > 100,
+      return { action, revision: info.revision, ...(info.requiredCompany ? { requiredCompany: info.requiredCompany, companyCovers: info.companyCovers } : {}),
+        moreFiles: info.files.length > 100, moreOrganizations: info.groups.length > 100,
         organizations: info.groups.slice(0, 100).map(({ id, name }) => ({ id, name })),
         covers: info.covers.slice(0, 100).map(({ id, name, revision }) => ({ id, name, revision })),
         moreCovers: info.covers.length > 100,
         files: info.files.slice(0, 100).map(({ id, name, created_at }) => ({ id, name, createdAt: created_at })),
-        releases: releases.mine(model, user.id).map(item => ({ ...describe(item),
+        releases: info.items.map(item => ({ ...describe(item),
           available: !!item.link && confirmed && (!item.organization || companies.get(item.organization) === item.company),
         })) };
     }
-    await owner(user, model);
+    const { company, mine } = await authority(user, model);
     if (request.action === "meetingLink" || request.action === "revokeMeetingLink") {
-      if (!bookings || await revisionOf(model,model) !== revision) throw stale;
+      if (company || !bookings || await revisionOf(model,model) !== revision) throw stale;
       const preview = await bookings.proposal(user.id,model,request);
       await recheck();
       if (!apply) return { ...preview, revision };
       if (!allowSave(user.id)) throw new ReleaseRefusal(429,"Wait a minute and try again.");
       return bookings.apply(user.id,model,request,recheck);
     }
-    const mine = () => releases.mine(model, user.id);
     if (action === "save") {
       const { requestId, title, description = "", organization = "", slug = "", file: fileId = "" } = request;
       const input = draftFields.safeParse({ title, description, organization, slug, file: fileId, revision });
@@ -229,8 +239,12 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
       const fields = input.data;
       const verify = async () => {
         if (!(await db.userById(user.id))?.email_confirmed_at) throw new ReleaseRefusal(403, "Confirm your email first.");
-        const group = organization ? (await db.organizations.read(user.id, model)).groups.find(g =>
-          g.id === organization && canRepresent(g)) : null;
+        const current = (await authority(user, model)).company;
+        if (company?.id !== current?.id || (current && organization !== current.id)) {
+          throw new ReleaseRefusal(403, "Publish this model under its owning company.");
+        }
+        const group = current ?? (organization ? (await db.organizations.read(user.id, model)).groups.find(g =>
+          g.id === organization && canRepresent(g)) : null);
         if (organization && !group) throw stale;
         const file = fileId ? await db.files.byId(fileId) : null;
         if (fileId && (!file || !drawing(file, model, revision) || !await mainDrawing(fileStore, file))) throw stale;
@@ -262,14 +276,13 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
       const walk = await freezeWalk(source, meshFiles);
       if (!walk) throw new ReleaseRefusal(422, "Some shapes are missing or this walk exceeds the snapshot size limit.");
       if (!await models.confirmSavedRevision(model, revision)) throw stale;
-      await owner(user, model);
       const checked = await verify();
       if (checked.company !== details.company || checked.fileHash !== details.fileHash || checked.fileName !== details.fileName) throw stale;
       if ((await models.head(model)).revision !== revision) throw stale;
       await recheck();
       // Another call may have saved this request while the walk was being built.
       // Look up and insert synchronously on the single web authority.
-      const item = prior() || releases.save(model, user.id, { ...details, requestId, omissions: walk.omissions }, walk);
+      const item = prior() || releases.save(model, user.id, { ...details, ...(company ? { companyRelease: true } : {}), requestId, omissions: walk.omissions }, walk);
       if (!item) throw new ReleaseRefusal(409, "Snapshot storage is full. Remove an old snapshot and try again.");
       return { action, ...describe(item) };
     }
@@ -300,5 +313,5 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
     return { action, ...describe(privateItem) };
   }
 
-  return { options, owner, run, cover, companyPage, stageCover, previewCover };
+  return { options, owner, authority, run, cover, companyPage, stageCover, previewCover };
 }

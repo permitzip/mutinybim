@@ -810,7 +810,7 @@ export function buildShearTab(conn, ctx) {
   const rows = Math.max(1, Math.round(p.rows));
   const cope = coped ? copesAt(conn, B, S, dir, setback, p.gap) : null;
   const vc = p.ev + (cope ? (cope.lo + cope.hi) / 2 : 0), len_ = (rows - 1) * p.pitch + 2 * p.edge, vt = vc + (p.lift || 0);   // vc the middle of the bolts, vt of the plate there
-  const ext = reach ? (cp.bf / 2 - faceOff) / (plumb ? 1 : cosA) : 0, W = ext ? Math.round((p.width + ext) * 10) / 10 : p.width;   // ext: how much longer the plate is to reach past the flange
+  const ext = reach ? (cp.bf / 2 - faceOff) / (plumb ? 1 : cosA) : 0, W = p.width + ext;   // ext: how much longer the plate is to reach past the flange. MutinyBIM change: not rounded to 0.1 mm, so the plate is as wide as it was asked to be
   const sMid = sFace + W / 2, sBolt = sFace + ext + p.eh;
   // between the column's flanges it can be taller than at the bolts
   const tall = !gd && reach && p.baseH > 2 * Math.abs(vt) + len_ && (level || plumb) && plan;
@@ -895,7 +895,8 @@ export function buildShearTab(conn, ctx) {
     setbacks: [{ member: conn.beam, end: conn.end, by: setback }],
     ...(cope ? { cuts: cope.cuts.map((c) => ({ ...c, member: conn.beam })) } : {}),
     plates: [plate], holes, bolts,
-    welds: [{ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, plate.key], length: full ? 2 * (pHi - pLo - 2 * clip) + 4 * (base - clip) : 2 * (pHi - pLo), where: t('conn.weld.tab'), ...(moment ? { both: true, moment: true, ...(p.weld ? {} : { pending: true }) } : {}) }],
+    // MutinyBIM change: `both` on every tab's weld, not only a moment connection's, so its symbol shows both sides and its size counts in the assembly mark.
+    welds: [{ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, plate.key], length: full ? 2 * (pHi - pLo - 2 * clip) + 4 * (base - clip) : 2 * (pHi - pLo), where: t('conn.weld.tab'), both: true, ...(moment ? { moment: true, ...(p.weld ? {} : { pending: true }) } : {}) }],
     problems: [...new Set(problems)],
     info: { face: onWeb ? 'web' : 'flange', skew, slope, ...(gd ? { girder: coped ? 'coped' : reach ? 'reach' : 'clear' } : {}) },
   };

@@ -31,8 +31,12 @@ export const offeredFigureSchema = z.looseObject({
   source: skinFileSourceSchema,
   /** Which of the file's movements it does when, such as still and walk. */
   motions: z.record(z.string().max(40), text(80)),
+  /** How much it leans into starts, stops and turns, 0 to 1. Needs a run or a sprint among its motions. Absent: it stays upright. */
+  lean: z.number().min(0).max(1).optional(),
   /** The bone of its head, which then follows where it looks. */
   head: text(120).optional(),
+  /** Who stands in for it in a walk on a computer that can't draw it: low-poly.woman, low-poly.man or low-poly.foreman. Absent: any of them. */
+  lowPoly: text(200).optional(),
   /** The hands somebody walking as this figure sees in front of them, in its own colours. Absent: plain gloves. */
   hands: figureHandsSchema.optional(),
 });

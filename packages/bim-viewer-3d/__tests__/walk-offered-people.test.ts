@@ -8,8 +8,10 @@ import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { setDeviceTierOverrideForTests } from "../src/device-profile";
 import { DEFAULT_GAME_WALK_CONFIG, GameWalkController } from "../src/game-walk";
 import { partTypeMeshes, partTypeSkins, partTypeSkinSteps } from "../src/native-geometry";
-import { PLAIN_PERSON, WalkAvatars, type OfferedLooks, type WardrobeHost } from "../src/walk-avatars";
+import { PLAIN_PERSON, WalkAvatars, Wardrobe, type OfferedLooks, type WardrobeHost } from "../src/walk-avatars";
+import { LOW_POLY_LOOKS, lowPolyFor } from "../src/walk-low-poly";
 import { WalkBehind } from "../src/walk-behind";
+import { PersonFigure } from "../src/walk-person";
 import { WalkTogether } from "../src/walk-together";
 
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
@@ -23,7 +25,7 @@ const suit = avatarType("Suit");
 /** A host with a crew, whose figures come when `come` says so. */
 function people() {
   const asked = new Set<string>(), here = new Set<string>();
-  let everyday: readonly string[] | null = null;
+  let everyday: readonly string[] | null = null, broken = false;
   const offered: OfferedLooks = {
     begin: () => undefined,
     everyday: () => everyday,
@@ -31,17 +33,18 @@ function people() {
     has: (id) => (everyday ? id in crew : null),
     figure: (id) => { asked.add(id); return here.has(id) ? Object.entries(crew).find(([name]) => name === id)?.[1] ?? null : null; },
     hands: (id) => (id === "people.ann" ? { hand: "#c48d76", sleeve: "#0c3c73", finish: "skin" } : id === "people.ben" ? { hand: "#905e46", finish: "skin" } : null),
+    lowPoly: (id) => (id === "people.ann" ? "low-poly.woman" : id === "people.ben" ? "low-poly.foreman" : undefined),
     awaits: (id) => id in crew && !here.has(id),
     filesOf: () => null,
     onChange: () => () => undefined,
   };
   const material = new THREE.MeshStandardMaterial();
   const host: WardrobeHost = {
-    definition: (id) => (id === "suit" ? suit : null), types: () => [["suit", suit]], meshes: (definition) => partTypeMeshes(definition, "crew"), skins: () => [], material: () => material, offered: () => offered,
+    definition: (id) => (id === "suit" ? suit : null), types: () => [["suit", suit]], meshes: (definition) => { if (broken) throw new Error("no such shape"); return partTypeMeshes(definition, "crew"); }, skins: () => [], material: () => material, offered: () => offered,
   };
   const avatars = new WalkAvatars(host);
   avatars.who("avery");
-  return { avatars, offered, asked, come: (id: string) => here.add(id), list: (ids: readonly string[] = Object.keys(crew)) => { everyday = ids; } };
+  return { avatars, offered, asked, come: (id: string) => here.add(id), fail: () => { broken = true; }, list: (ids: readonly string[] = Object.keys(crew)) => { everyday = ids; } };
 }
 
 function walkBehind({ avatars }: ReturnType<typeof people>) {
@@ -61,7 +64,7 @@ function walkBehind({ avatars }: ReturnType<typeof people>) {
       walk.step(1 / 60);
       behind.step(1 / 60, walk, camera, null);
       avatars.step(1 / 60, camera);
-      expect(body()).toHaveLength(1);
+      expect(body().length).toBeLessThan(2);
       seen.add(body()[0]);
     }
     return seen;
@@ -69,28 +72,37 @@ function walkBehind({ avatars }: ReturnType<typeof people>) {
   return { body, run, see: (on: boolean) => { behind.set(on); }, end: () => { behind.dispose(); walk.stop(); } };
 }
 
+const geometryOf = (figure: THREE.Object3D | undefined): unknown => {
+  const vest = figure?.getObjectByName("Vest");
+  return vest instanceof THREE.Mesh ? vest.geometry : undefined;
+};
+
 it("makes whoever chose nobody one of the crew, always the same one, and says so to others", () => {
   const at = people();
   expect(at.avatars.worn()).toBeUndefined();
   at.list();
   const mine = lookFor("avery", Object.keys(crew));
   expect(at.avatars.worn()).toBe(mine);
-  expect(at.avatars.choices().map((c) => c.id)).toEqual(expect.arrayContaining([PLAIN_PERSON, "people.ann", "people.ben", "suit"]));
+  expect(at.avatars.choices().map((c) => c.id)).toEqual(expect.arrayContaining([...Object.keys(LOW_POLY_LOOKS), "people.ann", "people.ben", "suit"]));
 });
 
-it("keeps a choice made before, the plain person too, and the view's crew goes before the host's", () => {
+it("keeps a choice made before, of the one plain figure there was too, and the view's crew goes before the host's", () => {
   const { avatars, list } = people();
   list();
   avatars.wear("suit");
   expect(avatars.worn()).toBe("suit");
+  avatars.wear("low-poly.woman");
+  expect(avatars.worn()).toBe("low-poly.woman");
   avatars.wear(PLAIN_PERSON);
-  expect(avatars.worn()).toBeUndefined();
+  expect(avatars.worn()).toBe(lowPolyFor("avery"));
   avatars.wear("a part of another model");
   expect(Object.keys(crew)).toContain(avatars.worn());
   avatars.viewWears(["nobody here", "suit"]);
   expect(avatars.worn()).toBe("suit");
+  avatars.viewWears(["low-poly.foreman"]);
+  expect(avatars.worn()).toBe("low-poly.foreman");
   avatars.viewWears([]);
-  expect(avatars.worn()).toBeUndefined();
+  expect(avatars.worn()).toBe(lowPolyFor("avery"));
 });
 
 it("waits for a view's whole crew to be known, so nobody is one and then another", () => {
@@ -101,20 +113,155 @@ it("waits for a view's whole crew to be known, so nobody is one and then another
   expect(["suit", "people.ann"]).toContain(avatars.worn());
 });
 
-it("stands as the plain person until the figure is ready, then changes once", () => {
+it("shows nobody until the figure is ready, and never somebody else first", () => {
   const at = people(), walk = walkBehind(at);
-  const [plain, ...others] = walk.run(20);
-  expect(others).toHaveLength(0);
-  expect(plain?.getObjectByName("Vest")).toBeDefined();
+  expect([...walk.run(20)]).toEqual([undefined]);
   at.list();
-  expect([...walk.run(20)]).toEqual([plain]);
+  expect([...walk.run(20)]).toEqual([undefined]);
   at.come(at.avatars.worn() ?? "");
   const seen = [...walk.run(120)];
   expect(seen).toHaveLength(2);
-  expect(seen[0]).toBe(plain);
+  expect(seen[1]).toBeDefined();
   expect(seen[1]?.getObjectByName("Vest")).toBeUndefined();
   expect([...walk.run(120)]).toEqual([seen[1]]);
   walk.end();
+});
+
+it("has the figure's own low-poly worker stand in once it is long in coming, then changes once", () => {
+  const at = people(), walk = walkBehind(at);
+  at.list(["people.ann"]);
+  const [nobody, standIn, ...others] = walk.run(300);
+  expect(nobody).toBeUndefined();
+  expect(standIn?.getObjectByName("Vest")).toBeDefined();
+  expect(others).toHaveLength(0);
+  const woman = new PersonFigure({ name: "", color: new THREE.Color(), look: "low-poly.woman" });
+  expect(geometryOf(standIn)).toBe(geometryOf(woman.root));
+  woman.dispose();
+  at.come("people.ann");
+  const seen = [...walk.run(120)];
+  expect(seen).toHaveLength(2);
+  expect(seen[1]?.getObjectByName("Vest")).toBeUndefined();
+  walk.end();
+});
+
+it("has a low-poly worker stand in at once for somebody who can't be had, and for everyone where a host offers nobody", () => {
+  const at = people(), walk = walkBehind(at);
+  at.list([]);
+  const seen = [...walk.run(20)];
+  expect(seen).toHaveLength(1);
+  expect(seen[0]?.getObjectByName("Vest")).toBeDefined();
+  walk.end();
+  const alone = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, new Wardrobe({ definition: () => null, types: () => [], meshes: () => [], skins: () => [], material: () => new THREE.MeshStandardMaterial() }));
+  alone.receive("b", { id: "blake", name: "Blake", pose: { x: 0, y: 0, z: -4, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, 0);
+  expect(alone.group.getObjectByName("Vest")).toBeDefined();
+  alone.dispose();
+});
+
+it("leaves it to the others who somebody is when the host couldn't be asked here, and tells them any choice", () => {
+  const { avatars, list } = people();
+  list([]);
+  expect([avatars.worn(), avatars.said()]).toEqual([lowPolyFor("avery"), undefined]);
+  avatars.viewWears(["low-poly.woman"]);
+  expect(avatars.said()).toBe("low-poly.woman");
+  avatars.viewWears([]);
+  expect(avatars.said()).toBe(lowPolyFor("avery"));
+  avatars.viewWears(undefined);
+  avatars.wear(PLAIN_PERSON);
+  expect(avatars.said()).toBe(lowPolyFor("avery"));
+});
+
+it("is whom they chose while the host is still asked about them, and nobody the view names meanwhile", () => {
+  const at = people(), walk = walkBehind(at);
+  at.avatars.wear("people.ann");
+  at.avatars.viewWears(["low-poly.man"]);
+  expect([at.avatars.worn(), at.avatars.said()]).toEqual(["people.ann", "people.ann"]);
+  expect([...walk.run(20)]).toEqual([undefined]);
+  at.list(["people.ben"]);
+  expect(at.avatars.worn()).toBe("people.ann");
+  walk.end();
+});
+
+it("shows one low-poly worker and its own gloves if a host offers the same id", () => {
+  setDeviceTierOverrideForTests("standard");
+  const { offered, avatars, list, asked } = people();
+  const id = "low-poly.man";
+  list([id]);
+  offered.choices = () => [{ id, name: "Another figure" }];
+  offered.hands = () => ({ hand: "#ff0000", finish: "skin" });
+  avatars.wear(id);
+  expect(avatars.choices().filter((choice) => choice.id === id)).toEqual([{ id, name: LOW_POLY_LOOKS[id]?.name }]);
+  expect(avatars.hands()).toBeNull();
+  expect(avatars.wardrobe.wearable(id)).toBeNull();
+  expect(asked.size).toBe(0);
+});
+
+it("shows a low-poly worker at once, whatever the host is still asked", () => {
+  const at = people(), walk = walkBehind(at);
+  at.offered.awaits = () => true;
+  at.avatars.wear("low-poly.man");
+  const [first, ...others] = walk.run(20);
+  expect([geometryOf(first) !== undefined, others.length]).toEqual([true, 0]);
+  walk.end();
+});
+
+it("has the right worker stand in from the start where lifelike people aren't drawn", () => {
+  setDeviceTierOverrideForTests("constrained");
+  const at = people(), walk = walkBehind(at);
+  at.avatars.wear("people.ann");
+  expect([...walk.run(20)]).toEqual([undefined]);
+  at.list();
+  const [standIn, ...others] = walk.run(60);
+  const woman = new PersonFigure({ name: "", color: new THREE.Color(), look: "low-poly.woman" });
+  expect([geometryOf(standIn) === geometryOf(woman.root), others.length]).toEqual([true, 0]);
+  woman.dispose();
+  walk.end();
+});
+
+it.each(["standard", "constrained"] as const)("draws whoever chose someone nobody has as the person they are otherwise, and no one first, on a %s machine", (tier) => {
+  setDeviceTierOverrideForTests(tier);
+  // Known to be missing only once the host was asked about them on their own.
+  let gone = false;
+  const at = people(), { has, awaits } = at.offered;
+  at.offered.has = (id) => (id === "a dragon of another model" ? (gone ? false : null) : has(id));
+  at.offered.awaits = (id) => (id === "a dragon of another model" ? !gone : awaits(id));
+  const walk = walkBehind(at);
+  at.avatars.wear("a dragon of another model");
+  at.list(["people.ann"]);
+  expect([...walk.run(20)]).toEqual([undefined]);
+  gone = true;
+  expect(at.avatars.wardrobe.lookOf("avery", "a dragon of another model")).toBe("people.ann");
+  at.come("people.ann");
+  const seen = [...walk.run(120)].filter((figure) => figure !== undefined);
+  const woman = new PersonFigure({ name: "", color: new THREE.Color(), look: "low-poly.woman" });
+  expect([seen.length, geometryOf(seen[0]) === (tier === "standard" ? undefined : geometryOf(woman.root))]).toEqual([1, true]);
+  woman.dispose();
+  walk.end();
+});
+
+it("waits for nobody who can't be made, each time they are looked at", () => {
+  const at = people(), walk = walkBehind(at), said = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  at.list();
+  at.fail();
+  at.avatars.wear("suit");
+  walk.run(20);
+  walk.see(false);
+  walk.see(true);
+  const [first, ...others] = walk.run(20);
+  expect([geometryOf(first) !== undefined, others.length, said.mock.calls.length]).toEqual([true, 0, 1]);
+  said.mockRestore();
+  walk.end();
+});
+
+it("tries on the person they are, not one their label would be", () => {
+  const at = people(), walker = { pose: () => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.65 }) } as unknown as GameWalkController;
+  at.list([]);
+  at.avatars.who("blake");
+  const look = lowPolyFor("blake"), label = ["You", "Me", "Us", "Them"].find((name) => lowPolyFor(name) !== look) ?? "";
+  at.avatars.tryOn(walker, label);
+  const same = new PersonFigure({ name: "", color: new THREE.Color(), look });
+  expect(geometryOf(at.avatars.group)).toBe(geometryOf(same.root));
+  same.dispose();
+  at.avatars.stop();
 });
 
 it("is themselves at once when they look again, and leaves nothing made after the walk", () => {
@@ -129,6 +276,7 @@ it("is themselves at once when they look again, and leaves nothing made after th
   walk.see(true);
   const [first, ...others] = walk.run(60);
   expect(others).toHaveLength(0);
+  expect(first).toBeDefined();
   expect(first?.getObjectByName("Vest")).toBeUndefined();
   expect(freed).not.toHaveBeenCalled();
   walk.end();
@@ -139,6 +287,7 @@ it("shows a chosen avatar from behind in a walk alone", () => {
   const at = people(), walk = walkBehind(at);
   at.avatars.wear("suit");
   walk.run(60);
+  expect(walk.body()).toHaveLength(1);
   expect(walk.body()[0]?.getObjectByName("Vest")).toBeUndefined();
   walk.end();
 });
@@ -180,7 +329,7 @@ it("gives whoever chose nobody the hands of the one of the crew others see, befo
   expect(avatars.hands()).toBeNull();
 });
 
-it("shows a computer that draws them plain the plain gloves, and never asks who the plain person is", () => {
+it("shows a computer that draws them plain the plain gloves, and never asks who a low-poly worker is", () => {
   const { avatars, list, asked } = people();
   list();
   setDeviceTierOverrideForTests("constrained");
@@ -205,7 +354,7 @@ it("reads no figure on a machine without a real graphics card, and still tells o
   expect(at.asked.size).toBe(0);
   const worn = at.avatars.worn();
   expect(Object.keys(crew)).toContain(worn);
-  // They are told they see the plain person. One of the model's own is drawn here too.
+  // They are told they see a low-poly worker. One of the model's own is drawn here too.
   expect([worn, "suit"].map((id) => at.avatars.wardrobe.plainHere(id ?? ""))).toEqual([true, false]);
   walk.end();
 });
@@ -218,12 +367,14 @@ it("draws someone else as the one of the crew they say, once that figure is here
   const controller = new GameWalkController(), camera = new THREE.PerspectiveCamera();
   share.receive("b", person, 0);
   const frames = (n: number) => { for (let i = 1; i <= n; i++) { at.avatars.wardrobe.step(() => true); share.receive("b", person, i * 16); share.step(controller, camera, 0.016, i * 16); } };
-  const vest = () => share.group.getObjectByName("Vest") !== undefined;
+  const drawn = () => { const as: string[] = []; share.group.traverse((o) => { if (o instanceof THREE.Mesh) as.push(o.name); }); return as; };
   frames(30);
-  expect(vest()).toBe(true);
+  // Their name says somebody is there. Who they are isn't here yet.
+  expect(drawn()).toEqual([]);
   at.come("people.ben");
   frames(30);
-  expect(vest()).toBe(false);
+  expect(drawn().length).toBeGreaterThan(0);
+  expect(drawn()).not.toContain("Vest");
 });
 
 it("draws whoever went quiet for a while as themselves from the first frame they are back", () => {
