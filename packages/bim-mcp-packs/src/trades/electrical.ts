@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { schemaOnce, schemaOnce2 } from "../support/edit-schemas";
 import { notTheRecordedCode, recordedCodeOutsideNec, resolveNecEdition, type NecEdition, type NecEditionYear } from "@permitzip/bim-calc";
-import { necElectricalRules, nextStandardRating, connectedLoadsOnly, ElectricalLoadEngine, hasIncompleteLoad, PHASE_NAMES, describeCircuit, distributionEquipment, electricalNodeDisplayReport, electricalConnections, isCircuitableLoad, panelSchedule, planDedicatedCircuits, type DedicatedCircuitsPlan, type ElectricalNodeReport, type ElectricalRules, type LinkLoad, CIRCUIT_EDIT_ARGS, ELECTRICAL_TOOL_ARGS, ELECTRICAL_TOOL_GROUPS, OCCUPANCIES, conductorArgs, faultCurrentOut, feederSizeToken, resolveConductorReplacement } from "@permitzip/bim-pack-electrical";
+import { necElectricalRules, nextStandardRating, connectedLoadsOnly, ElectricalLoadEngine, hasIncompleteLoad, PHASE_NAMES, describeCircuit, distributionEquipment, electricalNodeDisplayReport, electricalConnections, isCircuitableLoad, panelSchedule, planDedicatedCircuits, type DedicatedCircuitsPlan, type ElectricalNodeReport, type ElectricalRules, type LinkLoad, CIRCUIT_EDIT_ARGS, ELECTRICAL_TOOL_ARGS, ELECTRICAL_TOOL_GROUPS, OCCUPANCIES, conductorArgs, faultCurrentOut, feederSizeToken, guardConductorEdit, resolveConductorReplacement } from "@permitzip/bim-pack-electrical";
 import { plannedPartGroups, type Command, type ConductorSet, type ModelState } from "@permitzip/bim-kernel";
 import { tradeBaseRevision as baseRevision, explain, failure, runEdit, tradeTarget as target, text, withSession, type Extra, type ResolveBimCaller } from "../runtime";
 import type { ProjectAdoptionLookup } from "../calc/capabilities";
@@ -185,14 +185,19 @@ function conductorsOf(c: ConductorArgs): ConductorSet {
 
 function circuitConductors(c: ConductorArgs, circuitId: string | undefined, feederType: string | null | undefined, model: ModelState | null): ConductorSet | string {
   const next = conductorsOf(c);
-  if (c.ground_role || (!circuitId && !feederType)) return next;
+  if (!circuitId && !feederType) return next;
   const roles = "conductors.ground_role: egc for an equipment ground, ssbj for a supply-side bonding jumper";
-  if (!model) return `Not saved: the ground's role cannot be checked here. Give ${roles}.`;
+  if (!model) return c.ground_role ? next : `Not saved: the ground's role cannot be checked here. Give ${roles}.`;
   const link = circuitId ? model.elements[circuitId] : undefined;
   if (circuitId && link?.kind !== "service_link") return next; // Kernel reports a missing circuit.
   const result = resolveConductorReplacement(model.elements, link?.kind === "service_link" ? link : undefined, feederType, next);
   if ("conductors" in result) return result.conductors;
+  if ("noNeutral" in result) return "Not saved: this feeder type specifies no neutral. Edit the feeder type to keep that choice.";
+  if ("unreadableType" in result) return `Not saved: feeder type ${result.unreadableType} is unreadable. Repair it or choose another feeder type.`;
+  if ("unreadable" in result) return "Not saved: the stored conductors are unreadable. Check the existing set and clear it explicitly before replacing it.";
   if ("missingType" in result) return `Not saved: cannot find feeder type ${result.missingType}. Give ${roles}.`;
+  if ("missingGround" in result) return "Not saved: this feeder has an equipment ground. Give conductors.ground_size for the new size.";
+  if ("unreadableRole" in result) return `The stored ground role is unreadable. Give ${roles}.`;
   if ("conflictingRole" in result) return `Not saved: only one of this circuit and feeder type ${feederType} has a supply-side bonding jumper. Give ${roles}.`;
   return `Not saved: this feeder has a supply-side bonding jumper${result.missingJumper ? ` (#${feederSizeToken(result.missingJumper)})` : ""}, and these conductors leave it out. Give conductors.ground_size for the new size.`;
 }
@@ -260,7 +265,7 @@ export function circuitCommand(tool: CircuitEditTool, raw: unknown, modelId: str
       };
       const changes = Object.keys(electrical).length > 0 || args.source_id || args.positions || args.description !== undefined;
       if (!changes) return "Not saved: say what to change (source_id, positions, description, breaker_a, conductors, …).";
-      return {
+      const command: Command = {
         type: "edit_service_link",
         linkId: args.circuit_id,
         ...(args.source_id ? { sourceId: args.source_id } : {}),
@@ -268,6 +273,8 @@ export function circuitCommand(tool: CircuitEditTool, raw: unknown, modelId: str
         ...(args.description !== undefined ? { description: args.description } : {}),
         ...(Object.keys(electrical).length > 0 ? { electrical } : {}),
       };
+      if (conductors === null && !model) return "Check the current circuit before clearing the conductors.";
+      return model ? guardConductorEdit(model, command) : command;
     }
     case "bim_add_to_circuit": {
       const parsed = argsOf("bim_add_to_circuit").safeParse(raw);
@@ -330,8 +337,9 @@ export function registerBimElectricalTools(server: McpServer, caller: ResolveBim
         let model: ModelState | null = null;
         let dedicated: DedicatedCircuitRules | undefined;
         // New conductors keep the saved ground's role, so a resize reads the circuit first.
-        const needsRole = Boolean(raw.conductors) && (tool === "bim_edit_circuit" || (tool === "bim_create_circuit" && Boolean(raw.feeder_type)));
-        if (tool === "bim_feed_panel" || oneEach || needsRole) {
+        const needsType = tool === "bim_create_circuit" && raw.conductors && raw.feeder_type;
+        const editsWire = tool === "bim_edit_circuit" && raw.conductors !== undefined;
+        if (tool === "bim_feed_panel" || oneEach || needsType || editsWire) {
           try {
             const who = await caller(extra, args.project_id, false);
             if (oneEach) {
@@ -342,6 +350,9 @@ export function registerBimElectricalTools(server: McpServer, caller: ResolveBim
           } catch (err) {
             return explain(err, tool);
           }
+        }
+        if (editsWire && model && args.base_revision !== undefined && args.base_revision !== model.revision) {
+          return failure("The circuit preview is out of date. Check the conductors again before changing them.");
         }
         const command = circuitCommand(tool, raw, args.model_id, model, dedicated);
         if (typeof command === "string") return failure(command);
@@ -379,7 +390,8 @@ export function registerBimElectricalTools(server: McpServer, caller: ResolveBim
           }
           const command = circuitCommand(input.tool, input.args, input.model_id, model);
           if (typeof command === "string") return text({ status: "would_refuse", revision: model.revision, message: command });
-          const id = "linkId" in command ? command.linkId : null;
+          const edit = command.type === "batch_edits" ? command.commands[0] : command;
+          const id = edit && "linkId" in edit ? edit.linkId : null;
           const now = id ? model.elements[id] : undefined;
           return text({ ...s.preview(command), command, ...(now?.kind === "service_link" ? { circuit_now: describeCircuit(model.elements, now) } : {}) });
         });

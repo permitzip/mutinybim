@@ -3,7 +3,7 @@ import { z } from "zod";
 import { necEdition, parseConductorSize, sizeIndex } from "@permitzip/bim-calc";
 import { determinationSlot, elementsOfKind, isDeterminationRecord, linkAdapterId, recordSlots, serviceLinkName, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { meetsVoltageDropTarget } from "../calc/nec";
-import { electricalLinkDesign } from "../catalog/feeder-types";
+import { electricalLinkDesign, linkConstruction, phaseConductors } from "../catalog/feeder-types";
 import { distributionOf } from "../connections/systems";
 import type { MinimumConductors } from "../connections/rules";
 import { linkLoad } from "./link-load";
@@ -133,8 +133,10 @@ export function reviewBranchWire(model: ModelState, link: ServiceLink): WireRevi
   const { elements } = model;
   if (link.role !== "branch" || !link.members.length || linkAdapterId(link) !== "electrical") return null;
   const design = electricalLinkDesign(link);
+  const built = linkConstruction(elements, link);
+  const set = phaseConductors(built);
+  if (built.partial && !set) return null;
   const ratingA = design?.ratingA;
-  const set = design?.conductors;
   if (!supported(ratingA) || (set && (set.material !== "cu" || set.sets !== 1))) return null;
   const settings = readBranchWireSettings(elements);
   const baseline = settings.copper[ratingA];
@@ -146,9 +148,10 @@ export function reviewBranchWire(model: ModelState, link: ServiceLink): WireRevi
   else if (actual !== baseline) issues.push(larger(actual, baseline) !== actual
     ? "Below project minimum. Check breaker protection and ampacity."
     : "Larger than project default. Confirm voltage drop, derating or equipment requirement.");
-  if (set?.groundRole === "ssbj") {
+  if (built.partial) issues.push("Incomplete wire record. Check the neutral and ground before resizing.");
+  if ((built.conductors ?? built.partial)?.groundRole === "ssbj") {
     issues.push("A supply-side bonding jumper is recorded. Verify the equipment grounding path separately.");
-  } else if (set && (!set.groundSize || larger(set.groundSize, actual) !== set.groundSize)) {
+  } else if (set && !built.partial && (!set.groundSize || larger(set.groundSize, actual) !== set.groundSize)) {
     issues.push("Verify equipment grounding path and proportional sizing.");
   }
   const source = elements[link.source.elementId];

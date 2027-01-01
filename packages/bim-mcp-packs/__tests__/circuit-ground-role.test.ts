@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { type Command, type ConductorSet, type ModelState } from "@permitzip/bim-kernel";
+import { withUpgradePolicy, type Command, type ConductorSet, type ModelState } from "@permitzip/bim-kernel";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
@@ -80,7 +80,7 @@ describe("the ground's role in circuit tool arguments", () => {
       electrical: { conductors: { sets: 1, phaseSize: "12", groundSize: "12", material: "cu" } },
     });
     const command = edit(feeders().head, "f-l1", { phase_size: "250", ground_size: "2" });
-    expect(command).toEqual({ type: "edit_service_link", linkId: "f-l1", electrical: { conductors: { sets: 1, phaseSize: "250", groundSize: "2", material: "cu" } } });
+    expect(command).toMatchObject({ type: "batch_edits", commands: [{ type: "edit_service_link", linkId: "f-l1", electrical: { conductors: { sets: 1, phaseSize: "250", groundSize: "2", material: "cu" } } }] });
   });
 });
 
@@ -89,18 +89,97 @@ describe("resizing a saved feeder", () => {
     const b = feeders();
     const command = edit(b.head, id, { phase_size: "250", ground_size: "1/0" });
     if (typeof command === "string") throw new Error(command);
+    expect(command).toMatchObject({ type: "batch_edits", expectedHeadRevision: b.head.revision });
     b.ok(command);
     expect(conductorsOf(b.head, id)).toMatchObject({ phaseSize: "250", groundSize: "1/0", groundRole: "ssbj" });
   });
 
   it("changes the role when asked to", () => {
-    expect(edit(feeders().head, "f-h1", { phase_size: "250", ground_size: "2", ground_role: "egc" })).toMatchObject({ electrical: { conductors: { groundRole: "egc" } } });
+    expect(edit(feeders().head, "f-h1", { phase_size: "250", ground_size: "2", ground_role: "egc" })).toMatchObject({ type: "batch_edits", commands: [{ electrical: { conductors: { groundRole: "egc" } } }] });
   });
 
   it("refuses new conductors that leave the jumper out, and still clears them all", () => {
     const model = feeders().head;
     expect(edit(model, "f-h1", { phase_size: "250" })).toMatch(/supply-side bonding jumper.*#2.*ground_size/);
-    expect(circuitCommand("bim_edit_circuit", { circuit_id: "f-h1", conductors: null }, "m", model)).toMatchObject({ electrical: { conductors: null } });
+    expect(circuitCommand("bim_edit_circuit", { circuit_id: "f-h1", conductors: null }, "m", model)).toMatchObject({
+      type: "batch_edits", expectedHeadRevision: model.revision, commands: [{ electrical: { conductors: null } }],
+    });
+  });
+
+  it("does not discard a damaged parallel set or its bonding jumper on resize", () => {
+    const b = feeders();
+    const conductors = { sets: 3, phaseSize: "350", groundSize: "1/0", groundRole: "ssbj" };
+    withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "f-h1", design: { electrical: { conductors } } }));
+    expect(edit(b.head, "f-h1", { phase_size: "350" })).toMatch(/unreadable/i);
+    expect(edit(b.head, "f-h1", { phase_size: "350", ground_size: "2", ground_role: "egc" })).toMatch(/unreadable/i);
+    const clear = circuitCommand("bim_edit_circuit", { circuit_id: "f-h1", conductors: null }, "m", b.head);
+    if (typeof clear === "string") throw new Error(clear);
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { conductors: jumper } });
+    expect(b.submit(clear)).toMatchObject({ ok: false, error: { code: "stale_base" } });
+    expect(conductorsOf(b.head, "f-h1")).toEqual(jumper);
+  });
+
+  it("keeps a phase-only type when a replacement cannot record no neutral", () => {
+    const b = referenceDistribution();
+    const phaseOnly = { ...plain, neutralCount: 0 };
+    b.ok(feederType("FP", phaseOnly));
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "FP" } });
+    const replacement = { phase_size: "350", ground_size: "2", ground_role: "egc" };
+    expect(edit(b.head, "f-h1", replacement)).toMatch(/no neutral/i);
+    expect(edit(b.head, "f-h1", { ...replacement, neutral_size: "1" })).toMatchObject({ type: "batch_edits", commands: [{ electrical: { conductors: { neutralSize: "1" } } }] });
+    expect(edit(b.head, "f-h1", replacement, { feeder_type: null })).toMatchObject({ type: "batch_edits", commands: [{ electrical: { feederType: null } }] });
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { conductors: plain } });
+    expect(edit(b.head, "f-h1", replacement)).toMatchObject({ type: "batch_edits" });
+  });
+
+  it("can change a damaged type without clearing a nonexistent override", () => {
+    const b = feeders();
+    const catalog = b.el("etype:feeder:FJ");
+    if (catalog.kind !== "service_catalog") throw new Error("Expected FJ");
+    // Damage a copy after creation, bypassing the catalog writer.
+    const broken = { ...catalog, entry: { ...catalog.entry } };
+    Reflect.set(broken.entry, "conductors", null);
+    const model = { ...b.head, elements: { ...b.head.elements, [catalog.id]: broken } };
+    const wire = { phase_size: "350", ground_size: "2", ground_role: "egc" };
+    expect(edit(model, "f-t1", wire)).toMatch(/feeder type/i);
+    expect(edit(model, "f-t1", wire, { feeder_type: "FE" })).toMatchObject({ type: "batch_edits" });
+    expect(edit(model, "f-t1", wire, { feeder_type: "F_NEW" })).toMatchObject({ type: "batch_edits" });
+    const unspecified = { phase_size: "250", ground_size: "2" };
+    expect(edit(model, "f-t1", unspecified, { feeder_type: null })).toMatch(/ground_role/);
+    for (const conductors of [unspecified, wire]) {
+      expect(circuitCommand("bim_create_circuit", {
+        source_id: "mdp", members: [], feeder_type: "FJ", conductors,
+      }, "m", model)).toMatch(/FJ is unreadable/);
+      expect(edit(model, "f-l1", conductors, { feeder_type: "FJ" })).toMatch(/FJ is unreadable/);
+    }
+  });
+
+  it("keeps a known bond when leaving a damaged feeder type and asks about an unreadable role", () => {
+    const b = feeders();
+    const catalog = b.el("etype:feeder:FJ");
+    if (catalog.kind !== "service_catalog") throw new Error("Expected FJ");
+    const damaged = (conductors: object) => {
+      const broken = { ...catalog, entry: { ...catalog.entry } };
+      Reflect.set(broken.entry, "conductors", conductors);
+      return { ...b.head, elements: { ...b.head.elements, [catalog.id]: broken } };
+    };
+    const wire = { phase_size: "250", ground_size: "2" };
+    const bond = damaged({ ...jumper, material: undefined });
+    expect(edit(bond, "f-t1", wire, { feeder_type: "FE" })).toMatch(/ground_role/);
+    expect(edit(bond, "f-t1", wire, { feeder_type: null })).toMatchObject({
+      commands: [{ electrical: { conductors: { groundRole: "ssbj" } } }],
+    });
+    const egc = damaged({ ...jumper, sets: 0, groundRole: "egc" });
+    expect(edit(egc, "f-t1", { phase_size: "250" }, { feeder_type: null })).toMatch(/ground_size/);
+    expect(edit(egc, "f-t1", wire, { feeder_type: null })).toMatchObject({
+      commands: [{ electrical: { conductors: { groundRole: "egc" } } }],
+    });
+    const legacy = damaged({ ...plain, groundSize: 4 });
+    expect(edit(legacy, "f-t1", { phase_size: "250" }, { feeder_type: null })).toMatch(/ground_size/);
+    expect(edit(legacy, "f-t1", wire, { feeder_type: null })).toMatchObject({ type: "batch_edits" });
+    const unknown = damaged({ ...jumper, groundRole: "future" });
+    expect(edit(unknown, "f-t1", wire, { feeder_type: null })).toMatch(/ground_role/);
+    expect(edit(unknown, "f-t1", { ...wire, ground_role: "egc" }, { feeder_type: "FE" })).toMatchObject({ type: "batch_edits" });
   });
 
   it("asks for the role when the new feeder type has another one", () => {
@@ -108,7 +187,7 @@ describe("resizing a saved feeder", () => {
     const wire = { phase_size: "250", ground_size: "2" };
     expect(edit(model, "f-h1", wire, { feeder_type: "FE" })).toMatch(/ground_role/);
     expect(edit(model, "f-l1", wire, { feeder_type: "FJ" })).toMatch(/ground_role/);
-    expect(edit(model, "f-h1", wire, { feeder_type: "FJ" })).toMatchObject({ electrical: { conductors: { groundRole: "ssbj" } } });
+    expect(edit(model, "f-h1", wire, { feeder_type: "FJ" })).toMatchObject({ type: "batch_edits", commands: [{ electrical: { conductors: { groundRole: "ssbj" } } }] });
   });
 
   it("asks for the role when it can't see the saved circuit", () => {
@@ -139,6 +218,17 @@ describe("through the tool server", () => {
     rmSync(dir, { recursive: true, force: true });
   });
   const call = async (name: string, args: object) => JSON.stringify(await client.callTool({ name, arguments: { project_id: PROJECT, model_id: "demo", ...args } }));
+
+  it("previews the current circuit on a clear and refuses a resize based on an old revision", async () => {
+    const tool = "bim_edit_circuit";
+    const args = { circuit_id: "f-h1", conductors: null };
+    expect(await call("bim_preview_circuit_edit", { tool, args })).toContain("circuit_now");
+    const before = await models.head("demo");
+    if (!before) throw new Error("expected the saved model");
+    expect(await call(tool, { ...args, base_revision: before.revision - 1,
+      conductors: { phase_size: "250", ground_size: "2" } })).toContain("out of date");
+    expect((await models.head("demo"))?.revision).toBe(before.revision);
+  });
 
   it("previews and saves a resize with the jumper kept", async () => {
     const args = { circuit_id: "f-h1", conductors: { phase_size: "250", ground_size: "2" } };

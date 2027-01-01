@@ -7,8 +7,8 @@
  * with the NEC 2023 pack. Every connected, demand, sizing and per-phase figure
  * and every capacity limit is worked by hand below, independent of the code.
  */
-import { ELECTRICAL_LOAD_CLASSES } from "@permitzip/bim-kernel";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, type ElectricalNodeReport, LOAD_CLASSES, necElectricalRules } from "@permitzip/bim-pack-electrical";
+import { ELECTRICAL_LOAD_CLASSES, readModelSnapshot, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, type ElectricalNodeReport, LOAD_CLASSES, necElectricalRules, spareCapacityReading } from "@permitzip/bim-pack-electrical";
 import { resolveNecEdition } from "@permitzip/bim-calc";
 import { Building, referenceBuilding } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -133,6 +133,67 @@ describe("E1 acceptance: the reference building under NEC 2023", () => {
     expect(wire).toMatchObject({ limitA: 180, limitedBy: { kind: "feeder_conductors" } });
     expect(wire.limitedBy?.description).toBe("its feeder conductors (#4/0 AL, 180 A: 180 A for #4/0 Al at 75°C terminations)");
     expect(wire.limitedBy?.cite).toContain("NEC 2023 Table 310.16, aluminum 90°C column");
+  });
+
+  it("checks a known phase limit despite ground damage and withholds spare amps when phases are unreadable", () => {
+    const c = new Building();
+    c.head = b.head;
+    const read = (conductors: unknown, ratingA = 200) => {
+      withUpgradePolicy(() => true, () => c.ok({ type: "edit_service_link", linkId: "f-h1",
+        design: { electrical: { ratingA, conductors } } }));
+      return report(engine, c, "h1");
+    };
+    // H1 needs 80.74 A. A missing ground size cannot hide a 65 A phase limit.
+    const phase = read({ sets: 1, phaseSize: "6", material: "cu", groundRole: "egc" });
+    expect(phase.supplyFrom?.conductors).toBeNull();
+    expect(phase.capacity).toMatchObject({ limitA: 65, limitedBy: { kind: "feeder_conductors" } });
+    expect(phase.findings.map(f => f.kind)).toContain("overloaded");
+    // Without an ampacity table the intact phase record leaves the
+    // equipment limits available even if the ground is missing.
+    const connected = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    read({ sets: 1, phaseSize: "4/0", material: "cu", groundRole: "egc" });
+    expect(report(connected, c, "h1").capacity.limitA).toBe(200);
+    const invalid = read({ sets: 1, phaseSize: "6 kcmil", material: "cu" });
+    expect(invalid.capacity).toMatchObject({ limitA: null, headroomA: null, unverifiedConductors: true });
+    expect(spareCapacityReading(invalid.capacity).text).toMatch(/conductor/i);
+    const damaged = { sets: 1, phaseSize: "6" };
+    const unknown = read(damaged);
+    expect(report(connected, c, "h1").capacity.headroomA).toBeNull();
+    expect(unknown.capacity).toMatchObject({ limitA: null, headroomA: null });
+    expect(unknown.capacity.reason).toMatch(/conductor/i);
+    expect(unknown.sizingA).toBeCloseTo(67_125 / V480, 6);
+    expect(read(damaged, 60).findings.map(f => f.kind)).toContain("overloaded");
+    withUpgradePolicy(() => true, () => c.ok({ type: "edit_service_link", linkId: "f-t1",
+      design: { electrical: { ratingA: 100, conductors: damaged } } }));
+    expect(report(engine, c, "l1").capacity).toMatchObject({
+      limitA: null, headroomA: null, reason: expect.stringMatching(/conductor/i),
+    });
+  });
+
+  it("validates a catalog inventory after a reset without hiding known phase limits", () => {
+    const c = new Building();
+    c.head = b.head;
+    const entry = {
+      type: "feeder_type", mark: "F225", poles: 3, ratingA: 225, description: "", insulation: "THHN",
+      conduit: null, conduitBelowGrade: null, conductors: { sets: 1, phaseSize: "4/0", material: "cu" },
+    } as const;
+    c.ok({ type: "save_catalog_entry", entry });
+    c.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { conductors: entry.conductors } });
+    const read = (conductors: unknown) => {
+      const model = new Building();
+      const file = JSON.stringify(c.head, (_key, value) => value?.type === "feeder_type" ? { ...value, conductors } : value);
+      model.head = readModelSnapshot(file, "damaged feeder catalog");
+      model.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { conductors: null } });
+      return report(engine, model, "h1");
+    };
+    for (const set of [{ ...entry.conductors, sets: 0 }, null]) {
+      const h1 = read(set);
+      expect(h1.capacity).toMatchObject({ headroomA: null, unverifiedConductors: true });
+      expect(h1.supplyFrom?.conductors).toBeNull();
+    }
+    const damagedGround = read({ ...entry.conductors, phaseSize: "6", groundRole: "ssbj" });
+    expect(damagedGround.capacity.limitA).toBe(65);
+    expect(damagedGround.findings.map(f => f.kind)).toContain("overloaded");
   });
 
   it("an overloaded transformer is a finding at it and at the panel it feeds, and blocks nothing", () => {

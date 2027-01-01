@@ -428,16 +428,16 @@ function nodeAt(elements: ModelElements, partId: string, memo: Map<string, Model
   const derivedLen = explicitLen === undefined && mode !== "explicit" ? estimatedFeederLengthFt(elements, feeder.source.elementId, partId, mode) : null;
   const lengthFt = explicitLen ?? derivedLen ?? undefined;
   const lengthNote = derivedLen !== null ? ` (estimated ${mode === "manhattan" ? "X+Y+Z" : "shortest 3D"})` : "";
-  const conductors = stepConductors.safeParse(construction.conductors).data;
+  const conductors = stepConductors.safeParse(construction.conductors ?? construction.partial).data;
   const size = conductors ? parseConductorSize(conductors.phaseSize) : null;
   if (lengthFt === undefined || !conductors || !size) {
-    const missing = lengthFt === undefined ? "no length" : construction.conductors && !conductors ? "incomplete conductors" : "no conductor size";
+    const missing = lengthFt === undefined ? "no length" : construction.conductorsFrom && !conductors ? "incomplete conductors" : "no conductor size";
     trail.push(`Feeder ${feederName}: ${missing}, taken as 0 ft, so ${info.name} sees all ${amps(startA)} (the most it could)`);
     chain.push(`${missing} (0 ft)`);
     return done(startA, trail, null, chain);
   }
   const material = conductors.material === "al" ? "aluminum" : "copper";
-  const rw = racewayOf(construction.feederType?.conduit?.type);
+  const rw = racewayOf((construction.feederType ?? construction.damagedType)?.conduit?.type);
   const step = conductorFaultStep(startA, { lengthFt, size, material, raceway: rw.raceway, sets: conductors.sets, voltageV, phases });
   if (!step) return done(null, trail, `There is no C value for ${sizeLabel(size)} ${material} in ${rw.raceway} raceway, so ${feederName} can't be calculated`);
   const displayLen = Math.round(lengthFt * 10) / 10;

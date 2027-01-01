@@ -202,11 +202,11 @@ From an add-on.
 | `electrical.load_evidence` | warning | 1 | `default`, `issue` | none | Verify missing device and feeder loads before issue |
 | `conduit-bend-radius` | error | 1 | `default`, `issue` | none | Conduit or SE cable bend radius below minimum or unverifiable |
 | `conduit-size-unlisted` | warning | 1 | `default`, `issue` | none | Conduit or SE cable segment uses an unlisted trade size |
-| `conduit-fill` | warning | 1 | `default`, `issue` | none | Assigned conduit exceeds its fill limit or cannot be verified |
-| `conduit-ampacity-adjustment` | warning | 1 | `default`, `issue` | none | Assigned conduit needs conductor adjustment or neutral review |
+| `conduit-fill` | warning | 2 | `default`, `issue` | none | Assigned conduit exceeds its fill limit or cannot be verified |
+| `conduit-ampacity-adjustment` | warning | 2 | `default`, `issue` | none | Assigned conduit needs conductor adjustment or neutral review |
 | `load-voltage-mismatch` | warning | 1 | `default`, `issue` | none | A power load whose panel can't serve its voltage or poles |
-| `feeder-raceway` | warning | 1 | `default`, `issue` | [`minimumTradeSizeIn`](#feeder-raceway) | Feeder raceway missing, inconsistent with the schedule or unverified |
-| `branch-wire-review` | warning | 1 | `default`, `issue` | none | Branch conductors differ from project defaults or exceed the voltage drop target |
+| `feeder-raceway` | warning | 2 | `default`, `issue` | [`minimumTradeSizeIn`](#feeder-raceway) | Feeder raceway missing, inconsistent with the schedule or unverified |
+| `branch-wire-review` | warning | 2 | `default`, `issue` | none | Branch conductors differ from project defaults or exceed the voltage drop target |
 | `fire-alarm-connectivity` | warning | 1 | `default`, `issue` | none | A fire-alarm device with no circuit, an empty or broken circuit, a missing panel or type, or a device on a circuit type it does not accept. Model integrity only: no spacing, capacity or code check |
 | `photometrics-normal-illuminance` | warning | 2 | `default`, `issue` | none | Space normal illuminance or LPD fails IES / ASHRAE 90.1 target |
 | `photometrics-egress-compliance` | error | 2 | `default`, `issue` | none | Egress path fails NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency lighting criteria |

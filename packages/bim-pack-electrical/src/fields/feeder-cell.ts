@@ -1,6 +1,6 @@
 import { parseConductorSize } from "@permitzip/bim-calc";
 import { catalogKey, type BimElement, type Command } from "@permitzip/bim-kernel";
-import { feederSizeToken, feederTypeOf, feederTypeSchema, racewayText, type FeederRaceway, type FeederTypeEntry } from "../catalog/feeder-types";
+import { feederSizeToken, feederTypeOf, feederTypeSchema, storedFeederType, racewayText, type FeederRaceway, type FeederTypeEntry } from "../catalog/feeder-types";
 import { scheduleConductorText } from "./electrical-resolver";
 import { feederTypeByMark } from "./feeder-types";
 
@@ -92,7 +92,7 @@ export function feederCellEdit(elements: Readonly<Record<string, BimElement>>, m
       return issue ? `${issue.path.join(".")}: ${issue.message}` : `Feeder type ${entry.mark} can't be saved with that value.`;
     }
     const renaming = catalogKey(parsed.data.mark) !== catalogKey(entry.mark);
-    if (renaming && (feederTypeOf(elements, parsed.data.mark) || feederTypeByMark(elements, parsed.data.mark))) {
+    if (renaming && (storedFeederType(elements, parsed.data.mark) || feederTypeByMark(elements, parsed.data.mark))) {
       return `Feeder mark ${parsed.data.mark} is already in use. Choose another mark.`;
     }
     return { type: "save_catalog_entry", entry: parsed.data, ...(renaming ? { replaces: entry.mark } : {}) };

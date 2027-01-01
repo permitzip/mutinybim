@@ -1,7 +1,7 @@
 import { parseConductorSize } from "@permitzip/bim-calc";
 import { catalogKey, elementValues, type BimElement, type ElementId, type ConductorSet } from "@permitzip/bim-kernel";
 import { defineExtensionPoint, activePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
-import { electricalLinkDesign } from "../catalog/feeder-types";
+import { electricalLinkDesign, unreadableConductorOverride, type FeederTypeScheduleRecord } from "../catalog/feeder-types";
 
 /**
  * Feeder types (F225, F100T…) as schedules and tags read them.
@@ -21,6 +21,7 @@ export interface FeederTypeRecord {
   readonly mark: string;
   readonly description?: string;
   readonly conductors?: ConductorSet;
+  readonly partialConductors?: FeederTypeScheduleRecord["partialConductors"];
   /** Raceway as written ("2-1/2\" PVC"). */
   readonly conduitBelowGrade?: string;
   readonly conduitAboveGrade?: string;
@@ -94,8 +95,10 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
     // Missing on one link is not evidence that another link's inventory
     // applies to both. All missing is still an ordinary unspecified row.
     const inventory = electrical?.conductors ?? undefined;
-    if (!inventory) row.missing = true;
-    else if (!row.conductors) row.conductors = inventory;
+    if (!inventory) {
+      row.missing = true;
+      if (unreadableConductorOverride(el)) row.conflict = true;
+    } else if (!row.conductors) row.conductors = inventory;
     else if (!row.conflict && !sameConductors(row.conductors, inventory)) row.conflict = true;
     used.set(key, row);
   }
@@ -109,8 +112,8 @@ export function feederTypeRows(elements: Elements): readonly FeederTypeRow[] {
   }
   for (const [key, u] of used) {
     if (seen.has(key)) continue;
-    const inventory = u.conflict ? { conflictingConductors: true }
-      : !u.conductors ? {}
+    const inventory = !u.conductors ? {}
+      : u.conflict ? { conflictingConductors: true }
       : u.missing ? { conflictingConductors: true, suggestedConductors: u.conductors }
       : { conductors: u.conductors };
     rows.push({ mark: u.mark, ...inventory, feederIds: u.ids, from: "feeders" });

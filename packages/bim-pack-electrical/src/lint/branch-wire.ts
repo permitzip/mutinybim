@@ -6,9 +6,9 @@ import { atOf } from "./electrical";
 
 /** Keep missing inputs in the review dialog. Surface actionable departures as warnings. */
 export const branchWireRule: RuleDef = {
-  id: "branch-wire-review", version: 1, pack: "electrical", severity: "warning",
+  id: "branch-wire-review", version: 2, pack: "electrical", severity: "warning",
   title: "Branch conductors differ from project defaults or exceed the voltage drop target",
-  scope: "element", kinds: ["service_link"], reads: ["determination", "part", "part_type"],
+  scope: "element", kinds: ["service_link"], reads: ["determination", "part", "part_type", "service_catalog"],
   partialModelReadIssue(_model, scope) {
     return scope.complete ? null : "Check branch wire defaults and connected loads with reads.all set to true.";
   },

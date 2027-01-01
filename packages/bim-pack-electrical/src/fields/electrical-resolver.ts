@@ -3,7 +3,7 @@ import { projectBranchMinimum } from "../circuiting/wire-settings";
 import { faultCurrentKA } from "../calc/fault-current";
 import { equipmentRole } from "../connections/equipment-role";
 import { hasIncompleteLoad } from "../connections/engine";
-import { electricalLinkDesign, feederSizeToken, linkConstruction } from "../catalog/feeder-types";
+import { electricalLinkDesign, feederSizeToken, linkConstruction, unreadableConductorOverride } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, paperLengthText, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
 import { circuitThroughHost, deviceSupplyLink } from "../connections/host-supply";
 import { circuitLoadClassOverride, electricalLoadOf } from "../connections/loads";
@@ -224,7 +224,7 @@ export function oneLineConductorText(c: ConductorSet, hots: number): string {
 function supplyConductorText(elements: Elements, link: ServiceLink): string {
   const built = linkConstruction(elements, link);
   if (!built.conductors) return "";
-  return printedConductors(built.conductors, link.source.positions.length || built.feederType?.poles || 3);
+  return printedConductors(built.conductors, link.source.positions.length || (built.feederType ?? built.damagedType)?.poles || 3);
 }
 
 interface Supply {
@@ -283,8 +283,10 @@ function supplyField(elements: Elements, part: PartInstance, rest: string): Fiel
       return e?.feederType ?? null;
     case "conductors":
       return supplyConductorText(elements, link) || null;
-    case "sets":
-      return linkConstruction(elements, link).conductors?.sets ?? null;
+    case "sets": {
+      const { conductors, partial } = linkConstruction(elements, link);
+      return (conductors ?? partial)?.sets ?? null;
+    }
     case "length_ft":
       return e?.lengthFt ?? null;
     case "text": {
@@ -523,11 +525,12 @@ function linkLoadVa(elements: Elements, link: ServiceLink, opts: FieldOptions): 
 /** Prefer the link override, then the assigned feeder type, then a breaker minimum. */
 function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOptions): { readonly set: ConductorSet; readonly fromType: boolean } | null {
   const design = electricalLinkDesign(link);
-  if (!design?.conductors && isSpareBranch(link)) return null;
   const built = linkConstruction(elements, link);
+  if (built.conductorsFrom === "unreadable") return null;
   if (built.conductors) {
     return { set: built.conductors, fromType: built.conductorsFrom === "feeder_type" };
   }
+  if (isSpareBranch(link)) return null;
   const rating = design?.ratingA;
   const rules = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.rules;
   if (rating === undefined || !rules.conductorsFor) return null;
@@ -576,15 +579,15 @@ function linkField(elements: Elements, link: ServiceLink, field: string, opts: F
       return { text: scheduleConductorText(c.set, p, neutral) };
     }
     case "wire_size": {
-      const c = linkConductors(elements, link, opts);
-      return c ? { text: `#${feederSizeToken(c.set.phaseSize)}` } : EMPTY;
+      const size = linkConstruction(elements, link).partial?.phaseSize ?? linkConductors(elements, link, opts)?.set.phaseSize;
+      return size ? { text: `#${feederSizeToken(size)}` } : EMPTY;
     }
     case "material": {
-      const c = linkConductors(elements, link, opts);
-      return c ? { text: c.set.material.toUpperCase() } : EMPTY;
+      const material = linkConstruction(elements, link).partial?.material ?? linkConductors(elements, link, opts)?.set.material;
+      return material ? { text: material.toUpperCase() } : EMPTY;
     }
     case "conductors_chosen":
-      return { text: e?.conductors ? "yes" : "" };
+      return { text: e?.conductors || unreadableConductorOverride(link) ? "yes" : "" };
     case "length":
       return e?.lengthFt !== undefined ? numbered(`${n0(e.lengthFt)}'`, e.lengthFt) : EMPTY;
     case "type":
@@ -726,7 +729,7 @@ function loadField(elements: Elements, part: PartInstance, field: string): Field
 /** A mark can be assigned before it has a catalog record. Count only
  * the feeders on this row, and never guess three poles for a mixed mark. */
 export function feederRowPoles(elements: Elements, row: FeederTypeRow): number | null {
-  if (row.poles !== undefined) return row.poles;
+  if (row.from === "catalog") return row.poles ?? null;
   let poles: number | null = null;
   for (const id of row.feederIds) {
     const link = elements[id];
@@ -739,6 +742,7 @@ export function feederRowPoles(elements: Elements, row: FeederTypeRow): number |
 }
 
 function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldValue {
+  const wire = r.conductors ?? r.partialConductors;
   switch (field) {
     case "mark":
     case "name":
@@ -749,16 +753,17 @@ function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldV
     case "conductors":
     case "conductors_bracketed": {
       if (r.conflictingConductors) return { text: "Check feeder conductors" };
-      if (!r.conductors) return EMPTY;
+      if (!wire) return EMPTY;
       const poles = feederRowPoles(elements, r);
-      return { text: poles === null ? "Check feeder poles" : scheduleConductorText(r.conductors, poles, Boolean(r.conductors.neutralSize), field === "conductors_bracketed") };
+      if (poles === null) return { text: "Check feeder poles" };
+      return r.conductors ? { text: scheduleConductorText(r.conductors, poles, Boolean(r.conductors.neutralSize), field === "conductors_bracketed") } : EMPTY;
     }
     case "material":
-      return r.conductors ? { text: r.conductors.material.toUpperCase() } : EMPTY;
+      return wire?.material ? { text: wire.material.toUpperCase() } : EMPTY;
     case "sets":
-      return r.conductors ? numbered(String(r.conductors.sets), r.conductors.sets) : EMPTY;
+      return wire?.sets ? numbered(String(wire.sets), wire.sets) : EMPTY;
     case "ground":
-      return r.conductors?.groundSize ? { text: `#${feederSizeToken(r.conductors.groundSize)}` } : EMPTY;
+      return wire?.groundSize ? { text: `#${feederSizeToken(wire.groundSize)}` } : EMPTY;
     case "conduit_below_grade":
       return { text: r.conduitBelowGrade ?? "" };
     case "conduit_above_grade":

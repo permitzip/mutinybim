@@ -161,7 +161,7 @@ export const conduitRules: readonly RuleDef[] = [
   },
   {
     id: "conduit-fill",
-    version: 1,
+    version: 2,
     pack: "electrical",
     severity: "warning",
     title: "Assigned conduit exceeds its fill limit or cannot be verified",
@@ -187,7 +187,7 @@ export const conduitRules: readonly RuleDef[] = [
   },
   {
     id: "conduit-ampacity-adjustment",
-    version: 1,
+    version: 2,
     pack: "electrical",
     severity: "warning",
     title: "Assigned conduit needs conductor adjustment or neutral review",

@@ -1,7 +1,7 @@
 import { elementsOfKind, isLiveElement, type BimElement, type ElementId, type ModelState, type PartInstance, combineNode, catalogElementId, linkAdapterId, serviceLinkName, type ConductorSet, type ServiceLink, rotatesPhases, rotationCounts, typicalMultiplier, loadIndexOf, partsHostedOnParts } from "@permitzip/bim-kernel";
 import { supplyStandardRecordId } from "../catalog/supply-standard";
 import { branchRefusal, electricalAdapter } from "./adapter";
-import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
+import { electricalLinkDesign, linkConstruction, phaseConductors, type LinkConstruction } from "../catalog/feeder-types";
 import { acrossFeeder, demandLoads, EMPTY_INVENTORY, inventoryMonoid, memberInventory, scaleInventory, type Inventory } from "./inventory";
 import { electricalLoadOf, isDemolished, type MemberLoad } from "./loads";
 import { hostedOnMembersKey, loadsThroughHost } from "./host-supply";
@@ -607,8 +607,10 @@ export function hasIncompleteLoad(report: ElectricalNodeReport): boolean {
 }
 
 export interface CapacityResult {
-  /** Missing load evidence here or on a supplying board prevents a spare-capacity estimate. */
+  /** Missing load or feeder evidence here or on a supplying board prevents a spare-capacity estimate. */
   readonly incomplete?: true;
+  /** A damaged feeder here or upstream has no verified phase ampacity. */
+  readonly unverifiedConductors?: true;
   /** Where the evidence is missing: on this board's circuits, below them, or elsewhere on its supply. */
   readonly missing?: readonly MissingLoad[];
   readonly limitA: number | null;
@@ -661,6 +663,7 @@ interface Supply {
   readonly source: PartInstance;
   readonly sourceInfo: DistributionInfo;
   readonly supply: SupplyFrom;
+  readonly construction: LinkConstruction;
 }
 
 function integralDevice(info: DistributionInfo): "breaker" | "fuses" {
@@ -739,6 +742,7 @@ function supplyOf(elements: Elements, part: PartInstance, info: DistributionInfo
     link,
     source,
     sourceInfo,
+    construction: built,
     supply: { linkId: link.id, sourceId: source.id, sourceName: sourceInfo.name, name: serviceLinkName(elements, link), positions: link.source.positions, ratingA, poles, conductors: built.conductors, feederType, text },
   };
 }
@@ -759,7 +763,7 @@ function capacityOf(rules: ElectricalRules, part: PartInstance, info: Distributi
     const { source, sourceInfo } = s;
     const rating = s.supply.ratingA;
     if (rating !== null) limits.push({ kind: "feeding_breaker", amps: rating * supplyToOutput, description: `the ${amps(rating)} breaker in ${sourceInfo.name} that feeds it${supplyToOutput !== 1 ? ` (${amps(rating)} at ${voltageSystemLabel(info.supply)})` : ""}`, at: source.id, cite: [] });
-    const c = s.supply.conductors;
+    const c = phaseConductors(s.construction);
     const amp = c ? rules.conductorAmpacity(c, rating) : null;
     if (c && amp) {
       limits.push({ kind: "feeder_conductors", amps: amp.amps * supplyToOutput, description: `its feeder conductors (${c.sets > 1 ? `${c.sets} sets of ` : ""}#${c.phaseSize} ${c.material.toUpperCase()}, ${amps(amp.amps)}: ${amp.basis})`, at: source.id, cite: amp.cite });
@@ -831,11 +835,15 @@ function findingsOf(elements: Elements, part: PartInstance, info: DistributionIn
     out.push({ kind: "breaker_above_bus", severity: "warning", message: `${info.name}'s ${amps(info.busA)} bus is fed by a ${amps(supply.ratingA)} breaker in ${supply.sourceName}, larger than the bus it protects`, elementIds: [part.id, supply.linkId] });
   }
   if (s) {
-    const built = linkConstruction(elements, s.link);
-    if (built.missingFeederType) {
+    const built = s.construction;
+    if (built.unreadableFeederType) {
+      out.push({ kind: "missing_feeder_type", severity: "warning", message: `${supply?.name ?? info.name} names feeder type ${built.unreadableFeederType}, which cannot be read. Check the stored feeder type.`, elementIds: [s.link.id] });
+    } else if (built.missingFeederType) {
       out.push({ kind: "missing_feeder_type", severity: "warning", message: `${supply?.name ?? info.name} names feeder type ${built.missingFeederType}, which isn't in the project's feeder types; add it or pick another`, elementIds: [s.link.id] });
-    } else if (built.feederType && supply?.ratingA !== null && supply?.ratingA !== undefined && built.feederType.ratingA !== supply.ratingA) {
-      out.push({ kind: "feeder_type_mismatch", severity: "warning", message: `${supply.name} has a ${amps(supply.ratingA)} breaker but feeder type ${built.feederType.mark} is for ${amps(built.feederType.ratingA)}; change the breaker or the feeder type`, elementIds: [s.link.id] });
+    }
+    const rated = built.feederType ?? built.damagedType;
+    if (rated?.ratingA !== undefined && supply?.ratingA !== null && supply?.ratingA !== undefined && rated.ratingA !== supply.ratingA) {
+      out.push({ kind: "feeder_type_mismatch", severity: "warning", message: `${supply.name} has a ${amps(supply.ratingA)} breaker but feeder type ${rated.mark} is for ${amps(rated.ratingA)}; change the breaker or the feeder type`, elementIds: [s.link.id] });
     }
   }
   const typed = fedFromTextMismatch(elements, part.id);
@@ -920,9 +928,21 @@ function buildNodeReport(engine: ElectricalLoadEngine, cache: Map<string, Report
   // Keep physical limits for overload checks but never advertise their spare amps.
   const incomplete = up?.capacity.incomplete || incompleteLoad(loads, s !== null);
   const missing = incomplete ? missingFor(loads, s, up) : [];
-  const capacity: CapacityResult = incomplete ? {
+  // Connected-only reports have no ampacity tables. Under NEC rules a
+  // recorded size may still be unusable, even if its record is well formed.
+  const checkWire = s && (engine.rules.necEdition
+    ? s.construction.conductorsFrom !== null
+    : s.construction.conductorsFrom === "unreadable" && !phaseConductors(s.construction));
+  const unverifiedWire = up?.capacity.unverifiedConductors ||
+    (checkWire && !physical.limits.some(l => l.kind === "feeder_conductors"));
+  const capacity: CapacityResult = incomplete || unverifiedWire ? {
     ...physical, incomplete: true, missing, limitA: null, limitedBy: null, headroomA: null,
-    reason: ["Verify the missing loads on this board or its supply before using spare capacity", ...(missing.length > 0 ? [missingLoadText(missing)] : [])].join(". "),
+    ...(unverifiedWire && { unverifiedConductors: true }),
+    reason: [
+      ...(unverifiedWire ? ["Verify the feeder conductors on this board or its supply before using spare capacity"] : []),
+      ...(!unverifiedWire || missing.length ? ["Verify the missing loads on this board or its supply before using spare capacity"] : []),
+      ...(missing.length ? [missingLoadText(missing)] : []),
+    ].join(". "),
   } : physical;
   const supply = s?.supply ?? null;
   const report: ElectricalNodeReport = {

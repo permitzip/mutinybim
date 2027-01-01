@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { installFirstPartyAddOns } from '@permitzip/bim-first-party'
-import { builtinFormTemplate, evaluateFormSchedule } from '@permitzip/bim-kernel'
+import { builtinFormTemplate, evaluateFormSchedule, withUpgradePolicy, type Command } from '@permitzip/bim-kernel'
 import { connectedLoadsOnly, electricalLinkDesign, ElectricalLoadEngine } from '@permitzip/bim-pack-electrical'
 import { referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { EditCircuitDialog } from '../src/editor/electrical/EditCircuitDialog'
@@ -49,6 +49,93 @@ test('Edit circuit saves the voltage-drop ground, prints it on the panel and can
   await choose('Default for the breaker')
   expect(wire()?.conductors).toBeUndefined()
   expect(row()).toContain('2#12, #12 G')
+})
+
+test('Edit circuit preserves unreadable wire on a description edit and clears it only by choice', async () => {
+  const { b, row } = model()
+  const conductors = { phaseSize: '10', sets: 1 }
+  withUpgradePolicy(() => true, () => b.ok({ type: 'edit_service_link', linkId: 'branch', design: { electrical: { ratingA: 20, conductors } } }))
+  let pending = false
+  const close = jest.fn()
+  const open = () => render(<EditCircuitDialog model={b.head} linkId="branch" submit={cmd => {
+    if (pending) return 'Your last change is still saving. Try again in a moment.'
+    withUpgradePolicy(() => true, () => b.ok(cmd))
+    return null
+  }} onClose={close} />)
+  const dialog = open()
+  expect(screen.getByLabelText('Wire')).toHaveTextContent('Unreadable conductors')
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Kitchen' } })
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  expect(b.el('branch')).toMatchObject({ description: 'Kitchen', design: { electrical: { conductors } } })
+  dialog.unmount()
+  open()
+  fireEvent.click(screen.getByLabelText('Wire'))
+  fireEvent.keyDown(await screen.findByRole('option', { name: 'Default for the breaker' }), { key: 'Enter' })
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Island' } })
+  pending = true
+  close.mockClear()
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  expect(close).not.toHaveBeenCalled()
+  expect(screen.getByText(/still saving/)).toBeVisible()
+  pending = false
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  expect(b.el('branch')).toMatchObject({ description: 'Island' })
+  expect(b.el('branch')).not.toHaveProperty('design.electrical.conductors')
+  expect(row()).toContain('2#12, #12 G')
+})
+
+test('Take off preserves a pending breaker edit on the same circuit', () => {
+  const { b, wire } = model()
+  b.place('second', 'receptacle', { voltage: 120, load_va: 180 })
+  b.ok({ type: 'add_link_members', linkId: 'branch', members: [{ elementId: 'second' }] })
+  const panel = () => <EditCircuitDialog model={b.head} linkId="branch" submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} />
+  const { rerender } = render(panel())
+  fireEvent.change(screen.getByLabelText('Breaker (A)'), { target: { value: '30' } })
+  fireEvent.click(screen.getByRole('button', { name: /Take second off/i }))
+  rerender(panel())
+  expect(screen.getByLabelText('Breaker (A)')).toHaveValue('30')
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  expect(wire()?.ratingA).toBe(30)
+  expect(b.el('branch')).toMatchObject({ members: [{ elementId: 'outlet' }] })
+})
+
+test('a length draft stays editable when Take off leaves a spare', () => {
+  const { b, wire } = model()
+  const panel = () => <EditCircuitDialog model={b.head} linkId="branch" submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} />
+  const { rerender } = render(panel())
+  const length = () => screen.getByLabelText('One-way length (ft)')
+  fireEvent.change(length(), { target: { value: '-1' } })
+  fireEvent.click(screen.getByRole('button', { name: /Take .* off/i }))
+  rerender(panel())
+  expect(b.el('branch')).toMatchObject({ members: [] })
+  expect(length()).toHaveValue('-1')
+  expect(screen.getByTestId('edit-circuit-save')).toBeDisabled()
+  fireEvent.change(length(), { target: { value: '50' } })
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  expect(wire()?.lengthFt).toBe(50)
+})
+
+test.each(['reset', 'breaker change'])('a %s in transit cannot erase a repair made before it reaches the authority', async action => {
+  const { b, wire } = model(60, '2', '8')
+  const broken = { phaseSize: '10', sets: 1 }
+  if (action === 'reset') withUpgradePolicy(() => true, () => b.ok({ type: 'edit_service_link', linkId: 'branch', design: { electrical: { ratingA: 20, conductors: broken } } }))
+  const sent: Command[] = []
+  render(<EditCircuitDialog model={b.head} linkId="branch" submit={cmd => { sent.push(cmd); return null }} onClose={() => undefined} />)
+  if (action === 'reset') {
+    fireEvent.click(screen.getByLabelText('Wire'))
+    fireEvent.keyDown(await screen.findByRole('option', { name: 'Default for the breaker' }), { key: 'Enter' })
+  } else {
+    fireEvent.change(screen.getByLabelText('Breaker (A)'), { target: { value: '20' } })
+  }
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  const edit = sent[0]
+  if (!edit) throw new Error('Expected wire edit')
+  const repaired = { ...broken, material: 'cu' } as const
+  b.ok({ type: 'edit_service_link', linkId: 'branch', electrical: { conductors: repaired } })
+  const before = b.head
+  expect(b.submit(edit)).toMatchObject({ ok: false, error: { code: 'stale_base' } })
+  expect(b.head).toBe(before)
+  expect(wire()?.conductors).toEqual(repaired)
 })
 
 test('a breaker-only edit rechecks a manual set and saves the new ground in the same edit', () => {

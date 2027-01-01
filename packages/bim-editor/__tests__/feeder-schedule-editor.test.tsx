@@ -1,11 +1,12 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { buildSheetSceneFor, builtinFormTemplate, type Command } from '@permitzip/bim-kernel'
+import { buildSheetSceneFor, builtinFormTemplate, readModelSnapshot, withUpgradePolicy, type Command } from '@permitzip/bim-kernel'
 import { necEdition } from '@permitzip/bim-calc'
+import { ElectricalTypesDialog } from '../src/editor/electrical/ElectricalTypesDialog'
 import { EditCircuitDialog } from '../src/editor/electrical/EditCircuitDialog'
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, feederTypeOf, type FeederTypeEntry } from '@permitzip/bim-pack-electrical'
-import { Building, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
+import { CONNECTED_LOAD_ONLY, electricalLinkDesign, ElectricalLoadEngine, feederTypeOf, type FeederTypeEntry } from '@permitzip/bim-pack-electrical'
+import { Building, referenceBuilding, referenceDistribution } from '../../bim-kernel/__tests__/fixtures/electrical-building'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 import { useElectricalWorkflow } from '../src/editor/electrical/use-electrical-workflow'
@@ -152,6 +153,116 @@ test('a filtered single-feeder row with no mark column opens its own custom race
   expect(feederTypeOf(b.head.elements, 'F225')).toEqual({ ...entry, conductors: { ...type.conductors, sets: 2 } })
 })
 
+test('a text rating stays editable and an unused type with unknown metadata can still be deleted', () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, mark: 'UNUSED' } })
+  b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) => {
+    if (value?.type !== 'feeder_type') return value
+    return value.mark === 'UNUSED' ? { ...value, basis: { ...value.basis, source: 'future' } } : { ...value, ratingA: '225' }
+  }), 'damaged metadata')
+  render(<ElectricalTypesDialog model={b.head} canEdit editBlocked={null} initialTab="feeder" engine={new ElectricalLoadEngine(CONNECTED_LOAD_ONLY)}
+    edition={null} submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} onApplyTemplate={() => undefined} selectedDevices={[]} />)
+  fireEvent.click(screen.getByLabelText('Edit F225'))
+  expect(screen.getByLabelText('Breaker (A)')).toHaveValue('225')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'F225')).toEqual(type)
+  fireEvent.click(screen.getByLabelText('Delete feeder type UNUSED'))
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  expect(b.head.elements['etype:feeder:UNUSED']).toBeUndefined()
+})
+
+test.each(['ground', 'neutral', 'conflict', 'size', 'whole', 'count', 'single'])('repair does not silently drop wire data on a description edit (%s)', async which => {
+  const b = which === 'single' ? new Building() : referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  const damage = which === 'ground' ? { groundSize: 4 } : which === 'size' ? { neutralSize: 10 }
+    : which === 'single' ? { neutralCount: 0, neutralSize: undefined }
+    : { neutralCount: which === 'count' ? 2 : 0, neutralSize: which === 'neutral' ? 10 : '10' }
+  b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) => value?.type === 'feeder_type'
+    ? { ...value, poles: which === 'single' ? 1 : value.poles, conductors: which === 'whole' ? null : { ...value.conductors, ...damage } } : value), 'damaged wire')
+  render(<ElectricalTypesDialog model={b.head} canEdit editBlocked={null} initialTab="feeder" engine={new ElectricalLoadEngine(CONNECTED_LOAD_ONLY)}
+    edition={null} submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} onApplyTemplate={() => undefined} selectedDevices={[]} />)
+  fireEvent.click(screen.getByLabelText('Edit F225'))
+  change('Description / remarks', 'Revised')
+  expect(screen.getByTestId('ft-save')).toBeDisabled()
+  const missingGround = which === 'ground' || which === 'whole'
+  if (which === 'whole') {
+    change('Parallel sets', '1')
+    change('Phase size', '4/0')
+    change('Neutral size', '4/0')
+    if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = jest.fn()
+    for (const [label, name] of [['Material', /Copper/], ['Ground role', /legacy/]] as const) {
+      fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' })
+      fireEvent.keyDown(await screen.findByRole('option', { name }), { key: 'Enter' })
+    }
+    expect(screen.getByTestId('ft-save')).toBeDisabled()
+  }
+  if (missingGround) change('Ground size', '4')
+  else if (which === 'neutral') fireEvent.click(screen.getByLabelText('No neutral'))
+  else change('Neutral size', '10')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  const wires = feederTypeOf(b.head.elements, 'F225')?.conductors
+  expect(wires?.groundSize).toBe('4')
+  expect(wires?.neutralSize).toBe(missingGround ? '4/0' : which === 'neutral' ? undefined : '10')
+  expect(wires?.neutralCount).toBe(which === 'neutral' ? 0 : undefined)
+})
+
+test('a damaged set stays editable in Electrical types without changing the rest of the record', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) => value?.type === 'feeder_type'
+    ? { ...value, conductors: { ...value.conductors, sets: 0, groundRole: 'future' } } : value), 'damaged sets')
+  render(<ElectricalTypesDialog model={b.head} canEdit editBlocked={null} initialTab="feeder" engine={new ElectricalLoadEngine(CONNECTED_LOAD_ONLY)}
+    edition={null} submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} onApplyTemplate={() => undefined} selectedDevices={[]} />)
+  fireEvent.click(screen.getByLabelText('Edit F225'))
+  expect(screen.getByTestId('ft-save')).toBeDisabled()
+  change('Parallel sets', '2')
+  expect(screen.getByTestId('ft-save')).toBeDisabled()
+  expect(screen.getByLabelText('Ground role')).not.toHaveTextContent('legacy')
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = jest.fn()
+  fireEvent.keyDown(screen.getByLabelText('Ground role'), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('option', { name: /SSBJ/ }), { key: 'Enter' })
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'F225')).toEqual({ ...type, conductors: { ...type.conductors, sets: 2, groundRole: 'ssbj' } })
+})
+
+test('a readable wire from a type with damaged metadata still names its source and detects a change', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) => value?.type === 'feeder_type'
+    ? { ...value, ratingA: '225' } : value), 'damaged metadata')
+  const panel = () => <EditCircuitDialog model={b.head} linkId="f-h1" submit={jest.fn()} onClose={jest.fn()} />
+  const { rerender } = render(panel())
+  expect(screen.getByLabelText('Wire')).toHaveTextContent('Use feeder type F225')
+  expect(screen.getByText(/check the stored type/i)).toBeVisible()
+  Element.prototype.scrollIntoView ??= jest.fn()
+  fireEvent.keyDown(screen.getByLabelText('Wire'), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('option', { name: '#3/0' }), { key: 'Enter' })
+  expect(screen.getByTestId('edit-circuit-save')).toBeEnabled()
+  b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) => value?.type === 'feeder_type'
+    ? { ...value, conductors: { ...value.conductors, sets: 2 } } : value), 'changed catalog')
+  rerender(panel())
+  expect(screen.getByTestId('edit-circuit-save')).toBeDisabled()
+  expect(screen.getByText(/conductors changed/i)).toBeVisible()
+})
+
+test('a damaged catalog type keeps its mark when a user opens the feeder form', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: type })
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: override } })
+  const file = JSON.stringify(b.head, (_key, value) => value?.type === 'feeder_type' ? { ...value, conductors: { ...type.conductors, sets: 0 } } : value)
+  b.head = readModelSnapshot(file, 'damaged catalog')
+  await open(b)
+  const before = b.head
+  fireEvent.click(row('F225').getByText('Edit feeder type'))
+  expect(screen.getByLabelText('Phase size')).toHaveValue('4/0')
+  expect(screen.getByTestId('ft-save')).toBeDisabled()
+  expect(b.head).toBe(before)
+  change('Parallel sets', '1')
+  fireEvent.click(screen.getByTestId('ft-save'))
+  expect(feederTypeOf(b.head.elements, 'F225')).toEqual(type)
+})
+
 test('creates a missing type from the link and adds the remarks column to this schedule', async () => {
   const b = referenceDistribution()
   b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: override } })
@@ -262,10 +373,12 @@ test('a missing type preserves its first linked spelling and shows all equivalen
   expect(row('f 225').getByText('2')).toBeVisible()
 })
 
-test('different explicit sets leave the shared type blank until the designer chooses a set', async () => {
+test.each([false, true])('different explicit sets leave the shared type blank until the designer chooses a set (damaged: %s)', async damaged => {
   const b = referenceDistribution()
   b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { feederType: 'TEMP', conductors: override } })
   b.ok({ type: 'edit_service_link', linkId: 'f-t1', electrical: { feederType: 'TEMP', conductors: { ...override, phaseSize: '350' } } })
+  if (damaged) b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) =>
+    value?.phaseSize === '350' ? { ...value, material: undefined } : value), 'feeder missing metal')
   await open(b)
   fireEvent.click(screen.getByText('Create feeder type TEMP'))
   expect(screen.getByText(/Linked feeders have different conductors/)).toBeVisible()
@@ -318,4 +431,135 @@ test.each(['a catalog', 'an override'])('circuit sizing respects %s supply-side 
   b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: { ...jumper, groundRole: 'egc' } } })
   rerender(panel())
   expect(screen.getByTestId('edit-circuit-size-it')).toBeEnabled()
+})
+
+test('a manual phase change after reset keeps the inherited parallel sets, metal and jumper', async () => {
+  const b = referenceDistribution()
+  const catalog = { ...type.conductors, sets: 3, material: 'al', groundRole: 'ssbj' } as const
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, conductors: catalog } })
+  const submit = (cmd: Command) => {
+    withUpgradePolicy(() => true, () => b.ok(cmd))
+    return null
+  }
+  const openCircuit = () => render(<EditCircuitDialog model={b.head} linkId="f-h1" submit={submit} onClose={() => undefined} />)
+  const select = async (name: string) => {
+    Element.prototype.scrollIntoView ??= jest.fn()
+    fireEvent.keyDown(screen.getByLabelText('Wire'), { key: 'Enter' })
+    fireEvent.keyDown(await screen.findByRole('option', { name }), { key: 'Enter' })
+    fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  }
+  submit({ type: 'edit_service_link', linkId: 'f-h1', design: { electrical: { ratingA: 225, feederType: 'F225', conductors: { sets: 2 } } } })
+  const dialog = openCircuit()
+  await select('Use feeder type F225')
+  dialog.unmount()
+  openCircuit()
+  expect(screen.getByLabelText('Wire')).toHaveTextContent('Use feeder type F225')
+  await select('#3/0')
+  expect(b.el('f-h1')).toMatchObject({ design: { electrical: { conductors: { ...catalog, phaseSize: '3/0' } } } })
+})
+
+test('a phase-only feeder cannot gain a neutral from a phase size edit after reset', async () => {
+  const b = referenceDistribution()
+  b.ok({ type: 'save_catalog_entry', entry: { ...type, conductors: { sets: 1, phaseSize: '250', material: 'cu', neutralCount: 0 } } })
+  const submit = (cmd: Command) => { withUpgradePolicy(() => true, () => b.ok(cmd)); return null }
+  submit({ type: 'edit_service_link', linkId: 'f-h1', design: { electrical: { ratingA: 225, feederType: type.mark, conductors: { sets: 2 } } } })
+  const open = () => render(<EditCircuitDialog model={b.head} linkId="f-h1" submit={submit} onClose={() => undefined} />)
+  const dialog = open()
+  Element.prototype.scrollIntoView ??= jest.fn()
+  fireEvent.keyDown(screen.getByLabelText('Wire'), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('option', { name: 'Use feeder type F225' }), { key: 'Enter' })
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  dialog.unmount()
+  open()
+  const before = b.head
+  expect(screen.getByTestId('edit-circuit-size-it')).toBeDisabled()
+  expect(screen.getByTestId('edit-circuit-sizing')).toHaveTextContent('phase-only')
+  expect(screen.getByLabelText('Wire')).toHaveTextContent('Use feeder type F225')
+  fireEvent.keyDown(screen.getByLabelText('Wire'), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('option', { name: '#3/0' }), { key: 'Enter' })
+  expect(screen.getByTestId('edit-circuit-save')).toBeDisabled()
+  expect(screen.getByText(/no neutral/i)).toBeVisible()
+  expect(b.head).toBe(before)
+})
+
+test.each(['breaker', 'material'])('restoring the proposed %s preserves the entire sized conductor set', field => {
+  const b = referenceBuilding()
+  const sizing = { edition: necEdition('2023'), engine: new ElectricalLoadEngine(CONNECTED_LOAD_ONLY) }
+  render(<EditCircuitDialog model={b.head} linkId="f-h1" sizing={sizing} submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} />)
+  fireEvent.click(screen.getByTestId('edit-circuit-size-it'))
+  if (field === 'breaker') {
+    const breaker = screen.getByTestId<HTMLInputElement>('edit-circuit-breaker').value
+    change('Breaker (A)', '')
+    change('Breaker (A)', breaker)
+  } else {
+    fireEvent.click(screen.getByText('Aluminum'))
+    fireEvent.click(screen.getByText('Copper'))
+  }
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  const link = b.el('f-h1')
+  expect(link.kind === 'service_link' && electricalLinkDesign(link)?.conductors).toMatchObject({
+    groundSize: expect.any(String), neutralSize: expect.any(String),
+  })
+})
+
+test('Size it follows length changes and releases the wire when the user picks a size', async () => {
+  const b = referenceBuilding()
+  const sizing = { edition: necEdition('2023'), engine: new ElectricalLoadEngine(CONNECTED_LOAD_ONLY) }
+  const panel = () => <EditCircuitDialog model={b.head} linkId="f-h1" sizing={sizing} submit={cmd => { b.ok(cmd); return null }} onClose={() => undefined} />
+  const { rerender } = render(panel())
+  const size = () => fireEvent.click(screen.getByTestId('edit-circuit-size-it'))
+  size()
+  expect(screen.getByTestId('edit-circuit-sizing')).toHaveTextContent('Sized for')
+  fireEvent.change(screen.getByTestId('edit-circuit-length'), { target: { value: '125' } })
+  expect(screen.getByTestId('edit-circuit-save')).toBeDisabled()
+  expect(screen.getByText(/Size it again/i)).toBeVisible()
+  size()
+  Element.prototype.scrollIntoView ??= jest.fn()
+  fireEvent.keyDown(screen.getByLabelText('Wire'), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('option', { name: '#3/0' }), { key: 'Enter' })
+  b.ok({ type: 'edit_service_link', linkId: 'f-l1', description: 'Downstream' })
+  rerender(panel())
+  expect(screen.getByLabelText('Wire')).toHaveTextContent('#3/0')
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  const link = b.el('f-h1')
+  expect(link.kind === 'service_link' && electricalLinkDesign(link)).toMatchObject({ conductors: { phaseSize: '3/0' }, lengthFt: 125 })
+})
+
+test('Size it explains why it cannot replace a stale proposal', () => {
+  const b = referenceBuilding()
+  const sizing = { edition: necEdition('2023'), engine: new ElectricalLoadEngine(CONNECTED_LOAD_ONLY) }
+  const panel = () => <EditCircuitDialog model={b.head} linkId="f-h1" sizing={sizing} submit={jest.fn()} onClose={jest.fn()} />
+  const { rerender } = render(panel())
+  const size = () => fireEvent.click(screen.getByTestId('edit-circuit-size-it'))
+  size()
+  expect(screen.getByTestId('edit-circuit-sizing')).toHaveTextContent('Sized for')
+  b.place('unknown', 'receptacle', { voltage: 277 })
+  b.ok({ type: 'create_service_link', linkId: 'c-extra', sourceId: 'h1', positions: [25], members: [{ elementId: 'unknown' }] })
+  rerender(panel())
+  size()
+  expect(screen.getByTestId('edit-circuit-sizing')).toHaveTextContent(/incomplete loads/i)
+  expect(screen.getByTestId('edit-circuit-save')).toBeDisabled()
+})
+
+test('never clears a repaired wire after another client replaced the damaged set', async () => {
+  const b = referenceDistribution()
+  const sizing = { edition: necEdition('2023'), engine: new ElectricalLoadEngine(CONNECTED_LOAD_ONLY) }
+  const submit = jest.fn(() => null)
+  const panel = () => <EditCircuitDialog model={b.head} linkId="f-h1" sizing={sizing} submit={submit} onClose={() => undefined} />
+  const { rerender } = render(panel())
+  const damaged = { sets: 3, phaseSize: '350', groundSize: '1/0', groundRole: 'ssbj' } as const
+  withUpgradePolicy(() => true, () => b.ok({ type: 'edit_service_link', linkId: 'f-h1', design: { electrical: { conductors: damaged } } }))
+  rerender(panel())
+  expect(screen.getByTestId('edit-circuit-size-it')).toBeDisabled()
+  expect(screen.getByLabelText('Wire')).toHaveTextContent('Unreadable conductors')
+  Element.prototype.scrollIntoView ??= jest.fn()
+  fireEvent.keyDown(screen.getByLabelText('Wire'), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('option', { name: 'Clear the wire override' }), { key: 'Enter' })
+  expect(screen.getByTestId('edit-circuit-save')).toBeEnabled()
+  b.ok({ type: 'edit_service_link', linkId: 'f-h1', electrical: { conductors: { ...damaged, material: 'cu' } } })
+  rerender(panel())
+  fireEvent.click(screen.getByTestId('edit-circuit-save'))
+  expect(submit).not.toHaveBeenCalled()
+  expect(screen.getByTestId('edit-circuit-save')).toBeDisabled()
+  expect(screen.getByText(/conductors changed/i)).toBeVisible()
 })

@@ -110,6 +110,8 @@ describe("fault current read from the model", () => {
     // The record is open. A value the step can't use is never calculated with.
     for (const bad of [-200, 0, 1e6, Infinity]) expect(read({ ratingA: bad, lengthFt: bad, conductors })).toEqual({ step: "no length (0 ft)", breaker: null });
     expect(read({ ratingA: 10_000, lengthFt: 100_000, conductors })).toEqual({ step: "100000 ft #1 Cu", breaker: 10_000 });
+    // The phase path is still known even when the ground record is incomplete.
+    expect(read({ lengthFt: 25, conductors: { ...conductors, groundRole: "egc" } }).step).toBe("25 ft #1 Cu");
     expect(read({ lengthFt: 25, conductors: { phaseSize: "1", sets: 1 } }).step).toBe("incomplete conductors (0 ft)");
   });
 
