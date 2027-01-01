@@ -2,7 +2,7 @@
 import { fineLengthText, memberSectionHoleOutline, memberSectionOutline, sha384Digest, utf8Bytes, type SectionPoint, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import { STANDARD_GRAVITY, to } from "@permitzip/bim-units";
-import { sectionNameOf, steelSectionOf } from "../frame";
+import { profileNameOf, steelSectionOf } from "../frame";
 import type { SteelSection } from "../sections";
 import type { SteelCatalogue, SteelShape } from "../steel-catalogue/catalogue";
 import type { SteelPropertyKey } from "../steel-catalogue/properties";
@@ -109,7 +109,7 @@ const notRound = (s: SectionSizes): readonly string[] => (s.kind === "CHS" ? [] 
 
 /** One member's section, or why there is none a drawing can be made from. */
 export function readSection(elements: ModelState["elements"], el: BimElement, shapes: JobShapes): SectionRead {
-  const mm = (v: number): string => fineLengthText(v, shapes.units), no = (problem: string, missing = false): SectionRead => ({ problem: `${el.id}${problem}`, missing }), inModel = sectionNameOf(elements, el), given = shapes.named.get(el.id), name = given ?? inModel, outline = memberSectionOutline(el);
+  const mm = (v: number): string => fineLengthText(v, shapes.units), no = (problem: string, missing = false): SectionRead => ({ problem: `${el.id}${problem}`, missing }), inModel = profileNameOf(elements, el), given = shapes.named.get(el.id), name = given ?? inModel, outline = memberSectionOutline(el);
   if (given !== undefined && inModel !== null && given.replace(/\s/g, "").toUpperCase() !== inModel.replace(/\s/g, "").toUpperCase()) return no(`'s section is ${inModel} in the model and ${given} in the request`);
   if (!outline && (el.kind === "beam" || el.kind === "column") && el.sectionOutline !== undefined) return no(" has an outline of its own that does not match its stated size. It was resized since, so it is not known which is right");
   if (name === null) return no(outline ? " has an outline of its own and no name for it. Give a beam a label in the model, or name it in the request's shapes.members" : " names no section", true);

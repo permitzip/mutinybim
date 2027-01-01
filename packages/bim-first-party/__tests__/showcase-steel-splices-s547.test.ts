@@ -29,6 +29,7 @@ describe("Showcase S-547: steel splices and tube columns", () => {
     for (const mark of ["SP-G1", "SP-G2", "SP-W1"]) expect(labels.filter((s) => s === mark)).toHaveLength(3);
     for (const mark of ["SP-T00", "SP-T11", "SP-B0", "SP-W1U"]) expect(labels.filter((s) => s === mark)).toHaveLength(2);
     expect(labels).toEqual(expect.arrayContaining(["A500 Gr C", "A992", "W18×35", "W10×33"]));
+    expect(labels.filter((s) => s === "HSS8X4X1/4")).toHaveLength(4);
     expect(sheetProof(model, STEEL_SPLICES_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0, viewport_overlap: 0, viewport_overhang: 0 });
   });
 
@@ -41,6 +42,14 @@ describe("Showcase S-547: steel splices and tube columns", () => {
     expect([count("member"), count("plate"), count("anchor rod")]).toEqual([15, 14 + 8 + 30, 24]);
     // 3 at 12 single plates and 4 at 2. The beam splice has 24 in its flanges and 16 in its web, the column splice 24 and 4.
     expect(count("bolt")).toBe(36 + 8 + 40 + 28);
+  });
+
+  it("refuses a job that renames a drawn tube without changing the member", () => {
+    const changed = { ...(request as object), shapes: { members: { "s547-t00": "HSS6X6X3/8" } } };
+    const made = withModelStatePacks(model, () => frameSolids(model, changed, {}));
+    if ("problems" in made) throw new Error(made.problems.join("\n"));
+    expect(made.complete).toBe(false);
+    expect(JSON.stringify(made.withheld)).toContain("HSS8X4X1/4 in the model and HSS6X6X3/8 in the request");
   });
 
   it("exports the complete job", () => {
