@@ -1020,8 +1020,8 @@ export interface ModelSettings {
    */
   readonly branchApprovals?: BranchApprovals;
   /**
-   * Independent rule on Main for which open development branches may submit
-   * and update merge reviews automatically by branch name or pattern
+   * Name rules for automatic branch creation and reconciliation from Main,
+   * and for submitting and updating reviews from open development branches
    * (`branchReviewRulesOf`, #4417). Set on Main by a model manager with
    * `set_branch_review_rules`. Absent: no automatic submissions by name.
    */
@@ -1086,7 +1086,8 @@ export function coordinationPolicyWords(policy: CoordinationPolicy): string {
 
 /**
  * "none" lets authorized agents work unattended on verified development
- * branches. "none_including_merges" also permits explicit merge proposals
+ * branches, including creation from current Main unless overridden by name.
+ * "none_including_merges" also permits explicit merge proposals
  * and approvals from those branches into Main, subject to merge protections.
  * Direct edits to Main and changes to this rule always require confirmation.
  */

@@ -282,6 +282,10 @@ export interface FirePumpNfpa20Result {
   readonly overloadRatio: number;
   readonly overloadRatioOk: boolean;
   readonly curve: FirePumpCurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number;
+  readonly pumpBoostAtOverloadPsi: number;
+  readonly curveAnchorsOk: boolean;
+  readonly curveConflicts: readonly string[];
   readonly pumpBoostAtDemandPsi: number;
   readonly dischargePressureAtDemandPsi: number;
   readonly demandPressureMarginPsi: number;
@@ -490,6 +494,35 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
   const overloadRatioOk = overloadRatio >= 0.65 - 1e-6;
 
   const curve = quadraticCurveCoeffs(churnPressurePsi, ratedPressurePsi, overloadPressurePsi);
+  const pumpBoostAtRatedPsi = evalPumpCurve(curve, 1.0, churnPressurePsi);
+  const pumpBoostAtOverloadPsi = evalPumpCurve(curve, 1.5, churnPressurePsi);
+  const curveConflicts: string[] = [];
+  if (churnPressurePsi < ratedPressurePsi - 1e-6) {
+    curveConflicts.push(
+      `0% churn (${round(churnPressurePsi, 1)} psi) is below declared 100% rated (${round(ratedPressurePsi, 1)} psi)`,
+    );
+  }
+  if (overloadPressurePsi > ratedPressurePsi + 1e-6) {
+    curveConflicts.push(
+      `150% overload (${round(overloadPressurePsi, 1)} psi) exceeds declared 100% rated (${round(ratedPressurePsi, 1)} psi)`,
+    );
+  }
+  if (overloadPressurePsi > churnPressurePsi + 1e-6) {
+    curveConflicts.push(
+      `150% overload (${round(overloadPressurePsi, 1)} psi) exceeds 0% churn (${round(churnPressurePsi, 1)} psi)`,
+    );
+  }
+  if (Math.abs(pumpBoostAtRatedPsi - ratedPressurePsi) > 1e-4) {
+    curveConflicts.push(
+      `modeled 100% rated boost (${round(pumpBoostAtRatedPsi, 1)} psi at ${ratedFlowGpm} gpm) disagrees with declared ${round(ratedPressurePsi, 1)} psi`,
+    );
+  }
+  if (Math.abs(pumpBoostAtOverloadPsi - overloadPressurePsi) > 1e-4) {
+    curveConflicts.push(
+      `modeled 150% overload boost (${round(pumpBoostAtOverloadPsi, 1)} psi at ${round(overloadFlowGpm, 0)} gpm) disagrees with declared ${round(overloadPressurePsi, 1)} psi`,
+    );
+  }
+  const curveAnchorsOk = curveConflicts.length === 0;
   const pumpBoostAtDemandPsi = evalPumpCurve(curve, xDemand, churnPressurePsi);
   const dischargePressureAtDemandPsi = suctionResidualPsi + pumpBoostAtDemandPsi;
   const demandPressureMarginPsi = dischargePressureAtDemandPsi - i.demand_pressure_psi;
@@ -599,6 +632,15 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
     const msg = `Demand flow ${round(i.demand_flow_gpm, 1)} gpm is ${round(operatingPct, 1)}% of rated ${ratedFlowGpm} gpm, above the ${i.max_operating_pct}% design target (<= 150% hard limit).`;
     warnings.push(msg);
     issues.push({ severity: "warning", message: msg, cite: [CITE_NFPA20_RATING] });
+  }
+
+  if (!curveAnchorsOk) {
+    failedChecks.push("curve_anchor_compatibility");
+    issues.push({
+      severity: "error",
+      message: `Incompatible pump curve anchors (declared churn ${round(churnPressurePsi, 1)} / rated ${round(ratedPressurePsi, 1)} / overload ${round(overloadPressurePsi, 1)} psi): ${curveConflicts.join("; ")}.`,
+      cite: [CITE_NFPA20_CURVE],
+    });
   }
 
   if (!churnRatioOk) {
@@ -722,6 +764,10 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
     overloadRatio,
     overloadRatioOk,
     curve,
+    pumpBoostAtRatedPsi,
+    pumpBoostAtOverloadPsi,
+    curveAnchorsOk,
+    curveConflicts,
     pumpBoostAtDemandPsi,
     dischargePressureAtDemandPsi,
     demandPressureMarginPsi,
@@ -786,6 +832,9 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
     { key: "net_boost_psi", label: "Required net boost at demand", value: round(netBoostRequiredPsi, 2), unit: "psi", cite: [CITE_NFPA20_RATING] },
     { key: "churn_pressure_psi", label: "Churn (shutoff) boost pressure", value: round(churnPressurePsi, 2), unit: "psi", cite: [CITE_NFPA20_CURVE] },
     { key: "overload_pressure_psi", label: "150% overload boost pressure", value: round(overloadPressurePsi, 2), unit: "psi", cite: [CITE_NFPA20_CURVE] },
+    { key: "pump_boost_rated_psi", label: "Modeled pump boost at 100% rated flow", value: round(pumpBoostAtRatedPsi, 2), unit: "psi", cite: [CITE_NFPA20_CURVE] },
+    { key: "pump_boost_overload_psi", label: "Modeled pump boost at 150% overload flow", value: round(pumpBoostAtOverloadPsi, 2), unit: "psi", cite: [CITE_NFPA20_CURVE] },
+    { key: "curve_anchors_ok", label: "Pump curve anchor compatibility", value: curveAnchorsOk, unit: null, cite: [CITE_NFPA20_CURVE] },
     { key: "discharge_pressure_psi", label: "Pump discharge pressure at demand", value: round(dischargePressureAtDemandPsi, 2), unit: "psi", cite: [CITE_NFPA20_CURVE] },
     { key: "max_system_pressure_psi", label: "Max system working pressure at churn", value: round(maxSystemPressurePsi, 2), unit: "psi", cite: [CITE_NFPA20_CHURN] },
     { key: "pressure_relief_or_high_rating_required", label: "Relief valve or high-pressure rating required", value: pressureReliefOrHighRatingRequired, unit: null, cite: [CITE_NFPA20_CHURN] },
@@ -832,7 +881,7 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
     },
     {
       label: "Standard NFPA 20 rating & 3-point curve",
-      detail: `${ratedFlowGpm} gpm rated (${round(operatingPct, 1)}% at ${i.demand_flow_gpm} gpm) × ${round(ratedPressurePsi, 1)} psi rated boost: 0% churn ${round(churnPressurePsi, 1)} psi (${round(churnRatio * 100, 1)}%), 150% overload ${round(overloadPressurePsi, 1)} psi (${round(overloadRatio * 100, 1)}%); discharge at demand = ${round(dischargePressureAtDemandPsi, 1)} psi (margin ${round(demandPressureMarginPsi, 1)} psi).`,
+      detail: `${ratedFlowGpm} gpm rated (${round(operatingPct, 1)}% at ${i.demand_flow_gpm} gpm) × ${round(ratedPressurePsi, 1)} psi rated boost: 0% churn ${round(churnPressurePsi, 1)} psi (${round(churnRatio * 100, 1)}%), 150% overload ${round(overloadPressurePsi, 1)} psi (${round(overloadRatio * 100, 1)}%); modeled boost at 100% = ${round(pumpBoostAtRatedPsi, 1)} psi, 150% = ${round(pumpBoostAtOverloadPsi, 1)} psi; discharge at demand = ${round(dischargePressureAtDemandPsi, 1)} psi (margin ${round(demandPressureMarginPsi, 1)} psi).${curveAnchorsOk ? "" : ` Incompatible curve (unverified): ${curveConflicts.join("; ")}.`}`,
       cite: [CITE_NFPA20_RATING, CITE_NFPA20_CURVE],
     },
     {

@@ -3,8 +3,9 @@
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first: sign-off, setup, tests, the
 bedrock rule and the boundary rules apply to agents exactly as to people.
 
-Cross-discipline proposals and existing work are indexed in
-[the collaboration register](docs/COLLABORATION.md).
+For cross-discipline work, start with the [collaboration guide](docs/COLLABORATION.md#take-one-step).
+Check the current issue, owner and any replacement PR before starting.
+Keep progress in the issue and share a synthetic case with the other discipline.
 
 ## What to run
 

@@ -165,11 +165,35 @@ export function firePumpNfpa20SheetSpec(request: CalcSheetBuildRequest): CalcShe
     typed("v_suc", "Suction velocity at 150%", "ft/s", round(r.suctionVelocity150Fps, 2), `${r.selectedSuctionPipeIn} in Sch 40 (limit 15.0 ft/s)`, 2),
   ];
 
+  const churnAnchorOk =
+    r.churnRatioOk &&
+    r.churnPressurePsi >= r.ratedPressurePsi - 1e-6 &&
+    r.churnPressurePsi >= r.overloadPressurePsi - 1e-6;
+  const ratedBoostMatches = Math.abs(r.pumpBoostAtRatedPsi - r.ratedPressurePsi) <= 1e-4;
+  const overloadBoostMatches = Math.abs(r.pumpBoostAtOverloadPsi - r.overloadPressurePsi) <= 1e-4;
+  const overloadAnchorOk =
+    r.overloadRatioOk &&
+    overloadBoostMatches &&
+    r.overloadPressurePsi <= r.ratedPressurePsi + 1e-6 &&
+    r.overloadPressurePsi <= r.churnPressurePsi + 1e-6;
+
   const curveRows: string[][] = [
-    ["0% Churn (shutoff)", "0 gpm", `${fmt(r.churnPressurePsi, 1)} psi`, `${fmt(r.maxSystemPressurePsi, 1)} psi`, `${fmt(r.churnRatio * 100, 1)}% (<= 140%)`, r.churnRatioOk ? "PASS" : "FAIL"],
-    ["Design demand", `${fmt(r.demandFlowGpm, 0)} gpm`, `${fmt(r.pumpBoostAtDemandPsi, 1)} psi`, `${fmt(r.dischargePressureAtDemandPsi, 1)} psi`, `${fmt(r.operatingPct, 1)}% (<= 150%)`, r.demandPressureOk && r.operatingPointOk ? "PASS" : "FAIL"],
-    ["100% Rated", `${fmt(r.ratedFlowGpm, 0)} gpm`, `${fmt(r.ratedPressurePsi, 1)} psi`, `${fmt(r.suctionResidualPsi + r.ratedPressurePsi, 1)} psi`, "100.0% rated", "REF"],
-    ["150% Overload", `${fmt(r.overloadFlowGpm, 0)} gpm`, `${fmt(r.overloadPressurePsi, 1)} psi`, `${fmt(r.suctionPressure150Psi + r.overloadPressurePsi, 1)} psi`, `${fmt(r.overloadRatio * 100, 1)}% (>= 65%)`, r.overloadRatioOk ? "PASS" : "FAIL"],
+    ["0% Churn (shutoff)", "0 gpm", `${fmt(r.churnPressurePsi, 1)} psi`, `${fmt(r.maxSystemPressurePsi, 1)} psi`, `${fmt(r.churnRatio * 100, 1)}% (<= 140%)`, churnAnchorOk ? "PASS" : "FAIL"],
+    ["Design demand", `${fmt(r.demandFlowGpm, 0)} gpm`, `${fmt(r.pumpBoostAtDemandPsi, 1)} psi`, `${fmt(r.dischargePressureAtDemandPsi, 1)} psi`, r.curveAnchorsOk ? `${fmt(r.operatingPct, 1)}% (<= 150%)` : `${fmt(r.operatingPct, 1)}% (curve unverified)`, r.curveAnchorsOk && r.demandPressureOk && r.operatingPointOk ? "PASS" : "FAIL"],
+    ["100% Rated", `${fmt(r.ratedFlowGpm, 0)} gpm`, ratedBoostMatches ? `${fmt(r.ratedPressurePsi, 1)} psi` : `${fmt(r.ratedPressurePsi, 1)} psi (modeled ${fmt(r.pumpBoostAtRatedPsi, 1)})`, `${fmt(r.suctionResidualPsi + r.ratedPressurePsi, 1)} psi`, ratedBoostMatches ? "100.0% rated" : `Modeled ${fmt(r.pumpBoostAtRatedPsi, 1)} vs declared ${fmt(r.ratedPressurePsi, 1)} psi`, ratedBoostMatches ? "REF" : "FAIL"],
+    ["150% Overload", `${fmt(r.overloadFlowGpm, 0)} gpm`, overloadBoostMatches ? `${fmt(r.overloadPressurePsi, 1)} psi` : `${fmt(r.overloadPressurePsi, 1)} psi (modeled ${fmt(r.pumpBoostAtOverloadPsi, 1)})`, `${fmt(r.suctionPressure150Psi + r.overloadPressurePsi, 1)} psi`, overloadBoostMatches ? `${fmt(r.overloadRatio * 100, 1)}% (>= 65%)` : `Modeled ${fmt(r.pumpBoostAtOverloadPsi, 1)} vs declared ${fmt(r.overloadPressurePsi, 1)} psi`, overloadAnchorOk ? "PASS" : "FAIL"],
+    [
+      "Curve anchor check",
+      "0 / 100 / 150%",
+      r.curveAnchorsOk
+        ? `${fmt(r.churnPressurePsi, 1)} / ${fmt(r.pumpBoostAtRatedPsi, 1)} / ${fmt(r.pumpBoostAtOverloadPsi, 1)} psi`
+        : `Modeled ${fmt(r.churnPressurePsi, 1)} / ${fmt(r.pumpBoostAtRatedPsi, 1)} / ${fmt(r.pumpBoostAtOverloadPsi, 1)} psi`,
+      r.curveAnchorsOk
+        ? "Matches declared anchors"
+        : `Declared ${fmt(r.churnPressurePsi, 1)} / ${fmt(r.ratedPressurePsi, 1)} / ${fmt(r.overloadPressurePsi, 1)} psi`,
+      r.curveAnchorsOk ? "Monotonic non-increasing" : r.curveConflicts.join("; "),
+      r.curveAnchorsOk ? "PASS" : "FAIL",
+    ],
     ["Max churn working pressure", "0 gpm", `${fmt(r.maxSystemPressurePsi, 1)} psi`, `Limit ${fmt(r.componentRatingPsi, 0)} psi`, r.pressureReliefOrHighRatingRequired ? "Relief / 300 psi req." : "Within rating", r.churnOverpressureOk ? "PASS" : "FAIL"],
     ["Suction gauge at 150%", `${fmt(r.overloadFlowGpm, 0)} gpm`, `${fmt(r.suctionPressure150Psi, 1)} psi`, `Min ${fmt(r.minSuction150Psi, 1)} psi`, "NFPA 20 Sec. 4.15.3.2", r.suctionPositiveOk ? "PASS" : "FAIL"],
   ];
