@@ -135,6 +135,8 @@ describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
     const short = await state({ kind: "batts", batts: { ...batts, thicknessIn: 5.48 } });
     expect(short.status).toEqual(["input"]);
     expect(short.why).toEqual([expect.stringMatching(/^2 places are not closed .*don't fill a stud space/)]);
+    expect(short.why[0]).toContain('5.48" (139.192 mm)');
+    expect(short.why[0]).toContain('5.5" (139.7 mm)');
   });
   it("uses the dressed 2x8 depth even when the rounded stud faces are 184.2 mm apart", async () => {
     let frame = "";
@@ -149,7 +151,18 @@ describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
     const decisions = [{ at: places[0]!.key, do: "block" as const, source: "detail 6/A-501" }];
     const check = async (thicknessIn: number) => {
       const material = { kind: "batts" as const, source: "test specification", batts: { ...batts, thicknessIn } };
-      return read(await restate(m, { framing, decisions, material })).places.find((p) => p.key === places[0]!.key)!.status;
+      const result = await restate(m, { framing, decisions, material });
+      const report = read(result);
+      if (thicknessIn === 7.249) {
+        const message = report.findings.find((f) => f.code === "input-material")!.message;
+        expect(message).toContain('7.249" (184.1246 mm)');
+        expect(message).toContain('7.25" (184.15 mm)');
+        const request = { template: FIRE_BLOCKING_SHEET_ID, subjectId: ids.fb! };
+        const sheet = (unitSystem: "imperial" | "metric") => JSON.stringify(fireBlockingSheetSpec({ ...result, settings: { ...result.settings, unitSystem } }, request as never));
+        expect(sheet("imperial")).toContain(JSON.stringify('7.249" thick').slice(1, -1));
+        expect(sheet("metric")).toContain("184.1246 mm thick");
+      }
+      return report.places.find((p) => p.key === places[0]!.key)!.status;
     };
     expect(await check(7.25)).toBe("blocked");
     expect(await check(7.249)).toBe("input");

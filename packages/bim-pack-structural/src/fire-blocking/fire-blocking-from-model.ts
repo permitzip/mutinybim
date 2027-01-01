@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, layerBandsMm, levelOf, materialIn, planHostHoles, pointInPolygon, sampleWallProfileMm, convexIntersectionArea, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, stockSizeText, layerBandsMm, levelOf, materialIn, planHostHoles, pointInPolygon, sampleWallProfileMm, convexIntersectionArea, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { inputDigest } from "../json-parts";
 import { STRUCTURAL_MATERIAL } from "../materials";
@@ -139,6 +139,8 @@ const toSegment = (p: Vec2, a: Vec2, b: Vec2): number => {
 /** An area in both units. */
 export const areaBoth = (mm2: number): string => `${(mm2 / FT2).toFixed(1)} sq ft (${(mm2 / 1e6).toFixed(2)} m²)`;
 /** A length in both units: the reading doesn't know the sheet's. */
+// The drawing rounds to the nearest 1/16 inch or millimetre. Material checks can distinguish closer sizes.
+const stockBoth = (mm: number): string => `${stockSizeText(mm, "imperial")} (${stockSizeText(mm, "metric")})`;
 const both = (mm: number): string => `${lengthText(mm, "imperial")} (${lengthText(mm, "metric")})`;
 const nearEdge = (p: Vec2, ring: readonly Vec2[], near: number): boolean => ring.some((a, i) => toSegment(p, a, ring[(i + 1) % ring.length] ?? a) <= near);
 /** Whether `p` is on an area, or this near its edge: a wall out in the middle of a stair hole is beside nothing. */
@@ -215,7 +217,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     const put = (p: Place, status: FirePlace["status"], fillResult: number | { spaces: number; depth: number | null } = 0) => {
       const spaces = typeof fillResult === "number" ? fillResult : fillResult.spaces;
       const depth = typeof fillResult === "number" ? null : fillResult.depth;
-      const why = status === "blocked" && (p.closure ?? "fireblocking") === "fireblocking" ? materialGap(scope.material, depth, both) : null;
+      const why = status === "blocked" && (p.closure ?? "fireblocking") === "fireblocking" ? materialGap(scope.material, depth, stockBoth) : null;
       if (why) { const g = gaps.get(why) ?? { p, count: 0 }; g.count++; gaps.set(why, g); }
       places.push({ closure: "fireblocking", ...p, status: why ? "input" : status, spaces });
     };
