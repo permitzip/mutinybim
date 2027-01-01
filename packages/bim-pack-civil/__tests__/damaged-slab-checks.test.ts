@@ -496,6 +496,26 @@ it("keeps the floor area failure when a wall stands on the only readable slab an
   expect(outcome(withBounds(damagedAs(lot, "low", "an empty list"), "sp", null as never), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
 });
 
+// Each damaged slab would be too high, or too far down, by the time it lay under the deck and was in use.
+const EAST = { directionDeg: 0, rise: 0.1 };
+const LONE = [FLOOR, slab("low", [0, 0], [10_000, 5_000], { offsetMm: -4_000 })] as const;
+it.each<[string, () => ModelState]>([
+  ["its slope lifts it too near a raised deck before it reaches it", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 2_750 }), slab("deck", [6_000, 0], [16_000, 5_000], { offsetMm: 4_000 })), "low", "two corners", EAST)],
+  ["its slope lifts it too high before it reaches the only room", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 800 }), slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), room("rm", [18_000, 0], [22_000, 4_000])), "low", "two corners", EAST)],
+  ["its slope lifts it too high before it reaches the only wall", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 800 }), slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), wall("w", { x: 18_000, y: 0 }, { x: 22_000, y: 0 }, 3_000)), "low", "two corners", EAST)],
+  ["the only space has no outline and is a storey above it", () => withBounds(damagedAs(smallLot(...LONE, spaceOn([0, 0], [10_000, 5_000])), "low", "an empty list"), "sp", null as never)],
+  ["the only wall has no line and is a storey above it", () => {
+    const lot = damagedAs(smallLot(...LONE, wall("w", { x: 1_000, y: 2_000 }, { x: 9_000, y: 2_000 }, 3_000)), "low", "an empty list");
+    return { ...lot, elements: Object.assign({ ...lot.elements }, { w: { ...lot.elements["w"], start: null } }) };
+  }],
+])("keeps the failures of a deck over a damaged slab when %s", (_, make) => {
+  expect(outcome(make(), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
+});
+it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no floor area limit when the slab below has %s and the space on it is damaged too", (how) => {
+  const lot = smallLot(slab("low", [0, 0], [4_000, 4_000]), spaceOn([500, 500], [3_500, 3_500]), slab("deck", [3_000, 3_000], [13_000, 8_000], { levelId: "L2" }), slab("wing", [15_000, 0], [16_000, 1_000]));
+  for (const outline of [box([500, 500], [3_500, 3_500]).slice(0, 2), []]) expect(outcome(withBounds(damagedAs(lot, "low", how), "sp", outline), false).found).not.toContain("FAR");
+});
+
 it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no floor area limit when the slab below slopes, is in use and has %s", (how) => {
   const sound = store(smallLot(slab("low", [0, 0], [5_000, 5_000], { offsetMm: -1_100 }), room("rm", [500, 500], [4_500, 4_500]), slab("deck", [4_000, 4_000], [14_000, 9_000], { levelId: "L2" }), slab("wing", [15_000, 0], [16_000, 1_000])), "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise: 0.1 } } }));
   const { lot: parcel } = sound.elements;

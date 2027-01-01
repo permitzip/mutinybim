@@ -10,7 +10,7 @@ import {
   pointInOutline,
   previewRoomFromWalls,
   roomBody,
-  slabIsSloped,
+  slabSlopeGradient,
   slabTopRange,
   structureAboveAt,
   wallSpan,
@@ -170,15 +170,42 @@ function readOr<T>(read: () => T, otherwise: T): T {
   }
 }
 
-/** The lowest and highest `topMm` a damaged slab may have. A slope rises by at least what its sound corners show. */
-function topOfDamaged(elements: Elements, slab: Slab): { readonly lowMm: number; readonly highMm: number } {
-  const anywhere = { lowMm: -Infinity, highMm: Infinity };
+/** Something that shows the floor under it is in use. */
+interface Use {
+  /** NaN when its height can't be read. */
+  readonly atMm: number;
+  /** What a floor has to reach to be in use. Empty when that can't be read. */
+  readonly reach: readonly Vec2[];
+}
+
+interface DamagedTop {
+  /** It may be higher than `lowestMm`: its slope rises further the more it covers, or its height can't be read. */
+  readonly mayRise: boolean;
+  /** The lowest `topMm` it can have if it keeps its sound corners and reaches each of these. */
+  readonly lowestMm: (...reach: (readonly Vec2[])[]) => number;
+}
+
+function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
+  const unknown: DamagedTop = { mayRise: true, lowestMm: () => -Infinity };
   return readOr(() => {
-    const level = elementLevel(elements, slab);
-    const { lowMm, highMm } = slabTopRange(withSoundCorners(slab));
-    const topMm = (level?.elevationMm ?? NaN) + (lowMm + highMm) / 2;
-    return Number.isFinite(topMm) ? { lowMm: topMm, highMm: slabIsSloped(slab) ? Infinity : topMm } : anywhere;
-  }, anywhere);
+    const sound = withSoundCorners(slab);
+    // A slope's low edge keeps its height wherever the lost corners were.
+    const edgeMm = (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(sound).lowMm;
+    if (!Number.isFinite(edgeMm)) return unknown;
+    const slope = slabSlopeGradient(slab);
+    if (!slope) return { mayRise: false, lowestMm: () => edgeMm };
+    const rises = (points: readonly Vec2[]): number[] => points.map((p) => p.x * slope.x + p.y * slope.y);
+    const own = rises(sound.outline);
+    return {
+      mayRise: true,
+      lowestMm: (...reach) => {
+        const others = reach.filter((points) => points.length > 0).map(rises);
+        const from = Math.min(...own, ...others.map((r) => Math.max(...r)));
+        const to = Math.max(...own, ...others.map((r) => Math.min(...r)));
+        return edgeMm + Math.max(0, to - from) / 2;
+      },
+    };
+  }, unknown);
 }
 
 /**
@@ -218,7 +245,7 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const result: BuildingSlabs = slabs.length > 1 ? sortSlabs(model, slabs, shapeless) : {
     floors: [only.slab], pads: [],
     possibleRoofs: readOr(() => sortSlabs(model, slabs, shapeless).possibleRoofs, [{
-      slab: only.slab, over: shapeless.filter((slab) => topOfDamaged(elements, slab).lowMm < only.topMm - FLOOR_STEP_MM),
+      slab: only.slab, over: shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(only.outline) < only.topMm - FLOOR_STEP_MM),
     }]),
   };
   sorted.set(elements, result);
@@ -228,26 +255,44 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
 function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[], shapeless: readonly Slab[]): BuildingSlabs {
   const { elements } = model;
   // A damaged room, space or wall stops this, unless there is only one slab to sort: that one is a floor anyway.
-  let unread = false;
-  const read = (add: () => void): void => {
-    if (slabs.length > 1) add();
-    else if (!readOr(() => { add(); return true; }, false)) unread = true;
+  const alone = slabs.length === 1;
+  const uses: Use[] = [];
+  const read = (add: () => void, atMm: () => number): void => {
+    if (!alone) add();
+    else if (!readOr(() => { add(); return true; }, false)) uses.push({ atMm: readOr(atMm, NaN), reach: [] });
   };
   const rooms: RoomFloor[] = [];
-  for (const room of elementsOfKind(elements, "room")) read(() => {
-    if (room.outline?.length >= 3) rooms.push({ ...shapeOf(room.outline), floorMm: (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm });
-  });
-  for (const space of elementsOfKind(elements, "space")) read(() => {
-    // A space that follows rooms is already here as its rooms.
-    if (space.bounds.kind !== "rooms" && "outline" in space.bounds) rooms.push({ ...shapeOf(space.bounds.outline), floorMm: elementLevel(elements, space)?.elevationMm ?? 0 });
-  });
+  const addRoom = (stored: readonly Vec2[], floorMm: number): void => {
+    const shape = shapeOf(stored);
+    rooms.push({ ...shape, floorMm });
+    if (!isWholeOutline(stored)) uses.push({ atMm: floorMm, reach: [] });
+    else if (shape.areaMm2 > MIN_OVERLAP_MM2) uses.push({ atMm: floorMm, reach: shape.outline });
+  };
+  for (const room of elementsOfKind(elements, "room")) {
+    const floorMm = (): number => (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm;
+    read(() => {
+      if (room.outline?.length >= 3) addRoom(room.outline, floorMm());
+      else uses.push({ atMm: readOr(floorMm, NaN), reach: [] });
+    }, floorMm);
+  }
+  for (const space of elementsOfKind(elements, "space")) {
+    const floorMm = (): number => elementLevel(elements, space)?.elevationMm ?? 0;
+    read(() => {
+      // A space that follows rooms is already here as its rooms.
+      if (space.bounds.kind !== "rooms" && "outline" in space.bounds) addRoom(space.bounds.outline, floorMm());
+    }, floorMm);
+  }
   const walls: StoreyWall[] = [];
-  for (const wall of elementsOfKind(elements, "wall")) read(() => {
-    const span = wallSpan(wall);
-    if (span.top - span.base <= PARAPET_MAX_MM) return;
-    const level = elementLevel(elements, wall);
-    walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base });
-  });
+  for (const wall of elementsOfKind(elements, "wall")) {
+    const baseMm = (): number => (elementLevel(elements, wall)?.elevationMm ?? 0) + wallSpan(wall).base;
+    read(() => {
+      const span = wallSpan(wall);
+      if (span.top - span.base <= PARAPET_MAX_MM) return;
+      if (alone && !(hasCoordinates(wall.start) && hasCoordinates(wall.end))) throw new TypeError("a wall with no line");
+      const level = elementLevel(elements, wall);
+      walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base });
+    }, baseMm);
+  }
 
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   const used = new Set<Floor>();
@@ -260,13 +305,22 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
 
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
   const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab) => ({ slab, top: topOfDamaged(elements, slab) }));
-  const usedAtMm = lost.length > 0 ? [...rooms.filter((r) => r.areaMm2 > MIN_OVERLAP_MM2).map((r) => r.floorMm), ...walls.map((w) => w.baseMm)] : [];
+  if (lost.length > 0) for (const w of walls) {
+    // Walls round a floor show a use too, so with three or more it need only reach the space between them.
+    const round = walls.filter((o) => o.levelId === w.levelId && Math.abs(o.baseMm - w.baseMm) <= 2 * FLOOR_STEP_MM);
+    const ends = (round.length < 3 ? [w] : round).flatMap((o) => [o.a, o.b]);
+    uses.push({ atMm: w.baseMm, reach: ends.every(hasCoordinates) ? ends : [] });
+  }
   /** The damaged slabs that would make `s` a roof deck by the test below, if they lay under it. */
   const mayCover = (s: Floor): Slab[] => {
     if (s.damaged || s.areaMm2 <= MIN_OVERLAP_MM2) return [];
     const raised = s.raisedMm > FLOOR_STEP_MM;
-    const over = lost.filter(({ top }) => top.lowMm < s.topMm - FLOOR_STEP_MM
-      && (raised || unread || usedAtMm.some((mm) => mm < s.topMm && mm >= top.lowMm - FLOOR_STEP_MM && mm <= top.highMm + FLOOR_STEP_MM)));
+    const low = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
+    const over = lost.filter(({ top }) => raised ? low(top.lowestMm(s.outline)) : uses.some(({ atMm, reach }) => {
+      const topMm = top.lowestMm(s.outline, reach);
+      // Each of these is false for a height that can't be read, which rules nothing out.
+      return low(topMm) && !(atMm >= s.topMm || topMm > atMm + FLOOR_STEP_MM || (!top.mayRise && topMm < atMm - FLOOR_STEP_MM));
+    }));
     return over.length === 0 || (!raised && readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement), null) !== null) ? [] : over.map((o) => o.slab);
   };
 
