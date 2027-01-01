@@ -94,6 +94,7 @@ export interface LintCoverageOptions {
    */
   readonly namedRules?: readonly string[];
   readonly level?: string;
+  /** Omit to check the model. An explicit empty scope has no candidates. */
   readonly ids?: readonly string[];
   readonly previous?: ModelState | null;
   readonly partial?: boolean;

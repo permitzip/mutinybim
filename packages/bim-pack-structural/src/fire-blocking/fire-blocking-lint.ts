@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { statedRating } from "../wood-framing/wall-contact";
-import { areaConvexPieces, planHostHoles, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, linkedServiceKind, planHostHoles, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { penetration, type Convex, type P3, type PairMeasure, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { fireBlockingOf } from "./fire-blocking-from-model";
@@ -64,9 +64,11 @@ function runServices(ctx: RuleContext, el: BimElement): void {
   const through = (key: string, what: string, hostId: string, outline: readonly Vec2[], z0: number, z1: number, said?: { readonly text: string; readonly place: string }) => {
     const { piece, aabb } = prism(outline, z0, z1);
     for (const near of ctx.obstaclesNear(aabb)) {
-      const id = near.elementId;
+      // A linked file's pipe or duct stands in no list of ours: it is named by the link and its GlobalId, in a note too.
+      const linked = near.linked && ctx.config.include_linked && linkedServiceKind(near.linked.ifcClass) ? near.linked : null;
+      const id = linked ? `linked:${ctx.linked.find((m) => m.modelId === linked.modelId)?.linkId ?? linked.modelId}/${linked.globalId}` : near.elementId;
       const k = `${id}|${key}`;
-      if (!id || !SERVICES.has(near.kind) || reported.has(k) || !ctx.coexists(el.id, id)) continue;
+      if (!id || (!linked && !SERVICES.has(near.kind)) || reported.has(k) || !ctx.coexists(el.id, id)) continue;
       if (!near.pieces().some((p) => penetration(piece, p) > 1)) continue;
       reported.add(k);
       const host = elements[hostId];
@@ -77,16 +79,19 @@ function runServices(ctx: RuleContext, el: BimElement): void {
       if (rating !== null) {
         const a = assemblyFor(read.settings.assemblies, id, hostId);
         const { min, max } = near.box;
-        const open = a ? assemblyProblems(a, { kind: "penetration", host: host?.kind === "slab" ? "floor" : "wall", rating, ...(host?.kind === "wall" ? { hostThicknessIn: host.thickness / 25.4 } : {}), ...penetrantOf(elements[id], near.plumb ? Math.max(max.x - min.x, max.y - min.y) / 25.4 : null), ...(read.settings.scope?.asOf ? { asOf: read.settings.scope.asOf } : {}) }) : null;
+        const open = a ? assemblyProblems(a, { kind: "penetration", host: host?.kind === "slab" ? "floor" : "wall", rating, ...(host?.kind === "wall" ? { hostThicknessIn: host.thickness / 25.4 } : {}), ...penetrantOf(elements[id], near.straight ? Math.max(near.straight.widthMm, near.straight.heightMm) / 25.4 : near.plumb ? Math.max(max.x - min.x, max.y - min.y) / 25.4 : null), ...(read.settings.scope?.asOf ? { asOf: read.settings.scope.asOf } : {}) }) : null;
         if (open?.length === 0) continue;
         if (a && open) listed = `assembly ${a.id} doesn't settle it: ${open[0]}`;
       } else if (done.has(note)) continue;
+      const name = linked ? `${linked.name || linked.ifcClass} (linked)` : ctx.name(id);
+      // A linked body that isn't a straight run is known by the box round it, which can reach where its shape doesn't.
+      const boxed = linked && !near.straight ? " (read by its box)" : "";
       const at = { x: (aabb.min.x + aabb.max.x) / 2, y: (aabb.min.y + aabb.max.y) / 2 };
       ctx.emit({
-        rule: FIRE_BLOCKING_SERVICES_RULE_ID, severity: "warning", elementIds: [el.id, id, ...(host ? [hostId] : [])], subject: k, at: { level: levelIdOf(el), x_ft: at.x / FT, y_ft: at.y / FT, z_ft: z0 / FT },
+        rule: FIRE_BLOCKING_SERVICES_RULE_ID, severity: "warning", elementIds: [el.id, ...(linked ? [] : [id]), ...(host ? [hostId] : [])], ...(linked ? { linked: [linked] } : {}), subject: k, at: { level: levelIdOf(el), x_ft: at.x / FT, y_ft: at.y / FT, z_ft: z0 / FT },
         message: (rating !== null
-          ? `${ctx.name(id)} passes through ${what}, rated ${rating}: ${listed || "it needs a listed penetration firestop, not fireblocking"}`
-          : said ? `${ctx.name(id)} ${said.text}` : `${ctx.name(id)} passes through ${what}: seal the opening around it with an approved material (IRC R302.11 item 4)`).slice(0, 160),
+          ? `${name}${boxed} passes through ${what}, rated ${rating}: ${listed || "it needs a listed penetration firestop, not fireblocking"}`
+          : said ? `${name}${boxed} ${said.text}` : `${name}${boxed} passes through ${what}: seal the opening around it with an approved material (IRC R302.11 item 4)`).slice(0, 160),
         fix: { tool: "bim_run_script", hint: `State how it is ${said ? "handled" : "sealed"}: a decision at service:${note}`.slice(0, 160) },
       });
     }
@@ -164,7 +169,7 @@ export const fireBlockingReviewRule = (pack: string): RuleDef => ({
   scope: "element", kinds: ["component"], reads: READS, dependencyIds, limits: "Listed framing sets only. A chimney, chase or soffit the model has no element for is checked only once it is stated. No fire-resistance rating is worked out: a listed assembly is compared with what was supplied for it.", run: run("warning", FIRE_BLOCKING_REVIEW_RULE_ID),
 });
 export const fireBlockingServicesRule = (pack: string): RuleDef => ({
-  id: FIRE_BLOCKING_SERVICES_RULE_ID, version: 4, pack, coordinationGroup: "structure", pairsOnly: true, pairObstacles: { kinds: ["part", "component", "run_segment", "run_fitting", "riser_segment"], paddingMm: 0 }, severity: "warning",
+  id: FIRE_BLOCKING_SERVICES_RULE_ID, version: 5, pack, coordinationGroup: "structure", pairsOnly: true, pairObstacles: { kinds: ["part", "component", "run_segment", "run_fitting", "riser_segment"], paddingMm: 0 }, severity: "warning",
   title: "A pipe, duct or conduit through a plate, fire block, framed floor, draftstop or the lining under a stair, or inside a chimney's or a fireplace's clearance, with no statement of how it is dealt with",
-  scope: "element", kinds: ["component", "part"], dependencyIds: (model: ModelState, el: BimElement) => { const set = savedFrom(model.elements, el); return set ? [set.id] : dependencyIds(model, el); }, limits: "Plates and blocks of the listed walls, blocks between stated stringers, stated linings and chimneys, and the decks of the listed floors. It does not judge a sealant. Services in linked models are not read. A listed firestop is compared only with the limits supplied for it: hours, host and its construction, size, material, gap, insulation, sleeve and last day. Nothing is moved.", run: runServices, settles: settlesService,
+  scope: "element", kinds: ["component", "part"], dependencyIds: (model: ModelState, el: BimElement) => { const set = savedFrom(model.elements, el); return set ? [set.id] : dependencyIds(model, el); }, limits: "Plates and blocks of the listed walls, blocks between stated stringers, stated linings and chimneys, and the decks of the listed floors. It does not judge a sealant. Services in linked models are read only when the check includes linked models, those that aren't straight by the box round them. A listed firestop is compared only with the limits supplied for it: hours, host and its construction, size, material, gap, insulation, sleeve and last day. Nothing is moved.", run: runServices, settles: settlesService,
 });

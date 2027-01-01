@@ -193,9 +193,11 @@ function readUnit(unit: CompiledStagedUnit, eso: EsoSeries): readonly StagedUnit
     };
     const on = steps.filter((i) => !stateOf(i).fanOff);
     const occupied = steps.filter((i) => stateOf(i).occupied);
+    const rhLimit = (i: number): number => !stateOf(i).occupied && unit.unoccupiedHumiditySetpointPct !== undefined
+      ? unit.unoccupiedHumiditySetpointPct : unit.humiditySetpointPct ?? 100;
     const conditions = (r: (typeof rooms)[number], some: readonly number[]): StagedRoomConditions => ({
       temperatureC: range(some, r.temperature, 2), relativeHumidityPct: range(some, r.humidity, 1),
-      hoursAboveHumiditySetpoint: unit.humiditySetpointPct === null ? null : hoursWhere(some, (i) => at(r.humidity, i) > (unit.humiditySetpointPct ?? 100)),
+      hoursAboveHumiditySetpoint: unit.humiditySetpointPct === null ? null : hoursWhere(some, (i) => at(r.humidity, i) > rhLimit(i)),
     });
     const need = unit.outdoorAirNeedM3PerS;
     const peak = steps.reduce<number | null>((best, i) => (at(total, i) > (best === null ? 0 : at(total, best)) ? i : best), null);

@@ -10,7 +10,7 @@ import { roleOf } from "./organization-permissions";
 import type { Directory, Organization } from "./organizations";
 import { canRepresent } from "./showcases";
 
-import { accessPanel, companyAction, companyInventory, creationLimit, defaultOwnership, resolveAudience } from "./company-access";
+import { accessPanel, companyAction, companyInventory, ownerSettingsAction, creationLimit, defaultOwnership, resolveAudience } from "./company-access";
 import { ModelAccessRefusal } from "./model-access-refusal";
 export { ModelAccessRefusal };
 
@@ -57,8 +57,14 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       return access.model;
     }
 
-    if (action === "companyStatus" || action === "adoptCompany" || action === "companyShare" || action === "offerCompany" || action === "personalShare") {
-      return companyAction(db, account, modelId, request, apply, recheck, modelLimit, refresh);
+    if (action === "ownerSettings") {
+      if (modelId !== "new") throw new ModelAccessRefusal(400, 'Use model_id "new" for owner settings.');
+      return ownerSettingsAction(db, account, request, apply, recheck);
+    }
+
+    if (action === "recoverCompany" || action === "recoveryStatus" || action === "requestRecovery" || action === "decideRecovery" ||
+        action === "companyStatus" || action === "adoptCompany" || action === "companyShare" || action === "offerCompany" || action === "personalShare") {
+      return companyAction(db, account, modelId, request, apply, recheck, modelLimit, refresh, previousPermission ?? null);
     }
 
     if (action === "forkRequests") {
@@ -144,13 +150,20 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       const model = modelId === "new" ? null : await owned(modelId);
       const directory = await db.organizations.read(user.id, model?.id);
       const { groups } = directory;
-      const inventory = model ? [] : await companyInventory(db, user.id, directory);
+      const [inventory, recoveries] = await Promise.all([
+        model ? [] : companyInventory(db, user.id, directory),
+        !model && groups.some(g => g.role === "owner") ? db.companyModels.recoveries(user.id) : [],
+      ]);
       const slots = model ? {} : { modelLimit: await modelLimit(user.id, directory), defaultOwner: defaultOwnership(groups),
+        recoveries: recoveries.slice(0, 100), moreRecoveries: recoveries.length > 100,
         companyModels: inventory.slice(0, 100), moreCompanyModels: inventory.length > 100 };
       await recheck();
       return { action, modelId, ...slots, name: model?.name ?? null, moreOrganizations: groups.length > 100,
         organizations: groups.slice(0, 100).map(group => ({
           id: group.id, name: group.name, role: roleOf(group), grant: group.grant ?? "none", canRepresent: canRepresent(group),
+          ...(group.role && group.primaryOwnerId && { primaryOwnerId: group.primaryOwnerId, primaryOwner: group.primaryOwner,
+            ...(group.role === "owner" && { ownerRecovery: group.ownerRecovery, ownerRecoveryAvailable: group.ownerRecoveryAvailable,
+              settingsVersion: group.settingsVersion, owners: group.owners }) }),
         })) };
     }
 

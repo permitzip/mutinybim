@@ -17,7 +17,7 @@ For lighting, try “Which fixtures still need matching IES files?” For coordi
 ## What ships
 
 - [The model workflow](mutinybim/skills/mutinybim/SKILL.md) covers project selection, design, calculations, drawing review, approval and verification. It looks up current examples through the connected server.
-- [Kernel Lens](../../.agents/skills/kernel-lens/SKILL.md) and [Feature QC](../../.agents/skills/feature-qc/SKILL.md) guide software contributions. The model workflow starts an investigation whenever it notices a potential defect. It requests a synthetic regression and a ready-for-review PR when authorized. Delegation, checkout access and GitHub writes depend on the host.
+- [Kernel Lens](../../.agents/skills/kernel-lens/SKILL.md) and [Feature QC](../../.agents/skills/feature-qc/SKILL.md) guide software contributions. The model workflow starts an investigation whenever it notices a potential defect. It requests a synthetic regression and keeps fixes private unless the user’s current or standing instructions authorize publication. Publishing also requires repository write access. Delegation and checkout access depend on the host.
 - [One generated connection](build.mjs) uses the [existing hosted endpoint](../../packages/bim-plugin/mcp.json) and adds ChatGPT's required OAuth settings. The server continues to control permissions, script execution and writes.
 - [The listing](mutinybim/plugin.json) includes prompts, review cases and release details. The icon comes from [the UI package](../../packages/bim-ui/assets/mutiny-icon-512.png).
 
@@ -44,6 +44,7 @@ The build writes a versioned archive in `plugins/mutinybim-directory/dist/`. It 
 
 ## Workflow checks
 
+- With a writable GitHub connection, ask only for a model read that uncovers a defect. Confirm that the investigation remains private, including delegated work. Repeat with standing permission to publish verified fixes and check that a proposed PR contains only synthetic evidence.
 - Supply a cut sheet and a similarly named fixture with different optics. Verify the exact product and source page, service orientation and schedule entry. An unmatched IES file must remain unresolved. Check that the PDF opens from the saved reference. A host without upload access should report the attachment as pending.
 - Ask for a riser, then change a connection. Confirm the native view follows the network. Inspect affected sheets and open ends.
 - Test a project rule change against a known conflict. Check the saved severity, cited source and decision. Confirm an external preview omits internal notes. Decline a second preview and confirm both settings and revision stay unchanged.

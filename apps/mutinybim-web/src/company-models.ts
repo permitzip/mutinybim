@@ -2,6 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { ShareRole } from "./db";
+import { hostedCompanyRecovery, sqliteCompanyRecovery, SQLITE_COMPANY_RECOVERY_SCHEMA, type CompanyRecoveryStore } from "./company-recovery";
 import { occupiedSlots } from "./model-transfers";
 import { authority, can } from "./organization-permissions";
 import { type ForkRequest, forkRequests } from "./fork-permissions";
@@ -15,7 +16,7 @@ const offers = z.array(z.object({ team: z.string(), name: z.string(), grantId: z
 const partners = z.array(z.object({ team: z.string(), name: z.string(), grant: z.enum(["view", "edit"]) }));
 export type CompanyModel = z.infer<typeof binding>;
 
-export interface CompanyModels {
+export interface CompanyModels extends CompanyRecoveryStore {
   read(actor: string, modelId: string): Promise<CompanyModel | null>;
   list(actor: string): Promise<ReadonlyMap<string, CompanyModel>>;
   custodian(actor: string, team: string): Promise<string | null>;
@@ -39,6 +40,7 @@ export function hostedCompanyModels(rpc: (name: string, args: Record<string, unk
     return new Map(Object.entries(z.record(z.string(), binding).parse(result ?? {})));
   }
   return {
+    ...hostedCompanyRecovery(rpc),
     list,
     async read(actor, modelId) { return (await list(actor, modelId)).get(modelId) ?? null; },
     async custodian(actor, team) {
@@ -86,6 +88,7 @@ CREATE TABLE IF NOT EXISTS company_models (
   FOREIGN KEY(model_id, team_id) REFERENCES team_shares(model_id, team_id)
 );
 CREATE INDEX IF NOT EXISTS company_models_team ON company_models(team_id);
+${SQLITE_COMPANY_RECOVERY_SCHEMA}
 
 -- A recipient can nominate their own team as a target. Only the source
 -- company can grant access, through the ordinary team_shares table.
@@ -172,7 +175,12 @@ export function sqliteCompanyModels(db: DatabaseSync, write: <T>(body: () => T) 
     if (!model) return null;
     return { custodian, creator: z.string().parse(model.creator) };
   }
+  function bind(modelId: string, team: string, plan: { custodian: string; creator: string }) {
+    db.prepare("UPDATE models SET owner_id=? WHERE id=?").run(plan.custodian, modelId);
+    db.prepare("INSERT INTO company_models(model_id, team_id, created_by) VALUES (?,?,?)").run(modelId, team, plan.creator);
+  }
   return {
+    ...sqliteCompanyRecovery(db, write, adoption, bind),
     async adoptionBlocked(actor, modelId, team, limit) { return !adoption(actor, modelId, team, limit); },
     async read(actor, modelId) { return bindings(db, actor, modelId).get(modelId) ?? null; },
     async list(actor) { return bindings(db, actor, null); },
@@ -181,8 +189,7 @@ export function sqliteCompanyModels(db: DatabaseSync, write: <T>(body: () => T) 
       return write(() => {
         const plan = adoption(actor, modelId, team, limit);
         if (!plan) return false;
-        db.prepare("UPDATE models SET owner_id=? WHERE id=?").run(plan.custodian, modelId);
-        db.prepare("INSERT INTO company_models(model_id, team_id, created_by) VALUES (?,?,?)").run(modelId, team, plan.creator);
+        bind(modelId, team, plan);
         return true;
       });
     },
