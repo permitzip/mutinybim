@@ -127,4 +127,3 @@ export function checkFrameLists(csv: string, core: FrameCoreResult, e: ExpectedJ
   no(!same(count(welds, (r) => r[1] ?? "", (r) => Number(r[2])), count(e.joints, (j) => size(j.spec.weldSize))), "do not list the shop weld of every plate");
   return { check: "Material, assembly, bolt and weld lists, read back from the file and counted again", problems };
 }
-
