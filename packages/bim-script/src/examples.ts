@@ -517,6 +517,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "horizontal-branches", title: "Join horizontal branches at, below and above a main",
     builds: "A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.",
     topics: ["horizontal branch", "branch from below", "branch from above", "same height", "tee", "side tap", "connect_into", "routes.connectInto", "chilled water branch", "no room to drop", "45 offset branch"] },
+  { name: "stack-tie-ins", title: "Tie new branches into a vertical stack",
+    builds: "A 4 in. sanitary stack with three 2 in. branches: one drawn from its centreline, one from its face, and one already drawn up to the centreline and joined with routes.connectInto, which cuts that pipe back for the fitting. Reports each takeoff and its height.",
+    topics: ["stack tie-in", "vertical stack", "riser branch", "centreline", "centerline", "face of the stack", "takeoff spacing", "near a fitting", "sanitary tee", "routes.branch", "routes.connectInto"] },
   { name: "upward-outlets", title: "Take an outlet that faces up to its riser or header",
     builds: "Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.",
     topics: ["upward outlet", "pump discharge", "outlet faces up", "straight up then elbow", "separate riser", "header", "nearest", "riser foot", "vertical connector", "routes.connectInto", "routes.along"] },
@@ -1058,6 +1061,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Audit door tags against the door schedule",
     builds: "Four doors, a schedule that filters one out, and a plan on a sheet that tags three of them. documents.tagAudit finds a scheduled door on no placed plan, a printed tag on a door no row lists, and one mark on two doors. Showcase sheet G-035 shows the same audit.",
     topics: ["documents.tagAudit", "tag audit", "untagged doors", "duplicate marks", "door schedule", "print proof", "sheet set", "G-035"],
+  },
+  {
+    name: "schedule-review",
+    title: "Review a schedule against the model",
+    builds: "Three doors on a door schedule. documents.reviewSchedules finds a stored 90 minutes that prints as 45, and a door with no rating, and counts the cells that agree. Showcase sheet G-038 shows the same review, with a door whose own rating differs from its type's.",
+    topics: ["documents.reviewSchedules", "schedule review", "door schedule", "fire rating", "blank cells", "print proof", "QA before issue", "G-038"],
   },
   {
     name: "set-proof",
@@ -1911,8 +1920,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
+    builds: "Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -2206,6 +2215,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "mark-one-trade", title: "Mark only one trade's parts on a plan",
     builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
     topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
+  { name: "full-ink-element", title: "Draw one greyed element in full ink in one view",
+    builds: "Two electrical devices on a mechanical plan, both grey because of the plan's discipline. documents.elementInk says so, clearing halftoneElements changes nothing, and fullInkElements puts CO-1 alone in full ink. See Showcase FP-613.",
+    topics: ["fullInkElements", "full ink", "grey element", "ungrey", "halftone", "elementInk", "discipline halftone", "documents.setView", "FP-613"] },
   {
     name: "stagger-door-window-marks",
     title: "Stagger or hide door and window marks",
@@ -2978,8 +2990,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wood-roof-framing",
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
-    builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
-    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
+    builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: a south eave beam and north wall with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Traces the eave beam reactions through timber posts to a strip footing. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "carrying beam", "gravity transfer", "timber post", "footing", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
   },
   {
     name: "lumber-order",

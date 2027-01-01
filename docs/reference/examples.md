@@ -12215,6 +12215,59 @@ export default defineScript({
 });
 ```
 
+## Tie new branches into a vertical stack
+
+A 4 in. sanitary stack with three 2 in. branches: one drawn from its centreline, one from its face, and one already drawn up to the centreline and joined with routes.connectInto, which cuts that pipe back for the fitting. Reports each takeoff and its height.
+
+Run it: `npm run example -- stack-tie-ins`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stack-tie-ins.ts`](../../packages/bim-script/examples/stack-tie-ins.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * New branches into a vertical stack: which point to give, and how close they
+ * may sit.
+ *
+ * A branch is measured from the stack's centreline. A point on the stack's
+ * face is the same branch when it leaves straight out from that centre. A pipe
+ * already drawn up to the centreline joins too: its own end is cut back to make
+ * room for the fitting, and nothing else moves.
+ *
+ * Fittings keep their real lengths. Two too close together, or one too near the
+ * bend at the foot, are refused with both heights and the spacing they need.
+ *
+ * Run it: `npm run example -- stack-tie-ins`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X = 2120 * 304.8;
+const Y = 1400 * 304.8;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (xMm: number, yFt: number) => ({ x: mm(X + xMm), y: mm(Y + yFt * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Tie three sanitary branches into one stack: from its centre, from its face and from a pipe drawn to its centre." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "stack-tie-ins-san", kind: "sanitary", name: "Sanitary (stack demo)" } as const;
+    const pipe = (inches: number) => ({ level, domain: "pipe", system, size: routes.pipe(units.in(inches), "pvc") }) as const;
+    const stack = routes.along(ctx, { ...pipe(4), id: "tie-stack", height: ft(12), points: [at(0, 0), { ...at(0, 0), height: ft(1) }] });
+
+    const od = routes.reviewBasis(ctx, { members: [stack.segment(1)] }).members[0]?.outsideDiameterMm;
+    if (!od) throw new Error("The stack needs a listed outside diameter to draw from its face.");
+    routes.branch(ctx, { ...pipe(2), id: "tie-centre", trunk: stack.segment(1), height: ft(4), points: [at(0, 0), at(0, 6)] });
+    routes.branch(ctx, { ...pipe(2), id: "tie-face", trunk: stack.segment(1), height: ft(6), points: [at(od / 2, 0), at(6 * 304.8, 0)] });
+    const drawn = routes.along(ctx, { ...pipe(2), id: "tie-drawn", height: ft(8), points: [at(0, 6), at(0, 0)] });
+    routes.connectInto(ctx, { id: "tie-join", from: [{ elementId: drawn.segment(1), port: "end" }], into: stack.segment(1) });
+
+    ctx.report("takeoffs on the stack", ctx.model.ofKind("run_fitting").filter((f) => f.host?.segmentId === stack.segment(1)).map((f) => ({ fitting: f.label, heightFt: Math.round(((12 * 304.8 - (f.host?.s ?? 0)) / 304.8) * 100) / 100 })));
+  },
+});
+```
+
 ## Take an outlet that faces up to its riser or header
 
 Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.
@@ -27522,6 +27575,52 @@ export default defineScript({
 });
 ```
 
+## Review a schedule against the model
+
+Three doors on a door schedule. documents.reviewSchedules finds a stored 90 minutes that prints as 45, and a door with no rating, and counts the cells that agree. Showcase sheet G-038 shows the same review, with a door whose own rating differs from its type's.
+
+Run it: `npm run example -- schedule-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-review.ts`](../../packages/bim-script/examples/schedule-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does the door schedule say what the model stores? Three doors on one schedule. D-1's "45 min" prints as its rating.
+ * D-2 says "90 min", but it also carries 0.75 hours, and the rating column prefers the number: it prints 45-minute.
+ * D-3 has no rating at all. The review tells the lost value from the missing one. It reports and changes nothing.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Clear of the Showcase building and of the other examples.
+const pt = (x: number, y: number) => ({ x: units.ft(2300 + x), y: units.ft(1700 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review a door schedule against the model");
+    ctx.note({ publicNote: "Hold each printed schedule cell against the value its door stores." });
+    const level = building.level(ctx, { name: "Schedule Review Level", elevation: units.ft(0) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(30, 0)], thickness: units.in(8), height: units.ft(10) });
+    const door = (along: number, mark: string, fireRating?: string) =>
+      building.door(ctx, { wall: wall.element(1), along: units.ft(along), width: units.in(36), mark, ...(fireRating ? { fireRating } : {}) });
+    door(5, "D-1", "45 min");
+    const d2 = door(15, "D-2", "90 min");
+    ctx.edit({ type: "set_element_values", elementIds: [d2], values: { "arch.fire_resistance": 0.75 } });
+    door(25, "D-3");
+    const schedule = documents.schedule(ctx, {
+      name: "Sample schedule review doors", classes: ["arch.door"], levels: ["Schedule Review Level"], sort: ["mark"],
+      columns: ["mark", "width", { id: "rating", kind: "field", path: "fire_rating", heading: "RATING" }],
+    });
+    const sheet = documents.sheet(ctx, { number: "A-956", name: "SCHEDULE REVIEW SAMPLE", discipline: "architecture" });
+    documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
+    // Leave both options out to review every list schedule in the model.
+    const review = documents.reviewSchedules(ctx, { schedule });
+    ctx.report(`${review.counts.not_printed} stored value(s) not printed; ${review.counts.not_stored} column(s) with nothing stored for some doors`, review);
+  },
+});
+```
+
 ## Proof the whole set, and its drawing index
 
 A plan on a sheet with three callouts: one to a placed enlarged plan, one to a plan on no sheet, and one to a view that was removed. documents.proofSet reports the two that print an unresolved head (callout_unresolved). documents.indexCheck reads an issued index against the sheets and finds a title that changed, an old revision, a number typed in another format and a sheet the index leaves out. Showcase sheet G-036 shows the same checks.
@@ -38532,7 +38631,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.
+Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -38542,8 +38641,15 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
-// Keep the same requestId and values for a creation or fork retry. Use forkStatus
-// on the source Main first. A recipient must supply the permission for that revision.
+// Run forkStatus on the original Main. To ask for an independent copy, set
+// action to requestFork with modelAccess.grantId and the current revision.
+// Use forkRequests with modelId "new" for your incoming and outgoing requests.
+// Read modelAccess.requests and check modelAccess.moreRequests.
+// Check forkStatus again. The recipient can cancelForkRequest from forkRequest.
+// The owner can approveForkRequest or declineForkRequest from shares[].forkRequest.
+// Use the pending request's requestId and revision for each of those actions.
+// After approval the recipient still needs to fork with permissionId and a fresh
+// requestId. Keep the same requestId and values for a creation or fork retry.
 // Run forkStatus again on your copy to read modelAccess.upstream. Compare the
 // original revision and latest Main head. Neither model changes in this check.
 // Owners use outgoing on Main. Recipients use inbox with modelId "new".
@@ -38566,7 +38672,12 @@ export default defineScript({
         { value: "cancelInvite", label: "Cancel a pending invitation" },
         { value: "inbox", label: "List invitations to my account" },
         { value: "answerInvite", label: "Accept or decline an invitation" },
-        { value: "forkStatus", label: "Check fork permission or upstream changes" },
+        { value: "forkRequests", label: "List my incoming and outgoing fork requests" },
+        { value: "forkStatus", label: "Check fork requests, permission or upstream changes" },
+        { value: "requestFork", label: "Ask the owner to allow a fork" },
+        { value: "cancelForkRequest", label: "Cancel my fork request" },
+        { value: "approveForkRequest", label: "Approve a fork request for this revision" },
+        { value: "declineForkRequest", label: "Decline a fork request" },
         { value: "allowFork", label: "Allow a person to keep an independent copy" },
         { value: "stopFork", label: "Stop future forks for this person" },
         { value: "fork", label: "Make a private copy in My models" },
@@ -38583,8 +38694,8 @@ export default defineScript({
       type: "choice", label: "Reply to this invitation", default: "choose",
       choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
     },
-    requestId: { type: "text", label: "Creation or fork request UUID", default: "", maxLength: 36 },
-    revision: { type: "number", label: "Main revision or permission revision from forkStatus", default: -1 },
+    requestId: { type: "text", label: "Pending request UUID, or a fresh UUID for a new copy or model", default: "", maxLength: 36 },
+    revision: { type: "number", label: "Main, request or permission revision from forkStatus", default: -1 },
     recipientId: { type: "text", label: "Recipient ID from forkStatus", default: "", maxLength: 120 },
     grantId: { type: "text", label: "Direct share ID from forkStatus", default: "", maxLength: 120 },
     permissionId: { type: "text", label: "Fork permission UUID for a recipient copy or stop", default: "", maxLength: 36 },
@@ -38621,8 +38732,12 @@ export default defineScript({
     } else if (action === "answerInvite") {
       if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
       ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
-    } else if (action === "forkStatus" || action === "inbox" || action === "outgoing") {
+    } else if (action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
       ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
+    } else if (action === "requestFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, grantId, revision }, modelId));
+    } else if (action === "cancelForkRequest" || action === "approveForkRequest" || action === "declineForkRequest") {
+      ctx.report(label, branches.modelAccess(ctx, { action, requestId, revision }, modelId));
     } else if (action === "allowFork") {
       ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision }, modelId));
     } else if (action === "stopFork") {
@@ -42114,6 +42229,59 @@ export default defineScript({
     documents.place(ctx, sheet, everything, { x: units.mm(500), y: units.mm(200) });
 
     ctx.label("The plumbing plan marks FD-1 and L-1; the coordination plan marks LP-1 too");
+  },
+});
+```
+
+## Draw one greyed element in full ink in one view
+
+Two electrical devices on a mechanical plan, both grey because of the plan's discipline. documents.elementInk says so, clearing halftoneElements changes nothing, and fullInkElements puts CO-1 alone in full ink. See Showcase FP-613.
+
+Run it: `npm run example -- full-ink-element`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/full-ink-element.ts`](../../packages/bim-script/examples/full-ink-element.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Draw one greyed element in full ink in one view.
+ *
+ * A discipline plan prints other trades' work grey. `halftoneElements: []`
+ * doesn't undo that: it only ends the greys the view lists by id.
+ *
+ * - `documents.elementInk` says whether a view greys an element and which rule
+ *   does: the view's list, a group or phase, a category or the discipline.
+ * - `fullInkElements: [id]` draws that element in full ink in that view. Its
+ *   own discipline, the other elements and every other view stay as they were.
+ * - `fullInkElements: []` hands it back to the view's normal rules.
+ *
+ * Run it: `npm run example -- full-ink-element`.
+ */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(2260 + x), y: ft(1600 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Print one electrical device in full ink on a mechanical plan, and leave the others grey." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const panel = (id: string, mark: string, x: number) => equipment.place(ctx, { id, level, type: "builtin:panelboard-125-208-1ph@3", at: at(x, 5), height: units.in(48), mark, discipline: "electrical" }).id;
+    const co = panel("full-ink-co", "CO-1", 4);
+    const other = panel("full-ink-other", "LP-1", 10);
+    const plan = documents.planView(ctx, { id: "full-ink-plan", level, name: "Mechanical Plan, Full Ink Example", discipline: "mechanical", scale: 48, crop: { from: at(0, 0), to: at(14, 10) } });
+
+    const before = documents.elementInk(ctx, plan, co);
+    documents.setView(ctx, plan, { halftoneElements: [] });
+    const cleared = documents.elementInk(ctx, plan, co);
+    documents.setView(ctx, plan, { fullInkElements: [co] });
+    ctx.report("CO-1 on the mechanical plan", {
+      before, afterClearingTheGreyList: cleared, afterFullInk: documents.elementInk(ctx, plan, co),
+      listed: documents.viewSettings(ctx, plan).fullInkElementIds,
+    });
+    ctx.report("LP-1, left alone", documents.elementInk(ctx, plan, other));
   },
 });
 ```
@@ -51386,7 +51554,7 @@ export default defineScript({
 
 ## Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)
 
-Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.
+Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: a south eave beam and north wall with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Traces the eave beam reactions through timber posts to a strip footing. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.
 
 Run it: `npm run example -- wood-roof-framing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-roof-framing.ts`](../../packages/bim-script/examples/wood-roof-framing.ts).
 
@@ -51435,13 +51603,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -51472,6 +51646,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);

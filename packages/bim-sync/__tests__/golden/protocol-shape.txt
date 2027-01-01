@@ -231,6 +231,7 @@ viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsFlythroughReveal = views:flythrough-reveal
 viewsFlythroughTheme = views:flythrough-theme
+viewsFullInkElements = views:full_ink_elements
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -476,6 +477,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -723,6 +725,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
