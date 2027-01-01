@@ -161,8 +161,16 @@ export interface FastenerLayout {
   /** The fastener's length in the wood that l/D is read from: the lesser of the main and the side members' total. */
   readonly bearingIn: number;
 }
+
+/** Group geometry is measured in each wood member’s axes before solving. */
+export interface MeasuredLayout {
+  readonly member: "main" | "side";
+  readonly widestGap: number;
+  readonly staggered: readonly { readonly count: number; readonly spacing: number }[];
+}
+
 /** The 12.5.1 geometry factor for a stated layout, or the distances that are under the least allowed. */
-export function fastenerGeometry(i: FastenerLayout): { readonly factor: number; readonly refusals: { message: string; clause: string }[] } {
+export function fastenerGeometry(i: FastenerLayout, measured?: MeasuredLayout): { readonly factor: number; readonly refusals: { message: string; clause: string }[] } {
   const refusals: { message: string; clause: string }[] = [];
   const l = i.layout;
   const d = i.diameterIn;
@@ -187,20 +195,51 @@ export function fastenerGeometry(i: FastenerLayout): { readonly factor: number; 
   if (i.per_row > 1 && l.spacing_in_row_in !== undefined) rate("spacing in a row", l.spacing_in_row_in, 3 * d, 4 * d, "Table 12.5.1B");
   const least = (what: string, actual: number, need: number, clause: string) => { if (actual < need - 1e-9) refusals.push({ message: `The ${what} is ${fmt(actual)} in., under the least allowed ${fmt(need)} in.`, clause }); };
   const rowGap = l.row_spacing_in ?? 0;
-  if (par) for (const [what, a] of [["loaded edge distance", l.loaded_edge_in], ["unloaded edge distance", l.unloaded_edge_in]] as const) least(what, a, slender <= 6 ? 1.5 * d : Math.max(1.5 * d, i.rows > 1 ? rowGap / 2 : 0), "Table 12.5.1C");
+  // Table 12.5.1C sets the edge minimum from the wider gap. For a
+  // rectangular group parallel to the grain, any unexplained extra width
+  // could be in just one gap. Measured layouts have the real maximum.
+  const extra = members.some((m) => m.load_to_grain_deg === 0)
+    ? Math.max(0, (l.outer_across_grain_in ?? 0) - rowGap * (i.rows - 1)) : 0;
+  const edgeGap = measured?.widestGap ?? rowGap + extra;
+  if (par) for (const [what, a] of [["loaded edge distance", l.loaded_edge_in], ["unloaded edge distance", l.unloaded_edge_in]] as const) least(what, a, slender <= 6 ? 1.5 * d : Math.max(1.5 * d, i.rows > 1 ? edgeGap / 2 : 0), "Table 12.5.1C");
   if (perp) { least("loaded edge distance", l.loaded_edge_in, 4 * d, "Table 12.5.1C"); least("unloaded edge distance", l.unloaded_edge_in, 1.5 * d, "Table 12.5.1C"); }
   if (i.rows > 1) {
     if (par) least("spacing between rows", rowGap, 1.5 * d, "Table 12.5.1D");
     if (perp) least("spacing between rows", rowGap, slender <= 2 ? 2.5 * d : slender >= 6 ? 5 * d : (5 * bearing + 10 * d) / 8, "Table 12.5.1D");
   }
-  // Shrinkage works across the grain. Rows follow the load, so a load straight across the grain puts that distance along a row.
-  const outer = l.outer_across_grain_in ?? Math.max(par ? rowGap * (i.rows - 1) : 0, members.some((m) => m.load_to_grain_deg >= 90) ? (l.spacing_in_row_in ?? 0) * (i.per_row - 1) : 0);
+  const spacing = l.spacing_in_row_in ?? 0;
+  const largest = l.largest_spacing_in_row_in ?? spacing;
+  if (largest < spacing) refusals.push({ message: "The largest spacing in a row cannot be less than the least spacing. Check the fastener layout.", clause: "11.3.6" });
+  // The direct input describes a rectangular layout in axes along and across the load.
+  // At least one gap is as large as the stated maximum. Project its width and the
+  // distance between outer rows onto each wood member's own cross-grain axis.
+  const along = i.per_row > 1 ? largest + (i.per_row - 2) * spacing : 0;
+  const across = rowGap * (i.rows - 1);
+  const inferred = measured ? 0 : Math.max(...members.map((m) => {
+    const radians = m.load_to_grain_deg * Math.PI / 180;
+    return along * Math.sin(radians) + across * Math.cos(radians);
+  }));
+  const outer = l.outer_across_grain_in ?? inferred;
+  if (outer < inferred - 1e-9) refusals.push({ message: `The stated distance across the grain is ${fmt(outer)} in. but the row spacings require at least ${fmt(inferred)} in. Check the layout.`, clause: "12.5.1.3" });
   if (outer > 5 + 1e-9) refusals.push({ message: `The outer fasteners are ${fmt(outer)} in. apart across the grain: over 5 in. needs detailing for cross-grain shrinkage this calc does not check.`, clause: "12.5.1.3" });
   return { factor, refusals };
 }
 
 /** The checks on parsed inputs. Pure. */
 export function woodConnection(i: WoodConnectionParsed): WoodConnectionOutcome {
+  return solveConnection(i);
+}
+
+/**
+ * Internal to the coordinate-based group solver. A longest row and a count of
+ * rows need not form a rectangle. The group measured the actual outer distance
+ * in this member's axes, even when it is zero. It checks each member in turn.
+ */
+export function woodConnectionFromPoints(i: WoodConnectionParsed, layout: MeasuredLayout): WoodConnectionOutcome {
+  return solveConnection(i, layout);
+}
+
+function solveConnection(i: WoodConnectionParsed, measured?: MeasuredLayout): WoodConnectionOutcome {
   const f = i.fastener;
   const refusals: { message: string; clause: string }[] = [];
   const threaded = f.type === "wood_screw" || f.type === "lag_screw";
@@ -234,17 +273,28 @@ export function woodConnection(i: WoodConnectionParsed): WoodConnectionOutcome {
   const femPsi = feOf(i.main, i.installation === "end_grain");
   const fesPsi = Math.min(...sides.map((m) => feOf(m, false)));
   const geometry = fastenerGeometry({
-    layout: i.layout, diameterIn: f.diameter_in, rows: i.rows, per_row: i.per_row, members: [i.main, ...sides],
+    layout: i.layout, diameterIn: f.diameter_in, rows: i.rows, per_row: i.per_row, members: measured ? [i[measured.member]] : [i.main, ...sides],
     bearingIn: i.side.material === "steel" ? Math.max(mainBearing, 0) : Math.min(Math.max(mainBearing, 0), i.other_side ? thick - i.main.thickness_in : Math.max(sideBearing, 0) * plies),
-  });
+  }, measured);
   refusals.push(...geometry.refusals);
   if (refusals.length) return { ok: false, refusals };
 
   const thetaMax = Math.max(i.installation === "end_grain" ? 90 : i.main.load_to_grain_deg, ...sides.map((m) => (m.material === "steel" ? 0 : m.load_to_grain_deg)));
   const y = yieldValues({ shear: i.shear, diameterIn: dBearing, nominalIn: f.diameter_in, fybPsi: f.bending_yield_psi, mainBearingIn: mainBearing, sideBearingIn: sideBearing, femPsi, fesPsi, thetaMaxDeg: thetaMax });
-  const cg = i.per_row > 1 && f.diameter_in >= SMALL_DOWEL_IN
-    ? groupActionFactor({ n: i.per_row, spacingIn: i.layout?.largest_spacing_in_row_in ?? i.layout?.spacing_in_row_in ?? 0, diameterIn: f.diameter_in, mainStiffness: (i.main.e_psi ?? 0) * (i.main.gross_area_in2 ?? 0), sideStiffness: sides.reduce((t, m) => t + (m.e_psi ?? 0) * (m.gross_area_in2 ?? 0), 0), metalSide: i.side.material === "steel" })
-    : 1;
+  const sharing = (n: number, spacingIn: number) => groupActionFactor({
+    n, spacingIn, diameterIn: f.diameter_in, metalSide: i.side.material === "steel",
+    mainStiffness: (i.main.e_psi ?? 0) * (i.main.gross_area_in2 ?? 0),
+    sideStiffness: sides.reduce((t, m) => t + (m.e_psi ?? 0) * (m.gross_area_in2 ?? 0), 0),
+  });
+  let cg = sharing(i.per_row, i.layout?.largest_spacing_in_row_in ?? i.layout?.spacing_in_row_in ?? 0);
+  // Adjacent staggered rows can act as one for Cg only. Keep the actual
+  // row count and gaps for the spacing, edge and fastener-count checks.
+  if (measured?.staggered.length) {
+    for (const m of [i.main, ...sides]) {
+      if (!m.e_psi || !m.gross_area_in2) return { ok: false, refusals: [{ message: "Staggered rows acting together need E and the gross area of each member.", clause: "11.3.6" }] };
+    }
+    for (const pair of measured.staggered) cg = Math.min(cg, sharing(pair.count, pair.spacing));
+  }
   const toe = i.installation === "toe_nail";
   const factors = {
     cd: i.load_duration_factor, cm: i.wet_factor_lateral ?? 1, cg, cDelta: geometry.factor,

@@ -39,6 +39,8 @@ export function gravityTransferReportSections(read: GravityTransferRead, units: 
   const row = (v: CaseForces) => shown.map((c) => f(v[c]));
   const heads = shown.map((c) => CASE_HEAD[c]);
   const loaded = read.result.spans.filter((s) => forceSum(s.applied) > 0 || s.pointLoads.length > 0);
+  const interior = loaded.slice(0, Math.max(0, memberRows)).flatMap(s => s.between.map(m =>
+    [s.label, lengthText(m.station, units), targetText(m.target), ...row(m.reaction)]));
   const eq = read.result.equilibrium;
   const reviewed = read.review.state === "current" ? `reviewed by ${read.review.by} on ${read.review.date} (${read.review.source})` : read.review.state === "stale" ? `review by ${read.review.by} is STALE: ${read.review.changed.join(", ")} changed` : "not reviewed: every bearing is geometric only";
   return [
@@ -48,6 +50,9 @@ export function gravityTransferReportSections(read: GravityTransferRead, units: 
       headers: ["Member", "Span", "On (start / end)", ...heads.map((h) => `${h} start / end`)],
       rows: loaded.slice(0, memberRows).map((s) => [s.label, lengthText(s.spanMm, units), `${targetText(s.supports[0])} / ${targetText(s.supports[1])}`, ...shown.map((c) => `${f(s.reactionA[c])} / ${f(s.reactionB[c])}`)]),
     }]),
+    ...(interior.length ? [{
+      title: "Interior bearing reactions", headers: ["Member", "From first bearing", "On", ...heads], rows: interior,
+    }] : []),
     {
       title: "Bearing walls (what each carries down)",
       headers: ["Wall", "Point loads", ...heads],

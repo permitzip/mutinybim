@@ -159,6 +159,7 @@ routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
 routingDragGrade = routing:drag_grade
 routingFittingFinish = routing:fitting_finish
+routingImportSlope = routing:import_slope
 routingInsertPart = routing:insert_part
 routingPipePlanHeadings = routing:pipe_plan_headings
 routingPlusEveryRun = routing:plus_every_run
@@ -230,6 +231,7 @@ viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsFlythroughReveal = views:flythrough-reveal
 viewsFlythroughTheme = views:flythrough-theme
+viewsFullInkElements = views:full_ink_elements
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -239,9 +241,11 @@ viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsInstallStatusFilter = views:install_status_filter
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
+viewsOpeningMarks = views:opening_marks
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
 viewsReferenceLabels = views:reference_labels
+viewsRoomLabelFormat = views:room_label_format
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -418,6 +422,7 @@ routing:connect_into
 routing:connect_into_points
 routing:drag_grade
 routing:fitting_finish
+routing:import_slope
 routing:insert_part
 routing:pipe_plan_headings
 routing:plus_every_run
@@ -472,6 +477,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -481,12 +487,14 @@ views:hide_unplaced_marks
 views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
+views:opening_marks
 views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
+views:room_label_format
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -663,6 +671,7 @@ routing:connect_into
 routing:connect_into_points
 routing:drag_grade
 routing:fitting_finish
+routing:import_slope
 routing:insert_part
 routing:pipe_plan_headings
 routing:plus_every_run
@@ -716,6 +725,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -725,12 +735,14 @@ views:hide_unplaced_marks
 views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
+views:opening_marks
 views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
+views:room_label_format
 views:run_label_moves
 views:site_imagery
 views:surface_colors
