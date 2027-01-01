@@ -136,3 +136,23 @@ pass from its own settings.
 `apps/mutinybim-web/__tests__/linked-hosts.test.ts` runs the app against a
 fake host on this computer and is the reference for what the app sends and
 expects.
+
+## External pointers to native models (not a linked-host pass)
+
+An independent project host recording a pointer to an owned native Main model
+is a separate direction and purpose from the pass above. An ordinary model
+read, copied model ID or owner-status reply does not authorize that pointer.
+There is no exposed association write or consent receipt yet (see #4956).
+
+The internal owner-side preflight in `apps/mutinybim-web/src/external-association-preflight.ts`
+accepts a request ID from the future host's authenticated registered challenge
+store. It checks the exact issuer/client/audience, project/org and native Main
+IDs, pending state, action, previous pointer identity/version and bounded
+lifetime, using the same confirmed native Main owner predicate as hosted
+model access. It is read-only and cannot approve, exchange, issue or consume
+consent. Native organization representation remains unchecked; the relying
+host must establish its own current project authority separately. The host
+must explicitly recheck these conditions during any future human-approved
+atomic receipt lifecycle. Do not wire up the preflight as a new access grant,
+public endpoint or mutation until the registered exchange, durable approval,
+replay, revocation and verification contract is implemented and tested.
