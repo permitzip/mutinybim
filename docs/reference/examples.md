@@ -53510,6 +53510,9 @@ export default defineScript({
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
 
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
+
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
@@ -53547,7 +53550,8 @@ Run it: `npm run example -- wood-engineering-checks`, or paste it to an assistan
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -53639,6 +53643,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -83441,7 +83457,7 @@ Run it: `npm run example -- pdf-markup`, or paste it to an assistant connected t
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -83464,7 +83480,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).

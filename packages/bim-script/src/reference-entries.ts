@@ -7181,11 +7181,11 @@ export default defineScript({
   },
   {
     name: "markups.addPdf",
-    summary: "Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch. Supply the project file id as assetRef (no URLs), content digest, one-based page and normalized left, top, right, bottom fractions from the top left. Choose highlight, rect or arrow (top left to bottom right). Returns the question id. Does not upload, open or verify bytes. Read question and the target elements.",
+    summary: "Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch. Supply the project file id as assetRef (no URLs), content digest, one-based page and normalized left, top, right, bottom fractions from the top left. Choose highlight, rect, cloud, arrow or leader. An arrow takes points [tail, tip], or runs from top left to bottom right of its region without them. A leader (MLeader) needs points [text end, arrowhead, ...more arrowheads] and prints the note as its text. Points replace the region. Returns the question id. Does not upload, open or verify bytes. Read question and the target elements.",
     signature: "addPdf(ctx: ScriptContext, spec: PdfMarkupSpec): string",
     example: kitExampleSource("pdf-markup"),
-    topics: ["PDF markup", "mark up a PDF", "mark a cut sheet", "PDF redline", "cutsheet markup"],
-    searchPhrases: ["PDF markup", "mark up a PDF", "mark a cut sheet", "PDF redline", "cutsheet markup"],
+    topics: ["PDF markup", "mark up a PDF", "mark a cut sheet", "PDF redline", "cutsheet markup", "PDF leader", "mleader on a PDF", "revision cloud on a PDF"],
+    searchPhrases: ["PDF markup", "mark up a PDF", "mark a cut sheet", "PDF redline", "cutsheet markup", "PDF leader", "mleader on a PDF", "revision cloud on a PDF", "arrow on a PDF", "comment on a cut sheet", "leader on an uploaded drawing"],
   },
   {
     name: "markups.listPdf",
@@ -7197,7 +7197,7 @@ export default defineScript({
   },
   {
     name: "markups.updatePdf",
-    summary: "Revise the note, style, linked elements or complete evidence anchor of a PDF review mark. Use listPdf to pass its latest version for stale edit protection. Replacing the region requires the whole evidence anchor. Keeps the question id and discussion.",
+    summary: "Revise the note, style, linked elements or complete evidence anchor of a PDF review mark. Use listPdf to pass its latest version for stale edit protection. Replacing the region requires the whole evidence anchor, and carries an arrow or leader with it. Pass points to redraw one. Keeps the question id and discussion.",
     signature: "updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void",
     example: kitExampleSource("pdf-markup"),
     topics: ["move PDF markup", "update PDF markup", "revise cutsheet note"],

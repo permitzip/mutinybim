@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
-import { buildSheetSceneFor, buildViewScene, canonicalJson, modelToPaper, withCategoryRegistry, type CategoryRegistry, type ModelState, type SheetDrawOptions, type SheetReference, type Vec2 } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, canonicalJson, modelToPaper, sheetReferenceMatches, withCategoryRegistry, type CategoryRegistry, type ModelState, type SheetDrawOptions, type SheetReference, type Vec2 } from "@permitzip/bim-kernel";
 import type { RenderSetOptions, RenderedDrawingSet, SheetDigest, SheetImageSource } from "@permitzip/bim-sheets";
 import { RenderJobError } from "./words";
 import { loadResvg } from "../scripts/render-images";
@@ -243,11 +243,17 @@ export const savedDrawingsHere: SavedDrawings = {
     if (purpose === "issue" && createHash("sha256").update(canonicalJson(model)).digest("hex") !== set.snapshotSha256) {
       throw new RenderJobError("The drawing does not match the captured model. Nothing was issued. Try again.");
     }
-    const { nodeNoteFonts, renderDrawingSet, setDrawOptions, sheetDigests } = await import("@permitzip/bim-sheets");
-    const drawn = await renderDrawingSet(model, { ...set, noteFonts: nodeNoteFonts(fontDir), ...(images ? { images } : {}) });
-    return purpose === "issue"
-      ? { set: drawn, digests: [] }
-      : { set: { ...drawn, sheetPdfs: [] }, digests: sheetDigests(model, set.sheets, setDrawOptions(set)) };
+    const { nodeNoteFonts, renderDrawingSet, setDrawOptions, sheetDigester } = await import("@permitzip/bim-sheets");
+    const opts = { ...set, noteFonts: nodeNoteFonts(fontDir), ...(images ? { images } : {}) };
+    if (purpose === "issue") return { set: await renderDrawingSet(model, opts), digests: [] };
+
+    // The print tool passes unique ids. Direct callers may give numbers or
+    // repeat a sheet. Keep the requested history order even for one PDF page.
+    const ids = set.sheets.map(ref => sheetReferenceMatches(model, ref)[0]?.id ?? ref);
+    const digest = sheetDigester(model, ids, setDrawOptions(set));
+    const recorded = new Map<string, SheetDigest>();
+    const drawn = await renderDrawingSet(model, opts, (id, scene) => recorded.set(id, digest(id, scene)));
+    return { set: { ...drawn, sheetPdfs: [] }, digests: ids.map(id => recorded.get(id) ?? digest(id)) };
   },
   async sheetDigests(model, { sheetIds, sheet }) {
     const { sheetDigests } = await import("@permitzip/bim-sheets");
