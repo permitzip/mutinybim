@@ -113,7 +113,7 @@ export const woodEngineering = {
   /** Every saved check in the model. */
   woodEngineerings(ctx: ScriptContext): WoodEngineeringInfo[] { return woodEngineeringRecords(elementsOf(ctx)).map((el) => info(ctx, el)); },
   /** Export a saved truss fabrication handoff after checking its current inputs and external records. */
-  trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string } {
+  trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string } {
     const el = elementsOf(ctx)[id];
     const r = el ? woodEngineeringOf(elementsOf(ctx), el, unitsOf(ctx)) : null;
     if (!r?.record || r.record.kind !== "truss_fabrication") return { refused: "Choose a saved truss fabrication handoff." };

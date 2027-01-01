@@ -71,7 +71,9 @@ geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
 geometryPartSkin2 = geometry:part_skin_2
 geometrySolidProgram2 = geometry:solid_program_2
+graphAnswerCheck = graph:answer_check
 graphDeterminations = graph:determinations
+graphicsRunLineCode = graphics:run_line_code
 gridsArc = grids:arc
 historyCoverageRead = history:coverage_read
 historyQuantityDelta = history:quantity_delta
@@ -338,6 +340,7 @@ geometry:part_mechanism_1
 geometry:part_skin_1
 geometry:part_skin_2
 geometry:solid_program_2
+graph:answer_check
 graph:determinations
 graph:document_evidence
 graph:requirement_states
@@ -347,6 +350,7 @@ graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
 graphics:link_sweep
+graphics:run_line_code
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -592,6 +596,7 @@ graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
 graphics:link_sweep
+graphics:run_line_code
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc

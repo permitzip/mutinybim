@@ -1,11 +1,11 @@
-import { drawingCaps, elementsOfKind, isLiveElement, formScheduleSupport as forms, lengthText, sameRow, unitSystemOf, type FormCellSource, type ModelState, type FormScheduleDefinition, type FormScheduleDef } from "@permitzip/bim-kernel";
+import { drawingCaps, elementsOfKind, isLiveElement, formScheduleSupport as forms, lengthText, sameRow, unitSystemOf, type FormCellSource, type FormRoute, type FormRouteMark, type ModelState, type FormScheduleDefinition, type FormScheduleDef } from "@permitzip/bim-kernel";
 import type { UnitCode } from "@permitzip/bim-units";
 import { activePackSet, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { FP_PIN, solvePinned } from "./fp-schedule";
 import { formUnits } from "./fp-form-units";
 
 function liveBalance(model: Pick<ModelState,"elements"> & Partial<ModelState>, def: FormScheduleDefinition) {
-  if (!forms.completeModel(model)) throw Error("INCOMPLETE_SCOPE Complete model and connections required");
+  if (!forms.completeModel(model)) throw Error(forms.INCOMPLETE_SCOPE);
   if (!def.elementId) throw Error("Select a wet sprinkler system");
   verifyIds([def.elementId]);
   // Both forms print the same study. Share one verified result per system
@@ -283,6 +283,48 @@ function cellSource(model: ModelState, result: Study, rows: Row[], ids: readonly
     records:[...records.values()],...(solvedWith.length ? { solvedWith } : {}),paths,snapshot:result.receipt.snapshotDigest };
 }
 
+/** The solved sections where their pipes run. Both hydraulic forms draw the same one. */
+function routeOf(model: ModelState, def: FormScheduleDefinition): FormRoute {
+  const result = liveBalance(model,def), u = formUnits(model), { audit,rows } = result;
+  const governing = new Set(audit.criticalPaths.map(p => p.headId)), critical = new Set(audit.criticalPaths.flatMap(p => p.sectionIds));
+  const along = (index: number, mm: number) => {
+    const row = rows[index], pipe = row && model.elements[row.runId];
+    const level = pipe?.kind === "run_segment" ? model.elements[pipe.levelId] : undefined;
+    if (!row || pipe?.kind !== "run_segment" || level?.kind !== "level") throw Error("Missing hydraulic section " + index);
+    const { start,end } = pipe, t = (row.fromMm+mm) / Math.hypot(end.x-start.x,end.y-start.y,end.z-start.z);
+    return { x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t,z:level.elevationMm+start.z+(end.z-start.z)*t };
+  };
+  const lengths = rows.map(r => r.toMm-r.fromMm);
+  const mark = (kind: FormRouteMark["kind"], id: string, label: string, note: string, section: number, alongMm = lengths[section] ?? 0): FormRouteMark =>
+    ({ id,kind,label,note,section,alongMm,at:along(section,alongMm),governs:governing.has(id) });
+  const pressure = (value: number, places = 3) => printed(u.p(value),places)+" "+u.pressure;
+  return {
+    snapshot:result.receipt.snapshotDigest,units:unitSystemOf(model),
+    quantities:[
+      { id:"flow",label:"Flow",unit:u.metric ? "L/s" : "gpm",places:2 },
+      { id:"pressure",label:"Outlet pressure",unit:u.metric ? "kPa" : "psi",places:2 },
+      { id:"change",label:"Pressure change",unit:u.metric ? "kPa" : "psi",places:2 },
+      { id:"velocity",label:"Velocity",unit:u.metric ? "m/s" : "ft/s",places:2 },
+    ],
+    sections:rows.map((row,i) => {
+      const section = audit.sections[i], lengthMm = lengths[i];
+      if (!section || lengthMm === undefined) throw Error("Missing hydraulic section " + i);
+      return { id:row.runId,parent:section.parent,from:along(i,0),to:along(i,lengthMm),lengthMm,governs:critical.has(i),
+        values:{ flow:u.q(row.flowGpm),pressure:u.p(row.outletPsi),change:u.p(row.outletPsi-row.inletPsi),velocity:u.v(section.velocityFps) } };
+    }),
+    marks:[
+      mark("entry",String(audit.entryId),"Entry",pressure(result.entryPsi),0,0),
+      ...audit.junctions.map(j => mark("junction",j.id,"Tee",j.loss,j.parent)),
+      ...(audit.fittings ?? []).map(f => mark("device",f.id,f.kind === "valve" ? "Valve" : "Reducer",pressure(f.psi,4)+" loss",f.section,
+        f.hostStationMm === null ? undefined : f.hostStationMm-(rows[f.section]?.fromMm ?? 0))),
+      ...audit.outlets.map(h => {
+        const part = model.elements[h.id], named = part?.kind === "part" && part.mark && part.mark !== h.id ? "mark "+part.mark+", " : "";
+        return mark("outlet",h.id,h.id,named+pressure(h.outletPsi)+", "+printed(u.q(h.flowGpm),3)+" "+u.flow,h.section);
+      }),
+    ],
+  };
+}
+
 export const FP_BALANCED: FormScheduleDef = {
   requiresWholeModel: true,
   kind: "fp_balanced_study", label: "FP outlet scenario", boundTo: "wet sprinkler system",
@@ -300,6 +342,7 @@ export const FP_BALANCED: FormScheduleDef = {
     ] }
   },
   subjects: wetSubjects,
+  routeOf,
   sourceOf(model, def, ids, field) {
     const result = liveBalance(model,def);
     return cellSource(model,result,outletRows(result,formUnits(model)),ids,field);
@@ -335,6 +378,7 @@ export const FP_LOSSES: FormScheduleDef = {
       {heading:"Loss psi",value:"{loss}"},{heading:"By",value:"{by}"}
     ] }
   },
+  routeOf,
   sourceOf(model,def,ids,field) {
     const result = liveBalance(model,def);
     return cellSource(model,result,fittingRows(model,result,formUnits(model)),ids,field);
