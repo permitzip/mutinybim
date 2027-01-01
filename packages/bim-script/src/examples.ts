@@ -1924,7 +1924,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "branch-approval-rule",
     title: "Branch approval rule",
-    builds: "Reports whether agent work on this model's branches asks a person at each step (step \"inspect\"), or, for the model's owner on Main, sets it (step \"set\"): \"none\" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; \"each_step\" asks, as on Main. Main always asks.",
+    builds: "Inspect the model’s branch approval rule or set it as the owner on Main. The default each_step requires confirmation. The none option permits unattended edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests. The none_including_merges option also permits authorized proposals and approvals into Main subject to merge protections.",
     topics: ["branch", "branches", "approval", "approvals", "protected branch", "branch protection", "no approval on branch", "owner", "settings"],
   },
   {
