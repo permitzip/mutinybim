@@ -204,6 +204,10 @@ export class Showcases {
   discard(item: Release) {
     return this.db.prepare("DELETE FROM releases WHERE id=? AND link IS NULL").run(item.id).changes === 1;
   }
+  // Deletion removes every publisher's snapshots. Transfers stay scoped to the sender.
+  forgetModel(model: string) {
+    this.db.prepare("DELETE FROM releases WHERE model=?").run(model);
+  }
   forget(model: string, owner: string) {
     this.db.prepare("DELETE FROM releases WHERE model=? AND owner=?").run(model, owner);
   }

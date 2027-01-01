@@ -62,7 +62,8 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
       if (drawing(file, modelId, revision) && await mainDrawing(fileStore, file)) files.push(file);
     }
     const groups = company ? [company] : (await db.organizations.read(user.id, modelId)).groups.filter(canRepresent);
-    return { model, revision, files, groups, items, covers, requiredCompany: company?.id };
+    const companyCovers = company ? await companyPage(user, modelId) : [];
+    return { model, revision, files, groups, items, covers, companyCovers, requiredCompany: company?.id };
   }
 
   // Enumerate fields deliberately: no account IDs, file digests or scene data.
@@ -212,7 +213,7 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
       const confirmed = !!(await db.userById(user.id))?.email_confirmed_at;
       const companies = new Map(info.groups.map(group => [group.id, group.name]));
       await recheck();
-      return { action, revision: info.revision, ...(info.requiredCompany ? { requiredCompany: info.requiredCompany } : {}),
+      return { action, revision: info.revision, ...(info.requiredCompany ? { requiredCompany: info.requiredCompany, companyCovers: info.companyCovers } : {}),
         moreFiles: info.files.length > 100, moreOrganizations: info.groups.length > 100,
         organizations: info.groups.slice(0, 100).map(({ id, name }) => ({ id, name })),
         covers: info.covers.slice(0, 100).map(({ id, name, revision }) => ({ id, name, revision })),
