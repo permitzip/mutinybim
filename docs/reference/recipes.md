@@ -167,7 +167,7 @@ Task: pipe routing
 
 Sanitary or storm piping that falls along its run, pumped discharge lifted to an overhead gravity main, or many fixtures connected into a main at once.
 
-1. One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
+1. One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 and an 8 in. or larger one 1/16 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
 
@@ -902,9 +902,9 @@ Author feature lines, build Constrained Delaunay TIN grading surfaces, compute s
 2. Import existing terrain with `civil.importLandXml`, author proposed pads/curbs/swales/ADA routes with `civil.featureLine`, and triangulate breaklines into a proposed TIN with `civil.buildGradingSurface`.
 3. Compute prismoidal earthwork with topsoil strip and shrink/swell via `civil.earthwork`, inspect grading/ADA compliance via `civil.gradingDiagnostics`, and verify cover depth & utility crossings via `civil.siteDiagnostics`.
 4. Tie project zero to the vertical datum (`building.setSiteCrs` `projectBaseElevation`) and turn a civil plan into the grading plan with `civil.setSitePlanGraphics` (`mode: "grading", elevations: "datum"`). Supply `finishedFloorSlabId` for a verified finished floor.
-5. Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).
+5. Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, and `civil.culvertHydraulics`, then place differential H:V storm profiles (`documents.profileView`), live inlet curves (`civil.placeInletChart`), and culvert calc sheets (`civil.placeCulvertHydraulics`).
 
-Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
+Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, `civil.culvertHydraulics`, `civil.placeCulvertHydraulics`, `civil.placeInletChart`, `documents.profileView`
 
 ## Commercial plumbing and fuel gas kit
 

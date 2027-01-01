@@ -7,18 +7,42 @@ import { Button, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogCon
 import type { ReviewComparisonSession } from './Reviews'
 
 const words = z.string()
-const sources = z.looseObject({ sources: z.array(z.looseObject({ id: words, name: words })) })
+const sync = z.object({
+  head: z.number().nullable(), reviewed: z.object({ revision: z.number(), destinationRevision: z.number() }).nullable(),
+  accepted: z.object({ earliest: z.number(), latest: z.number(), objects: z.number() }).nullable(),
+  upstreamRevisions: z.number().nullable(), localRevisions: z.number().nullable(),
+})
+const sources = z.looseObject({ sources: z.array(z.looseObject({ id: words, name: words, canStage: z.boolean(), sync: sync.optional() })) })
 const row = z.looseObject({
   id: words, label: words, kind: words, state: words, target: words.optional(), baseline: z.number().optional(),
   differences: z.array(z.looseObject({ path: words, before: words, after: words })),
   candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), caution: words.optional(),
 })
 const record = z.custom<BimElement>(v => z.looseObject({ id: words, kind: words, version: z.number() }).safeParse(v).success)
-const preview = z.looseObject({ revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
+const impact = z.object({
+  branchId: words, total: z.number(), truncated: z.boolean(),
+  sample: z.array(z.object({ id: words, kind: words, nearby: z.boolean() })),
+})
+const preview = z.looseObject({ sync, upstream: z.object({ modelId: words, revision: z.number() }).nullish(), canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
+  branchScope: z.object({ kind: z.enum(['mapped', 'adopted']), objects: z.number(), maxBranches: z.number(), sampleLimit: z.number() }).optional(),
+  branchCheck: words.optional(), branchImpacts: z.array(impact).optional(),
   problems: z.array(words), removed: z.array(words), branches: z.array(words), records: z.array(record) })
 type Preview = z.infer<typeof preview>
 type Props = { destination: string; onComparison: (session: ReviewComparisonSession | null) => void; close: () => void }
 const message = (e: unknown) => e instanceof Error ? e.message : 'Check your access and compare again.'
+
+export function UpdateCount({ destination }: { destination: string }) {
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const url = '/api/models/' + encodeURIComponent(destination) + '/reconcile?updates=1'
+    void readAnswer(fetch(url, { signal: controller.signal }), sources, 'check updates')
+      .then(result => setCount(result.sources.filter(m => m.sync?.upstreamRevisions).length))
+      .catch(() => { /* Source picker can retry without blocking the menu. */ })
+    return () => controller.abort()
+  }, [destination])
+  return count ? <Badge className="ml-auto" aria-label={count + " updated sources"}>{count}</Badge> : null
+}
 
 export function Reconciliation({ destination, onComparison, close }: Props) {
   const endpoint = '/api/models/' + encodeURIComponent(destination) + '/reconcile'
@@ -38,7 +62,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     const controller = new AbortController()
     void readAnswer(fetch(endpoint, { signal: controller.signal }), sources, 'list sources').then(result => {
       setOptions(result)
-      setSource(result.sources[0]?.id ?? '')
+      setSource(result.sources.find(m => m.sync?.upstreamRevisions)?.id ?? result.sources[0]?.id ?? '')
     }).catch(e => { if (!controller.signal.aborted) setError(message(e)) })
     return () => controller.abort()
   }, [endpoint])
@@ -54,7 +78,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     setError('')
     try {
       const response = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination,
+        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination, expectedOrigin: data?.upstream,
           choices: [...choices.values()], name: stage ? name : undefined }) })
       if (stage) {
         const result = await readAnswer(response, z.looseObject({ branch: words }), 'create the branch')
@@ -65,6 +89,20 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
       setData(result)
       setRevision(String(result.revision))
       setReady(true)
+    } catch (e) { setError(message(e)); setReady(false) } finally { setBusy(false) }
+  }
+  async function markReviewed(p: Preview) {
+    setBusy(true)
+    setError('')
+    try {
+      await readAnswer(fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source, revision: p.revision, destination: p.destination, expectedOrigin: p.upstream,
+          markReviewed: true, choices: [] }) }), z.object({ reviewed: z.literal(true) }), 'save the review marker')
+      const reviewed = { revision: p.upstream?.revision ?? p.revision, destinationRevision: p.destination }
+      const status = { ...p.sync, reviewed, localRevisions: 0,
+        upstreamRevisions: p.sync.head == null ? null : Math.max(0, p.sync.head - Math.max(reviewed.revision, p.sync.accepted?.latest ?? 0)) }
+      setData({ ...p, sync: status })
+      if (options) setOptions({ sources: options.sources.map(m => m.id === (p.upstream?.modelId ?? source) ? { ...m, sync: status } : m) })
     } catch (e) { setError(message(e)); setReady(false) } finally { setBusy(false) }
   }
   function choose(c: ReconcileChoice) {
@@ -95,25 +133,38 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     } })
   }
   const rows = data?.rows.filter(r => [r.id, r.label, r.kind, r.state, r.target, choices.get(r.id)?.action].join(' ').toLowerCase().includes(filter.toLowerCase())) ?? []
+  const canStage = data?.canStage ?? options?.sources.find(m => m.id === source)?.canStage
   const valid = ready && data && data.records.length > 0 && !data.missing.length && !data.problems.length
   return <Dialog open={!showing} onOpenChange={open => { if (!open && !busy) close() }}>
     <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
       <DialogHeader><DialogTitle>Reconcile another model</DialogTitle>
-        <DialogDescription>Start from Main. Only selected changes go to a new branch for proposal and review. Check engineering calculations and clearances before merging.</DialogDescription>
+        <DialogDescription>Compare with Main. Previewing changes leaves both models unchanged. Check engineering calculations and clearances before merging.</DialogDescription>
       </DialogHeader>
       <fieldset disabled={busy} className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 flex-1 text-sm">Source model<NativeSelect value={source} onChange={e => { reset(); setSource(e.target.value); setRevision('') }}>
-            {options?.sources.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {options?.sources.map(m => <option key={m.id} value={m.id}>{m.name}{m.sync?.upstreamRevisions ? ' · +' + m.sync.upstreamRevisions + ' upstream' : m.sync ? ' · Tracked' : ''}{!m.canStage && ' · Preview only'}</option>)}
           </NativeSelect></label>
           <label className="w-32 text-sm">Main revision<Input type="number" min="0" value={revision} placeholder="Latest" onChange={e => { reset(); setRevision(e.target.value) }} /></label>
           <Button disabled={!source} onClick={() => { reset(); setRevision('') }} variant="outline">Reset</Button>
           <Button disabled={!source} onClick={() => void request()}>{data ? 'Preview selection' : 'Compare'}</Button>
         </div>
-        {options && !options.sources.length && <p>Import an authorized native package or choose another model you own.</p>}
+        {options && !options.sources.length && <p>Choose another model you own or ask its owner for edit access.</p>}
+        {canStage === false && <p role="status">Preview only. You can compare this shared model and inspect changes in 3D. To create a branch, use a source you own.</p>}
         {error && <p role="alert">{error}</p>}
         {busy && <p role="status">Checking model revisions…</p>}
         {data && <>
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+            <b>{data.sync.head == null ? 'Upstream unavailable' : 'Upstream r' + data.sync.head}</b>
+            {data.sync.reviewed && <span>Reviewed r{data.sync.reviewed.revision} against Main r{data.sync.reviewed.destinationRevision} · {data.sync.localRevisions ?? 'Unknown'} local revisions since</span>}
+            {data.sync.accepted && <span>{data.sync.accepted.objects} accepted matches on Main · r{data.sync.accepted.earliest}–{data.sync.accepted.latest}</span>}
+            {!!data.sync.upstreamRevisions && <Badge>{data.sync.upstreamRevisions} newer upstream</Badge>}
+            {(!data.sync.reviewed || (data.upstream?.revision ?? data.revision) >= data.sync.reviewed.revision &&
+              ((data.upstream?.revision ?? data.revision) !== data.sync.reviewed.revision || data.destination !== data.sync.reviewed.destinationRevision)) &&
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void markReviewed(data)}>Mark reviewed for me</Button>}
+            <span>Marking reviewed leaves object decisions open.</span>
+          </div>
+          {data.upstream && <p role="status">Fork snapshot r0 tracks upstream r{data.upstream.revision}. Later snapshots of the same source reuse reviewed matches.</p>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge>Main r{data.destination}</Badge><span>{rows.length} objects</span>
             <Input className="w-60" aria-label="Filter objects" placeholder="Find a kind, ID or conflict" value={filter} onChange={e => { setFilter(e.target.value); setPage(0) }} />
@@ -149,15 +200,31 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
             <Button variant="outline" onClick={dependencies}>Include dependencies</Button>
             <span>Keep matched dependencies and adopt new ones. Resolve conflicts separately.</span>
           </div>
-          {ready && <div className="text-sm" role="status">{data.records.length} {data.records.length === 1 ? 'object' : 'objects'} to stage
+          {ready && <div className="text-sm" role="status">{data.records.length} {data.records.length === 1 ? 'object' : 'objects'} {canStage ? 'to stage' : 'in selection'}
             {!!data.missing.length && <p>Resolve dependencies first · {data.missing.join(', ')}</p>}
             {!!data.removed.length && <p>Missing from this revision. Retained locally for review · {data.removed.join(', ')}</p>}
             {data.problems.map(p => <p key={p}>{p}</p>)}
-            {data.branches.map(b => <p key={b}>Recheck {b}</p>)}
+            {data.branchScope && data.branchScope.objects > 0 && <>
+              <p className="mt-2 font-medium">Engineering review · {data.branchScope.kind === 'mapped'
+                ? 'Previously matched updates, conflicts and removals' : 'Selected adoptions'} ({data.branchScope.objects})</p>
+              <p>Open branches checked · {data.branchImpacts?.length ?? 0} (limit {data.branchScope.maxBranches}).
+                {' '}Showing up to {data.branchScope.sampleLimit} affected IDs per branch.</p>
+              {data.branchCheck !== 'checked' && <p>Branch check incomplete · {data.branchCheck}. Review remaining branches separately.</p>}
+            </>}
+            {data.branches.map((b, i) => {
+              const hit = data.branchImpacts?.[i]
+              if (!hit?.total) return <p key={b}>Recheck {b}</p>
+              return <details key={hit.branchId}>
+                <summary className="cursor-pointer">Recheck {b} · {hit.sample.length} of {hit.total} shown{hit.truncated ? ' (sample)' : ''}</summary>
+                <ul className="pl-4">{hit.sample.map(object => <li key={object.id}>
+                  {object.kind} · {object.id} · {object.nearby ? 'nearby in plan' : 'linked by reference'}
+                </li>)}</ul>
+              </details>
+            })}
           </div>}
-          <div className="flex flex-wrap gap-2"><Input className="min-w-40 flex-1" aria-label="Branch name" value={name} onChange={e => setName(e.target.value)} />
+          <div className="flex flex-wrap gap-2">{canStage && <Input className="min-w-40 flex-1" aria-label="Branch name" value={name} onChange={e => setName(e.target.value)} />}
             <Button variant="outline" disabled={!valid} onClick={() => compare(data)}>Compare in model</Button>
-            <Button disabled={!valid || !name.trim()} onClick={() => void request(true)}>Create review branch</Button>
+            {canStage && <Button disabled={!valid || !name.trim()} onClick={() => void request(true)}>Create review branch</Button>}
           </div>
         </>}
       </fieldset>
