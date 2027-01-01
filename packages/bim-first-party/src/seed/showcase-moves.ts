@@ -21,6 +21,7 @@ export const SHOWCASE_MOVES = {
   door: { partId: "showcase-moves-door", meets: "showcase-moves-column", travelDeg: 90, stopsDeg: 50.194 },
   truck: { partId: "showcase-moves-truck", meets: "showcase-moves-pallet-1", stopsMm: 1930.482 },
   trolley: { partId: "showcase-moves-trolley", meets: "showcase-moves-door", openDeg: 50, travelMm: 2100, stopsMm: 760 },
+  arm: { partId: "showcase-moves-arm", meets: "showcase-moves-floor", landsMm: 720 },
   floor: "showcase-moves-floor",
 } as const;
 /** The truck's drive: ahead, then left about a centre 1,800 mm to its side. It is measured from its front axle, where the part's own origin is. */
@@ -113,7 +114,7 @@ function drivenTo(mm: number) {
 
 /** G-451: a forklift, a door and a truck, each before its move and where Moves finds it meets something. Away from the building and hidden everywhere but here. */
 export function showcaseMovesSheet(): readonly Command[] {
-  const { forklift, door, truck: lorry, trolley: cart, floor } = SHOWCASE_MOVES;
+  const { forklift, door, truck: lorry, trolley: cart, arm, floor } = SHOWCASE_MOVES;
   const show = { discipline: "architecture", groupDisplay: { [groupId]: "show" } } as const;
   const ids: string[] = [];
   const placed = new Set<string>();
@@ -143,7 +144,7 @@ export function showcaseMovesSheet(): readonly Command[] {
       wall(`showcase-moves-wall-strike${tag}`, 14_905, y - 50, 1995),
       place(`${door.partId}${tag}`, "showcase-moves-door-type", 14_000, y, `DOOR-${n}`, stopped ? door.stopsDeg : 0, leaf),
       ...(!stopped ? [
-        place("showcase-moves-arm", "showcase-moves-arm-type", 13_050, 875, "ARM-A", 0, jointedArm),
+        place(arm.partId, "showcase-moves-arm-type", 13_050, 875, "ARM-A", 0, jointedArm),
         place("showcase-moves-peg", "showcase-moves-peg-type", 13_619, 1214, "PEG-A", 0,
           () => part("Arm stop", [{ plan: [-20, -20, 20, 20], z: [0, 960] }])),
         place(cart.partId, "showcase-moves-trolley-type", 14_760, -1000, "TROLLEY-A", 0, trolley),
@@ -203,7 +204,8 @@ export function showcaseMovesSheet(): readonly Command[] {
       "Move | Meets | Moves says | By hand",
       `FORKLIFT-A drives ${forklift.travelMm.toLocaleString("en-US")} mm ahead | Its carriage meets RAIL-A. The forks pass under | ${forklift.stopsMm.toLocaleString("en-US")} mm | 6,930 - 930`,
       `DOOR-A swings ${door.travelDeg} degrees open | Floor pivot, leaf meets COLUMN-A | ${door.stopsDeg} degrees | atan(600 / 500)`,
-      `TROLLEY-A rolls ahead before DOOR-A opens | Its front meets the shut leaf. Opened ${cart.openDeg} degrees first, it goes through | ${cart.stopsMm} mm | 800 - 40`,
+      `TROLLEY-A rolls ahead before DOOR-A opens | Meets the shut leaf. With it open ${cart.openDeg} degrees, or gone, goes through | ${cart.stopsMm} mm | 800 - 40`,
+      `ARM-A is lowered on to its named support | Touches the slab at the very end | ${arm.landsMm} mm | Its underside is 720 up`,
       `TRUCK-A turns left | Its counterweight swings right into PALLET-A1 | ${lorry.stopsMm.toLocaleString("en-US")} mm | 1500 + 1800 x (atan(2100/2370) - acos(2800/hypot(2100,2370)))`,
     ]),
     {

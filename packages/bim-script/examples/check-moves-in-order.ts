@@ -4,11 +4,13 @@
  *
  * DOOR-A opens 50 degrees, TROLLEY-A rolls 2,100 mm through and DOOR-A shuts
  * behind it. Each step sees the parts moved before it where they were left.
- * Then the trolley goes first, and meets the shut door after 760 mm.
+ * Then the trolley goes first, and meets the shut door after 760 mm. With
+ * DOOR-A taken away it meets nothing. Last, ARM-A is lowered 720 mm and
+ * touches the floor it is said to stand on, at the very end of the way.
  *
  * It changes nothing. The Showcase holds things a check can't read yet, so
  * the good order reads "not-proven" there with no contact found. In a model
- * it can read all of, it reads "clear".
+ * it can read all of, it reads "clear", and the lowered arm "seated".
  *
  * Run it: `npm run example -- check-moves-in-order`.
  */
@@ -24,9 +26,9 @@ export default defineScript({
   parameters: {},
   async run(ctx) {
     const parts = ctx.model.ofKind("part");
-    const [door, trolley] = ["DOOR-A", "TROLLEY-A"].map((mark) => parts.find((part) => part.mark === mark));
-    if (!door || !trolley) {
-      ctx.report("Open Showcase", "Use the door and the trolley on G-451 for this check.");
+    const [door, trolley, arm] = ["DOOR-A", "TROLLEY-A", "ARM-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!door || !trolley || !arm) {
+      ctx.report("Open Showcase", "Use the door, the trolley and the arm on G-451 for this check.");
       return;
     }
     const restsOn = ["showcase-moves-floor"];
@@ -35,6 +37,8 @@ export default defineScript({
     const orders: readonly (readonly [string, readonly MoveStepSpec[]])[] = [
       ["Open the door, roll through, shut the door", [swing(50), roll, swing(-50)]],
       ["Roll first", [roll, swing(50)]],
+      ["Take the door away, then roll", [{ ...roll, gone: [door.id] }]],
+      ["Lower the arm to the floor", [{ kind: "slide", partId: arm.id, localAxis: [0, 0, -1], by: units.mm(720), restsOn }]],
     ];
     for (const [name, steps] of orders) {
       const answer = await checks.move(ctx, { kind: "sequence", steps });

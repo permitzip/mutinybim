@@ -5536,10 +5536,22 @@ test("the verified company co-owner can approve their own ordinary Main merge th
   await app.listen();
   const { db, owner, designer, guest, team, model } = await legacyStudio();
   const actor = (await db.userByEmail(guest.email))!;
-  const main = await openMain(guest.cookie, model, actor);
+  // The personal owner can record internal context before company adoption.
+  const original = (await db.userByEmail(designer.email))!;
+  const note = {
+    type: "record_determination", subject: { kind: "model" }, key: "test.datum", value: true,
+    reasoning: "Coordination study.", publicNote: "Check the roof datum.", decidedBy: "Engineer", confidence: "high",
+  } as const;
+  const main = await openMain(designer.cookie, model, original);
+  expect(await main.edit({ ...note, determinationId: "baseline", privateNote: "Existing Main detail" },
+    { idempotencyKey: "main-note" })).toMatchObject({ status: "saved" });
   const made = await main.request({ type: "branch_create", name: "Site option" }).finally(() => main.close());
   if (made.type !== "branch_saved") throw new Error("No branch");
   const modelId = made.branch.modelId;
+  const originalBranch = await openMain(designer.cookie, modelId, original);
+  const privateNote = "Branch-only field measurement";
+  expect(await originalBranch.edit({ ...note, key: "test.roof", determinationId: "roof-note", privateNote },
+    { idempotencyKey: "branch-note" }).finally(() => originalBranch.close())).toMatchObject({ status: "saved" });
   const branch = await openMain(guest.cookie, modelId, actor);
   const client = await connect(await signInAssistant(guest.cookie), () => "accept");
   const run = (body: string) => mergeScriptCall(client, "bim_run_script", { model_id: modelId,
@@ -5597,8 +5609,18 @@ test("the verified company co-owner can approve their own ordinary Main merge th
     changeRole(true);
     const fresh = await run(approve);
     expect(fresh).toMatchObject({ status: "previewed" });
-    expect(await apply(fresh)).toMatchObject({ status: "saved", action: "approve_merge", all_landed: true });
-    expect(await app.models.head(model)).toMatchObject({ revision: before.revision + 1, elements: { roof: { kind: "level" } } });
+    expect(fresh.message).toContain("Private notes on new determinations stay on the source branch");
+    const result = await apply(fresh);
+    expect(result).toMatchObject({ status: "saved", action: "approve_merge", all_landed: true });
+    const landed = await app.models.head(model);
+    expect(landed).toMatchObject({ elements: {
+      roof: { kind: "level" },
+      "roof-note": { determination: { publicNote: note.publicNote } },
+      baseline: before.elements.baseline,
+    } });
+    expect(landed.revision).toBeGreaterThan(before.revision);
+    expect(JSON.stringify([preview, fresh, result, landed, await detail()])).not.toContain(privateNote);
+    expect((await app.models.headFor(model, modelId))?.elements["roof-note"]).toMatchObject({ determination: { privateNote } });
     expect((await db.accessTo(guest.id, model))?.model.owner_id).toBe(owner.id);
     expect(await detail()).toMatchObject({ pull: { status: "merged", reviewers: expect.arrayContaining([
       expect.objectContaining({ id: guest.id, state: "approved" }),
