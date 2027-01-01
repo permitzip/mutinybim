@@ -11,7 +11,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
-  PIPE_GRADE_FOUND_IN_PER_FT, PIPE_GRADE_NOTE, PIPE_GRADE_PIECES, PIPE_GRADE_PLAN, PIPE_GRADE_SHEET, pipeGradeCommands, pipeGradeInverts,
+  PIPE_GRADE_FOUND_IN_PER_FT, PIPE_GRADE_NOTE, PIPE_GRADE_PIECES, PIPE_GRADE_PLAN, PIPE_GRADE_SHEET, PIPE_OFFSETS, PIPE_OFFSETS_VIEW, pipeGradeCommands, pipeGradeInverts,
 } from "../src/seed/showcase-pipe-grade";
 
 let model: ModelState;
@@ -58,6 +58,16 @@ describe("Showcase P-117: pipe grade with a fixed end", () => {
     expect(printed).toContain(`(FREE): INVERT ${free.beforeFt.toFixed(2)}' BEFORE, ${free.afterFt.toFixed(2)}' AFTER`);
     expect(buildSheetSceneFor(model, PIPE_GRADE_SHEET, { projectName: "Showcase" }).textBlocks?.some((b) => b.itemId === PIPE_GRADE_NOTE)).toBe(true);
     expect(words(model)).toEqual(expect.arrayContaining([`${fixed.beforeFt.toFixed(2)}'`, `${free.beforeFt.toFixed(2)}'`]));
+  });
+
+  it("shows a drain's own drop between two fixed ends: straight down by default, at 45° when asked (#399)", () => {
+    const slopes = PIPE_OFFSETS.map(({ id }) => {
+      const drop = piece(model, `${id}-s2`);
+      return Math.round((Math.atan2(drop.start.z - drop.end.z, Math.hypot(drop.end.x - drop.start.x, drop.end.y - drop.start.y)) * 180) / Math.PI);
+    });
+    expect(slopes).toEqual([90, 45]);
+    expect(model.elements["vp-p117-offsets"]).toMatchObject({ kind: "viewport", sheetId: PIPE_GRADE_SHEET, viewId: PIPE_OFFSETS_VIEW });
+    expect(sheetProof(model, PIPE_GRADE_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
   });
 
   it("prints metric invert tags after a model unit change", () => {

@@ -11671,6 +11671,75 @@ export default defineScript({
 });
 ```
 
+## Sanitary drain with a 45° offset in height
+
+Three 4 in. PVC sanitary offsets with 1/8 bends, both sides at 1/4 in. per ft: one drawn between free ends, one between two drains already in place with no point given, and the default beside it, which drops straight down. The report gives each drop's angle.
+
+Run it: `npm run example -- sanitary-45-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sanitary-45-offset.ts`](../../packages/bim-script/examples/sanitary-45-offset.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * 45° offsets in height on a 4 in. sanitary drain.
+ *
+ * A height change is straight down (two quarter bends) unless the route says
+ * `riseStyle: "45"`. Then it is a diagonal with two eighth bends, and the
+ * drain either side keeps its slope. To place the offset yourself, give the
+ * lower height at the point where the drop starts, and a point after it for
+ * the drop to slope towards. Between two drains already in place, with no
+ * point given, the route finds the drop itself, at the slope asked for.
+ *
+ * A 45° turn in plan is a different thing: draw it with the points' x and y.
+ *
+ * The bends and the shortest piece of pipe are still checked. An offset with
+ * no room for them, or one that would run uphill, is refused.
+ *
+ * Run it: `npm run example -- sanitary-45-offset`.
+ */
+import { building, defineScript, routes, units, type ScriptContext } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(1960 + x), y: ft(1400 + y) });
+
+/** A piece's angle from level, in degrees. */
+function angleOf(ctx: ScriptContext, id: string): number {
+  const s = ctx.model.find(id);
+  if (s?.kind !== "run_segment") throw new Error("A piece of the drain was not made.");
+  const plan = Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+  return Math.round((Math.atan2(s.start.z - s.end.z, plan) * 1800) / Math.PI) / 10;
+}
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Route sanitary drains with a true 45° offset in height, between free ends and between fixed ones." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const drain = {
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(4), "pvc"),
+      system: { id: "offset-45-san", kind: "sanitary", name: "Sanitary (45° offset)" },
+      slope: { rise: units.in(0.25), per: ft(1) },
+    } as const;
+
+    // Free ends: down 2 ft from the second point, towards the third.
+    const drawn = routes.along(ctx, { ...drain, id: "offset-45-free", riseStyle: "45", height: ft(-1), points: [at(0, 0), { ...at(4, 0), height: ft(-3) }, at(12, 0)] });
+
+    // Fixed ends: two drains in place, 25 in. apart in height. The second pair leaves riseStyle out.
+    const joined = [{ id: "offset-45-fixed", y: 6, rise: { riseStyle: "45" as const } }, { id: "offset-45-default", y: 12, rise: {} }].map(({ id, y, rise }) => {
+      const upper = routes.along(ctx, { ...drain, id: `${id}-up`, height: ft(-1), points: [at(0, y), at(3, y)] });
+      const lower = routes.along(ctx, { ...drain, id: `${id}-low`, height: ft(-1 - 25 / 12), points: [at(17, y), at(20, y)] });
+      return routes.along(ctx, { ...drain, ...rise, id, from: routes.atRunEnd(upper.segment(1), "end"), to: routes.atRunEnd(lower.segment(1), "start"), points: [] });
+    });
+
+    ctx.report("drop angles in degrees", [drawn, ...joined].map((r) => ({ piece: r.segment(2), degrees: angleOf(ctx, r.segment(2)) })));
+  },
+});
+```
+
 ## Short 45° drop on a condensate drain
 
 Runs a 1¼ in. PVC condensate drain between two pipes already in place, with a 3 in. drop at 45° that keeps both sides at 1/4 in. per ft. A square drop needs 7⅜ in. for its two quarter bends and is refused there.
@@ -53713,6 +53782,9 @@ export default defineScript({
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
 
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
+
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
@@ -53750,7 +53822,8 @@ Run it: `npm run example -- wood-engineering-checks`, or paste it to an assistan
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -53842,6 +53915,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -83517,7 +83602,7 @@ Run it: `npm run example -- pdf-markup`, or paste it to an assistant connected t
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -83540,7 +83625,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).

@@ -21,6 +21,7 @@ import {
   readLayoutPointsLandXml,
 } from "@permitzip/bim-kernel/formats";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { sheetDigester, sheetDigests } from "@permitzip/bim-sheets";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { defineScript, documents, runScript, searchReference, sliceModel, units, type ScriptOutput } from "../src";
 import layoutPointsSheetExample from "../examples/layout-points-sheet";
@@ -132,6 +133,24 @@ describe("documents.layoutPointsSheet, setLayoutPointName, and multi-format poin
     expect(svg).toContain("EASTING");
     expect(svg).toContain("EPSG:2283");
     expect(svg).toContain(`REV ${after.revision}`);
+
+    // The footer names the revision it was printed at. Later saves elsewhere must not read as a change to this sheet.
+    const id = report.sheet.sheetId, opts = { projectName: "Layout Test" };
+    const later = (): ModelState => ({ ...after, revision: asRevision(123_456), elements: { ...after.elements } });
+    const printed = sheetDigester(after, [id], opts)(id, buildSheetSceneFor(after, id, opts));
+    expect(sheetDigests(later(), [id], opts)).toEqual([printed]);
+    const footer = buildSheetSceneFor(later(), id, opts).primitives.find((p) => p.kind === "text" && /^Rev\s123456\s/i.test(p.text));
+    expect(footer?.kind === "text" && footer.text).toMatch(/scale\sfactor\s[\d.]+$/i);
+
+    // A save can share its elements with the previous revision. History also draws a
+    // revision-zero copy. Neither cached drawing may supply the next print's footer.
+    const onPaper = (m: ModelState) => buildSheetSceneFor(m, id, opts).primitives
+      .flatMap((p) => p.kind === "text" && /^Rev\s/i.test(p.text) ? [p.text] : []);
+    const shared = { ...after, revision: asRevision(654_321) };
+    expect(onPaper(shared)).toContainEqual(expect.stringMatching(/^Rev\s654321\s/i));
+    const cold = later();
+    expect(sheetDigests(cold, [id], opts)).toEqual([printed]);
+    expect(onPaper(cold)).toContainEqual(expect.stringMatching(/^Rev\s123456\s/i));
 
     // Both DXF and LandXML export requests were staged and write valid round-tripping bytes.
     const dxfReq = output.exports?.find((e) => e.target === "layout-points-dxf");
