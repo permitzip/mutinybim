@@ -670,6 +670,19 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound).found).toBe("");
     for (const lost of [0, 1]) expect(outcome(roomStored(sound, "rm", { outline: court.map((p, i) => (i === lost ? {} : p)) })).found).toBe("totals");
   });
+  it("counts no landing in a courtyard as proof when what is left of the room round it only touches itself", () => {
+    const court = [[0, 0], [12_000, 0], [12_000, 8_000], [9_000, 8_000], [9_000, 2_000], [3_000, 2_000], [3_000, 6_000], [8_000, 6_000], [8_000, 8_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(slab("low", [0, 0], [12_000, 8_000]), room("rm", [0, 0], [12_000, 8_000]), slab("landing", [3_100, 3_100], [5_100, 4_100]), zone("ease", SITE_LAYOUT_CLASS.easement, [3_500, 3_300], [4_500, 3_800]));
+    const sound = roomy(roomStored(bothStoredAs(lot, "low", court), "rm", { outline: court, areaSqM: 70 }), 0.158);
+    expect(outcome(sound).found).toBe("");
+    expect(outcome(roomStored(sound, "rm", { outline: court.map((p, i) => (i === 0 ? {} : p)) })).found).toBe("totals");
+  });
+  it.each([0, 0.02])("still fails for a deck under what is left of an L-shaped roof with a slope of %d", (rise) => {
+    const ell = [[0, 0], [10_000, 0], [10_000, 9_000], [7_000, 9_000], [7_000, 3_000], [0, 3_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const sound = store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 9_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", (el) => ({ role: "roof", outline: ell, placement: { ...el.placement, outline: ell, ...(rise ? { slope: { directionDeg: 0, rise } } : {}) } }));
+    expect(outcome(sound, false).found).toBe("FAR");
+    expect(outcome(store(sound, "top", () => ({ outline: ell.map((p, i) => (i === 2 ? {} : p)) })), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
   it("counts no deck as proof under a damaged roof slab whose placement is out of date", () => {
     const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
     const ell = [[0, 0], [10_000, 0], [10_000, 1_000], [1_000, 1_000], [1_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));

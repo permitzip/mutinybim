@@ -140,6 +140,10 @@ function clipTo(piece: readonly Vec2[], other: readonly Vec2[]): readonly Vec2[]
   }, piece);
 }
 
+/** True when an outline that lost the corner between two others crosses or touches itself without it. It can then cover a recess the whole outline went round. */
+const meetsItself = (sound: readonly Vec2[], before: Vec2, after: Vec2): boolean =>
+  selfIntersects(sound) || sound.some((p) => p !== before && p !== after && distanceToOutline(p, [before, after]) <= 1);
+
 /** True when a lost corner could have kept a room off `s`, though what is left of the room is over it. */
 function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
   const corners = Array.from(stored), at = corners.findIndex((c) => !hasCoordinates(c));
@@ -158,8 +162,8 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
     const ring = corners.with(at, { x: before.x + u.x * on - u.y * up * inward, y: before.y + u.y * on + u.x * up * inward });
     return !selfIntersects(ring) && !overlaps(s, shapeOf(ring));
   };
-  // Without an outside corner, what is left can cross itself and cover a recess the room went round.
-  if (selfIntersects(left.outline) && OUTSIDE_CORNERS.some(([on, out]) => clears(length * on, length * out) || clears(length * on, -length * out))) return true;
+  // So an outside corner could have kept the room off `s` too.
+  if (meetsItself(left.outline, before, after) && OUTSIDE_CORNERS.some(([on, out]) => clears(length * on, length * out) || clears(length * on, -length * out))) return true;
   const overlap = s.pieces.flatMap((p) => left.pieces.map((q) => clipTo(p, q)));
   const shared = overlap.map((ring) => clipConvexHalfPlane(ring, deep));
   /** The narrowest angle at one end that leaves at most `most` of the shared area outside it. */
@@ -185,12 +189,15 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
   });
 }
 
-/** True when a damaged level slab was over a point wherever its lost corner was. */
-function stillCovers(slab: Slab, p: Vec2): boolean {
+/** True when a damaged slab was over the middle of `s` wherever its lost corner was. */
+function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
+  const p = middleOf(s);
   // Half of this square is the smallest overlap, so the slab covers its middle when it covers more than that.
   const half = Math.sqrt(MIN_OVERLAP_MM2 / 2);
   const spot = shapeOf([{ x: p.x - half, y: p.y - half }, { x: p.x + half, y: p.y - half }, { x: p.x + half, y: p.y + half }, { x: p.x - half, y: p.y + half }]);
-  return readOr(() => !slabSlopeGradient(slab) && overlaps(spot, shapeOf(slab.outline)) && !mayMiss(spot, slab.outline), false);
+  // The rest of a slope is never lower than its low edge.
+  const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(withSoundCorners(slab)).lowMm - slab.thickness > s.topMm;
+  return readOr(() => (!slabSlopeGradient(slab) || isOver()) && overlaps(spot, shapeOf(slab.outline)) && !mayMiss(spot, slab.outline), false);
 }
 
 /** Where an outline that lost one corner can have been: in what is left of it, or where every line is zero or more, in mm. */
@@ -204,7 +211,7 @@ function limitsOf(stored: unknown): Limits | undefined {
   const at = corners.findIndex((c) => !hasCoordinates(c));
   const sound = corners.filter(hasCoordinates), left = shapeOf(sound), turn = Math.sign(signedPolygonArea(sound));
   const [before, after] = [corners.at(at - 1), corners[(at + 1) % corners.length]];
-  if (at < 0 || corners.length < 4 || sound.length !== corners.length - 1 || turn === 0 || !hasCoordinates(before) || !hasCoordinates(after) || selfIntersects(sound)) return undefined;
+  if (at < 0 || corners.length < 4 || sound.length !== corners.length - 1 || turn === 0 || !hasCoordinates(before) || !hasCoordinates(after) || meetsItself(sound, before, after)) return undefined;
   const line = (a: Vec2, b: Vec2) => (p: Vec2): number => (turn * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x))) / Math.hypot(b.x - a.x, b.y - a.y);
   // The corner and the two beside it make a triangle, which lies on one side of the line between those two.
   const beyond = line(after, before), across = corners[(at + 2) % 4];
@@ -608,7 +615,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     ];
     if (raised || !readOr(() => coveredBy(s, isLiveElement), false)) return because;
     // A damaged slab above it may not have covered it.
-    const over = overhead.filter((slab) => !stillCovers(slab, middleOf(s)));
+    const over = overhead.filter((slab) => !stillCovers(elements, slab, s));
     const unsure = new Set<BimElement>(over);
     if (readOr(() => coveredBy(s, (el) => isLiveElement(el) && !unsure.has(el)), false)) return [];
     if (because.length === 0 && !slabs.some((o) => used.has(o) && below(o.topMm) && overlaps(s, o))) return [];
