@@ -93,6 +93,7 @@ const recoveryAttestation = {
 /** Values for host.model-access. Ownership and current membership are checked by the host. */
 export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
+  z.strictObject({ action: z.literal("linkedProjects"), projectId: z.string().min(1).max(256).optional(), page: z.int().min(1).max(1000000).optional() }),
   z.strictObject({ action: z.literal("inbox") }),
   z.strictObject({ action: z.literal("forkRequests") }),
   z.strictObject({ action: z.literal("outgoing") }),
@@ -169,7 +170,7 @@ export type ModelAccessRequest = z.infer<typeof modelAccessRequestSchema>;
 /** The sandbox and hosted endpoint must agree whether an action targets an account or a model. */
 export function modelAccessScope(action: ModelAccessRequest["action"]): "account" | "main" | "either" {
   if (action === "status") return "either";
-  if (action === "create" || action === "ownerSettings" || action === "inbox" ||
+  if (action === "linkedProjects" || action === "create" || action === "ownerSettings" || action === "inbox" ||
       action === "answerInvite" || action === "forkRequests") return "account";
   return "main";
 }
@@ -644,7 +645,7 @@ export const branches = {
     const values = result.data;
     const scope = modelAccessScope(values.action);
     if (scope === "account" && modelId !== "new") {
-      throw new ScriptBuildError('Use model id "new" for creation, invitations, replies, owner settings and the fork request inbox.');
+      throw new ScriptBuildError('Use model id "new" for linked projects, creation, invitations, replies, owner settings and the fork request inbox.');
     }
     if (!modelAccessIdSchema.safeParse(modelId).success || (modelId === "new" && scope === "main")) {
       throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');

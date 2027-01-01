@@ -12,6 +12,7 @@ import {
   runNeighbours as systemRunNeighbours,
   serviceOf,
   sub3,
+  unlessFormulaFails,
   type BimElement,
   type ElementId,
   type MepSystem,
@@ -79,6 +80,7 @@ export type VentingFindingCode =
   | "stack_vent_missing"
   | "stack_vent_over_dfu"
   | "stack_vent_branch_interval_over_dfu"
+  | "stack_vent_load_unknown"
   | "stack_vent_prohibited_fixture"
   | "stack_vent_offset_between_fixtures"
   | "stack_vent_too_many_water_closets"
@@ -437,7 +439,15 @@ export function fixtureHasOwnVent(els: Elements, part: PartInstance, acceptAav =
   return false;
 }
 
-export function fixtureDfu(els: Elements, part: PartInstance): number {
+/** A fixture's drainage fixture units, or null when the formula that states them has no answer, or not yet: unknown, and no other source stands in for it. */
+export function fixtureDfu(els: Elements, part: PartInstance): number | null {
+  return unlessFormulaFails(() => statedDfu(els, part));
+}
+
+/** "W-1, W-2", and how many more, for the fixtures whose drainage load nobody can total yet. */
+export const unknownLoadWords = (names: readonly string[]): string => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
+
+function statedDfu(els: Elements, part: PartInstance): number {
   const def = partDefOf(els, part);
   if (!def) return 0;
   for (const key of ["dfu", "fixture_units"]) {
@@ -1410,6 +1420,21 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
 
     const waterClosets = upstreamParts.filter((p) => isWaterClosetPart(els, p));
     const urinals = upstreamParts.filter((p) => isUrinalPart(els, p));
+    const unknown = upstreamParts.filter((f) => fixtureDfu(els, f) === null);
+    /** Say whose load the totals below leave out: what is known can still be over a limit, but it can't show the stack is within one. */
+    const loadUnknown = (): void => {
+      if (unknown.length === 0) return;
+      findings.push({
+        kind: "stack_vent",
+        code: "stack_vent_load_unknown",
+        severity: "warning",
+        elementIds: [anchor.id, ...unknown.map((f) => f.id)],
+        anchorId: anchor.id,
+        message: `The drainage load of ${unknownLoadWords(unknown.map((f) => f.mark.trim() || f.id))} isn't known, so whether ${runLabel(els, anchor)} is within its stack vent limits isn't checked`,
+        cite: code,
+        fixHint: "give the value the fixture's drainage load is worked out from, then check again",
+      });
+    };
     const isSingleStack = explicitSingleStack || (waterClosets.length > 0 && !explicitWasteStack);
 
     if (stackMaxIn - stackMinIn > 1e-6) {
@@ -1481,7 +1506,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
       }
 
       // 2d. Minimum diameter (3") and Table 917.2 height-band / DFU capacity
-      const singleStackDfu = upstreamParts.reduce((sum, f) => sum + fixtureDfu(els, f), 0);
+      const singleStackDfu = upstreamParts.reduce((sum, f) => sum + (fixtureDfu(els, f) ?? 0), 0);
       if (!row917) {
         findings.push({
           kind: "stack_vent",
@@ -1513,6 +1538,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
           });
         } else {
           const maxDfu = vr.stackVentMaxDfu ?? band.limit;
+          loadUnknown();
           if (singleStackDfu > maxDfu + 1e-6) {
             const cite = vr.stackVentMaxDfu !== null
               ? "Project plumbing settings (venting.stackVentMaxDfu)"
@@ -1601,7 +1627,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
     // method. It does not remove discharge from the stack or its intervals.
     const loads = upstreamParts.map((f) => ({
       heightMm: upstream.get(f.id)?.joinZ ?? worldZ(els, f.levelId, f.offsetMm),
-      dfu: fixtureDfu(els, f),
+      dfu: fixtureDfu(els, f) ?? 0,
     }));
     const totalDfu = loads.reduce((sum, c) => sum + c.dfu, 0);
     const table = IPC_913_4_ROWS.find((row) => Math.abs(row.sizeIn - stackMinIn) <= 1e-6);
@@ -1619,6 +1645,7 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
       });
     }
     const maxDfu = vr.stackVentMaxDfu ?? table?.maxTotalDfu;
+    if (maxDfu !== undefined) loadUnknown();
     if (maxDfu !== undefined && totalDfu > maxDfu + 1e-6) {
       const cite = vr.stackVentMaxDfu !== null
         ? "Project plumbing settings (venting.stackVentMaxDfu)"

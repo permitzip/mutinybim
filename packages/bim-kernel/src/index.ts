@@ -47,6 +47,7 @@ export * from "./solver";
 export * from "./commands";
 export { starterModel } from "./starter-model";
 export * from "./parts";
+export { connectorFormulaFailures } from "./part-connector-failures";
 export * from "./straight-slider";
 export * from "./saved-operations";
 export * from "./part-model/travel-contact";

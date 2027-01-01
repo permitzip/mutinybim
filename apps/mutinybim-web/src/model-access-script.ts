@@ -32,6 +32,7 @@ const help = {
   answerInvite: { tool: "bim_run_script", args: { script, model_id: "new", values: {
     action: "answerInvite", invitationId: "<inbox invitation ID>", answer: "accept",
   } } },
+  linkedProjects: { tool: "bim_run_script", args: { script, model_id: "new", values: { action: "linkedProjects" } } },
   companyStatus: { tool: "bim_run_script", args: { script, model_id: "<Main model ID>", values: { action: "companyStatus" } } },
   ownerSettings: { tool: "bim_run_script", args: { script, model_id: "new", values: {
     action: "ownerSettings", organization: "<organization UUID>", previousVersion: "<settingsVersion>",
@@ -79,6 +80,7 @@ const help = {
     action: "fork", name: "My independent copy", requestId: "<new UUID>", revision: 12, permissionId: "<permission ID>",
   } } },
   instructions: [
+    'Use linkedProjects on "new" before creating a model for a project host. Optional values.projectId filters by exact source project ID. Check modelAccess.hosts separately. Use values.page for nextPage. Only ok lists current authorized aliases. For reconnect or not_linked, the person can use connectUrl. Retry down later. This does not associate a native model or grant access. Never treat a missing result as permission to create a substitute.',
     'Read status on "new" for organizations or on a native Main model for current grants. Use modelAccess.organizations. On "new", modelAccess.modelLimit is the maximum number of models this account can own, or null for unlimited slots. Storage limits still apply.',
     'Start blank or sample. Read defaultOwner on "new". With one organization, create defaults to a company model editable by all members. For multiple memberships choose ownership "company" and organization. Use ownership "personal" for private work. An explicit organization and grant without ownership retains personal ownership and shares access. Reuse requestId on retries.',
     'For an outside firm, first invite its admin personally. After acceptance, that admin can use companyStatus.directGrantId and a canOffer organization in offerCompany with active true. This reveals their company to model administrators without granting access. The owner can then use companyShare. Withdrawing an offer leaves existing grants intact.',
@@ -166,9 +168,9 @@ interface Options {
   readonly previews: ReturnType<typeof modelAccessPreviews>;
 }
 
-type Inspection = Extract<ModelAccessRequest, { action: "status" | "recoveryStatus" | "companyStatus" | "forkStatus" | "forkRequests" | "inbox" | "outgoing" }>;
+type Inspection = Extract<ModelAccessRequest, { action: "status" | "linkedProjects" | "recoveryStatus" | "companyStatus" | "forkStatus" | "forkRequests" | "inbox" | "outgoing" }>;
 function inspection(values: ModelAccessRequest): values is Inspection {
-  return values.action === "status" || values.action === "recoveryStatus" || values.action === "companyStatus" || values.action === "forkStatus" || values.action === "forkRequests" || values.action === "inbox" || values.action === "outgoing";
+  return values.action === "status" || values.action === "linkedProjects" || values.action === "recoveryStatus" || values.action === "companyStatus" || values.action === "forkStatus" || values.action === "forkRequests" || values.action === "inbox" || values.action === "outgoing";
 }
 
 function describeChange(values: Exclude<ModelAccessRequest, Inspection>,
@@ -340,7 +342,7 @@ export function modelAccessScript(options: Options) {
     const values: ModelAccessRequest = parsed.data.values ?? { action: "status" };
     const scope = modelAccessScope(values.action);
     if (!model || (scope !== "either" && (scope === "account") !== (model === "new"))) {
-      return refuse('Use model_id "new" for creation, owner settings, fork requests, your invitation inbox or replies. Use the native Main model ID to fork it or manage access.');
+      return refuse('Use model_id "new" for linked projects, creation, owner settings, fork requests, your invitation inbox or replies. Use the native Main model ID to fork it or manage access.');
     }
     if (apply && inspection(values)) return refuse("This request is read-only. Use bim_run_script.");
     const required = requiredPermissions(values);
@@ -427,7 +429,7 @@ export function modelAccessScript(options: Options) {
     if (name === "bim_script_reference") {
       // Leave example lookups to the kit so its runnable preparation script stays available.
       const lookup = z.strictObject({ topic: z.string().optional(), search: z.string().optional() }).safeParse(args);
-      if (lookup.success && /^(?:host\.)?(?:model[- ](?:access|slots?|limits?)|(?:create|share|unshare|fork)(?: a)?(?: new)? model|company[- ]?(?:access|status|share|ownership)|(?:company|request|decide|approve|cancel|decline)[- ]?recovery|recovery[- ]?status|owner[- ]?settings|primary[- ]?owner|(?:adopt|offer|recover)[- ]?company|personal[- ]?share|(?:allow|stop|request)[- ]?fork|(?:(?:approve|decline|cancel)[- ]?)?fork[- ]?requests?|fork(?:[- ]?(?:status|permissions?|origin|updates))?|upstream(?:[- ]?(?:status|changes|revision))?|revisions since fork|inbox|outgoing|(?:(?:model|answer|cancel|accept|decline)[- ]?)?invit(?:e|ation)s?)$/i.test(
+      if (lookup.success && /^(?:host\.)?(?:linked[- ]?(?:projects?|hosts?)|reconnect(?: project host)?|find project by id|project host status|model[- ](?:access|slots?|limits?)|(?:create|share|unshare|fork)(?: a)?(?: new)? model|company[- ]?(?:access|status|share|ownership)|(?:company|request|decide|approve|cancel|decline)[- ]?recovery|recovery[- ]?status|owner[- ]?settings|primary[- ]?owner|(?:adopt|offer|recover)[- ]?company|personal[- ]?share|(?:allow|stop|request)[- ]?fork|(?:(?:approve|decline|cancel)[- ]?)?fork[- ]?requests?|fork(?:[- ]?(?:status|permissions?|origin|updates))?|upstream(?:[- ]?(?:status|changes|revision))?|revisions since fork|inbox|outgoing|(?:(?:model|answer|cancel|accept|decline)[- ]?)?invit(?:e|ation)s?)$/i.test(
         lookup.data.search ?? lookup.data.topic ?? "",
       )) return Promise.resolve(reply(help));
     }

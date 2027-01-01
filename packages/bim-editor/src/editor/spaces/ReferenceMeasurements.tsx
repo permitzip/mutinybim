@@ -19,6 +19,7 @@ import {
   type ReferenceMeasurementReview,
   type ReferenceRegion,
   type UnderlayVectorData,
+  type UnitSystem,
   type Vec2,
 } from '@permitzip/bim-kernel'
 import { formatMeasure, PROFILE_METRIC_MM } from '@permitzip/bim-units'
@@ -158,10 +159,12 @@ function regionToDraft(r: ReferenceRegion): RegionDraft {
   }
 }
 
-export function ReferenceMeasurements({ projectId, underlay, elements, submit, editBlocked }: {
+export function ReferenceMeasurements({ projectId, underlay, elements, units: modelUnits, submit, editBlocked }: {
   readonly projectId: string
   readonly underlay: DrawingUnderlay
   readonly elements?: Readonly<Record<string, BimElement>>
+  /** The units the model is shown in: a bare number typed as a real distance is in them. */
+  readonly units: UnitSystem
   readonly submit: SubmitCommand
   readonly editBlocked: string | null
 }) {
@@ -180,6 +183,8 @@ export function ReferenceMeasurements({ projectId, underlay, elements, submit, e
   const [calibrating, setCalibrating] = useState(false)
   const [addingRegion, setAddingRegion] = useState(false)
   const [regionDraft, setRegionDraft] = useState<RegionDraft>(EMPTY_REGION_DRAFT)
+  /** The units the open region form reads in: a bare number keeps its meaning if the model's units change meanwhile. */
+  const [regionUnits, setRegionUnits] = useState(modelUnits)
   const [regionPickMode, setRegionPickMode] = useState<RegionPickMode>(null)
   const [regionRectCorners, setRegionRectCorners] = useState<readonly Vec2[]>([])
   const [highlight, setHighlight] = useState<string | null>(null)
@@ -534,9 +539,9 @@ export function ReferenceMeasurements({ projectId, underlay, elements, submit, e
     if (!refused) setNote('')
   }
 
-  const parsedRegionDistX = distanceMm(regionDraft.distance)
-  const parsedRegionDistY = regionDraft.stretched ? distanceMm(regionDraft.yDistance) : null
-  const parsedRegionDistDiag = regionDraft.useDiagonal ? distanceMm(regionDraft.dDistance) : null
+  const parsedRegionDistX = distanceMm(regionDraft.distance, regionUnits)
+  const parsedRegionDistY = regionDraft.stretched ? distanceMm(regionDraft.yDistance, regionUnits) : null
+  const parsedRegionDistDiag = regionDraft.useDiagonal ? distanceMm(regionDraft.dDistance, regionUnits) : null
   const parsedRegionDiagTol = regionDraft.useDiagonal && regionDraft.dToleranceMm.trim() !== '' ? Number(regionDraft.dToleranceMm) : undefined
   const regionRectMin = parsePoint(regionDraft.minX, regionDraft.minY)
   const regionRectMax = parsePoint(regionDraft.maxX, regionDraft.maxY)
@@ -583,6 +588,7 @@ export function ReferenceMeasurements({ projectId, underlay, elements, submit, e
     setRegionDraft(EMPTY_REGION_DRAFT)
     setRegionRectCorners([])
     setRegionPickMode('rect')
+    setRegionUnits(modelUnits)
     setAddingRegion(true)
   }
 
@@ -590,6 +596,7 @@ export function ReferenceMeasurements({ projectId, underlay, elements, submit, e
     setRegionDraft(regionToDraft(r))
     setRegionRectCorners([r.rect.min, r.rect.max])
     setRegionPickMode('x')
+    setRegionUnits(modelUnits)
     setAddingRegion(true)
   }
 
@@ -1065,6 +1072,7 @@ export function ReferenceMeasurements({ projectId, underlay, elements, submit, e
           projectId={projectId}
           underlay={underlay}
           modelAt={underlay.calibration?.modelOrigin ?? { x: 0, y: 0 }}
+          units={modelUnits}
           submit={submit}
           verifiedPage={{
             value: { ...page.info, imageUrl: page.sourceKind === 'host' ? page.href : '' },

@@ -54,9 +54,12 @@ export default defineScript({
   reads: {},
   notes: { publicNote: "Prepare a hosted model request without changing access." },
   parameters: {
+    projectId: { type: "text", label: "Exact linked project ID (optional)", default: "", maxLength: 256 },
+    page: { type: "number", label: "Linked projects page", integer: true, default: 1, min: 1, max: 1000000 },
     action: {
       type: "choice", label: "Request", default: "status",
       choices: [
+        { value: "linkedProjects", label: "Check linked project hosts and list matching models" },
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "ownerSettings", label: "Set the primary owner and recovery policy" },
@@ -140,12 +143,17 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+  run(ctx, { action, projectId, page, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
     email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision,
     primaryOwnerId, ownerRecovery, previousVersion, settingsVersion, previousRequest }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
-    if (action === "create") {
+    if (action === "linkedProjects") {
+      if (grant !== "none") throw new Error("A linked project lookup cannot grant access.");
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, ...(projectId ? { projectId } : {}), ...(page === 1 ? {} : { page }),
+      }, modelId));
+    } else if (action === "create") {
       if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
