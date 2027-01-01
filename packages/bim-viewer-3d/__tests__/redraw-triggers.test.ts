@@ -100,6 +100,20 @@ test("a held arrow key is drawn in every frame, and the view rests again once it
   rest();
 });
 
+test("a temperature cloud rests too, though it hides a moving door while each picture is drawn", () => {
+  const { view, frame, rest } = still();
+  const hidden = jest.fn();
+  Object.assign(view, {
+    toneMaterials: new Map(), materials: new Map(), referenceRoot: new THREE.Group(), scene: new THREE.Scene(), nativeEntriesByElement: new Map(), piecesByElement: new Map(), behind: { restore: noop },
+    cloud: { scene: new THREE.Scene(), openings: { draw: (c: { hide(id: string): unknown }, draw: () => void) => { hidden(c.hide("door")); draw(); } } },
+  });
+  Object.assign((view as unknown as { renderer: object }).renderer, { clearDepth: noop });
+  rest();
+  expect(hidden).toHaveBeenCalledWith([]);
+  view.requestRedraw();
+  expect(frame()).toBeGreaterThan(0);
+});
+
 test("a change that takes a while is drawn when it starts and again when it is done, also when it fails", async () => {
   let finish = noop as () => void, fail = noop as () => void;
   class Slow {

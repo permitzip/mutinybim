@@ -1608,7 +1608,13 @@ export class ModelViewer3D {
             return solids?.some(s => this.hiddenGroups.has(s.group)) ? undefined : solids;
           },
           material: s => this.material(s.group, s.tint, s),
-          hide: id => this.hidePartForPreview(asElementId(id)),
+          hide: id => {
+            // Hidden only while this picture is drawn: that alone must not ask for the next one.
+            const asked = this.redrawAsked;
+            const restore = this.hidePartForPreview(asElementId(id));
+            this.redrawAsked = asked;
+            return restore;
+          },
         }, () => this.renderScene(cam, null)));
     } else this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
