@@ -109,6 +109,8 @@ export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { scheduleReadKinds } from "../schedules/rows";
+import { formScheduleRow } from "../schedules/forms/evaluate";
+import { completeModel } from "../schedules/forms/support";
 import { drawScheduleViewport, scheduleSectionOf } from "../schedules/sections";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagHasLeader, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
@@ -1206,6 +1208,9 @@ export function openingMarksShown(view: Pick<ViewElement, "props">): boolean {
   return generatedTagsShown(view) && categoryLook(view, "opening_tags").visible;
 }
 
+/** A move right and up on the page (paper mm) as the model distance that prints it, on a plan at `scale` turned `turnDeg`. */
+export const paperMoveInModel = (move: Vec2, scale: number, turnDeg: number): Vec2 => pageAxes(turnDeg).from({ x: move.x * scale, y: move.y * scale });
+
 /**
  * Whether a plan prints the labels it makes itself, the same for the printed and the live plan: not with the view's tags
  * off, and not on an element this view already tags (a tag on another view says nothing here).
@@ -1217,6 +1222,7 @@ export function planGeneratedLabels(model: Pick<ModelState, "elements">, view: P
     /** A label among an element's plan graphics. */
     label: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => {
       const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
+      if (view.props?.openingMarks?.[el.id]?.hidden) return false;
       return (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
     },
     /** An element's plan key, with its leader and box. */
@@ -1747,7 +1753,7 @@ function drawPlan(
       if (needsBody) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
-      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
+      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"), el.kind === "opening" ? view.props?.openingMarks?.[el.id]?.move : undefined);
       continue;
     }
     if (needsBody) bodies.push(el);
@@ -1768,10 +1774,12 @@ function drawPlan(
         break;
       }
       case "opening": {
-        if (openingTagsShown && !taggedHere.has(el.id)) {
+        const own = view.props?.openingMarks?.[el.id];
+        if (openingTagsShown && !own?.hidden && !taggedHere.has(el.id)) {
           const from = p.prims.length;
-          textIn(p, el.position, el.mark, 2, "middle", tone);
-          for (let i = from; i < p.prims.length; i++) openingMarks.push(i);
+          textIn(p, movedOnPaper(p, el.position, own?.move), el.mark, 2, "middle", tone);
+          // One a person moved stays where they put it.
+          if (!own?.move) for (let i = from; i < p.prims.length; i++) openingMarks.push(i);
         }
         const jamb = scale(openingDirection(el, model.elements), el.width / 2);
         lineIn(p, sub(el.position, jamb), add(el.position, jamb), "thin", tone);
@@ -2263,6 +2271,7 @@ function drawPlanGraphics(
   tone: Tone,
   showLabel: boolean,
   cutPen: Pen,
+  labelMove?: Vec2,
 ): void {
   for (const g of graphics) {
     switch (g.form) {
@@ -2298,9 +2307,10 @@ function drawPlanGraphics(
         placedTextIn(p, g.at, g.text, g.heightMm, g.anchor ?? "start", tone, g.bold === true, g.rotationDeg, g.paperOffsetMm);
         break;
       case "tag_place": {
-        if (g.text === undefined || !showLabel || !inside(p, g.at)) break;
-        p.tags.push({ elementId: el.id, ref: g.ref ?? "insertion", text: g.text, at: p.toPaper(g.at) });
-        placedTextIn(p, g.at, g.text, g.heightMm ?? 2.5, g.anchor ?? "start", tone, g.bold === true, g.rotationDeg, undefined);
+        const at = movedOnPaper(p, g.at, labelMove);
+        if (g.text === undefined || !showLabel || !inside(p, at)) break;
+        p.tags.push({ elementId: el.id, ref: g.ref ?? "insertion", text: g.text, at: p.toPaper(at) });
+        placedTextIn(p, at, g.text, g.heightMm ?? 2.5, g.anchor ?? "start", tone, g.bold === true, g.rotationDeg, undefined);
         break;
       }
     }
@@ -2308,6 +2318,8 @@ function drawPlanGraphics(
 }
 
 /** `textIn`, turned by `rotationDeg` (counter-clockwise in the model) and nudged on paper by `paperOffset`. */
+const movedOnPaper = (p: Pick<Painter, "scale" | "page">, at: Vec2, move: Vec2 | undefined): Vec2 => (move ? add(at, paperMoveInModel(move, p.scale, p.page.turnDeg)) : at);
+
 function placedTextIn(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", tone: Tone, bold: boolean, rotationDeg: number, paperOffset: Vec2 | undefined): void {
   if (!rotationDeg && !paperOffset) {
     textIn(p, at, text, size, anchor, tone, bold);
@@ -5196,6 +5208,7 @@ interface SheetReads {
   readonly includeMarkups: boolean;
   /** Something on the sheet can read any record and doesn't say which. */
   readonly anything: boolean;
+  readonly wholeSnapshot: boolean;
   readonly owned: ReadonlySet<string>;
   readonly levels: ReadonlySet<string>;
   readonly levelIds: ReadonlySet<string>;
@@ -5263,6 +5276,7 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
   const schedules = new Set<string>();
   const sectionSheets = new Set<string>();
   let anything = false;
+  let wholeSnapshot = false;
   for (const { viewport, view } of sheetViewports(model, sheet)) {
     owned.add(viewport.id);
     owned.add(view.id);
@@ -5302,6 +5316,12 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
       continue;
     }
     if (view.viewType === "schedule") {
+      const layout = view.props?.scheduleV2?.presentation;
+      const formKind = view.props?.formSchedule?.kind ?? (layout?.kind === "form" ? layout.form?.kind ?? layout.template : undefined);
+      if (formKind && formScheduleRow(formKind)?.requiresWholeModel) {
+        anything = true;
+        wholeSnapshot = true;
+      }
       schedules.add(view.id);
       for (const section of index.placementsByView.get(view.id) ?? []) {
         owned.add(section.id);
@@ -5388,7 +5408,7 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
   }
   const levelIds = new Set<string>(modelLevels(model).filter((l) => levels.has(l.name)).map((l) => l.id));
   return {
-    includeMarkups, anything, owned, levels, levelIds, allLevels, allDisciplines, drawnPlanViews, offLevel, sheetList, cutMaterials, charts,
+    includeMarkups, anything, wholeSnapshot, owned, levels, levelIds, allLevels, allDisciplines, drawnPlanViews, offLevel, sheetList, cutMaterials, charts,
     newReads, calcReads, hosts: blockReads, kinds: readKinds, referenced, hostViews, plans, cuts, marks, couldName, schedules, sectionSheets,
   };
 }
@@ -5469,6 +5489,8 @@ interface SheetBaseCacheEntry {
   readonly linked3dKey: symbol | undefined;
   readonly sheetId: string;
   readonly modelId: string;
+  /** Drawn from a whole model. A partial read keeps scenes of its own: neither is ever shown for the other. */
+  readonly complete: boolean;
   readonly projectName: string;
   readonly projectNumber: string | undefined;
   readonly firmName: string | undefined;
@@ -5481,6 +5503,8 @@ interface SheetBaseCacheEntry {
   /** Which imported shapes were loaded when it was drawn: a file can arrive with no change to the model. */
   readonly importedBodies: string;
   readonly dependsOn: SheetRule;
+  /** A receipt can change even on a revision-only update. Do not retain the model. */
+  readonly wholeSnapshot: WeakSet<ModelState> | undefined;
   readonly scene: SheetScene;
 }
 
@@ -5521,6 +5545,7 @@ function connectionTouchesSheet(
   elements: Readonly<Record<string, BimElement>>,
   dependsOn: SheetRule,
 ): boolean {
+  if (!c?.a || !c.b) return true;
   return dependsOn(c.a.elementId, elements[c.a.elementId], elements) || dependsOn(c.b.elementId, elements[c.b.elementId], elements);
 }
 
@@ -5824,6 +5849,7 @@ function buildSheetBaseSceneInScope(
     const traced = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
     return { ...traced, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(traced.primitives) };
   }
+  const complete = completeModel(model);
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
   const importedBodies = partGeometryEpoch();
@@ -5835,6 +5861,8 @@ function buildSheetBaseSceneInScope(
       if (
         (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
+        e.complete === complete &&
+        (!e.wholeSnapshot || e.wholeSnapshot.has(model)) &&
         !!e.scene.printCapitals === capitals &&
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
@@ -5861,11 +5889,13 @@ function buildSheetBaseSceneInScope(
   sheetBaseBuildCount += 1;
   const printable = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
   const scene = { ...printable, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(printable.primitives) };
+  const reads = sheetReads(model,sheetId,false);
   const entry: SheetBaseCacheEntry = {
     noHiddenLines: opts[withoutHiddenLines] === true,
     linked3dKey: sourceKey,
     sheetId,
     modelId: model.modelId,
+    complete,
     projectName: opts.projectName,
     projectNumber: opts.projectNumber,
     firmName: opts.firmName,
@@ -5876,7 +5906,8 @@ function buildSheetBaseSceneInScope(
     categories,
     packs,
     importedBodies,
-    dependsOn: sheetRule(model, sheetId, { includeMarkups: false }),
+    dependsOn: reads ? ruleFrom(reads) : NEVER,
+    wholeSnapshot: reads?.wholeSnapshot ? new WeakSet([model]) : undefined,
     scene,
   };
   if (!perSheet) {

@@ -8,9 +8,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
-- [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax.
+- [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs with fyt used up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax. `status` is INCOMPLETE when minimum stirrups are missing or too few, and either these inputs can't show that Table 9.6.3.1 excuses the beam or its shear strength counts on those stirrups, or when shear strength counts on stirrups spaced wider than smax: not proven, never a pass.
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
-- [`structural.rcBeamTorsion`](#structuralrcbeamtorsion): Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap, solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3).
+- [`structural.rcBeamTorsion`](#structuralrcbeamtorsion): Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap (a flange that would lower Acp^2/pcp is left out, and `flange_neglected` says so), solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3).
 - [`structural.rcBeamTorsionBlock`](#structuralrcbeamtorsionblock): Build a live `struct.rc_beam_torsion` ACI 318-19 §22.7 RC beam combined torsion and shear calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
 - [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
@@ -268,7 +268,7 @@ export default defineScript({
 
 ## structural.rcBeamCheck
 
-Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax. Requires `{ value, source }` provenance on fc_psi and fy_psi (and optional stirrups.fyt_psi). Read-only.
+Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs with fyt used up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax. `status` is INCOMPLETE when minimum stirrups are missing or too few, and either these inputs can't show that Table 9.6.3.1 excuses the beam or its shear strength counts on those stirrups, or when shear strength counts on stirrups spaced wider than smax: not proven, never a pass. Requires `{ value, source }` provenance on fc_psi and fy_psi (and optional stirrups.fyt_psi). Read-only.
 
 ```ts
 rcBeamCheck(ctx: ScriptContext, spec: RcBeamCheckSpec): RcBeamCheckResult
@@ -345,7 +345,7 @@ export default defineScript({
 
 ## structural.rcBeamTorsion
 
-Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap, solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3). Read-only.
+Check a reinforced concrete rectangular or flanged L/T-spandrel beam for combined torsion and shear per ACI 318-19 §22.7, §9.5.4, §9.6.4, §9.7.5, and §9.7.6.3 (`struct.rc_beam_torsion`): threshold torsion Tth, cracking torsion Tcr, equilibrium vs compatibility torsion redistribution to phi*Tcr (§22.7.3.2), §9.2.4.4 flange overhang cap (a flange that would lower Acp^2/pcp is left out, and `flange_neglected` says so), solid-section crushing interaction (§22.7.7.1(a)), thin-walled tube closed transverse stirrups At/s + Av/(2s), smax = min(ph/8, 12 in), and longitudinal torsional steel Al with Al,min (§9.6.4.3). Read-only.
 
 ```ts
 rcBeamTorsion(ctx: ScriptContext, spec: RcBeamTorsionSpec): RcBeamTorsionCheckResult
@@ -425,7 +425,7 @@ export default defineScript({
 
 ## structural.ndsTimberColumnCheck
 
-Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda). Supports built-in NDS species/grade presets (`df_larch_no1`, `sp_no2`, `glulam_24f_v4_df`, `psl_2_0e`, etc.) and explicit custom reference values (`Fc_psi`, `Fb_psi`, `E_min_psi`, `Fv_psi`). Read-only.
+Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda). For direct forces and moments. Use structural.checkWoodColumn for load combinations. For timber sizes, supply Table 4D values. Smaller sawn sections and engineered members support presets (`df_larch_no1`, `sp_no2`, `glulam_24f_v4_df`, `psl_2_0e`, etc.) and explicit custom reference values (`Fc_psi`, `Fb_psi`, `E_min_psi`, `Fv_psi`). Read-only.
 
 ```ts
 ndsTimberColumnCheck(ctx: ScriptContext, spec: NdsTimberColumnCheckSpec): NdsTimberColumnCheckResult
@@ -22887,7 +22887,7 @@ export default defineScript({
 
 ## structural.checkWoodEngineering
 
-Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
+Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
 
 ```ts
 checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
@@ -22990,7 +22990,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23163,7 +23163,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23336,7 +23336,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23509,7 +23509,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23682,7 +23682,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -23855,7 +23855,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -24028,7 +24028,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [

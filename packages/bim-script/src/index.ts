@@ -120,6 +120,28 @@ export type {
   CivilSheetPileWallSpec,
   CivilSheetPileWallType,
 } from "./kit-sheet-pile";
+export type {
+  CivilWeirOrificeSpillwayBlock,
+  CivilWeirOrificeSpillwayBlockSpec,
+  CivilWeirOrificeSpillwaySpec,
+  CivilWeirOrificeStageSpec,
+  CivilWeirOrificeStageType,
+} from "./kit-weir-orifice-spillway";
+export type {
+  CivilConsolidationRegime,
+  CivilDrainageBoundary,
+  CivilSoilConsolidationBlockResult,
+  CivilSoilConsolidationBlockSpec,
+  CivilSoilConsolidationResult,
+  CivilSoilConsolidationSpec,
+  CivilSoilConsolidationStatus,
+  CivilStressDistributionMethod,
+} from "./kit-soil-consolidation";
+export type {
+  CivilGravitySewerBlock,
+  CivilGravitySewerBlockSpec,
+  CivilGravitySewerSpec,
+} from "./kit-gravity-sewer";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
   CompareScanProgressElement,
@@ -163,6 +185,9 @@ export type { DaylightGridPoint, DaylightRoom, DaylightRoomReason, DaylightSky, 
 export type { RoomConstraintsDoor, RoomConstraintsDoorLeaf, RoomConstraintsKeepOut, RoomConstraintsObstruction, RoomConstraintsResult, RoomConstraintsSpec, RoomConstraintsWindow } from "./kit-room-constraints";
 export type { TurningSpace, TurningSpaceLimit, TurningSpaceSpec } from "./kit-turning-space";
 export type {
+  BenchmarkTerrainCheckSpec,
+  BenchmarkTerrainReport,
+  BenchmarkTerrainRow,
   SurveyControlCsvDigest,
   SurveyControlFrame,
   SurveyControlPartCheck,
@@ -421,7 +446,7 @@ export type { CompareMeasuredSpec, DegreeDayUnit, MeasuredEnergyAnnual, Measured
 export * from "./kit-schedule";
 export type { MakeSpoolsOptions, ProposeSpoolsOptions, ProposedSplit, ProposedSpool, SplitRunOptions, SpoolCutRule, SpoolDomain, SpoolFitting, SpoolInstallSequenceInput, SpoolInstallSequenceSpec, SpoolJoint, SpoolPiece, SpoolProblem, SpoolProposal, SpoolSheets, SpoolSheetsSpec, SpoolTakeoff, SpoolTakeoffOptions, SpoolTakeoutEntry, SpoolTakeoutEntryInput, SpoolTakeoutTable, SpoolTakeoutTableInput } from "./kit-spools";
 export type { BillBasis, BillLeadTime, BillOfMaterials, BillOfMaterialsProblem, BillOfMaterialsReadOptions, BillOfMaterialsRow, BillOfMaterialsRunRow, BillRunSize, BillRunSubmittal, BillSubmittal, LeadTimeInput, ProductSelectionInput, ProductSelectionState, RunBillOfMaterialsScheduleOptions, RunProductInput, LongLeadTimeline, LongLeadTimelineReadOptions, LongLeadTimelineRow, LongLeadUndated } from "./kit-bill-of-materials";
-export type { CarbonDeclaredUnit, CarbonFactor, CarbonFactorSourceDef, CarbonModule, DesignMetrics, DesignMetricsCarbon, DesignMetricsCarbonMaterialLine, DesignMetricsCarbonUncovered, DesignMetricsChange, DesignMetricsCost, DesignMetricsCostInput, DesignMetricsCostUseLine, DesignMetricsEnergy, DesignMetricsEnergyValue, DesignMetricsLevelLine, DesignMetricsListed, DesignMetricsRates, DesignMetricsRead, DesignMetricsReadOptions, DesignMetricsUnpriced, DesignMetricsUseLine } from "./kit-design-metrics";
+export type { CarbonDeclaredUnit, CarbonFactor, CarbonFactorSourceDef, CarbonModule, DesignMetrics, DesignMetricsCarbon, DesignMetricsCarbonMaterialLine, DesignMetricsCarbonUncovered, DesignMetricsChange, DesignMetricsCost, DesignMetricsCostInput, DesignMetricsCostUseLine, DesignMetricsEnergy, DesignMetricsEnergyValue, DesignMetricsExisting, DesignMetricsLevelLine, DesignMetricsListed, DesignMetricsRates, DesignMetricsRead, DesignMetricsReadOptions, DesignMetricsUnpriced, DesignMetricsUseLine } from "./kit-design-metrics";
 export type { RecordSetCheck, RecordSetCheckInput, RecordSetManifest, RecordSetPlan, RecordSetPlanOptions, RecordSetVerifyInput } from "./kit-record-set";
 export type { AssetCopyRole, AssetDiffField, AssetRegisterChangedAsset, AssetRegisterComparison, AssetRegisterDiffCounts, AssetRegisterDiffTruncation, AssetRegisterExpectedRoles, AssetRegisterFieldDiff, AssetRegisterGapDelta, AssetRegisterGapFieldDelta, AssetRegisterRekeyedAsset, AssetRegisterSideProvenance, CompareAssetRegistersOptions, CompareAssetRegistersSpec } from "./kit-asset-register-diff";
 export type { AssetBasis, AssetCareInput, AssetCommissioningStatus, AssetCommissioningSummary, AssetHandoverCell, AssetHandoverSheet, AssetHandoverWorkbook, AssetProcurementUrgency, AssetRegister, AssetRegisterField, AssetRegisterProblem, AssetRegisterProcurementOptions, AssetRegisterProcurementSummary, AssetRegisterReadOptions, AssetRegisterRow, AssetRegisterRowProcurement, AssetFeedStep, AssetSpace, AssetSystem, AssetValue, MaintenanceTask } from "./kit-asset-register";
@@ -482,6 +507,31 @@ export {
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
+export type {
+  BoosterArrangement,
+  BoosterPumpSizingBlockResult,
+  BoosterPumpSizingDetail,
+  BoosterPumpSizingRun,
+  BoosterPumpSizingSpec,
+  BoosterSizingStatus,
+  BoosterSystemType,
+} from "./kit-booster-pump-sizing";
+export type {
+  PrvWaterHammerBlock,
+  PrvWaterHammerBlockSpec,
+  PrvWaterHammerPipeMaterial,
+  PrvWaterHammerSpec,
+} from "./kit-prv-water-hammer";
+export type {
+  DhwRecircBlock,
+  DhwRecircBlockSpec,
+  DhwRecircInsulationThicknessIn,
+  DhwRecircNominalSizeIn,
+  DhwRecircPipeMaterial,
+  DhwRecircSegmentRole,
+  DhwRecircSegmentSpec,
+  DhwRecircSpec,
+} from "./kit-dhw-recirc";
 export * from "./kit-structural";
 export type { StructuralSheetMaterial, StructuralSheetSetResult, StructuralSheetSetSpec } from "./kit-structural-sheet-set";
 export { PAD_DESIGN_KEYS, type PadFootingAssemblyInputSpec, type PadFootingAssemblyDetail, type PadFootingAssemblyResult, type PadFootingFromModelSpec, type PadFootingFromModelResult, type PadFootingApplySpec, type PadFootingApplyResult, type PadFootingStaleResult } from "./kit-pad-footing";
@@ -516,6 +566,17 @@ export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, Slop
 export type { PanelConstruction } from "@permitzip/bim-pack-structural";
 export type { NdsCodeOfRecordInfo, WallHeaderDesignInfo, WallHeaderDesignSpec, WallStudDesignInfo, WallStudDesignSpec, WoodCheckInfo, WoodDesignCandidateInfo, WoodDesignRecordInfo } from "./kit-wood-design";
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
+export type {
+  RainwaterComplianceNote,
+  RainwaterHarvestingBlockOptions,
+  RainwaterHarvestingBlockSpec,
+  RainwaterHarvestingDetail,
+  RainwaterHarvestingResult,
+  RainwaterHarvestingSpec,
+  RainwaterMonthName,
+  RainwaterMonthlyBalanceRow,
+  RainwaterRoofSurface,
+} from "./kit-rainwater-harvesting";
 export * from "./kit-mechanical";
 export type { ProvisionSet, ProvisionSetInput } from "@permitzip/bim-calc";
 export * from "./kit-barriers";
@@ -571,8 +632,10 @@ export type { CrossedElement, CrossedLayer, InsideElement, InsideStep, InsideWin
 export * from "./kit-charts";
 export * from "./kit-effects";
 export { pullRequests } from "./kit-pull-requests";
+export type { BranchRevisionStatus } from "@permitzip/bim-kernel";
 export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";
+export { reconciliationReport } from "./reconciliation-report";
 export { reconciliationModelId, reconciliationSelection, reconciliationScriptRef, reconciliationValuesSchema, type ReconciliationRequest, type ReconciliationCall } from "./reconciliation";
 export { modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
 export type { ClassificationCodeRead, ClassificationRead } from "./kit-classification";
@@ -633,12 +696,23 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  CivilDeepFoundationPileBlock,
+  CivilDeepFoundationPileBlockSpec,
+  CivilDeepFoundationPileSpec,
+  CivilDeepFoundationType,
+  CivilFoundationDesignMethod,
+  CivilPileGroupSpec,
+  CivilSoilLayerSpec,
+  CivilSoilLayerType,
+} from "./kit-deep-foundation-pile";
+export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
   RcBeamBlockResult,
   RcBeamCheckResult,
   RcBeamCheckSpec,
   RcBeamDuctilityClass,
+  RcBeamMinShearSteelStatus,
   RcBeamOutputItem,
   RcBeamResult,
   RcBeamSectionBehavior,
@@ -670,6 +744,89 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  FirePumpNfpa20BlockResult,
+  FirePumpNfpa20CheckResult,
+  FirePumpNfpa20CurveCoefficients,
+  FirePumpNfpa20DriverType,
+  FirePumpNfpa20FlowTestSpec,
+  FirePumpNfpa20PipeTableRow,
+  FirePumpNfpa20RatedFlowGpm,
+  FirePumpNfpa20Result,
+  FirePumpNfpa20Spec,
+  FirePumpNfpa20Status,
+  FirePumpNfpa20SuctionSource,
+} from "./kit-fire-pump";
+export type {
+  AstmB819NominalIn,
+  MedgasPipeSizingBlockResult,
+  MedgasPipeSizingDetail,
+  MedgasPipeSizingResult,
+  MedgasPipeSizingSpec,
+  MedgasSegmentRole,
+  MedgasServiceId,
+  MedgasServiceMode,
+  MedgasSpaceType,
+  MedgasStatus,
+  MedgasTubeCandidate,
+  MedgasTubeType,
+  MedgasZoneSpec,
+  MedgasZoneSummary,
+} from "./kit-medgas-sizing";
+export type {
+  CivilAashtoFlexibleDetail,
+  CivilAashtoFlexibleLayerResult,
+  CivilAashtoPavementBlockResult,
+  CivilAashtoPavementDetail,
+  CivilAashtoPavementResult,
+  CivilAashtoPavementSpec,
+  CivilAashtoRigidDetail,
+  CivilAashtoTrafficSummary,
+  CivilPavementDesignStatus,
+  CivilPavementLayerRole,
+  CivilPavementLayerSpec,
+  CivilPavementType,
+} from "./kit-pavement";
+export type {
+  CivilForceMainPipeMaterial,
+  CivilLiftStationPumpConfig,
+  CivilLiftStationStatus,
+  CivilLiftStationWastewaterType,
+  CivilSanitaryLiftStationBlockResult,
+  CivilSanitaryLiftStationDetail,
+  CivilSanitaryLiftStationResult,
+  CivilSanitaryLiftStationSpec,
+} from "./kit-lift-station";
+export type {
+  RoadwayDsdManeuver,
+  RoadwayHorizontalCurveResult,
+  RoadwayHorizontalCurveSpec,
+  RoadwaySightDistanceBlockResult,
+  RoadwaySightDistanceCheckResult,
+  RoadwaySightDistanceDetail,
+  RoadwaySightDistanceSpec,
+  RoadwaySightDistanceStatus,
+  RoadwayVerticalControllingCriterion,
+  RoadwayVerticalCurveKind,
+  RoadwayVerticalCurveRegime,
+  RoadwayVerticalCurveResult,
+  RoadwayVerticalCurveSpec,
+} from "./kit-roadway-sight-distance";
+
+export type {
+  CivilSlopeStabilityBlockResult,
+  CivilSlopeStabilityBlockSpec,
+  CivilSlopeStabilityCircularDetail,
+  CivilSlopeStabilityCircularSolve,
+  CivilSlopeStabilityDetail,
+  CivilSlopeStabilityInfiniteDetail,
+  CivilSlopeStabilityMode,
+  CivilSlopeStabilityResult,
+  CivilSlopeStabilitySlice,
+  CivilSlopeStabilitySlipCircleSpec,
+  CivilSlopeStabilitySpec,
+  CivilSlopeStabilityStatus,
+} from "./kit-slope-stability";
 
 // Every ctx-first namespace function says so when a script leaves ctx out (kit-ctx.ts).
 guardKitNamespaces();

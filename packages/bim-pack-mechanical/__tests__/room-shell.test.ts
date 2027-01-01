@@ -602,7 +602,7 @@ describe("extractRoomShell", () => {
       );
     });
 
-    it("rejects open_to_structure ceilings chosen by the kernel and warns on cloud or holed ceilings", () => {
+    it("skips open_to_structure markers for bounds, guards stale precomputed bounds, and warns on cloud or holed ceilings", () => {
       const l1 = makeLevel("L1", "Level 1", 0);
       const l2 = makeLevel("L2", "Level 2", 3600);
       const openClg = makeCeiling("clg-open", l1.id, outline, 2700, { form: "open_to_structure" });
@@ -610,10 +610,34 @@ describe("extractRoomShell", () => {
       const holedClg = makeCeiling("clg-hole", l1.id, outline, 2700, { holes: [rect(1000, 1000, 2000, 2000)] });
       const sp = makeOutlineSpace("sp-1", "101", "Room", l1.id, outline);
 
-      const openRes = extractRoomShell(directModel([l1, l2, openClg, sp]), sp.id);
-      expect(openRes.usable).toBe(false);
+      const withoutOpen = extractRoomShell(directModel([l1, l2, sp]), sp.id);
+      const withOpen = directModel([l1, l2, openClg, sp]);
+      const openRes = extractRoomShell(withOpen, sp.id);
+      expect(openRes.usable).toBe(withoutOpen.usable);
+      expect(openRes.shell?.verticalBounds).toEqual(withoutOpen.shell?.verticalBounds);
+      expect(openRes.shell?.verticalBounds.ceilingElementId).toBeUndefined();
       expect(openRes.shell?.verticalBounds.solidCeilingIds).toBeUndefined();
+      expect(openRes.issues).toEqual(withoutOpen.issues);
       expect(openRes.issues).toContainEqual(
+        expect.objectContaining({ code: "fallback_height_source", severity: "warning", elementIds: [sp.id] }),
+      );
+
+      // Keep the defensive guard for precomputed bounds that still cite an open-to-structure marker.
+      const baseBounds = extractSpaceAnalyticalBoundaries(withOpen, sp.id);
+      if (!baseBounds) throw new Error("expected analytical boundaries");
+      const staleRes = compileRoomShellFromBoundaries(withOpen.elements, {
+        ...baseBounds,
+        verticalBounds: {
+          ...baseBounds.verticalBounds,
+          source: "ceiling_surface",
+          ceilingElementId: openClg.id,
+          heightMm: 2700,
+          topElevationMm: 2700,
+        },
+      });
+      expect(staleRes.usable).toBe(false);
+      expect(staleRes.shell?.verticalBounds.solidCeilingIds).toBeUndefined();
+      expect(staleRes.issues).toContainEqual(
         expect.objectContaining({ code: "open_to_structure_ceiling", severity: "error", elementIds: [sp.id, openClg.id] }),
       );
 
@@ -770,6 +794,19 @@ describe("extractRoomShell", () => {
           expect(result.usable).toBe(true);
           expect(result.issues).toEqual([]);
           expect(result.shell!.volumeM3).toBeCloseTo(86.4);
+        }
+      });
+
+      it("recognizes a governing soffit in the second room in either order", () => {
+        const soffit = { ...ceilingB, role: "soffit" as const, heightMm: 2400 };
+        for (const result of bothOrders([ceilingA, soffit])) {
+          expect(result.usable).toBe(false);
+          expect(result.shell!.verticalBounds.governingCeilingIds).toEqual(["clg-a", "clg-b"]);
+          expect(result.shell!.verticalBounds.solidCeilingIds).toEqual(["clg-a"]);
+          expect(result.issues).toContainEqual(expect.objectContaining({
+            code: "ambiguous_multi_outline_height", severity: "error", elementIds: ["suite", "clg-a", "clg-b"],
+          }));
+          expect(result.issues.some(i => i.code === "ceiling_plenum_included")).toBe(false);
         }
       });
 
@@ -1061,6 +1098,21 @@ describe("extractRoomShell", () => {
           elementIds: [spA.id, wMid.id, intHole.id],
         }),
       ]);
+    });
+
+    it("reports a roof opening spanning the room through a smaller ceiling cut exactly once", () => {
+      const model = roofModel([rect(500, 500, 9500, 9500)], {
+        ceiling: m => m.ok({ type: "create_ceiling", ceilings: [{
+          ceilingId: "act", levelId: "L1", outline: rect(1000, 1000, 9000, 9000),
+          heightMm: 2400, holes: [rect(2000, 2000, 3000, 3000)],
+        }] }),
+      });
+      const room = makeOutlineSpace("inner", "102", "Studio", asElementId("L1"), rect(1000, 1000, 9000, 9000));
+      const result = extractRoomShell({ ...model, elements: { ...model.elements, inner: room } }, room.id);
+      expect(result.issues.filter(i => i.code === "unfilled_exterior_opening")).toEqual([
+        expect.objectContaining({ surfaceId: "inner:ceiling", elementIds: ["inner", "act", "roof"] }),
+      ]);
+      expect(result.issues.some(i => i.code === "unfilled_interior_opening")).toBe(false);
     });
 
     it("reports empty roof openings once, unstated roofed openings, and skips ceiling-isolated roof openings", () => {

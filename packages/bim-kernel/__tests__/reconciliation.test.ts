@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, asRevision, DEFAULT_SETTINGS, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
+import { asConnectionId, asElementId, asRevision, DEFAULT_SETTINGS, reconciliationDependencies, planReconciliationSelection, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelElementBase, type ModelState, type ReconcileChoice } from "../src";
 
 function item(kind: string, id: string, fields: object): BimElement {
   return { kind, id: asElementId(id), version: 1, authoredRev: {}, ...fields } as BimElement;
@@ -160,4 +160,82 @@ test("a raised parapet cannot win a plan match against a full-height wall", () =
   expect(planReconciliation(both, survey, []).rows[1]?.target).toBe("facade");
   const reduced = design("survey", [wall("front")]);
   expect(planReconciliation(before, reduced, []).rows[0]?.state).toBe("ambiguous");
+});
+
+test("independent r0 copies of successive upstream revisions share accepted matches without sharing history", () => {
+  const saved = design("copy-one", [wall("far", 5000)], 0);
+  const pin = { modelId: "architect", revision: 12 };
+  const first = planReconciliation(local, saved, [adopt("far")], pin);
+  const created = first.writes[0]!.record!;
+  const landed = design(local.modelId, [...Object.values(local.elements), created], 3);
+  const repeat = design("copy-two", [wall("far", 5000)], 0);
+  expect(planReconciliation(landed, repeat, [adopt("far")], pin).writes).toHaveLength(0);
+  const updated = design("copy-three", [wall("far", 17000)], 0);
+  const next = { ...pin, revision: 18 };
+  const plan = planReconciliation(landed, updated, [adopt("far")], next);
+  expect(plan.rows[0]).toMatchObject({ target: created.id, baseline: 12, state: "updated" });
+  expect(plan.writes[0]?.elementId).toBe(created.id);
+  const changed = design(local.modelId, [item("wall", created.id, { ...created, ...wall(created.id, 8000) })], 4);
+  expect(planReconciliation(changed, updated, [], next).rows[0]?.state).toBe("conflict");
+  expect(planReconciliation(landed, design("architect", [wall("far", 17000)], 18), []).rows[0]?.target).toBe(created.id);
+  expect(planReconciliation(landed, updated, [], { ...pin, revision: 11 }).rows[0]?.blocked).toBe(true);
+  expect(planReconciliation(landed, updated, []).rows[0]?.state).toBe("new");
+  expect(() => planReconciliation(local, source, [], pin)).toThrow(/original fork/);
+  expect(() => planReconciliation(local, saved, [], { ...pin, modelId: local.modelId })).toThrow(/independent/);
+});
+
+test("selective acceptance on Main reports a range only for accessible sources", () => {
+  const first = planReconciliation(local, source, [{ id: "survey", action: "keep" }]);
+  const part = design(local.modelId, [first.writes[0]!.record!], 2);
+  const later = planReconciliation(part, { ...source, revision: asRevision(4) }, [adopt("access")]);
+  const final = design(local.modelId, [...Object.values(part.elements), later.writes[0]!.record!], 3);
+  expect(reconciliationBaselines(final, ["source"]).get("source")).toEqual({ earliest: 1, latest: 4, objects: 2 });
+  expect(reconciliationBaselines(final, ["unrelated"]).size).toBe(0);
+  expect(reconciliationBaselines(local, ["source"]).size).toBe(0);
+});
+
+test("expansion respects explicit decisions and leaves ambiguous or updated dependencies unresolved", () => {
+  const request = { choices: [adopt("access")], includeDependencies: true };
+  const expand = (destination: ModelState, choices = request.choices) =>
+    planReconciliationSelection(destination, source, { ...request, choices });
+  expect(expand(local)).toMatchObject({ missing: [], rows: [{ action: "keep" }, { action: "adopt" }] });
+  expect(expand(local, [...request.choices, { id: "survey", action: "defer" }]).missing).toContain("survey");
+  expect(expand(design("other", [wall("one"), wall("two")])).missing).toContain("survey");
+  const old = planReconciliation(local, design("source", [wall("survey", 60)], 0), [adopt("survey")]);
+  expect(expand(design("destination", [old.writes[0]!.record!])).missing).toContain("survey");
+  const row = (id: string, ...dependencies: string[]) => ({ id, dependencies, state: "new", blocked: false });
+  expect(reconciliationDependencies([row("a", "b"), row("b", "a", "c"), row("c", "d"), { ...row("d"), blocked: true }],
+    [adopt("a")])).toEqual([adopt("a"), adopt("b"), adopt("c")]);
+});
+
+test("a connection-only change cannot pass as an unchanged accepted run", () => {
+  const segments = ["a", "b"].map((id, i) => item("run_segment", id, {
+    links: {}, start: { x: i * 1000, y: 0, z: 0 }, end: { x: (i + 1) * 1000, y: 0, z: 0 },
+  }));
+  const link = { id: asConnectionId("joint"), a: { elementId: asElementId("a"), end: "end" },
+    b: { elementId: asElementId("b"), end: "start" } };
+  const connected = { ...design("supplier", segments), connections: [link] };
+  const first = planReconciliation(design("design", []), connected, [adopt("a"), adopt("b")]);
+  expect(first.add).toHaveLength(1);
+  const landed = { ...design("design", first.writes.map(w => w.record!)), connections: first.add };
+  const reversed = { ...connected, connections: [{ ...link, a: link.b, b: link.a }] };
+  expect(planReconciliation(landed, reversed, []).rows.map(r => r.state)).toEqual(["accepted", "accepted"]);
+  const detached = design("supplier", segments, 2);
+  expect(planReconciliation(landed, detached, []).rows[0]).toMatchObject({ state: "updated", blocked: true, warning: expect.stringContaining("connections") });
+  const keep: ReconcileChoice[] = [{ id: "a", action: "keep" }, { id: "b", action: "keep" }];
+  expect(() => planReconciliation(landed, detached, [adopt("a")])).toThrow("Resolve");
+  const resolved = planReconciliation(landed, detached, keep);
+  expect(resolved.add).toEqual([]);
+  const kept = { ...design("design", resolved.writes.map(w => w.record!)), connections: landed.connections };
+  expect(planReconciliation(kept, detached, []).rows.map(r => r.state)).toEqual(["accepted", "accepted"]);
+  const legacy = { ...design("design", first.writes.map(({ record }) => {
+    const row = record as BimElement & Pick<ModelElementBase, "reconciliation">;
+    return { ...row, reconciliation: row.reconciliation?.map(({ incoming, local, object, source, revision }) =>
+      ({ incoming, local, object, source, revision })) };
+  })), connections: landed.connections };
+  expect(planReconciliation(legacy, connected, []).rows[0]).toMatchObject({ state: "match", keepOnly: true,
+    warning: expect.stringContaining("unknown") });
+  expect(planReconciliation(legacy, connected, keep).writes).toHaveLength(2);
+  expect(planReconciliation({ ...landed, connections: [] }, connected, []).rows[0]).toMatchObject({ state: "local edits" });
+  expect(planReconciliation({ ...landed, connections: [] }, detached, []).rows[0]).toMatchObject({ state: "conflict", blocked: true });
 });
