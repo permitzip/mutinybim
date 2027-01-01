@@ -12,7 +12,7 @@ import { perFloorAreaText, siteAcresText, siteAreaText, siteRunText } from "./un
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
 import { SITE_LAYOUT_CLASS } from "./site-layout";
-import { evaluateSiteStatistics, floorAreaIsPartial, hasSureConflict, type ZoningLimitKey } from "./site-zoning";
+import { evaluateSiteStatistics, floorAreaIsPartial, type ZoningLimitKey } from "./site-zoning";
 import { SITE_SAFETY_ZONE_SERIES_FORM, SITE_SAFETY_ZONES_FORM } from "./site-safety-form";
 
 /**
@@ -82,7 +82,7 @@ export function evaluateCivilSiteStatisticsForm(
   const { controlBasis: basis, scope } = s;
   // A slab that may be a roof deck or a pad doesn't show an encroachment.
   const crossing = s.setbacks.encroachments, crossingInDoubt = crossing.length - (s.setbacks.leastEncroachments ?? crossing.length);
-  const conflicts = s.easements.filter((e) => e.buildingConflictIds.length > 0), conflictsInDoubt = Math.min(conflicts.filter((e) => !hasSureConflict(e)).length, conflicts.length - (conflicts.length > 0 && scope.easements ? 1 : 0));
+  const conflicts = s.easements.filter((e) => e.buildingConflictIds.length > 0), conflictsInDoubt = conflicts.length - (basis.leastEasementsCrossed ?? conflicts.length);
   const ofParcel = (key: ZoningLimitKey, pass: boolean, measured: boolean) =>
     !s.parcelMeasured ? "NO PARCEL AREA" : !measured ? "CHECK SCOPE" : against(key, pass);
   const entries: ReadonlyArray<{

@@ -11,6 +11,7 @@ import {
   isLiveElement,
   outlineAreaMm2,
   pointInOutline,
+  polygonBounds,
   previewRoomFromWalls,
   resolveElementMaterial,
   roomBody,
@@ -28,6 +29,7 @@ import {
   type Slab,
   type Space,
   type Vec2,
+  type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
 import { containsOutline } from "./site-containment";
@@ -44,6 +46,10 @@ const PARAPET_MAX_MM = 1500;
 export const MIN_OVERLAP_MM2 = 100_000;
 /** How far apart a wall is sampled to see whether it runs over a slab, mm. */
 const WALL_STEP_MM = 300;
+/** A wall longer than this is damaged, mm. Where it ran isn't known then. */
+const MAX_WALL_MM = 2_000_000;
+/** So is a wall thicker than this, mm. */
+const MAX_WALL_THICKNESS_MM = 100_000;
 /** A pad lies within this of the floor it serves, mm. */
 const PAD_REACH_MM = 1000;
 /** A pad is at most this share of the floor it serves. A bigger slab could be a wing with no walls yet. */
@@ -158,6 +164,17 @@ function clipTo(piece: readonly Vec2[], other: readonly Vec2[]): readonly Vec2[]
   }, piece);
 }
 
+/** What the pieces of two areas share. In a detailed outline most pairs lie apart, and the boxes round them show it. */
+function sharedPieces(a: Pieces, b: Pieces): Pieces {
+  const boxed = (pieces: Pieces) => pieces.flatMap((ring) => { const box = polygonBounds(ring); return box ? [{ ring, ...box }] : []; });
+  const others = boxed(b);
+  return boxed(a).flatMap((p) => others.flatMap((q) => {
+    if (p.min.x > q.max.x || p.max.x < q.min.x || p.min.y > q.max.y || p.max.y < q.min.y) return [];
+    const ring = clipTo(p.ring, q.ring);
+    return ring.length > 2 ? [ring] : [];
+  }));
+}
+
 /** True when an outline that lost the corner between two others crosses or touches itself without it. It can then cover a recess the whole outline went round. */
 const meetsItself = (sound: readonly Vec2[], before: Vec2, after: Vec2): boolean =>
   selfIntersects(sound) || sound.some((p) => p !== before && p !== after && distanceToOutline(p, [before, after]) <= 1);
@@ -236,8 +253,8 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
   const { left, length, along, deep, whole } = lost;
   if (lost.round().some((ring) => !overlaps(s, shapeOf(ring)))) return true;
   // An inside corner cut a triangle out of what is left, on the side from the corner before to the corner after. Find the smallest that leaves no more of `s` than the smallest overlap.
-  const overlap = s.pieces.flatMap((p) => left.pieces.map((q) => clipTo(p, q)));
-  const shared = overlap.map((ring) => clipConvexHalfPlane(ring, deep));
+  const overlap = sharedPieces(s.pieces, left.pieces);
+  const shared = overlap.map((ring) => clipConvexHalfPlane(ring, deep)).filter((ring) => ring.length > 2);
   /** The narrowest angle at one end that leaves at most `most` of the shared area outside it. */
   const narrowest = (from: (p: Vec2) => number, most: number): number => {
     let narrow = 0;
@@ -413,7 +430,7 @@ function shareable(a: readonly Vec2[], b: unknown): Pieces | undefined {
 }
 
 /** True when, to within rounding, all of an area is in `shape`. */
-const isWithin = (area: Pieces | undefined, shape: Shape): boolean => area !== undefined && areaOf(area.flatMap((ring) => shape.pieces.map((q) => clipTo(ring, q)))) >= areaOf(area) - 1;
+const isWithin = (area: Pieces | undefined, shape: Shape): boolean => area !== undefined && areaOf(sharedPieces(area, shape.pieces)) >= areaOf(area) - 1;
 
 /** Where a wall could have run over a damaged slab, by `runsOver`. Along a side the slab still has, it never did. */
 function carryable(wall: StoreyWall, stored: unknown): Vec2[] {
@@ -432,19 +449,44 @@ function adjoinable(outline: readonly Vec2[], stored: unknown): readonly Vec2[] 
     : limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, (p) => line(p) + PAD_REACH_MM), outline);
 }
 
-/** Where a wall's centreline is checked against a slab. */
-function* wallPoints(wall: StoreyWall): Generator<Vec2, void> {
-  const steps = Math.max(2, Math.ceil(Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y) / WALL_STEP_MM));
-  for (let i = 0; i < steps; i++) {
-    const t = (i + 0.5) / steps;
-    yield { x: wall.a.x + (wall.b.x - wall.a.x) * t, y: wall.a.y + (wall.b.y - wall.a.y) * t };
+/** True when a wall can run from one of these to the other. */
+const isWallLength = (a: unknown, b: unknown): boolean => hasCoordinates(a) && hasCoordinates(b) && Math.hypot(b.x - a.x, b.y - a.y) <= MAX_WALL_MM;
+
+/** True when the kernel can trace rooms round this wall. One with no end stops it, and one of a damaged size takes it forever. */
+function isTraceable(wall: Wall): boolean {
+  const { start, end, thickness, placement } = wall, line: { readonly start?: unknown; readonly end?: unknown } = placement?.kind === "line" ? placement : {};
+  return isWallLength(start, end) && !(thickness > MAX_WALL_THICKNESS_MM) && !(hasCoordinates(line.start) && hasCoordinates(line.end) && !isWallLength(line.start, line.end));
+}
+
+/** The same elements without the walls that the kernel can't trace rooms round, in a copy. */
+const withoutDamagedWalls = (elements: Elements): Elements => Object.fromEntries(Object.entries(elements).filter(([, el]) => el?.kind !== "wall" || readOr(() => isTraceable(el), false)));
+
+/** How many places on a wall's centreline are checked against a slab. */
+const wallSteps = ({ a, b }: StoreyWall): number => Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / WALL_STEP_MM));
+
+/** Where a wall's centreline is checked against a slab, or only those of the places that can lie in this box. */
+function* wallPoints(wall: StoreyWall, box?: { readonly min: Vec2; readonly max: Vec2 }): Generator<Vec2, void> {
+  const { a, b } = wall, steps = wallSteps(wall);
+  let from = 0, to = 1;
+  if (box) for (const axis of ["x", "y"] as const) {
+    const length = b[axis] - a[axis], ends = [(box.min[axis] - a[axis]) / length, (box.max[axis] - a[axis]) / length] as const;
+    if (length !== 0) [from, to] = [Math.max(from, Math.min(...ends)), Math.min(to, Math.max(...ends))];
+    else if (a[axis] < box.min[axis] || a[axis] > box.max[axis]) return;
+  }
+  // One more at either end, for rounding. Counted from the first, because a damaged wall can be too long to step along.
+  const first = Math.max(0, Math.floor(from * steps) - 1), count = Math.min(steps, Math.ceil(to * steps) + 1) - first;
+  if (count === Infinity) return;
+  for (let n = 0; n < count; n++) {
+    const t = (first + n + 0.5) / steps;
+    yield { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   }
 }
 
 /** True when a wall's centreline runs over the slab, not only along its edge. */
 function runsOver(wall: StoreyWall, outline: readonly Vec2[]): boolean {
   let inside = 0;
-  for (const p of wallPoints(wall)) {
+  const box = polygonBounds(outline);
+  if (box) for (const p of wallPoints(wall, box)) {
     if (pointInOutline(p, outline) && distanceToOutline(p, outline) > EDGE_MM && ++inside > 1) return true;
   }
   return false;
@@ -883,11 +925,11 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
     if (!known.has(stored)) known.set(stored, possibleMiddles(stored));
     return known.get(stored);
   };
-  // A wall with no end stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in a copy only this uses.
-  const elements: Elements = Object.fromEntries(Object.entries(all).filter(([, el]) => el?.kind !== "wall" || (hasCoordinates(el.start) && hasCoordinates(el.end))));
+  // Such a wall stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in a copy only this uses.
+  const elements = withoutDamagedWalls(all);
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
-    const onLevel = walls.filter((w) => w.levelId === levelId && hasCoordinates(w.a) && hasCoordinates(w.b));
+    const onLevel = walls.filter((w) => w.levelId === levelId && elements[w.id] !== undefined && isWallLength(w.a, w.b));
     const traced = new Map<string, Enclosure[]>();
     let onWholeLevel: readonly Found[] | undefined;
     const roomsOnLevel = (): readonly Found[] => (onWholeLevel ??= detectRoomsFromWalls(Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space")), levelId));
@@ -1016,6 +1058,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const { elements } = model;
   // A damaged room, space or wall stops this, unless there is only one slab to sort: that one is a floor anyway.
   const alone = slabs.length === 1;
+  // With more, the walls sort them as they always did.
+  const traced = alone ? withoutDamagedWalls(elements) : elements;
   const uses: Use[] = [];
   const read = (add: () => void, atMm: () => number): void => {
     if (!alone) add();
@@ -1069,7 +1113,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     // With fewer than three sound corners there is no middle to look from.
     if (s.outline.length < 3) continue;
     const inUse = rooms.filter((r) => near(r.floorMm, s.topMm) && overlaps(s, r));
-    const walled = (): boolean => standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing);
+    const walled = (): boolean => standing.some((w) => runsOver(w, s.outline)) || walledIn(traced, middleOf(s), standing);
     // Beside a damaged room, a wall that can't be read shows no use. It mustn't stop the calculation.
     if (inUse.some((r) => !r.damaged) || (inUse.length > 0 ? readOr(walled, false) : walled())) used.add(s);
     else if (inUse.length > 0) {
@@ -1090,7 +1134,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   });
   /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
   const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
-  if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
+  if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, isWallLength(w.a, w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
   // Walls round a floor show a use though none of them runs over it.
   if (lost.length > 0) for (const use of readOr(() => enclosedUses(elements, walls, lost), [])) uses.push(use);
   /** True when every height `use` can have is near this top. */

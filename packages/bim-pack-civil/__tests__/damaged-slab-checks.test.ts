@@ -2128,6 +2128,13 @@ describe("a conflict that one slab or another always makes", () => {
     expect(lastRow(lost)).toContain(row);
   });
 
+  it("counts each easement that is always crossed, whichever they are", () => {
+    // The porch lies in the two to the west and the platform in the two to the east, so a building is always in two.
+    const { on, off, lost } = house([2_000, -3_000], [[5_000, 9_000]], ease("w1", 10_200, 10_900), ease("w2", 11_000, 11_700), ease("e1", 14_200, 14_900), ease("e2", 15_000, 15_700));
+    for (const model of [on, off]) expect(lastRow(model)).toContain("| 0 setback, 2 easement |");
+    expect(lastRow(lost)).toBe(lastRow(on));
+  });
+
   it("stays a failure when a room takes the place of the last slab and breaks it too", () => {
     const at = box([500, 500], [6_500, 4_500]), yards = (toX: number) => [ease("ease", -1_000, toX), zone("yard", SITE_LAYOUT_CLASS.setback, [-4_000, 2_000], [22_000, 9_000])];
     const lot = (shop: Command, toX: number) => smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 } as Command, { type: "create_space", spaces: [{ spaceId: "store", number: "S", name: "store", levelId: "B", outline: at }] } as Command,
@@ -2139,6 +2146,35 @@ describe("a conflict that one slab or another always makes", () => {
     expect(outcome(lost(lot(shop, 6_000))).found).not.toMatch(/easement/);
     expect(outcome(lost(lot(room("shop", [14_000, 3_500], [19_000, 5_000]), 13_000))).found).not.toMatch(/setback|easement/);
   });
+});
+
+it("finishes when a damaged wall runs on without end", () => {
+  const plan = bothStoredAs(build(slab("ground", [0, 0], [4_000, 4_000]), slab("lost", [5_000, 0], [9_000, 4_000]), wall("long", { x: 0, y: 5_000 }, { x: 10_000, y: 5_000 }, 3_000)), "lost", []);
+  const at = (end: Vec2): ModelState => ({ ...plan, elements: Object.assign({ ...plan.elements }, { long: { ...plan.elements["long"], end } }) });
+  const total = withPackSet(SET, () => evaluateSiteStatistics(plan).totalGfaSqFt);
+  for (const end of [{ x: 1e20, y: 5_000 }, { x: 1e308, y: -1e308 }]) expect(withPackSet(SET, () => evaluateSiteStatistics(at(end)).totalGfaSqFt)).toBe(total);
+  // A wall over the deck still shows it in use, however far it runs on.
+  const over = (end: Vec2): ModelState => build(slab("low", [0, 0], [4_000, 4_000]), slab("deck", [0, 0], [4_000, 4_000], { levelId: "L2" }), { ...wall("long", { x: -1_000, y: 2_000 }, end, 3_000), levelId: "L2" } as Command);
+  for (const x of [5_000, 900_000_000]) expect(withPackSet(SET, () => evaluateSiteStatistics(over({ x, y: 2_000 })).totalGfaSqFt)).toBe(344.4);
+});
+
+it("finishes when a wall round a floor is stored far too long or too thick", () => {
+  const sides = box([0, 0], [6_000, 6_000]), walls = sides.map((a, i) => wall(`w${i}`, a, sides[(i + 1) % 4] ?? a, 3_000));
+  const plan = bothStoredAs(build(slab("low", [0, 0], [6_000, 6_000]), slab("deck", [1_000, 5_000], [10_000, 10_000], { levelId: "L2" }), ...walls), "low", [{ x: 0, y: 0 }, { x: 6_000, y: 0 }, {}, {}]);
+  for (const change of [{ thickness: 1e8 }, { end: { x: -1e9, y: 1e9 } }, { placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 1e15, y: 0 } } }]) {
+    const start = performance.now();
+    expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: Object.assign({ ...plan.elements }, { w1: { ...plan.elements["w1"], ...change } }) }).totalGfaSqFt)).toBe(484.4);
+    expect(performance.now() - start).toBeLessThan(1_500);
+  }
+});
+
+it("takes no long time over a slab and a room with the same detailed curve", () => {
+  const n = 800, curve = Array.from({ length: n - 1 }, (_, i) => ({ x: -500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (4_000 * (n - i - 1)) / n }));
+  const plan = bothStoredAs(build(slab("low", [0, 0], [4_000, 4_000]), slab("deck", [0, 0], [4_000, 4_000], { levelId: "L2" }), room("rm", [0, 0], [10_000, 10_000])), "low", [...box([0, 0], [4_000, 4_000]), ...curve]);
+  const outline = [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, {}, { x: 5_000, y: 5_000 }, { x: 5_000, y: 10_000 }, { x: 0, y: 10_000 }, ...curve];
+  const start = performance.now();
+  expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: Object.assign({ ...plan.elements }, { rm: { ...plan.elements["rm"], outline } }) }).totalGfaSqFt)).toBe(185.9);
+  expect(performance.now() - start).toBeLessThan(4_000);
 });
 
 describe("a deck over a slab that lost a corner", () => {

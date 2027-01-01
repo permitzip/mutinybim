@@ -384,6 +384,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly slabsInDoubt: ReadonlySet<string>;
   /** The fewest times that the ground footprints break a rule, over every repair of the damaged records: if one slab no longer does, another one may instead. */
   readonly leastBroken: (timesBroken: (outline: readonly Vec2[]) => number) => number;
+  /** The fewest of these areas that the ground footprints lie in, over every repair. */
+  readonly leastCrossed: (areas: readonly (readonly Vec2[])[]) => number;
   /** The damaged records behind that. */
   readonly doubtCauses: readonly UnmeasuredOutline[];
   readonly groundFootprints: readonly BuildingFootprintSummary[];
@@ -757,7 +759,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     });
     return Math.max(0, before - least);
   };
-  const leastBroken = (timesBroken: (outline: readonly Vec2[]) => number): number => {
+  /** The same before it is rounded, for rules that are broken in part. */
+  const leastSumOf = (timesBroken: (outline: readonly Vec2[]) => number): number => {
     const timesFor = (outline: readonly Vec2[]): number => readOr(() => timesBroken(outline), 0);
     // Without a slab on the ground the rooms there are the building, so then they can break it instead.
     const byRooms = links.length > 0 && groundSlabSqFt > 0 && !isGroundLost ? soundRooms().outlines.reduce((sum, outline) => sum + timesFor(outline), 0) : 0;
@@ -778,10 +781,21 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const countedIds = new Set<string>([...counted].map((slab) => slab.id));
     const byOthers = groundFootprints.reduce((sum, { elementId, outline }) => sum + (countedIds.has(elementId) ? 0 : timesFor(outline)), 0);
     // There can be many easements, so each gets a short search. Cut short, it may find too few.
-    return byOthers + Math.round(leastTotal({
+    return byOthers + leastTotal({
       maxSteps: 2_000, links: [...breaking, ...others], isUsed, now, before: now[0], sizesOf, roomOf: () => [], leastOf: () => undefined, lostSqFt: 0, roundingSqFt: 0,
       totalOf: (broken, ground) => [here > 0 && ground === 0 ? byRooms : broken, 0], rounded: (broken) => broken, keyOf: (_, ground) => String(ground > 0),
-    }));
+    });
+  };
+  const leastBroken = (timesBroken: (outline: readonly Vec2[]) => number): number => Math.round(leastSumOf(timesBroken));
+  const leastCrossed = (areas: readonly (readonly Vec2[])[]): number => {
+    // Each area is shared out over all that could lie in it. So it never counts for more than one, however many do.
+    const could = new Set([...groundFootprints.map(({ outline }) => outline), ...links.flatMap(({ slab }) => (isGroundFloor(slab) ? [slab.outline] : [])), ...soundRooms().outlines]);
+    const shares = new Map<readonly Vec2[], number>();
+    for (const area of areas) {
+      const across = [...could].filter((outline) => readOr(() => polygonsOverlap(outline, area), false));
+      for (const outline of across) shares.set(outline, (shares.get(outline) ?? 0) + 1 / across.length);
+    }
+    return Math.ceil(leastSumOf((outline) => shares.get(outline) ?? 0) - 1e-6);
   };
   const isGfaInDoubt = totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0) - leastGfaSqFt > 2 * LOWER;
   const footprintOverSqFt = mostCoverOver(false), footprintInDoubt = mayBeRoof.length > 0 || footprintOverSqFt > LOWER;
@@ -802,6 +816,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     footprintOverSqFt,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
     leastBroken,
+    leastCrossed,
     splitCauses: named(split.length > 0 ? split.flat() : others),
     groundOverSqFt: mostCoverOver(true),
     doubtCauses: named([...[...doubtful, ...mayBeRoof].flatMap(({ because }) => because), ...((isGfaInDoubt && doubtful.length === 0) || (footprintInDoubt && mayBeRoof.length === 0) ? others : [])]),
@@ -943,6 +958,8 @@ export interface SiteStatisticsResult {
     readonly floorsInDoubt?: true;
     /** The floor area may be too large, and with the least it can be fewer stalls are required. */
     readonly stallsInDoubt?: true;
+    /** With some conflicts in doubt: how many easements a building lies in for sure, whichever they are. */
+    readonly leastEasementsCrossed?: number;
     /** Without every slab in doubt, a limit that looks broken would be met. */
     readonly farInDoubt?: true;
     readonly parkingInDoubt?: true;
@@ -1288,14 +1305,14 @@ export function evaluateSiteStatistics(
 
   // Easement building conflict check
   const easementZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement));
-  const easements: SiteEasementSummary[] = [], lasting: (readonly Vec2[])[] = [];
+  const easements: SiteEasementSummary[] = [], lasting: { readonly id: string; readonly outline: readonly Vec2[] }[] = [];
   for (const ez of easementZones) {
     const ezOut = zoneOutlineOf(ez);
     const areaSqFt = ezOut ? outlineAreaMm2(ezOut) / SQMM_PER_SQFT : 0;
     const easementType = strVal(ez.values, SITE_LAYOUT_PARAM.easementType) ?? "public_utility";
     const conflicts: string[] = [];
     if (ezOut && easementType !== "temporary_construction") {
-      lasting.push(ezOut);
+      lasting.push({ id: ez.id, outline: ezOut });
       for (const fp of building.groundFootprints) {
         if (polygonsOverlap(fp.outline, ezOut)) {
           conflicts.push(fp.elementId);
@@ -1316,6 +1333,9 @@ export function evaluateSiteStatistics(
     });
   }
   const passEasements = easements.every((e) => e.buildingConflictIds.length === 0);
+  // Each easement can be clear in some repair, and some of them still always crossed.
+  const crossed = easements.filter((e) => e.buildingConflictIds.length > 0).length, sureIds = new Set<string>(easements.filter(hasSureConflict).map((e) => e.id));
+  const leastEasementsCrossed = sureIds.size === crossed ? crossed : sureIds.size + building.leastCrossed(lasting.flatMap(({ id, outline }) => (sureIds.has(id) ? [] : [outline])));
 
   // ITE Trip Generation (11th Ed.)
   const iteCode = options.iteLandUseCode ?? strVal(parcel?.values, SITE_LAYOUT_PARAM.iteLandUseCode) ?? "710";
@@ -1387,8 +1407,7 @@ export function evaluateSiteStatistics(
     // Loading spaces are counted, not measured, so a doubtful floor doesn't matter.
     loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && measuredCoverage)),
     setbacks: passSetbacks || (leastEncroachments ?? encroachments.length) > 0,
-    // Each easement can be clear in some repair, and one of them still always crossed.
-    easements: passEasements || easements.some(hasSureConflict) || (lasting.length > 1 && building.leastBroken((outline) => Number(lasting.some((easement) => polygonsOverlap(outline, easement)))) > 0),
+    easements: passEasements || leastEasementsCrossed > 0,
   };
   const floorsInDoubt = building.floorsInDoubt || farInDoubt || parkingInDoubt;
   // How many stalls are required isn't known if the least area needs fewer.
@@ -1414,6 +1433,7 @@ export function evaluateSiteStatistics(
       ...(farInDoubt ? { farInDoubt: true } : {}),
       ...(parkingInDoubt ? { parkingInDoubt: true } : {}),
       ...(stallsInDoubt ? { stallsInDoubt: true } : {}),
+      ...(leastEasementsCrossed < crossed ? { leastEasementsCrossed } : {}),
       ...(imperviousInDoubt ? { imperviousInDoubt: true } : {}),
       coverageWithinParcel,
       parkingWithinParcel,
