@@ -2165,6 +2165,10 @@ export function compileHvacTopologyToEpJson(
     const lowFanOutdoor = productDataOf(rp).lowFanOutdoorAirM3s;
     if (!staged) {
       warnings.push(...heatingOutdoorAirflowWarnings(operation.model.unitMark, productDataOf(rp).heatingOutdoorAirM3s, oaFlow));
+      const heatingSupply = operation.model.modes.find((m) => m.kind === "heating")?.supplyAirflow;
+      if (heatingSupply?.source === "unit" && heatingSupply.value && heatingSupply.value.value !== sizing.airflowM3s) {
+        warnings.push(`${operation.model.unitMark}: the ordinary run omits the separate heating supply airflow (${cfmText(heatingSupply.value.value)}, ${heatingSupply.from}). Use stagedUnits for mode-specific supply.`);
+      }
       if (lowFanOutdoor && lowFanOutdoor.value !== oaFlow?.value) {
         warnings.push(`${operation.model.unitMark}: the ordinary run omits the separate low fan outdoor airflow (${cfmText(lowFanOutdoor.value)}, ${lowFanOutdoor.from}). Use stagedUnits for mode-specific intake.`);
       }
