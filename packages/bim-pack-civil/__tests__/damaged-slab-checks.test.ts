@@ -730,6 +730,11 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(ramp, false).found).toBe("FAR");
     expect(outcome(outlineLost(ramp, "ramp"), false).found).toMatch(/^FAR, (totals, )?unread$/);
   });
+  it.each([0.02, 0.03])("still fails for a deck under a damaged topping with a slope of %d", (rise) => {
+    const lot = store(roomy(smallLot(slab("low", [0, 0], [4_000, 4_000]), room("rm", [0, 0], [4_000, 4_000]), slab("deck", [0, 0], [4_000, 4_000], { levelId: "L2" }), slab("topping", [0, 0], [10_000, 6_000], { levelId: "L2", offsetMm: 150 })), 0.05), "topping", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise } } }));
+    expect(outcome(lot, false).found).toBe("FAR");
+    expect(outcome(store(lot, "topping", (el) => ({ outline: el.outline.map((p, i) => (i === 2 ? {} : p)) })), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });

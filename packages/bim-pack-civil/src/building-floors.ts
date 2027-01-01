@@ -44,7 +44,7 @@ const WALL_STEP_MM = 300;
 const PAD_REACH_MM = 1000;
 /** A pad is at most this share of the floor it serves. A bigger slab could be a wing with no walls yet. */
 export const PAD_SHARE = 0.25;
-/** A slab whose underside is no higher than this over another's top rests on it, as `structureAboveAt` reads it, mm. */
+/** A slab whose top is no higher than this over another's is not over it, as `structureAboveAt` reads it, mm. */
 const REST_MM = 50;
 /** A wall's centreline this close to a slab's edge is on the edge, mm. */
 const EDGE_MM = 25;
@@ -245,7 +245,7 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
     return !(near ? [near, ...lost.round()] : lost.round()).some((ring) => !pointInOutline(p, ring));
   };
   // A slope rises from its low edge. The lost corner can only have put that edge further back, and the slope over the point higher.
-  const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopAt(withSoundCorners(slab), p) - slab.thickness > s.topMm + REST_MM;
+  const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopAt(withSoundCorners(slab), p) > s.topMm + REST_MM;
   return readOr(() => (!slabSlopeGradient(slab) || isOver()) && isIn(), false);
 }
 
