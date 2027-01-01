@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   ancestorsOf,
-  elementValues,
   elementsOfKind,
   isReadonlyArray,
   isLiveElement,
@@ -9,7 +8,6 @@ import {
   segmentWithinOutline,
   siteLevelOf,
   polygonBounds,
-  recordSlots,
   type BimElement,
   type ModelState,
   type PartInstance,
@@ -19,8 +17,8 @@ import {
   type Vec2,
   type Zone,
 } from "@permitzip/bim-kernel";
-import { activePackSet, defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
+import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -1706,21 +1704,6 @@ export const SITE_STATISTICS_CALC = defineCalc({
 });
 
 // ── Registered LINT_RULE_POINT: Zoning, Setbacks, Easements & Parking/ADA ────
-
-/**
- * What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors.
- * A preview of an edit can still be written to, so it also has to hold the same records as before.
- */
-function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
-  return (model) => {
-    const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<ModelState["elements"], { readonly value: T; readonly records: readonly BimElement[] }>());
-    const records = recordSlots(elements) ? [] : elementValues(elements), held = known.get(elements);
-    if (held?.records.length === records.length && held.records.every((record, i) => record === records[i])) return held.value;
-    const value = work(model);
-    known.set(elements, { value, records });
-    return value;
-  };
-}
 
 /** With the limits stored in the model. A check or a schedule asks for them for every zone. */
 export const cachedSiteStats = oncePerRevision("civil.siteStats", (model) => evaluateSiteStatistics(model));

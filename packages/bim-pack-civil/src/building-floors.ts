@@ -1,18 +1,23 @@
 import {
   areaConvexPieces,
+  asElementId,
   boundingElementRow,
   clipConvexHalfPlane,
   convexIntersectionArea,
   detectRoomsFromWalls,
   distanceToOutline,
+  draftElements,
   elementLevel,
+  elementValues,
   elementsOfKind,
   isFloorAreaSlab,
   isLiveElement,
   outlineAreaMm2,
+  plainElements,
   pointInOutline,
   polygonBounds,
   previewRoomFromWalls,
+  recordSlots,
   resolveElementMaterial,
   roomBody,
   selfIntersects,
@@ -218,6 +223,28 @@ export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T
     const held = known.get(key) ?? { value: work(key) };
     known.set(key, held);
     return held.value;
+  };
+}
+
+/** The records a preview of an edit held when it was first read here. */
+const firstRead = new WeakMap<Elements, readonly BimElement[]>();
+const areSame = (a: readonly BimElement[] | undefined, b: readonly BimElement[]): boolean => a?.length === b.length && a.every((record, i) => record === b[i]);
+
+/**
+ * What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors.
+ * A preview of an edit can still be written to, so it also has to hold the same records as before. Once it holds others than at
+ * first, `work` gets a copy, because the kernel can still have what it read from the first ones.
+ */
+export function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
+  return (model) => {
+    const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly records: readonly BimElement[] }>());
+    const records = recordSlots(elements) ? [] : elementValues(elements), held = known.get(elements);
+    if (held && areSame(held.records, records)) return held.value;
+    const first = firstRead.get(elements) ?? records;
+    firstRead.set(elements, first);
+    const value = work(areSame(first, records) ? model : { elements: plainElements(elements) });
+    known.set(elements, { value, records });
+    return value;
   };
 }
 
@@ -1151,13 +1178,9 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
  * far keeps its area.
  * A slab with a damaged corner is sorted by its sound corners, but never left
  * out as a roof deck: its real shape isn't known, so the caller names it.
+ * Worked out once per revision: a site plan and every vehicle path ask for the same sort, and each slab in it traces the walls around it.
  */
-export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlabs {
-  const { elements } = model;
-  // Once per element record: a site plan and every vehicle path ask for the same sort, and each slab in it traces the walls around it.
-  const sorted = activePackSet().memo("civil.buildingSlabs", () => new WeakMap<Elements, BuildingSlabs>());
-  const held = sorted.get(elements);
-  if (held) return held;
+export const buildingSlabs = oncePerRevision("civil.buildingSlabs", ({ elements }): BuildingSlabs => {
   const slabs: Floor[] = [];
   const shapeless: Slab[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
@@ -1178,19 +1201,26 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
     const deck = toOverlap(only.pieces);
     return deck ? shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(deck) < only.topMm - FLOOR_STEP_MM) : [];
   };
-  const sort = (): BuildingSlabs => sortSlabs(model, slabs, shapeless);
   const unsorted = (): BuildingSlabs => {
     // A damaged slab isn't measured, so how it is sorted doesn't matter.
     const because = only.damaged ? [] : lower();
     return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }] } : { inDoubt: [] }) };
   };
-  const result: BuildingSlabs = slabs.length > 1 ? sort() : { ...(readOr(sort, undefined) ?? unsorted()), floors: [only.slab], pads: [] };
-  sorted.set(elements, result);
-  return result;
+  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...(readOr(() => sortSlabs(plainElements(elements), slabs, shapeless), undefined) ?? unsorted()), floors: [only.slab], pads: [] };
+});
+
+/**
+ * A copy of the elements to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were active then, and
+ * uses those it found last again while the slabs and roofs are the same. So the copy has one deleted slab more, its own for each set of
+ * add-ons. Then an earlier read of the model never decides what is found here, and this never decides what the next one finds.
+ */
+function setApart(elements: Elements): Elements {
+  const mark = activePackSet().memo("civil.setApart", () => ({ id: asElementId("civil.set_apart"), version: 1, authoredRev: {}, kind: "slab", levelId: "", outline: [], thickness: 0, deleted: true }));
+  // A draft costs nothing, but one of a preview would change how the next edit is stored.
+  return Object.assign(recordSlots(elements) ? draftElements(elements) : plainElements(elements), { [mark.id]: mark });
 }
 
-function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[], shapeless: readonly Slab[]): BuildingSlabs {
-  const { elements } = model;
+function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: readonly Slab[]): BuildingSlabs {
   // A damaged room, space or wall stops this, unless there is only one slab to sort: that one is a floor anyway.
   const alone = slabs.length === 1;
   const uses: Use[] = [];
@@ -1265,7 +1295,9 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     if (first) firstOn.set(s, first);
     if (first || (alone ? isWalled(s, ...soundWalls()) : isWalled(s, elements, walls))) used.add(s);
   }
-  const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt(model, middleOf(s), s.topMm, accept) !== null;
+  let copy: Elements | undefined;
+  const own = (): Elements => (copy ??= setApart(elements));
+  const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt({ elements: own() }, middleOf(s), s.topMm, accept) !== null;
   /** A roof deck, if nothing shows that `s` itself is in use. */
   const isRoof = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => {
     const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
@@ -1302,7 +1334,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
         if (!shares.has(use)) { const all = use.stored && shareable(use.stored, slab.outline); shares.set(use, all && regionOf(all)); }
         return shares.get(use);
       };
-      return { slab, top: topOfDamaged(elements, slab), box: boxOf(withSoundCorners(slab).outline), shared, to: (use) => {
+      return { slab, top: topOfDamaged(own(), slab), box: boxOf(withSoundCorners(slab).outline), shared, to: (use) => {
         if (!reaches.has(use)) reaches.set(use, readOr(() => use.reach?.(slab.outline), undefined));
         return reaches.get(use);
       } };
@@ -1377,13 +1409,13 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     };
     /** True when a damaged slab can be high enough to cover `s`, and may hold its middle, or covers it now by an older placement. */
     const mayBeOver = (slab: Slab, s: Floor): boolean => readOr(() => {
-      const p = middleOf(s), highestMm = (elementLevel(elements, slab)?.elevationMm ?? NaN) + highestTopAt(slab, p);
-      return (!(highestMm <= s.topMm + REST_MM) && holdsAt(elements, slab, p) !== false && mayHold(p, slab.outline)) || coveredBy(s, (el) => el === slab);
+      const p = middleOf(s), highestMm = (elementLevel(own(), slab)?.elevationMm ?? NaN) + highestTopAt(slab, p);
+      return (!(highestMm <= s.topMm + REST_MM) && holdsAt(own(), slab, p) !== false && mayHold(p, slab.outline)) || coveredBy(s, (el) => el === slab);
     }, true);
     /** True when `s` is covered however the damaged slabs over it were, also if one of them doesn't cover it now. */
     const isSurelyCovered = (s: Floor): boolean => {
       const damaged = new Set<BimElement>(overhead);
-      return overhead.some((slab) => stillCovers(elements, slab, s)) || readOr(() => coveredBy(s, (el) => isLiveElement(el) && !damaged.has(el)), false);
+      return overhead.some((slab) => stillCovers(own(), slab, s)) || readOr(() => coveredBy(s, (el) => isLiveElement(el) && !damaged.has(el)), false);
     };
     /** The damaged records that hide whether `s` is a roof deck. */
     const mayRoof = (s: Floor, lostUnder: readonly Slab[]): (Slab | Room | Space)[] => {
@@ -1398,7 +1430,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
       if (isSurelyCovered(s)) return [];
       if (!readOr(() => coveredBy(s, isLiveElement), false)) return because;
       // A damaged slab above it may not have covered it.
-      const over = overhead.filter((slab) => !stillCovers(elements, slab, s));
+      const over = overhead.filter((slab) => !stillCovers(own(), slab, s));
       if (because.length === 0 && !slabs.some((o) => isUsedWithout(o, s) && below(o.topMm) && overlaps(s, o))) return [];
       return [...because, ...over.filter((slab) => readOr(() => coveredBy(s, (el) => el === slab), true))];
     };

@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, asElementId, commandSchema, draftElements, executeCommand, fieldProviderRegistry, slabClassMeasureRule, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, executeCommand, fieldProviderRegistry, slabClassMeasureRule, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
@@ -2390,6 +2390,37 @@ it("reads the site again when an add-on says a slab is no floor, or a preview is
   if (ease?.kind !== "zone") throw new Error("no easement");
   preview.elements["ease"] = { ...ease, bounds: { ...ease.bounds, outline: box([1_000, 10_000], [2_000, 11_000]) } } as typeof ease;
   expect(withPackSet(SET, () => easementStatus(openEasements(preview)))).toEqual(["CLEAR"]);
+});
+
+it("reads a preview again when its damaged slab is repaired or a slab changes", () => {
+  const sound = smallLot(slab("home", [0, 0], [4_000, 4_000]), slab("wing", [10_000, 0], [20_000, 5_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [11_000, 1_000], [12_000, 2_000]));
+  const bad = bothStoredAs(sound, "wing", box([10_000, 0], [20_000, 5_000]).slice(0, 2)), { wing } = sound.elements;
+  if (wing?.kind !== "slab") throw new Error("no wing");
+  const read = (model: ModelState) => withPackSet(SET, () => [evaluateSiteStatistics(model).totalGfaSqFt, easementStatus(openEasements(model)), buildingSlabs(model).floors.map((s) => s.id),
+    solveVehicleSweptPath([{ x: 15_000, y: -10_000 }, { x: 15_000, y: 14_000 }], DESIGN_VEHICLES.fire_apparatus, { model }).conflicts.map((c) => c.obstacleId), floorLabel(model)]);
+  const preview: ModelState = { ...bad, elements: draftElements(bad.elements) };
+  expect(read(preview).slice(0, 4)).toEqual([172.2, ["CLEAR"], ["home"], []]);
+  for (const [now, expected] of [[wing, [710.4, ["CONFLICT (1)"], ["home", "wing"], ["wing"]]], [bad.elements["wing"], [172.2, ["CLEAR"], ["home"], []]]] as const) {
+    Object.assign(preview.elements, { wing: now });
+    expect(read(preview).slice(0, 4)).toEqual(expected);
+    expect(read(preview)).toEqual(read({ ...preview, elements: { ...preview.elements } }));
+  }
+});
+
+it.each([["on its own", 0], ["in another version", 1]] as const)("keeps no roof from an add-on %s after a switch", (_, versions) => {
+  const plan = smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 }, slab("pool", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), slab("annex", [14_000, 0], [18_000, 4_000]),
+    { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([500, 500], [4_500, 4_500]) }] } as Command, room("rm", [15_000, 500], [17_000, 3_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]));
+  const { pool, rm } = plan.elements;
+  const elements = (): ModelState["elements"] => Object.assign({ ...plan.elements }, { pool: { ...pool, classId: "fixture.pool", classSource: undefined }, rm: { ...rm, outline: [...box([15_000, 500], [17_000, 3_500]).slice(0, 3), {}] }, canopy: { id: "canopy", kind: "fixture.canopy", version: 1, authoredRev: {}, outline: box([0, 0], [5_000, 5_000]) } });
+  const rule = slabClassMeasureRule({ classId: "fixture.pool", label: "Pool", primary: "volume", countsAsFloorArea: false });
+  const canopyAt = (from: Pt, more: Parameters<typeof definePack>[1] = []) => PackSet.create([CIVIL_PACK, definePack({ id: "fixture", name: "Test", version: "1.0.0", kernel: "^1.8.0" }, [...more,
+    contribute(SURFACE_FACE_POINT, [{ kind: "fixture.canopy", label: "Canopy", role: "roof", footprint: () => box(from, [from[0] + 5_000, 5_000]), faceAt: () => ({ top: 4_250, underside: 4_000 }) }])])]);
+  // The first set never looks for a roof over the deck, unless something is damaged. In the second, nothing covers it.
+  const before = canopyAt([0, 0], [contribute(MEASURE_RULE_POINT, [rule])]), after = versions ? canopyAt([30_000, 0]) : SET;
+  const read = (model: ModelState, set: PackSet) => withPackSet(set, () => { const s = evaluateSiteStatistics(model, { ...limits, maxFar: 0.12 }); return [s.totalGfaSqFt, s.passFar, easementStatus(openEasements(model))]; });
+  const model = { ...plan, elements: elements() };
+  read(model, before);
+  expect(read(model, after)).toEqual([441.3, true, ["CLEAR"]]);
 });
 
 it("counts two easements that were stored with one id", () => {
