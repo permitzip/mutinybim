@@ -16,6 +16,7 @@ import { bookingAsk } from "./booking-contract";
 import { googleCalendar } from "./booking-google";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
+import { catalogPage, visibleFolders } from "./upload-catalog";
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
 import { reconciliationSources, hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole } from "./reconciliation";
@@ -1962,6 +1963,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       if (method === "GET" && !id) {
         if (!uploads) throw new Refusal(404, NO_FILE);
+        if (url.searchParams.get("tree") === "1") {
+          const page = uploadPage(url);
+          const folders = await visibleFolders(uploads, model, access.access);
+          const result = await catalogPage(uploads, model, access.access, folders ?? [], page);
+          if ((await grant())?.access !== access.access) throw new Refusal(404, NO_FILE);
+          return json(res, 200, { ...result, canEdit: result.canEdit && !!folders && !signed });
+        }
         const files = await uploads.list(model, access.access, uploadPage(url));
         const after = await grant();
         if (!after || (after.access === "view" && files.some(f => f.audience === "editors"))) throw new Refusal(404, NO_FILE);
