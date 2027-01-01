@@ -8,6 +8,7 @@ import {
   WOOD_SHEAR_WALL_INPUTS_NOTE,
   WOOD_SHEAR_WALL_SCOPE_NOTE,
   runWoodShearWall,
+  woodShearStatus,
   woodShearWallInputSchema,
   type WoodShearWallInput,
 } from "./wood-shear-wall";
@@ -190,19 +191,21 @@ export function woodShearWallSheetSpec(request: CalcSheetBuildRequest): CalcShee
   const mark = request.options?.mark;
   const assemblyNote = `${r.panelThicknessIn} in ${r.panelGrade === "structural_i" ? "Structural I" : "Sheathing"}, ${r.nailSize.replace("_", " ")} @ ${r.edgeNailSpacingIn} in edge / ${r.fieldNailSpacingIn} in field, studs @ ${r.studSpacingIn} in, ${r.blocked ? "blocked" : "unblocked"}, ${r.sheathingSides} side(s)`;
 
+  const shearStatus = woodShearStatus(i, r.maxShearUtilization);
+  const missingFace = i.nail_size === "10d_common" && i.hold_down_face === undefined;
   const inputs: CalcSheetInput[] = [
     given("v_n", "Tabulated single-face nominal unit shear v_n", "plf", i.nominal_unit_shear_plf),
     given("g", "Framing specific gravity G", "1", i.specific_gravity),
     typed("sides", "Identically sheathed faces", "1", r.sheathingSides, assemblyNote, 0),
     typed("c_g", "Specific gravity factor C_G = min(1, 1 - (0.50 - G))", "1", r.cgFactor, `SDPWS-2021 ${EQ.table43A} Footnote on G`, 4),
     typed("c_ub", "Unblocked shear wall factor C_ub", "1", r.cubFactor, r.blocked ? "Blocked wall (C_ub = 1.0)" : `SDPWS-2021 ${EQ.unblockedFactor} (${r.studSpacingIn} in studs, ${r.fieldNailSpacingIn} in field)`, 4),
-    typed("c_10d", "10d inside hold-down factor", "1", r.tenDFactor, r.tenDFactor < 1 ? `SDPWS-2021 ${EQ.table43A} Footnote 10 (inside hold-down)` : "Not reduced (1.0)", 4),
+    typed("c_10d", "10d inside hold-down factor", "1", r.tenDFactor, r.tenDFactor < 1 ? `SDPWS-2021 ${EQ.table43A} Footnote 10 (inside hold-down)` : missingFace ? "Face missing. Unreduced value for comparison only." : "Not reduced (1.0)", 4),
     ...(i.sds ? [typed("sds", "S_DS used for Ev", "g", i.sds.value, i.sds.source)] : []),
     ...(i.drift_shear_kip ? [typed("drift_v", "Drift shear", "kip", i.drift_shear_kip.value, i.drift_shear_kip.source)] : []),
     typed("design_factor", `Design conversion factor (${r.basis} ${r.loadType})`, "1", r.designFactorValue, `SDPWS-2021 ${EQ.designFactor} (${r.designFactorLabel})`, 6),
     typed("v_demand", `Applied wall-line shear V (${r.basis} ${r.loadType})`, "kip", r.vDemandKip, `Across ${r.segments.length} full-height segment(s), sum(b) = ${fmt(r.totalLengthFt, 2)} ft`, 3),
     ...(i.apparent_shear_stiffness_kips_in ? [given("g_a_single", "Single-face apparent shear stiffness G_a (kips/in)", "1", i.apparent_shear_stiffness_kips_in)] : []),
-    ...(r.maxShearUtilization !== null ? [typed("max_shear_util", "Governing shear utilization v / v_cap", "1", r.maxShearUtilization, r.shearPasses ? "PASS (<= 1.00)" : "FAIL (> 1.00)", 4)] : []),
+    ...(r.maxShearUtilization !== null ? [typed("max_shear_util", "Governing shear utilization v / v_cap", "1", r.maxShearUtilization, shearStatus === "OPEN" ? "Face missing" : r.shearPasses ? "PASS (<= 1.00)" : "FAIL (> 1.00)", 4)] : []),
     ...(r.maxDesignDeflectionIn !== null ? [typed("max_defl_in", "Peak design shear wall deflection", "in", r.maxDesignDeflectionIn, r.driftAmplificationFactor !== 1 ? `Includes C_d/I_e = ${fmt(r.driftAmplificationFactor, 3)}` : "Unamplified Eq. 4.3-1", 4)] : []),
   ];
 
@@ -225,7 +228,7 @@ export function woodShearWallSheetSpec(request: CalcSheetBuildRequest): CalcShee
         s.aspectFactor !== null ? fmt(s.aspectFactor, 3) : "FAIL",
         s.unitShearPlf !== null ? fmt(s.unitShearPlf, 1) : "—",
         s.designCapacityPlf !== null ? fmt(s.designCapacityPlf, 1) : "N/P",
-        s.aspectRatioPass && s.shearUtilization !== null ? `${fmt(s.shearUtilization, 3)} ${s.shearPass ? "PASS" : "FAIL"}` : "FAIL h/b",
+        s.aspectRatioPass && s.shearUtilization !== null ? `${fmt(s.shearUtilization, 3)} ${woodShearStatus(i, s.shearUtilization)}` : "FAIL h/b",
         s.holdDownTensionKip !== null
           ? s.holdDownUtilization !== null
             ? `${fmt(s.holdDownTensionKip, 2)} (${fmt(s.holdDownUtilization, 2)} ${s.holdDownPass ? "OK" : "NG"})`
@@ -254,11 +257,13 @@ export function woodShearWallSheetSpec(request: CalcSheetBuildRequest): CalcShee
     },
   ];
 
+  // An invalid aspect ratio leaves the line maximum unknown. Other segments may still be overloaded.
+  const shearExceeded = r.segments.some((s) => woodShearStatus(i, s.shearUtilization) === "FAIL");
   const overallWord = r.passes
     ? `PASS (${r.basis} ${r.loadType}; shear${r.holdDownPasses === true ? ", hold-down" : ""}${r.driftPasses === true ? ", drift" : ""} within limits)`
-    : r.aspectRatioPasses && r.shearPasses && r.holdDownPasses !== false && r.driftPasses !== false
-    ? "INCOMPLETE (supply missing hold-down or drift inputs)"
-    : `FAIL (${[!r.aspectRatioPasses ? "aspect ratio > Table 4.3.3 limit" : null, !r.shearPasses ? "unit shear exceeded" : null, r.holdDownPasses === false ? "hold-down capacity exceeded" : null, r.driftPasses === false ? "allowable drift exceeded" : null].filter(Boolean).join("; ")})`;
+    : r.aspectRatioPasses && !shearExceeded && r.holdDownPasses !== false && r.driftPasses !== false
+    ? missingFace ? "INCOMPLETE (state the hold-down face for 10d common nails)" : "INCOMPLETE (supply missing hold-down or drift inputs)"
+    : `FAIL (${[!r.aspectRatioPasses ? "aspect ratio > Table 4.3.3 limit" : null, shearExceeded ? "unit shear exceeded" : null, r.holdDownPasses === false ? "hold-down capacity exceeded" : null, r.driftPasses === false ? "allowable drift exceeded" : null].filter(Boolean).join("; ")})`;
 
   return {
     template: WOOD_SHEAR_WALL_SHEET_ID,

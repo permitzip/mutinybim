@@ -227,6 +227,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.extractProjectTemplate`](#documentsextractprojecttemplate): Read a workspace's retained template only, rechecking its receipt.
 - [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
+- [`documents.walkDeck`](#documentswalkdeck): Read one Walk presentation slide from this revision with reads: { all: true }.
 - [`documents.designValue`](#documentsdesignvalue): A design value report, read-only: for each design decision you pick, what it changed.
 - [`documents.placeDesignValue`](#documentsplacedesignvalue): Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), with optional EN 15978 A1–A3 `carbon` factor source (`carbon1..N`), and opt-in `energyPrice` and/or `maintenance` rates (both refused without `showAmounts: true`; label made-up rates in sheet notes).
 - [`documents.placeOptionComparison`](#documentsplaceoptioncomparison): Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands.
@@ -11327,6 +11328,43 @@ export default defineScript({
       ],
     });
     ctx.report("Review supplied measurements only", { correct, shrink });
+  },
+});
+```
+
+</details>
+
+## documents.walkDeck
+
+Read one Walk presentation slide from this revision with reads: { all: true }. Use ids for a view or selection, discipline for a trade, section for decisions, reports or parts, search for a title, source or ID. Advance index from zero to total minus one. Storybook uses recorded publicNote only. Reports render live sheet blocks. Check incomplete before presenting. Use ctx.decisions.record for new design intent.
+
+```ts
+walkDeck(ctx: ScriptContext, options?: WalkDeckOptions): WalkDeck
+```
+
+Topics: walk deck, walkthrough, meeting slides, design intent, presentation, equipment slides, present calculations
+
+Search phrases: walk deck, present design decisions, walkthrough presentation, meeting slides, presentation deck, design intent slides, equipment slides, present calculations
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
   },
 });
 ```

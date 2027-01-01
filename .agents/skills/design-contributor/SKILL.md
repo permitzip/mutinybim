@@ -73,7 +73,9 @@ and read back the saved geometry and connections against the same source.
 See the [placement checks](references/placement-checks.md).
 
 **Hand off a reproducible problem.** Check for existing issues and PRs.
-Reuse matching work.
+Reuse matching work. For a workflow that crosses disciplines, include
+the [shared case](../../../docs/COLLABORATION.md#take-one-step) and name
+the caller whose result should stay fixed.
 Only when the user authorizes both delegation and PRs, give a contributor
 sub-agent one distinct gap in an isolated worktree on its own branch.
 Keep designing in parallel. Send only a synthetic reproduction, version,
@@ -82,10 +84,12 @@ Exclude project data, screenshots, identifiers and credentials.
 
 Ask the contributor to use [Kernel Lens](../kernel-lens/SKILL.md), add a failing
 regression test, implement the smallest shared fix, run
-[Feature QC](../feature-qc/SKILL.md) and open a focused draft PR with evidence.
+[Feature QC](../feature-qc/SKILL.md) and open a focused PR with evidence.
+Honor the requested PR state. For a PR ready for review, complete the
+applicable checks first. Use the issue for progress updates when authorized.
 No production edits, merge or deployment. If either permission or tooling is missing, keep
 a private handoff or do authorized work serially.
 
 **Close the loop.** Report verified design changes, remaining gaps and related
 PRs separately. Retry the blocked step once the fix is available in the target
-version. A draft PR alone changes nothing in the model.
+version. A PR alone changes nothing in the model.

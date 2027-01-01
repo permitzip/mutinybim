@@ -961,6 +961,7 @@ documents.view3d :: view3d(ctx: ScriptContext, spec: View3dSpec): string
 documents.viewSettings :: viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport
 documents.viewTemplate :: viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string
 documents.viewTemplates :: viewTemplates(ctx: ScriptContext): readonly ViewTemplateSummary[]
+documents.walkDeck :: walkDeck(ctx: ScriptContext, options?: WalkDeckOptions): WalkDeck
 drafting.alignNotes :: alignNotes(ctx: ScriptContext, spec: DraftAlignNotesSpec): void
 drafting.anchorState :: anchorState(ctx: ScriptContext, view: string, target: string, anchor?: string, index?: number): ReferenceResolution
 drafting.annotationConflicts :: annotationConflicts(ctx: ScriptContext, view: string, options?: AnnotationConflictOptions): AnnotationConflictReport

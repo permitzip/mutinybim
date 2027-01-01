@@ -23492,7 +23492,7 @@ export default defineScript({
 
 ## Open a door, roll a trolley through, shut the door
 
-On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door. Reports each step and any gaps in model coverage. Changes nothing.
+On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door, goes with the door taken away, and ARM-A comes down on to the floor. Reports each step and any gaps in model coverage. Changes nothing.
 
 Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-moves-in-order.ts`](../../packages/bim-script/examples/check-moves-in-order.ts).
 
@@ -23503,11 +23503,13 @@ Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an 
  *
  * DOOR-A opens 50 degrees, TROLLEY-A rolls 2,100 mm through and DOOR-A shuts
  * behind it. Each step sees the parts moved before it where they were left.
- * Then the trolley goes first, and meets the shut door after 760 mm.
+ * Then the trolley goes first, and meets the shut door after 760 mm. With
+ * DOOR-A taken away it meets nothing. Last, ARM-A is lowered 720 mm and
+ * touches the floor it is said to stand on, at the very end of the way.
  *
  * It changes nothing. The Showcase holds things a check can't read yet, so
  * the good order reads "not-proven" there with no contact found. In a model
- * it can read all of, it reads "clear".
+ * it can read all of, it reads "clear", and the lowered arm "seated".
  *
  * Run it: `npm run example -- check-moves-in-order`.
  */
@@ -23523,9 +23525,9 @@ export default defineScript({
   parameters: {},
   async run(ctx) {
     const parts = ctx.model.ofKind("part");
-    const [door, trolley] = ["DOOR-A", "TROLLEY-A"].map((mark) => parts.find((part) => part.mark === mark));
-    if (!door || !trolley) {
-      ctx.report("Open Showcase", "Use the door and the trolley on G-451 for this check.");
+    const [door, trolley, arm] = ["DOOR-A", "TROLLEY-A", "ARM-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!door || !trolley || !arm) {
+      ctx.report("Open Showcase", "Use the door, the trolley and the arm on G-451 for this check.");
       return;
     }
     const restsOn = ["showcase-moves-floor"];
@@ -23534,6 +23536,8 @@ export default defineScript({
     const orders: readonly (readonly [string, readonly MoveStepSpec[]])[] = [
       ["Open the door, roll through, shut the door", [swing(50), roll, swing(-50)]],
       ["Roll first", [roll, swing(50)]],
+      ["Take the door away, then roll", [{ ...roll, gone: [door.id] }]],
+      ["Lower the arm to the floor", [{ kind: "slide", partId: arm.id, localAxis: [0, 0, -1], by: units.mm(720), restsOn }]],
     ];
     for (const [name, steps] of orders) {
       const answer = await checks.move(ctx, { kind: "sequence", steps });
@@ -43535,6 +43539,33 @@ export default defineScript({
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
     ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost, ${triple?.carbon ? `+${triple.carbon.deltaKgCo2e} kgCO2e` : "carbon not compared"}, ${triple?.maintenance?.annualCost ? `${usd(triple.maintenance.annualCost.deltaMinorPerYr)}/yr` : "maintenance not compared"}; special window: cost not compared`);
+  },
+});
+```
+
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
   },
 });
 ```
