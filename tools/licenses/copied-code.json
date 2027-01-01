@@ -493,7 +493,7 @@
         "app/clash.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "6f1ed7e80f62c2a5c601dc2dadf795932c2ff885071bef00b58eda1cec8b5ad06fdcc641b26e8dab4ad866d786623ba9",
+      "sha384": "08684568a974d362740542a2c4fbe5d0f2ee6aa8d466bbf7b2436f7a19c2fb19c14f56a2b93ba46c61194e986bd7150b",
       "changed": "Reports no running time, so it reads no clock."
     },
     {
@@ -857,7 +857,7 @@
         "app/ifc/step.js"
       ],
       "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
-      "sha384": "9bf7d1c4b5f4694b9ff3811d860295562d31bb3f399952d095fd12b91e3db355556d650eb86521ca51c6473087b67c92",
+      "sha384": "60bbfdc4817fedefe2e5131ce2c8c0d35963125157333ba05cdd7e4f010afc3d5187603c13fddcf1711e4a7f226adcd3",
       "changed": ""
     },
     {

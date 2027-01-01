@@ -4,6 +4,7 @@
  * (`NETWORK_ADAPTER_POINT` in connections/model.ts, `SERVICE_POINT` in
  * services/registry.ts, …); `@permitzip/bim-pack` re-exports them all.
  */
+import type { PolicyContext } from "../policy/context";
 import type { ModelState } from "../types";
 import { defineExtensionPoint } from "./contract";
 
@@ -215,6 +216,8 @@ export interface PackReadScope {
   holdsAll(kind: string): boolean;
   /** True when the run itself made or changed this element, so no saved revision holds it yet. Left out where every element is saved. */
   unsaved?(id: string): boolean;
+  /** Optional read-only firm/project policy snapshot attached by the host. */
+  readonly policy?: PolicyContext;
 }
 
 /** The scope of a whole model: nothing was left out. */

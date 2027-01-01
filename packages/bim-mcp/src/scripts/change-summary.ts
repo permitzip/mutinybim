@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { branchApprovalsOf, type BranchApprovals, canonicalJson, describedRecordWords, executeCommand, isLiveElement, parseBranchModelId, recordsDescribing, withUpgradePolicy, type BranchBase, type CommandContext, type ModelState, type StoryRead } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, type BranchApprovals, type CoordinationPolicy, canonicalJson, describedRecordWords, executeCommand, isLiveElement, parseBranchModelId, recordsDescribing, withUpgradePolicy, type BranchBase, type CommandContext, type ModelState, type StoryRead, branchReviewRulesOf, type BranchReviewRules, sameBranchReviewRules } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { applyConsequences, landingOf, type ApplyConsequences, type ModelSlice, type ScriptOutput } from "@permitzip/bim-script";
 import { ADDITIVE_ROUTING_ELEMENT_KINDS, scriptApprovalTier, type ScriptApprovalPolicy, type ScriptApprovalTier, type ScriptChangeSummary } from "./tier";
@@ -28,7 +28,7 @@ const SIGNOFF_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Step kinds that freeze, review or sign off without one of those words. */
-const SIGNOFF_COMMANDS: ReadonlySet<string> = new Set(["freeze_stage", "review_submittal"]);
+const SIGNOFF_COMMANDS: ReadonlySet<string> = new Set(["freeze_stage", "review_submittal", "set_coordination_policy"]);
 
 /** Whether a step of this kind changes locks, approvals, sign-offs, issued state or accepted findings. */
 export function isSignoffStep(type: string): boolean {
@@ -50,6 +50,9 @@ export interface ScriptEditChangeReport extends ScriptChangeReport {
 export interface ScriptChangeReport {
   /** Derived from the checked model transition, independently of the script label. */
   readonly branchApprovalChange?: BranchApprovals;
+  /** Derived from the checked model transition when Main's branch review submission rules change (#4417). */
+  readonly branchReviewRulesChange?: BranchReviewRules;
+  readonly coordinationPolicyChange?: CoordinationPolicy;
   readonly resolvedStoreys?: readonly StoryRead[];
   /** Records about something a step deletes that the script did not read, so its own report couldn't name them. */
   readonly unreadRecords?: readonly string[];
@@ -77,8 +80,8 @@ export const BRANCH_MERGE_INTO_APPROVAL_REASON = "Merging one branch into anothe
 
 export const BRANCH_PROPOSAL_APPROVAL_REASON = "Saving a proposal requires approval each time. This does not approve or apply the merge.";
 
-/** #850: approving and landing a hosted branch merge into Main or its parent always asks a person. */
-export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hosted branch into Main (or its parent branch) changes the target line and requires explicit human approval every time.";
+/** #850: approving and landing a hosted branch merge asks unless the extended Main rule applies. */
+export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hosted branch into Main (or its parent branch) changes the target line and requires explicit human approval unless the owner allows unattended merges into Main.";
 /** #1488: starting a proposed reversal branch asks a person first; Main remains unchanged until the proposal passes review. */
 export const BRANCH_REVERSE_MERGE_APPROVAL_REASON = "Starting a proposed reversal branch from a historical merge requires approval. Main stays unchanged until the reversal proposal passes review.";
 
@@ -155,7 +158,11 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
     }
     const nextRule = branchApprovalsOf(model.settings);
     const policyChanged = nextRule !== branchApprovalsOf(head.settings);
-    const touchesSignoffs = policyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
+    const nextReviewRules = branchReviewRulesOf(model.settings);
+    const reviewRulesChanged = !sameBranchReviewRules(nextReviewRules, branchReviewRulesOf(head.settings));
+    const nextCoordPolicy = coordinationPolicyOf(model.settings);
+    const coordPolicyChanged = !coordinationPolicyEquals(nextCoordPolicy, coordinationPolicyOf(head.settings));
+    const touchesSignoffs = policyChanged || reviewRulesChanged || coordPolicyChanged || output.batches.some((b) => b.commands.some((c) => isSignoffStep(c.type)));
     const onBranch = parseBranchModelId(head.modelId) !== null;
     const summary: ScriptChangeSummary = {
       creates,
@@ -175,6 +182,6 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
       before: head, after: model, changedIds: changed, previewedElements: slice.elements, exports: output.exports ?? [],
       operations: output.batches.flatMap((b) => b.commands.map((c) => c.type)),
     });
-    return { summary, tier: scriptApprovalTier(summary, policy), changedIds: [...changed], consequences, after: model, alternate, ...(unreadRecords.size > 0 ? { unreadRecords: [...unreadRecords] } : {}), ...(policyChanged ? { branchApprovalChange: nextRule } : {}), ...(resolvedStoreys.length ? { resolvedStoreys } : {}) };
+    return { summary, tier: scriptApprovalTier(summary, policy), changedIds: [...changed], consequences, after: model, alternate, ...(unreadRecords.size > 0 ? { unreadRecords: [...unreadRecords] } : {}), ...(policyChanged ? { branchApprovalChange: nextRule } : {}), ...(reviewRulesChanged ? { branchReviewRulesChange: nextReviewRules } : {}), ...(coordPolicyChanged ? { coordinationPolicyChange: nextCoordPolicy } : {}), ...(resolvedStoreys.length ? { resolvedStoreys } : {}) };
   });
 }

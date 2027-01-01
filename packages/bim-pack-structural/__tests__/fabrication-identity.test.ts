@@ -81,6 +81,18 @@ describe("the next issue", () => {
     const g = not(now).find((c) => c.id === "g1");
     expect(g?.what).toContain("material"); expect(g?.what).not.toContain("shape"); expect(g?.what).not.toContain("place");
   });
+  it("distinguishes commas inside names from list boundaries and reports changed machine files", () => {
+    const piece = of(map, "g0");
+    const named = (names: string[], machineFiles: string[]): IdentityMap => ({
+      ...map, things: [{ ...piece, of: names, drawings: names, machineFiles }],
+    });
+    const before = named(["A,B", "C"], ["old.nc1"]);
+    const after = named(["A", "B,C"], ["new.nc1"]);
+    expect(identityChanges(before, after)).toEqual([
+      { id: piece.id, kind: piece.kind, change: "changed", what: ["what it holds", "drawings", "machine files"] },
+    ]);
+    expect(identityChanges(before, named(["A,B", "C"], ["new.nc1"]))[0]?.what).toEqual(["machine files"]);
+  });
   it("tells a thicker plate of one design from everything else", () => {
     const now = mapOf(made(steelFrame(), { ...BUILDING_JOB, specifications: { ...BUILDING_JOB.specifications, flange: { ...BUILDING_JOB.specifications.flange, plateThickness: 0.5 * IN } } }));
     sameNames(now);

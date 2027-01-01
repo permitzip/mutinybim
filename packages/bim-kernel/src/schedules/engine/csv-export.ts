@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
+import { csvField } from "../../csv-field";
+import type { ContentDigest } from "@permitzip/bim-authorship";
 import { displayUnit, findUnit, fromSI, UNITS, type Kind, type UnitCode } from "@permitzip/bim-units";
 import type { ModelState, ViewElement } from "../../types";
 import type { ScheduleDefinitionV2 } from "../definition";
 import type { SchedulePhase } from "../phase";
 import { columnDisplayOverride } from "./cell-text";
 import { cellAt } from "./column-values";
-import { csvNumber, csvRunsAsFormula, protectedText } from "./csv-cell";
+import { csvNumber, csvRunsAsFormula, protectedText, scheduleCsvHash } from "./csv-cell";
 import type { ScheduleCsvColumnMap } from "./csv-fill";
 import { openScheduleWithFallback, scheduleProfile } from "./session";
 import { SCHEDULE_VARIES_TEXT, type RowSetColumn } from "./types";
 import { scheduleV1ToV2 } from "./v1";
 
-export { csvNumber, csvRunsAsFormula } from "./csv-cell";
+export { csvNumber, csvRunsAsFormula, scheduleCsvHash } from "./csv-cell";
 
 /**
  * A schedule's rows as CSV text (#2307, #2320): the file a dealer prices from,
@@ -76,6 +78,8 @@ export interface ScheduleCsvExport {
   readonly name: string;
   /** The whole file. */
   readonly text: string;
+  /** Exact UTF-8 content digest (`sha384:<96 lowercase hex>`) of `text`. Matches the `csv` export target's row digest and `expectedCsvHash`. */
+  readonly csvHash: ContentDigest;
   readonly encoding: "utf-8";
   readonly byteOrderMark: false;
   readonly columns: readonly ScheduleCsvExportColumn[];
@@ -87,14 +91,8 @@ export interface ScheduleCsvExport {
   readonly protectedCells: readonly ScheduleCsvProtectedCell[];
 }
 
-const NEEDS_QUOTES = /[",\r\n]/;
+export { csvField } from "../../csv-field";
 const ASCII = /^[\x21-\x7e]+$/;
-
-/** One CSV value: an apostrophe first when it would run as a formula, quoted when RFC 4180 asks. */
-export function csvField(text: string, protect = true): string {
-  const safe = protect ? protectedText(text) : text;
-  return NEEDS_QUOTES.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
 
 /** The unit text a heading names, chosen so `findUnit` reads it back as the same unit for this kind. */
 function headingUnit(unit: UnitCode, kind: Kind): string {
@@ -204,9 +202,11 @@ export function writeScheduleCsv(model: ModelState, def: ScheduleDefinitionV2, o
     lines.push(text || '""');
     line += 1 + breaks(text);
   }
+  const text = lines.join("\r\n") + "\r\n";
   return {
     name: def.name,
-    text: lines.join("\r\n") + "\r\n",
+    text,
+    csvHash: scheduleCsvHash(text),
     encoding: "utf-8",
     byteOrderMark: false,
     columns: written.map(({ out }) => out),

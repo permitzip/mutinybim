@@ -8,7 +8,7 @@
  * boxes (#324) and a 4 in. RPZ (#325).
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { asRevision, builtinPartType, DEFAULT_SETTINGS, executeCommand, resolveConnectors, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { asRevision, openingBottomOffsetMm, openingSillMm, builtinPartType, DEFAULT_SETTINGS, executeCommand, resolveConnectors, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { building, defineScript, electrical, equipment, parts, plumbing, routes, runScript, sliceModel, units, type ScriptContext } from "../src";
@@ -208,6 +208,25 @@ describe("roof overflow through a wall (#322)", () => {
     expect(m.elements[linkOf(m, "sc", "out") ?? ""]).toMatchObject({ kind: "run_segment", systemId: "ov" });
     expect(errors(m, /clash\.hard|connector/)).toEqual([]);
   });
+  it("cuts the scupper and nozzle at the placed elevation through a wall based one level lower", async () => {
+    const m = await run(build(), (ctx) => {
+      const wall = building.wall(ctx, { level: "L1", from: at(0, 0), to: at(10_000, 0), thickness: mm(250), height: mm(6000), base: { offset: mm(-600) } });
+      plumbing.placeRoofScupper(ctx, { ...spec, wall, id: "sc" });
+      plumbing.placeRoofScupper(ctx, { ...spec, wall, along: mm(7000), kind: "nozzle", height: mm(500), id: "nz" });
+    });
+    const sc = m.elements["sc-opening"], nz = m.elements["nz-opening"];
+    if (sc?.kind !== "opening" || nz?.kind !== "opening") throw new Error("Missing wall cuts");
+    // L2 is 4000 mm above L1. The scupper has a 3 mm lining. The nozzle is centred.
+    expect(partOf(m, "sc").offsetMm).toBe(150);
+    expect(partOf(m, "nz").offsetMm).toBe(500);
+    expect(openingBottomOffsetMm(sc, m.elements)).toBe(4147);
+    expect(openingSillMm(sc, m.elements)).toBe(4747);
+    expect(openingBottomOffsetMm(nz, m.elements) + nz.height / 2).toBeCloseTo(4500, 2);
+    await refused(build(), (ctx) => {
+      const wall = building.wall(ctx, { level: "L1", from: at(0, 0), to: at(10_000, 0), thickness: mm(250), height: mm(3600) });
+      plumbing.placeRoofScupper(ctx, { ...spec, wall, id: "sc" });
+    }).toThrow(/head would be/);
+  });
   it("a nozzle ends an indoor leader at the inside face", async () => {
     const m = await run(build(), (ctx) => {
       parapet(ctx);
@@ -217,6 +236,19 @@ describe("roof overflow through a wall (#322)", () => {
     const seg = m.elements[linkOf(m, "nz", "in") ?? ""];
     if (seg?.kind !== "run_segment") throw new Error("not joined");
     expect(Math.min(seg.start.y, seg.end.y)).toBeCloseTo(125, 1);
+  });
+  it("a nozzle takes a connection and projection of its own, and its hole fits (#447)", async () => {
+    const five = 5 * 25.4;
+    const m = await run(build(), (ctx) => {
+      parapet(ctx);
+      const n = plumbing.placeRoofScupper(ctx, { ...spec, kind: "nozzle", height: mm(500), id: "nz", connection: inch(5), projection: inch(8) });
+      routes.along(ctx, { level: "L2", domain: "pipe", size: routes.pipe(inch(5), "cast_iron"), system: { id: "ov", kind: "storm", name: "Overflow" }, to: n.leader, points: [at(4000, 3000), at(4000, 125)] });
+    });
+    expect(partOf(m, "nz").values).toMatchObject({ own_connection_size: five, own_projection: 8 * 25.4 });
+    expect(m.elements[linkOf(m, "nz", "in") ?? ""]).toMatchObject({ kind: "run_segment", size: { nominalMm: five } });
+    expect(m.elements["nz-opening"]).toMatchObject({ width: expect.closeTo(five + 12, 3) });
+    const tries: Array<[object, RegExp]> = [[{ kind: "scupper", connection: inch(5) }, /no connection of its own per placement/], [{ kind: "nozzle", type: "builtin:overflow-downspout-nozzle@1", connection: inch(5) }, /Use builtin:overflow-downspout-nozzle@2/], [{ kind: "nozzle", connection: inch(0) }, /more than zero/]];
+    for (const [over, why] of tries) await refused(build(), (ctx) => { parapet(ctx); plumbing.placeRoofScupper(ctx, { ...spec, height: mm(500), ...over }); }).toThrow(why);
   });
   it("is refused off the wall, over its top, on something else, and changes nothing", async () => {
     const tries: Array<[object, RegExp]> = [[{ along: mm(20_000) }, /isn't on w-1/], [{ height: mm(1050) }, /./], [{ wall: "nope" }, /not a wall/], [{ type: "builtin:plumbing-rpz@1" }, /no wall_depth/]];

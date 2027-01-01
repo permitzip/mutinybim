@@ -116,7 +116,7 @@ export function readMembers(model: Pick<ModelState, "elements">, refs: MemberRef
     return { id: c.id, name: m.name, section: m.section, grade: m.grade, at: c.position, baseZ: c.baseZMm, topZ: c.topZMm, rotationDeg };
   };
   const first = column(a, "start"), last = column(z, "end");
-  for (const words of othersOnBeam(frame.beams, beam, b.section, topZ, [a.section.depth / 2, z.section.depth / 2])) no(words);
+  for (const words of othersOnBeam(frame.beams, elements, beam, b.section, topZ, [a.section.depth / 2, z.section.depth / 2])) no(words);
   for (const c of frame.columns) {
     if (c.id === refs.startColumn || c.id === refs.endColumn || elements[c.id]?.phaseDemolished !== undefined) continue;
     if (Math.abs(c.baseZMm - topZ) <= 50 && offLine(beam, c.position).off <= b.section.flangeWidth / 2 + c.radiusMm) no(`${c.id} stands on ${beam.id}. Its connection is not covered`);
@@ -133,10 +133,11 @@ export function offLine(beam: Pick<FrameBeam, "start" | "end">, p: Vec2): { read
 }
 
 /** Other beams that rest on this one need holes this package would leave out. */
-function othersOnBeam(beams: readonly FrameBeam[], beam: FrameBeam, section: MemberSectionMm, topZ: number, ends: readonly [number, number]): string[] {
+function othersOnBeam(beams: readonly FrameBeam[], elements: ModelState["elements"], beam: FrameBeam, section: MemberSectionMm, topZ: number, ends: readonly [number, number]): string[] {
   const out: string[] = [];
   for (const o of beams) {
-    if (o.id === beam.id) continue;
+    // Match the columns above. A removed secondary beam needs no connection in the final frame.
+    if (o.id === beam.id || elements[o.id]?.phaseDemolished !== undefined) continue;
     const met = (["start", "end"] as const).some((end) => {
       if ((end === "start" ? o.startSupportId : o.endSupportId) === beam.id) return true;
       const at = offLine(beam, o[end]), under = (end === "start" ? o.startZMm : o.endZMm) - (o.dropMm ?? 0), over = under + (o.verticalDepthMm ?? 0);

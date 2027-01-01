@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { importedIfcGlobalId, isUuid, preferredIfcGlobalId, projectNamespace, sha384Digest, utf8Bytes } from "@permitzip/bim-kernel";
+import { importedIfcGlobalId, isUuid, preferredIfcGlobalId, projectNamespace, sameCanonicalJson, sha384Digest, utf8Bytes } from "@permitzip/bim-kernel";
 import type { ModelState } from "@permitzip/bim-kernel/types";
 import { z } from "zod";
 import type { Check } from "./checks";
@@ -154,7 +154,7 @@ export function identityChanges(before: IdentityMap, now: IdentityMap): readonly
     if (!a || !b) return { id, kind, change: a ? "removed" : "new", what: [] };
     if (remade.has(id)) return { id, kind, change: "replaced", what: ["another member has this ID now"] };
     if (b.state === "withheld") return { id, kind, change: a.state === "withheld" ? "unchanged" : "withheld", what: a.state === "withheld" ? [] : b.reasons };
-    const what = [...(a.state === "withheld" ? ["was withheld"] : []), ...(["shape", "material", "place", "mark", "assembly", "connection"] as const).filter((k) => a[k] !== b[k]), ...([...a.of].sort().join() === [...b.of].sort().join() ? [] : ["what it holds"]), ...(a.drawings.join() === b.drawings.join() ? [] : ["drawings"])];
+    const what = [...(a.state === "withheld" ? ["was withheld"] : []), ...(["shape", "material", "place", "mark", "assembly", "connection"] as const).filter((k) => a[k] !== b[k]), ...(sameCanonicalJson([...a.of].sort(), [...b.of].sort()) ? [] : ["what it holds"]), ...(sameCanonicalJson(a.drawings, b.drawings) ? [] : ["drawings"]), ...(sameCanonicalJson(a.machineFiles, b.machineFiles) ? [] : ["machine files"])];
     return { id, kind, change: what.length ? "changed" : "unchanged", what };
   });
 }

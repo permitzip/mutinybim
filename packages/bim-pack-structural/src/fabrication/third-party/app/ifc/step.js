@@ -447,4 +447,3 @@ export function formatValue(v, real = () => false, realType = () => true, path =
   }
   throw new StepError('Cannot write value ' + JSON.stringify(v));
 }
-
