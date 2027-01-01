@@ -149,7 +149,7 @@ export function leastTotal({ doubts, isSure, sizesOf, now, leastOf, totalOf, key
           const sum: Sizes = [floors + f, pads + p], key = keyOf(...sum), known = longer.get(key);
           if (!known || sum[0] + sum[1] < known[0] + known[1]) longer.set(key, sum);
         }
-        sums = steps > MAX_STEPS ? new Map() : longer;
+        sums = steps > MAX_STEPS ? new Map<string, Sizes>() : longer;
       }
       for (const [key, sum] of sums) { const known = next.get(key); if (!known || sum[0] + sum[1] < known[0] + known[1]) next.set(key, sum); }
     }
