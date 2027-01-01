@@ -55,12 +55,21 @@ export async function examineExchange(spec, adapters) {
       if (!Number.isFinite(residualW) || (deltaW !== null && !Number.isFinite(deltaW))) throw Error("Invalid heat balance.");
       if (performance.now() >= expires) throw Error("Exchange timed out.");
       history.push({ iteration: i+1, deltaK, deltaW, residualW });
-      if (deltaW !== null && deltaW <= toleranceW && deltaK <= toleranceK && residualW <= maxResidualW &&
-          (!adapters.converged || adapters.converged() === true)) {
+      const settled = deltaW !== null && deltaW <= toleranceW && deltaK <= toleranceK && residualW <= maxResidualW;
+      if (settled && (!adapters.converged || adapters.converged() === true)) {
         return { mode: "interface-test", qualified: false, history, stepId, surfaces: surfaces.map(({id},j) =>
           ({ id, temperatureK: temperatures[j], toAirW: heat[j] })) };
       }
       previous = heat;
+      // A small jump in the native surface iteration can keep driving a
+      // VAV cycle even after both wall tests have passed. Hold only the
+      // trial temperatures while the live air loop catches up. Every pass
+      // still recomputes both solvers and checks their raw measurements.
+      if (settled && spec.holdSettledWalls) {
+        previousResidual = undefined;
+        weight = relaxation;
+        continue;
+      }
       // Bounded vector Aitken relaxation for low-inertia enclosures.
       // Only change the next guess. Convergence above always uses the
       // unrelaxed residual and independent consecutive heat measurements.

@@ -248,12 +248,12 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Calculation sheets | 70 |
 | Calculations | 88 |
 | Catalog record types | 1 |
-| Commands | 6 |
+| Commands | 7 |
 | Derived-zone rules | 1 |
 | Detailed part models | 83 |
 | Element classes | 54 |
 | Element completion on drawing | 1 |
-| Element kinds | 3 |
+| Element kinds | 4 |
 | Export formats | 2 |
 | Field providers | 4 |
 | Field resolvers | 4 |
@@ -265,7 +265,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Materials | 12 |
 | Measure rules | 9 |
 | Network adapters | 1 |
-| Pack reads | 5 |
+| Pack reads | 6 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
