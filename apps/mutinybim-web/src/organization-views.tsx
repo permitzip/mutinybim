@@ -190,7 +190,7 @@ function OwnerSettings({ group: g, confirmed }: { group: Organization; confirmed
       <div className="grid gap-3 sm:grid-cols-2">
         <Field>
           <Label htmlFor={`primary-${g.id}`}>Primary owner</Label>
-          <NativeSelect id={`primary-${g.id}`} name="primaryOwnerId" defaultValue={g.primaryOwnerId} data-confirm-label="Primary owner">
+          <NativeSelect id={`primary-${g.id}`} name="primaryOwnerId" defaultValue={g.primaryOwnerId ?? undefined} data-confirm-label="Primary owner">
             {g.owners?.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
           </NativeSelect>
         </Field>
