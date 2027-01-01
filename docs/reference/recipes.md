@@ -609,6 +609,18 @@ Distribute seismic base shear V vertically across story levels with `struct.asce
 
 Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
+## Harmonic distortion (IEEE 519-2022) and K-factor transformer derating (IEEE C57.110)
+
+Task: IEEE 519 harmonic distortion and K-factor derating
+
+Check PCC voltage harmonic distortion (IEEE Std 519-2022 Table 1 across <=1 kV, 1–69 kV, 69–161 kV, >161 kV), current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (Table 2, even harmonics at 25% of odd), transformer K-factor, harmonic loss factor F_HL, standard K-rating tier, eddy-current derating I_max_pu and derated kVA (IEEE C57.110-2018), and 3-phase 4-wire wye triplen neutral oversizing via `electrical.harmonicDistortionCheck` (`electrical.harmonic_distortion_ieee519`), and place the live block on a sheet with `electrical.harmonicDistortionBlock`.
+
+1. electrical.harmonicDistortionCheck(ctx, spec) with bus_voltage_v, max_demand_load_current_a, short_circuit_current_a, either load_preset (vfd_6_pulse, vfd_12_pulse, vfd_18_pulse, smps_data_center, linear) or explicit current_harmonics, optional voltage_harmonics, eddy_current_loss_factor (default 0.15), and transformer_kva.
+2. Inspect detail.tddPct, detail.thdIPct, detail.thdVPct, detail.kFactor, detail.harmonicLossFactorFhl, detail.recommendedKRating, detail.iMaxPu, detail.transformerDeratedKva, detail.triplenNeutralCurrentA, detail.neutralOversizingRequired, status, and governingLimit.
+3. On a sheet: const block = electrical.harmonicDistortionBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `electrical.harmonicDistortionCheck`, `electrical.harmonicDistortionBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Thermal expansion tank sizing (IPC §607.3 / ASHRAE Ch. 13)
 
 Task: size a thermal expansion tank for potable DHW or closed-loop hydronics
@@ -632,6 +644,19 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 3. On a sheet: const block = structural.seismicDriftBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Standby and emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)
+
+Task: electrical design
+
+Size or verify a standby or prime generator across ordered NFPA 110 load steps with ISO 8528 altitude/ambient derating, motor locked-rotor starting voltage dip, UPS harmonic oversizing, and diesel tank runtime, then place the live calculation block on a sheet.
+
+1. Call electrical.generatorSizing(ctx, spec) with voltage_v, phases, duty (standby or prime), fuel (diesel or natural_gas), site altitude_ft and ambient_temp_f, optional xd_double_prime_pu (number or { value, source }), optional selected_gen_kw / selected_gen_skva, optional runtime_hours / selected_tank_gal, and ordered steps[].
+2. Model each step's loads by load_kind: resistive_lighting, general_kva, ups_nonlinear (with harmonic_oversize_factor), or motor (hp or running_kw, NEMA code letter A-V or explicit lra_kva_per_hp, starting_method across_the_line/wye_delta/autotransformer_65/soft_starter/vfd).
+3. Inspect detail.requiredNameplateKw, detail.governingCriterion, detail.siteDerateFactor, per-step cumulative kW/kVA, stepPeakSkva, voltageDipPct, and detail.fuelSizing.
+4. Place the live sheet block with const block = electrical.generatorSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options });.
+
+Uses: `electrical.generatorSizing`, `electrical.generatorSizingBlock`, `documents.placeCalcBlock`, `ctx.calc`, `ctx.report`
 
 ## Concrete footings and columns (ACI 318-19)
 

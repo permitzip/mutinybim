@@ -53,6 +53,8 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Schematic development pro forma from the model": { stage: "check" },
   "Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)": { stage: "check", packs: ["struct"] },
   "Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)": { stage: "check", packs: ["struct"] },
+  "Standby and emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)": { stage: "check", packs: ["electrical"] },
+  "Harmonic distortion (IEEE 519-2022) and K-factor transformer derating (IEEE C57.110)": { stage: "check", packs: ["electrical"] },
   "Thermal expansion tank sizing (IPC §607.3 / ASHRAE Ch. 13)": { stage: "check", packs: ["plumbing_gas"] },
   "Monthly development cash flow and IRR": { stage: "check" },
   "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
