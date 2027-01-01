@@ -595,6 +595,7 @@ cost.price :: price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, o
 cost.priceDelta :: priceDelta(ctx: ScriptContext, deltas: readonly QuantityDelta[], sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedDelta
 cost.proForma :: proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport
 cost.procurementPlanDigest :: procurementPlanDigest(plan: ProcurementPlan): string
+cost.purchasePacks :: purchasePacks(ctx: ScriptContext, spec: PurchasePacksSpec): PurchasePackTakeoff
 cost.quantityChange :: quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead
 cost.quantityChangeBlock :: quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock
 cost.reconcile :: reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: CostReconcileOptions): CostReconciliation | CheckedCostReconciliation
