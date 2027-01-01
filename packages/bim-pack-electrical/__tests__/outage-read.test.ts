@@ -10,7 +10,7 @@
  * `battery_pack`. On main there is no such read: the id is unknown.
  */
 import type { ModelState, PartTypeDefinition, Room } from "@permitzip/bim-kernel";
-import { ELECTRICAL_SCRIPT_READS, outageFrom } from "@permitzip/bim-pack-electrical";
+import { ELECTRICAL_SCRIPT_READS, outageFrom, planCircuitDrop } from "@permitzip/bim-pack-electrical";
 import { Building, loadType } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const read = (id: string) => {
@@ -84,6 +84,15 @@ function station(): { b: Building; model: () => ModelState } {
 }
 
 describe("electrical.outage: what loses power when a breaker opens (IDEA-14)", () => {
+  it("keeps the standby supply of a load already on the destination circuit", () => {
+    const { b } = station();
+    const move = planCircuitDrop(b.head, ["blr1", "lt1"], { panelId: "h1", linkId: "c-blr-n" }, "unused");
+    if (!move.ok) throw new Error(move.reason);
+    b.ok(move.commands[0]);
+    expect(b.el("blr1")).toMatchObject({ served: { normal: "c-blr-n", standby: "c-blr-s" } });
+    expect(b.el("lt1")).toMatchObject({ served: { power: "c-blr-n" } });
+  });
+
   it("opening H1's feeder darkens H1, RTU-1 and the office light, keeps the battery light and the dual-fed boiler, and names the rooms", () => {
     const { model } = station();
     const r = outageFrom(model().elements, { linkId: "f-h1" as never });

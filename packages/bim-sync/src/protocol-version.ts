@@ -76,6 +76,8 @@ export const PROTOCOL_FEATURES = {
   linksDesign: LINKS_DESIGN_FEATURE,
   /** Preserves an explicit EGC or supply-side bonding jumper on a conductor set. */
   linksGroundRole: "links:ground_role",
+  /** The server checks the physical source trade when creating or adding to a link. */
+  linksSourceTrade: "links:source_trade",
   /** Part-type connectors carry `values` keyed by parameter keys (round 5b): the peer reads and stores them. */
   partsConnectorValues: PARTS_CONNECTOR_VALUES_FEATURE,
   /** Model settings carry the add-on packs the model uses (round 5c): the peer reads and stores them. */
@@ -847,6 +849,7 @@ export const CLIENT_FEATURES: readonly string[] = [
 export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.scriptExactReview,
   PROTOCOL_FEATURES.graphAnswerCheck,
+  PROTOCOL_FEATURES.linksSourceTrade,
   PROTOCOL_FEATURES.unknownMessageAck,
   PROTOCOL_FEATURES.recordSchemaVersion,
   PROTOCOL_FEATURES.servicesRegistry,

@@ -2243,7 +2243,8 @@ export default defineScript({
 /**
  * Words agents guess for a command that neither its name nor its fields say,
  * from the MutinyBench traces (`update_part`, `set_part_mark`): the guessed
- * word, as `words` leaves it, and the commands that do that job.
+ * word, as `words` leaves it, and the commands that do that job. Reference
+ * search also indexes phrases for operations that take several commands.
  */
 const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   update: ["set_parameters", "set_element_values"],
@@ -2260,6 +2261,8 @@ const COMMAND_ALIASES: Readonly<Record<string, readonly string[]>> = {
   curve: ["upsert_performance_curve"],
   north: ["set_true_north"],
   coupling: ["create_service_link"],
+  recircuit: ["remove_link_members", "add_link_members"],
+  "move to another circuit": ["remove_link_members", "add_link_members"],
   // Capping a run is an option on the route command, not a separate edit.
   cap: ["route_run"],
 };

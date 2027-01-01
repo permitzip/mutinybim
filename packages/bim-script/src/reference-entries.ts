@@ -6236,6 +6236,14 @@ export default defineScript({
     topics: ["photometric overlay", "lighting heatmap", "footcandle heat map", "illuminance color bands", "lighting color scale", "photometric heatmap", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
+    name: "electrical.moveToCircuit",
+    summary: "Move devices to another electrical branch circuit by service link ID. Use `reads: { all: true }` to check the old and new circuits together. Returns the destination circuit summary. Run the move on its own to undo it in one step.",
+    signature: "moveToCircuit(ctx: ScriptContext, linkId: string, deviceIds: readonly string[]): string",
+    example: kitExampleSource("move-to-circuit"),
+    topics: ["move receptacles between circuits", "change circuit", "reassign devices", "recircuit", "join existing circuit", "branch circuit", "add_link_members", "remove_link_members"],
+    searchPhrases: ["move to another circuit", "put a device on a different circuit"],
+  },
+  {
     name: "electrical.branchWireSettings",
     summary: "Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent. Include determination in reads.kinds. Start with these defaults by leaving conductors unset. Leave unwired spares blank. Call electrical.reviewBranchWires before committing.",
     signature: "branchWireSettings(ctx: ScriptContext): BranchWireSettings",

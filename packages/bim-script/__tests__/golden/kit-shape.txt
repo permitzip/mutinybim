@@ -1043,6 +1043,7 @@ electrical.lpdComplianceBlock :: lpdComplianceBlock(ctx: ScriptContext, spec: Lp
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }
 electrical.motorStartingVd :: motorStartingVd(ctx: ScriptContext, spec: MotorStartingVdSpec): MotorStartingVdResult
 electrical.motorStartingVdBlock :: motorStartingVdBlock(ctx: ScriptContext, spec: MotorStartingVdBlockSpec): MotorStartingVdBlockResult
+electrical.moveToCircuit :: moveToCircuit(ctx: ScriptContext, linkId: string, deviceIds: readonly string[]): string
 electrical.nacVoltageDrop :: nacVoltageDrop(ctx: ScriptContext, spec: NacVoltageDropSpec): NacVoltageDropResult
 electrical.nacVoltageDropBlock :: nacVoltageDropBlock(ctx: ScriptContext, spec: NacVoltageDropBlockSpec): NacVoltageDropBlockResult
 electrical.officeReceptacleMinimum2020 :: officeReceptacleMinimum2020(area: Measure, yokes: number): OfficeReceptacleMinimum

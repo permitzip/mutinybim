@@ -13,6 +13,7 @@ import { serviceLinkName } from "@permitzip/bim-kernel";
 import { CONNECTED_LOAD_ONLY, ELECTRICAL_SCRIPT_READS, ElectricalLoadEngine, electricalCheck } from "@permitzip/bim-pack-electrical";
 import { ELECTRICAL_ELEMENT_ROW_FACTS } from "../src/planned-row-facts";
 import { Building, distributionType } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { planAddToCircuit, planRemoveFromCircuits } from "../src/circuiting/plan";
 
 const text = (name: string, label: string): ParamDef => ({ name, label, kind: "text" });
 const num = (name: string, label: string, unit: ParamDef["unit"]): ParamDef => ({ name, label, kind: "number", unit, min: 0 });
@@ -64,6 +65,54 @@ describe("bus links pass a switchboard section's loads up (cross-bus)", () => {
     expect(x1).toMatchObject({ feeds: "ms1", members: [] });
     expect(x1?.incomplete).toBeUndefined();
     expect(facts(b.head, "x-ms1")).toMatchObject({ connected_load_complete: true, connected_load_va: 2_845 });
+  });
+
+  it.each([false, true])("cannot use the bus as a device circuit or remove its section as a load (shared: %s)", shared => {
+    const b = crossBus();
+    if (shared) b.ok({ type: "add_link_members", linkId: "x-ms1", members: [{ elementId: "ms2", connector: "bus_right" }] });
+    expect(planAddToCircuit(b.head, ["r1"], "mc1", { kind: "existing", linkId: "x-ms1" })).toMatchObject({
+      ok: false, reason: expect.stringContaining("branch circuit"),
+    });
+    expect(planRemoveFromCircuits(b.head, ["ms1"]).ok).toBe(false);
+  });
+
+  it("keeps a bus reserved after its last section was removed", () => {
+    const b = crossBus();
+    b.ok({ type: "remove_link_members", linkId: "x-ms1", elementIds: ["ms1"] });
+    b.place("rtu", "mech3", { voltage: 208, load_va: 300 });
+    expect(planAddToCircuit(b.head, ["rtu"], "mc1", { kind: "existing", linkId: "x-ms1" })).toMatchObject({
+      ok: false, reason: expect.stringContaining("branch circuit"),
+    });
+  });
+
+  it.each(["voltage", "phases", "generator label", "Meter Section", "Main Disconnect Section"])("keeps a section on its bus after a type change (%s)", field => {
+    const b = crossBus();
+    // Require the section check even on an idle bus without a catalog mark.
+    b.ok({ type: "edit_service_link", linkId: "x-ms1", electrical: { feederType: null } });
+    b.ok({ type: "delete_elements", ids: ["c-wh1", "c-r1"], policy: "disconnect" });
+    const definition: PartTypeDefinition = field === "generator label"
+      ? { ...SECTION, typeName: "Generator section 1200A 208Y/120V" }
+      : field === "voltage"
+      ? { ...SECTION, typeValues: { ...SECTION.typeValues, voltage: 4160 } }
+      : { ...SECTION, typeName: field === "phases" ? SECTION.typeName : field,
+          typeParams: [num("voltage", "Voltage", "v"), num("amps", "Bus", "a")], typeValues: { voltage: 208, amps: 1200 } };
+    b.ok({ type: "save_part_types", types: [{ typeId: "type-section", definition }] });
+    b.place("rtu", "mech3", { voltage: 208, load_va: 300 });
+    expect(planRemoveFromCircuits(b.head, ["ms1"]).ok).toBe(false);
+    expect(planAddToCircuit(b.head, ["rtu"], "mc1", { kind: "existing", linkId: "x-ms1" }).ok).toBe(false);
+    expect(b.el("ms1")).toMatchObject({ served: { bus_in: "x-ms1" } });
+  });
+
+  it("can take a device off a mixed bus link without disconnecting the section", () => {
+    const b = crossBus();
+    b.place("rtu", "mech3", { voltage: 208, load_va: 300 });
+    b.ok({ type: "add_link_members", linkId: "x-ms1", members: [{ elementId: "rtu" }] });
+    expect(planRemoveFromCircuits(b.head, ["ms1", "rtu"])).toMatchObject({
+      ok: true, commands: [{ type: "remove_link_members", linkId: "x-ms1", elementIds: ["rtu"] }],
+    });
+    expect(planAddToCircuit(b.head, ["rtu"], "ms2", {
+      kind: "new", linkId: "separate", positions: null, ratingA: null, description: "",
+    }).ok).toBe(true);
   });
 
   it("a section reads MC-1 as its supply, and electrical.loads on MC-1 is complete", () => {

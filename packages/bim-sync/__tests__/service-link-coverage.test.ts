@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import { asElementId, sliceModel, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { Building, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
-import { summarizeModel, validationIssues } from "../src";
+import { summarizeModel, SyncClient, validationIssues } from "../src";
+import { serverProtocol } from "../src/protocol-version";
 
 function twoStoreys(): ModelState {
   const b = new Building();
@@ -13,6 +14,41 @@ function twoStoreys(): ModelState {
   b.valid();
   return b.head;
 }
+
+it("only sends a circuit move to a server that checks the physical source, including on retry", () => {
+  const model = twoStoreys();
+  const current = serverProtocol();
+  const older = { ...current, features: current.features.filter(f => f !== "links:source_trade") };
+  const sent: string[] = [];
+  const client = new SyncClient({ send: data => sent.push(data), close: () => {} }, { kind: "human", id: "editor", name: "Editor" }, {}, 60_000, { meter: null });
+  const welcome = (protocol: typeof current) => client.receive(JSON.stringify({ type: "welcome", protocol, model }));
+  const commands = () => sent.filter(data => data.includes('"type":"command"'));
+  const remove = { type: "remove_link_members" as const, linkId: "branch", elementIds: ["local"] };
+  const create = { type: "create_service_link" as const, sourceId: "board", linkId: "spare", positions: [3], expectedSourceTrade: "electrical", members: [{ elementId: "local" }] };
+  const move = { type: "batch_service_links" as const, label: "Move receptacle", commands: [remove, create] };
+  try {
+    client.opened();
+    welcome(older);
+    const blocked = { ok: false, error: { message: expect.stringMatching(/model server/i) } };
+    expect(client.submit(move)).toMatchObject(blocked);
+    expect(client.submit({ type: "batch_edits", commands: [remove, create] })).toMatchObject(blocked);
+    expect(client.submit({ type: "add_link_members", linkId: "branch", members: create.members, expectedSourceTrade: "electrical" })).toMatchObject(blocked);
+    expect(commands()).toHaveLength(0);
+    welcome(current);
+    expect(client.submit(move).ok).toBe(true);
+    expect(commands()).toHaveLength(1);
+    client.closed();
+    client.opened();
+    client.resendPending();
+    welcome(older);
+    expect(commands()).toHaveLength(1);
+    expect(client.saveState()).toMatchObject({ pending: 1, unconfirmed: true, message: expect.stringMatching(/circuit/i) });
+    welcome(current);
+    expect(commands().slice(1)).toEqual(commands().slice(0, 1));
+  } finally {
+    client.dispose();
+  }
+});
 
 it("checks the same global link from the source floor, the load floor and a smaller zone", () => {
   const model = twoStoreys();

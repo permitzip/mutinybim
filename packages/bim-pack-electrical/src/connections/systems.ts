@@ -228,6 +228,11 @@ export function isWireway(type: PartTypeElement): boolean {
   return declaredWireway(type) || type.definition.category === "electrical_equipment" && /wire[ _-]?(?:way|trough)/i.test(`${type.definition.familyName} ${type.definition.typeName}`);
 }
 
+/** A switchboard section can also be labeled as a meter, generator or disconnect. */
+export function hasSwitchboardName(type: PartTypeElement): boolean {
+  return /switchboard|swbd|switchgear|distribution panel|\bmdp\b/i.test(`${type.definition.familyName} ${type.definition.typeName}`);
+}
+
 function kindOf(type: PartTypeElement, kva: number | null): DistributionKind {
   if (declaredWireway(type)) return "tap_box";
   const words = `${type.definition.familyName} ${type.definition.typeName}`;
@@ -238,7 +243,7 @@ function kindOf(type: PartTypeElement, kva: number | null): DistributionKind {
   if (/\bmeter\b|ct cabinet|current transformer cabinet/i.test(words)) return "meter";
   if (isWireway(type) || /tap box|tap can|gutter|splice box/i.test(words)) return "tap_box";
   if (kva !== null || /transformer|xfmr/i.test(words)) return "transformer";
-  if (/switchboard|swbd|switchgear|distribution panel|\bmdp\b/i.test(words)) return "switchboard";
+  if (hasSwitchboardName(type)) return "switchboard";
   return "panelboard";
 }
 
@@ -342,6 +347,37 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
     return { kind, name, system, supply: system, spaces: null, busA, mainA, kva, input, alternateInput, port: "load", ocpdRole: "passthrough" };
   }
   return { kind, name, system, supply: system, spaces: spaces !== null ? Math.floor(spaces) : null, busA, mainA, kva, input, alternateInput: null, port: "bus", ocpdRole: "branch_ocpd" };
+}
+
+/** A supply standard can make a previously readable panel unreadable.
+ * Electrical equipment is also the category of loads such as an alarm
+ * controller, so the category or nameplate voltage alone is insufficient. */
+export function isDistributionPart(elements: Elements, part: PartInstance): boolean {
+  const type = typeOf(elements, part);
+  if (!type || type.definition.category !== "electrical_equipment") return false;
+  if (distributionOf(elements, part)) return true;
+  // A change of standard can hide a physical supply. A logical controls
+  // output can have any name, including "bus". Check what it supplies.
+  if (part.feeds?.some(id => {
+    const link = elements[id];
+    if (link?.kind !== "service_link" || link.source.elementId !== part.id || linkAdapterId(link) !== "electrical") return false;
+    return !link.adapter || link.members.some(m => {
+      const load = elements[m.elementId];
+      return load?.kind === "part" && electricalConnectorIds(elements, load).includes(m.connector);
+    });
+  })) return true;
+  if (num(type, part, "bus_rating", "bus_a") !== null) return true;
+  // A starter may list both voltages of its internal control transformer.
+  if (distributionKindOf(type, part) !== "transformer" || (num(type, part, "primary_voltage") === null && !str(type, part, "primary_system"))) return false;
+  const system = str(type, part, "secondary_system");
+  const secondary = num(type, part, "secondary_voltage") ?? (system ? null : num(type, part, "voltage"));
+  return (system !== null && (GEAR_4160.test(system) || parseVoltageSystem(system) !== null || parseVoltageSystem(system, "iec_400_230") !== null)) ||
+    (secondary !== null && (secondary > 1000 || nominalVoltage(secondary) !== null || nominalVoltage(secondary, "iec_400_230") !== null));
+}
+
+/** Parts that can go on a branch circuit (devices and equipment with a power connector, not distribution equipment). */
+export function isCircuitableLoad(elements: Elements, part: PartInstance): boolean {
+  return !isDistributionPart(elements, part) && electricalConnectorIds(elements, part).length > 0;
 }
 
 /** A local switch must match the outgoing system, including a transformer’s
@@ -535,8 +571,11 @@ function partConnectors(elements: Elements, part: PartInstance, type: PartTypeEl
   const registry = activeServiceRegistry();
   const known = byPart.get(part);
   if (known && known.type === type && known.registry === registry) return known;
-  const electrical = resolveConnectors(type.definition, part.values).filter(isElectricalCircuitConnector);
+  const ports = resolveConnectors(type.definition, part.values);
+  const electrical = ports.filter(isElectricalCircuitConnector);
   const entry: PartConnectors = { type, electrical, registry };
+  // Never synthesize a power terminal over a declared signal with the same id.
+  if (!electrical.length && ports.some(c => c.id === EQUIPMENT_CONNECTOR)) entry.equipment = null;
   byPart.set(part, entry);
   return entry;
 }
