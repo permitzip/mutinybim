@@ -54,6 +54,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.riser`](#routesriser): Collects everything that belongs to a riser from any one piece of it: the plumb pieces on every level, fittings in line between them, the takeoffs hosted on them and the open stubs that hang on it alone.
 - [`routes.moveRiser`](#routesmoveriser): Moves a whole riser in plan (`to` a point or `by` a distance) with one `move_elements`: its plumb pieces on every level, takeoffs and open stubs go together.
 - [`routes.changeHeight`](#routeschangeheight): Raises or lowers a connected duct or pipe network together with its fittings, taps and terminal parts in one undo step (#1377).
+- [`routes.reconnectBranch`](#routesreconnectbranch): Joins a branch to a stack at a new height, or to another stack or a level collector, and keeps the branch.
 - [`routes.changeLevel`](#routeschangelevel): Puts existing duct, pipe or conduit runs on another level in one undo step (`set_run_level`).
 - [`routes.removeBranch`](#routesremovebranch): Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors. `keepTakeoff: true` keeps the tee, wye or tap on the trunk instead. `openPorts` lists only ports this call leaves open, excluding caps.
 - [`routes.deleteRun`](#routesdeleterun): Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings. `prefix` is a run's id, the part before -s1 and -f1: for cd-1a-dis-s1 and cd-1a-dis-f1 pass `{ prefix: "cd-1a-dis" }` (a trailing hyphen is fine); when nothing matches, the refusal names the runs whose pieces start that way.
@@ -67,6 +68,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.branchOptions`](#routesbranchoptions): The ways a pipe can join a trunk from a point: straight into a 45° wye or a square takeoff, or with one elbow.
 - [`routes.planLRoute`](#routesplanlroute): Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.
 - [`routes.setSystemGraphics`](#routessetsystemgraphics): Single-line service codes move along a run to clear fittings, crossings, labels and pinned leader dots.
+- [`routes.setLineCode`](#routessetlinecode): Print a line code of its own on chosen runs ("CD" on a condensate leg drawn on a sanitary system).
+- [`routes.lineCode`](#routeslinecode): What a straight piece prints on drawings, whether that is a code of its own (`own`), the code its system gives (`systemCode`), and the system it is on.
 - [`routes.reachableFrom`](#routesreachablefrom): Every part, segment and fitting reachable from `seeds`, and the segments and fittings (of `system`, when given) none of them reaches.
 - [`routes.fittingTypes`](#routesfittingtypes): For a vertical tailpiece turning into a graded plastic drain arm, choose dwv.fixture_p_trap in drain_turn_vh (example dwv-fitting-rules).
 - [`routes.fittingSlots`](#routesfittingslots): The `fittings` slots a route of `domain` on a system of `systemKind` fills, so `routes.along`, `routes.branch` and `routes.drop` name one the kernel will use.
@@ -2377,7 +2380,7 @@ export default defineScript({
 
 ## routes.branch
 
-A perpendicular drag_run with reroute leaves straight duct between a fixed tap and the new elbow. In 3D, round straight and conical taps with fitting rims follow the cylinder when perpendicular (see `round-duct-saddle`). The main stays continuous. For an expanding round bellmouth use `fittings: { branch_round: { family: "duct.tap.bellmouth" } }` (see `duct-riser-opposed-branches`). Branches use a tap, tee or wye on a level run, sloped drain or round/rectangular riser. Start a side branch within the level trunk’s plan width, on centre for single-line pipe. Omit `height` to inherit the trunk elevation. The trunk may be on another level: true heights are compared, and it keeps its place and level (see `cross-level-branch`). On a vertical riser, start on centre and set `height` or inherit it from the `to` connector or open end. A sloped drain falls to a lower tee (see `riser-trap-arm`). On a sloped branch: off a level trunk, `height` fixes the trunk end (`against_points` rises, `with_points` falls); off a vertical stack with no `to`, `flow: "against_points"` (default) fixes the far upstream end at `height` and slides the stack tee down (`startHeight = height - slope × run`), while `flow: "with_points"` fixes the stack tee at `height` and falls toward the far end. Read `startHeight` and `endHeight` on `RouteHandle`. A mismatched side connector reports its height and suggests omitting `height` only if that works. With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. Back-to-back fixtures: a pipe branch leaving the opposite side of the trunk at the same point as an existing single tee or wye merges into it, and the one fitting becomes its double (sanitary tee → double sanitary tee, wye → double wye, combination wye → double combination wye, water tee → cross), or the double named in `fittings` (`{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`, the long-turn pattern); two water closets back to back get the double fixture fitting by default (IPC 706.3 keeps them off a short-pattern double sanitary tee); its openings are `branch` and `branch_2` (`routes.hostedOn`). A second branch on the same side, a third, or one a little along the trunk is still refused as an overlap, and the refusal says how far apart the two are; taking one branch off leaves the single fitting the other needs. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. Tee `domestic_hot_water_return` off `domestic_hot_water` for separate sizing. Supply ends cannot become returns. See `domestic-water-recirc-pressure-loss`. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. On a vertical riser, `face: "top"` with `to` (no points) goes on up out of its top straight into the connector directly above: an open top rises straight up; a top that is a two-way elbow (the riser turning into its trap arm) first becomes the system's tee (`elbow_to_tee` with `runOn: "shortest"`, the riser running on 100 mm past the branch or farther to clear a larger tee), then the vent rises through a reducer where the sizes differ (valve AAV-3 in `aav-trap-arm`; the script reads `run_segment` and `run_fitting`). A top joined to anything else is refused in words. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Duct takeoff spacing (Model settings min tap spacing, 1'-11 5/8" by default) applies between takeoffs on the same face of a trunk: branches leaving opposite faces of a riser (or a main) may share a height or station, and branches on neighbouring faces may too where their bodies clear the corner; aligned perpendicular takeoffs on the same face must also clear each other’s rims, including flares. Same-face takeoffs closer than the spacing, overlapping aligned openings and neighbouring-face takeoffs that meet at the corner are refused (`tap_spacing`). Opposed side takeoffs on a level duct main are accepted with the Mechanical `duct-opposed-takeoffs` warning, as the `duct-riser-opposed-branches` example shows. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
+A perpendicular drag_run with reroute leaves straight duct between a fixed tap and the new elbow. In 3D, round straight and conical taps with fitting rims follow the cylinder when perpendicular (see `round-duct-saddle`). The main stays continuous. For an expanding round bellmouth use `fittings: { branch_round: { family: "duct.tap.bellmouth" } }` (see `duct-riser-opposed-branches`). Branches use a tap, tee or wye on a level run, sloped drain or round/rectangular riser. Start a side branch within the level trunk’s plan width, on centre for single-line pipe. Omit `height` to inherit the trunk elevation. The trunk may be on another level: true heights are compared, and it keeps its place and level (see `cross-level-branch`). On a vertical riser, start on centre and set `height` or inherit it from the `to` connector or open end. A sloped drain falls to a lower tee (see `riser-trap-arm`). On a sloped branch: off a level trunk, `height` fixes the trunk end (`against_points` rises, `with_points` falls); off a vertical stack with no `to`, `flow: "against_points"` (default) fixes the far upstream end at `height` and slides the stack tee down (`startHeight = height - slope × run`), while `flow: "with_points"` fixes the stack tee at `height` and falls toward the far end. Read `startHeight` and `endHeight` on `RouteHandle`. A mismatched side connector reports its height and suggests omitting `height` only if that works. With `face: "top" | "bottom"`, pass `height` below/above the face plus horizontal waypoints to drop/rise straight out of the trunk face and turn horizontally with a 90° elbow (or omit `points` when connecting directly to a vertically aligned `to` connector); pass `offset` to shift across the face from centreline. For a pipe side branch, use `angleDeg: 45` for a lateral wye or `angleDeg: 90` for a square takeoff. Back-to-back fixtures: a pipe branch leaving the opposite side of the trunk at the same point as an existing single tee or wye merges into it, and the one fitting becomes its double (sanitary tee → double sanitary tee, wye → double wye, combination wye → double combination wye, water, gas, sprinkler or buried water tee → cross; see `opposed-pipe-branches`; services with no such fitting refuse the second branch and say so), or the double named in `fittings` (`{ drain_branch_hv: { family: "dwv.double_fixture_fitting" } }`, the long-turn pattern); two water closets back to back get the double fixture fitting by default (IPC 706.3 keeps them off a short-pattern double sanitary tee); its openings are `branch` and `branch_2` (`routes.hostedOn`). A second branch on the same side, a third, or one a little along the trunk is still refused as an overlap, and the refusal says how far apart the two are; taking one branch off leaves the single fitting the other needs. A 45° wye enters the trunk pointing downstream, so draw its first leg heading back upstream at 45° to the trunk (a leg drawn that way is taken as a wye without `angleDeg`); a leg aimed any other way is refused with the point to aim at. Tee `domestic_hot_water_return` off `domestic_hot_water` for separate sizing. Supply ends cannot become returns. See `domestic-water-recirc-pressure-loss`. A branch is on its trunk's system, except where the branch's service names the trunk's: a `vent` run may leave (or end on) a sanitary, grease waste or indirect waste pipe, which is how an air admittance valve (AAV) joins the trap arm it vents: `routes.branch({ trunk: <trap arm>, face: "top", system: { id, kind: "vent" }, to: routes.atConnector(<valve>, "vent_in"), … })`, as the `aav-trap-arm` example does. On a vertical riser, `face: "top"` with `to` (no points) goes on up out of its top straight into the connector directly above: an open top rises straight up; a top that is a two-way elbow (the riser turning into its trap arm) first becomes the system's tee (`elbow_to_tee` with `runOn: "shortest"`, the riser running on 100 mm past the branch or farther to clear a larger tee), then the vent rises through a reducer where the sizes differ (valve AAV-3 in `aav-trap-arm`; the script reads `run_segment` and `run_fitting`). A top joined to anything else is refused in words. The same allowance lets a vent run continue from the open top of a drainage stack (the stack vent): `routes.along({ system: { id, kind: "vent" }, from: routes.atRunEnd(<stack segment>, "end"), … })`, through a reducer when the vent is smaller. `routes.connectInto` joins a vent run's open end to a drain when the drain is named (`into: <segment id>`); `into: "nearest"` keeps to the end's own system. Take a dry vent off the top of a horizontal drain. A side or bottom takeoff is flagged under IPC 905.3 and cannot protect the trap. The `air-admittance-valve-check` rule checks the valve’s branch, floor, height, vent length and access to open air through the drainage system (IPC 918.3.1, 918.4, 918.7). Verify listing, access, ventilation and location separately (IPC 918.1, 918.5, 918.8). The `aav-trap-arm` example demonstrates the valve connection only. A sanitary run onto the valve's vent connector stays refused. Afterwards `checks.openEnds` lists no open vent inlet, `plumbing.sizeSystem` on the vent system reads the fixture units vented, and the vent riser starts at the valve instead of printing NO SOURCE CONNECTED. Pick SMACNA duct tee families via `fittings: { branch_rect: { family: "duct.tee.rect_vanes" | "duct.tee.bullhead" | "duct.wye.pants" | "duct.tee.rect" } }`. Duct takeoff spacing (Model settings min tap spacing, 1'-11 5/8" by default) applies between takeoffs on the same face of a trunk: branches leaving opposite faces of a riser (or a main) may share a height or station, and branches on neighbouring faces may too where their bodies clear the corner; aligned perpendicular takeoffs on the same face must also clear each other’s rims, including flares. Same-face takeoffs closer than the spacing, overlapping aligned openings and neighbouring-face takeoffs that meet at the corner are refused (`tap_spacing`). Opposed side takeoffs on a level duct main are accepted with the Mechanical `duct-opposed-takeoffs` warning, as the `duct-riser-opposed-branches` example shows. Pass `pumped: true` for pressurized/lifted discharge on gravity systems.
 
 ```ts
 branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { trunk: string; face?: "top" | "bottom"; offset?: Measure; angleDeg?: 45 | 90; points?: RouteSpec["points"] }): RouteHandle
@@ -3381,6 +3384,58 @@ export default defineScript({
 
 </details>
 
+## routes.reconnectBranch
+
+Joins a branch to a stack at a new height, or to another stack or a level collector, and keeps the branch. It moves up or down as one, so its slope, fittings and own branches stay, and it keeps a single takeoff on the same stack. A shared fitting stays with the opposite arm. Check the freed port in opens. `branch`: the piece next to the stack. `into`: the stack or collector. `height`: how high the branch's centre meets a stack, above the branch's level; leave it out to join where its line is now, or for a level collector, which sets its own. `end`: which end, when both could be joined. The end is trimmed or extended along its own line, so the branch has to point at the stack. Returns `by` (mm moved), `movedIds`, `stretchedIds` (upright pieces that took up the move), `removedIds`, `addedIds`, `takeoffId` and `opens` (ends left open that weren't). Refused with nothing changed: different systems, a fixture on the far end, a drain that would fall away from the stack, no room, or a height off the stack. Needs `reads: { all: true }`.
+
+```ts
+reconnectBranch(ctx: ScriptContext, spec: { branch: string; into: string; height?: Measure; end?: "start" | "end"; id?: string }): ReconnectedBranch
+```
+
+Topics: reconnect branch, stack height, move branch up a stack, lower branch, raise branch, relocate branch, another stack, trim to stack, extend to stack, already connected, retain branch, takeoff height
+
+<details><summary>Example script</summary>
+
+```ts
+/** Move a branch to a new height on its stack, or over to another stack, without redrawing it. See Showcase P-171. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { all: true },
+  parameters: {
+    height: { type: "quantity", kind: "length", unit: "ft", default: units.ft(9), min: units.ft(6), max: units.ft(10), label: "Where the branch meets the stack, above the floor" },
+    stack: {
+      type: "choice", label: "Which stack it joins", default: "other",
+      choices: [{ value: "same", label: "The stack it is on" }, { value: "other", label: "The stack beside it" }],
+    },
+  },
+  run(ctx, { height, stack }) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const pipe = { level, domain: "pipe", system: { id: ctx.id("san"), kind: "sanitary" } } as const;
+    const at = (x: number, y: number) => ({ x: units.ft(x - 460), y: units.ft(y - 240) });
+    const upright = (name: string, y: number, top: number) => routes.along(ctx, { ...pipe, id: ctx.id(name), size: routes.pipe(units.in(4), "pvc"), height: units.ft(1), points: [{ ...at(0, y), height: units.ft(1) }, { ...at(0, y), height: units.ft(top) }] });
+    // The branch passes over the stack it leaves, so that one stops lower.
+    const near = upright("near", 0, stack === "same" ? 11 : 5);
+    const other = upright("other", -4, 11);
+    const small = { ...pipe, size: routes.pipe(units.in(2), "pvc"), height: units.ft(3) };
+    const branch = routes.branch(ctx, { ...small, id: ctx.id("branch"), trunk: near.segment(1), points: [at(0, 0), at(0, 12)] });
+    routes.branch(ctx, { ...small, id: ctx.id("arm"), trunk: branch.segment(1), points: [at(0, 6), at(5, 6)] });
+
+    const into = stack === "same" ? near : other;
+    const done = routes.reconnectBranch(ctx, { branch: branch.segment(1), into: into.segment(1), height });
+    ctx.report("Moved up, mm", Math.round(done.by));
+    ctx.report("Kept", done.movedIds);
+    ctx.report("Taken out", done.removedIds);
+    ctx.report("New", done.addedIds);
+    ctx.report("Ends it opened", done.opens.map((end) => end.label));
+    ctx.note({ publicNote: "Move a branch to a new height on its stack, or to another stack, keeping its pieces." });
+  },
+});
+```
+
+</details>
+
 ## routes.changeLevel
 
 Puts existing duct, pipe or conduit runs on another level in one undo step (`set_run_level`). By default they stay where they are in the building: slope, fittings, branches and joints are kept, and heights are measured from the new level. `keep: "offset"` keeps the height above the level instead, so the runs move by the difference; it is refused where a run joins something not named. Name runs by `ids` or id `prefixes`; taps and valves on them and fittings between them go too. For placed parts use `equipment.changeLevel`.
@@ -3732,7 +3787,7 @@ export default defineScript({
 
 ## routes.connectInto
 
-Join open ends (part connectors, run segment ends, or open fitting ports) to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name the run or vertical riser/stack to cross levels — true heights are compared, nothing moves or changes level, including a multi-story stack cut at floor boundaries (cross-level-branch, riser-datum-taps, pumped-condensate-outfall). An outlet that faces up goes up, turns and goes over, and joins the open foot of a riser that starts above it (upward-outlets). Nearest stays on the source level, and never joins one outlet into another's riser; name that riser to do it. An end level with the trunk goes into its side. Above or below, change height with square elbows or, on pressure pipe short of room, two 45° bends (horizontal-branches). A gravity branch cannot rise into a drain. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.
+Join open ends (part connectors, run segment ends, or open fitting ports) to a run with its fittings and slope. For a drawn path, give one end, a named run and up to 100 points. Heights are above the run's level. The last leg meets it squarely (duct-dogleg). Name the run or vertical riser/stack to cross levels — true heights are compared, nothing moves or changes level, including a multi-story stack cut at floor boundaries (cross-level-branch, riser-datum-taps, pumped-condensate-outfall). An outlet that faces up goes up, turns and goes over, and joins the open foot of a riser that starts above it (upward-outlets). A pipe drawn to a stack’s centreline is cut back for the fitting (stack-tie-ins). Nearest stays on the source level, and never joins one outlet into another's riser; name that riser to do it. An end level with the trunk goes into its side. Above or below, change height with square elbows or, on pressure pipe short of room, two 45° bends (horizontal-branches). A gravity branch cannot rise into a drain. Pump discharges and pumped runs skip gravity slope automatically, or set pumped: true.
 
 ```ts
 connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string
@@ -3859,6 +3914,60 @@ export default defineScript({
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });
     routes.setSystemGraphics(ctx, "san-1", { pattern: "solid", weight: "medium", lineCode: "SAN" });
+  },
+});
+```
+
+</details>
+
+## routes.setLineCode
+
+Print a line code of its own on chosen runs ("CD" on a condensate leg drawn on a sanitary system). Only the label changes, in plans, sheets, PDF, tags and stacked callouts: the runs stay on their system, with its slope, sizing and connections, and the system's other runs print as before. Name pieces with `segments`, a drawn run with `handle`, or a connected run with `run` (branches off it are left alone). `null` goes back to the system's code; "" prints none. Draw condensate on a condensate system where you can: it prints CD by itself. To change a whole system use routes.setSystemGraphics. Read run_segment, run_fitting and mep_system. See the run-line-codes example.
+
+```ts
+setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[]
+```
+
+Topics: condensate label, SAN, CD, line code, inline code, override label, relabel pipe, one run, wrong label, service code, reset label
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    routes.setLineCode(ctx, { handle: leg, lineCode: "CD" });
+  },
+});
+```
+
+</details>
+
+## routes.lineCode
+
+What a straight piece prints on drawings, whether that is a code of its own (`own`), the code its system gives (`systemCode`), and the system it is on. Read run_segment and mep_system.
+
+```ts
+lineCode(ctx: ScriptContext, segmentId: string): LineCodeReadout
+```
+
+Topics: line code, inline code, label, condensate label, what does it print
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    ctx.report("printed", routes.lineCode(ctx, leg.segment(1)));
   },
 });
 ```

@@ -71,7 +71,9 @@ geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
 geometryPartSkin2 = geometry:part_skin_2
 geometrySolidProgram2 = geometry:solid_program_2
+graphAnswerCheck = graph:answer_check
 graphDeterminations = graph:determinations
+graphicsRunLineCode = graphics:run_line_code
 gridsArc = grids:arc
 historyCoverageRead = history:coverage_read
 historyQuantityDelta = history:quantity_delta
@@ -231,6 +233,7 @@ viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsFlythroughReveal = views:flythrough-reveal
 viewsFlythroughTheme = views:flythrough-theme
+viewsFullInkElements = views:full_ink_elements
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -240,9 +243,11 @@ viewsHideUnplacedMarks = views:hide_unplaced_marks
 viewsInstallStatusFilter = views:install_status_filter
 viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
+viewsOpeningMarks = views:opening_marks
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
 viewsReferenceLabels = views:reference_labels
+viewsRoomLabelFormat = views:room_label_format
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -335,6 +340,7 @@ geometry:part_mechanism_1
 geometry:part_skin_1
 geometry:part_skin_2
 geometry:solid_program_2
+graph:answer_check
 graph:determinations
 graph:document_evidence
 graph:requirement_states
@@ -344,6 +350,7 @@ graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
 graphics:link_sweep
+graphics:run_line_code
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -474,6 +481,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -483,12 +491,14 @@ views:hide_unplaced_marks
 views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
+views:opening_marks
 views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
+views:room_label_format
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -586,6 +596,7 @@ graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
 graphics:link_sweep
+graphics:run_line_code
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -719,6 +730,7 @@ views:floor_underlay
 views:flythrough
 views:flythrough-reveal
 views:flythrough-theme
+views:full_ink_elements
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -728,12 +740,14 @@ views:hide_unplaced_marks
 views:install_status_filter
 views:linked_hidden_elements
 views:marker_level
+views:opening_marks
 views:part_mark_filter
 views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
+views:room_label_format
 views:run_label_moves
 views:site_imagery
 views:surface_colors

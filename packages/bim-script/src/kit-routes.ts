@@ -2,6 +2,8 @@ import { tracePath, type PathTrace } from "./kit-trace-path";
 import { setSystemProduct } from "./kit-bill-of-materials";
 import { branchOptions, type BranchOptions, type BranchOptionsSpec } from "./kit-branch-options";
 export type { BranchOption, BranchOptions, BranchOptionsSpec } from "./kit-branch-options";
+import { readLineCode, setLineCode, type LineCodeReadout, type LineCodeSpec } from "./kit-line-code";
+export type { LineCodeReadout, LineCodeSpec } from "./kit-line-code";
 export type { PathTrace, PathPiece } from "./kit-trace-path";
 export type {
   AnchorFlag,
@@ -45,6 +47,8 @@ import {
   routeFittingSlotsFor,
   segmentWidthAxis,
   collectHeightChange,
+  planBranchReconnect,
+  type BranchReconnectPlan,
   collectRunLevelChange,
   collectBranch,
   anchorPointsFieldPath,
@@ -81,7 +85,7 @@ import { runReachability, type ReachableFromOptions, type RunReachability } from
 import { reviewRouteProposals, useRouteProposal, type RouteProposalResult, type RouteProposalReview, type RouteReviewSpec } from "./kit-route-proposals";
 import { suggestConduitRoutes, type ConduitRouteSuggestions, type ConduitRouteSuggestionSpec } from "./kit-conduit-routes";
 import { compareRoutePreview, type RouteCompareSpec, type RouteComparison } from "./kit-route-compare";
-import { onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, sliceOf, withWorkingEdits } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { slopeCommand, slopeOrder } from "./slope-steps";
 import { partTypeRef } from "./part-type-ref";
@@ -168,7 +172,7 @@ export interface RouteSpec {
   readonly fittings?: RouteFittingsSpec;
   /**
    * Gravity drains and vents: the fall of level legs (`{ rise: units.in(0.25), per: units.ft(1) }` is 1/4 in per foot).
-   * Absent: a drain takes the usual slope for the size (1/4 in. per ft up to 3 in., 1/8 above, or the adopted minimum when steeper); a vent stays level, and so does
+   * Absent: a drain takes the usual slope for the size (1/4 in. per ft up to 3 in., 1/8 above, or the adopted minimum when steeper; sanitary and indirect waste of 8 in. and larger may be given 1/16 under the IPC); a vent stays level, and so does
    * a site drain (`civil.storm`, `civil.sanitary`) or another add-on's own gravity pipe.
    * Given one, they fall as a drain does: into the trunk for a branch, else as `flow` says (a vent: IPC 905.2).
    * Refused on water, gas, duct and conduit, which run as drawn, and on a pumped run.
@@ -719,6 +723,24 @@ const CHANGE_HEIGHT_OPTIONS = knownOptionKeys<ChangeHeightSpec>({ ids: true, pre
 const HEIGHT_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
 /** `move_elements` takes at most this many ids in one edit. */
 const MAX_HEIGHT_CHANGE_IDS = 500;
+
+export interface ReconnectBranchSpec {
+  /** The branch's run piece at the end being joined, next to the stack. */
+  readonly branch: string;
+  /** The stack or level collector it joins: the one it is on, or another. */
+  readonly into: string;
+  /** On a stack: how high the branch's centre meets it, above the branch's own level. Absent: where the branch's line is now. A level collector sets its own. */
+  readonly height?: Measure;
+  /** Which end of the piece. Absent: the one on a takeoff, else the only open one. */
+  readonly end?: "start" | "end";
+  /** Id of a new takeoff. */
+  readonly id?: string;
+}
+
+/** What changed: `commands` is left out, since they have been sent. */
+export type ReconnectedBranch = Omit<BranchReconnectPlan, "commands" | "byMm"> & { /** How far the branch moved up (more than 0) or down, mm. */ readonly by: number };
+
+const RECONNECT_BRANCH_OPTIONS = knownOptionKeys<ReconnectBranchSpec>({ branch: true, into: true, height: true, end: true, id: true });
 
 export interface ChangeRunLevelSpec {
   /** The runs: segment and fitting ids. Taps and valves on them, and fittings between them, go too. */
@@ -1489,6 +1511,29 @@ export const routes = {
   },
 
   /**
+   * Join a branch to a stack at a new height, or to another stack or a level collector, keeping the branch (#379).
+   * It moves up or down as one, so its fall, its fittings and its own branches stay as they are, and only its
+   * takeoff changes. A shared fitting stays with the opposite arm, and opens lists the freed port.
+   * Its end is trimmed or extended along its own line
+   * to the new stack. An upright piece at its far end stretches; a fixture there refuses the move. Nothing is sent
+   * unless every step works. Reads: `{ all: true }`.
+   */
+  reconnectBranch(ctx: ScriptContext, spec: ReconnectBranchSpec): ReconnectedBranch {
+    assertKnownOptions(spec, RECONNECT_BRANCH_OPTIONS, "routes.reconnectBranch");
+    const heightMm = spec.height === undefined ? undefined : mm(spec.height, "routes.reconnectBranch height");
+    const plan = onCompleteWorking(ctx, "routes.reconnectBranch", (model) => planBranchReconnect(model, {
+      branch: spec.branch, into: spec.into, idPrefix: spec.id ?? ctx.id(`${spec.branch}-join`),
+      ...(heightMm === undefined ? {} : { heightMm }), ...(spec.end ? { end: spec.end } : {}),
+    }));
+    if ("refusal" in plan) throw new ScriptRunError(`routes.reconnectBranch: ${plan.refusal}`);
+    const { commands, byMm, ...rest } = plan;
+    withWorkingEdits(ctx, "routes.reconnectBranch", () => {
+      for (const command of commands) ctx.edit(command);
+    });
+    return { ...rest, by: byMm };
+  },
+
+  /**
    * Puts existing runs on another level (`set_run_level`): the upper part of a stack drawn from the ground, say,
    * onto the floor it passes. By default (`keep: "elevation"`) nothing moves: the runs stay where they are in the
    * building, keep their slope, fittings, branches and joints, and their heights are measured from the new level.
@@ -1792,6 +1837,23 @@ export const routes = {
       ...(changes.weight !== undefined ? { weight: changes.weight } : {}),
       ...(changes.lineCode !== undefined ? { lineCode: changes.lineCode } : {}),
     });
+  },
+
+  /**
+   * Prints a line code of its own on chosen runs, such as `"CD"` on a
+   * condensate leg drawn on a sanitary system. Only the label changes: the
+   * runs stay on their system, with its slope, sizing and connections, and the
+   * rest of the system prints as before. `null` goes back to the system's
+   * code. Draw condensate on a condensate system where you can: it prints CD by
+   * itself.
+   */
+  setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[] {
+    return setLineCode(ctx, spec);
+  },
+
+  /** What a straight piece prints, whether that is its own code, and the system it is on. */
+  lineCode(ctx: ScriptContext, segmentId: string): LineCodeReadout {
+    return readLineCode(ctx, segmentId);
   },
 };
 
