@@ -42,6 +42,9 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
     case "inbox":
     case "outgoing":
     case "linkedProjects":
+    case "recoveryStatus":
+    case "requestRecovery":
+    case "decideRecovery":
     case "companyStatus":
     case "adoptCompany":
     case "personalShare":

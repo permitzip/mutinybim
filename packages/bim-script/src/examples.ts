@@ -133,8 +133,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.",
     topics: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"] },
   { name: "room-exchange", title: "Review a coupled room study before running the solvers", fixture: "showcase",
-    builds: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"] },
+    builds: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"] },
   { name: "room-mesh", title: "Generate a structured mesh for a rectangular room", fixture: "showcase",
     builds: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
     topics: ["room mesh", "blockMesh", "CFD domain"] },
@@ -1068,6 +1068,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["overflow nozzle", "downspout nozzle", "nozzle size", "5 in. leader", "instance size", "connection size", "nozzle projection", "roof drainage", "storm"],
   },
   {
+    name: "pipe-label-off-line",
+    title: "Move pipe codes off their pipes on a crowded plan",
+    builds: "Three water pipes 4 in. apart, one of them too short to print a code in its line. On one plan the codes move above and below the pipes, and the short pipe gets one beside it. A second plan of the same pipes keeps the usual codes. The report says whether each moved label prints.",
+    topics: ["move pipe label", "label off the pipe", "label beside pipe", "pipe label overlap", "crowded pipes", "parallel pipes", "short pipe label", "label disappears", "label missing", "line code", "crop", "per view"],
+  },
+  {
     name: "roof-drain-and-scupper",
     title: "A roof drain's storm outlet, an overflow scupper and a downspout nozzle",
     builds: "A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.",
@@ -1974,8 +1980,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "linkedProjects", "linked projects", "find project by id", "model creation", "organization", "company access", "company ownership", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
+    builds: "Prepares host.model-access calls to find linked projects, choose personal or company ownership, move a personal model to a company, request or decide legacy company recovery, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "linkedProjects", "linked projects", "find project by id", "model creation", "organization", "company access", "company ownership", "legacy company recovery", "request recovery", "approve recovery", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -3181,6 +3187,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Lighter cold-formed steel framing, compared",
     builds: "A wall with a door, a floor with a hole and a gable roof in cold-formed steel, each compared among listed sections, spacings and ridge sizes by the weight of all its steel and checked to AISI S100-16 from stated SAMPLE loads. The lightest that passes is previewed and put on the wall and the roof, the floor keeps what it has, and the wall compared with nothing carried over stays incomplete.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "optimize", "lightest", "weight", "alternatives", "spacing", "stud", "joist", "rafter", "ridge", "preview", "apply"],
+  },
+  {
+    name: "steel-building-options",
+    title: "A steel building's framing, chosen together",
+    builds: "A small two-story building in cold-formed steel: a tied gable, a joist floor, four bearing walls and two footings. structural.gravityTransfer carries SAMPLE loads down to each stud, jack and header, and structural.optimizeSteelBuilding compares listed sizes and spacings for all of it by total steel weight, each wall checked to AISI S100-16 under what is chosen over it and held to one stud in each story. The lightest that passes is previewed, then put on every set in one edit. Each set's own lightest, chosen apart, fails.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "gravity load path", "load takedown", "multi-story", "bearing wall", "optimize", "lightest", "weight", "same stud size", "preview", "apply"],
   },
   {
     name: "steel-floor-framing",
