@@ -41,10 +41,10 @@ export async function packagePlanWorker(folder: string): Promise<string> {
 const readerSource = () => createRequire(import.meta.url).resolve("@permitzip/bim-devserver/src/linked-read.ts");
 const readerFile = (folder: string) => join(folder, "linked-read.mjs");
 
-// Image only. Keep Manifold beside its WASM and fail the build on a stale copy.
+// Image only. Writing fails if an older copy is there, so the image can't ship a stale reader.
 export async function packageLinkedReader(folder: string): Promise<string> {
   const file = readerFile(folder);
-  const bytes = await bundle(readerSource(), { keepNames: true, external: ["manifold-3d"] });
+  const bytes = await bundle(readerSource(), { keepNames: true });
   await writeFile(file, bytes, { flag: "wx", mode: 0o444 });
   return file;
 }
