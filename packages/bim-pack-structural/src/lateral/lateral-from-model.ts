@@ -13,7 +13,7 @@ import { ftaoGoverning, ftaoWall, perforatedWall, type FtaoWall, type WallOpenin
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
 import { LB_N, PLF_N_PER_MM, PSF_N_PER_MM2, segmentDead, segmentOverturning, type SegmentDead } from "./lateral-demand";
 import { diaphragmOpenings, type DiaphragmOpeningDemand } from "./diaphragm-openings";
-import { collectorAlong, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSection, type DiaphragmSpan, type PointLoad, type StoryCaseInput, type StoryLine } from "./lateral-engine";
+import { collectorOf, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSection, type DiaphragmSpan, type PointLoad, type StoryCaseInput, type StoryLine } from "./lateral-engine";
 import { lineShares, sdpwsDesign, usesSdpws, type DiaphragmDeflectionRead, type SegmentDeflection } from "./lateral-design";
 import { alongOf, extentAlong, fullHeightPieces, perpOf, perpRange, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
 import { storyForces, wallCarriers, withStoryForces, type StoryForce } from "./story-forces";
@@ -784,7 +784,8 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
         const f = r.lineForces.get(l.id) ?? 0;
         lineForce.set(l.id, f);
         const ext = r.extents.get(l.id) ?? [];
-        const col = collectorAlong(Math.abs(f), ext, l.segments.filter((s) => s.counted).flatMap(collectedBy));
+        // Every line of this diaphragm on the same gridline drags on one strut.
+        const col = collectorOf(own.filter((x) => x === l || (x.dir === l.dir && Math.abs(x.position - l.position) <= OUTER_SLACK_MM)).map((x) => ({ force: r.lineForces.get(x.id) ?? 0, extent: r.extents.get(x.id) ?? [], segments: x.segments.filter((s) => s.counted).flatMap(collectedBy) })));
         if (col && ext.length > 1 && Math.abs(f) > 0) once({ code: "collector-across", severity: "warning", ids: [el.id, ...l.walls], message: `Diaphragm ${d.id} crosses line ${l.id} in ${ext.length} pieces: its collector is worked out as one continuous strut across the ${ext.length > 2 ? "gaps" : "gap"} between them. Carry the strut and its splices through, or list the pieces as diaphragms of their own.` });
         if (!col && Math.abs(f) > 0) once({ code: "collector-unread", severity: "warning", ids: [el.id, ...l.walls], message: `Diaphragm ${d.id} crosses line ${l.id} in ${ext.length || "no"} piece${ext.length === 1 ? "" : "s"}: its collector is not worked out. Check the drag struts by hand.` });
         lineResults.push({ lineId: l.id, caseId: c.id, force: f, diaphragmShear: r.unitShear.get(l.id) ?? 0, collector: col ? { force: col.force * collectorFactor, at: col.at } : null });

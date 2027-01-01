@@ -486,33 +486,36 @@ function worstSection(input: StoryCaseInput, lineForces: ReadonlyMap<string, num
   return best;
 }
 
+/** One line on a collector: its force, signed where more than one line is on it, where the diaphragm hands it in and where its walls take it out. */
+export interface CollectorLine {
+  readonly force: number;
+  readonly extent: readonly (readonly [number, number])[];
+  readonly segments: readonly { readonly t0: number; readonly t1: number; readonly share: number }[];
+}
+
 /**
- * A collector along a line: the diaphragm hands the line's force in evenly over its extent along it, and the line's
- * segments take it out over their lengths (each by its share). The force in the collector is the difference so far;
- * its greatest magnitude, and where, is the collector's demand. Where the diaphragm crosses the
- * line in more than one piece (a notch or a hole across it), the force comes in along the pieces and the collector
- * carries it across the gap as one strut: the caller says so. Null where the diaphragm does not cross the line.
+ * The collector along a gridline: the diaphragm hands each line's force in evenly over its extent along it, and the
+ * line's segments take it out over their lengths (each by its share). The force in the collector is the difference so
+ * far, of every line on that gridline together, since they are one strut. Its greatest magnitude, and where, is the
+ * collector's demand. Where the diaphragm crosses the gridline in more than one piece (a notch or a hole across it),
+ * the force comes in along the pieces and the collector carries it across the gap as one strut: the caller says so.
+ * Null where the diaphragm does not cross it.
  */
-export function collectorAlong(
-  lineForce: number,
-  extent: readonly (readonly [number, number])[],
-  segments: readonly { readonly t0: number; readonly t1: number; readonly share: number }[],
-): { readonly force: number; readonly at: number } | null {
-  const e0 = extent[0]?.[0] ?? 0;
-  const len = extent.reduce((t, [a, b]) => t + b - a, 0);
-  if (len <= 0) return null;
-  const stations = [...new Set([...extent.flat(), ...segments.flatMap((s) => [s.t0, s.t1])])].sort((a, b) => a - b);
-  let best = { force: 0, at: e0 };
+export function collectorOf(lines: readonly CollectorLine[]): { readonly force: number; readonly at: number } | null {
+  const crossed = lines.map((l) => ({ ...l, len: l.extent.reduce((t, [a, b]) => t + b - a, 0) }));
+  if (!crossed.length || crossed.some((l) => l.len <= 0)) return null;
+  const stations = [...new Set(crossed.flatMap((l) => [...l.extent.flat(), ...l.segments.flatMap((s) => [s.t0, s.t1])]))].sort((a, b) => a - b);
+  let best = { force: 0, at: stations[0] ?? 0 };
   for (const t of stations) {
-    const into = (lineForce * extent.reduce((s, [a, b]) => s + Math.min(Math.max(t, a), b) - a, 0)) / len;
-    let taken = 0;
-    for (const s of segments) {
-      const w = s.t1 - s.t0;
-      if (w <= 0) continue;
-      taken += lineForce * s.share * Math.max(0, Math.min(t, s.t1) - s.t0) / w;
+    let f = 0;
+    for (const l of crossed) {
+      f += (l.force * l.extent.reduce((s, [a, b]) => s + Math.min(Math.max(t, a), b) - a, 0)) / l.len;
+      for (const s of l.segments) if (s.t1 > s.t0) f -= (l.force * s.share * Math.max(0, Math.min(t, s.t1) - s.t0)) / (s.t1 - s.t0);
     }
-    const f = into - taken;
     if (Math.abs(f) > Math.abs(best.force)) best = { force: f, at: t };
   }
   return { force: Math.abs(best.force), at: best.at };
 }
+
+/** `collectorOf` for a line alone on its gridline. */
+export const collectorAlong = (force: number, extent: CollectorLine["extent"], segments: CollectorLine["segments"]) => collectorOf([{ force, extent, segments }]);

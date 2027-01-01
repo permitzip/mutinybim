@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { collectorAlong, extentAlong, fullHeightPieces, segmentOverturning, solveStoryCase, type StoryLine } from "../src/lateral";
+import { collectorAlong, collectorOf, extentAlong, fullHeightPieces, segmentOverturning, solveStoryCase, type StoryLine } from "../src/lateral";
 
 /**
  * The lateral engine against independently worked examples. Coordinates in mm (1 ft = 304.8 mm); forces in lb (the
@@ -103,6 +103,20 @@ describe("lateral engine", () => {
     expect(collectorAlong(3000, [[0, 10 * FT], [20 * FT, 40 * FT]], [{ t0: 0, t1: 10 * FT, share: 1 }])).toEqual({ force: 2000, at: 10 * FT });
     // Two pieces with a 10 ft gap: 1,000 comes in along the first, the wall takes 3,000, so the strut brings 2,000 across.
     expect(collectorAlong(3000, [], [{ t0: 0, t1: 10 * FT, share: 1 }])).toBeNull();
+  });
+
+  it("is one strut for two lines on the same gridline", () => {
+    // 3,000 lb each over 40 ft, taken out over 0 to 10 ft and 10 to 20 ft. Alone: 2,250 lb at 10 ft and 1,500 lb at 20 ft.
+    // Together at 20 ft: 6,000 x 20 / 40 in, 6,000 out: 3,000 lb.
+    const line = (t0: number, t1: number, force = 3000) => ({ force, extent: [[0, 40 * FT]] as const, segments: [{ t0: t0 * FT, t1: t1 * FT, share: 1 }] });
+    expect(collectorOf([line(10, 20)])).toEqual({ force: expect.closeTo(1500, 6), at: 20 * FT });
+    expect(collectorOf([line(0, 10), line(10, 20)])).toEqual({ force: expect.closeTo(3000, 6), at: 20 * FT });
+    // Walls at both ends drag less together than either would alone: 1,500 lb, not 2,250 lb.
+    expect(collectorOf([line(0, 10), line(30, 40)])?.force).toBeCloseTo(1500, 6);
+    // A line with no force changes nothing. One whose extent can't be read leaves the strut unread.
+    expect(collectorOf([line(0, 10), line(10, 20, 0)])?.force).toBeCloseTo(2250, 6);
+    expect(collectorOf([line(0, 10), { ...line(10, 20), extent: [] }])).toBeNull();
+    expect(collectorOf([])).toBeNull();
   });
 
   it("works a segment's overturning with the stated dead load factor", () => {

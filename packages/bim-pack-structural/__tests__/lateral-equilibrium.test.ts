@@ -272,7 +272,7 @@ describe("two stories with a linked gravity transfer: each dead load once", () =
 
 describe("a segment past the edge of its diaphragm, and a base on two things", () => {
   /** A floor 6 m along x and 1 m past each of two lines 6 m apart, in metres; the south line is `south`, pieces of wall along y = 0. */
-  const model = (south: readonly (readonly [number, number])[], o: { hole?: readonly [number, number]; upper?: { floor: readonly [number, number]; wall: readonly [number, number]; footing?: readonly [number, number] } } = {}) => run(empty(), (ctx) => {
+  const model = (south: readonly (readonly [number, number])[], o: { apart?: boolean; hole?: readonly [number, number]; upper?: { floor: readonly [number, number]; wall: readonly [number, number]; footing?: readonly [number, number] } } = {}) => run(empty(), (ctx) => {
     const m = (x: number, y: number) => ({ x: mm(x * 1000), y: mm(y * 1000) });
     const l1 = building.level(ctx, { name: "L1", elevation: mm(0) });
     const l2 = building.level(ctx, { name: "L2", elevation: mm(2700) });
@@ -287,7 +287,7 @@ describe("a segment past the edge of its diaphragm, and a base on two things", (
     const b = wall(l1, [0, 6], [6, 6]);
     strip(l1, -1, 12, -0.4, 0.4); strip(l1, -1, 12, 5.6, 6.4);
     const wind = (n: number) => ({ x: { wind: { lb: n / LB, source: SAMPLE } } });
-    const lines = [line("A", "x", d2, a), line("B", "x", d2, [b])];
+    const lines = [...(o.apart ? a.map((w, n) => line(`A${n + 1}`, "x", d2, [w])) : [line("A", "x", d2, a)]), line("B", "x", d2, [b])];
     const diaphragms = [{ id: d2, distribution: "flexible" as const, forces: wind(10_000) }];
     if (o.upper) {
       const [x0, x1] = o.upper.wall;
@@ -329,6 +329,14 @@ describe("a segment past the edge of its diaphragm, and a base on two things", (
     const c = r.lineResults.find((x) => x.lineId === "A")!.collector!;
     expect(c.force).toBeCloseTo(5_000 * (1 - 5 / 7), 1);
     expect(c.at).toBeCloseTo(6000, 0);
+  });
+
+  it("two lines on one gridline share its collector, as one line with both walls does", async () => {
+    // 5 kN in evenly over 6 m, out over the first 3 m: 2.5 kN at 3 m, however the walls are listed. The first wall's line alone would read 1.875 kN.
+    const walls = [[0, 1.5], [1.5, 3]] as const;
+    const collectors = (r: LateralSystemRead) => r.lineResults.filter((x) => x.lineId.startsWith("A")).map((x) => [x.lineId, Math.round(x.collector!.force), Math.round(x.collector!.at)]);
+    expect(collectors(await model(walls))).toEqual([["A", 2500, 3000]]);
+    expect(collectors(await model(walls, { apart: true }))).toEqual([["A1", 2500, 3000], ["A2", 2500, 3000]]);
   });
 
   it("wholly under a hole: not counted", async () => {
