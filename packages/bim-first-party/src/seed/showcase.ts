@@ -348,6 +348,7 @@ import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
 import { showcaseMasonrySupports, showcaseMasonrySupportsSheet } from "./showcase-masonry-supports";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseSlabOnDeck } from "./showcase-slab-on-deck";
+import { showcaseSteelBuilding, showcaseSteelBuildingSheet } from "./showcase-steel-building";
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseMetalDeck } from "./showcase-metal-deck";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
@@ -5140,7 +5141,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. For a shared survey, use model-access to request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, use companyStatus to check ownership before moving a personal model to a company. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -9897,6 +9898,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSteelDeckSheets());
   // S-552 (#475): a slab as drawn, one stated to be on metal deck, and one stated to be bare deck.
   m = runCmds(m, showcaseSlabOnDeck());
+  // S-661: a two-story steel building whose roof, floor and walls are chosen together, its loads carried to the footings.
+  m = runCmds(m, showcaseSteelBuilding());
+  m = runCmds(m, showcaseSteelBuildingSheet());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.

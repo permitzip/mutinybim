@@ -971,7 +971,7 @@ export default defineScript({
 
 ## thermal.compareMeasured
 
-Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model). Reads inline `measured` series and/or versioned `mechanical.measured_energy` records (`recordIds` or `includeStored: true`, with inline per-month overrides). Optional opt-in `weatherNormalization` applies the degree-day ratio method using caller-supplied monthly HDD/CDD, base temperature, source, and per-fuel baseload/heating/cooling splits (never guessing weather data or dividing by zero), reporting BOTH raw and weather-normalized monthly/annual values alongside the exact formula and assumptions. Also reports per-meter (`byMeter`) and per-`mep_system` (`bySystem`) breakdowns, flagging multi-system (`sharedMeters`) and `unlinkedMeters` honestly without inventing splits. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero.
+Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model). Reads inline `measured` series and/or versioned `mechanical.measured_energy` records (`recordIds` or `includeStored: true`, with inline per-month overrides). Optional opt-in `weatherNormalization` applies the degree-day ratio method using caller-supplied monthly HDD/CDD, base temperature, source, and per-fuel baseload/heating/cooling splits (never guessing weather data or dividing by zero), reporting BOTH raw and weather-normalized monthly/annual values alongside the exact formula and assumptions. Also reports per-meter (`byMeter`) and per-`mep_system` (`bySystem`) breakdowns, flagging multi-system (`sharedMeters`) and `unlinkedMeters` honestly without inventing splits. A meter's or system's `normalizedMeasuredKwh` total is null unless every month with a reading was adjusted; `monthsNormalized` counts the months that were. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero.
 
 ```ts
 compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
@@ -1725,7 +1725,8 @@ Search phrases: what modes does the rooftop unit have, what is missing from the 
  *
  * Demonstrates:
  * - each mode with its supply airflow, outdoor airflow and capacity. This unit
- *   states another outdoor airflow for heating (`heatingOutdoorAirCfm`);
+ *   takes 340 cfm of outdoor air on the fan alone and first stage, 300 cfm
+ *   on second stage and 375 cfm while heating, independent of CO2 reset;
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -1765,7 +1766,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, heatingOutdoorAirCfm: 375, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",

@@ -298,6 +298,14 @@ describe("A unit run in whole stages", () => {
     expect(refusal(bringing(2000))).toEqual([expect.stringMatching(/2,?000 cfm/)]);
   });
 
+  it("checks the separate fixed low fan intake against fan-only and first-stage supply", () => {
+    const intake = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, low_fan_outdoor_cfm: cfm } }));
+    expect(refusal(intake(1500))).toEqual(["Fan only", "Cooling, stage 1"].map((mode) => expect.stringContaining(mode + " asks for 1,500 cfm")));
+    expect(staged(intake(1300)).stages).toBe(2);
+    expect(compile(intake(400)).warnings.join(" ")).not.toMatch(/low_fan_outdoor_cfm/);
+    expect(refusal(intake(-1)).join(" ")).toMatch(/low_fan_outdoor_cfm/);
+  });
+
   const heatingOutdoor = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: cfm } }));
 
   it("uses the unit's own outdoor airflow for heating, which an ordinary run says it leaves out", () => {

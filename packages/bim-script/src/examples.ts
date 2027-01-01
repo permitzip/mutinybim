@@ -1974,8 +1974,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model", "request fork permission", "approve fork request", "fork request inbox"],
+    builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "company ownership", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -3181,6 +3181,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Lighter cold-formed steel framing, compared",
     builds: "A wall with a door, a floor with a hole and a gable roof in cold-formed steel, each compared among listed sections, spacings and ridge sizes by the weight of all its steel and checked to AISI S100-16 from stated SAMPLE loads. The lightest that passes is previewed and put on the wall and the roof, the floor keeps what it has, and the wall compared with nothing carried over stays incomplete.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "optimize", "lightest", "weight", "alternatives", "spacing", "stud", "joist", "rafter", "ridge", "preview", "apply"],
+  },
+  {
+    name: "steel-building-options",
+    title: "A steel building's framing, chosen together",
+    builds: "A small two-story building in cold-formed steel: a tied gable, a joist floor, four bearing walls and two footings. structural.gravityTransfer carries SAMPLE loads down to each stud, jack and header, and structural.optimizeSteelBuilding compares listed sizes and spacings for all of it by total steel weight, each wall checked to AISI S100-16 under what is chosen over it and held to one stud in each story. The lightest that passes is previewed, then put on every set in one edit. Each set's own lightest, chosen apart, fails.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "gravity load path", "load takedown", "multi-story", "bearing wall", "optimize", "lightest", "weight", "same stud size", "preview", "apply"],
   },
   {
     name: "steel-floor-framing",

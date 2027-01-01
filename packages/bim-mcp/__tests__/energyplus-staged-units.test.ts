@@ -259,6 +259,26 @@ describe("energyplus-staged-units", () => {
       }
     });
 
+    it("uses the low fan setting in the actual outdoor air stream without changing heat or high speed", () => {
+      const ran = simulate(withType(model, (d) => ({ ...d, typeValues: {
+        ...d.typeValues, low_fan_outdoor_cfm: 370, heating_outdoor_cfm: 600, ventilation_control: "fixed", dcv_min_outdoor_low_fan_cfm: 100,
+      } })), {}, watchAll);
+      const n = nodes(ran.doc);
+      const density = 101_325 * (1 - 2.25577e-5 * 160 * 0.3048) ** 5.2559 / (287 * 293.15);
+      const seen = new Map<string, Set<number>>();
+      for (const i of DAYS.flatMap((d) => ran.steps(d))) {
+        const mode = ran.mode(i);
+        const values = seen.get(mode) ?? new Set<number>();
+        values.add(Math.round(ran.at(n.outdoor, M, i) / density / CFM));
+        seen.set(mode, values);
+      }
+      expect(seen.get("fan_only")).toEqual(new Set([370]));
+      expect(seen.get("cooling_stage_1")).toEqual(new Set([370, 1300]));
+      expect(seen.get("cooling_stage_2")).toEqual(new Set([320]));
+      expect(seen.get("heating")).toEqual(new Set([600]));
+      expect(seen.get("free_cooling")).toEqual(new Set([1300]));
+    });
+
     it("follows a linked room sensor's room, and brings in the heating outdoor airflow while heating only", () => {
       const ran = simulate(withRoomSensor(withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: 600 } }))), {}, watchAll);
       const { zone } = controlRoom(ran.doc);

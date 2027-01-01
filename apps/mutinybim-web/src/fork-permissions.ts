@@ -167,14 +167,21 @@ function sqliteForkRequests(db: DatabaseSync, write: <T>(body: () => T) => T): F
           return db.prepare("UPDATE model_fork_requests SET state=? WHERE id=?")
             .run(action === "cancel" ? "cancelled" : "declined", id).changes === 1;
         if (action !== "approve" || !permissionId) return false;
-        // A newer authorized revision can replace an obsolete pin in one transaction.
-        return db.prepare(`INSERT INTO model_fork_permissions (id,grant_id,model_id,owner_id,recipient_id,revision)
-          VALUES (?,?,?,?,?,?) ON CONFLICT(grant_id) DO UPDATE SET id=excluded.id,revision=excluded.revision,active=1
-          WHERE id<>excluded.id AND (active=0 OR revision<excluded.revision)`)
-          .run(permissionId, grantId, modelId, ownerId, recipientId, revision).changes === 1;
+        return approveSqliteForkRequest(db, { modelId, ownerId, recipientId, grantId, revision, id: permissionId });
       });
     },
   };
+}
+
+/** Called after locking and verifying a pending request. The grant trigger
+ * marks exactly the request for this revision approved. */
+export function approveSqliteForkRequest(db: DatabaseSync, pin: ForkPin): boolean {
+  const { grantId, modelId, ownerId, recipientId, revision, id: permissionId } = pin;
+  // A newer authorized revision can replace an obsolete pin in one transaction.
+  return db.prepare(`INSERT INTO model_fork_permissions (id,grant_id,model_id,owner_id,recipient_id,revision)
+    VALUES (?,?,?,?,?,?) ON CONFLICT(grant_id) DO UPDATE SET id=excluded.id,revision=excluded.revision,active=1
+    WHERE id<>excluded.id AND (active=0 OR revision<excluded.revision)`)
+    .run(permissionId, grantId, modelId, ownerId, recipientId, revision).changes === 1;
 }
 
 export function sqliteForks(db: DatabaseSync, write: <T>(body: () => T) => T): ForkPermissions {
@@ -201,26 +208,30 @@ export function sqliteForks(db: DatabaseSync, write: <T>(body: () => T) => T): F
       return new Map(rows.map(row => [String(row.grant_id), String(row.id)]));
     },
     async set(pin, allow, previous = null) {
-      return write(() => {
-        const { id, grantId, modelId, ownerId, recipientId, revision } = pin;
-        if (!allow) {
-          return db.prepare(`UPDATE model_fork_permissions SET active=0
-            WHERE active=1 AND id=? AND grant_id=? AND model_id=? AND owner_id=? AND recipient_id=? AND revision=?`)
-            .run(id, grantId, modelId, ownerId, recipientId, revision).changes === 1;
-        }
-        if (previous !== null) {
-          return id !== previous && db.prepare(`UPDATE model_fork_permissions SET id=?,revision=?,active=1
-            WHERE active=0 AND id=? AND grant_id=? AND model_id=? AND owner_id=? AND recipient_id=?
-              AND EXISTS (SELECT 1 ${current} WHERE p.id=?)`)
-            .run(id, revision, previous, grantId, modelId, ownerId, recipientId, previous).changes === 1;
-        }
-        return db.prepare(`INSERT INTO model_fork_permissions (id,grant_id,model_id,owner_id,recipient_id,revision)
-          SELECT ?,s.grant_id,m.id,m.owner_id,s.user_id,? FROM model_shares s JOIN models m ON m.id=s.model_id
-          WHERE s.grant_id=? AND m.id=? AND m.owner_id=? AND s.user_id=?
-          ON CONFLICT(grant_id) DO NOTHING`).run(id, revision, grantId, modelId, ownerId, recipientId).changes === 1;
-      });
+      return write(() => setSqliteForkPermission(db, pin, allow, previous));
     },
   };
+}
+
+/** Both personal owners and company administrators check authority and update
+ * the pin in one immediate transaction. */
+export function setSqliteForkPermission(db: DatabaseSync, pin: ForkPin, allow: boolean, previous: string | null): boolean {
+  const { id, grantId, modelId, ownerId, recipientId, revision } = pin;
+  if (!allow) {
+    return db.prepare(`UPDATE model_fork_permissions SET active=0
+      WHERE active=1 AND id=? AND grant_id=? AND model_id=? AND owner_id=? AND recipient_id=? AND revision=?`)
+      .run(id, grantId, modelId, ownerId, recipientId, revision).changes === 1;
+  }
+  if (previous !== null) {
+    return id !== previous && db.prepare(`UPDATE model_fork_permissions SET id=?,revision=?,active=1
+      WHERE active=0 AND id=? AND grant_id=? AND model_id=? AND owner_id=? AND recipient_id=?
+        AND EXISTS (SELECT 1 ${current} WHERE p.id=?)`)
+      .run(id, revision, previous, grantId, modelId, ownerId, recipientId, previous).changes === 1;
+  }
+  return db.prepare(`INSERT INTO model_fork_permissions (id,grant_id,model_id,owner_id,recipient_id,revision)
+    SELECT ?,s.grant_id,m.id,m.owner_id,s.user_id,? FROM model_shares s JOIN models m ON m.id=s.model_id
+    WHERE s.grant_id=? AND m.id=? AND m.owner_id=? AND s.user_id=?
+    ON CONFLICT(grant_id) DO NOTHING`).run(id, revision, grantId, modelId, ownerId, recipientId).changes === 1;
 }
 
 /** Call within the same immediate transaction as reserveCreation. */
