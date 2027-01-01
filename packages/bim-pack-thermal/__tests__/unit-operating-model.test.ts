@@ -110,6 +110,22 @@ describe("a unit's operating model", () => {
     expect(gapIds(m)).toEqual(expect.arrayContaining(["missing cooling_stage_1.supply_airflow", "missing cooling_stage_1.capacity", "missing hot_gas_reheat_stage_2.capacity"]));
   });
 
+  it("reads overnight drying and outdoor lockout from a sequence or the unit, without assuming either", () => {
+    const overnight = "space.unoccupied_humidity_setpoint";
+    const limit = "dehumidification.outdoor_low_limit";
+    const sequence = [...FULL_SEQUENCE, setting(overnight, rh(65)), setting(limit, F(40))];
+    const base = operating(modelWith(), FULL_SEQUENCE);
+    expect([unitControl(base, overnight), unitControl(base, limit)]).toEqual([undefined, undefined]);
+    const m = operating(modelWith(), sequence);
+    expect(read(m, overnight)).toEqual(["65% RH", "sequence"]);
+    expect(read(m, limit)).toEqual(["40 °F", "sequence"]);
+    const own = operating(modelWith({ unoccupied_dehumidification_setpoint_rh_pct: 72, dehumidification_outdoor_low_limit_f: 0 }), sequence);
+    expect(read(own, overnight)).toEqual(["72% RH", "unit"]);
+    expect(read(own, limit)).toEqual(["0 °F", "unit"]);
+    expect(own.conflicts.map((c) => c.id)).toEqual([overnight, limit]);
+    expect(gapIds(operating(modelWith({ unoccupied_dehumidification_setpoint_rh_pct: 0 }), sequence))).toContain("unusable " + overnight);
+  });
+
   it("reads the unit first, then its sequence, then the run, and says which", () => {
     const m = operating(modelWith({ dehumidification_setpoint_rh_pct: 58 }), FULL_SEQUENCE, { indoorRelativeHumidity: 0.5 as Quantity<"ratio"> });
     expect(read(m, "space.humidity_setpoint")).toEqual(["58% RH", "unit"]);
