@@ -8,7 +8,7 @@
  */
 import { buildSheetSceneFor, executeCommand, renderCalcBlock, sceneToSvg, scheduleV2Paper, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { DEFAULT_LINT_CONFIG, lintEdit, LintEngine } from "@permitzip/bim-lint";
+import { DEFAULT_LINT_CONFIG, finish, lintEdit, LintEngine } from "@permitzip/bim-lint";
 import { structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
@@ -53,7 +53,11 @@ it("becomes the error when a saved edit deletes the beam", () => {
     if (!done.ok) throw new Error("the beam could not be deleted");
     const engine = new LintEngine();
     engine.build(model, []);
+    // Build the body dependency index with the model, before timing the saved
+    // edit. The real edit must finish and report the unsupported post.
+    finish(engine.readyToMoveSteps());
     const block = lintEdit(engine, { budgetMs: 5_000, before: model, after: done.model, changedIds: [beam], options });
+    expect(block.status).toBe("ok");
     expect(block.new).toEqual([expect.objectContaining({ rule: "struct.footing_unsupported", sev: "error", ids: [onBeam], msg: "TP-9 has no footing below it, so its load reaches no foundation" })]);
     expect(block.resolved).toHaveLength(1);
   });
