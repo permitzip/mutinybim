@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, asRevision, DEFAULT_SETTINGS, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
+import { asElementId, asRevision, DEFAULT_SETTINGS, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
 
 function item(kind: string, id: string, fields: object): BimElement {
   return { kind, id: asElementId(id), version: 1, authoredRev: {}, ...fields } as BimElement;
@@ -182,4 +182,14 @@ test("independent r0 copies of successive upstream revisions share accepted matc
   expect(planReconciliation(landed, updated, []).rows[0]?.state).toBe("new");
   expect(() => planReconciliation(local, source, [], pin)).toThrow(/original fork/);
   expect(() => planReconciliation(local, saved, [], { ...pin, modelId: local.modelId })).toThrow(/independent/);
+});
+
+test("selective acceptance on Main reports a range only for accessible sources", () => {
+  const first = planReconciliation(local, source, [{ id: "survey", action: "keep" }]);
+  const part = design(local.modelId, [first.writes[0]!.record!], 2);
+  const later = planReconciliation(part, { ...source, revision: asRevision(4) }, [adopt("access")]);
+  const final = design(local.modelId, [...Object.values(part.elements), later.writes[0]!.record!], 3);
+  expect(reconciliationBaselines(final, ["source"]).get("source")).toEqual({ earliest: 1, latest: 4, objects: 2 });
+  expect(reconciliationBaselines(final, ["unrelated"]).size).toBe(0);
+  expect(reconciliationBaselines(local, ["source"]).size).toBe(0);
 });
