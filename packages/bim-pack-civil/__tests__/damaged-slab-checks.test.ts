@@ -635,7 +635,8 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound).found).toBe("");
     expect(outcome(roomStored(sound, "rm", { outline: ell.map((p, i) => (i === 3 ? {} : p)) })).found).toBe("totals");
   });
-  it.each([["a room with four sides", box([1_000, 1_000], [9_000, 4_000])], ["an L-shaped room", [[1_000, 500], [9_000, 500], [9_000, 2_500], [5_000, 2_500], [5_000, 4_500], [1_000, 4_500]].map(([x = 0, y = 0]) => ({ x, y }))]])("still fails for an upper floor in use when %s on it lost a corner", (_, outline) => {
+  it.each([["a room with four sides", box([1_000, 1_000], [9_000, 4_000])], ["an L-shaped room", [[1_000, 500], [9_000, 500], [9_000, 2_500], [5_000, 2_500], [5_000, 4_500], [1_000, 4_500]].map(([x = 0, y = 0]) => ({ x, y }))],
+    ["a U-shaped room", [[1_000, 500], [9_000, 500], [9_000, 4_500], [7_000, 4_500], [7_000, 2_000], [3_000, 2_000], [3_000, 4_500], [1_000, 4_500]].map(([x = 0, y = 0]) => ({ x, y }))]])("still fails for an upper floor in use when %s on it lost a corner", (_, outline) => {
     const space = { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline }] } as Command;
     const lot = roomy(smallLot(...HOME, ABOVE, space), 0.06);
     expect(outcome(lot, false).found).toBe("FAR");
@@ -654,6 +655,38 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     const sound = withBounds(roomy(roomStored(bothStoredAs(lot, "low", recessed), "rm", { outline: recessed, areaSqM: 306 }), 0.41), "lot", box([-5_000, -5_000], [45_000, 10_000]));
     expect(outcome(sound).found).toBe("");
     expect(outcome(roomStored(sound, "rm", { outline: recessed.map((p, i) => (i === 4 ? {} : p)) })).found).toBe("totals");
+  });
+  it.each([0, 10, 30])("counts no landing in a deep recess as proof when it also reaches %i mm under the room", (under) => {
+    const recessed = [[0, 0], [8_000, 0], [8_000, 8_000], [7_000, 8_000], [7_000, 2_000], [3_000, 2_000], [3_000, 8_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(slab("low", [0, 0], [8_000, 8_000]), room("rm", [0, 0], [8_000, 8_000]), slab("landing", [4_000, 5_000], [7_000 + under, 8_000], { offsetMm: -150 }), zone("ease", SITE_LAYOUT_CLASS.easement, [5_000, 6_000], [6_000, 7_000]));
+    const sound = roomy(roomStored(bothStoredAs(lot, "low", recessed), "rm", { outline: recessed, areaSqM: 40 }), 0.1);
+    expect(outcome(sound).found).toBe("");
+    for (const lost of [0, 1, 4, 5]) expect(outcome(roomStored(sound, "rm", { outline: recessed.map((p, i) => (i === lost ? {} : p)) })).found).toBe("totals");
+  });
+  it.each([["on", 0], ["20 mm inside", 20], ["1 m inside", 1_000]])("reads a wall %s a side that a damaged slab still has", (_, inset) => {
+    const lot = (ring: Vec2[]) => bothStoredAs(roomy(smallLot(LOW, ABOVE, slab("wing", [12_000, 0], [14_000, 2_000]), wall("w", { x: inset, y: 500 }, { x: inset, y: 4_500 }, 3_000)), 0.05), "low", ring);
+    const square = box([0, 0], [5_000, 5_000]), ell = [[0, 0], [5_000, 0], [5_000, 2_000], [3_000, 2_000], [3_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    for (const ring of [square, ell]) {
+      const { found } = outcome(lot(ring.map((p, i) => (i === 2 ? {} : p)) as Vec2[]), false);
+      // Off the edge, the wall shows that the slab is in use, so the one above may be a roof.
+      expect(/FAR/.test(found)).toBe(inset < 25);
+    }
+  });
+  it("still fails for one building when an L-shaped slab or room of another lost a corner that faced away", () => {
+    const ell = (x0: number) => [[0, 0], [6_000, 0], [6_000, 3_000], [3_000, 3_000], [3_000, 6_000], [0, 6_000]].map(([x = 0, y = 0]) => ({ x: x0 + x, y }));
+    const lot = roomy(roomStored(bothStoredAs(smallLot(LOW, ABOVE, slab("east", [14_000, 0], [20_000, 6_000]), room("rm", [14_000, 0], [20_000, 6_000])), "east", ell(14_000)), "rm", { outline: ell(14_000), areaSqM: 27 }), 0.15);
+    expect(outcome(lot, false).found).toBe("FAR");
+    const without = (at: number) => ell(14_000).map((p, i) => (i === at ? {} : p));
+    for (const at of [1, 2]) {
+      expect(outcome(bothStoredAs(lot, "east", without(at)), false).found).toMatch(/^FAR, (totals, )?unread$/);
+      expect(outcome(roomStored(lot, "rm", { outline: without(at) }), false).found).toBe("FAR");
+    }
+  });
+  it("still breaks an easement with a shed beside a room, when the damaged slab can't have reached the shed", () => {
+    const lot = roomy(smallLot(slab("low", [10_000, 0], [14_000, 4_000]), room("rm", [6_500, 0], [14_000, 4_000]), slab("shed", [4_000, 0], [6_000, 1_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [4_500, 0], [5_500, 1_000])));
+    const without = (at: number) => outcome(bothStoredAs(lot, "low", box([10_000, 0], [14_000, 4_000]).map((p, i) => (i === at ? {} : p))), false).found;
+    expect(without(2)).toContain("easement");
+    expect(without(0)).not.toContain("easement");
   });
   it("still fails for one building when its slab can't have reached the room that is in use in another", () => {
     const lot = roomy(smallLot(LOW, slab("upper", [0, 0], [5_000, 5_000], { levelId: "L2" }), slab("east", [12_000, 0], [17_000, 5_000]), room("east-rm", [12_500, 500], [16_500, 4_500])), 0.1);
