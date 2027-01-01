@@ -380,7 +380,7 @@ function middleOf(shape: Shape): Vec2 {
 
 export interface FloorInDoubt {
   readonly slab: Slab;
-  readonly maybe: "roof" | "pad";
+  readonly maybe: "roof" | "pad" | "floor";
   /** The damaged slabs, rooms and spaces that hide it. */
   readonly because: readonly (Slab | Room | Space)[];
 }
@@ -390,7 +390,7 @@ export interface BuildingSlabs {
   readonly floors: readonly Slab[];
   /** Pads outside the building (a door landing, a stoop, an equipment pad): hard surface, but no floor area. */
   readonly pads: readonly Slab[];
-  /** Slabs in `floors` that may be a roof deck or a pad, and pads that may be a roof deck, because of a damaged record near them. */
+  /** Slabs in `floors` that may be a roof deck or a pad, and pads that may be a roof deck or a floor, because of a damaged record near them. */
   readonly inDoubt?: readonly FloorInDoubt[];
 }
 
@@ -669,6 +669,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   };
   /** The damaged rooms and spaces that may show a use of a slab nothing else shows in use, and not of `over`. */
   const mayUse = (o: Floor, over: Floor): (Room | Space)[] => o.damaged || used.has(o) ? [] : uses.flatMap((use) => (use.damaged && canUse(use, o, over) ? [use.damaged] : []));
+  /** The damaged rooms and spaces that may have been on `s`. */
+  const mayBeOn = (s: Floor): (Room | Space)[] => uses.flatMap((use) => (use.damaged && s.topMm >= use.fromMm && s.topMm <= use.toMm && mayCover(s.pieces, use.stored) ? [use.damaged] : []));
   /** True when `o` is in use, and can be with `over` out of use. */
   const isUsedWithout = (o: Floor, over: Floor): boolean => used.has(o) && (!onlyBy.has(o) || uses.some((use) => use.damaged && canUse(use, o, over)));
   const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt(model, middleOf(s), s.topMm, accept) !== null;
@@ -724,6 +726,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const roof = [...(shownBy.length > 0 && readOr(() => isRoof(s, isUsed), false) ? shownBy : []), ...mayRoof(s)];
     const because = roof.length > 0 || pad ? roof : [...(shownBy.length > 0 && isPad(s, isUsed) ? shownBy : []), ...mayPad(s)];
     if (because.length > 0) inDoubt.push({ slab: s.slab, maybe: roof.length > 0 ? "roof" : "pad", because: [...new Set([...shownBy, ...because])] });
+    else if (pad && mayBeOn(s).length > 0) inDoubt.push({ slab: s.slab, maybe: "floor", because: [...new Set(mayBeOn(s))] });
   }
   return { floors, pads, inDoubt };
 }

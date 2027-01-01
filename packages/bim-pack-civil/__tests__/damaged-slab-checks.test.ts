@@ -781,6 +781,26 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     // A roof with that corner and no recess covers the deck, so the deck is a floor.
     expect(outcome(lot(box([0, 0], [10_000, 5_000])), false).found).toBe("FAR");
   });
+  it("breaks no coverage limit by rounding alone when a damaged room turns a landing into part of the building", () => {
+    const at = (corners: number[][]) => corners.map(([x = 0, y = 0]) => ({ x, y }));
+    const house = at([[0, 0], [6_000, 0], [6_000, 3_500], [4_000, 3_500], [4_000, 7_000], [0, 7_000]]), inside = at([[100, 100], [5_900, 100], [5_900, 3_400], [3_900, 3_400], [3_900, 6_900], [100, 6_900]]);
+    // 376.7 and 53.8 sq ft apart, 430.6 together, on a lot of 861.1.
+    const lot = (pct: number, ring: unknown = inside) => roomy(roomStored(withBounds(bothStoredAs(smallLot(slab("low", [0, 0], [6_000, 7_000]), room("rm", [0, 0], [6_000, 7_000]), slab("landing", [4_000, 3_500], [6_000, 6_000])), "low", house), "lot", box([-500, -1_500], [7_500, 8_500])), "rm", { outline: ring, areaSqM: 30 }), 5, pct);
+    const lost = inside.map((p, i) => (i === 3 ? {} : p));
+    expect(outcome(lot(50)).found).toBe("");
+    expect(outcome(lot(50, lost)).found).toBe("totals");
+    expect(withPackSet(SET, () => evaluateSiteStatistics(lot(50, lost))).doubtCauses).toEqual([expect.objectContaining({ id: "rm" })]);
+    for (const ring of [inside, lost]) expect(outcome(lot(49.9, ring)).found).toMatch(/^impervious, open space(, totals)?$/);
+  });
+  it("breaks no coverage limit by rounding alone when a damaged room turns a small floor into a pad", () => {
+    // 473.6 sq ft together, 430.6 and 43.1 apart, on a lot of 4,843.8.
+    const lot = (pct: number) => roomy(smallLot(slab("low", [0, 0], [8_000, 5_000]), room("rm", [0, 0], [8_000, 5_000]), slab("porch", [8_000, 0], [10_000, 2_000]), room("hall", [8_000, 0], [10_000, 2_000])), 5, pct);
+    const without = (model: ModelState) => roomStored(model, "hall", { outline: box([8_000, 0], [10_000, 2_000]).slice(0, 2) });
+    expect(outcome(lot(9.778)).found).toBe("");
+    expect(outcome(without(lot(9.778))).found).toBe("totals");
+    expect(withPackSet(SET, () => evaluateSiteStatistics(without(lot(9.778)))).doubtCauses).toEqual([expect.objectContaining({ id: "hall" })]);
+    for (const model of [lot(9.77), without(lot(9.77))]) expect(outcome(model).found).toMatch(/^impervious, open space(, totals)?$/);
+  });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });
