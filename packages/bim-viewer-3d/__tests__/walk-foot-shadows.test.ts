@@ -4,6 +4,7 @@
  * Standing on the floor: the patch under everyone in a walk, and feet that stay
  * on the ground whoever made the figure.
  */
+import { drawnBox } from "./drawn-points";
 import * as THREE from "three";
 import { builtinPartTypes, setPartMeshProvider } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
@@ -187,17 +188,7 @@ describe("the floor under someone in the air", () => {
 });
 
 describe("feet on the ground", () => {
-  const lowest = (figure: Figure) => {
-    figure.root.updateMatrixWorld(true);
-    const point = new THREE.Vector3();
-    let low = Infinity;
-    figure.root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const at = o.geometry.getAttribute("position");
-      for (let i = 0; i < at.count; i++) low = Math.min(low, point.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).y);
-    });
-    return low;
-  };
+  const lowest = (figure: Figure) => drawnBox(figure.root).min.y;
   const still: FigureStep = { seconds: 1 / 60, movedM: 0, pitch: 0, eyeHeightM: 1.65, crouched: false, airborne: false, seated: false, reach: 0 };
   const built = (id: string) => {
     const definition = builtinPartTypes().find((type) => type.id === id)?.definition;
@@ -210,7 +201,7 @@ describe("feet on the ground", () => {
     return figure;
   };
   const figures: [string, () => Figure][] = [
-    ["the plain person", () => new PersonFigure({ name: "Ann", color: new THREE.Color("teal") })],
+    ["a low-poly worker", () => new PersonFigure({ name: "Ann", color: new THREE.Color("teal") })],
     ...builtinPartTypes().filter(({ id }) => id.startsWith("builtin:avatar-")).map(({ id }): [string, () => Figure] => [id, () => built(id)]),
   ];
 
@@ -222,7 +213,8 @@ describe("feet on the ground", () => {
     expect(figure.touches.length).toBeGreaterThan(1);
     const across = figure.touches.map(({ x }) => x);
     expect(Math.min(...across)).toBeLessThan(-0.03);
-    expect(Math.max(...across)).toBeCloseTo(-Math.min(...across), 1);
+    // Someone recorded stands with one foot a little further out.
+    expect(Math.abs(Math.max(...across) + Math.min(...across))).toBeLessThan(0.07);
     expect(Math.max(...across)).toBeLessThan(0.5);
     for (const { long, wide, firm } of figure.touches) {
       expect(long).toBeGreaterThan(0.06);

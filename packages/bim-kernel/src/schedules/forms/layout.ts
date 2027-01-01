@@ -215,7 +215,9 @@ export function formTable(model: Pick<ModelState, "elements">, def: FormSchedule
   const totalsValueWidth = Math.max(0, ...form.totals.map((x) => measure(x.value, t, false))) + pad * 2;
   const totalsWidth = form.totals.length > 0 ? totalsLabelWidth + totalsValueWidth : 0;
   const notesWidth = Math.max(0, ...form.notes.map((n, i) => measure(form.provenance?.[i] ?? n, t, false) + pad * 2));
-  const footerWidth = form.footer ? measure(form.footer, t * 0.85, false) + pad * 2 : 0;
+  // The width must not follow the revision, or the whole table would. Leave room for a six-digit one instead.
+  const footerRoom = form.footerComparedAs === undefined ? form.footer : `${form.footerComparedAs}00000`;
+  const footerWidth = footerRoom ? measure(footerRoom, t * 0.85, false) + pad * 2 : 0;
   const problemWidth = form.problem ? measure(form.problem, t, false) + pad * 2 : 0;
   const titleWidth = measure(form.title, t * 1.4, true) + pad * 2;
   const natural = Math.max(25.4, titleWidth, headerWidth, sum(gridNatural), notesWidth, footerWidth, problemWidth);
@@ -445,7 +447,7 @@ export function drawFormTable(prims: Primitive[], ft: FormTable, topLeft: Vec2):
     y += heights.notes + pad / 2;
   }
   if (form.footer) {
-    prims.push({ kind: "text", at: { x: x0 + pad, y: y + rowH * 0.65 }, text: fit(form.footer, W, t * 0.85, false, pad), size: t * 0.85, anchor: "start" });
+    prims.push({ kind: "text", at: { x: x0 + pad, y: y + rowH * 0.65 }, text: fit(form.footer, W, t * 0.85, false, pad), size: t * 0.85, anchor: "start", ...(form.footerComparedAs === undefined ? {} : { comparedAs: form.footerComparedAs }) });
     y += heights.footer;
   }
   pushTableOuterBorder(prims, x0, top, W, Math.max(y - top, ft.size.y), border, { pen: "wide", headerBottomY: titleBottomY });

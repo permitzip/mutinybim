@@ -44,6 +44,7 @@ const SUITES = [
   ["k8", "packages/bim-pack/__tests__/k8-switch-perf.test.ts", (t) => ({ K8_PERF: "1", K8_PERF_SCALE: t })],
   ["k9", "packages/bim-pack/__tests__/k9-perf.test.ts", (t) => ({ K9_PERF: "1", K9_PERF_SCALE: t })],
   ["w11", "packages/bim-sync/__tests__/w11-perf.test.ts", () => ({ W11_PERF: "1" })],
+  ["r2282", "packages/bim-lint/__tests__/risk-report-perf.test.ts", (t) => ({ R2282_PERF: "1", R2282_PERF_SCALE: t })],
 ];
 
 const args = process.argv.slice(2);

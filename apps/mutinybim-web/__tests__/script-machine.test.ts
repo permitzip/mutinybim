@@ -21,7 +21,8 @@ import { startScriptMachine, type StartedScriptMachine } from "@permitzip/bim-mc
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { SLICE_FORMAT, type DiscoveryRequest, type ModelSlice, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import { createApp, scriptMachineFor, type App } from "../src/app";
+import { createApp, type App } from "../src/app";
+import { scriptMachineFor } from "../src/compute-providers";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
 import { parseScriptMachine, type WebConfig } from "../src/config";
 

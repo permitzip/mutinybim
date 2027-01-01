@@ -24,7 +24,11 @@ git sparse-checkout set --no-cone \
   '/Assets/Avatars/Professions/Construction_Female_01/' \
   '/Assets/Avatars/Professions/Construction_Male_03/' '/Assets/Avatars/Professions/Construction_Male_07/' \
   '/Assets/Animations/all_animations_max_motextr_static/[fm]_idle_breathe_01.max.fbx' \
-  '/Assets/Animations/all_animations_max_motextr_xy/[fm]_walk_neutral.max.fbx'
+  '/Assets/Animations/all_animations_max_motextr_static/[fm]_crouch_idle.max.fbx' \
+  '/Assets/Animations/all_animations_max_motextr_static/[fm]_sit_chair_breathe_01.max.fbx' \
+  '/Assets/Animations/all_animations_max_motextr_xy/[fm]_walk_neutral.max.fbx' \
+  '/Assets/Animations/all_animations_max_motextr_xy/[fm]_run_neutral.max.fbx' \
+  '/Assets/Animations/all_animations_max_motextr_xy/[fm]_run_fast_01.max.fbx'
 git checkout 0943055db6ec570bcef9f2c8b41c9e5467c808f9
 cd ..
 ```
@@ -44,7 +48,9 @@ walk before you change the list.
 ## Add someone
 
 Add an entry to a recipe: an id, a name, the character's folder, and a
-movement for standing and one for walking. Then:
+movement for standing and one for walking. `run`, `sprint`, `crouch` and `sit`
+are worth having too: people go faster than a real walk, and one walk played
+faster looks hurried. Then:
 
 1. Look at every picture for brands, logos, labels and lettering, and cover
    each with `cover`. `at` and `size` are shares of the picture's width and
@@ -54,6 +60,37 @@ movement for standing and one for walking. Then:
 3. Add its entry from `figures.json` to the list. `hands` in it are the colors of
    the hand and the sleeve, read from the pictures. Say `"gloves": true` in the
    recipe for someone who wears gloves.
+
+## What it does to the arms
+
+The people whose movement was recorded wore no tool belt and no vest. So each
+position of each movement is tried on the figure's own surface, and an arm that
+cuts in goes out to the side by as little as clears it. Crouching and sitting
+are left as they are, since the hands rest on the thighs there. `clear` in the
+recipe names the bones.
+
+## The low-poly workers
+
+A walk has three low-poly workers built in, for computers that can't draw the
+people above. They come from two characters by Quaternius (see `NOTICE`), with
+fewer joints. Their colors and names are in
+`packages/bim-viewer-3d/src/walk-low-poly.ts`. To make their table again,
+download both as glTF from [the man's page](https://poly.pizza/m/Yg2bQZO6Hj) and
+[the woman's](https://poly.pizza/m/E8079Ahx7k), name them `man.glb` and
+`woman.glb`, and run:
+
+```bash
+node --import tsx tools/characters/low-poly.ts <folder>
+```
+
+It refuses files that aren't the ones it was written for.
+
+They move as the man in the safety vest was recorded. When his file changes,
+write that movement again:
+
+```bash
+node --import tsx tools/characters/person.ts packages/bim-library/figures/<his file>.mbskin
+```
 
 ## What it does to the pictures
 

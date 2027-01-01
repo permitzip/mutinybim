@@ -154,7 +154,7 @@ test.each([
 test("whoever leaves a game on a floor that is still there stays where they are", () => {
   const { viewer, pass, forward, north } = walking();
   viewer.wearView(NIGHT);
-  forward(1);
+  forward(0.8);
   pass(1);
   const reached = north();
   expect(reached).toBeGreaterThan(500);
