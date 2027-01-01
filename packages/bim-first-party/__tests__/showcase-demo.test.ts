@@ -3272,6 +3272,7 @@ describe("createShowcaseDemoModel", () => {
         // One small section and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p161-equipment-connectors")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+        expect(sheetProof(showcaseInUnits(model, "metric"), sh.id).findings).toEqual([]);
       } else if (sh.number === "P-163") {
         // Two tanks, their drains and a note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p163-drain-direction")).toBe(true);
