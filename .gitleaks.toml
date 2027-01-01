@@ -54,10 +54,6 @@ regexes = [
   '''^stage1_wet_deflection_in$''',
   '''^suction_pressure_150_psi$''',
   '''^suction_velocity_150_fps$''',
-  # Script-kit helper label passed after SPEC_KEYS to assertKnownOptions, not a credential.
-  '''^mechanical\.ashrae621Vrp(Block)?$''',
-  # Calc output value key in packages/bim-pack-mechanical/src/calc/mechanical/cooling-tower.ts, not a credential.
-  '''^ashrae_90_1_min_gpm_per_hp$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).
