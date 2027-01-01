@@ -16,6 +16,7 @@ import {
   type ModelState,
   type Revision,
 } from "../src/index";
+import { fitSurfacePlane } from "../src/spatial-occlusion";
 import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
 
 const FT = 304.8;
@@ -49,6 +50,34 @@ function baseModel(): ModelState {
 }
 
 describe("bim-kernel spatial-occlusion primitive", () => {
+  it("fits both windings at survey coordinates and never asks for elevations on a collapsed face", () => {
+    const x = 4_000_000_000, y = 7_000_000_000;
+    const ring = [{ x, y }, { x: x + 20, y }, { x, y: y + 20 }];
+    const faceAt = jest.fn(() => ({ top: 3000, underside: 2800 }));
+    expect(fitSurfacePlane(ring.map((p) => ({ ...p, y })), faceAt)).toBeNull();
+    expect(faceAt).not.toHaveBeenCalled();
+    for (const shape of [ring, [...ring].reverse()]) {
+      expect(fitSurfacePlane(shape, faceAt)).toMatchObject({ zBottom: 2800, zTop: 3000 });
+    }
+  });
+
+  it("reports a collapsed roof slab before either spatial index can use its elevation", () => {
+    const outline = [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 0, y: 1000 }];
+    const model = runCmds(baseModel(), [
+      { type: "create_level", levelId: "RF", name: "Roof", elevationMm: 3000 },
+      { type: "create_element", elementId: "cap", levelId: "RF", kind: "slab", placement: { kind: "area", outline } },
+    ]);
+    const slab = model.elements.cap;
+    if (slab?.kind !== "slab" || slab.placement?.kind !== "area") throw new Error("Missing roof slab");
+    expect(spatialOcclusionOf(model).slabs).toMatchObject([{ id: "cap", isRoof: true }]);
+    for (const ring of [outline.map(({ x }) => ({ x, y: 0 })), outline.slice(0, 2), [...outline, { x: 0, y: NaN }]]) {
+      const cap = { ...slab, outline: ring, placement: { ...slab.placement, outline: ring } };
+      const damaged = { ...model, elements: { ...model.elements, cap } };
+      expect(spatialOcclusionOf(damaged)).toMatchObject({ slabs: [], unreadRoofs: ["cap"] });
+      expect(spatialSurfaceIndexOf(damaged).slabs).toEqual([]);
+    }
+  });
+
   it("carries spatialOcclusionOf and spatialSurfaceIndexOf in O(1) across non-architectural edits and invalidates on wall edits", () => {
     const troffer = builtinPartType("builtin:troffer-2x4-led@1")!;
     const m1 = runCmds(baseModel(), [

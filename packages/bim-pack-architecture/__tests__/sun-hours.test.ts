@@ -101,6 +101,23 @@ describe("sunHours", () => {
     expect(read(lost, { ...options, context: {} }).notCounted).toContain("Left out, its shape can't be read: roof R.");
   });
 
+  it("names collapsed roofs in both the answer and sheet even when their elevations are readable", () => {
+    const m = model(SITE, roof("shed"));
+    const outline = [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 2000, y: 0 }];
+    const damaged = { ...m, elements: {
+      ...m.elements,
+      R: { ...m.elements.R, outline },
+      R2: { ...m.elements.R, kind: "other.roof", id: "R2", outline },
+    } } as unknown as ModelState;
+    const warning = "Left out, their shapes can't be read: roofs R, R2.";
+    const out = read(damaged, { ...winterNoon, places: [at("Test", 0, 24_000)] });
+    expect(out.places[0]?.hours).toBeGreaterThan(0);
+    expect(out.notCounted).toContain(warning);
+    const sheet = SUN_HOURS_SHEET.build(damaged, { options: { ...winterNoon, points: "Test = 0, 24000", levelId: "G" } });
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    expect(sheet.citations?.[0]?.note).toContain(warning);
+  });
+
   it("turns with true north", () => {
     const noon = { date: "2027-03-21", from: "12:00", to: "12:10", places: [at("north", 0, 1000), at("south", 0, -1000)] };
     expect(read(model(SITE), noon).places.map((p) => p.hours > 0)).toEqual([false, true]);

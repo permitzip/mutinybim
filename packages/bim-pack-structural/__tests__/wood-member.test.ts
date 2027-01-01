@@ -31,6 +31,43 @@ const design = (i: WoodMemberInput) => {
 const status = (o: ReturnType<typeof runWoodMember>) => o.values.find((v) => v.key === "status")?.value;
 const messages = (o: ReturnType<typeof runWoodMember>) => o.issues.map((x) => x.message).join("\n");
 
+describe("live reactions from the floor above", () => {
+  const girder: WoodMemberInput = { ...simple, loads: [
+    { kind: "point", case: "L", at_ft: 2, lb: 375, reaction_range_lb: [-62.5, 437.5] },
+    { kind: "point", case: "L", at_ft: 8, lb: -20, reaction_range_lb: [-30, 0] },
+  ] };
+  test("uplift at another point does not mask compression, and each sign can govern", () => {
+    const { d } = design(girder);
+    expect(d.supports[0]?.down.value).toBeCloseTo(350, 5);
+    expect(d.supports[1]?.down.value).toBeCloseTo(87.5, 5);
+    expect(d.supports[0]?.uplift?.lb).toBeCloseTo(56, 5);
+    expect(d.supports[1]?.uplift?.lb).toBeCloseTo(36.5, 5);
+  });
+  test("reports actual signed all-span reactions separately from the bearing envelope", () => {
+    const { d } = design(girder);
+    // All spans: 375 × 0.8 - 20 × 0.2 = 296, and 375 × 0.2 - 20 × 0.8 = 59.
+    expect(d.supports[0]?.byCase.L).toBeCloseTo(296, 5);
+    expect(d.supports[1]?.byCase.L).toBeCloseTo(59, 5);
+    const pair = design({ ...girder, loads: [
+      { kind: "point", case: "L", at_ft: 5, lb: 40, reaction_range_lb: [30, 60] },
+      { kind: "point", case: "L", at_ft: 5, lb: -10, reaction_range_lb: [-20, 0] },
+    ] }).d;
+    // Both loads sit at midspan. Each end gets 15 lb with both loaded, 30 lb at most.
+    expect(pair.supports[0]?.byCase.L).toBeCloseTo(15, 5);
+    expect(pair.supports[0]?.down.value).toBeCloseTo(30, 5);
+  });
+  test("switching off patterns restores both signed all-span reactions", () => {
+    const { d } = design({ ...girder, pattern_live_load: false });
+    expect(d.supports[0]?.down.value).toBeCloseTo(296, 5);
+    expect(d.supports[1]?.down.value).toBeCloseTo(59, 5);
+  });
+  test("rejects ranges outside the all-span load or applied to dead load", () => {
+    for (const [caseName, lb] of [["L", 3], ["D", 1]]) {
+      expect(woodMemberInputSchema.safeParse({ ...girder, loads: [{ kind: "point", case: caseName, lb, at_ft: 3, reaction_range_lb: [0, 2] }] }).success).toBe(false);
+    }
+  });
+});
+
 describe("two equal spans, live load span by span", () => {
   const { o, d, check } = design(twoSpan);
 
