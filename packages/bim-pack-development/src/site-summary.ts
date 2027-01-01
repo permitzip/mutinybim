@@ -77,7 +77,7 @@ export interface SiteSummaryZoningRead {
     readonly adaAtParkingTarget?: { readonly ada: number; readonly van: number };
     readonly passAda: boolean;
   };
-  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly passSetbacks: boolean };
+  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly { readonly inDoubt?: true }[]; readonly passSetbacks: boolean };
   readonly easements: readonly unknown[];
   readonly passEasements: boolean;
 }
@@ -482,7 +482,8 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   // A missing zoning ratio does not change the number of stalls drawn.
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
-  const crossing = sb.encroachments.length;
+  // One that may be a roof deck or a pad isn't shown to cross.
+  const crossing = sb.encroachments.filter((e) => !e.inDoubt).length;
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),

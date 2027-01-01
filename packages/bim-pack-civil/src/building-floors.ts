@@ -494,13 +494,17 @@ const halfThickness = (elements: Elements, { id }: StoreyWall): number => {
   return el?.kind === "wall" ? el.thickness / 2 : 0;
 };
 
+/** How far the point of a mitred corner can be past the end of a wall, in half thicknesses. */
+const MITRE = 10;
 /** A stretch of a wall between two places where others meet it, or a free end. */
 interface Stretch {
   readonly a: Vec2;
   readonly b: Vec2;
+  /** Halfway along it, on its centreline and on either side. */
+  readonly middles: readonly Vec2[];
   /** Another wall meets it at both ends. */
   readonly isJoined: boolean;
-  /** Its plan, past its ends by half the wall's thickness. */
+  /** Its strip of plan, run on past its ends over anything a corner there can add: the loop round it tells where it stops. */
   readonly body: readonly Vec2[];
 }
 function stretchesOf(elements: Elements, wall: StoreyWall, others: readonly StoreyWall[]): Stretch[] {
@@ -521,7 +525,8 @@ function stretchesOf(elements: Elements, wall: StoreyWall, others: readonly Stor
   return cuts.flatMap((to, i) => {
     const from = cuts[i - 1];
     if (from === undefined || to - from <= 1) return [];
-    return [{ a: at(from, 0), b: at(to, 0), isJoined: isMet(from) && isMet(to), body: [at(from - half, -half), at(to + half, -half), at(to + half, half), at(from - half, half)] }];
+    const start = from - half * (from > 0 ? 1 : MITRE), end = to + half * (to < length ? 1 : MITRE);
+    return [{ a: at(from, 0), b: at(to, 0), isJoined: isMet(from) && isMet(to), middles: [0, -half / 2, half / 2].map((side) => at((from + to) / 2, side)), body: [at(start, -half), at(end, -half), at(end, half), at(start, half)] }];
   });
 }
 
@@ -581,13 +586,14 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
     if (loop.ok) loops.push(loop.outline);
     return loop.ok ? loop.outline : undefined;
   };
-  const inWalls = groups.flatMap(({ group }) => group.flatMap((w) => stretchesOf(elements, w, group).map(({ a, b, isJoined, body }): Enclosure => {
+  const inWalls = groups.flatMap(({ group }) => group.flatMap((w) => stretchesOf(elements, w, group).map(({ a, b, isJoined, middles, body }): Enclosure => {
     let asked: Pieces | undefined;
-    const closed = (): Pieces => {
-      const loop = loopAt({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    // Another wall drawn partly over this one splits it lengthwise, so look on both sides of the middle too.
+    const closed = (): Pieces => middles.flatMap((p) => {
+      const loop = loopAt(p);
       // A loop with no room in it goes round a small shaft, or is a part of the wall.
-      return !loop ? [] : rooms.some((r) => pointInOutline(r.centre, loop)) ? [body] : [body, loop];
-    };
+      return !loop ? [] : [rooms.some((r) => pointInOutline(r.centre, loop)) ? clipTo(loop, body) : loop];
+    });
     return { at: [a, b], within: (stored) => {
       if (!(isJoined && !bounding.has(w.id)) && areaOf(coverable([body], stored)) <= 1) return [];
       asked ??= closed();

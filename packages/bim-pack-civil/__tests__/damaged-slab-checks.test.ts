@@ -920,6 +920,25 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot, false).found).toBe(isUsed ? "" : "FAR");
     expect(outcome(bothStoredAs(lot, "low", box([1_000, -180 + by], [9_000, by]).map((p, i) => (i === 0 ? {} : p))), false).found).toMatch(isUsed ? /^totals, unread$/ : /^FAR, (totals, )?unread$/);
   });
+  it("counts no deck as proof over a strip under the pointed corner where two walls meet", () => {
+    const ring = [{ x: 0, y: -4_000 }, { x: 10_000, y: 0 }, { x: 0, y: 4_000 }], low = box([10_300, -750], [10_700, 750]);
+    const walls = ring.map((p, i) => ({ ...wall(`w-${i}`, p, ring[(i + 1) % 3] ?? p, 3_500, -1_500), size: { heightMm: 3_500, thicknessMm: 400 } }) as Command);
+    // The corner runs on to x = 10,538, past the plain end of each wall.
+    const lot = roomy(smallLot(...walls, slab("low", [10_300, -750], [10_700, 750], { offsetMm: -1_500 }), slab("deck", [3_000, -2_000], [11_000, 3_000]), WING), 0.05);
+    expect(outcome(lot, false).found).toBe("");
+    expect(outcome(bothStoredAs(lot, "low", low.map((p, i) => (i === 2 ? {} : p))), false).found).toBe("totals, unread");
+  });
+  it("still fails for a deck over a damaged slab that could only have met a screen wall running on from a building", () => {
+    const hall = box([0, 0], [10_000, 5_000]), walls = hall.map((p, i) => wall(`w-${i}`, p, hall[(i + 1) % 4] ?? p, 3_000));
+    const lot = roomy(smallLot(...walls, wall("screen", { x: 10_000, y: 0 }, { x: 18_000, y: 0 }, 3_000), slab("low", [12_000, 50], [16_000, 3_050]), slab("deck", [14_500, 2_000], [23_000, 6_000], { levelId: "L2" }), slab("wing", [0, -4_000], [2_000, -2_000])), 0.05);
+    expect(outcome(bothStoredAs(lot, "low", box([12_000, 50], [16_000, 3_050]).map((p, i) => (i === 2 ? {} : p))), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
+  it("prints only the encroachments that are certain as found", () => {
+    const P = SITE_LAYOUT_CLASS, lot = roomy(smallLot(LOW, room("rm", [500, 500], [4_500, 4_500]), slab("landing", [5_000, 0], [8_000, 2_000]), slab("shed", [12_000, 0], [14_000, 2_000]), zone("yard", P.setback, [-1_000, -1_000], [7_000, 6_000]), zone("ease", P.easement, [6_500, 0], [7_500, 1_500])));
+    const found = (model: ModelState) => withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })).grid.rows.find((row) => String(row[0]).startsWith("Setbacks"));
+    expect(found(lot)).toEqual(expect.arrayContaining(["1 setback, 0 easement", "FAIL"]));
+    expect(found(roomStored(lot, "rm", { outline: box([500, 500], [4_500, 4_500]).slice(0, 2) }))).toEqual(expect.arrayContaining(["1 setback, 0 easement, 2 not certain", "FAIL"]));
+  });
   it("counts no deck as proof over a narrow strip under a wall of a shaft too small for a room", () => {
     for (const depth of [300, 320]) {
       const shaft = box([0, 0], [1_000, depth]), walls = shaft.map((p, i) => wall(`w-${i}`, p, shaft[(i + 1) % 4] ?? p, 3_000));

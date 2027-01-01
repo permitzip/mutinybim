@@ -12,7 +12,7 @@ import { perFloorAreaText, siteAcresText, siteAreaText, siteRunText } from "./un
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
 import { SITE_LAYOUT_CLASS } from "./site-layout";
-import { evaluateSiteStatistics, floorAreaIsPartial, type ZoningLimitKey } from "./site-zoning";
+import { evaluateSiteStatistics, floorAreaIsPartial, hasSureConflict, type ZoningLimitKey } from "./site-zoning";
 import { SITE_SAFETY_ZONE_SERIES_FORM, SITE_SAFETY_ZONES_FORM } from "./site-safety-form";
 
 /**
@@ -80,6 +80,9 @@ export function evaluateCivilSiteStatisticsForm(
   const against = (key: ZoningLimitKey, pass: boolean) => (!isSet(key) ? "LIMIT NOT SET" : pass ? areaPass : "FAIL");
   // These three are shares of the parcel, so without its area there is nothing to compare.
   const { controlBasis: basis, scope } = s;
+  // A slab that may be a roof deck or a pad doesn't show an encroachment.
+  const crossing = s.setbacks.encroachments, crossingInDoubt = crossing.filter((e) => e.inDoubt).length;
+  const conflicts = s.easements.filter((e) => e.buildingConflictIds.length > 0), conflictsInDoubt = conflicts.filter((e) => !hasSureConflict(e)).length;
   const ofParcel = (key: ZoningLimitKey, pass: boolean, measured: boolean) =>
     !s.parcelMeasured ? "NO PARCEL AREA" : !measured ? "CHECK SCOPE" : against(key, pass);
   const entries: ReadonlyArray<{
@@ -140,7 +143,7 @@ export function evaluateCivilSiteStatisticsForm(
     },
     {
       parameter: "Setbacks & Easement Encroachments",
-      provided: `${s.setbacks.encroachments.length} setback, ${s.easements.filter((e) => e.buildingConflictIds.length > 0).length} easement`,
+      provided: `${crossing.length - crossingInDoubt} setback, ${conflicts.length - conflictsInDoubt} easement${crossingInDoubt + conflictsInDoubt > 0 ? `, ${crossingInDoubt + conflictsInDoubt} not certain` : ""}`,
       required: "0 encroachments",
       status: (scope.setbacks && !s.setbacks.passSetbacks) || (scope.easements && !s.passEasements) ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? areaPass : "CHECK SCOPE",
       ids: s.easements.map((e) => e.id),
