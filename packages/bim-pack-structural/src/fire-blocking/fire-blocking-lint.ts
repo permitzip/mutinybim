@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-import { WALL_RATING_KEY } from "../wood-framing/wall-contact";
+import { statedRating } from "../wood-framing/wall-contact";
 import { areaConvexPieces, planHostHoles, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { penetration, type Convex, type P3, type PairMeasure, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { fireBlockingOf } from "./fire-blocking-from-model";
 import { chimneyClearance, fireplaceClearance, overlaps, ringOf, stripOutside } from "./concealed-spaces";
-import { assemblyProblems } from "./listed-assemblies";
+import { assemblyFor, assemblyProblems } from "./listed-assemblies";
 import { flightOutline, stairShapeOf, undersideMm } from "./stair-shape";
 import { FIRE_BLOCK_PART_KEYS, isFireBlocking } from "./fire-blocking-settings";
 
 export const FIRE_BLOCKING_INPUTS_RULE_ID = "struct.fire_blocking_inputs";
 export const FIRE_BLOCKING_REVIEW_RULE_ID = "struct.fire_blocking_review";
 export const FIRE_BLOCKING_SERVICES_RULE_ID = "struct.fire_blocking_services";
-/** A wall's rating as architecture stores it. Read only to tell a rated penetration from a fireblocked one. */
 const FT = 304.8;
 const levelIdOf = (el: BimElement) => (el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : "");
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => fireBlockingOf(model.elements, el)?.dependsOn ?? [];
@@ -61,7 +60,8 @@ function runServices(ctx: RuleContext, el: BimElement): void {
   if (!read?.record.ok) return;
   const done = new Set(read.settings.decisions.flatMap((d) => (d.do === "noted" && d.at.startsWith("service:") ? [d.at.slice(8)] : [])));
   const reported = new Set<string>();
-  const through = (key: string, what: string, hostId: string, outline: readonly Vec2[], z0: number, z1: number, said?: string) => {
+  /** `said`: another requirement than sealing an opening, and its own place. A note on the service alone is about sealing, so it doesn't answer this one. */
+  const through = (key: string, what: string, hostId: string, outline: readonly Vec2[], z0: number, z1: number, said?: { readonly text: string; readonly place: string }) => {
     const { piece, aabb } = prism(outline, z0, z1);
     for (const near of ctx.obstaclesNear(aabb)) {
       const id = near.elementId;
@@ -70,24 +70,24 @@ function runServices(ctx: RuleContext, el: BimElement): void {
       if (!near.pieces().some((p) => penetration(piece, p) > 1)) continue;
       reported.add(k);
       const host = elements[hostId];
-      const stated = host?.kind === "wall" || host?.kind === "slab" ? (host.values as Readonly<Record<string, unknown>> | undefined)?.[WALL_RATING_KEY] : undefined;
-      const rating = typeof stated === "string" && stated && !/^(0|none|non-rated|nr)\b/i.test(stated) && !said ? stated : null;
+      const rating = !said && (host?.kind === "wall" || host?.kind === "slab") ? statedRating(elements, host) : null;
+      const note = said ? `${id}@${said.place}` : id;
       // A note settles an ordinary opening. A rated wall takes a listed firestop that fits (R302.4), whatever a note says.
       let listed = "";
       if (rating !== null) {
-        const a = read.settings.assemblies.find((x) => x.covers.includes(id));
+        const a = assemblyFor(read.settings.assemblies, id, hostId);
         const { min, max } = near.box;
         const open = a ? assemblyProblems(a, { kind: "penetration", host: host?.kind === "slab" ? "floor" : "wall", rating, ...(host?.kind === "wall" ? { hostThicknessIn: host.thickness / 25.4 } : {}), ...penetrantOf(elements[id], near.plumb ? Math.max(max.x - min.x, max.y - min.y) / 25.4 : null), ...(read.settings.scope?.asOf ? { asOf: read.settings.scope.asOf } : {}) }) : null;
         if (open?.length === 0) continue;
         if (a && open) listed = `assembly ${a.id} doesn't settle it: ${open[0]}`;
-      } else if (done.has(id)) continue;
+      } else if (done.has(note)) continue;
       const at = { x: (aabb.min.x + aabb.max.x) / 2, y: (aabb.min.y + aabb.max.y) / 2 };
       ctx.emit({
         rule: FIRE_BLOCKING_SERVICES_RULE_ID, severity: "warning", elementIds: [el.id, id, ...(host ? [hostId] : [])], subject: k, at: { level: levelIdOf(el), x_ft: at.x / FT, y_ft: at.y / FT, z_ft: z0 / FT },
         message: (rating !== null
           ? `${ctx.name(id)} passes through ${what}, rated ${rating}: ${listed || "it needs a listed penetration firestop, not fireblocking"}`
-          : said ? `${ctx.name(id)} ${said}` : `${ctx.name(id)} passes through ${what}: seal the opening around it with an approved material (IRC R302.11 item 4)`).slice(0, 160),
-        fix: { tool: "bim_run_script", hint: `State how it is sealed: a decision at service:${id}. Nothing is moved`.slice(0, 120) },
+          : said ? `${ctx.name(id)} ${said.text}` : `${ctx.name(id)} passes through ${what}: seal the opening around it with an approved material (IRC R302.11 item 4)`).slice(0, 160),
+        fix: { tool: "bim_run_script", hint: `State how it is ${said ? "handled" : "sealed"}: a decision at service:${note}`.slice(0, 160) },
       });
     }
   };
@@ -98,7 +98,7 @@ function runServices(ctx: RuleContext, el: BimElement): void {
     const stair = elements[u.stair];
     const shape = u.applies && stair ? stairShapeOf(elements, stair) : null;
     if (!shape) continue;
-    const said = "passes through the lining under a stair: keep its gypsum board whole round it (IRC R302.7)";
+    const said = { text: "passes through the lining under a stair: keep its gypsum board whole round it (IRC R302.7)", place: `${u.stair}/lining` };
     for (const f of u.faces) {
       const l = Math.hypot(f.b.x - f.a.x, f.b.y - f.a.y) || 1;
       // Half an inch each way of the wall's face.
@@ -126,13 +126,13 @@ function runServices(ctx: RuleContext, el: BimElement): void {
     const level = elements[s.level];
     if (!need || level?.kind !== "level") continue;
     const shape = ringOf(s.outline);
-    for (const [i, mm] of need.byEdgeMm.entries()) if (mm > 0) through(`${s.kind}:${s.id}/clearance`, "", level.id, stripOutside(shape, i, mm), level.elevationMm, level.elevationMm + (s.topMm ?? 30 * FT), `stands inside the clearance round ${s.kind} ${s.id} (${need.section}): move it, or state that it is noncombustible`);
+    for (const [i, mm] of need.byEdgeMm.entries()) if (mm > 0) through(`${s.kind}:${s.id}/clearance`, "", level.id, stripOutside(shape, i, mm), level.elevationMm, level.elevationMm + (s.topMm ?? 30 * FT), { text: `stands inside the clearance round ${s.kind} ${s.id} (${need.section}): move it, or state that it is noncombustible`, place: `${s.kind}:${s.id}/clearance` });
   }
   // A draftstop keeps its integrity (R302.12.1): what runs through one is sealed round.
   for (const [i, d] of read.draftstops.entries()) {
     const l = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) || 1;
     const n = { x: (-(d.b.y - d.a.y) / l) * 6.35, y: ((d.b.x - d.a.x) / l) * 6.35 };
-    through(`${d.place}/${i}`, "", d.place.split("/")[0] ?? "", [{ x: d.a.x - n.x, y: d.a.y - n.y }, { x: d.b.x - n.x, y: d.b.y - n.y }, { x: d.b.x + n.x, y: d.b.y + n.y }, { x: d.a.x + n.x, y: d.a.y + n.y }], d.under, d.top, "passes through a draftstop: keep it whole round it (IRC R302.12.1)");
+    through(`${d.place}/${i}`, "", d.place.split("/")[0] ?? "", [{ x: d.a.x - n.x, y: d.a.y - n.y }, { x: d.b.x - n.x, y: d.b.y - n.y }, { x: d.b.x + n.x, y: d.b.y + n.y }, { x: d.a.x + n.x, y: d.a.y + n.y }], d.under, d.top, { text: "passes through a draftstop: keep it whole round it (IRC R302.12.1)", place: d.place });
   }
   for (const id of new Set(read.settings.scope?.framing ?? [])) {
     const set = elements[id];
@@ -164,7 +164,7 @@ export const fireBlockingReviewRule = (pack: string): RuleDef => ({
   scope: "element", kinds: ["component"], reads: READS, dependencyIds, limits: "Listed framing sets only. A chimney, chase or soffit the model has no element for is checked only once it is stated. No fire-resistance rating is worked out: a listed assembly is compared with what was supplied for it.", run: run("warning", FIRE_BLOCKING_REVIEW_RULE_ID),
 });
 export const fireBlockingServicesRule = (pack: string): RuleDef => ({
-  id: FIRE_BLOCKING_SERVICES_RULE_ID, version: 3, pack, coordinationGroup: "structure", pairsOnly: true, pairObstacles: { kinds: ["part", "component", "run_segment", "run_fitting", "riser_segment"], paddingMm: 0 }, severity: "warning",
+  id: FIRE_BLOCKING_SERVICES_RULE_ID, version: 4, pack, coordinationGroup: "structure", pairsOnly: true, pairObstacles: { kinds: ["part", "component", "run_segment", "run_fitting", "riser_segment"], paddingMm: 0 }, severity: "warning",
   title: "A pipe, duct or conduit through a plate, fire block, framed floor, draftstop or the lining under a stair, or inside a chimney's or a fireplace's clearance, with no statement of how it is dealt with",
-  scope: "element", kinds: ["component", "part"], dependencyIds: (model: ModelState, el: BimElement) => { const set = savedFrom(model.elements, el); return set ? [set.id] : dependencyIds(model, el); }, limits: "Plates and blocks of the listed walls, blocks between stated stringers, stated linings and chimneys, and the decks of the listed floors. It does not judge a sealant. A listed firestop is compared only with the limits supplied for it: hours, host and its construction, size, material, gap, insulation, sleeve and last day. Nothing is moved.", run: runServices, settles: settlesService,
+  scope: "element", kinds: ["component", "part"], dependencyIds: (model: ModelState, el: BimElement) => { const set = savedFrom(model.elements, el); return set ? [set.id] : dependencyIds(model, el); }, limits: "Plates and blocks of the listed walls, blocks between stated stringers, stated linings and chimneys, and the decks of the listed floors. It does not judge a sealant. Services in linked models are not read. A listed firestop is compared only with the limits supplied for it: hours, host and its construction, size, material, gap, insulation, sleeve and last day. Nothing is moved.", run: runServices, settles: settlesService,
 });
