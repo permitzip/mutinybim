@@ -26,6 +26,8 @@ export const JOB_RECORD = z.strictObject({
   sheets: z.array(SHEET).max(20_000), marks: z.array(MARK).max(20_000), members: z.array(MEMBER).max(1000), files: z.array(FILE).max(20_000),
   /** Whether each joint's bolts had room to be put in and tightened, as this issue left it. Older records have none. */
   boltAccess: z.array(z.strictObject({ joint: text, result: z.enum(["PASS", "FAIL", "NOT CHECKED"]), digest: z.string().max(16) })).max(2000).optional(),
+  /** What this issue was given out as. Older records have none, and are never read as validated. */
+  purpose: z.enum(["preview", "validated"]).optional(),
 });
 export type JobRecord = z.infer<typeof JOB_RECORD>;
 export type SheetIssue = JobRecord["sheets"][number];

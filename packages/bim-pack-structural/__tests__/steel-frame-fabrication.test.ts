@@ -268,7 +268,7 @@ describe("the export", () => {
   const partial = { ...JOB, joints: without("b00", "start") };
 
   it("writes one ZIP for a complete job", () => {
-    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 14 drawings and 7 NC1 files", counts: { drawings: 14, nc1: 7, withheld: 0 } });
+    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION, preview: 33 pieces, 60 bolts, 14 drawings and 7 NC1 files", counts: { drawings: 14, nc1: 7, withheld: 0 } });
   });
   it("writes a partial job only when asked to, and says so", () => {
     expect(() => write(pieces({ ...partial, output: "complete_job" }))).toThrow(/not complete\. b00:start \(missing_input\).*Nothing was written/);

@@ -8656,6 +8656,8 @@ export default defineScript({
     ctx.report("All that belongs to the first girder", { assembly: trace.assembly?.mark ?? trace.thing.mark, connections: trace.connections.map((c) => `${c.id}: ${[...c.parts, ...c.fasteners, ...c.welds].join(", ")}`), drawings: trace.drawings.map((d) => d.number) });
     ctx.report("In the 3D model file", [...(report.modelFile?.entities ?? []), ...(report.modelFile?.relations ?? [])].map((c) => `${c.what}: ${c.correct} of ${c.expected} right`));
     ctx.report("Status", `${report.status}. ${report.note}`);
+    // `output: "validated_job"` would refuse this job: it states no bolt access, so no joint can read PASS.
+    ctx.report("Given out as", { purpose: report.purpose, roomForBolts: report.boltRoom.result, joints: report.boltRoom.joints, open: report.boltRoom.open.length });
     ctx.report("Pieces", report.pieces);
     ctx.report("Assemblies", report.assemblies);
     ctx.report("Totals", report.totals);
