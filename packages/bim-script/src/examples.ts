@@ -3169,6 +3169,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
   },
   {
+    name: "wood-timber-post",
+    title: "Solid timber post with wind on both axes (NDS)",
+    builds: "Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.",
+    topics: ["structural", "wood", "timber", "post", "timber column", "6x6", "beam-column", "biaxial bending", "NDS", "struct.wood_beam_column"],
+  },
+  {
     name: "storm-layout",
     title: "Storm network",
     builds: "Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.",
@@ -3348,7 +3354,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "nds-timber-column",
     title: "NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)",
-    builds: "Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.",
+    builds: "Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 synthetic timber, ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.",
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
