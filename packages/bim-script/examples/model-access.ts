@@ -16,6 +16,24 @@
 // Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
 // Use that grantId, the eligible organization ID and active true to offer it.
 // Use active false to withdraw. Existing access stays until companyShare changes it.
+// On "new" read status for modelAccess.organizations. For ownerSettings use
+// the organization ID, an existing owner from owners as primaryOwnerId,
+// settingsVersion as previousVersion and the desired ownerRecovery flag.
+// Only an operator-enabled organization can enable direct recovery. Changing
+// the primary contact preserves model custody and existing owner roles.
+// For a legacy project shared for editing at creation, check recoveries and
+// moreRecoveries in status on "new", then read recoveryStatus on the project Main.
+// With canRequest, use requestRecovery with organization and ownerId from the
+// row and a one-line reason (10 to 500 characters). If it exceeds the 400-character
+// input limit, put the last characters in reasonContinued. Requesting or approving
+// attests your authority to recover this company work. The audit is permanent.
+// With canRecover, recoverCompany transfers control on personal approval.
+// Use organization, ownerId, reason and settingsVersion from a fresh check.
+// If a request is listed, copy requestId into previousRequest. This action
+// withdraws your own pending request and keeps creator attribution and shares.
+// The requestRecovery workflow needs two owners, including the custodian.
+// With canDecide, use decideRecovery with organization and requestId to approve
+// or decline within seven days. The requester can cancel with canCancel.
 // Run forkStatus on the original Main. To ask for an independent copy, set
 // action to requestFork with modelAccess.grantId and the current revision.
 // Use forkRequests with modelId "new" for your incoming and outgoing requests.
@@ -41,7 +59,12 @@ export default defineScript({
       choices: [
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
+        { value: "ownerSettings", label: "Set the primary owner and recovery policy" },
+        { value: "recoverCompany", label: "Recover a company model directly on approval" },
         { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
+        { value: "recoveryStatus", label: "Check recovery of an older company project" },
+        { value: "requestRecovery", label: "Request company recovery and attest authority" },
+        { value: "decideRecovery", label: "Approve, decline or cancel a recovery request" },
         { value: "adoptCompany", label: "Move my personal model to a company" },
         { value: "share", label: "Share a personal model with a company" },
         { value: "offerCompany", label: "Offer or withdraw my company as a sharing target" },
@@ -74,6 +97,23 @@ export default defineScript({
       type: "choice", label: "Reply to this invitation", default: "choose",
       choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
     },
+    primaryOwnerId: { type: "text", label: "Existing owner ID from status", default: "", maxLength: 120 },
+    ownerRecovery: { type: "boolean", label: "Allow direct owner recovery where available", default: false },
+    previousVersion: { type: "text", label: "Settings version UUID from status", default: "", maxLength: 36 },
+    settingsVersion: { type: "text", label: "Settings version UUID from recoveryStatus", default: "", maxLength: 36 },
+    previousRequest: { type: "text", label: "Latest recovery request UUID, if present", default: "", maxLength: 36 },
+    ownerId: { type: "text", label: "Original owner ID from recoveryStatus", default: "", maxLength: 120 },
+    reason: { type: "text", label: "Why the company owns this work (at least 10 characters, one line)", default: "", maxLength: 400 },
+    reasonContinued: { type: "text", label: "Optional continuation after 400 characters", default: "", maxLength: 100 },
+    decision: {
+      type: "choice", label: "Recovery decision", default: "choose",
+      choices: [
+        { value: "choose", label: "Choose a decision" },
+        { value: "approve", label: "Approve and attest authority" },
+        { value: "decline", label: "Decline" },
+        { value: "cancel", label: "Cancel my request" },
+      ],
+    },
     requestId: { type: "text", label: "Pending request UUID, or a fresh UUID for a new copy or model", default: "", maxLength: 36 },
     revision: { type: "number", label: "Main, request or permission revision from forkStatus", default: -1 },
     recipientId: { type: "text", label: "Recipient ID from companyStatus or forkStatus", default: "", maxLength: 120 },
@@ -90,7 +130,7 @@ export default defineScript({
       ],
     },
     active: { type: "boolean", label: "Offer my company (turn off to withdraw the offer)", default: true },
-    organization: { type: "text", label: "Company UUID from status or companyStatus", default: "", maxLength: 36 },
+    organization: { type: "text", label: "Company UUID from status, companyStatus or recoveryStatus", default: "", maxLength: 36 },
     previous: {
       type: "choice", label: "Current access from status", default: "none",
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
@@ -101,7 +141,8 @@ export default defineScript({
     },
   },
   run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer, ownership, active }) {
+    email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision,
+    primaryOwnerId, ownerRecovery, previousVersion, settingsVersion, previousRequest }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
@@ -112,6 +153,20 @@ export default defineScript({
         ...(organization ? { organization } : {}),
         ...(grant === "none" ? {} : { grant }),
       }, modelId));
+    } else if (action === "ownerSettings") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, organization, primaryOwnerId, ownerRecovery, previousVersion,
+      }, modelId));
+    } else if (action === "recoverCompany") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, organization, ownerId, reason: reason + reasonContinued, settingsVersion,
+        ...(previousRequest ? { previousRequest } : {}),
+      }, modelId));
+    } else if (action === "requestRecovery") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, ownerId, reason: reason + reasonContinued }, modelId));
+    } else if (action === "decideRecovery") {
+      if (decision !== "approve" && decision !== "decline" && decision !== "cancel") throw new Error("Choose approve, decline or cancel.");
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, requestId, decision }, modelId));
     } else if (action === "adoptCompany") {
       ctx.report(label, branches.modelAccess(ctx, { action, organization }, modelId));
     } else if (action === "offerCompany") {
@@ -130,7 +185,7 @@ export default defineScript({
     } else if (action === "answerInvite") {
       if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
       ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
-    } else if (action === "companyStatus" || action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
+    } else if (action === "companyStatus" || action === "recoveryStatus" || action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
       ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
     } else if (action === "requestFork") {
       ctx.report(label, branches.modelAccess(ctx, { action, grantId, revision }, modelId));

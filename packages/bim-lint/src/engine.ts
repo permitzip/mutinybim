@@ -749,7 +749,7 @@ export class LintEngine {
       }
       const disabledSet = new Set(config.disabled_rules);
       const avail = { model, partial: opts.partial, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false };
-      const idSet = opts.ids && opts.ids.length > 0 ? new Set(opts.ids) : null;
+      const idSet = opts.ids ? new Set(opts.ids) : null;
       const levelKey = opts.level ? opts.level.trim().toLowerCase() : null;
       const matchesLevel = (el: BimElement, depIds?: readonly string[]): boolean => {
         if (levelKey === null) return true;
@@ -770,6 +770,7 @@ export class LintEngine {
         const override = config.rule_overrides?.[rule.id];
         const disabled = override?.enabled === false || (override?.enabled !== true && (disabledSet.has(rule.id) || (Boolean(rule.offByDefault) && !only?.has(rule.id))));
         if (disabled) disabledRules.push(rule.id);
+        if (idSet?.size === 0) continue;
         const availReason = !disabled && rule.available ? rule.available(avail) : null;
         const params = Object.freeze(effectiveRuleParams(rule, override?.params));
         const candidates = rule.kinds ? recordsOfKinds(model.elements, rule.kinds) : elementValues(model.elements);
