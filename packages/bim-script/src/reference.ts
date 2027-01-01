@@ -3535,6 +3535,24 @@ export interface SiteSummaryOptionsRead {
   readonly baseline: SiteSummaryOptionRow; readonly rows: readonly SiteSummaryOptionRow[]; readonly warnings: readonly string[];
 }
 export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
+export interface SiteSummaryRiskBucket {
+  readonly key: string; readonly levelId: string; readonly levelName: string;
+  readonly roomId?: string; readonly roomName?: string; readonly roomNumber?: string;
+  readonly area: number | null; readonly counts: Readonly<Record<string, number>>;
+  readonly total: number; readonly density: Readonly<Record<string, number>> | null;
+  readonly changed?: number;
+}
+export interface SiteSummaryRiskRead {
+  readonly orderBy?: "count" | "density";
+  readonly bucket: "room" | "level"; readonly units: SiteSummaryUnits;
+  readonly areaUnit: "sf" | "m²"; readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly string[]; readonly totals: Readonly<Record<string, number>>;
+  readonly buckets: readonly SiteSummaryRiskBucket[]; readonly omittedBuckets: number;
+  readonly unlocated: { readonly total: number; readonly counts: Readonly<Record<string, number>> };
+  readonly outside: number; readonly repeated: number; readonly notChecked: number;
+  readonly changes?: { readonly label: string; readonly located: number; readonly unlocated: number };
+}
+export type SiteSummaryRiskSpec = boolean | RiskReportSpec | RiskReport;
 /** Where a control's limit comes from. Only verified: true prints as checked. */
 export interface SiteSummarySource { readonly source: string; readonly verified?: boolean }
 /** computed: worked from the model and stated inputs. not_set: an input is missing, so no figure. unverified: a figure whose source is not checked. withheld: worked but not printed. not_estimated: no read exists. */
@@ -3550,7 +3568,7 @@ export interface SiteSummaryRow {
   readonly result: "meets" | "does_not_meet" | null; readonly source: string; readonly state: SiteSummaryState;
 }
 export interface SiteSummaryBlock {
-  readonly name: "zoning" | "yield" | "cost" | "carbon" | "options"; readonly title: string;
+  readonly name: "zoning" | "yield" | "cost" | "carbon" | "options" | "risk"; readonly title: string;
   readonly columns?: readonly string[];
   /** not_set if any row is not set, else unverified, not_estimated or withheld if any row is, else computed. */
   readonly state: SiteSummaryState; readonly rows: readonly SiteSummaryRow[]; readonly notes: readonly string[];
@@ -3560,7 +3578,7 @@ export interface SiteSummary {
   readonly units: SiteSummaryUnits;
   readonly basis: { readonly modelId: string; readonly revision: number };
   readonly parcel: { readonly id: string; readonly name: string; readonly district: string } | null;
-  /** Zoning, yield, cost, carbon, and optional side-by-side options, in that order. */
+  /** Zoning, yield, cost, carbon, optional side-by-side options, and optional design risk, in that order. */
   readonly blocks: readonly SiteSummaryBlock[];
   /** No verdict, the model revision the figures were read at, and where the print hash comes from. */
   readonly footer: readonly string[];
@@ -3582,6 +3600,8 @@ export interface SiteSummarySheetSpec {
   readonly carbon?: SiteSummaryCarbonSpec;
   /** Optional side-by-side design option comparison (1 to 3 options beside baseline), either a checks.compareOptions result or its inputs. */
   readonly options?: SiteSummaryOptionsSpec;
+  /** Optional design risk block from checks.riskReport (true, options, or pre-computed RiskReport). Counts and densities side by side; no composite score. */
+  readonly risk?: SiteSummaryRiskSpec;
   /** Display unit system ("imperial" default, or "metric"). */
   readonly units?: SiteSummaryUnits;
   /** When true, update an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. */
@@ -15401,6 +15421,8 @@ export interface GroupedLintReport {
 }
 export type RiskSource = "clashes" | "questions:open" | "ruleset:default" | "ruleset:coordination" | "ruleset:documents" | "ruleset:issue" | "ruleset:constructability";
 export interface RiskReportSpec {
+  /** Rank all locations before applying maxBuckets. Defaults to count. */
+  readonly orderBy?: "count" | "density";
   /** Default ["clashes", "questions:open"]. "clashes" is the coordination check; "ruleset:<name>" one lint rule set. */
   readonly sources?: readonly RiskSource[];
   /** "room" (default: the room or space a finding is in, else its level) or "level". */
@@ -15451,13 +15473,14 @@ export interface RiskBucket {
   readonly changedIds?: readonly string[];
 }
 export interface RiskReport {
+  readonly orderBy?: "count" | "density";
   readonly bucket: "room" | "level";
   readonly units: "imperial" | "metric";
   readonly areaUnit: "sf" | "m²";
   readonly densityPer: "1,000 sf" | "100 m²";
   readonly sources: readonly RiskSource[];
   readonly totals: Readonly<Record<string, number>>;
-  /** Most findings first: a sort, not a score. */
+  /** Most findings first by default. Density ranks measurable locations first. */
   readonly buckets: readonly RiskBucket[];
   /** All locations with changes, including those below the ranked summary cutoff. Level-only changes have no room box. */
   readonly changeLocations?: readonly Pick<RiskBucket, "key" | "levelId" | "levelName" | "roomId" | "roomNumber" | "changedBoundsMm">[];

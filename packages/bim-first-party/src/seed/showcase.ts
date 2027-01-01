@@ -315,6 +315,7 @@ import { showcaseComposition, showcaseCompositionMoves } from "./showcase-compos
 import { showcaseSharedOnlySheet } from "./showcase-shared-only";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseSillFromLevel } from "./showcase-sill-from-level";
+import { EXCLUDE_OPENING_MARKS, showcaseOpeningMarks } from "./showcase-opening-marks";
 import { showcaseRoomLabels } from "./showcase-room-labels";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
@@ -4642,9 +4643,9 @@ function buildShowcase(modelId: string): ModelState {
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
       // The isolated framing studies' doors and windows (S-607) aren't the building's.
-      filters: [...DOOR_SCHEDULE.filters, { path: "group_id", op: "not_equals", value: PROPOSE_LAYOUT.groupId }, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_RECESSES],
+      filters: [...DOOR_SCHEDULE.filters, { path: "group_id", op: "not_equals", value: PROPOSE_LAYOUT.groupId }, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_RECESSES, EXCLUDE_OPENING_MARKS],
     } } },
-    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
+    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_OPENING_MARKS] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
       display: { ...WALL_TYPES_SCHEDULE.display, textSizeMm: 2.15 },
@@ -9747,6 +9748,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1162: sills on a wall that starts below its level, one given from the level and one from the wall's base.
   m = runCmds(m, showcaseSillFromLevel());
+  // A-1190: one wall's door and window marks as printed, and staggered with one hidden.
+  m = runCmds(m, showcaseOpeningMarks());
   // A-1191: two rooms on four plans, labelled in each format.
   m = runCmds(m, showcaseRoomLabels());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
