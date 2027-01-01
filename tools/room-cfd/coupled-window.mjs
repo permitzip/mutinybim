@@ -249,7 +249,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
             humidityLoads && [...humidityLoads,latentW],returnLoads && [...returnLoads,transfers.watts]);
           envelope = checkPrefix(parent,run,accepted);
           if (humidityLoads) checkMoistureResponse(predictor,envelope,
-            model.Zone[liveHVAC.zone].volume ?? dimensionsM.reduce((v,n)=>v*n,1));
+            model.Zone[liveHVAC.zone].volume ?? dimensionsM.reduce((v,n)=>v*n,1),accepted);
           // Even a converged replay can lie just beyond the measured bracket.
           if (liveHVAC && jets && envelope.hvac.massFlowKgS>0) jetAtFlow(jets,referenceFlowM3s(envelope.hvac.massFlowKgS));
           if (imposed && !(Math.abs((mixed ? envelope.openingW : envelope.terminalW)-terminalW)<=1e-6)) throw Error("Terminal heat was not applied.");

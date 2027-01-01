@@ -1,7 +1,7 @@
 import { canonicalJson, mountPoint, partBaseMm, partToWorld, sha256HexOf, type ModelState, type PartInstance, type Vec3 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 import type { MoveLink } from "./linked-bounds";
-import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, readFor, ROUNDING_OF_MOVES, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, within, type Body, type MoveAnswer, type MovePrefix, type OrderScene } from "./moves";
+import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, readFor, type refusal, ROUNDING_OF_MOVES, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, within, type Body, type MoveAnswer, type MovePrefix, type OrderScene } from "./moves";
 import type { RigidMove } from "./rigid-move";
 import { slideRoundoff } from "./slide-contact";
 import { sweepTurn, turnsAway } from "./turn-contact";
@@ -20,7 +20,8 @@ export interface TurnMove {
 export interface TurnBracket {
   loDeg: number; hiDeg: number; widthDeg: number;
 }
-export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "coverage" | "basis" | "unresolved"> {
+  state: Exclude<MoveAnswer["state"], "seated">;
   kind: "turn";
   contacts: (TurnBracket & { partId: string; obstacleId: string; atDeg: number; overlapMm: number })[];
   /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
@@ -64,14 +65,15 @@ function ringOf(c: Convex, about: P3): Ring {
   return { inner, outer: Math.max(...at.map(([x, y]) => Math.hypot(x, y))), low: min.z, high: max.z };
 }
 
+export const refusedTurn = ({ answer, evidence, prefix }: ReturnType<typeof refusal>): TurnMoveAnswer => ({
+  ...answer, kind: "turn", firstContactDeg: null, minimumClearance: null,
+  unresolvedEvidence: evidence.map(e => ({ ...e, travelDeg: 0 })), prefix: { ...prefix, travelDeg: 0 },
+});
+
 /** An enclosing shape can shorten the proven turn. It never proves a hit or a measured gap. */
 export function checkTurnMove(model: ModelState, request: TurnMove, links: readonly MoveLink[], order?: OrderScene): TurnMoveAnswer {
   const result = motionSnapshot(model, request, "turn");
-  if (result.spec === null) return {
-    ...result.answer, kind: "turn", firstContactDeg: null, minimumClearance: null,
-    unresolvedEvidence: [{ ...result.evidence, travelDeg: 0 }],
-    prefix: { ...result.prefix, travelDeg: 0 },
-  };
+  if (result.spec === null) return refusedTurn(result);
   const { spec } = result;
   const element = model.elements[spec.partId];
   const part = element?.kind === "part" ? element : undefined;

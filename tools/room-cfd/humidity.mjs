@@ -34,6 +34,7 @@ const state = (temperatureK,humidityRatioKgPerKg,barometricPressurePa) =>
 // EnergyPlus uses vapor enthalpy (PsyHgAirFnWTdb) in its zone moisture
 // equation, J / kg of water, consistent with the mechanical equipment.
 const vaporJkg = airK=>2500940+1858.95*(airK-273.15);
+const zoneWaterKg = (loop,h)=>loop.supplyWaterKg-loop.dryKg*h.humidityRatio;
 
 export function checkHumidity(step,expected) {
   if (expected===undefined && step.humidity===undefined) return;
@@ -55,7 +56,7 @@ export function checkHumidity(step,expected) {
         Math.max(r.supplyWaterKg,r.returnWaterKg)>0.2*r.dryKg+1e-8) {
       throw Error("Check moisture transport on each serving air handler.");
     }
-    net += r.supplyWaterKg-r.dryKg*h.humidityRatio;
+    net += zoneWaterKg(r,h);
   }
   if (!(Math.abs(net/step.durationS-h.mechanicalWaterKgS)<1e-10)) throw Error("Inconsistent mechanical moisture.");
 }
@@ -88,11 +89,15 @@ export function openingLatentW(air,envelope,durationS) {
 // Default third-order EnergyPlus zone balance. Subtract two replays with
 // the same accepted history to eliminate all three inaccessible warmup
 // states. Use each replay's temperature, density and native HVAC delivery.
-export function checkMoistureResponse(predictor,envelope,volumeM3) {
+export function checkMoistureResponse(predictor,envelope,volumeM3,accepted=[]) {
   const dt = envelope.durationS;
-  if (!(volumeM3>0 && Number.isFinite(volumeM3)) || predictor.durationS!==dt ||
+  const prior = accepted.slice(-3);
+  if (!(volumeM3>0 && Number.isFinite(volumeM3)) || !(dt>0 && Number.isFinite(dt)) ||
+      predictor.durationS!==dt ||
       predictor.index!==envelope.index || predictor.environment!==envelope.environment ||
-      predictor.humidity.systemSteps!==1 || envelope.humidity.systemSteps!==1) {
+      predictor.humidity.systemSteps!==1 || envelope.humidity.systemSteps!==1 ||
+      prior.some((s,i)=>s.durationS!==dt || s.environment!==envelope.environment ||
+        s.index!==envelope.index-prior.length+i || s.humidity?.systemSteps!==1)) {
     throw Error("Use the same zone clock and one HVAC step per moisture interval.");
   }
   function source(step) {
@@ -101,7 +106,15 @@ export function checkMoistureResponse(predictor,envelope,volumeM3) {
     const hg = vaporJkg(step.airK);
     const net = h.mechanicalWaterKgS+(h.internalLatentW+h.openingLatentW)/hg;
     const gross = Math.abs(h.mechanicalWaterKgS)+(Math.abs(h.internalLatentW)+Math.abs(h.openingLatentW))/hg;
-    return {rate:net/kg,tolerance:Math.max(0.05/hg,0.01*gross)/kg};
+    const rate = net/kg, tolerance = Math.max(0.05/hg,0.01*gross)/kg;
+    // From interval four onward we can also check the absolute third-order
+    // balance. Subtraction alone hides a bias shared by both replays.
+    if (prior.length===3) {
+      const [oldest,middle,last] = prior.map(s=>s.humidity.humidityRatio);
+      const stored = (11*h.humidityRatio-18*last+9*middle-2*oldest)/(6*dt);
+      if (!(Math.abs(stored-rate)<=tolerance)) throw Error("Check absolute zone moisture storage.");
+    }
+    return {rate,tolerance};
   }
   const before = source(predictor), after = source(envelope);
   const change = (envelope.humidity.humidityRatio-predictor.humidity.humidityRatio)*11/(6*dt);
@@ -111,21 +124,36 @@ export function checkMoistureResponse(predictor,envelope,volumeM3) {
 }
 
 export function humiditySensitivity(a,b) {
-  if (!a.humidity && !b.humidity) return 0;
+  return humidityDifferences(a,b).fraction;
+}
+
+// Keep the limiting physical quantity and both signed readings available
+// for a private diagnostic without exporting handler or model identities.
+export function humidityDifferences(a,b) {
+  if (!a.humidity && !b.humidity) return {fraction:0};
   const x = humidityReport.parse(a.humidity), y = humidityReport.parse(b.humidity);
-  const delta = (p,q,min)=>Math.abs(p-q)/Math.max(min,Math.abs(q));
-  if (x.airLoops.length!==y.airLoops.length || a.durationS!==b.durationS) throw Error("Moisture paths changed.");
+  if (x.airLoops.length!==y.airLoops.length || a.durationS!==b.durationS ||
+      !(b.durationS>0 && Number.isFinite(b.durationS))) throw Error("Moisture paths changed.");
+  let peak = {fraction:0};
+  const compare = (quantity,first,refined,min)=>{
+    const fraction = Math.abs(first-refined)/Math.max(min,Math.abs(refined));
+    if (!Number.isFinite(fraction)) throw Error("Invalid moisture comparison.");
+    if (fraction>peak.fraction) peak = {fraction,quantity,first,refined};
+  };
   const floor = 0.05/vaporJkg(b.airK);
-  let fraction = Math.max(delta(x.humidityRatio,y.humidityRatio,1e-5),
-    delta(x.relativeHumidityPct,y.relativeHumidityPct,0.1),
-    delta(x.openingLatentW,y.openingLatentW,0.05),delta(x.internalLatentW,y.internalLatentW,0.05),
-    delta(x.mechanicalWaterKgS,y.mechanicalWaterKgS,floor));
+  compare("humidityRatio",x.humidityRatio,y.humidityRatio,1e-5);
+  compare("relativeHumidityPct",x.relativeHumidityPct,y.relativeHumidityPct,0.1);
+  compare("openingLatentW",x.openingLatentW,y.openingLatentW,0.05);
+  compare("internalLatentW",x.internalLatentW,y.internalLatentW,0.05);
+  compare("mechanicalWaterKgS",x.mechanicalWaterKgS,y.mechanicalWaterKgS,floor);
   for (const [i,r] of x.airLoops.entries()) {
     const s = y.airLoops[i];
     if (r.handlerId!==s.handlerId) throw Error("Moisture paths changed.");
-    for (const k of ["supplyWaterKg","returnWaterKg"]) fraction = Math.max(fraction,delta(r[k],s[k],floor*b.durationS));
+    for (const k of ["supplyWaterKg","returnWaterKg"]) compare(k,r[k],s[k],floor*b.durationS);
+    // Check each signed contribution before opposite shifts can cancel.
+    compare("handlerWaterKgS",zoneWaterKg(r,x)/a.durationS,zoneWaterKg(s,y)/b.durationS,floor);
   }
-  return fraction;
+  return peak;
 }
 
 export function humiditySummary(steps) {
