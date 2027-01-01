@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ancestorsOf,
+  elementValues,
   elementsOfKind,
   isReadonlyArray,
   isLiveElement,
@@ -18,7 +19,7 @@ import {
   type Vec2,
   type Zone,
 } from "@permitzip/bim-kernel";
-import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { activePackSet, defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
@@ -1706,20 +1707,25 @@ export const SITE_STATISTICS_CALC = defineCalc({
 
 // ── Registered LINT_RULE_POINT: Zoning, Setbacks, Easements & Parking/ADA ────
 
-/** What `work` gives for a model, worked out once for each revision. A draft still being written is never remembered. */
-function oncePerRevision<T>(work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
-  const known = new WeakMap<ModelState["elements"], { readonly value: T }>();
+/**
+ * What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors.
+ * A preview of an edit can still be written to, so it also has to hold the same records as before.
+ */
+function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
   return (model) => {
-    const held = known.get(model.elements) ?? { value: work(model) };
-    if (recordSlots(model.elements)) known.set(model.elements, held);
-    return held.value;
+    const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<ModelState["elements"], { readonly value: T; readonly records: readonly BimElement[] }>());
+    const records = recordSlots(elements) ? [] : elementValues(elements), held = known.get(elements);
+    if (held?.records.length === records.length && held.records.every((record, i) => record === records[i])) return held.value;
+    const value = work(model);
+    known.set(elements, { value, records });
+    return value;
   };
 }
 
 /** With the limits stored in the model. A check or a schedule asks for them for every zone. */
-export const cachedSiteStats = oncePerRevision((model) => evaluateSiteStatistics(model));
+export const cachedSiteStats = oncePerRevision("civil.siteStats", (model) => evaluateSiteStatistics(model));
 /** A check asks for it for every vehicle path. */
-export const cachedBuildingGeometry = oncePerRevision((model) => discoverBuildingGeometry(model));
+export const cachedBuildingGeometry = oncePerRevision("civil.buildingGeometry", (model) => discoverBuildingGeometry(model));
 
 /** What the site statistics read: also what can be over a slab, and the types and materials that decide whether it is. */
 export const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "space", "level", "part", "ceiling", "component", "space_separator", "element_type", "part_type", "service_catalog"] as const;

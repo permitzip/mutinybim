@@ -4,9 +4,9 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, fieldProviderRegistry, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, asElementId, commandSchema, draftElements, executeCommand, fieldProviderRegistry, slabClassMeasureRule, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
-import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
 import { buildingSlabs, mayLieWithin } from "../src/building-floors";
 import { SITE_LINT_READS } from "../src/site-zoning";
@@ -2358,14 +2358,39 @@ function subdivision(easements: number): ModelState {
 /** Each row or path asks for the same site totals. They take a while to work out with a damaged record, and that has to happen once. */
 it("works the site totals out once for an easement schedule and for all vehicle paths", () => {
   const model = subdivision(56), timed = <T,>(read: () => T): T => { const start = performance.now(), found = read(); expect(performance.now() - start).toBeLessThan(10_000); return found; };
-  const column = SITE_EASEMENT_SCHEDULE.columns.find((c) => "path" in c && c.path === "civil.easement_status");
-  const states = timed(() => withPackSet(SET, () => openEasements(model).rows().values.get(column?.id ?? "")?.values ?? []));
+  const states = timed(() => withPackSet(SET, () => easementStatus(openEasements(model)))) ?? [];
   expect(states).toHaveLength(56);
   for (const state of ["CLEAR", "CHECK SCOPE", "CONFLICT (1)"]) expect(states).toContain(state);
+  // What a command gives back is a preview of the edit, not a stored revision.
   const driven = drawRoute(model, [-58_000, -45_000], [58_000, -45_000]), drive = driven.elements["drive"];
+  expect(timed(() => withPackSet(SET, () => easementStatus(openEasements(driven))))).toEqual(states);
+  const again = drawRoute(model, [-58_000, -45_000], [58_000, -45_000]);
+  expect(timed(() => runPackLint(again, SET)).filter((f) => f.rule === "civil.easement_building_conflict")).toHaveLength(states.filter((state) => String(state).startsWith("CONFLICT")).length);
   const paths = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`drive${i}`, { ...drive, id: `drive${i}` }]));
   expect(timed(() => routeFindings({ ...driven, elements: Object.assign({ ...driven.elements }, paths) }))).toHaveLength(41);
 }, 120_000);
+
+it("reads the site again when an add-on says a slab is no floor, or a preview is written to", () => {
+  const plan = drawRoute(smallLot(slab("pool", [0, 0], [10_000, 5_000]), slab("home", [0, 20_000], [10_000, 25_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000])), [-5_000, 2_500], [15_000, 2_500]);
+  const rule = slabClassMeasureRule({ classId: "fixture.pool", label: "Pool", primary: "volume", countsAsFloorArea: false });
+  const withRule = PackSet.create([CIVIL_PACK, definePack({ id: "fixture", name: "Test", version: "1.0.0", kernel: "^1.8.0" }, [contribute(MEASURE_RULE_POINT, [rule])])]);
+  const stored = (): ModelState => ({ ...plan, elements: Object.assign({ ...plan.elements }, { pool: { ...plan.elements["pool"], classId: "fixture.pool", classSource: undefined } }) });
+  const read = (model: ModelState, set: PackSet) => {
+    const rules = runPackLint(model, set).map((f) => f.rule);
+    return [withPackSet(set, () => easementStatus(openEasements(model))), rules.includes("civil.easement_building_conflict"), rules.includes("civil.swept_path_conflict")];
+  };
+  const floor = [["CONFLICT (1)"], true, true], none = [["CLEAR"], false, false];
+  for (const order of [[SET, withRule, SET], [withRule, SET, withRule]]) {
+    const model = stored();
+    expect(order.map((set) => read(model, set))).toEqual(order.map((set) => set === SET ? floor : none));
+  }
+  const preview = { ...plan, elements: draftElements(plan.elements) };
+  expect(withPackSet(SET, () => easementStatus(openEasements(preview)))).toEqual(["CONFLICT (1)"]);
+  const { ease } = plan.elements;
+  if (ease?.kind !== "zone") throw new Error("no easement");
+  preview.elements["ease"] = { ...ease, bounds: { ...ease.bounds, outline: box([1_000, 10_000], [2_000, 11_000]) } } as typeof ease;
+  expect(withPackSet(SET, () => easementStatus(openEasements(preview)))).toEqual(["CLEAR"]);
+});
 
 it("counts two easements that were stored with one id", () => {
   const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
