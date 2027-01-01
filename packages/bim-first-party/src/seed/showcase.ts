@@ -326,6 +326,7 @@ import { showcaseCurtainWallPanels } from "./showcase-curtain-wall-panels";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
 import { EXCLUDE_TAG_AUDIT, showcaseTagAudit } from "./showcase-tag-audit";
 import { showcaseSetProof } from "./showcase-set-proof";
+import { EXCLUDE_SCHEDULE_REVIEW, showcaseScheduleReview } from "./showcase-schedule-review";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases, showcaseRenovationPrice } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
@@ -4643,7 +4644,7 @@ function buildShowcase(modelId: string): ModelState {
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
       // The isolated framing studies' doors and windows (S-607) aren't the building's.
-      filters: [...DOOR_SCHEDULE.filters, { path: "group_id", op: "not_equals", value: PROPOSE_LAYOUT.groupId }, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_RECESSES, EXCLUDE_OPENING_MARKS],
+      filters: [...DOOR_SCHEDULE.filters, { path: "group_id", op: "not_equals", value: PROPOSE_LAYOUT.groupId }, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_SCHEDULE_REVIEW, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_RECESSES, EXCLUDE_OPENING_MARKS],
     } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_OPENING_MARKS] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
@@ -6699,6 +6700,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseTagAudit(m, runCmds));
   // G-036: set-mode Print Proof and the drawing index check (#2149), read over its own sheet.
   m = runCmds(m, showcaseSetProof(m, runCmds));
+  // G-038: printed schedule cells held against the model (#2149), read over its own sheet.
+  m = runCmds(m, showcaseScheduleReview(m, runCmds));
 
   // Structural S-504: precast connection details drawn with the Structural add-on's parametric detail components
   m = appendShowcasePrecastDetails(m);

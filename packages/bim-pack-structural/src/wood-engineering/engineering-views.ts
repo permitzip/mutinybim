@@ -60,6 +60,7 @@ export function woodEngineeringSheet(model: ModelState, request: CalcSheetBuildR
         { title: "Truss members", headers: ["Member", "Size", "Pull", "Push", metric ? "Moment" : "Moment, lb-ft"], rows: truss.members.slice(0, 40).map((m) => [print(m.label), print(m.size), lb(m.tensionLb), lb(m.compressionLb), metric ? metricText(measure(m.momentLbIn / 12_000, "kip·ft")) : String(Math.round(m.momentLbIn / 12))]) },
         { title: "Reactions by load case, unfactored (down positive)", headers: ["Load set", "Joint", "Case", "Down", "Sideways"], rows: truss.reactions.slice(0, 40).map((x) => [print(x.set), x.joint, x.case, lb(x.downLb), Math.abs(x.rightLb) > 0.5 ? lb(x.rightLb) : "-"]) },
         { title: "Greatest at each support, combined", headers: ["Joint", "Down", "Up", "Sideways"], rows: truss.supports.map((x) => [x.joint, lb(x.downLb), lb(x.upLb), lb(x.sidewaysLb)]) },
+        ...(truss.restraints.length ? [{ title: "Held sideways by bracing, designed apart", headers: ["Member", "Rows", "No further apart than", "Push in the member", "Force on each row"], rows: truss.restraints.slice(0, 40).map((x) => [print(x.member), String(x.rows), length(x.unbracedIn), lb(x.compressionLb), x.forceLb === null ? "not stated" : lb(x.forceLb)]) }] : []),
       ] : []),
       ...(fabrication ? [
         { title: "Fabrication handoff", headers: ["Item", "Value"], rows: [

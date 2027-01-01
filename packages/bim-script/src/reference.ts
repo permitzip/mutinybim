@@ -1070,7 +1070,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodEngineering",
-    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
+    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
     topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "residential"],
     signature: "checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo",
     example: kitExampleSource("wood-engineering-checks"),
@@ -3355,6 +3355,15 @@ export interface ProofSetReport {
   readonly findings: readonly SetProofFinding[];
   readonly totalFindings: number;
 }
+export type ScheduleReviewKind = "not_printed" | "differs_from_type" | "not_stored" | "empty_column";
+export interface ReviewSchedulesReport {
+  /** Cells per schedule: checked against a stored value, agreeing with it, unchecked (nothing to hold them against), and blank with nothing stored. */
+  readonly schedules: readonly { readonly scheduleId: string; readonly scheduleName: string; readonly rows: number; readonly checked: number; readonly agree: number; readonly unchecked: number; readonly blank: number }[];
+  readonly counts: Readonly<Record<ScheduleReviewKind, number>>;
+  /** printed and stored are "" for a blank cell and for nothing stored. */
+  readonly findings: readonly { readonly kind: ScheduleReviewKind; readonly scheduleId: string; readonly scheduleName: string; readonly column: string; readonly path: string; readonly elementIds: readonly string[]; readonly printed: string; readonly stored: string; readonly message: string }[];
+  readonly totalFindings: number;
+}
 /** One line of a drawing index. A line with no title or revision is not compared on it. */
 export interface SheetIndexEntry { readonly number: string; readonly title?: string; readonly revision?: string }
 export type SheetIndexFindingKind = "not_in_set" | "not_in_index" | "title_differs" | "revision_differs" | "number_format";
@@ -4003,6 +4012,57 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type FirePumpNfpa20Status = "PASS" | "FAIL";
+export type FirePumpNfpa20DriverType = "electric" | "diesel";
+export type FirePumpNfpa20SuctionSource = "direct" | "flow_test";
+export type FirePumpNfpa20RatedFlowGpm = 25 | 50 | 100 | 150 | 200 | 250 | 300 | 400 | 450 | 500 | 750 | 1000 | 1250 | 1500 | 2000 | 2500 | 3000 | 3500 | 4000 | 4500 | 5000;
+export interface FirePumpNfpa20FlowTestSpec { readonly static_psi: number; readonly residual_psi: number; readonly test_flow_gpm: number }
+export interface FirePumpNfpa20Spec {
+  readonly mark?: string; readonly demand_flow_gpm: number; readonly demand_pressure_psi: number;
+  readonly suction_static_psi?: number; readonly suction_residual_psi?: number; readonly flow_test?: FirePumpNfpa20FlowTestSpec;
+  readonly rated_flow_gpm?: FirePumpNfpa20RatedFlowGpm; readonly rated_pressure_psi?: number; readonly max_operating_pct?: number;
+  readonly churn_factor?: number; readonly overload_factor?: number; readonly churn_pressure_psi?: number; readonly overload_pressure_psi?: number;
+  readonly component_rating_psi?: number; readonly min_suction_150_psi?: number; readonly suction_pipe_in?: number;
+  readonly driver_type?: FirePumpNfpa20DriverType; readonly driver_hp?: number;
+  readonly pump_efficiency_rated?: number; readonly pump_efficiency_overload?: number;
+  readonly service_factor?: number; readonly voltage_v?: number; readonly motor_efficiency?: number; readonly power_factor?: number; readonly lra_multiplier?: number;
+  readonly elevation_ft?: number; readonly ambient_temp_f?: number; readonly fire_pump_start_offset_psi?: number;
+}
+export interface FirePumpNfpa20PipeTableRow {
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly suctionIn: number; readonly dischargeIn: number;
+  readonly reliefValveIn: number; readonly reliefDischargeIn: number; readonly meterDeviceIn: number;
+  readonly hoseValveCount: number; readonly hoseValveSizeIn: number; readonly testHeaderSupplyIn: number;
+}
+export interface FirePumpNfpa20CurveCoefficients { readonly a: number; readonly b: number; readonly c: number }
+export interface FirePumpNfpa20Result {
+  readonly mark: string | null; readonly status: FirePumpNfpa20Status; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly demandFlowGpm: number; readonly demandPressurePsi: number; readonly suctionSource: FirePumpNfpa20SuctionSource;
+  readonly suctionStaticPsi: number; readonly suctionResidualPsi: number; readonly suctionPressure150Psi: number;
+  readonly minSuction150Psi: number; readonly suctionPositiveOk: boolean; readonly netBoostRequiredPsi: number;
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly ratedFlowAutoSelected: boolean;
+  readonly operatingPct: number; readonly maxOperatingPct: number; readonly operatingPointOk: boolean; readonly operatingWithinTarget: boolean;
+  readonly ratedPressurePsi: number; readonly ratedPressureAutoSelected: boolean;
+  readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
+  readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
+  readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
+  readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
+  readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
+  readonly bhpAt100: number; readonly bhpAt150: number; readonly bhpPeak: number; readonly peakBhpPoint: "100%" | "150%";
+  readonly requiredDriverHp: number; readonly selectedDriverHp: number; readonly driverHpAutoSelected: boolean; readonly driverCapacityOk: boolean;
+  readonly serviceFactor: number | null; readonly voltageV: number | null; readonly motorEfficiency: number | null;
+  readonly powerFactor: number | null; readonly lraMultiplier: number | null;
+  readonly fullLoadAmps: number | null; readonly lockedRotorAmps: number | null; readonly minFeederAmpacityA: number | null;
+  readonly elevationFt: number | null; readonly ambientTempF: number | null;
+  readonly elevationDeratePct: number | null; readonly temperatureDeratePct: number | null; readonly totalDeratePct: number | null; readonly dieselDerateFactor: number | null;
+  readonly fuelUsableGal: number | null; readonly fuelExpansionGal: number | null; readonly fuelSumpGal: number | null; readonly minFuelTankGal: number | null;
+  readonly tableRow: FirePumpNfpa20PipeTableRow; readonly selectedSuctionPipeIn: number; readonly suctionPipeIdIn: number;
+  readonly suctionVelocity150Fps: number; readonly suctionSizeOk: boolean; readonly suctionVelocityOk: boolean;
+  readonly jockeyFlowGpm: number; readonly jockeyHeadPsi: number; readonly jockeyStopPsi: number; readonly jockeyStartPsi: number;
+  readonly firePumpStartPsi: number; readonly firePumpStartOffsetPsi: number; readonly firePumpStartMarginPsi: number;
+}
+export interface FirePumpNfpa20CheckResult { readonly calc: "plumbing.fire_pump_nfpa20"; readonly status: FirePumpNfpa20Status; readonly detail: FirePumpNfpa20Result; readonly calculation: RunResult }
+export interface FirePumpNfpa20BlockResult { readonly template: "plumbing.fire_pump_nfpa20"; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
@@ -17049,6 +17109,236 @@ export interface OutfallReport {
   readonly ok: boolean; readonly outfalls: readonly OutfallAuditSummary[]; readonly totalBranches: number;
   readonly findingCount: number; readonly findings: readonly OutfallReportFinding[]; readonly issues: readonly string[];
 }
+export type WaterHeaterBuildingType = "apartment" | "club" | "gymnasium" | "hospital" | "hotel" | "industrial" | "office" | "school" | "restaurant_full" | "restaurant_fast";
+export type WaterHeaterFixtureType = "lavatory_private" | "lavatory_public" | "shower" | "kitchen_sink" | "pantry_sink" | "service_sink" | "mop_basin" | "dishwasher" | "clothes_washer" | "bathtub" | "foot_basin" | "pot_sink" | "pre_rinse_spray" | "custom";
+export type WaterHeaterFuelType = "gas_condensing" | "gas_non_condensing" | "electric_resistance" | "heat_pump" | "steam_or_boiler_indirect";
+export type WaterHeaterRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type WaterHeaterDemandMode = "fixture_count" | "direct_peak" | "demand_profile";
+export type WaterHeaterSizingMode = "balanced" | "fixed_storage" | "fixed_recovery";
+export interface WaterHeaterFixtureSpec {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly quantity: number;
+  readonly label?: string;
+  readonly gphEach?: number;
+}
+export interface WaterHeaterDemandIntervalSpec {
+  readonly label?: string;
+  readonly durationHours: number;
+  readonly demandGph: number;
+}
+export interface WaterHeaterProposedSpec {
+  readonly storageGal?: number;
+  readonly recoveryGph?: number;
+  readonly inputMbh?: number;
+  readonly inputKw?: number;
+}
+export interface WaterHeaterSizingSpec {
+  readonly buildingType?: WaterHeaterBuildingType;
+  readonly fixtures?: readonly WaterHeaterFixtureSpec[];
+  readonly peakDemandGph?: number;
+  readonly demandProfile?: readonly WaterHeaterDemandIntervalSpec[];
+  readonly durationHours?: number;
+  readonly demandFactor?: number;
+  readonly storageFactor?: number;
+  readonly usableStorageFraction?: number;
+  readonly storageTankGal?: number;
+  readonly heaterRecoveryGph?: number;
+  readonly coldWaterTempF?: number;
+  readonly storageTempF?: number;
+  readonly deliveryTempF?: number;
+  readonly recirculationLossBtuh?: number;
+  readonly standbyLossBtuh?: number;
+  readonly standbyLossPct?: number;
+  readonly fuelType?: WaterHeaterFuelType;
+  readonly efficiency?: number;
+  readonly cop?: number;
+  readonly gasHeatingValueBtuPerCf?: number;
+  readonly voltageV?: number;
+  readonly phase?: 1 | 3;
+  readonly powerFactor?: number;
+  readonly redundancy?: WaterHeaterRedundancy;
+  readonly activeUnits?: number;
+  readonly proposed?: WaterHeaterProposedSpec;
+}
+export interface WaterHeaterFixtureLine {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly label: string;
+  readonly quantity: number;
+  readonly gphEach: number;
+  readonly gphTotal: number;
+  readonly source: "ashrae_table_7" | "user_override";
+}
+export interface WaterHeaterProfileIntervalResult {
+  readonly index: number;
+  readonly label: string;
+  readonly durationHours: number;
+  readonly rawDemandGph: number;
+  readonly storageDemandGph: number;
+  readonly storageVolumeGal: number;
+}
+export interface WaterHeaterRedundancyBreakdown {
+  readonly arrangement: WaterHeaterRedundancy;
+  readonly totalUnits: number;
+  readonly activeUnits: number;
+  readonly standbyUnits: number;
+  readonly perUnitShare: number;
+  readonly totalInstalledFactor: number;
+  readonly firmCapacityPct: number;
+  readonly perUnitRecoveryGph: number;
+  readonly perUnitStorageGal: number;
+  readonly perUnitOutputMbh: number;
+  readonly perUnitInputMbh: number;
+  readonly perUnitInputKw: number;
+  readonly perUnitGasCfh: number | null;
+  readonly perUnitElectricAmps: number | null;
+  readonly totalInstalledInputMbh: number;
+  readonly totalInstalledInputKw: number;
+}
+export interface WaterHeaterProposedCheck {
+  readonly proposedStorageGal: number | null;
+  readonly proposedUsableStorageGal: number | null;
+  readonly proposedRecoveryGph: number | null;
+  readonly proposedRecoveryDerivedFromInput: boolean;
+  readonly proposedInputMbh: number | null;
+  readonly proposedInputKw: number | null;
+  readonly proposedFirstHourGal: number | null;
+  readonly proposedPeakPeriodDeliveryGal: number | null;
+  readonly requiredPeakPeriodDemandGal: number;
+  readonly firstHourUtilization: number | null;
+  readonly firstHourPass: boolean | null;
+  readonly recoveryUtilization: number | null;
+  readonly recoveryPass: boolean | null;
+  readonly storageUtilization: number | null;
+  readonly storagePass: boolean | null;
+  readonly inputUtilization: number | null;
+  readonly inputPass: boolean | null;
+  readonly pass: boolean;
+}
+export interface WaterHeaterSizingResult {
+  readonly demandMode: WaterHeaterDemandMode;
+  readonly sizingMode: WaterHeaterSizingMode;
+  readonly buildingType: WaterHeaterBuildingType | null;
+  readonly buildingLabel: string | null;
+  readonly fixtures: readonly WaterHeaterFixtureLine[];
+  readonly demandProfile: readonly WaterHeaterProfileIntervalResult[];
+  readonly governingWindowLabel: string;
+  readonly durationHours: number;
+  readonly grossDemandGph: number;
+  readonly demandFactor: number;
+  readonly demandFactorSource: string;
+  readonly storageFactor: number | null;
+  readonly storageFactorSource: string | null;
+  readonly probableMaxDemandGph: number;
+  readonly coldWaterTempF: number;
+  readonly storageTempF: number;
+  readonly deliveryTempF: number | null;
+  readonly tempRiseF: number;
+  readonly hotWaterFraction: number;
+  readonly storageDemandGph: number;
+  readonly usableStorageFraction: number;
+  readonly requiredStorageGal: number;
+  readonly usableStorageGal: number;
+  readonly requiredRecoveryGph: number;
+  readonly firstHourDeliveryGal: number;
+  readonly recoveryOutputBtuh: number;
+  readonly recirculationLossBtuh: number;
+  readonly standbyLossBtuh: number;
+  readonly standbyLossPct: number | null;
+  readonly totalOutputBtuh: number;
+  readonly totalOutputMbh: number;
+  readonly totalOutputKw: number;
+  readonly fuelType: WaterHeaterFuelType;
+  readonly fuelLabel: string;
+  readonly efficiencyOrCop: number;
+  readonly isHeatPumpCop: boolean;
+  readonly factorSource: string;
+  readonly totalInputBtuh: number;
+  readonly totalInputMbh: number;
+  readonly totalInputKw: number;
+  readonly gasHeatingValueBtuPerCf: number;
+  readonly gasInputCfh: number | null;
+  readonly voltageV: number | null;
+  readonly phase: 1 | 3 | null;
+  readonly powerFactor: number | null;
+  readonly electricAmps: number | null;
+  readonly redundancy: WaterHeaterRedundancyBreakdown;
+  readonly proposedCheck: WaterHeaterProposedCheck | null;
+  readonly pass: boolean | null;
+}
+export interface WaterHeaterSizingReport {
+  readonly calc: "plumbing.water_heater_sizing";
+  readonly pass: boolean | null;
+  readonly detail: WaterHeaterSizingResult;
+  readonly warnings: readonly string[];
+  readonly errors: readonly string[];
+  readonly calculation: RunResult;
+}
+export interface PlaceWaterHeaterSizingOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
+}
+export type MedgasServiceId = "oxygen" | "medical_air" | "nitrous_oxide" | "carbon_dioxide" | "nitrogen" | "instrument_air" | "medical_vacuum" | "wagd";
+export type MedgasTubeType = "type_l" | "type_k";
+export type MedgasSegmentRole = "main_or_branch" | "drop";
+export type MedgasSpaceType = "operating_room" | "icu_ccu" | "recovery_pacu" | "patient_room" | "emergency_trauma" | "exam_treatment";
+export type AstmB819NominalIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type MedgasServiceMode = "pressure" | "vacuum";
+export type MedgasStatus = "PASS" | "FAIL";
+export interface MedgasZoneSpec {
+  readonly label?: string; readonly space_type: MedgasSpaceType; readonly outlet_count: number;
+  readonly flow_per_outlet_lpm?: number; readonly flow_per_outlet_scfm?: number; readonly diversity_factor?: number;
+}
+export interface MedgasPipeSizingSpec {
+  readonly mark?: string; readonly service: MedgasServiceId; readonly tube_type?: MedgasTubeType; readonly segment_role?: MedgasSegmentRole;
+  readonly design_flow_scfm?: number; readonly zones?: readonly MedgasZoneSpec[];
+  readonly actual_length_ft?: number; readonly fitting_allowance_factor?: number; readonly equiv_length_ft?: number;
+  readonly operating_pressure_psig?: number; readonly operating_vacuum_in_hg?: number;
+  readonly allowable_loss_psi?: number; readonly allowable_loss_in_hg?: number; readonly max_velocity_fpm?: number;
+  readonly provided_nominal_in?: AstmB819NominalIn; readonly temperature_f?: number; readonly barometric_in_hg?: number;
+}
+export interface MedgasZoneSummary {
+  readonly label: string; readonly spaceType: MedgasSpaceType; readonly outletCount: number;
+  readonly flowPerOutletScfm: number; readonly flowPerOutletLpm: number; readonly connectedScfm: number;
+  readonly diversityFactor: number; readonly diversitySource: "override" | "aspe_schedule"; readonly designScfm: number;
+}
+export interface MedgasTubeCandidate {
+  readonly nominalIn: AstmB819NominalIn; readonly nominalLabel: string; readonly insideDiameterIn: number;
+  readonly velocityFpm: number; readonly reynolds: number; readonly frictionFactor: number;
+  readonly lossPsi: number; readonly lossInHg: number; readonly lossPrimary: number;
+  readonly lossUtilization: number; readonly velocityUtilization: number; readonly choked: boolean;
+  readonly meetsMinSize: boolean; readonly meetsLoss: boolean; readonly meetsVelocity: boolean; readonly compliant: boolean;
+}
+export interface MedgasPipeSizingDetail {
+  readonly mark: string | null; readonly service: MedgasServiceId; readonly serviceSymbol: string; readonly serviceLabel: string;
+  readonly mode: MedgasServiceMode; readonly colorCode: string; readonly operatingBandLabel: string;
+  readonly tubeType: MedgasTubeType; readonly segmentRole: MedgasSegmentRole;
+  readonly specificGravity: number; readonly dynamicViscosityCp: number; readonly temperatureF: number; readonly barometricInHg: number;
+  readonly operatingPressurePsig: number | null; readonly operatingVacuumInHg: number | null;
+  readonly operatingAbsPsia: number; readonly operatingAbsInHg: number; readonly operatingDensityLbFt3: number;
+  readonly allowableLossPsi: number | null; readonly allowableLossInHg: number | null; readonly allowableLossPrimary: number;
+  readonly lossUnit: "psi" | "inHg"; readonly maxVelocityFpm: number;
+  readonly minCodeNominalIn: AstmB819NominalIn; readonly minCodeNominalLabel: string;
+  readonly actualLengthFt: number | null; readonly fittingAllowanceFactor: number | null; readonly equivLengthFt: number;
+  readonly zones: readonly MedgasZoneSummary[]; readonly totalOutlets: number;
+  readonly connectedFlowScfm: number; readonly designFlowScfm: number; readonly effectiveDiversity: number; readonly designFlowAcfm: number;
+  readonly providedNominalIn: AstmB819NominalIn | null; readonly recommendedNominalIn: AstmB819NominalIn | null; readonly recommendedNominalLabel: string | null;
+  readonly evaluatedNominalIn: AstmB819NominalIn; readonly evaluatedNominalLabel: string; readonly insideDiameterIn: number;
+  readonly velocityFpm: number; readonly reynolds: number; readonly frictionFactor: number;
+  readonly lossPsi: number; readonly lossInHg: number; readonly lossPrimary: number;
+  readonly lossUtilization: number; readonly velocityUtilization: number;
+  readonly terminalPressurePsig: number | null; readonly terminalVacuumInHg: number | null;
+  readonly choked: boolean; readonly tubePressureRatingOk: boolean;
+  readonly meetsMinSize: boolean; readonly meetsLoss: boolean; readonly meetsVelocity: boolean;
+  readonly status: MedgasStatus; readonly failedChecks: readonly string[]; readonly candidates: readonly MedgasTubeCandidate[];
+}
+export interface MedgasPipeSizingResult {
+  readonly calc: "plumbing.medgas_pipe_sizing"; readonly status: MedgasStatus; readonly detail: MedgasPipeSizingDetail; readonly calculation: RunResult;
+}
+export interface MedgasPipeSizingBlockResult {
+  readonly template: "plumbing.medgas_pipe_sizing"; readonly options: Readonly<Record<string, string | number>>;
+}
 /** A row of the person's fixture table: from this occupant load up, this many of each group (wc, lavatory, or their own). */
 export interface FixtureTableRow { readonly fromOccupants: number; readonly required: Readonly<Record<string, number>> }
 /** occupantLoad: a number with occupantLoadSource, or "spaces" to sum stated occupants, counting sub-rooms in place of a split parent. table: rows and their source; the kit ships none. groups: connection types per group (defaults wc WC-FT/WC-FT-PRIV/WC-FV, lavatory LAV/HS). */
@@ -17215,6 +17505,120 @@ export interface IrrigationThrow {
 export type IrrigationFeed = "connected" | "other_valve" | "no_valve" | "loose" | "not_reached" | "not_checked";
 export type IrrigationUnknown = "flow" | "radius" | "arc" | "pressure" | "emitter_flow" | "emitter_spacing";
 
+export type RainwaterMonthName = "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun" | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec";
+export type RainwaterRoofSurface = "metal_standing_seam" | "membrane_tpo_epdm" | "asphalt_shingle" | "gravel_ballasted" | "green_roof";
+export interface RainwaterHarvestingSpec {
+  readonly catchment_area_sf: number;
+  readonly roof_surface?: RainwaterRoofSurface;
+  readonly runoff_coeff?: number;
+  readonly filter_efficiency?: number;
+  readonly first_flush_gal_per_1000sf?: number;
+  readonly storm_events_per_month?: number | readonly number[];
+  readonly monthly_rainfall_in: readonly number[];
+  readonly monthly_demand_gal?: readonly number[];
+  readonly toilet_urinal_gpd?: number;
+  readonly cooling_tower_makeup_gpd?: number;
+  readonly irrigation_monthly_gal?: readonly number[];
+  readonly operating_days_per_month?: number;
+  readonly cistern_capacity_gal?: number;
+  readonly drought_reserve_days?: number;
+  readonly usable_fraction?: number;
+  readonly initial_storage_fraction?: number;
+  readonly target_potable_offset_pct?: number;
+  readonly makeup_supply_gpm?: number;
+}
+export interface RainwaterMonthlyBalanceRow {
+  readonly month: RainwaterMonthName;
+  readonly rainfallIn: number;
+  readonly stormEvents: number;
+  readonly grossHarvestGal: number;
+  readonly firstFlushDivertedGal: number;
+  readonly inflowGal: number;
+  readonly demandGal: number;
+  readonly startStorageGal: number;
+  readonly rainwaterUsedGal: number;
+  readonly potableMakeupGal: number;
+  readonly overflowGal: number;
+  readonly endStorageGal: number;
+}
+export interface RainwaterComplianceNote {
+  readonly code: string;
+  readonly topic: string;
+  readonly requirement: string;
+}
+export interface RainwaterHarvestingDetail {
+  readonly catchmentAreaSf: number;
+  readonly roofSurface: RainwaterRoofSurface | null;
+  readonly roofSurfaceLabel: string;
+  readonly runoffCoeff: number;
+  readonly runoffCoeffSource: "explicit" | "roof_surface";
+  readonly filterEfficiency: number;
+  readonly firstFlushGalPer1000Sf: number;
+  readonly firstFlushGal: number;
+  readonly operatingDaysPerMonth: number;
+  readonly demandMode: "monthly_array" | "structured_end_uses";
+  readonly hasIndoorFlushing: boolean;
+  readonly hasCoolingTower: boolean;
+  readonly hasIrrigation: boolean;
+  readonly cisternSizingMode: "provided" | "auto_sized";
+  readonly providedCisternGal: number | null;
+  readonly droughtReserveDays: number;
+  readonly usableFraction: number;
+  readonly droughtReserveNetGal: number;
+  readonly massCurveNetGal: number;
+  readonly recommendedNetGal: number;
+  readonly recommendedCisternGal: number;
+  readonly activeCisternGal: number;
+  readonly usableStorageGal: number;
+  readonly initialStorageFraction: number;
+  readonly year1EndStorageGal: number;
+  readonly year2StartStorageGal: number;
+  readonly year2EndStorageGal: number;
+  readonly periodicStartStorageGal: number;
+  readonly periodicEndStorageGal: number;
+  readonly annualRainfallIn: number;
+  readonly annualGrossHarvestGal: number;
+  readonly annualFirstFlushDivertedGal: number;
+  readonly annualYieldGal: number;
+  readonly annualDemandGal: number;
+  readonly annualRainwaterUsedGal: number;
+  readonly annualPotableMakeupGal: number;
+  readonly annualOverflowGal: number;
+  readonly potableOffsetPct: number;
+  readonly captureEfficiencyPct: number;
+  readonly peakDeficitMonth: RainwaterMonthName | "None";
+  readonly peakDeficitGal: number;
+  readonly peakOverflowMonth: RainwaterMonthName | "None";
+  readonly peakOverflowGal: number;
+  readonly targetPotableOffsetPct: number | null;
+  readonly offsetTargetPass: boolean | null;
+  readonly peakMonthDemandGal: number;
+  readonly requiredMakeupGpm: number;
+  readonly makeupSupplyGpm: number | null;
+  readonly makeupSupplyPass: boolean | null;
+  readonly pass: boolean;
+  readonly months: readonly RainwaterMonthlyBalanceRow[];
+  readonly complianceNotes: readonly RainwaterComplianceNote[];
+}
+export interface RainwaterHarvestingResult {
+  readonly calc: "plumbing.rainwater_harvesting";
+  readonly pass: boolean;
+  readonly potableOffsetPct: number;
+  readonly captureEfficiencyPct: number;
+  readonly recommendedCisternGal: number;
+  readonly activeCisternGal: number;
+  readonly detail: RainwaterHarvestingDetail;
+  readonly calculation: RunResult;
+}
+export interface RainwaterHarvestingBlockSpec extends RainwaterHarvestingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface RainwaterHarvestingBlockOptions {
+  readonly template: "plumbing.rainwater_harvesting";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface WaterFlowTestSpec {
   readonly staticPsi: number; readonly residualPsi: number; readonly testGpm: number;
   readonly elevationFt?: number; readonly safetyMarginPsi?: number; readonly testedAt?: string; readonly location?: string;
@@ -17542,6 +17946,252 @@ export type IndirectWasteReview = {
   readonly outsideDiameter: Measure; readonly diameterSource: "catalog" | "supplied";
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
+
+export type ExpansionTankSystemMode = "potable_dhw" | "hydronic_closed";
+export type ExpansionTankFluid = "water" | "propylene_glycol" | "ethylene_glycol";
+export type ExpansionTankPipeMaterial = "steel" | "copper" | "none";
+export type ExpansionTankType = "diaphragm_bladder" | "plain_steel";
+export type ExpansionTankReliefStatus = "ok" | "tight_margin" | "fail" | "not_checked";
+export interface ExpansionTankSizingSpec {
+  readonly system_mode: ExpansionTankSystemMode;
+  readonly system_volume_gal?: number;
+  readonly heater_volume_gal?: number;
+  readonly piping_volume_gal?: number;
+  readonly fluid?: ExpansionTankFluid;
+  readonly glycol_pct?: number;
+  readonly t_min_f: number;
+  readonly t_max_f: number;
+  readonly pipe_material?: ExpansionTankPipeMaterial;
+  readonly tank_type?: ExpansionTankType;
+  readonly p_fill_psig?: number;
+  readonly p_max_psig: number;
+  readonly static_height_ft?: number;
+  readonly min_top_psig?: number;
+  readonly relief_valve_psig?: number;
+  readonly relief_elevation_diff_ft?: number;
+  readonly elevation_ft?: number;
+  readonly safety_factor_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly selected_acceptance_gal?: number;
+}
+export interface ExpansionTankSizingDetail {
+  readonly systemMode: ExpansionTankSystemMode;
+  readonly fluid: ExpansionTankFluid;
+  readonly glycolPct: number;
+  readonly pipeMaterial: ExpansionTankPipeMaterial;
+  readonly tankType: ExpansionTankType;
+  readonly systemVolumeGal: number;
+  readonly heaterVolumeGal: number | null;
+  readonly pipingVolumeGal: number | null;
+  readonly tMinF: number;
+  readonly tMaxF: number;
+  readonly deltaTF: number;
+  readonly densityMinLbFt3: number;
+  readonly densityMaxLbFt3: number;
+  readonly specificVolumeMinFt3Lb: number;
+  readonly specificVolumeMaxFt3Lb: number;
+  readonly fluidExpansionFraction: number;
+  readonly waterReferenceExpansionFraction: number;
+  readonly glycolExpansionMultiplier: number;
+  readonly pipeAlphaPerF: number;
+  readonly pipeExpansionFraction: number;
+  readonly netExpansionFraction: number;
+  readonly netExpansionGal: number;
+  readonly elevationFt: number;
+  readonly atmosphericPressurePsia: number;
+  readonly staticHeightFt: number | null;
+  readonly minTopPsig: number | null;
+  readonly staticHeadPsig: number | null;
+  readonly minFillFromStaticPsig: number | null;
+  readonly fillPressureComputedFromStatic: boolean;
+  readonly staticHeadPass: boolean | null;
+  readonly pFillPsig: number;
+  readonly pMaxPsig: number;
+  readonly pFillPsia: number;
+  readonly pMaxPsia: number;
+  readonly recommendedPrechargePsig: number;
+  readonly baseAcceptanceFactor: number;
+  readonly acceptanceFactor: number;
+  readonly plainSteelAirAllowanceGal: number;
+  readonly safetyFactorPct: number;
+  readonly requiredAcceptanceGal: number;
+  readonly requiredTankGalUnfactored: number;
+  readonly requiredTankGal: number;
+  readonly reliefValvePsig: number | null;
+  readonly reliefElevationDiffFt: number;
+  readonly reliefElevationPressurePsig: number;
+  readonly pressureAtReliefValvePsig: number;
+  readonly maxAllowableAtTankPsig: number | null;
+  readonly reliefValveMarginPct: number | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly reliefValvePass: boolean | null;
+  readonly selectedTankGal: number | null;
+  readonly selectedAcceptanceGal: number | null;
+  readonly tankVolumeUtilization: number | null;
+  readonly acceptanceUtilization: number | null;
+  readonly tankVolumePass: boolean | null;
+  readonly acceptanceVolumePass: boolean | null;
+  readonly passes: boolean | null;
+}
+export interface ExpansionTankSizingResult {
+  readonly calc: "plumbing.expansion_tank_sizing";
+  readonly passes: boolean | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly detail: ExpansionTankSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface ExpansionTankSizingBlockSpec extends ExpansionTankSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ExpansionTankSizingBlockOptions {
+  readonly template: "plumbing.expansion_tank_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type BoosterSystemType = "flush_valve" | "flush_tank";
+export type BoosterArrangement = "simplex" | "duplex_50_50" | "duplex_100_100" | "triplex_50_50_50" | "triplex_33_33_33";
+export type BoosterSizingStatus = "PASS" | "REVIEW";
+export interface BoosterPumpSizingSpec {
+  readonly mark?: string;
+  readonly design_flow_gpm?: number;
+  readonly total_wsfu?: number;
+  readonly system_type?: BoosterSystemType;
+  readonly min_suction_psi: number;
+  readonly max_suction_psi?: number;
+  readonly pump_elevation_ft?: number;
+  readonly suction_friction_loss_psi?: number;
+  readonly highest_fixture_elevation_ft: number;
+  readonly min_fixture_residual_psi?: number;
+  readonly meter_loss_psi?: number;
+  readonly rpz_loss_psi?: number;
+  readonly piping_friction_loss_psi?: number;
+  readonly safety_margin_psi?: number;
+  readonly lowest_fixture_elevation_ft?: number;
+  readonly max_allowed_pressure_psi?: number;
+  readonly arrangement?: BoosterArrangement;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly service_factor_margin?: number;
+  readonly site_elevation_ft?: number;
+  readonly water_temp_f?: number;
+  readonly npshr_ft?: number;
+  readonly npsh_margin_ft?: number;
+  readonly min_cycle_minutes?: number;
+  readonly low_flow_shutdown_gpm?: number;
+  readonly cut_in_psi?: number;
+  readonly cut_out_psi?: number;
+  readonly precharge_psi?: number;
+}
+export interface BoosterPumpSizingDetail {
+  readonly mark: string | null;
+  readonly status: BoosterSizingStatus;
+  readonly flowSource: "explicit_gpm" | "hunter_wsfu";
+  readonly totalWsfu: number | null;
+  readonly systemType: BoosterSystemType | null;
+  readonly designFlowGpm: number;
+  readonly minSuctionPsi: number;
+  readonly maxSuctionPsi: number;
+  readonly pumpElevationFt: number;
+  readonly suctionFrictionLossPsi: number;
+  readonly minSuctionAtPumpPsi: number;
+  readonly highestFixtureElevationFt: number;
+  readonly staticHeadPsi: number;
+  readonly minFixtureResidualPsi: number;
+  readonly meterLossPsi: number;
+  readonly rpzLossPsi: number;
+  readonly pipingFrictionLossPsi: number;
+  readonly safetyMarginPsi: number;
+  readonly requiredDischargePsi: number;
+  readonly boostRequired: boolean;
+  readonly boostPsi: number;
+  readonly tdhFt: number;
+  readonly lowestFixtureElevationFt: number;
+  readonly maxAllowedPressurePsi: number;
+  readonly maxStaticLowestPsi: number;
+  readonly overpressurePsi: number;
+  readonly prvRequired: boolean;
+  readonly prvThresholdElevationFt: number | null;
+  readonly pressureZoneRecommendation: string;
+  readonly arrangement: BoosterArrangement;
+  readonly arrangementLabel: string;
+  readonly totalPumps: number;
+  readonly dutyPumps: number;
+  readonly standbyPumps: number;
+  readonly pumpFlowGpm: number;
+  readonly firmCapacityGpm: number;
+  readonly pumpEfficiency: number;
+  readonly motorEfficiency: number;
+  readonly serviceFactorMargin: number;
+  readonly whpPerPump: number;
+  readonly bhpPerPump: number;
+  readonly requiredMotorHp: number;
+  readonly selectedMotorHp: number | null;
+  readonly motorInputKwPerPump: number;
+  readonly totalDutyKw: number;
+  readonly siteElevationFt: number;
+  readonly waterTempF: number;
+  readonly atmosphericPressurePsi: number;
+  readonly vaporPressurePsi: number;
+  readonly npshaFt: number;
+  readonly npshrFt: number;
+  readonly npshMarginRequiredFt: number;
+  readonly cavitationMarginFt: number;
+  readonly cavitationOk: boolean;
+  readonly minCycleMinutes: number;
+  readonly tankCycleFlowGpm: number;
+  readonly cutInPsi: number;
+  readonly cutOutPsi: number;
+  readonly prechargePsi: number;
+  readonly tankAcceptanceFactor: number;
+  readonly tankDrawdownGal: number;
+  readonly tankTotalGal: number;
+  readonly warnings: readonly string[];
+}
+export interface BoosterPumpSizingRun {
+  readonly calc: "plumbing.booster_pump_sizing";
+  readonly status: BoosterSizingStatus;
+  readonly detail: BoosterPumpSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface BoosterPumpSizingBlockResult {
+  readonly template: "plumbing.booster_pump_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type PrvWaterHammerPipeMaterial = "copper_l" | "copper_k" | "sch40_steel" | "pex" | "cpvc";
+
+/** Inputs for plumbing.prvWaterHammer (ASPE / IPC §604.8, §604.9, §607.3 & PDI-WH 201). */
+export interface PrvWaterHammerSpec {
+  readonly stationLabel?: string;
+  readonly basis?: string;
+  readonly inletStatic: Measure | number;
+  readonly inletResidual: Measure | number;
+  readonly outletSetpoint?: Measure | number;
+  readonly peakFlow: Measure | number;
+  readonly lowFlow?: Measure | number;
+  readonly waterTemp?: Measure | number;
+  readonly pipeMaterial: PrvWaterHammerPipeMaterial;
+  readonly branchDiameter: Measure | number;
+  readonly fixtureUnitsWsfu?: number;
+  readonly quickClosingFixtureCount?: number;
+  readonly branchLength?: Measure | number;
+  readonly closureTimeS?: number;
+  readonly maxTransient?: Measure | number;
+  readonly twoStageProvided?: boolean;
+  readonly arresterProvided?: boolean;
+  readonly arresterDistance?: Measure | number;
+}
+
+/** Inputs for plumbing.prvWaterHammerBlock: same as PrvWaterHammerSpec plus optional sheet title mark. */
+export interface PrvWaterHammerBlockSpec extends PrvWaterHammerSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PrvWaterHammerBlock {
+  readonly template: "plumbing.prv_water_hammer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 
 export interface ExpansionTankSpec {
   readonly tank: string;
@@ -18006,6 +18656,290 @@ export interface FireHydraulicsBlockResult {
   readonly options: Readonly<Record<string, string>>;
   readonly result: FireHydraulicsResult;
 }
+export type CompressedAirDryerType = "refrigerated" | "desiccant_heatless" | "none";
+export type CompressedAirControlMode = "load_unload" | "modulating" | "vsd";
+export type CompressedAirStatus = "PASS" | "FAIL";
+export interface CompressedAirReceiverSpec {
+  readonly mark?: string;
+  readonly peak_demand_scfm?: number;
+  readonly average_demand_scfm?: number;
+  readonly compressor_capacity_scfm?: number;
+  readonly duty_cycle_fraction?: number;
+  readonly max_duty_cycle_fraction?: number;
+  readonly leakage_allowance_fraction?: number;
+  readonly future_growth_factor?: number;
+  readonly dryer_type?: CompressedAirDryerType;
+  readonly dryer_purge_fraction?: number;
+  readonly control_mode?: CompressedAirControlMode;
+  readonly gal_per_scfm_override?: number;
+  readonly receiver_pressure_psig?: number;
+  readonly min_system_pressure_psig?: number;
+  readonly atmospheric_pressure_psia?: number;
+  readonly storage_time_min?: number;
+  readonly provided_receiver_gal?: number;
+  readonly distribution_pipe_id_in: number;
+  readonly equivalent_length_ft: number;
+  readonly air_temperature_f?: number;
+  readonly max_velocity_fps?: number;
+  readonly max_friction_loss_psi?: number;
+}
+export interface CompressedAirReceiverChecksOutput {
+  readonly dutyCycleOk: boolean;
+  readonly receiverVolumeOk: boolean;
+  readonly headerVelocityOk: boolean;
+  readonly headerFrictionOk: boolean;
+}
+export interface CompressedAirReceiverResult {
+  readonly runKey: string;
+  readonly status: CompressedAirStatus;
+  readonly pass: boolean;
+  readonly mark: string | null;
+  readonly demandMode: "average_and_peak" | "peak_burst_with_compressor";
+  readonly designAverageScfm: number | null;
+  readonly designPeakScfm: number;
+  readonly dryerType: CompressedAirDryerType;
+  readonly dryerPurgeScfm: number;
+  readonly dryerRatedScfm: number;
+  readonly requiredCompressorScfm: number;
+  readonly effectiveCompressorScfm: number;
+  readonly netCompressorScfm: number;
+  readonly actualDutyCycleFraction: number | null;
+  readonly surgeDeficitScfm: number;
+  readonly controlMode: CompressedAirControlMode;
+  readonly galPerScfmFactor: number;
+  readonly surgeReceiverCuft: number;
+  readonly surgeReceiverGal: number;
+  readonly controlFloorReceiverGal: number;
+  readonly requiredReceiverCuft: number;
+  readonly requiredReceiverGal: number;
+  readonly governingReceiverBasis: "surge_storage" | "control_cycling_floor";
+  readonly recommendedReceiverGal: number | null;
+  readonly parallelTanksRecommended: number;
+  readonly providedReceiverGal: number | null;
+  readonly evaluatedReceiverGal: number;
+  readonly receiverUtilization: number;
+  readonly headerAcfm: number;
+  readonly headerVelocityFps: number;
+  readonly maxVelocityFps: number;
+  readonly headerFrictionPsi: number;
+  readonly maxFrictionLossPsi: number;
+  readonly compressionRatio: number;
+  readonly specificScfmPerBhp: number;
+  readonly estimatedCompressorBhp: number;
+  readonly checks: CompressedAirReceiverChecksOutput;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CompressedAirReceiverBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CompressedAirReceiverSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CompressedAirReceiverBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.compressed_air_receiver";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CompressedAirReceiverResult;
+}
+
+export type SumpServiceType = "sewage_ejector" | "clear_water_sump";
+export type SumpPumpArrangement = "simplex" | "duplex";
+export type SumpDischargePipeIn = 1.5 | 2 | 2.5 | 3 | 4 | 6;
+export type SumpDischargeMaterial = "sch40_pvc" | "cast_iron" | "sch40_steel" | "copper_l";
+export interface SumpEjectorPumpSpec {
+  readonly service_type: SumpServiceType;
+  readonly inflow_gpm?: number;
+  readonly drainage_fixture_units_dfu?: number;
+  readonly subsoil_area_sf?: number;
+  readonly subsoil_rate_gpm_per_1000sf?: number;
+  readonly elevator_pit_count?: number;
+  readonly average_inflow_gpm?: number;
+  readonly pump_arrangement?: SumpPumpArrangement;
+  readonly pump_design_gpm?: number;
+  readonly serves_water_closet?: boolean;
+  readonly is_grinder_pump?: boolean;
+  readonly discharge_pipe_in: SumpDischargePipeIn;
+  readonly discharge_material?: SumpDischargeMaterial;
+  readonly static_lift_ft: number;
+  readonly discharge_length_ft: number;
+  readonly minor_loss_k_total?: number;
+  readonly pit_diameter_in?: number;
+  readonly inlet_invert_below_rim_ft: number;
+  readonly drawdown_depth_ft?: number;
+  readonly bottom_dead_depth_ft?: number;
+  readonly alarm_clearance_ft?: number;
+  readonly max_starts_per_hour?: number;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_check_valve?: boolean;
+  readonly has_isolation_valve?: boolean;
+  readonly has_gas_tight_cover?: boolean;
+  readonly has_dedicated_vent?: boolean;
+  readonly has_high_water_alarm?: boolean;
+}
+export interface SumpComplianceCheckOutput {
+  readonly code: string;
+  readonly label: string;
+  readonly citation: string;
+  readonly required: string;
+  readonly actual: string;
+  readonly status: "PASS" | "FAIL" | "WARN";
+  readonly message: string;
+}
+export interface SumpEjectorPumpResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceType: SumpServiceType;
+  readonly pumpArrangement: SumpPumpArrangement;
+  readonly peakInflowGpm: number;
+  readonly averageInflowGpm: number;
+  readonly pumpDesignGpm: number;
+  readonly dischargeVelocityFps: number;
+  readonly frictionLossFt: number;
+  readonly minorLossFt: number;
+  readonly tdhFt: number;
+  readonly hydraulicBhp: number;
+  readonly motorHp: number;
+  readonly electricalKw: number;
+  readonly pitDiameterIn: number;
+  readonly pitAreaSqft: number;
+  readonly workingVolumeGal: number;
+  readonly minWorkingVolumeGal: number;
+  readonly minWorkingVolumeSimplexGal: number;
+  readonly minWorkingVolumeDuplexGal: number;
+  readonly totalPitDepthFt: number;
+  readonly minCycleTimeSimplexMin: number;
+  readonly minCycleTimeDuplexMin: number;
+  readonly worstCaseStartsSimplexPerHr: number;
+  readonly worstCaseStartsDuplexPerHr: number;
+  readonly worstCaseStartsPerHr: number;
+  readonly minRunTimeMin: number;
+  readonly detentionMin: number;
+  readonly checks: readonly SumpComplianceCheckOutput[];
+  readonly failures: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface SumpEjectorPumpBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: SumpEjectorPumpSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export type OilInterceptorServiceMode =
+  | "parking_garage"
+  | "repair_garage"
+  | "car_wash"
+  | "hydraulic_elevator"
+  | "industrial_wash_bay"
+  | "custom";
+export interface OilInterceptorSpec {
+  readonly service_mode?: OilInterceptorServiceMode;
+  readonly drained_area_sqft?: number;
+  readonly design_flow_gpm?: number;
+  readonly floor_drain_count?: number;
+  readonly floor_drain_gpm_each?: number;
+  readonly hose_station_count?: number;
+  readonly hose_station_gpm_each?: number;
+  readonly additional_flow_gpm?: number;
+  readonly elevator_oil_reservoir_gal?: number;
+  readonly oil_sg?: number;
+  readonly water_temp_f?: number;
+  readonly droplet_diameter_microns?: number;
+  readonly turbulence_factor?: number;
+  readonly min_retention_min?: number;
+  readonly sediment_storage_pct?: number;
+  readonly min_oil_storage_pct?: number;
+  readonly provided_volume_gal?: number;
+  readonly provided_oil_storage_gal?: number;
+  readonly liquid_depth_in?: number;
+  readonly water_seal_in?: number;
+  readonly vent_diameter_in?: number;
+  readonly length_ft?: number;
+  readonly width_ft?: number;
+  readonly surface_area_ft2?: number;
+  readonly aspect_ratio_l_to_w?: number;
+  readonly coalescing_plate_pack?: boolean;
+  readonly coalescing_area_factor?: number;
+}
+export interface OilInterceptorCheckRow {
+  readonly key: string;
+  readonly label: string;
+  readonly provided: string;
+  readonly required: string;
+  readonly pass: boolean;
+  readonly basis: string;
+}
+export interface OilInterceptorChecks {
+  readonly volumeOk: boolean;
+  readonly depthOk: boolean;
+  readonly waterSealOk: boolean;
+  readonly retentionOk: boolean;
+  readonly stokesSurfaceOk: boolean;
+  readonly horizontalVelocityOk: boolean;
+  readonly oilStorageOk: boolean;
+  readonly ventOk: boolean;
+  readonly overallPass: boolean;
+}
+export interface OilInterceptorResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceMode: OilInterceptorServiceMode;
+  readonly serviceLabel: string;
+  readonly flowSource: "explicit" | "derived";
+  readonly designFlowGpm: number;
+  readonly designFlowCfm: number;
+  readonly drainedAreaSqft: number;
+  readonly ipcMinVolumeFt3: number;
+  readonly ipcMinVolumeGal: number;
+  readonly stokesRiseVelocityFpm: number;
+  readonly requiredSurfaceAreaFt2: number;
+  readonly providedSurfaceAreaFt2: number;
+  readonly horizontalVelocityFpm: number;
+  readonly maxHorizontalVelocityFpm: number;
+  readonly effectiveLiquidVolumeGal: number;
+  readonly actualRetentionMin: number;
+  readonly requiredVolumeGal: number;
+  readonly governingVolumeBasis: "ipc_area" | "retention_time" | "stokes_surface" | "elevator_oil_reservoir";
+  readonly recommendedStandardSizeGal: number;
+  readonly volumeAutoSelected: boolean;
+  readonly evaluatedVolumeGal: number;
+  readonly requiredOilStorageGal: number;
+  readonly providedOilStorageGal: number;
+  readonly checks: OilInterceptorChecks;
+  readonly checkRows: readonly OilInterceptorCheckRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface OilInterceptorBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: OilInterceptorSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface SumpEjectorPumpBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.sump_ejector_pump";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: SumpEjectorPumpResult;
+}
+export interface OilInterceptorBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.oil_interceptor";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: OilInterceptorResult;
+}
 
 export interface HotWaterLoopSpec {
   /** The water heater. */
@@ -18038,6 +18972,56 @@ export interface HotWaterLoopReview {
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
+}
+
+export type DhwRecircNominalSizeIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type DhwRecircPipeMaterial = "copper_l" | "copper_k" | "pex" | "cpvc" | "stainless";
+export type DhwRecircInsulationThicknessIn = 0 | 0.5 | 1 | 1.5 | 2;
+export type DhwRecircSegmentRole = "supply_main" | "supply_riser" | "return_main" | "return_riser";
+
+/** One straight pipe segment in the DHW recirculation index circuit (1-12 segments). */
+export interface DhwRecircSegmentSpec {
+  readonly id: string;
+  readonly nominalSizeIn: DhwRecircNominalSizeIn;
+  /** Length Measure (e.g. units.ft(250)) or finite number in ft. */
+  readonly length: Measure | number;
+  readonly pipeMaterial: DhwRecircPipeMaterial;
+  readonly insulationThicknessIn: DhwRecircInsulationThicknessIn;
+  readonly insulationK?: number;
+  /** Temperature Measure or finite number in degF (default 70). */
+  readonly ambientTemp?: Measure | number;
+  readonly segmentRole?: DhwRecircSegmentRole;
+}
+
+/** Inputs for plumbing.dhwRecirculationLoop (ASPE Vol. 2 / ASHRAE 90.1 / IECC C404.4). */
+export interface DhwRecircSpec {
+  readonly loopName?: string;
+  readonly basis?: string;
+  /** Temperature Measure or finite number in degF (default 140). */
+  readonly supplyTemp?: Measure | number;
+  readonly allowableDeltaTF?: number;
+  readonly fittingAllowancePct?: number;
+  /** Length Measure or finite number in ft w.c. (default 5). */
+  readonly staticBalancingLoss?: Measure | number;
+  readonly pumpEfficiency?: number;
+  readonly operatingHoursPerDay?: number;
+  readonly returnPipeSizeIn?: DhwRecircNominalSizeIn;
+  readonly returnPipeMaterial?: DhwRecircPipeMaterial;
+  readonly providedPumpGpm?: number;
+  /** Length Measure or finite number in ft w.c. */
+  readonly providedPumpHead?: Measure | number;
+  readonly segments: readonly DhwRecircSegmentSpec[];
+}
+
+/** Inputs for plumbing.dhwRecirculationLoopBlock: same as DhwRecircSpec plus optional sheet mark. */
+export interface DhwRecircBlockSpec extends DhwRecircSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface DhwRecircBlock {
+  readonly template: "plumbing.dhw_recirculation_loop";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 export interface TrapArmSpec {
@@ -27801,6 +28785,8 @@ export interface DesignValueCarbon {
   readonly unfactoredShare: number;
   readonly unfactored: readonly EmbodiedCarbonUnfactored[];
   readonly factorsUsed: readonly EmbodiedCarbonFactorRef[];
+  /** Changed elements that were there before the job, so add no carbon. Absent when there are none. */
+  readonly existingElementCount?: number;
 }
 export interface DesignValueMaintenanceCost {
   readonly currency: string;
