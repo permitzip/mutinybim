@@ -32,6 +32,7 @@ import { ASK_SERVER_TYPES, type AskApproval, type AskClientMessage, type AskRepo
 import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
 import { presenceSchema, type ClientMessage, type Presence, type ServerMessage, type WelcomeMessage } from "./protocol";
+import { reuseWelcomeModel } from "./welcome-model";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades, sendsGroundRole } from "./upgrade-policy";
@@ -723,10 +724,11 @@ export class SyncClient implements SyncAdapter {
 
   private take(raw: string): void {
     const msg = this.readFrame(raw);
-    if (msg) this.act(msg);
+    if (msg) this.act(msg, true);
   }
 
-  private act(msg: Exclude<ServerMessage, { type: "welcome_part" }>): void {
+  /** `decoded`: the message was parsed here, so nobody else holds its records. */
+  private act(msg: Exclude<ServerMessage, { type: "welcome_part" }>, decoded = false): void {
     switch (msg.type) {
       case "welcome": {
         // Asked for a branch: never show another model's data under its name (an older server serves Main for any id).
@@ -771,7 +773,12 @@ export class SyncClient implements SyncAdapter {
         this.markReceiptOnly(msg.canWrite);
         // This copy may hold them after all: ask again before saying they are missing.
         this.unfound.clear();
-        this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
+        const fresh = sliceModel(withReadableSettings(msg.model), this.interest);
+        // A listener draws what is a new object. An in-process welcome can belong to the server, so it is left alone.
+        this.confirmed = decoded && this.events.onView && this.confirmed && !rebasedBranch && !this.pendingCount()
+          && fresh.revision >= this.confirmed.revision
+          ? reuseWelcomeModel(this.confirmed, fresh)
+          : fresh;
         this.copyGeneration = peerHas(msg.protocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) ? msg.copyGeneration : undefined;
         // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
         this.history = rebasedBranch ? [] : this.history.filter((cs) => cs.revision <= msg.model.revision);
