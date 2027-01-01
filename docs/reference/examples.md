@@ -62506,7 +62506,7 @@ export default defineScript({
       {label:"Both at 15 psi",minimums:[{typeId:"T612-A-type",minimumPsi:15},{typeId:"T612-B-type",minimumPsi:15}]},
     ]});
     ctx.report("Cases",rows.map(row => "refused" in row ? row : {
-      label:row.label,entryPsi:row.report.entryPsi,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
+      label:row.label,entryPsi:row.report.entryPsi,supply:row.report.audit.supplyCurve ?? null,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
       change:row.delta,perPsi:row.sensitivity,withheld:row.withheld,snapshot:row.report.receipt.snapshotDigest,
     }));
     const sheet = documents.sheet(ctx,{id:"sheet-fp615",number:"FP-615",name:"WET PRESSURE CASES",
@@ -62531,7 +62531,7 @@ import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-s
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { all: true, calc: ["plumbing.fire_hydraulics"] },
   parameters: {},
   run(ctx) {
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
@@ -62559,7 +62559,13 @@ export default defineScript({
     if (!pipe) throw Error("Missing listed pipe for the entry run");
     if (!curve || curve.id !== markerId || curve.availablePsi === null || curve.marginPsi === null)
       throw Error("Expected an in-range entry comparison with complete loss coverage");
-    ctx.report("Entry supply", {curve, receipt:result.receipt});
+    // Same branch and pressure minimum. Keep the two methods and their full-precision margins separate.
+    const explicit = plumbing.fireHydraulics(ctx, {
+      design_density_gpm_sqft:0.1, c_factor:120, min_operating_psi:10,
+      branch_heads:[{id,k_factor:5.6,coverage_area_sqft:100,length_to_next_ft:5000/304.8,internal_diameter_in:pipe.listedBoreMm/25.4}],
+      water_supply:{static_psi:curve.staticPsi,residual_psi:curve.residualPsi,test_flow_gpm:curve.residualGpm,source:curve.source},
+    });
+    ctx.report("Entry supply", {curve, explicit:explicit.supply, receipt:result.receipt});
     const sheetId = "sheet-fp605";
     ctx.edit({type:"create_sheet",sheetId,number:"FP-605",name:"WET ENTRY SUPPLY",
       discipline:"fire_protection",group:"Fire protection",titleBlock:"ansi_b_mutinybim"});
@@ -62578,6 +62584,8 @@ export default defineScript({
       "Pressure drop scales with (flow / residual flow) raised to "+curve.exponent+". No extrapolation.",
     ]);
     note("demand",126,3.2,[
+      "Explicit Q^"+explicit.supply.exponent+"   /   "+explicit.supply.marginPsi.toFixed(3)+" psi margin   /   "+
+        (explicit.supply.extrapolated ? "extrapolated beyond " : "within ")+explicit.supply.testFlowGpm+" gpm test   /   "+explicit.status,
       id+"   /   K = 5.6 gpm per square root psi   /   10 psi minimum",
       "5000 mm level run   /   "+pipe.listedBoreMm.toFixed(3)+" mm bore, Schedule 40 black steel   /   Hazen-Williams C = 120",
     ]);
