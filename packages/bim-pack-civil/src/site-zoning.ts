@@ -12,6 +12,7 @@ import {
   type ModelState,
   type PartInstance,
   type Slab,
+  type Room,
   type Space,
   type Vec2,
   type Zone,
@@ -391,7 +392,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads, inDoubt = [], links = [], surelyUsed, leastMm2 } = buildingSlabs(model);
+  const { floors, pads, inDoubt = [], links = [], damagedRooms = [], surelyUsed, leastMm2 } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
     return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
@@ -578,12 +579,39 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const isGroundFloor = (slab: Slab): boolean => addsArea(slab) && readOr(() => isOnGround(slab), false);
   const isUsed = (slab: Slab): boolean => surelyUsed?.has(slab) ?? false;
   const lostSlabs = links.length > 0 ? elementsOfKind(model.elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline) && isBuildingSlab(model.elements, slab) && addsArea(slab)) : [];
-  let alone: { readonly gfaSqFt: number; readonly groundSqFt: number } | undefined;
+  type RoomSums = { readonly gfaSqFt: number; readonly groundSqFt: number };
+  let alone: RoomSums | undefined;
   /** What the rooms and spaces give when no slab is a floor. Nothing for sure when one of them can't be read. */
-  const roomsAlone = (): { readonly gfaSqFt: number; readonly groundSqFt: number } => alone ??= readOr(() => {
-    const { totalGfaSqFt: gfaSqFt, buildingFootprintSqFt: groundSqFt } = discoverBuildingGeometry({ elements: Object.fromEntries(Object.entries(model.elements).filter(([, el]) => el?.kind !== "slab")) });
+  const roomsWith = (changed?: BimElement): RoomSums => readOr(() => {
+    const { totalGfaSqFt: gfaSqFt, buildingFootprintSqFt: groundSqFt } = discoverBuildingGeometry({ elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" ? [] : [[id, changed && id === changed.id ? changed : el]]))) });
     return { gfaSqFt, groundSqFt };
   }, { gfaSqFt: 0, groundSqFt: 0 });
+  const roomsAlone = (): RoomSums => alone ??= roomsWith();
+  const counting = new Map<BimElement, { readonly gfaSqFt: boolean; readonly groundSqFt: boolean }>();
+  /** Whether a damaged room or space will add its own area once repaired: tried with a square of its own, away from everything. */
+  const addsRoomArea = (el: Room | Space): { readonly gfaSqFt: boolean; readonly groundSqFt: boolean } => {
+    const known = counting.get(el);
+    if (known) return known;
+    const square = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x = 0, y = 0]) => ({ x: 1e8 + x * 10_000, y: 1e8 + y * 10_000 }));
+    const whole = el.kind === "room" ? { ...el, outline: square } : readOr(() => el.bounds.kind, "none") === "outline" ? { ...el, bounds: { kind: "outline" as const, outline: square } } : undefined;
+    const tried = whole ? roomsWith(whole) : roomsAlone(), adds = { gfaSqFt: tried.gfaSqFt > roomsAlone().gfaSqFt, groundSqFt: tried.groundSqFt > roomsAlone().groundSqFt };
+    counting.set(el, adds);
+    return adds;
+  };
+  const linkOf = new Map(links.map((link) => [link.slab, link]));
+  /** The least that the damaged rooms which may show a slab in use add to this sum, sq ft. */
+  const roomOf = (sum: keyof RoomSums) => (slab: Slab): number => {
+    const by = linkOf.get(slab)?.usedBy ?? [];
+    return by.length > 0 ? Math.min(...by.map(({ el, leastMm2: areaMm2 }) => (addsRoomArea(el)[sum] ? areaMm2 / SQMM_PER_SQFT : 0))) : 0;
+  };
+  /** What the rooms and spaces give when no slab is a floor: those that are whole, and the least that the damaged ones add. */
+  const roomsSqFt = (sum: keyof RoomSums, roomSqFt: number): number => {
+    const soundSqFt = roomsAlone()[sum], least = damagedRooms.filter(({ leastMm2: areaMm2 }) => areaMm2 > 0).map(({ el, leastMm2: areaMm2 }) => (addsRoomArea(el)[sum] ? areaMm2 / SQMM_PER_SQFT : 0));
+    // A room in a suite doesn't add to the space it lies in, so then only the largest counts for sure.
+    const isNested = elementsOfKind(model.elements, "space").some((sp) => readOr(() => sp.bounds.kind === "rooms", true));
+    const addedSqFt = Math.max(roomSqFt, isNested ? Math.max(0, ...least) : least.reduce((a, b) => a + b, 0));
+    return isNested ? Math.max(soundSqFt, addedSqFt) : soundSqFt + Math.max(0, addedSqFt - 0.05);
+  };
   /** A slab's area as a pad, and as a floor: a tiny one isn't counted then. */
   const areasOf = (slab: Slab): { readonly pad: number; readonly floor: number } => { const pad = measuredAreaSqFt(slab.outline) ?? 0; return { pad, floor: pad > MIN_FLOOR_SQFT ? pad : 0 }; };
   // The same areas in another order can round the other way, so the sums are taken a little lower.
@@ -592,7 +620,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     links, isUsed, now: [allSlabSqFt, 0], before: totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0), roundingSqFt: LOWER,
     sizesOf: (slab) => ({ now: [counted.has(slab) ? areasOf(slab).floor : 0, 0], asFloor: [addsArea(slab) ? areasOf(slab).floor : 0, 0], asPad: [0, 0] }),
     leastOf: (host) => (addsArea(host) ? leastSqFtOf(host) : undefined),
-    totalOf: (floorSqFt) => (isAnyFloor(floorSqFt) ? Math.max(0, floorSqFt + leastLostSqFt - LOWER) : allSlabSqFt === 0 ? totalGfaSqFt : lostSlabs.length > 0 ? leastLostSqFt : roomsAlone().gfaSqFt),
+    roomOf: roomOf("gfaSqFt"),
+    totalOf: (floorSqFt, _, roomSqFt) => (isAnyFloor(floorSqFt) ? Math.max(0, floorSqFt + leastLostSqFt - LOWER) : lostSlabs.length > 0 ? leastLostSqFt : roomsSqFt("gfaSqFt", roomSqFt)),
     keyOf: (floorSqFt) => String(isAnyFloor(floorSqFt)),
   });
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
@@ -600,8 +629,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)))
     .map(({ because }) => because.filter((el) => !addsArea(el) || !isGroundFloor(el)));
   const isGroundLost = lostSlabs.some((slab) => readOr(() => isOnGround(slab), true));
-  const coverOf = (floorSqFt: number, padsSqFt: number): number => {
-    const building = isAnyFloor(floorSqFt) ? floorSqFt + leastLostGroundSqFt : noGroundSlab ? roomGroundSqFt : isGroundLost ? leastLostGroundSqFt : roomsAlone().groundSqFt;
+  const coverOf = (floorSqFt: number, padsSqFt: number, roomSqFt: number): number => {
+    const building = isAnyFloor(floorSqFt) ? floorSqFt + leastLostGroundSqFt : isGroundLost ? leastLostGroundSqFt : roomsSqFt("groundSqFt", roomSqFt);
     return round(Math.max(0, building - LOWER), 1) + round(Math.max(0, padsSqFt - LOWER), 1);
   };
   /** What a sum has past a tenth of a square foot, which decides how it is rounded. */
@@ -610,7 +639,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const mostCoverOver = (canMove: boolean): number => {
     const before = round(groundSlabSqFt > 0 ? groundSlabSqFt : roomGroundSqFt, 1) + round(padSqFt, 1);
     const least = leastTotal({
-      links, isUsed, now: [groundSlabSqFt, padSqFt], before, totalOf: coverOf, roundingSqFt: 0.1 + LOWER,
+      links, isUsed, now: [groundSlabSqFt, padSqFt], before, roomOf: roomOf("groundSqFt"), totalOf: coverOf, roundingSqFt: 0.1 + LOWER,
       sizesOf: (slab) => {
         const { pad, floor } = isGroundFloor(slab) ? areasOf(slab) : { pad: 0, floor: 0 };
         const now: Sizes = counted.has(slab) ? [floor, 0] : countedPads.has(slab) ? [0, pad] : [0, 0], isCounted = now[0] + now[1] > 0;
@@ -622,6 +651,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     return Math.max(0, before - least);
   };
   const isGfaInDoubt = totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0) - leastGfaSqFt > 2 * LOWER;
+  const footprintOverSqFt = mostCoverOver(false), footprintInDoubt = mayBeRoof.length > 0 || footprintOverSqFt > LOWER;
+  /** What hides the answer when no counted slab does: one that isn't counted now may be a floor instead of the rooms. */
+  const others = links.flatMap(({ because }) => because);
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
     // A damaged record's own id may not be text either.
     const id = typeof el.id === "string" ? el.id : "no id";
@@ -633,12 +665,12 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     measuredSlabsWithinParcel: groundSlabSqFt > 0 && floorsWithinParcel && footprintWithinParcel,
     floorsInDoubt: isGfaInDoubt,
     leastGfaSqFt: round(leastGfaSqFt, 1),
-    footprintInDoubt: mayBeRoof.length > 0,
-    footprintOverSqFt: mostCoverOver(false),
+    footprintInDoubt,
+    footprintOverSqFt,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
-    splitCauses: named(split.flat()),
+    splitCauses: named(split.length > 0 ? split.flat() : others),
     groundOverSqFt: mostCoverOver(true),
-    doubtCauses: named([...doubtful, ...mayBeRoof, ...(isGfaInDoubt && allSlabSqFt === 0 ? inDoubt : [])].flatMap(({ because }) => because)),
+    doubtCauses: named([...[...doubtful, ...mayBeRoof].flatMap(({ because }) => because), ...((isGfaInDoubt && doubtful.length === 0) || (footprintInDoubt && mayBeRoof.length === 0) ? others : [])]),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),

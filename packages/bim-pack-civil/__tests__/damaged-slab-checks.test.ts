@@ -1391,6 +1391,46 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(found(28.1)).not.toContain("FAR");
   });
 
+  it("leaves a deck open that only an older placement of a damaged roof covers", () => {
+    const lot = smallLot(level("B", -3_000), slab("low", [2_000, 2_000], [6_000, 6_000], { levelId: "B" }), spaceAt("B", [2_100, 2_100], [5_900, 5_900]), slab("deck", [2_000, 2_000], [6_000, 6_000]), slab("top", [0, 0], [5_000, 5_000], { offsetMm: 3_000 }), slab("wing", [8_000, 0], [10_000, 2_000]));
+    const sound = withLimits(store(lot, "top", () => ({ role: "roof", outline: box([0, 0], [1_500, 5_000]) })), { [P.maxFar]: 0.05, ...coverOf(5) });
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(outlineLost(sound, "top"), false).found).not.toMatch(/FAR|impervious|open space/);
+  });
+
+  it("counts the damaged space itself when it leaves no floor", () => {
+    const lost = (min: Pt, max: Pt) => [{} as Vec2, ...box(min, max).slice(1)];
+    // To make the porch a pad, the space has to be on the study slab. What is left of it, 32.5 m2, is beside that.
+    const porch = smallLot(slab("tower", [0, -5_000], [10_000, 5_000]), slab("porch", [0, 5_000], [5_000, 10_000]), spaceAt("L1", [8_000, 3_000], [18_000, 9_500]), ...study("tower"));
+    expect(outcome(withLimits(withBounds(porch, "sp", lost([8_000, 3_000], [18_000, 9_500])), { [P.maxFar]: 0.05, [P.parkingRatioPer1000Sf]: 3 }), false).found).toMatch(/FAR.*parking/);
+    // In the same way, 29.25 m2 on the ground when the pit makes the deck a roof.
+    const split = smallLot(level("B", -800), slab("pit", [4_000, 0], [8_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000], { offsetMm: 500 }), spaceAt("L1", [6_000, 3_000], [15_000, 9_500]));
+    expect(outcome(withLimits(withBounds(split, "sp", lost([6_000, 3_000], [15_000, 9_500])), coverOf(5)), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("knows that a damaged basement slab can't cover a deck above it", () => {
+    const space = (spaceId: string, min: Pt, max: Pt): Command => ({ type: "create_space", spaces: [{ spaceId: asElementId(spaceId), number: spaceId, name: spaceId, levelId: asElementId("B"), outline: box(min, max) }] });
+    const lot = smallLot(level("B", -3_000), slab("pit", [0, 0], [2_000, 2_000], { levelId: "B" }), space("s1", [100, 100], [1_900, 1_900]), slab("small", [0, 0], [2_000, 2_000]),
+      slab("vault", [5_000, 0], [10_000, 5_000], { levelId: "B" }), space("s2", [5_100, 100], [6_400, 1_400]), slab("deck", [5_000, 0], [10_000, 5_000]), room("shop", [12_000, 0], [20_000, 5_000]));
+    expect(outcome(bothStoredAs(withLimits(lot, coverOf(5)), "vault", [{}, ...box([5_000, 0], [10_000, 5_000]).slice(1)]), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("names a damaged study slab when the deck over it may be the ground floor instead of the rooms", () => {
+    // The pit makes the 4 m2 deck a roof, so the 40 m2 room gives the footprint. With an inside corner, the pit would have missed the deck.
+    const corners = plan([0, 0], [8_000, 500], [8_000, 8_000], [0, 8_000]);
+    const lot = smallLot(level("B", -3_000), slab("pit", [0, 0], [8_000, 8_000], { levelId: "B" }), slab("deck", [3_000, 3_000], [5_000, 5_000]), spaceAt("B", [200, 600], [2_500, 2_500]), room("shop", [10_000, 0], [18_000, 5_000]), ...study("pit"));
+    const lost = bothStoredAs(withLimits(lot, coverOf(5)), "pit", corners.map((p, i) => (i === 2 ? {} : p)));
+    expect(outcome(bothStoredAs(withLimits(lot, coverOf(5)), "pit", corners), false).found).toMatch(/impervious, open space/);
+    expect(outcome(lost, false).found).not.toMatch(/impervious|open space/);
+    expect(withPackSet(SET, () => evaluateSiteStatistics(lost)).doubtCauses?.map((o) => o.id)).toEqual(["pit"]);
+  });
+
+  it("keeps a strip inside a damaged study slab a pad wherever the lost corner was", () => {
+    // The strip is more than a metre above the room, so only the slab is in use.
+    const lot = smallLot(slab("tower", [0, 0], [10_000, 5_000], { offsetMm: 800 }), slab("strip", [1_000, 1_000], [9_000, 1_150], { offsetMm: 1_100 }), room("rm", [0, 0], [10_000, 5_000]), ...study("tower"));
+    expect(outcome(damagedAs(withLimits(lot, coverOf(5)), "tower", "one corner lost"), false).found).toMatch(/impervious, open space/);
+  });
+
   it("keeps a failure whatever happened to a curb nearby", () => {
     const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
     const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));
