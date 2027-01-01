@@ -159,6 +159,16 @@ async function waitingApproval(cookie: string, attempts = 60): Promise<string> {
   throw new Error("no approval request appeared");
 }
 
+// Export preparation can outlast the waiting-list poll window. The apply reply
+// identifies the request that must still be waiting for this person.
+async function waitingExportApproval(client: Client, args: Body, cookie: string): Promise<string> {
+  const pending = await call(client, "bim_apply_output", args);
+  expect(pending).toMatchObject({ status: "not_approved", nothing_changed: true });
+  const id = await waitingApproval(cookie);
+  expect(pending.message).toContain(`/approvals/${id}`);
+  return id;
+}
+
 /** #1402: the model owner's branch approval rule, set on Main. */
 const APPROVALS_SCRIPT = (approvals: BranchApprovals) => `import { defineScript, branches } from "@permitzip/bim-script";
   export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.setApprovals(ctx, { approvals: ${JSON.stringify(approvals)} }); } });`;
@@ -455,10 +465,7 @@ test("the hosted files list and downloads stay empty until the exact export-bear
     expect(await listFiles()).toEqual([]);
     const originalArgs = (original.apply_with as { args: Body }).args;
     expect(await call(other, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
-    const request = call(client, "bim_apply_output", originalArgs);
-    void request.catch(() => {});
-    const id = await waitingApproval(owner);
-    expect(await request).toMatchObject({ status: "not_approved" });
+    const id = await waitingExportApproval(client, originalArgs, owner);
     expect(await savedHead()).toEqual(before);
     expect(await listFiles()).toEqual([]);
     expect((await post(`/approvals/${id}`, { decision: "approve" }, unintended)).ok).toBe(false);
@@ -519,10 +526,7 @@ test("revoking a shared editor after approval blocks the exact pending export an
       status: "previewed", export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
     });
     const args = (preview.apply_with as { args: Body }).args;
-    const pending = call(client, "bim_apply_output", args);
-    void pending.catch(() => {});
-    const approvalId = await waitingApproval(editor);
-    expect(await pending).toMatchObject({ status: "not_approved" });
+    const approvalId = await waitingExportApproval(client, args, editor);
     await approveOnPage(editor, approvalId);
     expect(await app!.models.head(modelId)).toEqual(before);
     expect(await app!.db.files.of(modelId)).toEqual([]);
@@ -1091,10 +1095,7 @@ test("exact private copy exports wait for approval and live only under their own
     expect(original.exported_files).toBeUndefined();
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
     const args = (original.apply_with as { args: Body }).args;
-    const asked = call(client, "bim_apply_output", args);
-    void asked.catch(() => {});
-    const approvalId = await waitingApproval(author);
-    expect(await asked).toMatchObject({ status: "not_approved" });
+    const approvalId = await waitingExportApproval(client, args, author);
     expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(before.revision);
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
     const card = await (await fetchFor(`/approvals/${approvalId}`, author)).text();
