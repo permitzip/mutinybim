@@ -1101,7 +1101,12 @@ interface ClashAnswer {
   readonly belowThreshold: readonly string[];
 }
 /** By the question asked. `shapes`: a part's shape can load with no edit to say so. */
-interface ClashAnswers { readonly shapes: string; readonly byQuestion: Map<string, ClashAnswer> }
+interface ClashAnswers {
+  readonly shapes: string;
+  readonly input: ModelSlice | ModelState | undefined;
+  readonly sources: readonly LinkedSurfaceSource[] | undefined;
+  readonly byQuestion: Map<string, ClashAnswer>;
+}
 /** More questions than a script asks of one state. Each holds only its findings. */
 const MOST_KEPT_ANSWERS = 16;
 
@@ -1114,8 +1119,8 @@ function scriptIndexOf(ctx: ScriptContext): TrialClashIndex {
 }
 
 /** `evaluateClashes` on one of many trial copies. Only what differs from the copy checked before is indexed again: its own records, and the linked models when they aren't the same ones. */
-export function evaluateTrialClashes(model: ModelState, options: RawClashReportOptions, trials: TrialClashIndex, linkedSources?: readonly LinkedSurfaceSource[]): readonly Finding[] {
-  return finish(scopedClashSteps(model, options, [], undefined, linkedSources, undefined, undefined, undefined, undefined, trials));
+export function evaluateTrialClashes(model: ModelState, options: RawClashReportOptions, trials: TrialClashIndex, linkedSources?: readonly LinkedSurfaceSource[], input?: ModelSlice): readonly Finding[] {
+  return finish(scopedClashSteps(model, options, [], input, linkedSources, undefined, undefined, undefined, undefined, trials));
 }
 
 /** Lets the check of one state of a model take what it can from the index of the state checked just before it. */
@@ -1159,7 +1164,10 @@ function* scopedClashSteps(
   if (!trials?.keepAnswers) return yield* freshClashSteps(model, options, scoped, input, linkedSources, unavailable, belowThreshold, checked, reuse, trials);
   const question = JSON.stringify([options, scoped]);
   const shapes = partGeometryEpoch();
-  const held = trials.at?.model === model && trials.at.answers?.shapes === shapes ? trials.at.answers.byQuestion.get(question) : undefined;
+  // A different slice can change the policy or omit a linked model even without an edit.
+  const prior = trials.at?.model === model ? trials.at.answers : undefined;
+  const same = prior?.shapes === shapes && prior.input === input && prior.sources === linkedSources ? prior : undefined;
+  const held = same?.byQuestion.get(question);
   const answer = held ?? (yield* (function* (): Steps<ClashAnswer> {
     const said = { unavailable: [] as RuleNotRun[], belowThreshold: new Set<string>(), checked: new Set<string>() };
     const findings = yield* freshClashSteps(model, options, scoped, input, linkedSources, said.unavailable, said.belowThreshold, said.checked, reuse, trials);
@@ -1167,7 +1175,7 @@ function* scopedClashSteps(
   })());
   const at = trials.at;
   if (!held && at?.model === model) {
-    const answers = at.answers?.shapes === shapes && at.answers.byQuestion.size < MOST_KEPT_ANSWERS ? at.answers : { shapes, byQuestion: new Map<string, ClashAnswer>() };
+    const answers = same && same.byQuestion.size < MOST_KEPT_ANSWERS ? same : { shapes, input, sources: linkedSources, byQuestion: new Map<string, ClashAnswer>() };
     answers.byQuestion.set(question, answer);
     trials.at = { ...at, answers };
   }
