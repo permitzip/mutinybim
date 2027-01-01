@@ -142,6 +142,16 @@ describe("documents.layoutPointsSheet, setLayoutPointName, and multi-format poin
     const footer = buildSheetSceneFor(later(), id, opts).primitives.find((p) => p.kind === "text" && /^Rev\s123456\s/i.test(p.text));
     expect(footer?.kind === "text" && footer.text).toMatch(/scale\sfactor\s[\d.]+$/i);
 
+    // A save can share its elements with the previous revision. History also draws a
+    // revision-zero copy. Neither cached drawing may supply the next print's footer.
+    const onPaper = (m: ModelState) => buildSheetSceneFor(m, id, opts).primitives
+      .flatMap((p) => p.kind === "text" && /^Rev\s/i.test(p.text) ? [p.text] : []);
+    const shared = { ...after, revision: asRevision(654_321) };
+    expect(onPaper(shared)).toContainEqual(expect.stringMatching(/^Rev\s654321\s/i));
+    const cold = later();
+    expect(sheetDigests(cold, [id], opts)).toEqual([printed]);
+    expect(onPaper(cold)).toContainEqual(expect.stringMatching(/^Rev\s123456\s/i));
+
     // Both DXF and LandXML export requests were staged and write valid round-tripping bytes.
     const dxfReq = output.exports?.find((e) => e.target === "layout-points-dxf");
     const xmlReq = output.exports?.find((e) => e.target === "layout-points-landxml");

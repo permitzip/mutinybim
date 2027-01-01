@@ -5368,10 +5368,9 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
     if (view.viewType === "schedule") {
       const layout = view.props?.scheduleV2?.presentation;
       const formKind = view.props?.formSchedule?.kind ?? (layout?.kind === "form" ? layout.form?.kind ?? layout.template : undefined);
-      if (formKind && formScheduleRow(formKind)?.requiresWholeModel) {
-        anything = true;
-        wholeSnapshot = true;
-      }
+      const form = formKind ? formScheduleRow(formKind) : null;
+      if (form?.requiresWholeModel) anything = true;
+      if (form?.requiresWholeModel || form?.readsRevision) wholeSnapshot = true;
       schedules.add(view.id);
       for (const section of index.placementsByView.get(view.id) ?? []) {
         owned.add(section.id);
@@ -5553,7 +5552,7 @@ interface SheetBaseCacheEntry {
   /** Which imported shapes were loaded when it was drawn: a file can arrive with no change to the model. */
   readonly importedBodies: string;
   readonly dependsOn: SheetRule;
-  /** A receipt can change even on a revision-only update. Do not retain the model. */
+  /** A form can change even on a revision-only update. Do not retain the model. */
   readonly wholeSnapshot: WeakSet<ModelState> | undefined;
   readonly scene: SheetScene;
 }
