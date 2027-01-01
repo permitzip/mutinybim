@@ -2,7 +2,7 @@ import type { PartTypeDefinition } from "../parts";
 import { AVATAR_MOTIONS, DEFAULT_AVATAR_MOTION_SECONDS, type AvatarLayer, type AvatarMotion, type PartAvatar } from "./avatar";
 import { around, curve, motionCycle, ownValue, type CycleParam } from "./avatar-cycle";
 import type { Settling } from "./avatar-footing";
-import { AvatarPaces, CREEP_SWING, PACED_MOTIONS } from "./avatar-paces";
+import { AvatarPaces, backs, CREEP_SWING, PACED_MOTIONS } from "./avatar-paces";
 
 /** What an avatar's wearer did in one frame. */
 export interface AvatarStep {
@@ -26,6 +26,8 @@ export interface AvatarStep {
   readonly lookDeg: number;
   /** How far round the wearer turned, to the left positive, degrees. Absent: not at all. */
   readonly turnedDeg?: number;
+  /** Their hands are on something, so their body faces it whichever way they go. */
+  readonly faces?: boolean;
 }
 
 /** A wearer this fast, millimetres per second, is fully walking. Slower blends with standing still. */
@@ -37,8 +39,12 @@ const BLEND_RATE = 9;
 /** A body turns after its wearer's look once that is this share of the way to its limit, and until it has nearly caught up. */
 const TURN_FROM = 0.6;
 const TURN_DONE_DEG = 2;
+/** Nearer than this to where it turns, degrees, it is there. */
+const TURNED_DEG = 0.05;
 /** How fast it catches up, per second. */
 const TURN_RATE = 5;
+/** How fast a body comes to face the way its legs go, per second. */
+const HEAD_RATE = 8;
 /** Ground its feet cover as it turns on the spot, millimetres a degree. */
 const TURN_STEP_MM = 2.5;
 
@@ -49,6 +55,8 @@ const TUCK = 0.22;
 /** How far the ground may be from the lower foot of one between two motions, millimetres: a crouch half taken up still stands. */
 const BLENDED_MM = 400;
 
+/** The same way round, from -180 to 180. */
+const degrees = (v: number) => v - 360 * Math.round(v / 360);
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 interface Track {
@@ -93,6 +101,7 @@ export class AvatarGait {
   private chance: number;
   private behind = 0;
   private turning = false;
+  private backing = false;
   private looked = NaN;
   private wasFar = false;
   /** Whether the last step changed anything. Where it didn't, the pose drawn for the step before still stands. */
@@ -168,8 +177,14 @@ export class AvatarGait {
     return limit ? clamp(value, limit[0], limit[1]) : value;
   }
 
-  /** Let the body follow the look, and say how far it turned to. */
-  private follow(turnedDeg: number, moving: boolean, seconds: number): number {
+  /**
+   * Let the body follow the look, and say how far it turned to on the spot.
+   * Whoever goes `headedDeg` from where they look turns their body that way, as
+   * far as their neck lets them look back, since legs only walk to the front and
+   * to the back. Null: they don't go anywhere. Whoever `faces` something turns
+   * to it, also where they stand, sit or hang.
+   */
+  private follow(turnedDeg: number, headedDeg: number | null, faces: boolean, seconds: number): number {
     const { turn } = this;
     if (!turn) return 0;
     const meant = this.behind + turnedDeg;
@@ -177,19 +192,31 @@ export class AvatarGait {
     let next = clamp(meant, turn.min, turn.max);
     const far = next < 0 ? next / Math.min(-1, turn.min) : next / Math.max(1, turn.max);
     this.turning = Math.abs(next) > TURN_DONE_DEG && (this.turning || far > TURN_FROM);
-    if (moving || this.turning) next *= Math.exp(-TURN_RATE * Math.max(0, seconds));
+    if (headedDeg !== null || faces) {
+      this.backing = headedDeg !== null && backs(headedDeg, this.backing);
+      const legs = degrees((headedDeg ?? 0) + (this.backing ? 180 : 0));
+      const goal = this.paces && !faces ? clamp(-legs, turn.min, turn.max) : 0;
+      next = goal + (next - goal) * Math.exp(-(this.paces ? HEAD_RATE : TURN_RATE) * Math.max(0, seconds));
+      this.behind = Math.abs(next - goal) < TURNED_DEG ? goal : next;
+      // The feet of whoever goes are on their way already.
+      return this.paces && headedDeg !== null ? 0 : Math.abs(meant - this.behind);
+    }
+    if (this.turning) next *= Math.exp(-TURN_RATE * Math.max(0, seconds));
     this.behind = next;
     return Math.abs(meant - next);
   }
 
   /** The values now. The same object every time. */
-  step({ seconds, movedMm: went, headedDeg = 0, crouched, airborne, climbedMm, seated = false, far = false, reach, lookDeg, turnedDeg = 0 }: AvatarStep): Readonly<Record<string, number>> {
+  step({ seconds, movedMm: went, headedDeg = 0, crouched, airborne, climbedMm, seated = false, far = false, reach, lookDeg, turnedDeg = 0, faces = false }: AvatarStep): Readonly<Record<string, number>> {
     const { values } = this;
     for (const [name, value] of this.rest) values[name] = value;
-    const movedMm = went + this.follow(turnedDeg, seconds > 0 && went / seconds > FULL_WALK_MM_PER_S / 4, seconds) * TURN_STEP_MM;
+    const goes = seconds > 0 && went / seconds > FULL_WALK_MM_PER_S / 4;
+    const before = this.behind, held = seated || climbedMm !== undefined;
+    const turned = this.follow(turnedDeg, goes ? headedDeg : null, faces || held || (goes && reach > 0), seconds);
+    const movedMm = went + (held ? 0 : turned * TURN_STEP_MM);
     const speed = seconds > 0 ? movedMm / seconds : 0;
     const { paces } = this;
-    let moving = this.turning || turnedDeg !== 0 || lookDeg !== this.looked || far !== this.wasFar;
+    let moving = this.turning || this.behind !== before || turnedDeg !== 0 || lookDeg !== this.looked || far !== this.wasFar;
     this.looked = lookDeg;
     this.wasFar = far;
     const ease = 1 - Math.exp(-BLEND_RATE * Math.max(0, seconds));

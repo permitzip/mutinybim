@@ -106,8 +106,9 @@ mascots without a change to the code:
   lists means the later one.
 - `motions` names the file's own movements: `still`, `walk`, `run`, `sprint`,
   `crouch`, `air`, `climb`, `sit` and `use`. `head` is the bone that follows where
-  the figure looks. Someone walking in the app covers 3.2 m a second, which is a
-  jog, so give a figure a `run`: a walk alone is played faster, and looks hurried.
+  the figure looks. Someone in the app walks at 1.6 m a second and sprints at
+  5.8, and in a game walks at 3.2, which is a jog. So give a figure a `run` and a
+  `sprint` too: a walk alone is played faster, and looks hurried.
 - `lean` is how much it leans into a start and a turn and back into a stop, 0 to
   1. It needs a `run` or a `sprint`. Without it, the figure stays upright.
 - `lowPoly` is the low-poly worker drawn in its place where it can't be. Without

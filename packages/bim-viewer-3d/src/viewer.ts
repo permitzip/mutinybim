@@ -5776,6 +5776,7 @@ export class ModelViewer3D {
     }, game, report);
     this.gameRun = run;
     this.gameId = id;
+    this.fitBody();
     const redraw = <T extends unknown[]>(act: (...given: T) => void) => (...given: T) => {
       if (this.gameRun !== run) return;
       act(...given);
@@ -5795,6 +5796,7 @@ export class ModelViewer3D {
         run.dispose();
         this.gameRun = null;
         this.gameId = undefined;
+        this.fitBody();
       }),
     };
   }
@@ -5990,6 +5992,7 @@ export class ModelViewer3D {
     this.avatars.stop();
     this.gameRun?.dispose();
     this.gameRun = null;
+    this.fitBody();
     this.marks.clear();
     this.lightingController?.setWalking(false);
     this.walkLighting?.stop();
@@ -6037,6 +6040,13 @@ export class ModelViewer3D {
 
   private walkBody(): WalkProfile | undefined {
     return this.worn ? this.worn.view.props?.walkProfile : this.walkProfile;
+  }
+
+  /** Walk in the body the view gives, at a game's pace while one is on. */
+  private fitBody(): void {
+    this.gameWalk.setBody(gameWalkConfig(this.walkBody() ?? {}, this.gameRun !== null));
+    this.gameWalk.setSpeedScale(this.walk.speedScale);
+    this.dressWalker();
   }
 
   /** The view sets the height people see from, so an avatar doesn't. */
@@ -6106,11 +6116,8 @@ export class ModelViewer3D {
       light: light ? atmosphereStateFromView(light) : null,
     } : null;
     if (this.disposed) return;
-    const profile = this.walkBody();
-    this.avatars.viewWears(profile?.wear);
-    this.gameWalk.setBody(profile && gameWalkConfig(profile));
-    this.gameWalk.setSpeedScale(this.walk.speedScale);
-    this.dressWalker();
+    this.avatars.viewWears(this.walkBody()?.wear);
+    this.fitBody();
     this.syncCropBox();
     this.lightLikeView();
     if (this.lastAuthored) this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);

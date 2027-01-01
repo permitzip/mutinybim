@@ -21,8 +21,8 @@ const SHORTEST = 0.45;
 const LONGEST = 1.22;
 /** Two steps are taken at most this often a second, however fast someone is moved. */
 const QUICKEST = 2.15;
-/** One pace gives way to the next around half way between them, from this share of it to this one. */
-const CHANGE = [0.86, 1.18] as const;
+/** One pace gives way to the next past half way between them, from this share of it to this one: someone in a hurry still walks. */
+const CHANGE = [1, 1.25] as const;
 /** It takes time as well, this much of what is left per second: whoever stops dead passes half way in a moment, and their arms would drop in it. */
 const CHANGE_RATE = 9;
 /** In the air the stride they left the ground in is nearly held. */
@@ -56,6 +56,9 @@ interface Pace {
   readonly offset: number;
   readonly flies: boolean;
 }
+/** Whether someone goes backwards who goes this way, degrees from where they look, and did or didn't before. */
+export const backs = (headedDeg: number, before: boolean) => -Math.cos((headedDeg * Math.PI) / 180) > BACK[before ? 1 : 0];
+
 /** What every wearer of one avatar has in common. */
 interface Course {
   /** Every parameter it moves. */
@@ -126,7 +129,7 @@ export class AvatarPaces {
     const now = seconds > 0 && !seated ? movedMm / seconds : 0;
     const round = seconds > 0 ? (turnedDeg * Math.PI) / 180 / seconds : 0;
     const headed = (headedDeg * Math.PI) / 180, forward = Math.cos(headed), left = Math.sin(headed);
-    if (now > 0) this.back = -forward > BACK[this.back ? 1 : 0];
+    if (now > 0) this.back = backs(headedDeg, this.back);
     let swing = 1;
     for (let i = 0; i < parts; i++) swing = this.advance(Math.max(0, seconds) / parts, now, forward, left, round, airborne, seated, creeps);
     for (const [k, name] of names.entries()) {

@@ -133,6 +133,67 @@ it("moves from the floor between updates, wraps turns, snaps teleports, and reti
   expect(scene.children).toHaveLength(0);
 });
 
+it("keeps whoever flies fast in one piece, and puts whoever jumps elsewhere there at once", () => {
+  const camera = new THREE.PerspectiveCamera(), controller = new GameWalkController(), share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
+  const say = (z: number, now: number) => share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65, stance: "air" } }, now);
+  say(0, 0);
+  const at = () => share.group.children[0]?.position.z ?? NaN;
+  const steps: number[] = [];
+  for (let i = 1, was = 0; i <= 240; i++) {
+    const now = (i * 1000) / 60;
+    // 30 m/s, said twelve times a second.
+    if (i % 5 === 0) say(-i / 2, now);
+    share.step(controller, camera, 1 / 60, now);
+    steps.push(was - at());
+    was = at();
+  }
+  expect(Math.max(...steps)).toBeLessThan(1);
+  say(-500, 4050);
+  share.step(controller, camera, 1 / 60, 4050);
+  expect(at()).toBe(-500);
+  share.dispose();
+});
+
+it("keeps whoever carries something turned to it as they walk sideways", () => {
+  const camera = new THREE.PerspectiveCamera(), controller = new GameWalkController(), share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
+  const asideWhile = (carries: boolean) => {
+    share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z: -4, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, 0);
+    for (const other of share.others()) other.carries(carries);
+    for (let i = 1; i <= 90; i++) {
+      share.receive("a", { id: "a", name: "Avery", pose: { x: (1.6 * i) / 60, y: 0, z: -4, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, i * 16);
+      share.step(controller, camera, 1 / 60, i * 16);
+    }
+    return Math.abs(share.group.getObjectByName("Chest")?.parent?.parent?.rotation.y ?? NaN);
+  };
+  expect(asideWhile(false)).toBeGreaterThan(1);
+  expect(asideWhile(true)).toBeLessThan(0.05);
+  share.dispose();
+});
+
+it("goes along evenly between what they say, and comes to rest where they stopped", () => {
+  const camera = new THREE.PerspectiveCamera(), controller = new GameWalkController(), share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
+  const say = (z: number, now: number) => share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
+  say(0, 0);
+  const speeds: number[] = [];
+  let was = 0;
+  for (let i = 1; i <= 240; i++) {
+    const now = (i * 1000) / 60;
+    // Ten times a second, as a page does, walking at 1.6 m/s for three seconds.
+    if (i % 6 === 0 && i <= 180) say((-1.6 * i) / 60, now);
+    share.step(controller, camera, 1 / 60, now);
+    const z = share.group.children[0]?.position.z ?? NaN;
+    speeds.push((was - z) * 60);
+    was = z;
+  }
+  const even = speeds.slice(60, 180);
+  expect(Math.min(...even)).toBeGreaterThan(1.1);
+  expect(Math.max(...even)).toBeLessThan(2.1);
+  // They never go past it and back.
+  expect(Math.min(...speeds)).toBeGreaterThan(-1e-6);
+  expect(was).toBeCloseTo(-4.8, 3);
+  share.dispose();
+});
+
 it.each([["forward", 0, 1, 0], ["backward", Math.PI, -1, 0], ["to their left", -Math.PI / 2, 0, 1], ["to their right", Math.PI / 2, 0, -1]] as const)("leans someone into a start %s", (_, yaw, ahead, left) => {
   const camera = new THREE.PerspectiveCamera(), controller = new GameWalkController(), share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
   // They go along -z, whichever way they look.

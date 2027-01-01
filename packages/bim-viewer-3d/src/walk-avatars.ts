@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, lookFor, builtinPartType, builtinPartTypes, materialOf, partMaterial, partPoser, type AvatarHands, type BodyPoints, type GroundTouch, type HeldPoint, type HeldPoints, type MaterialTextureMaps, type PartAvatar, type PartTypeDefinition, type Steps } from "@permitzip/bim-kernel";
+import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, DEFAULT_AVATAR_EYE_HEIGHT_MM, GROUND_BODY, lookFor, builtinPartType, builtinPartTypes, mat4Of, materialOf, partMaterial, partPoser, PartStance, type AvatarHands, type BodyPoints, type GroundTouch, type HeldPoint, type HeldPoints, type MaterialTextureMaps, type PartAvatar, type PartStanding, type PartTypeDefinition, type Steps } from "@permitzip/bim-kernel";
 import { getDeviceBudgets } from "./device-profile";
 import { frameShare, within } from "./frame-time";
 import { DEFAULT_GAME_WALK_CONFIG, type GameWalkController } from "./game-walk";
@@ -88,6 +88,8 @@ interface Shapes {
   readonly footing: AvatarFooting;
   /** Its joints, read once. */
   readonly pose: ReturnType<typeof partPoser>;
+  /** How it stands on its two legs. Null: it has others, or none. */
+  readonly standing: PartStanding | null;
 }
 
 /** A type somebody wears or waits for. */
@@ -311,7 +313,8 @@ export class Wardrobe {
     yield;
     const footing = yield* AvatarFooting.steps(points);
     const spread = spreadOf(groundPoints(points));
-    return { pieces, skins, spread, footing, topM: Math.max(skins?.topM ?? 0, ...pieces.map((p) => p.top)), pose: partPoser(definition) };
+    const pose = partPoser(definition);
+    return { pieces, skins, spread, footing, topM: Math.max(skins?.topM ?? 0, ...pieces.map((p) => p.top)), pose, standing: pose && PartStance.of(definition, worn, pose, footing) };
   }
 }
 
@@ -345,6 +348,8 @@ const SMALL_MOVES_M = 12;
 /** How fast a figure comes to stand on the ground, or leaves it, per second. */
 const SETTLE_RATE = 10;
 const NOTHING: HeldPoints = {};
+const WALKER_TO_PART = PART_TO_WALKER.clone().invert();
+const onGround = new THREE.Matrix4();
 const toPart = new THREE.Matrix4();
 const leaning = new THREE.Matrix4();
 const tilt = new THREE.Euler();
@@ -357,6 +362,7 @@ class WornPart implements Figure {
   readonly spread: Spread;
   touches: readonly GroundTouch[] = [];
   private readonly footing: AvatarFooting;
+  private readonly stance: PartStance | null;
   /** 1 while it stands or walks, 0 while it flies, climbs or sits. */
   private grounded = 1;
   private readonly bodies = new Map<string, THREE.Mesh[]>();
@@ -369,6 +375,7 @@ class WornPart implements Figure {
     this.topM = shapes.topM;
     this.spread = shapes.spread;
     this.footing = shapes.footing;
+    this.stance = shapes.standing && new PartStance(shapes.standing);
     this.root.matrixAutoUpdate = false;
     this.root.matrix.copy(PART_TO_WALKER);
     for (const { bodyId, geometry, material } of shapes.pieces) {
@@ -384,29 +391,43 @@ class WornPart implements Figure {
     if (this.skins) this.root.add(this.skins.root);
   }
 
-  step({ seconds, movedM, headed = 0, pitch, yaw, crouched, airborne, seated, reach, holds, climb, awayM = 0 }: FigureStep): void {
+  step({ seconds, movedM, headed = 0, pitch, yaw, crouched, airborne, seated, reach, holds, faces = false, climb, awayM = 0 }: FigureStep): void {
     if (!this.reach) return;
     const turn = yaw === undefined || this.yaw === null ? 0 : yaw - this.yaw;
     this.yaw = yaw ?? null;
-    const values = this.gait.step({ seconds, movedMm: movedM / MM, headedDeg: THREE.MathUtils.radToDeg(headed), crouched, airborne, climbedMm: climb && climb.risenM / MM, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), far: awayM > SMALL_MOVES_M });
+    const turnedRad = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const far = awayM > SMALL_MOVES_M;
+    const values = this.gait.step({ seconds, movedMm: movedM / MM, headedDeg: THREE.MathUtils.radToDeg(headed), crouched, airborne, climbedMm: climb && climb.risenM / MM, seated, reach, lookDeg: THREE.MathUtils.radToDeg(pitch), turnedDeg: THREE.MathUtils.radToDeg(turnedRad), far, faces: faces || holds?.some((hold) => hold !== null) === true });
     const held = this.heldNow(holds);
     const stands = Number(!airborne && !climb && !seated);
     const settling = this.grounded !== stands;
     this.grounded += (stands - this.grounded) * (1 - Math.exp(-SETTLE_RATE * seconds));
     if (Math.abs(stands - this.grounded) < 1e-3) this.grounded = stands;
-    if (!settling && !this.gait.moving && this.reach.resting(held)) return;
+    if (!settling && !this.gait.moving && !this.stance?.active && this.reach.resting(held)) {
+      this.stance?.rest();
+      return;
+    }
     // Its root turns with the look; the body follows it.
     const { ahead, left } = this.gait.lean;
-    this.root.matrix.multiplyMatrices(this.turned.makeRotationY(-THREE.MathUtils.degToRad(this.gait.behindDeg)), PART_TO_WALKER);
+    const facing = -THREE.MathUtils.degToRad(this.gait.behindDeg);
+    this.root.matrix.multiplyMatrices(this.turned.makeRotationY(facing), PART_TO_WALKER);
     if (ahead !== 0 || left !== 0) this.root.matrix.premultiply(leaning.makeRotationFromEuler(tilt.set(-ahead, 0, left)));
     this.root.matrixWorldNeedsUpdate = true;
     // Null where a joint would pass its limit: it holds the pose it had.
-    const posed = this.reach.step(values, held, seconds);
+    let posed = this.reach.step(values, held, seconds);
     if (posed) {
-      this.skins?.place(posed);
       const { elements: m } = this.root.matrix;
       const up = [m[1] ?? 0, m[5] ?? 0, m[9] ?? 1] as const;
-      const lift = this.footing.lift(posed, this.gait.settling, up);
+      let lift = this.footing.lift(posed, this.gait.settling, up);
+      if (this.stance) {
+        onGround.multiplyMatrices(WALKER_TO_PART, this.root.matrix).elements[14] = this.grounded * lift;
+        const stood = this.stance.step(posed, mat4Of(onGround.elements), { seconds, ahead: (movedM / MM) * Math.cos(headed), left: (movedM / MM) * Math.sin(headed), turned: turnedRad, facing, stands: stands === 1 && !crouched && !far });
+        if (stood) {
+          posed = stood.posed;
+          lift -= stood.dropMm;
+        }
+      }
+      this.skins?.place(posed);
       this.liftM = this.grounded * lift * MM;
       this.touches = this.grounded < 1 ? [] : this.footing.touches(posed, lift, up).map((touch) => this.underRoot(touch));
     }

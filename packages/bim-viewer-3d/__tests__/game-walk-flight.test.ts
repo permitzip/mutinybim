@@ -203,7 +203,7 @@ it.each([["KeyW", "ShiftLeft"], ["KeyW", "ShiftRight"]])("boosts %s along the ga
     const fast = camera.position.clone();
     tick();
     const advance = camera.position.clone().sub(fast);
-    expect(advance.length()).toBeCloseTo(DEFAULT_GAME_WALK_CONFIG.sprintSpeedMps * 0.1);
+    expect(advance.length()).toBeCloseTo(DEFAULT_GAME_WALK_CONFIG.flyFastSpeedMps * 0.1);
     expect(advance.normalize().dot(camera.getWorldDirection(new THREE.Vector3()))).toBeCloseTo(1);
     key(forward, "keyup");
     const altitude = camera.position.y;
@@ -225,7 +225,7 @@ it("keeps walking and strafing level while reverse flight backs away from a down
     key("KeyW");
     tick(5);
     expect(camera.position.y).toBeCloseTo(1.65);
-    expect(camera.position.z).toBeLessThan(-1);
+    expect(camera.position.z).toBeLessThan(-0.6);
     key("KeyW", "keyup");
     look(700);
     doubleTap();

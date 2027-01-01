@@ -352,7 +352,8 @@ export class WalkBehind {
     this.root.rotation.set(0, this.yaw, this.lean);
     // Looking back over their shoulder they look level.
     const pitch = pose.pitch * Math.max(0, Math.cos(angle(this.yaw, pose.yaw)));
-    this.dress(seconds)?.step({ seconds, movedM: riding ? 0 : movedM, headed: movedM > 0 ? angle(this.yaw, Math.atan2(-dx, -dz)) : undefined, pitch, eyeHeightM: pose.eyeHeight, crouched: pose.stance === "crouch", airborne: pose.stance === "air", seated: riding?.standing === false, reach });
+    // All of them turns to where they go already.
+    this.dress(seconds)?.step({ seconds, faces: true, movedM: riding ? 0 : movedM, headed: movedM > 0 ? angle(this.yaw, Math.atan2(-dx, -dz)) : undefined, pitch, eyeHeightM: pose.eyeHeight, crouched: pose.stance === "crouch", airborne: pose.stance === "air", seated: riding?.standing === false, reach });
   }
 
   private shade(walker: GameWalkController, pose: NonNullable<ReturnType<GameWalkController["pose"]>>, riding: Riding | null, size: number, seen: boolean): void {

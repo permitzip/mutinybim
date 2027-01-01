@@ -33068,11 +33068,11 @@ export interface WalkerBodySpec {
   /** Half its width against walls. Default 320 mm. */
   readonly radius?: Measure;
   readonly crouchEyeHeight?: Measure;
-  /** Default 3.2 m. */
+  /** Default 1.6 m, and 3.2 m while a game is on. People fly at this too, or at 3.2 m. */
   readonly walkSpeed?: Measure;
-  /** Default 9.6 m. */
+  /** Default 5.8 m, and 9.6 m while a game is on. People fly at this too with Shift held, or at 9.6 m. */
   readonly sprintSpeed?: Measure;
-  /** Default 1.7 m. */
+  /** Default 1 m, and 1.7 m while a game is on. */
   readonly crouchSpeed?: Measure;
   /** Default 1.4 m. */
   readonly ladderSpeed?: Measure;

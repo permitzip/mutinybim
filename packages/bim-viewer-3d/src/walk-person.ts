@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { AvatarGait, DEFAULT_WALKER_BODY, groundTouch, type GroundTouch, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { AvatarGait, AvatarStance, DEFAULT_WALKER_BODY, groundTouch, LEG_PIECES, mat4Of, type GroundTouch, type LegPlaces, type LegShape, type PartTypeDefinition, type StanceStep } from "@permitzip/bim-kernel";
 import { JointSkeleton, type WalkCrowd } from "./walk-crowd";
 import type { Figure, FigureClimb, FigureHold, FigureStep } from "./walk-figure";
 import { reachWith, type Limb } from "./walk-limb";
@@ -59,13 +59,24 @@ type Joint = (typeof PERSON_JOINTS)[number];
 /** At a wheel: thighs along the seat, shins down, both hands forward. */
 const SEATED: Partial<Record<Joint, number>> = { leftLegX: 83, rightLegX: 83, leftKnee: -75, rightKnee: -75, leftArmX: 40, rightArmX: 40, leftArmZ: -5, rightArmZ: 5, leftElbow: 34, rightElbow: 34 };
 const TURN_MOST_DEG = 180;
+/** How far their body turns from where they look, to walk the way they go, degrees. */
+const ASIDE = "lookAside";
+const ASIDE_MOST_DEG = 70;
+/** Past this nobody sees a foot slide. */
+const STEPS_SEEN_M = 12;
+/** From the frame they stand in (-z ahead, metres) to the one of the ground in the kernel (x ahead, y left, z up, millimetres). */
+const TO_GROUND = new THREE.Matrix4().set(0, 0, -1000, 0, -1000, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 1);
+const FROM_GROUND = TO_GROUND.clone().invert();
+/** One leg of theirs for `AvatarStance`. Each piece hangs from the joint at its top. */
+const LEG: LegShape = { thigh: { hip: [0, 0, 0], knee: [0, 0, -THIGH_M * 1000] }, shin: { knee: [0, 0, 0], ankle: [0, 0, -SHIN_M * 1000] }, foot: { ankle: [0, 0, 0] } };
 
 /** The person as the kernel sees an avatar: its joints as parameters, and what each does in each movement. It has no shape there. */
 const PERSON: PartTypeDefinition = {
   familyName: "Person", typeName: "Low-poly worker", category: "generic", typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" },
-  instanceParams: PERSON_JOINTS.map((name) => (name.length === 1
-    ? { name, label: name, kind: "length", default: 0 }
-    : { name, label: name, kind: "number", default: 0, min: -TURN_MOST_DEG, max: TURN_MOST_DEG })),
+  instanceParams: [...PERSON_JOINTS.map((name) => (name.length === 1
+    ? { name, label: name, kind: "length" as const, default: 0 }
+    : { name, label: name, kind: "number" as const, default: 0, min: -TURN_MOST_DEG, max: TURN_MOST_DEG })),
+  { name: ASIDE, label: ASIDE, kind: "number", default: 0, min: -ASIDE_MOST_DEG, max: ASIDE_MOST_DEG }],
 };
 /** The names of one side's joints. */
 const LEFT = { arm: ["leftArmX", "leftArmY", "leftArmZ"], elbow: "leftElbow", leg: ["leftLegX", "leftLegY", "leftLegZ"], knee: "leftKnee", foot: ["leftFootX", "leftFootY", "leftFootZ"] } as const;
@@ -73,6 +84,7 @@ const RIGHT = { arm: ["rightArmX", "rightArmY", "rightArmZ"], elbow: "rightElbow
 const rad = (deg = 0) => (deg * Math.PI) / 180;
 const MOVES = {
   lean: 1,
+  turn: ASIDE,
   motions: [
     ...PERSON_MOVES.map(({ poses, ...move }) => ({ ...move, poses: poses.map((pose) => ({ values: Object.fromEntries(PERSON_JOINTS.map((name, i) => [name, pose[i] ?? 0])) })) })),
     { when: "sit" as const, poses: [{ values: { ...Object.fromEntries(PERSON_JOINTS.map((name) => [name, 0])), ...SEATED } }] },
@@ -165,6 +177,8 @@ const POLE = new THREE.Vector3();
 const LEVEL = new THREE.Quaternion();
 const ABOVE = new THREE.Quaternion();
 const PLACE = new THREE.Matrix4();
+const OTHER = new THREE.Matrix4();
+const SPIN = new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0);
 
 let made = 0;
@@ -186,6 +200,8 @@ export class PersonFigure implements Figure {
   private readonly buffers: LowPolyBuffers;
   private readonly skeleton: THREE.Skeleton;
   private readonly gait = new AvatarGait(PERSON, MOVES, made++);
+  /** Null until they stood once, which says where their feet go. */
+  private stance: AvatarStance | null = null;
   private yaw: number | null = null;
   /** 1 while they stand or go on foot, 0 in the air, in a seat and on a ladder. */
   private grounded = 1;
@@ -223,6 +239,8 @@ export class PersonFigure implements Figure {
       return bone;
     };
     this.root.add(this.whole);
+    // They lean along where they look, whichever way their body stands.
+    this.whole.rotation.order = "XZY";
     this.whole.add(this.hips);
     this.hips.position.y = HIP_M;
     joint(this.hips, "pelvis", 0, 0);
@@ -256,16 +274,17 @@ export class PersonFigure implements Figure {
     this.skeleton = skeleton;
     this.leaveCrowd = crowd?.join(pieces, this.own);
     this.step({ seconds: 0, movedM: 0, pitch: 0, eyeHeightM: STANDING_EYE_M, crouched: false, airborne: false, seated: false, reach: 0 });
+    this.stance = new AvatarStance([LEG, LEG], this.legs().map(({ foot }) => foot));
   }
 
-  step({ seconds, movedM, headed = 0, pitch, yaw, eyeHeightM, crouched, airborne, seated, reach, holds, climb }: FigureStep): void {
+  step({ seconds, movedM, headed = 0, pitch, yaw, eyeHeightM, crouched, airborne, seated, reach, holds, faces = false, climb, awayM = 0 }: FigureStep): void {
     const { root, whole, hips, torso, gait } = this;
-    const turn = yaw === undefined || this.yaw === null ? 0 : yaw - this.yaw;
+    const turn = yaw === undefined || this.yaw === null ? 0 : yaw - this.yaw, turned = Math.atan2(Math.sin(turn), Math.cos(turn));
     this.yaw = yaw ?? null;
     const down = STANDING_EYE_M - eyeHeightM;
     // A walker from an older version only says how low their eyes are.
     const low = !airborne && (crouched || down > CROUCHED * CROUCH_DROP_M);
-    const at = gait.step({ seconds, movedMm: movedM * 1000, headedDeg: THREE.MathUtils.radToDeg(headed), crouched: low, airborne, seated, reach: 0, lookDeg: 0, turnedDeg: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))) });
+    const at = gait.step({ seconds, movedMm: movedM * 1000, headedDeg: THREE.MathUtils.radToDeg(headed), crouched: low, airborne, seated, reach: 0, lookDeg: 0, turnedDeg: THREE.MathUtils.radToDeg(turned), faces: faces || climb !== undefined || holds?.some((hold) => hold !== null) === true });
     const ease = 1 - Math.exp(-SETTLE_RATE * seconds);
     this.sit += (Number(seated) - this.sit) * ease;
     const stands = Number(!airborne && !climb && !seated);
@@ -284,8 +303,10 @@ export class PersonFigure implements Figure {
     if (seconds > 0) this.eyes = eyeHeightM;
     root.scale.y = this.stature;
 
+    const facing = -rad(gait.behindDeg);
     const put = (joint: THREE.Object3D, [x, y, z]: readonly [Joint, Joint, Joint]) => joint.rotation.set(rad(at[x]), rad(at[y]), rad(at[z]));
-    whole.rotation.set(-gait.lean.ahead, 0, gait.lean.left);
+    whole.position.y = 0;
+    whole.rotation.set(-gait.lean.ahead, facing, gait.lean.left);
     put(hips, ["hipsX", "hipsY", "hipsZ"]);
     put(torso, ["torsoX", "torsoY", "torsoZ"]);
     for (const { side, upperArm, foreArm, thigh, shin, foot } of this.limbs) {
@@ -306,7 +327,7 @@ export class PersonFigure implements Figure {
       right.upperArm.quaternion.slerp(ABOVE, reach);
       right.foreArm.rotation.x = THREE.MathUtils.lerp(right.foreArm.rotation.x, 0.05, reach);
     }
-    this.stand();
+    this.stand({ seconds, ahead: movedM * 1000 * Math.cos(headed), left: movedM * 1000 * Math.sin(headed), turned, facing, stands: stands === 1 && !low && !holds && awayM < STEPS_SEEN_M });
     if (climb || this.climbing > 0) this.hang(seconds, climb, holds);
     if (holds || this.lean > 0 || this.limbs.some(({ hand }) => hand.weight > 0)) this.hold(seconds, holds, pitch);
   }
@@ -317,24 +338,65 @@ export class PersonFigure implements Figure {
     this.head.quaternion.copy(ABOVE).multiply(LEVEL.setFromAxisAngle(X, pitch));
   }
 
-  /** Put the lower foot on the ground, but for how much of a run is off it, and say where they touch it. */
-  private stand(): void {
-    const { whole, hips, grounded } = this;
-    whole.updateMatrix();
-    hips.updateMatrix();
+  /** Put the lower foot on the ground, but for how much of a run is off it, stop on it, and say where they touch it. */
+  private stand(step: StanceStep): void {
+    const { whole, hips, grounded, stance } = this;
+    const { feet: now, lowest } = this.soles();
+    let feet = now;
+    const up = -lowest * grounded * (lowest > 0 ? this.gait.settling?.falls ?? 1 : 1);
+    hips.position.y += up;
+    let places: readonly LegPlaces[] = [];
+    const stood = stance?.step(() => (places = this.legs()), step);
+    if (stood) {
+      whole.position.y = -stood.dropMm / 1000;
+      ABOVE.copy(whole.quaternion).multiply(hips.quaternion);
+      for (const [i, { thigh, shin, foot }] of this.limbs.entries()) {
+        // Each joint from the one over it: how far that is turned is in ABOVE, then in SPIN.
+        SPIN.copy(ABOVE).invert();
+        for (const [k, joint] of [thigh, shin, foot].entries()) {
+          const piece = LEG_PIECES[k], move = piece && stood.moves[i]?.[piece], place = piece && places[i]?.[piece];
+          if (!move || !place) continue;
+          PLACE.fromArray(move).multiply(OTHER.fromArray(place)).premultiply(FROM_GROUND).multiply(TO_GROUND);
+          PLACE.decompose(POINT, LEVEL, SPOT);
+          joint.quaternion.multiplyQuaternions(SPIN, LEVEL);
+          SPIN.copy(LEVEL).invert();
+        }
+      }
+      ({ feet } = this.soles());
+    }
+    const over = stood ? 0 : up * 1000;
+    this.touches = grounded < 1 ? [] : feet.flatMap((points) => groundTouch(points.map(([x, z, y]) => [x, z, y + over] as const)) ?? []);
+  }
+
+  /** Where the soles are: x and z in metres, and how high in millimetres. The lowest of them is in metres. */
+  private soles(): { readonly feet: readonly (readonly [x: number, z: number, up: number])[][]; readonly lowest: number } {
     let lowest = Infinity;
     const feet = this.limbs.map(({ side, thigh, shin, foot }) => {
-      for (const joint of [thigh, shin, foot]) joint.updateMatrix();
-      PLACE.multiplyMatrices(whole.matrix, hips.matrix).multiply(thigh.matrix).multiply(shin.matrix).multiply(foot.matrix);
+      this.chain(thigh, shin, foot);
       return solePoints()[side < 0 ? 0 : 1].map((point) => {
         const { x, y, z } = POINT.copy(point).applyMatrix4(PLACE);
         lowest = Math.min(lowest, y);
-        return [x, z, y] as const;
+        return [x, z, y * 1000] as const;
       });
     });
-    const up = -lowest * grounded * (lowest > 0 ? this.gait.settling?.falls ?? 1 : 1);
-    hips.position.y += up;
-    this.touches = grounded < 1 ? [] : feet.flatMap((points) => groundTouch(points.map(([x, z, y]) => [x, z, (y + up) * 1000] as const)) ?? []);
+    return { feet, lowest };
+  }
+
+  /** What is under the hips, joint after joint, into `PLACE`: from the last one's frame to the one they stand in. */
+  private chain(...joints: readonly THREE.Object3D[]): THREE.Matrix4 {
+    this.whole.updateMatrix();
+    this.hips.updateMatrix();
+    PLACE.multiplyMatrices(this.whole.matrix, this.hips.matrix);
+    for (const joint of joints) {
+      joint.updateMatrix();
+      PLACE.multiply(joint.matrix);
+    }
+    return PLACE;
+  }
+
+  private legs(): LegPlaces[] {
+    const place = (...joints: readonly THREE.Object3D[]) => mat4Of(this.chain(...joints).premultiply(TO_GROUND).multiply(FROM_GROUND).elements);
+    return this.limbs.map(({ thigh, shin, foot }) => ({ thigh: place(thigh), shin: place(thigh, shin), foot: place(thigh, shin, foot) }));
   }
 
   /** Each hand on what it holds, over the pose of the moment. Only someone who holds something pays for it. */

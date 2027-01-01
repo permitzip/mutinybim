@@ -121,6 +121,11 @@ export class AvatarFooting {
     return new AvatarFooting(soles, base);
   }
 
+  /** The bodies that reach this near the ground as drawn, millimetres. */
+  within(mm: number): string[] {
+    return [...this.soles].filter(([, points]) => points.some((v, i) => i % 3 === 2 && v < this.base + mm)).map(([body]) => body);
+  }
+
   /** How far to move the whole part up, millimetres, less than zero for down, so its lowest point is where it was drawn. */
   lift(posed: readonly Pick<ResolvedBody, "id" | "transform">[], { mostMm, falls }: Settling = { mostMm: MOST, falls: 1 }, [ux, uy, uz]: Upright = STRAIGHT): number {
     let lowest = Infinity;

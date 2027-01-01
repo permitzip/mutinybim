@@ -111,6 +111,8 @@ export interface OtherWalker {
   readonly connection: string;
   readonly feet: { readonly x: number; readonly y: number; readonly z: number };
   readonly root: THREE.Object3D;
+  /** Say whether they carry something in front of them, which their body then faces. */
+  readonly carries: (something: boolean) => void;
 }
 
 /** Someone climbing says again what they hold this often, so a lost message costs no more than that. */
@@ -152,6 +154,18 @@ const ROUND_THEM = 1.6;
 const SETTLE_SECONDS = 1.2;
 /** How fast it follows a change of pace, per second. */
 const PACE_RATE = 10;
+
+/** How hard someone is drawn to where they said they are last, per second. They take up speed and lose it, so they go along evenly between what they say (`comeTo`). */
+const FOLLOW_RATE = 18;
+/** Bring someone nearer to `to`, as a spring would that is damped just enough not to pass it. */
+function comeTo(at: THREE.Vector3, going: THREE.Vector3, to: Readonly<Pick<THREE.Vector3, "x" | "y" | "z">>, seconds: number): void {
+  const left = Math.exp(-FOLLOW_RATE * seconds);
+  for (const k of ["x", "y", "z"] as const) {
+    const off = at[k] - to[k], push = (going[k] + FOLLOW_RATE * off) * seconds;
+    at[k] = to[k] + (off + push) * left;
+    going[k] = (going[k] - FOLLOW_RATE * push) * left;
+  }
+}
 
 /** Whether any of a figure this tall, standing here, can be in the picture. */
 function inSight(feet: THREE.Vector3, topM: number, camera: THREE.Camera, labelRadius: number): boolean {
@@ -209,6 +223,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
   const walkedAt = new THREE.Vector3();
+  /** How fast they go on foot, metres per second. */
+  const going = new THREE.Vector3();
   const seat = new THREE.Vector3();
   // Where their shadow was last drawn, and how they faced. NaN: they have none.
   const shadowAt = new THREE.Vector4(NaN, 0, 0, 0);
@@ -218,6 +234,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
   let climbed: [left: FigureHold | null, right: FigureHold | null] | null = null;
   const driven: [left: FigureHold | null, right: FigureHold | null] = [null, null];
   let sinceHeld = 0;
+  let carrying = false;
   const shadow = wardrobe?.shadows.add();
   const dressed = (dt: number, avatar: string | undefined) => {
     if (!body.step(dt, avatar) || !body.figure) return;
@@ -257,6 +274,9 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
     },
     reach(kind: WalkInteraction["kind"]) {
       hand.begin(kind);
+    },
+    carries(something: boolean) {
+      carrying = something;
     },
     /** What they say they climb by. */
     climbs(climb: WalkClimb | null) {
@@ -313,10 +333,14 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
           }
         }
       } else {
-        const snap = root.position.distanceTo(p) > 4;
-        if (!snap) stride = wentM(p.x - root.position.x, p.z - root.position.z) * alpha;
-        root.position.lerp(p, snap ? 1 : alpha);
+        // Whoever goes fast is that much behind what they said without having jumped.
+        const snap = root.position.distanceTo(p) > 4 + (2 * going.length()) / FOLLOW_RATE;
+        const { x, z } = root.position;
+        if (snap) root.position.copy(p);
+        else comeTo(root.position, going, p, dt);
+        if (!snap) stride = wentM(root.position.x - x, root.position.z - z);
       }
+      if (driver || root.position.distanceToSquared(p) === 0) going.set(0, 0, 0);
       aboard = driver !== null;
       const turn = p.yaw - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
@@ -348,7 +372,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe, crowd?:
       const labelRadius = tag ? Math.hypot(h * tag.aspect / 2, topM / 2 + .2 + h * 1.1) : 0;
       const visible = otherView || inSight(root.position, topM, camera, labelRadius);
       if (visible && figure) {
-        const now = { headed: unseen.movedM > 1e-5 && !Number.isNaN(way) ? way - root.rotation.y : undefined, pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, awayM: distance };
+        const now = { headed: unseen.movedM > 1e-5 && !Number.isNaN(way) ? way - root.rotation.y : undefined, pitch, yaw: root.rotation.y, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach, holds: driver ? driven : climbed ?? undefined, faces: carrying, awayM: distance };
         const rising = (risenM: number) => (climbed && !driver ? { risenM } : undefined);
         if (unseen.seconds > SETTLE_SECONDS) {
           const movedM = Math.min(unseen.movedM, paceMPerS * SETTLE_SECONDS);
@@ -626,7 +650,7 @@ export class WalkTogether {
 
   /** Everyone else in the walk. */
   *others(): Generator<OtherWalker & { readonly name: string }> {
-    for (const [connection, { target, root, name }] of this.peers) yield { connection, name, feet: target, root };
+    for (const [connection, { target, root, name, carries }] of this.peers) yield { connection, name, feet: target, root, carries };
   }
 
   isGuest(connection: string): boolean {

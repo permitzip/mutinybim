@@ -39,12 +39,15 @@ export interface GameWalkConfig {
   readonly eyeHeightM: number;
   /** Crouched eye height above finished floor in metres (default 1.15 m). */
   readonly crouchEyeHeightM: number;
-  /** Normal walking speed in metres per second (default 3.2 m/s). */
+  /** Normal walking speed in metres per second (default 1.6 m/s). */
   readonly walkSpeedMps: number;
-  /** Sprinting speed (Shift held) in metres per second (default 9.6 m/s, three times a walk). */
+  /** Sprinting speed (Shift held) in metres per second (default 5.8 m/s). */
   readonly sprintSpeedMps: number;
-  /** Crouched speed in metres per second (default 1.7 m/s). A crouched walker never sprints. */
+  /** Crouched speed in metres per second (default 1 m/s). A crouched walker never sprints. */
   readonly crouchSpeedMps: number;
+  /** In flight, and with Shift held there, metres per second (default 3.2 and 9.6 m/s). */
+  readonly flySpeedMps: number;
+  readonly flyFastSpeedMps: number;
   /** Up and down a ladder, metres per second (default 1.4 m/s). */
   readonly ladderSpeedMps: number;
   /** Leaving the floor in a jump, metres per second (default 3.6 m/s). */
@@ -75,6 +78,8 @@ function configOf(body: WalkerBody): Omit<GameWalkConfig, "lookSensitivity"> {
     walkSpeedMps: body.walkMmPerSec / 1000,
     sprintSpeedMps: body.sprintMmPerSec / 1000,
     crouchSpeedMps: body.crouchMmPerSec / 1000,
+    flySpeedMps: body.flyMmPerSec / 1000,
+    flyFastSpeedMps: body.flyFastMmPerSec / 1000,
     ladderSpeedMps: body.ladderMmPerSec / 1000,
     jumpSpeedMps: body.jumpMmPerSec / 1000,
     gravityMps2: body.gravityMmPerSec2 / 1000,
@@ -85,9 +90,9 @@ function configOf(body: WalkerBody): Omit<GameWalkConfig, "lookSensitivity"> {
   };
 }
 
-/** The controller's settings for the body a view gives its walkers. */
-export function gameWalkConfig(profile: WalkProfile): Partial<GameWalkConfig> {
-  const body = walkerBody(profile);
+/** The controller's settings for the body a view gives its walkers. `playing`: a game is on. */
+export function gameWalkConfig(profile: WalkProfile, playing = false): Partial<GameWalkConfig> {
+  const body = walkerBody(profile, playing);
   return { ...configOf(body), ...(profile.bandsMm ? { resolveHorizontal: bandedHorizontalResolver({ bands: profile.bandsMm, maxStepMm: body.maxStepMm }) } : {}) };
 }
 
@@ -1426,8 +1431,9 @@ export class GameWalkController {
     const jumping = this.airborne && !this.flying && !this.climb;
     // Nobody finds or loses pace in the air.
     if (!jumping) this.sprintPace = sprinting ? this.sprintPace + (1 - this.sprintPace) * (1 - Math.exp(-dt * SPRINT_RATE)) : 0;
-    const { walkSpeedMps, sprintSpeedMps, crouchSpeedMps } = this.config;
-    const baseSpeed = THREE.MathUtils.lerp(THREE.MathUtils.lerp(walkSpeedMps, sprintSpeedMps, this.sprintPace), crouchSpeedMps, stoop);
+    const { walkSpeedMps, sprintSpeedMps, crouchSpeedMps, flySpeedMps, flyFastSpeedMps } = this.config;
+    const [slow, fast] = this.flying ? [flySpeedMps, flyFastSpeedMps] : [walkSpeedMps, sprintSpeedMps];
+    const baseSpeed = THREE.MathUtils.lerp(THREE.MathUtils.lerp(slow, fast, this.sprintPace), crouchSpeedMps, stoop);
     const speed = baseSpeed * this.speedScale;
     if (this.climb) {
       this.scratchDesiredVel.set(0, 0, 0);
@@ -1582,8 +1588,8 @@ export class GameWalkController {
 
     // The view opens with the ground actually covered, so running into a wall doesn't open it.
     const covered = Math.hypot(camera.position.x - prevX, camera.position.z - prevZ) / dt;
-    const running = this.reducedMotion?.matches || sprintSpeedMps <= walkSpeedMps ? 0
-      : this.sprintPace * THREE.MathUtils.clamp((covered / this.speedScale - walkSpeedMps) / (sprintSpeedMps - walkSpeedMps), 0, 1);
+    const running = this.reducedMotion?.matches || fast <= slow ? 0
+      : this.sprintPace * THREE.MathUtils.clamp((covered / this.speedScale - slow) / (fast - slow), 0, 1);
     if (running !== this.sprintView) {
       const view = this.sprintView + (running - this.sprintView) * (1 - Math.exp(-dt * SPRINT_VIEW_RATE));
       this.widenView(camera, Math.abs(running - view) < 1e-3 ? running : view);

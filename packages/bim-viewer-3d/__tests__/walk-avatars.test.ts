@@ -478,6 +478,40 @@ describe("a low-poly worker", () => {
     figure.dispose();
   });
 
+  it.each([1.6, 3.2].flatMap((speed) => [60, 68, 76, 84].map((frames) => [speed, frames] as const)))("stops from %s m/s on a foot that stays where it is, %i frames in", (speed, frames) => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+    /** Each boot: how far along it is, and its lowest point. */
+    const boots = (along: number) => ["Left boot", "Right boot"].map((boot) => pointsOf(figure, boot).map(({ y, z }) => ({ y, z: z - along })));
+    let along = 0, slid = 0, going = speed, lowest = 0;
+    for (let i = 0; i < frames; i++) { figure.step({ ...STILL, movedM: speed / 60 }); along += speed / 60; }
+    let was = boots(along);
+    for (let i = 0; i < 90; i++) {
+      going *= Math.exp(-18 / 60);
+      figure.step({ ...STILL, movedM: going / 60 });
+      along += going / 60;
+      const now = boots(along);
+      const slips = now.flatMap((points, k) => points.flatMap(({ y, z }, n) => { const before = was[k]?.[n]; return before && Math.max(y, before.y) < 0.015 ? [Math.abs(z - before.z)] : []; }));
+      if (slips.length > 0) slid += Math.min(...slips);
+      lowest = Math.min(lowest, ...now.flat().map(({ y }) => y));
+      was = now;
+    }
+    expect(slid).toBeLessThan(0.16);
+    expect(lowest).toBeGreaterThan(-0.008);
+    // Both flat on the ground in the end.
+    for (const points of was) expect(Math.min(...points.map(({ y }) => y))).toBeCloseTo(0, 2);
+    figure.dispose();
+  });
+
+  it("turns their body the way they go and keeps their head where they look", () => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+    for (let i = 0; i < 90; i++) figure.step({ ...STILL, movedM: 1.6 / 60, headed: Math.PI / 2 });
+    figure.root.updateMatrixWorld(true);
+    const way = (name: string) => { const { x, z } = new THREE.Vector3(0, 0, -1).transformDirection(figure.root.getObjectByName(name)?.matrixWorld ?? new THREE.Matrix4()); return THREE.MathUtils.radToDeg(Math.atan2(-x, -z)); };
+    expect(way("Hat")).toBeCloseTo(0, 0);
+    expect(way("Chest")).toBeGreaterThan(50);
+    figure.dispose();
+  });
+
   it("bends the knees of who crouches, and draws one whose eyes are low shorter, on straight legs", () => {
     const shape = (eyeHeightM: number, crouched: boolean) => {
       const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });

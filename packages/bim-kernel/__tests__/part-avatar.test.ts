@@ -390,7 +390,7 @@ describe("going along by more than one motion", () => {
   };
 
   it("walks at a walk's pace, runs at a run's, and is drawn as something between where neither fits", () => {
-    const [walk, between, run] = [seen(1500), seen(2300), seen(3467)];
+    const [walk, between, run] = [seen(1500), seen(2580), seen(3467)];
     expect([walk.bend, run.bend]).toEqual([expect.closeTo(10, 1), expect.closeTo(90, 1)]);
     expect(walk.most).toBeCloseTo(20, 0);
     expect(run.most).toBeCloseTo(40, 0);

@@ -539,9 +539,9 @@ describe("walk mode teleportCamera (#903)", () => {
     try {
       const from = perspective.position.clone();
       gameWalk.holdDirection("forward", true);
-      for (let i = 0; i < 30; i++) gameWalk.step(1 / 30);
+      for (let i = 0; i < 60; i++) gameWalk.step(1 / 30);
       expect(perspective.position.x - from.x).toBeGreaterThan(2.9);
-      for (let i = 0; i < 90; i++) gameWalk.step(1 / 30);
+      for (let i = 0; i < 180; i++) gameWalk.step(1 / 30);
       expect(perspective.position.x).toBeCloseTo(12 - 0.32, 2);
     } finally {
       viewer.setGameWalk(false);
