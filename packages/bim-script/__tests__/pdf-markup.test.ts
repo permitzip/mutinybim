@@ -88,6 +88,71 @@ it("rejects an empty, inverted or unpinned page region", async () => {
   ]) await expect(preview(original, ctx => { markups.addPdf(ctx, { ...spec, evidence }); })).rejects.toThrow(/exact PDF/);
 });
 
+it("keeps an arrow's direction and a leader's arrowheads through saving, moving and restyling", async () => {
+  const original = seed();
+  const page = { ...spec.evidence, locator: { kind: "pdf_page" as const, page: 1 } };
+  const plan = await preview(original, ctx => {
+    ctx.report("up", markups.addPdf(ctx, { ...spec, style: "arrow", evidence: page, points: [{ x: 0.8, y: 0.9 }, { x: 0.2, y: 0.9 }] }));
+    ctx.report("leader", markups.addPdf(ctx, { ...spec, style: "leader", evidence: page, points: [{ x: 0.5, y: 0.5 }, { x: 0.1, y: 0.3 }, { x: 0.3, y: 0.1 }] }));
+  });
+  const first = save(original, plan.batches[0]!);
+  const [arrow, leader] = plan.report!.map(row => String(row.value)) as [string, string];
+  // The arrow is level, so its region still gets a sliver of height.
+  expect(pdfMarkupOf(first.elements[arrow])).toMatchObject({ points: [{ x: 0.8, y: 0.9 }, { x: 0.2, y: 0.9 }], evidence: { locator: { region: { left: 0.2, right: 0.8 } } } });
+  expect(pdfMarkupOf(first.elements[leader])).toMatchObject({
+    points: [{ x: 0.5, y: 0.5 }, { x: 0.1, y: 0.3 }, { x: 0.3, y: 0.1 }], evidence: { locator: { region: { left: 0.1, top: 0.1, right: 0.5, bottom: 0.5 } } },
+  });
+  const edit = await preview(JSON.parse(JSON.stringify(first)), ctx => {
+    markups.updatePdf(ctx, leader, { evidence: { ...page, locator: { ...page.locator, region: { left: 0.5, top: 0.5, right: 0.9, bottom: 0.9 } } } });
+    markups.updatePdf(ctx, arrow, { style: "cloud" });
+  });
+  const next = save(first, edit.batches[0]!);
+  expect(pdfMarkupOf(next.elements[leader])?.points).toEqual([{ x: 0.9, y: 0.9 }, { x: 0.5, y: 0.7 }, { x: 0.7, y: 0.5 }]);
+  expect(pdfMarkupOf(next.elements[arrow])).not.toHaveProperty("points");
+  const single = save(first, (await preview(first, ctx => markups.updatePdf(ctx, leader, { style: "arrow" }))).batches[0]!);
+  expect(pdfMarkupOf(single.elements[leader])?.points).toEqual([{ x: 0.5, y: 0.5 }, { x: 0.1, y: 0.3 }]);
+  const inverted = { ...page, locator: { ...page.locator, region: { left: 0.9, top: 0.1, right: 0.5, bottom: 0.5 } } };
+  await expect(preview(first, ctx => markups.updatePdf(ctx, arrow, { evidence: inverted }))).rejects.toThrow(/exact PDF/);
+  expect(questionAt(next.elements, arrow)?.externalRefs).toEqual([{ provider: "mutiny.pdf-markup.v1", ref: "cloud" }]);
+});
+
+it("falls back to the region when an older editor moved an arrow, and skips a leader it cannot draw", async () => {
+  const original = seed();
+  const page = { ...spec.evidence, locator: { kind: "pdf_page" as const, page: 1 } };
+  const plan = await preview(original, ctx => {
+    for (const style of ["arrow", "leader"] as const) ctx.report(style, markups.addPdf(ctx, { ...spec, style, evidence: page, points: [{ x: 0.8, y: 0.9 }, { x: 0.2, y: 0.1 }] }));
+  });
+  let model = save(original, plan.batches[0]!);
+  for (const row of plan.report!) {
+    const recordId = String(row.value);
+    model = save(model, { type: "attach_record_evidence", recordId, evidence: pdfMarkupOf(model.elements[recordId])!.evidence, remove: true });
+    model = save(model, { type: "attach_record_evidence", recordId, evidence: spec.evidence });
+  }
+  const [arrow, leader] = plan.report!.map(row => pdfMarkupOf(model.elements[String(row.value)]));
+  expect(arrow).toMatchObject({ style: "arrow", evidence: spec.evidence });
+  expect(arrow).not.toHaveProperty("points");
+  expect(leader).toBeNull();
+});
+
+it("refuses points a style cannot draw", async () => {
+  const original = seed();
+  const at = (n: number) => ({ x: n / 100, y: 0.5 });
+  const cases: [Partial<PdfMarkupSpec>, RegExp][] = [
+    [{ style: "leader" }, /2 to 20 points/],
+    [{ style: "leader", points: Array.from({ length: 21 }, (_, n) => at(n)) }, /2 to 20 points/],
+    [{ style: "leader", points: [at(1), at(1)] }, /different point/],
+    [{ style: "leader", points: [at(1), at(2), at(2.0001)] }, /different point/],
+    [{ style: "arrow", points: [at(1), at(2), at(3)] }, /tail, then its tip/],
+    [{ style: "arrow", points: [at(1), { x: 1.1, y: 0 }] }, /tail, then its tip/],
+    [{ style: "cloud", points: [at(1), at(2)] }, /no points/],
+  ];
+  for (const [change, message] of cases) await expect(preview(original, ctx => { markups.addPdf(ctx, { ...spec, ...change }); })).rejects.toThrow(message);
+  // The fullest leader still fits its stored reference.
+  const full = { ...spec, style: "leader" as const, points: Array.from({ length: 20 }, (_, n) => ({ x: 0.98765 - n / 1000, y: 0.98765 })) };
+  const plan = await preview(original, ctx => { ctx.report("id", markups.addPdf(ctx, full)); });
+  expect(pdfMarkupOf(save(original, plan.batches[0]!).elements[String(plan.report?.[0]?.value)])?.points).toHaveLength(20);
+});
+
 it("preserves external links, keeps private notes out of the markup list and refuses an ambiguous second citation", async () => {
   const original = seed();
   const plan = await preview(original, ctx => { ctx.report("id", markups.addPdf(ctx, spec)); });

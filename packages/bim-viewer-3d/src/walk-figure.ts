@@ -24,6 +24,8 @@ export interface FigureStep {
   readonly seconds: number;
   /** Ground covered, metres. */
   readonly movedM: number;
+  /** Which way that was from where `root` looks, to the left positive, radians. Absent: straight ahead. */
+  readonly headed?: number | undefined;
   /** Radians, up is positive. */
   readonly pitch: number;
   /** Which way they look, radians round the upright, so a body can turn after its head. `root` already stands turned this way. Absent: they turn as one. */
@@ -35,6 +37,8 @@ export interface FigureStep {
   readonly seated: boolean;
   /** What the left and the right hand hold. Absent: nothing. */
   readonly holds?: readonly [left: FigureHold | null, right: FigureHold | null] | undefined;
+  /** Their body stays turned the way they look, whichever way they go: they carry something in front of them, say. */
+  readonly faces?: boolean;
   /** Absent: they climb nothing. */
   readonly climb?: FigureClimb | undefined;
   /** 0 at rest, 1 with a hand out to what they are using. */

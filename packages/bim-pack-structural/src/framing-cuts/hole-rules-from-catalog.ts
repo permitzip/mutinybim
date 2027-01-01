@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { HoleRules } from "../wood-products/member-catalog";
+import type { BimElement } from "@permitzip/bim-kernel";
+import { isMemberCatalog, memberRecordDigest, readMemberCatalog, type HoleRules } from "../wood-products/member-catalog";
 import type { HoleRule } from "./hole-rules";
 
 /**
@@ -14,7 +15,9 @@ import type { HoleRule } from "./hole-rules";
  *   allows, since the other hole may be that one.
  *
  * A row limited to a place in words ("middle third") can't be measured, so it
- * is left out and named. So is a row whose edge distance leaves no room.
+ * is left out and named. So is a row whose edge distance leaves no room. A
+ * row's span limit goes with it, since the rows are matched by label and one
+ * label may be on members of many lengths. So does the record it is from.
  */
 const MM = 25.4;
 const mm = (inches: number) => Math.round(inches * MM * 100) / 100;
@@ -44,9 +47,11 @@ export function holeRowsFromCatalog(r: HoleRules, members: readonly string[], fl
       members: [...members], shape: x.shape === "round" ? "round" : "rectangular", max_mm: mm(x.maxHeightIn),
       ...(x.shape === "round" ? {} : { max_length_mm: mm(x.maxWidthIn ?? x.maxHeightIn) }),
       from_support_mm: mm(x.minFromSupportIn), spacing_mm: mm(spacing),
+      ...(x.maxSpanFt === undefined ? {} : { max_span_mm: x.maxSpanFt * 12 * MM }),
       ...(flangeIn === undefined ? {} : { flange_mm: mm(flangeIn) }),
       ...(clear > 0 ? { zone: { depth_from: depthFrom, depth_to: 1 - depthFrom } } : {}),
       source: `${r.product}: ${r.source.replace(`, ${r.revision}`, "")}`.slice(0, 160), revision: r.revision,
+      from: { catalog: r.catalog, record: r.record, digest: r.digest },
     });
   }
   if (!rows.length) return { refused: `no row of ${r.record}'s hole table can be measured. ${notes.join(" ")}` };
@@ -54,5 +59,15 @@ export function holeRowsFromCatalog(r: HoleRules, members: readonly string[], fl
   if (t.measuredTo === "hole_center") notes.push("Distances run to the center of a hole in the maker's table. They are kept to its edge, on the safe side.");
   if (t.minSpacing.timesLarger !== undefined) notes.push(`The space between holes is taken from the largest hole the table allows: ${Math.round(spacing * 100) / 100} in.`);
   if (t.conditions?.length) notes.push(`The maker also asks, not checked here: ${t.conditions.join("; ")}`);
+  if (r.limitations.length) notes.push(`The catalog limits this product, not checked here: ${r.limitations.join("; ")}`);
+  if (!r.compared) notes.push(`${r.record} was not compared with ${r.source.split(", ")[0] ?? "its document"} after it was entered.`);
   return { rows, notes };
+}
+
+/** Why rows copied from a catalog record can't be used: it is gone, or it has changed since. Null when they still are its rows. */
+export function holeRowStale(elements: Readonly<Record<string, BimElement>>, from: NonNullable<HoleRule["from"]>): string | null {
+  const el = elements[from.catalog];
+  const c = el && isMemberCatalog(el) ? readMemberCatalog(el).catalog : null;
+  if (!c?.records[from.record]) return `the catalog record its hole rows were copied from (${from.record}) is gone or can't be read`;
+  return memberRecordDigest(c, from.record) === from.digest ? null : `its hole rows were copied from an older record of ${from.record}: copy them again from ${c.source.document}, ${c.source.revision}`;
 }

@@ -23,7 +23,7 @@ import { elementCount, elementSlots, elementsOfKind } from "./store";
 import { instancesOfChangedPartTypes } from "./elements/types";
 import { asElementId, type BimElement, type Connection, type ElementId, type ModelState, type PartInstance, type Profile } from "./types";
 import type { KernelErrorCode } from "./model";
-import { drawnShapeParams, instanceValueIssues, partTypeIssues, partValuesIssue, type PartIssue, type PartTypeDefinition } from "./parts";
+import { drawnShapeParams, instanceValueIssues, partFormulaFailures, partTypeIssues, partValuesIssue, symbolOrConnectorReadsFormula, type PartFormulaFailure, type PartIssue, type PartTypeDefinition } from "./parts";
 import { fileShapeKeys, shapesFromFiles } from "./part-model/bodies";
 import { partMeshProviderGeneration } from "./part-model/mesh-provider";
 import { isPartModel3 } from "./part-model/schema-3";
@@ -857,26 +857,72 @@ function issuesAfter(prior: ModelState, after: ModelState, changed: readonly Ele
   return { issues: next.issues, isCarried: (issue) => carried && !next.fresh.has(issue) };
 }
 
+/** An element as the model held it at some point before an edit's result, or nothing. */
+export type HeldRecord = (id: ElementId) => BimElement | undefined;
+
 /**
- * Whether an edit from `prior` to `after` may go ahead. It's refused for an
- * issue it creates, and for an issue already open on an element the command
- * itself edited (`touched`) that the edit leaves open: fix it first, or in
- * the same edit. Issues open elsewhere don't block unrelated edits. `base`
- * is `prior` with the edit's connection changes (what `firstIssueAfter`
- * compares against); `after` differs from it only in `changed`.
+ * The symbol and connector failures of a placed part in `model`, less the ones it already had, for the same reason, in a
+ * state of `held`: an edit isn't to blame for those. Each type and set of values is worked out once.
  */
+function formulaFailuresSince(model: ModelState, held: readonly HeldRecord[]): (part: PartInstance) => { readonly caused: PartFormulaFailure | undefined; readonly kept: readonly PartFormulaFailure[] } {
+  const known = new WeakMap<PartTypeDefinition, Map<string, readonly PartFormulaFailure[]>>();
+  const failuresOf = (part: BimElement | undefined, type: BimElement | undefined): readonly PartFormulaFailure[] => {
+    if (part?.kind !== "part" || part.planned !== undefined || type?.kind !== "part_type" || !symbolOrConnectorReadsFormula(type.definition)) return [];
+    let byValues = known.get(type.definition);
+    if (!byValues) known.set(type.definition, (byValues = new Map<string, readonly PartFormulaFailure[]>()));
+    const key = canonicalJson(part.values);
+    let found = byValues.get(key);
+    if (!found) byValues.set(key, (found = partFormulaFailures(type.definition, part.values)));
+    return found;
+  };
+  return (part) => {
+    const now = failuresOf(part, model.elements[part.typeId]);
+    if (now.length === 0) return { caused: undefined, kept: now };
+    const had = new Set<string>();
+    for (const at of held) {
+      const was = at(part.id);
+      if (was?.kind === "part" && was.typeId === part.typeId) for (const f of failuresOf(was, at(part.typeId))) had.add(f.key);
+    }
+    return { caused: now.find((f) => !had.has(f.key)), kept: now.filter((f) => had.has(f.key)) };
+  };
+}
+
+const partNamed = (part: PartInstance, type: BimElement | undefined): string => part.mark || (type?.kind === "part_type" ? type.definition.typeName : part.id);
+
+/** A record but for its level's name and its version: what a level's rename or new height leaves alone in all that stands on it. */
+const standing = (el: BimElement | undefined): string => canonicalJson(el ? { ...el, partition: null, version: 0, authoredRev: {} } : null);
+
 /**
- * The first placed part an edit leaves unable to stand as its values say or to make its type's travel
- * (`partValuesIssue`), or null. It reads the edit's result, whatever wrote it (a command, an undo or a redo, an import),
+ * Whether an issue only says again that a joined part's connector can't be worked out, and the edit isn't to blame: the
+ * part failed so before it and nothing at the joint changed, or the edit is an undo that puts the part back as the model held it.
+ */
+export function heldFormulaIssue(prior: ModelState, after: ModelState, heldBefore?: HeldRecord): (issue: ValidationIssue) => boolean {
+  const before: HeldRecord = (id) => prior.elements[id];
+  const sameAs = (held: HeldRecord) => {
+    const failures = formulaFailuresSince(after, [held]);
+    return (issue: ValidationIssue): boolean => issue.elementIds.some((id) => {
+      const part = after.elements[id];
+      return part?.kind === "part" && failures(part).kept.some((f) => issue.message === `${partNamed(part, after.elements[part.typeId])}: with these values ${f.words}`);
+    });
+  };
+  const open = sameAs(before);
+  const putBack = heldBefore && sameAs(heldBefore);
+  return (issue) => (putBack?.(issue) ?? false) || (open(issue) && issue.elementIds.every((id) => standing(after.elements[id]) === standing(before(id))));
+}
+
+/**
+ * The first placed part an edit leaves unable to stand as its values say or to make its type's travel (`partValuesIssue`), or
+ * with a symbol or connector that it alone made impossible to work out (`held`: the states the part may already have failed in), or null. It reads the edit's result, whatever wrote it (a command, an undo or a redo, an import),
  * so a replica applying the accepted revision gets a pose its mechanism takes. Checked: every placed part the edit
- * changed, and every placed part of a part type it changed that moves (bodies and joints, or a travel), found in one pass
- * over the parts whatever the number of types; each type and set of values is asked once. A type that doesn't move costs
- * nothing.
+ * changed, and every placed part of a part type it changed that moves or has sizes to work out, found in one pass
+ * over the parts whatever the number of types; each type and set of values is asked once. A type with nothing to work out
+ * costs nothing.
  */
-export function placedPoseIssue(model: ModelState, changed: readonly ElementId[]): ValidationIssue | null {
+export function placedPoseIssue(model: ModelState, changed: readonly ElementId[], held: readonly HeldRecord[] = []): ValidationIssue | null {
   const needsCheck = (def: PartTypeDefinition): boolean =>
     (def.model !== undefined && (isPartModel3(def.model) || drawnShapeParams(def).length > 0)) ||
     (def.geometry.length > 0 && drawnShapeParams(def).length > 0) ||
+    symbolOrConnectorReadsFormula(def) ||
     (def.positions ?? []).some((p) => p.role === "travel" && p.sweep !== undefined);
   const parts: PartInstance[] = [];
   const types = new Set<string>();
@@ -894,24 +940,44 @@ export function placedPoseIssue(model: ModelState, changed: readonly ElementId[]
   if (types.size > 0) for (const el of elementsOfKind(model.elements, "part")) if (types.has(el.typeId)) parts.push(el);
   const units = unitSystemOf(model.settings);
   const asked = new Map<string, string | null>();
+  const failuresOf = formulaFailuresSince(model, held);
   for (const el of parts) {
     const type = model.elements[el.typeId];
     if (el.planned !== undefined || type?.kind !== "part_type" || !needsCheck(type.definition)) continue;
     const key = `${el.typeId}\u0000${canonicalJson(el.values)}`;
     if (!asked.has(key)) asked.set(key, partValuesIssue(type.definition, el.values, units));
-    const why = asked.get(key);
-    if (why) return { code: "invalid_value", message: `${el.mark || type.definition.typeName}: ${why}`, elementIds: [el.id] };
+    const failed = asked.get(key) ? undefined : failuresOf(el).caused;
+    const why = asked.get(key) ?? (failed && `with these values ${failed.words}`);
+    if (why) return { code: "invalid_value", message: `${partNamed(el, type)}: ${why}`, elementIds: [el.id] };
   }
   return null;
 }
 
-export function checkEdit(prior: ModelState, base: ModelState, after: ModelState, changed: readonly ElementId[], touched: readonly ElementId[] = changed, derivation: "derived" | "preserved" = "derived"): EditCheck {
-  if (issuesOf(prior).length === 0) return { refusal: firstIssueAfter(base, after, changed), open: [] };
+/**
+ * Whether an edit from `prior` to `after` may go ahead. It's refused for an
+ * issue it creates, and for an issue already open on an element the command
+ * itself edited (`touched`) that the edit leaves open: fix it first, or in
+ * the same edit. Issues open elsewhere don't block unrelated edits. `base`
+ * is `prior` with the edit's connection changes (what `firstIssueAfter`
+ * compares against); `after` differs from it only in `changed`. `notItsDoing`
+ * tells an issue the edit isn't to blame for, which stays open instead. It is asked
+ * only of an issue that would refuse the edit; when an undo puts one back into a
+ * valid model, the rest is found by one full validation.
+ */
+export function checkEdit(prior: ModelState, base: ModelState, after: ModelState, changed: readonly ElementId[], touched: readonly ElementId[] = changed, derivation: "derived" | "preserved" = "derived", notItsDoing: ((issue: ValidationIssue) => boolean) | null = null): EditCheck {
+  /** With nothing open before: what the edit opens refuses it, save an issue that isn't its doing. */
+  const fromValid = (first: ValidationIssue | null): EditCheck => {
+    if (!first || !notItsDoing?.(first)) return { refusal: first, open: [] };
+    const open = validateModel(after);
+    const refusal = open.find((issue) => !notItsDoing(issue)) ?? null;
+    return { refusal, open: refusal ? [] : open };
+  };
+  if (issuesOf(prior).length === 0) return fromValid(firstIssueAfter(base, after, changed));
   // Compare like with like. A document edit can retain the prior model's
   // derived values, including any open issues on those stored values.
   const settled = derivation === "preserved" || knownConsistent(prior, () => isFullyDerived(prior)) ? prior : recomputeDerived(prior).model;
   const before = issuesOf(settled);
-  if (before.length === 0) return { refusal: validateModel(after)[0] ?? null, open: [] };
+  if (before.length === 0) return fromValid(validateModel(after)[0] ?? null);
   const next = issuesAfter(prior, after, changed, true);
   const all = next.issues;
   const edited = new Set<ElementId>(touched);
@@ -922,6 +988,7 @@ export function checkEdit(prior: ModelState, base: ModelState, after: ModelState
     const touchesEdit = namesAny(issue, edited);
     if (!touchesEdit && carriedAreEarlier && next.isCarried(issue)) continue;
     const earlier = earlierOf(issue);
+    if ((!earlier || touchesEdit) && notItsDoing?.(issue)) continue;
     if (!earlier) return { refusal: issue, open: [] };
     if (touchesEdit) {
       const now = earlier.message === issue.message ? "" : ` (after this edit: "${issue.message}")`;

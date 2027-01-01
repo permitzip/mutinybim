@@ -10,6 +10,7 @@ import {
   paramValue,
   partLabelOf,
   resolveConnectors,
+  unlessFormulaFails,
   runLabel,
   runNeighbours,
   sizeLabel,
@@ -238,9 +239,9 @@ function buildHvacEquipmentLines(elements: Elements, part: PartInstance, liveCfm
   let gpm = liveGpm;
   if (gpm <= 0) {
     for (const c of resolveConnectors(def, part.values)) {
-      if (c.domain === "pipe" && isSchematicLoopKind(c.systemKind) && c.flow !== undefined && c.flow > gpm) {
-        gpm = c.flow;
-      }
+      if (c.domain !== "pipe" || !isSchematicLoopKind(c.systemKind)) continue;
+      const flow = unlessFormulaFails(() => c.flow);
+      if (flow && flow > gpm) gpm = flow;
     }
   }
   if (gpm > 0) metrics.push(gpmText(gpm));
@@ -457,9 +458,9 @@ function discoverRoutedSystemEdges(
           if (targetPart?.kind === "part") {
             const targetDef = partDefOf(elements, targetPart);
             if (!isAir && isAirHydronicCoupler(elements, targetPart)) {
-              branchFlow = coilConnectorGpm(elements, targetPart, target.connId, system.systemKind);
+              branchFlow = unlessFormulaFails(() => coilConnectorGpm(elements, targetPart, target.connId, system.systemKind)) ?? 0;
             } else if (targetDef) {
-              branchFlow = resolveConnectors(targetDef, targetPart.values).find((c) => c.id === target.connId)?.flow ?? 0;
+              branchFlow = unlessFormulaFails(() => resolveConnectors(targetDef, targetPart.values, target.connId)[0]?.flow) ?? 0;
             }
           }
         }

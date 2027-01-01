@@ -6,12 +6,13 @@ import {
   MARKUP_STATUSES,
   buildSheetBaseScene,
   copyPlainData,
+  documentEvidenceOf,
   documentIndex,
   isMarkupViewType,
   layoutMarkupLabels,
   markupBounds,
   orphanedMarkups,
-  pdfMarkupCommands, pdfMarkupOf, questionsIn, questionAt, type PdfMarkup, type PdfMarkupSpec,
+  pdfMarkupCommands, pdfMarkupHasPoints, pdfMarkupOf, questionsIn, questionAt, type PdfMarkup, type PdfMarkupSpec,
   markupOwnerWarning,
   markupViewportContext,
   sheetPaperSize,
@@ -46,7 +47,7 @@ export interface PdfMarkupFilter {
   readonly page?: number;
   readonly elementId?: string;
 }
-const PDF_OPTIONS = knownOptionKeys<PdfMarkupSpec>({ elementIds: true, note: true, style: true, evidence: true });
+const PDF_OPTIONS = knownOptionKeys<PdfMarkupSpec>({ elementIds: true, note: true, style: true, evidence: true, points: true });
 const PDF_FILTER = knownOptionKeys<PdfMarkupFilter>({ assetRef: true, digest: true, page: true, elementId: true });
 function readPdf(ctx: ScriptContext, id: string, expectedVersion?: number) {
   return onWorking(ctx, "PDF markup", model => {
@@ -57,6 +58,26 @@ function readPdf(ctx: ScriptContext, id: string, expectedVersion?: number) {
       throw new ScriptRunError("This PDF markup changed. Read the latest version before editing.");
     return { q, mark };
   });
+}
+
+/** Points for a revised mark. A new region alone moves and scales the points the mark already has. */
+function revisedPoints(mark: PdfMarkup, changes: Partial<PdfMarkupSpec>): readonly Vec2[] | undefined {
+  if (changes.points !== undefined) return changes.points;
+  const style = changes.style ?? mark.style;
+  if (!mark.points || !pdfMarkupHasPoints(style)) return undefined;
+  const points = style === "arrow" ? mark.points.slice(0, 2) : mark.points;
+  // Check the region before it moves anything, or an inverted one would mirror the mark.
+  if (changes.evidence && !documentEvidenceOf(changes.evidence)) throw new ScriptRunError("Choose an exact PDF asset and digest, a one-based page and a nonempty region within it.");
+  const locator = changes.evidence?.locator;
+  const to = locator?.kind === "pdf_page" ? locator.region : undefined;
+  if (!to) return points;
+  const from = mark.evidence.locator.region;
+  const along = (value: number, start: number, end: number, low: number, high: number) =>
+    Math.min(1, Math.max(0, low + ((value - start) / (end - start)) * (high - low)));
+  return points.map(p => ({
+    x: along(p.x, from.left, from.right, to.left, to.right),
+    y: along(p.y, from.top, from.bottom, to.top, to.bottom),
+  }));
 }
 
 type ClearOptions = { readonly status?: MarkupStatus };
@@ -665,7 +686,9 @@ export const markups = {
   updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void {
     assertKnownOptions(changes, PDF_OPTIONS, "markups.updatePdf");
     const { q, mark } = readPdf(ctx, id, expectedVersion);
-    const commands = pdfMarkupCommands(id, { ...mark, ...changes }, q);
+    const { elementIds, note, style, evidence } = mark;
+    const points = revisedPoints(mark, changes);
+    const commands = pdfMarkupCommands(id, { elementIds, note, style, evidence, ...changes, ...(points ? { points } : {}) }, q);
     if (!commands.length) throw new ScriptRunError("Nothing changed on this PDF markup.");
     for (const command of commands) ctx.edit(command);
   },

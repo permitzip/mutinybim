@@ -519,7 +519,7 @@ function oneWalk(saved: WalkGame = game) {
         if (!pose || !root) return [];
         root.position.copy(pose);
         root.rotation.y = pose.yaw;
-        return [{ connection, feet: pose, root }];
+        return [{ connection, feet: pose, root, carries: () => {} }];
       }),
     });
     pages.set(name, page);

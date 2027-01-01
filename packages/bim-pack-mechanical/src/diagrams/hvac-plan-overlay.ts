@@ -876,6 +876,8 @@ function drawHvacPlanOver(ctx: ViewGraphicsContext, rawHints: unknown): void {
       .filter((r): r is SystemPressureReport => Boolean(r && r.calculable && r.totalPa > 0))
       .sort((a, b) => b.totalPa - a.totalPa);
     const gov = reports[0] ?? null;
+    // A loss the report leaves out makes the total too low to be what the fan needs, as on the air schematic.
+    const partial = (gov?.warnings.length ?? 0) > 0;
     // The size labels sitting on the ducts stay readable.
     liftTextOverColour(ctx.prims, colourFrom);
 
@@ -884,10 +886,10 @@ function drawHvacPlanOver(ctx: ViewGraphicsContext, rawHints: unknown): void {
         title: "Duct Critical Path",
         unit: "in. w.g.",
         note: gov
-          ? `Governing: ${gov.rootLabel || gov.systemName} ${gov.systemName} · ${gov.hasFan ? "REQ ESP" : "EST. LOSS"} ${gov.totalInWc.toFixed(2)} in. w.g.`
+          ? `Governing: ${gov.rootLabel || gov.systemName} ${gov.systemName} · ${gov.hasFan ? (partial ? "EST ESP" : "REQ ESP") : "EST. LOSS"} ${gov.totalInWc.toFixed(2)} in. w.g.`
           : "Static-pressure critical path",
         swatches: [
-          { color: "#fca5a5", label: gov?.hasFan ? "Critical Path (Governing ESP)" : "Critical Path (Estimated Loss)" },
+          { color: "#fca5a5", label: gov?.hasFan ? `Critical Path (${partial ? "Estimated" : "Governing"} ESP)` : "Critical Path (Estimated Loss)" },
           { color: "#bbf7d0", label: "Non-Critical Branch / Trunk" },
         ],
       });

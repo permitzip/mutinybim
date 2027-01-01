@@ -866,3 +866,61 @@ test("a linked summary during an outage explains how to retry the read", async (
     await client.close();
   }
 });
+
+test("hosted project lookup separates assistant access, linked consent and exact project matches", async () => {
+  await start();
+  const cookie = await signInWithHost({ skipModels: true });
+  const script = { key: "host.model-access", version: "1" };
+  const client = await assistant(cookie, null);
+  const read = async (projectId = PROJECT, model_id = "new", page?: number) => JSON.parse(textOf(await client.callTool({
+    name: "bim_run_script", arguments: { model_id, script, values: { action: "linkedProjects", projectId, page } },
+  })));
+  try {
+    expect(await read()).toMatchObject({ status: "refused", message: "Confirm your email first." });
+    const user = await app!.db.userByEmail("pat@example.com");
+    await app!.db.confirmEmail(user!.id, user!.email);
+    expect(await read()).toMatchObject({ status: "reported", nothing_changed: true, modelAccess: {
+      hosts: [{ state: "not_linked", connectUrl: base + "/auth/example/models/start?return_to=%2Fmodels", models: [] }],
+    } });
+    const { state, bind } = await beginLink(cookie);
+    await finishLink(cookie, state, bind);
+    const result = await read();
+    expect(result.modelAccess.hosts[0].models).toEqual([
+      { model_id: expect.stringMatching(/^lk-/), label: "9901 Sample Warehouse", canEdit: true },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/site-9901|pass-access|pass-refresh|site-9902|host-person/);
+    expect((await read(VIEW_PROJECT)).modelAccess.hosts[0].models).toMatchObject([{ canEdit: false }]);
+    expect((await read("9901")).modelAccess.hosts[0]).toMatchObject({ state: "ok", models: [] });
+    expect(await read(PROJECT, "m-other")).toMatchObject({ status: "refused" });
+    const models = Array.from({ length: 42 }, (_, i) => ({
+      id: "sample-" + i, project_id: i === 0 ? VIEW_PROJECT : PROJECT, label: "Workshop " + (100 + i), can_edit: false,
+    }));
+    host.listPage = offset => ({
+      subject: host.subject, models: models.slice(offset, offset + 40), next_offset: offset === 0 ? 40 : null,
+    });
+    const first = (await read()).modelAccess.hosts[0];
+    expect(first.nextPage).toBe(2);
+    expect(first.models).toHaveLength(40);
+    const second = (await read(PROJECT, "new", first.nextPage)).modelAccess.hosts[0];
+    expect(second.nextPage).toBeNull();
+    expect(second.models).toHaveLength(1);
+    const labels = [...first.models, ...second.models].map(model => model.label).sort();
+    expect(labels).toEqual(models.slice(1).map(model => model.label));
+    delete host.listPage;
+    host.listStatus = 503;
+    expect((await read()).modelAccess.hosts[0]).toMatchObject({ state: "down", models: [] });
+    host.listStatus = 200;
+    host.accessToken = "moved";
+    host.refreshStatus = 400;
+    expect((await read()).modelAccess.hosts[0]).toMatchObject({ state: "reconnect", reconnectReason: "refresh_refused", models: [], connectUrl: expect.stringContaining("/models/start") });
+    expect((await read()).modelAccess.hosts[0].reconnectReason).toBe("refresh_refused");
+    await app!.db.markLinkedReconnect(user!.id, "example", "sensitive host detail");
+    const redacted = await read();
+    expect(redacted.modelAccess.hosts[0].reconnectReason).toBe("unknown");
+    expect(JSON.stringify(redacted)).not.toContain("sensitive host detail");
+    for (const search of ["linked projects", "reconnect project host", "find project by id", "linkedProjects"]) {
+      expect(JSON.parse(textOf(await client.callTool({ name: "bim_script_reference", arguments: { search } }))))
+        .toMatchObject({ linkedProjects: { args: { script, model_id: "new", values: { action: "linkedProjects" } } } });
+    }
+  } finally { await client.close(); }
+});

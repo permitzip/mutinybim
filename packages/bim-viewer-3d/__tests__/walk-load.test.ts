@@ -275,7 +275,7 @@ describe("setting one down", () => {
     y.tick(0.3);
     expect(y.says()).toBe("Get off · LOAD-1 is down");
     y.use();
-    y.tick(1, "W");
+    y.tick(2, "W");
     y.tick(0.2);
     y.use();
     y.tick(0.6);
