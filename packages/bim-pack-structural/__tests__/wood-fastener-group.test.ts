@@ -92,6 +92,12 @@ describe("rows follow the load", () => {
     expect(on([[0, -5], [0, -2.5], [0, 5]], along).errors).toMatch(/10.00 in. apart across the grain/);
     expect(on([[0, -2.6], [0, 2.6]], across).errors).toMatch(/5.20 in. apart across the grain/);
   });
+  it("uses the widest row gap at a slender bolt's edge", () => {
+    // 7D in the wood. The 4 in. gap requires 2 in. to the edge,
+    // even though the next gap is just 1 in.
+    const near = { outline: { start_in: null, end_in: null, low_in: -1, high_in: 10 } };
+    expect(on([[0, 0], [0, 4], [0, 5]], along, near).errors).toMatch(/edge distance is 1.00 in., under the least allowed 2.00 in/);
+  });
   it("uneven spacing shares the load by its largest gap", () => {
     const z = (xs: number[]) => on(xs.map((x) => [x, 0] as const), along, { gross_area_in2: 8 }).rows[0]?.fasteners[0]?.capacityLb ?? 0;
     expect(z([0, 2, 12])).toBeCloseTo(z([0, 10, 20]), 6);
@@ -104,6 +110,27 @@ describe("rows follow the load", () => {
     expect(far?.capacityLb).toBeCloseTo(near?.capacityLb ?? 0, 9);
     const clear = on([[-4, 0], [0, 0]], along).rows[0]?.fasteners[0]?.capacityLb ?? 0;
     expect((far?.capacityLb ?? 0) / clear).toBeCloseTo(0.5, 6);
+  });
+  it("uses the measured projection for an oblique load on a long straight row", () => {
+    // Both alternative row readings span eight inches along the wood and zero across.
+    expect(on([[0, 0], [4, 0], [8, 0]], { ...along, y_lb: 400 }).errors).toBe("");
+  });
+  it("checks the higher shear from either end when twist and net load act together", () => {
+    const narrow = { outline: { start_in: -20, end_in: 20, low_in: -2.75, high_in: 2.75 } };
+    for (const twist of [1600, -1600]) {
+      // 400 lb in opposite directions from twist plus 100 lb down on each bolt.
+      const r = on([[0, 0], [4, 0]], { ...across, y_lb: -200, twist_lb_in: twist }, narrow);
+      expect(r.value("utilisation_main_shear_1")).toBeCloseTo(500 / 240.625, 2);
+    }
+  });
+  it("pairs close staggered rows for group action but keeps their real geometry", () => {
+    // Four bolts per row, offset 4 in. At a 0.8 in. row gap they share
+    // like eight at 4 in. At exactly one quarter, they stay four at 8 in.
+    const capacity = (gap: number) => on([0, 8, 16, 24].flatMap((x) => [[x, 0] as const, [x + 4, gap] as const]), along).rows[0]?.fasteners[0]?.capacityLb ?? 0;
+    const line = (n: number, spacing: number) => on(Array.from({ length: n }, (_, x) => [x * spacing, 0] as const), along).rows[0]?.fasteners[0]?.capacityLb ?? 0;
+    expect(capacity(0.8)).toBeGreaterThan(0);
+    expect(capacity(0.8)).toBeCloseTo(line(8, 4), 5);
+    expect(capacity(1)).toBeCloseTo(line(4, 8), 5);
   });
   it("a twist alone shears the wood between the bolts", () => {
     // 1,600 lb-in on bolts 4 in. apart: 400 lb up and 400 lb down.
