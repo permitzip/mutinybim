@@ -12,7 +12,7 @@ export { paperTextWidth, readableAngleDeg } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
 import { segmentAxisLengthMm, segmentAxisMidpoint } from "../routing/geometry";
 import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
-import { systemLineCode } from "../routing/service-line-code";
+import { runLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
 import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, type LinkedDetailRef } from "../drawing/detail-staleness";
 import { sectionProjector } from "../drawing/projection";
@@ -335,7 +335,7 @@ function levelZ(model: Pick<ModelState, "elements">, levelId: string): number {
   return level?.kind === "level" ? level.elevationMm : 0;
 }
 
-/** An element's centreline (3D) by its two ends, when it has one. An arc grid line's run off it: `modelAnchor` puts its middle on the arc. */
+/** An element's centreline by its two ends. Wall height is resolved at the anchor, since a base need not be straight. An arc grid line's run off it: `modelAnchor` puts its middle on the arc. */
 function lineOf(model: Pick<ModelState, "elements">, el: BimElement): [Point3, Point3] | null {
   switch (el.kind) {
     case "run_segment": {
@@ -586,28 +586,23 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
   }
   const line = lineOf(model, el);
   if (line) {
-    const [a, b] = line;
-    const arc = el.kind === "grid" ? gridArcOf(el) : null;
-    const mid: Point3 = arc ? { ...gridCurveMiddle(arc), z: 0 } : { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
-    switch (ref.anchor) {
-      case "start":
-        return a;
-      case "end":
-        return b;
-      case "mid":
-      case "center":
-      case "insertion":
-        return mid;
-      case "edge_left":
-      case "edge_right": {
-        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const side = ref.anchor === "edge_left" ? 1 : -1;
-        const half = planWidthOf(el) / 2;
-        return { ...mid, x: mid.x + (-(b.y - a.y) / len) * half * side, y: mid.y + ((b.x - a.x) / len) * half * side };
-      }
-    }
+    const point = lineAnchor(el, line, ref.anchor);
+    // A stepped wall can rise or drop between its ends. Resolve the same station as a spot height.
+    return el.kind === "wall" ? { ...point, z: (ownLevel(model, el)?.elevationMm ?? 0) + wallSpan(el, point).base } : point;
   }
   return pointOf(model, el);
+}
+
+function lineAnchor(el: BimElement, [a, b]: [Point3, Point3], anchor: AnchorName): Point3 {
+  if (anchor === "start") return a;
+  if (anchor === "end") return b;
+  const arc = el.kind === "grid" ? gridArcOf(el) : null;
+  const mid: Point3 = arc ? { ...gridCurveMiddle(arc), z: 0 } : { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+  if (anchor !== "edge_left" && anchor !== "edge_right") return mid;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const side = anchor === "edge_left" ? 1 : -1;
+  const half = planWidthOf(el) / 2;
+  return { ...mid, x: mid.x + (-(b.y - a.y) / len) * half * side, y: mid.y + ((b.x - a.x) / len) * half * side };
 }
 
 /**
@@ -1548,7 +1543,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
         return system?.kind === "mep_system" ? system.name : "";
       }
       case "system_code":
-        return systemLineCode(model.elements, el.systemId) ?? "";
+        return runLineCode(model.elements, el) ?? "";
       case "direction": {
         const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
         const dz = Math.abs(el.end.z - el.start.z);
@@ -1790,7 +1785,7 @@ function verticalRunTagSuffix(model: Pick<ModelState, "elements">, el: Extract<B
   const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
   const dz = Math.abs(el.end.z - el.start.z);
   if (horiz >= 0.01 || dz < 1800) return "";
-  const code = systemLineCode(model.elements, el.systemId);
+  const code = runLineCode(model.elements, el);
   const dir = verticalRunDirection(model.elements, el);
   return `${code ? ` ${code}` : ""} ${dir}`;
 }
@@ -2152,7 +2147,7 @@ export function inlineCodeGapsOnSegment(
   printed?: Pick<AnnotationDrawContext, "codeCenters" | "scale">,
 ): Array<readonly [number, number]> {
   if (seg.flex || view?.props?.showLineCodes === false) return [];
-  const lineCode = systemLineCode(model.elements, seg.systemId);
+  const lineCode = runLineCode(model.elements, seg);
   if (!lineCode) return [];
   const scale = printed?.scale ?? view?.props?.scale ?? 48;
   const segLen = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
