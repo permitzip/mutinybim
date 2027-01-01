@@ -2180,6 +2180,15 @@ export interface WetCasesSpec {
   readonly snapshotDigest?: string;
 }
 
+const WET_SYSTEMS_OPTIONS = knownOptionKeys<WetSystemsSpec>({ systemIds:true, snapshotDigest:true });
+
+export interface WetSystemsSpec {
+  /** Each system once, in the order to answer. */
+  readonly systemIds: readonly string[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
 export type WetCaseRow = { readonly label: string; readonly refused: string } | {
   readonly label: string;
   readonly report: WetTreeReport;
@@ -2203,6 +2212,17 @@ export interface WetCasesReport {
   readonly snapshotDigest: string;
   /** The model as it is, then each case in order. */
   readonly rows: readonly WetCaseRow[];
+}
+
+/** Each system's own study. There is no total: the systems may or may not share a supply. */
+export interface WetSystemsReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly snapshotDigest: string;
+  readonly rows: readonly (
+    | { readonly systemId: string; readonly report: WetTreeReport; readonly refused?: undefined }
+    | { readonly systemId: string; readonly refused: string; readonly report?: undefined }
+  )[];
 }
 
 export const plumbing = {
@@ -2243,6 +2263,12 @@ export const plumbing = {
   compareWetCases(ctx: ScriptContext, spec: WetCasesSpec): WetCasesReport {
     assertKnownOptions(spec, WET_CASES_OPTIONS, "plumbing.compareWetCases");
     return ctx.read<WetCasesReport>("fire_protection.compare_cases", spec);
+  },
+
+  /** Study several wet systems on one working snapshot, each alone. A refused system keeps its row. */
+  wetSystems(ctx: ScriptContext, spec: WetSystemsSpec): WetSystemsReport {
+    assertKnownOptions(spec, WET_SYSTEMS_OPTIONS, "plumbing.wetSystems");
+    return ctx.read<WetSystemsReport>("fire_protection.wet_systems", spec);
   },
 
   /** Preview a rectangular gutter and a straight gravity downpipe on one selected roof eave. */

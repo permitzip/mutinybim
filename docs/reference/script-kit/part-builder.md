@@ -34,7 +34,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.loft`](#partbuilderloft): A solid through two or more sections, each a profile on its own plane: square-to-round transitions, hoods, cones, wye legs.
 - [`PartBuilder.skin`](#partbuilderskin): A smooth closed or open surface that follows several of the part's bodies at once and bends between them: a character, clothes, a hose, a cable carrier, a boot over a joint.
 - [`PartBuilder.skinFile`](#partbuilderskinfile): Dresses a part whose joints you make yourself in a surface from parts.skinFiles (for a figure that has movements of its own, PartBuilder.skinFigure does it all): bodies says which of the part's bodies each of the file's bones goes with, by the bone's name.
-- [`PartBuilder.skinFigure`](#partbuilderskinfigure): A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", crouch, air, climb, sit, use }.
+- [`PartBuilder.skinFigure`](#partbuilderskinfigure): A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", run: "Jog", sprint, crouch, air, climb, sit, use }.
 - [`PartBuilder.pattern`](#partbuilderpattern): Repeat earlier bodies (by id, or "last") in a line or around an axis: coil fins, louvre blades, bolt circles, breaker rows.
 - [`PartBuilder.mirror`](#partbuildermirror): A mirrored copy of earlier bodies across the plane square to an axis (at along it; default the centre).
 - [`PartBuilder.importBody`](#partbuilderimportbody): A body from a vendor's glTF or OBJ library file, pinned by its content hash (read sanitized and size-capped by the host); at places its origin, turn turns it about z.
@@ -44,7 +44,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.connectorAt`](#partbuilderconnectorat): Place a connector at a local point (x forward, y left, z up).
 - [`PartBuilder.instanceParam`](#partbuilderinstanceparam): Declare a value per placement.
 - [`PartBuilder.terminalParams`](#partbuilderterminalparams): Give a drawn air terminal (a grille, register, diffuser, wall cap) the instance parameters the built-in terminals have: `airflow` (CFM, default from `{ airflow }`, 0 to 20,000) and `room` (text).
-- [`PartBuilder.hvacRatings`](#partbuilderhvacratings): Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `heatingOutdoorAirCfm` (when heating has an outdoor airflow of its own), `lowFanOutdoorAirCfm` (fixed outdoor air for fan-only and stage 1 cooling or reheat on multistage units.
+- [`PartBuilder.hvacRatings`](#partbuilderhvacratings): Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `heatingAirflowCfm` (total heating supply in cfm for `stagedUnits`, stored as `heating_supply_cfm`.
 - [`PartBuilder.coolingCapacityTables`](#partbuildercoolingcapacitytables): Put a packaged unit's published cooling capacity on its type: `{ basis: "gross" | "net", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, extrapolateMissing?, subcooling?, hotGasReheat? }`.
 - [`PartBuilder.coolingTableReport`](#partbuildercoolingtablereport): What in the unit's published cooling tables isn't the maker's own, after `coolingCapacityTables`. `tables` counts each table's cells: `published`, `impossible` (wet bulb above dry bulb), `corrected` (the maker's dry bulb correction), and lists every `extrapolated` estimate. `notes` says it in words names two airflows with the same capacity in every row, and says when a stage runs outside its table's airflows.
 - [`PartBuilder.energyCodeData`](#partbuilderenergycodedata): Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them.
@@ -100,7 +100,7 @@ Topics: folding door, rigid body, joint, closure, slider, mechanism
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -139,7 +139,7 @@ Topics: named datum, frame, mate, workcell, slider
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -168,7 +168,7 @@ Topics: named position, folding door, travel, sweep, parked pose
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -210,7 +210,7 @@ Topics: waterJet, running water, interactive parts, interaction, game, play, wal
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -250,7 +250,7 @@ Topics: ladder, lean, climb, carry, stand up, roof access, walk, interactive par
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -280,7 +280,7 @@ Topics: load, pallet, crate, forks, forklift, carry, lift, pick up, set down, st
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -310,7 +310,7 @@ Topics: drive, stationary controls, fixed base, gantry crane, cab controls, driv
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -424,7 +424,7 @@ Topics: interactive parts, not interactive, locked, walk
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -456,7 +456,7 @@ export default defineScript({
 
 ## PartBuilder.avatar
 
-Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot. Save the type in the model (save_part_types; nothing needs placing) and it is listed under Avatar during a walk, beside the built-in site worker, robot and dragon. The part faces +x and stands on its base at its origin, 12 m across at most. motions says how it moves: when is still (always, under the others), walk, crouch, air (a jump or a flight), climb, sit (driving something with a seat) or use (over them all while the wearer reaches for a door, a switch or another part, so name only the arm), and poses name values of the instance parameters that turn its joints, so call mechanism first. Several poses are gone through smoothly and round again, once every seconds by the clock or every stride of ground covered (of height gained, for climb). look names an angle that follows the wearer's gaze, up positive, and turn one that follows it to the left, so the head turns first and the body after it. A walk's plants hold points of a body where they land (a heel, the ball of a foot) by altering the angles in with, so feet don't slide. layers add small movements over everything else: a breath without rest, a blink with rest: [2, 6] seconds between. holds name the hand on each side: its palm, the back of the hand and the angles of its arm, so the hands go to the grips of what the wearer drives. hands says what the hands in front of its wearer are like: the hand's colour, the sleeve's, and finish: gloves, or "skin" for a bare hand with nails and creases (and a bare arm where no sleeve is named). A turn about y by a positive angle swings a hanging limb back, so a forward hip is the formula -hip. Without motions it glides. eyeHeight is where the wearer sees from (1650 mm; 2 m at most is used). Plain colours such as material: "#ffd21f" need no material in the model. Other people's screens draw it from the model's own part type, and the default person where they lack it. See avatars.
+Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot. Save the type in the model (save_part_types; nothing needs placing) and it is listed under Avatar during a walk, beside the built-in site worker, robot and dragon. The part faces +x and stands on its base at its origin, 12 m across at most. motions says how it moves: when is still (always, under the others), walk, run, sprint, crouch, air (a jump or a flight), climb, sit (driving something with a seat) or use (over them all while the wearer reaches for a door, a switch or another part, so name only the arm), and poses name values of the instance parameters that turn its joints, so call mechanism first. Several poses are gone through smoothly and round again, once every seconds by the clock or every stride of ground covered (of height gained, for climb). look names an angle that follows the wearer's gaze, up positive, and turn one that follows it to the left, so the head turns first and the body after it. People walk at 1.6 m/s and sprint at 5.8, and in a game walk at 3.2 and sprint at 9.6, so one walk played faster looks hurried. Give a run and a sprint too, each of the three with both its stride and its seconds: the two nearest the wearer's speed are blended in step, strides grow as well as quicken, and both feet leave the ground in a run. lean (0 to 1) then tips it into a start, back into a stop and into a turn. A walk's plants hold points of a body where they land (a heel, the ball of a foot) by altering the angles in with, so feet don't slide. layers add small movements over everything else: a breath without rest, a blink with rest: [2, 6] seconds between. holds name the hand on each side: its palm, the back of the hand and the angles of its arm, so the hands go to the grips of what the wearer drives. hands says what the hands in front of its wearer are like: the hand's colour, the sleeve's, and finish: gloves, or "skin" for a bare hand with nails and creases (and a bare arm where no sleeve is named). A turn about y by a positive angle swings a hanging limb back, so a forward hip is the formula -hip. Without motions it glides. eyeHeight is where the wearer sees from (1650 mm; 2 m at most is used). Plain colours such as material: "#ffd21f" need no material in the model. Other people's screens draw it from the model's own part type, and the default person where they lack it. See avatars.
 
 ```ts
 avatar(spec?: PartAvatarSpec): PartBuilder
@@ -467,7 +467,7 @@ Topics: avatar, character, person, costume, wear, walk together, multiplayer, ga
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -507,7 +507,7 @@ Topics: behavior, add-on, extension, walk, interactive parts, game, play
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -547,7 +547,7 @@ Topics: plan symbol, annotative, wall symbol, hidden receptacle, overhead mask, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -578,7 +578,7 @@ Search phrases: draw a logo on a part, give a part a texture, paint a face on an
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -611,7 +611,7 @@ Topics: parameter, size, formula, type parameter
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -640,7 +640,7 @@ Topics: box, casing, cabinet, rooftop unit, panel, body
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -669,7 +669,7 @@ Topics: cylinder, tank, water heater, fan, round body, base
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -698,7 +698,7 @@ Topics: transition, reducer, taper, offset transition, rectangular transition, d
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -727,7 +727,7 @@ Topics: connector, connector role, role, source, load, passthrough, openAsDesign
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -759,7 +759,7 @@ Topics: build, finish part
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -787,7 +787,7 @@ Topics: check, warnings, connector warnings, revolved end cap
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -816,7 +816,7 @@ Topics: headroom, part limits, part size limit, close to a limit, sketch limit, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -846,7 +846,7 @@ Topics: extrude, profile, hole, curb, casing, body
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -874,7 +874,7 @@ Topics: cut, opening, hole, recess, subtract, boolean
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -903,7 +903,7 @@ Topics: revolve, turn, lathe, round body, dome, nozzle
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -931,7 +931,7 @@ Topics: sweep, elbow, bend, offset, fitting, path
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -959,7 +959,7 @@ Topics: loft, square to round, transition, taper, wye, cone, offset loft, slopin
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -987,7 +987,7 @@ Topics: skin, skinning, smooth surface, organic, character, avatar, npc, person,
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1052,15 +1052,15 @@ export default defineScript({
 
 ## PartBuilder.skinFigure
 
-A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", crouch, air, climb, sit, use }. The body and feet keep the file's own steps; the walk goes by the ground covered, as the file has it unless stride says. head names the bone that then follows where its wearer looks. A part holds so many joints, so the turns that carry the most of it are kept (up to 70 joints) and small ones, often fingers, go with the bone they hang from, as the file stands them (bring it in with stand=Idle, so they rest as a hand does). bones names some to keep whatever they do, for things of your own to hang from. Each angle is a parameter named for its bone (upper_arm_l_by_y), so interactions, positions and layers can use it. It takes the part's one mechanism and its avatar.
+A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", run: "Jog", sprint, crouch, air, climb, sit, use }. With a run or a sprint, the one nearest its wearer's speed plays, blended into the next, and lean: 1 tips it into starts, stops and turns; without one the walk is played faster and faster. The body and feet keep the file's own steps; the walk goes by the ground covered, as the file has it unless stride says. head names the bone that then follows where its wearer looks. A part holds so many joints, so the turns that carry the most of it are kept (up to 70 joints) and small ones, often fingers, go with the bone they hang from, as the file stands them (bring it in with stand=Idle, so they rest as a hand does). bones names some to keep whatever they do, for things of your own to hang from. Each angle is a parameter named for its bone (upper_arm_l_by_y), so interactions, positions and layers can use it. It takes the part's one mechanism and its avatar.
 
 ```ts
-skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; hands?: { hand: string; sleeve?: string; finish?: "skin" | "glove" }; holds?: PartAvatarSpec["holds"]; layers?: PartAvatarSpec["layers"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
+skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<"still" | "walk" | "run" | "sprint" | "crouch" | "air" | "climb" | "sit" | "use", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; lean?: number; hands?: { hand: string; sleeve?: string; finish?: "skin" | "glove" }; holds?: PartAvatarSpec["holds"]; layers?: PartAvatarSpec["layers"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
 ```
 
 Topics: glb, gltf, rigged, animation, movement, walk, idle, character, avatar, npc, person, import, blender
 
-Search phrases: use a character's own animation, walk cycle from a glb, animated character, import an animation, make a realistic person walk, mocap walk
+Search phrases: use a character's own animation, walk cycle from a glb, animated character, import an animation, make a realistic person walk, mocap walk, make a character run, running looks wrong
 
 <details><summary>Example script</summary>
 
@@ -1135,7 +1135,7 @@ Topics: pattern, repeat, array, louvre, fins, bolt circle
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1165,7 +1165,7 @@ Topics: mirror, symmetric, copy, opposite side
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1195,7 +1195,7 @@ Topics: import, gltf, obj, vendor model, manufacturer model, 3d file
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1224,7 +1224,7 @@ Topics: symbol, plan symbol, custom symbol, paper scale, annotative, minPaperMm,
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1254,7 +1254,7 @@ Topics: symbol, symbolRef, electrical symbol, plan symbol, receptacle, switch, d
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1283,7 +1283,7 @@ Topics: clearance, service access, working space, keep clear, airflow, support, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1316,7 +1316,7 @@ Topics: connector, connector role, role, source, load, passthrough, openAsDesign
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1347,7 +1347,7 @@ Topics: instance parameter, per copy, panel name, property, add instance value, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1547,13 +1547,13 @@ export default defineScript({
 
 ## PartBuilder.hvacRatings
 
-Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `heatingOutdoorAirCfm` (when heating has an outdoor airflow of its own), `lowFanOutdoorAirCfm` (fixed outdoor air for fan-only and stage 1 cooling or reheat on multistage units. Zero closes the minimum, omission uses `outdoorAirCfm`. Use `stagedUnits` to simulate it. The CO2 reset floor is separate), `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`. Set `economizer: true` for an installed air-side economizer. Limits alone do not enable one. It compares outdoor and return dry bulb and closes to minimum above either cutoff (°F or ASHRAE Btu/lb at a 0 °F datum). An `economizer_high_limit_f` or `economizer_high_limit_btu_lb` parameter on the outdoor air damper section wins. With neither stated, the export compares outdoor and return dry bulb only and warns that humid air is not limited. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess. `heatingOutdoorAirCfm` is the heating outdoor airflow of a PTHP or PTAC. An air loop and a fan coil have one minimum in EnergyPlus, so there it is left out and a warning says so.
+Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `heatingAirflowCfm` (total heating supply in cfm for `stagedUnits`, stored as `heating_supply_cfm`. Omit to use rated supply. Keep it positive, at least the heating outdoor airflow and at most `airflowCfm`), `outdoorAirCfm`, `heatingOutdoorAirCfm` (when heating has an outdoor airflow of its own), `lowFanOutdoorAirCfm` (fixed outdoor air for fan-only and stage 1 cooling or reheat on multistage units. Zero closes the minimum, omission uses `outdoorAirCfm`. Use `stagedUnits` to simulate it. The CO2 reset floor is separate), `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`. Set `economizer: true` for an installed air-side economizer. Limits alone do not enable one. It compares outdoor and return dry bulb and closes to minimum above either cutoff (°F or ASHRAE Btu/lb at a 0 °F datum). An `economizer_high_limit_f` or `economizer_high_limit_btu_lb` parameter on the outdoor air damper section wins. With neither stated, the export compares outdoor and return dry bulb only and warns that humid air is not limited. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess. `heatingOutdoorAirCfm` is the heating outdoor airflow of a PTHP or PTAC. An air loop and a fan coil have one minimum in EnergyPlus, so there it is left out and a warning says so.
 
 ```ts
 hvacRatings(ratings: HvacRatings): PartBuilder
 ```
 
-Topics: hvac ratings, low fan outdoor air, low speed intake, fan only airflow, low_fan_outdoor_cfm, product data, heating type, heat pump, electric resistance, PTAC, PTHP, VPAK, SEER2, EER2, HSPF2, cooling capacity, airflow, hard-sized, energy model, heating type unknown, economizer, free cooling
+Topics: hvac ratings, heating supply airflow, heating fan speed, heating_supply_cfm, heatingAirflowCfm, low fan outdoor air, low speed intake, fan only airflow, low_fan_outdoor_cfm, product data, heating type, heat pump, electric resistance, PTAC, PTHP, VPAK, SEER2, EER2, HSPF2, cooling capacity, airflow, hard-sized, energy model, heating type unknown, economizer, free cooling
 
 <details><summary>Example script</summary>
 
@@ -1570,7 +1570,8 @@ Topics: hvac ratings, low fan outdoor air, low speed intake, fan only airflow, l
  * Demonstrates:
  * - each mode with its supply airflow, outdoor airflow and capacity. This unit
  *   takes 340 cfm of outdoor air on the fan alone and first stage, 300 cfm
- *   on second stage and 375 cfm while heating, independent of CO2 reset;
+ *   on second stage and 375 cfm while heating, independent of CO2 reset.
+ *   Heating supplies 1,800 cfm in total, high cooling supplies 1,900 cfm.
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -1610,7 +1611,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, heatingAirflowCfm: 1800, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
@@ -1675,7 +1676,7 @@ export default defineScript({
 
 ## PartBuilder.coolingCapacityTables
 
-Put a packaged unit's published cooling capacity on its type: `{ basis: "gross" | "net", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, extrapolateMissing?, subcooling?, hotGasReheat? }`. A row is `{ airflowCfm, ewbF, edbF, odbF, totalBtuh, sensibleBtuh, compressorKw? }` (entering wet bulb, entering dry bulb, outdoor temperature). Leave out what the maker leaves blank: a wet bulb above the dry bulb can't happen and is never asked for. Any other missing combination is refused, unless that table says `extrapolateMissing: true`: it is then worked out from the published cells and stays marked as an estimate. A net table needs `indoorFanW`, the fan heat it has deducted. `subcooling` and `hotGasReheat` are `{ rows }` published for the unit's reheat coil, evaporator and reheat together; their sensible may be zero or negative. A table printed at one entering dry bulb takes `dryBulbCorrection: { tableDryBulbF, bypassFactors: { [cfm]: factor } }`, and other dry bulbs follow the maker's correction (1.08 × cfm × (1 − bypass factor) × °F). A stage airflow up to 3% outside its table (the federal rating test's airflow tolerance) is held at the nearest printed airflow and marked, with how much capacity changes there. Farther out, the unit is refused. `coolingTableReport()` says what isn't the maker's own. Each placed unit with a reheat table then takes a `dehumidification_setpoint_rh_pct` value (room humidity that calls for them; no default). In a whole-stage run, set the unit parameter `dehumidification_priority` to `humidity` if an eligible drying call should override free cooling. The default is `economizer`. `mechanical.selectUnit` reads the tables; `thermal.compileEpJson` runs the coil from them as `Coil:Cooling:DX` and gives the fit's error against every published row in `summary.hvacTopology.equipment[].coolingTable`, with `limits`: what the simulation leaves out. Type in the submitted unit's own numbers.
+Put a packaged unit's published cooling capacity on its type: `{ basis: "gross" | "net", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, extrapolateMissing?, subcooling?, hotGasReheat? }`. A row is `{ airflowCfm, ewbF, edbF, odbF, totalBtuh, sensibleBtuh, compressorKw? }` (entering wet bulb, entering dry bulb, outdoor temperature). Leave out what the maker leaves blank: a wet bulb above the dry bulb can't happen and is never asked for. Any other missing combination is refused, unless that table says `extrapolateMissing: true`: it is then worked out from the published cells and stays marked as an estimate. A net table needs `indoorFanW`, the fan heat it has deducted. `subcooling` and `hotGasReheat` are `{ rows }` published for the unit's reheat coil, evaporator and reheat together; their sensible may be zero or negative. A table printed at one entering dry bulb takes `dryBulbCorrection: { tableDryBulbF, bypassFactors: { [cfm]: factor } }`, and other dry bulbs follow the maker's correction (1.08 × cfm × (1 − bypass factor) × °F). A stage airflow up to 3% outside its table (the federal rating test's airflow tolerance) is held at the nearest printed airflow and marked, with how much capacity changes there. Farther out, the unit is refused. `coolingTableReport()` says what isn't the maker's own. Each placed unit with a reheat table then takes a `dehumidification_setpoint_rh_pct` value (room humidity that calls for them; no default). In a whole-stage run, set the unit parameter `dehumidification_priority` to `humidity` if an eligible drying call should override free cooling. The default is `economizer`. The optional unit parameter `unoccupied_dehumidification_setpoint_rh_pct` enables drying outside scheduled hours using the occupied RH differential. `dehumidification_outdoor_low_limit_f` locks out drying below that outdoor dry bulb in either period. Neither value is assumed. `mechanical.selectUnit` reads the tables; `thermal.compileEpJson` runs the coil from them as `Coil:Cooling:DX` and gives the fit's error against every published row in `summary.hvacTopology.equipment[].coolingTable`, with `limits`: what the simulation leaves out. Type in the submitted unit's own numbers.
 
 ```ts
 coolingCapacityTables(spec: CoolingCapacityTableSpec): PartBuilder
@@ -2442,7 +2443,7 @@ Topics: instance parameter, preserveInstanceParams, update part type, redefine p
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -2470,7 +2471,7 @@ Topics: draft
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},

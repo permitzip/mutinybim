@@ -14,6 +14,7 @@ import type { LinkedModelRow, ModelCreation, ModelRow, SharedModelRow, UserRow }
 import type { Directory } from "./organizations";
 import { NewModelAudience, OrganizationInvites } from "./organization-views";
 import { EarlyAccessInvite, type EarlyAccessProvider } from "./early-access";
+import { linkedConnectPath } from "./linked-project-report";
 import type { LinkedView } from "./linked-hosts";
 import type { LargeModelFile } from "./model-file-size";
 import type { ForkUpdate } from "./fork-permissions";
@@ -501,7 +502,7 @@ function LinkedSection({ view }: { view: LinkedView }) {
   const { provider, state, rows } = view;
   const host = providerName(provider);
   const label = provider.models.label;
-  const start = `/auth/${provider.id}/models/start?return_to=%2Fmodels`;
+  const start = linkedConnectPath(provider.id);
   const line = (words: string, href: string, action: string, status = true) => (
     <div className="flex flex-wrap items-center gap-3 border-y border-(--mutiny-border) py-2 text-sm" {...(status ? { role: "status" } : {})}>
       <p className="min-w-0 flex-1">{words}</p>

@@ -1,5 +1,6 @@
 import { AvatarFooting, AvatarGait, AvatarReach, avatarOf, avatarSteps, exampleFoldingLeaves, finishSteps, materialOf, partBodyPoses, partPoser, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_BEHAVIORS_FEATURE, type AvatarStep, type PartAvatar, type PartTypeDefinition } from "../src";
 import { motionCycle } from "../src/part-model/avatar-cycle";
+import { AVATAR_MOTIONS } from "../src/part-model/avatar";
 
 const leaves = exampleFoldingLeaves();
 const LOOK = { name: "gaze", label: "Gaze", kind: "angle" as const, min: -30, max: 40, default: 0 };
@@ -347,5 +348,176 @@ describe("what an avatar stands on", () => {
     expect(footing.lift([turned("left", 0, 400), turned("right", 0, 400)])).toBe(-80);
     expect(footing.lift([turned("trunk", 0, -1500), turned("left", 0), turned("right", 0)])).toBeCloseTo(0);
     expect(footing.lift([])).toBe(0);
+  });
+
+  it("lets both feet of a run leave the ground, and stands a deep crouch on it", () => {
+    const flight = [turned("left", 0, 90), turned("right", 0, 90)];
+    expect(footing.lift(flight, { mostMm: 400, falls: 0 })).toBeCloseTo(0);
+    expect(footing.lift(flight, { mostMm: 400, falls: 0.5 })).toBeCloseTo(-45);
+    // Up out of the ground is never put off.
+    expect(footing.lift([turned("left", 0, -90), turned("right", 0)], { mostMm: 400, falls: 0 })).toBeCloseTo(90);
+    expect(footing.lift([turned("left", 0, 300), turned("right", 0, 300)], { mostMm: 400, falls: 1 })).toBeCloseTo(-300);
+  });
+
+  it("stands one that leans on the foot its lean brings down", () => {
+    const lean = 0.2, up = [-Math.sin(lean), 0, Math.cos(lean)] as const, pose = [turned("left", 0), turned("right", 0)];
+    // Forward onto its toes, 150 mm ahead.
+    const lift = footing.lift(pose, undefined, up);
+    expect(lift).toBeCloseTo(150 * Math.sin(lean));
+    expect(footing.touches(pose, lift, up)[0]?.x).toBeGreaterThan(100);
+  });
+});
+
+describe("going along by more than one motion", () => {
+  const LEGS = { ...leaves, instanceParams: [{ name: "swing", label: "Swing", kind: "angle" as const, min: -60, max: 60, default: 0 }, { name: "bend", label: "Bend", kind: "angle" as const, min: 0, max: 120, default: 0 }] };
+  const wave = (swing: number, bend: number, from = 0) => Array.from({ length: 8 }, (_, i) => ({ values: { swing: swing * Math.sin(((i + from) * Math.PI) / 4), bend } }));
+  // The run is recorded from half way round, so the two don't start on the same foot.
+  const strider = (more: Partial<PartAvatar> = {}): PartAvatar => ({
+    lean: 1,
+    motions: [
+      { when: "still", poses: [{ values: { swing: 0, bend: 0 } }] },
+      { when: "walk", strideMm: 1500, seconds: 1, poses: wave(20, 10) },
+      { when: "run", strideMm: 2600, seconds: 0.75, poses: wave(40, 90, 4) },
+    ],
+    ...more,
+  });
+  const seen = (speed: number, avatar = strider()) => {
+    const gait = new AvatarGait(LEGS, avatar), step = { ...STILL, movedMm: speed / 60 };
+    for (let i = 0; i < 180; i++) gait.step(step);
+    const values = Array.from({ length: 240 }, () => ({ ...gait.step(step) }));
+    const swing = values.map((v) => v.swing ?? 0), rises = swing.filter((v, i) => i > 0 && v >= 0 && (swing[i - 1] ?? 0) < 0).length;
+    return { gait, most: Math.max(...swing), bend: values.at(-1)?.bend ?? NaN, rounds: rises / 4 };
+  };
+
+  it("walks at a walk's pace, runs at a run's, and is drawn as something between where neither fits", () => {
+    const [walk, between, run] = [seen(1500), seen(2580), seen(3467)];
+    expect([walk.bend, run.bend]).toEqual([expect.closeTo(10, 1), expect.closeTo(90, 1)]);
+    expect(walk.most).toBeCloseTo(20, 0);
+    expect(run.most).toBeCloseTo(40, 0);
+    expect(between.bend).toBeGreaterThan(20);
+    expect(between.bend).toBeLessThan(80);
+    // In step: out of it, half of one and half of the other would come to nearly nothing.
+    expect(between.most).toBeGreaterThan(22);
+    expect([walk.gait.settling?.falls, run.gait.settling?.falls]).toEqual([expect.closeTo(1, 2), expect.closeTo(0, 2)]);
+  });
+
+  it("puts more speed into longer strides as well as quicker ones, and never lets its feet race", () => {
+    const [run, faster, fastest] = [seen(3467), seen(4300), seen(12_000)];
+    expect(faster.most).toBeGreaterThan(run.most * 1.05);
+    expect(faster.rounds).toBeGreaterThan(run.rounds);
+    expect(fastest.rounds).toBeLessThanOrEqual(2.5);
+    expect(fastest.most).toBeLessThanOrEqual(60);
+  });
+
+  it("creeps as a walk bent low, with a foot always on the ground, even at the pace of a run", () => {
+    const bent = strider(), low: PartAvatar = { ...bent, motions: [...(bent.motions ?? []), { when: "crouch", poses: [{ values: { swing: 0, bend: 110 } }] }] };
+    const gait = new AvatarGait(LEGS, low), swing: number[] = [], on = (crouched: boolean, movedMm: number, frames: number) => { for (let i = 0; i < frames; i++) swing.push(gait.step({ ...STILL, movedMm, crouched }).swing ?? 0); };
+    on(false, 3467 / 60, 120);
+    expect(gait.settling?.falls).toBeCloseTo(0, 2);
+    on(true, 3467 / 60, 120);
+    expect(gait.settling?.falls).toBe(1);
+    on(true, 1500 / 60, 60);
+    swing.length = 0;
+    on(true, 1500 / 60, 240);
+    // A walk's swing and not a run's, less deep, with quicker steps to make up for it.
+    expect(Math.max(...swing)).toBeCloseTo(20 * (0.35 + 0.65 * 0.6), 0);
+    const rounds = swing.filter((v, i) => i > 0 && v >= 0 && (swing[i - 1] ?? 0) < 0).length / 4;
+    expect(rounds).toBeGreaterThan(1.4);
+    on(false, 3467 / 60, 120);
+    expect(gait.settling?.falls).toBeCloseTo(0, 2);
+  });
+
+  it.each([["run", 3467], ["fast run", 9000]])("comes out of a %s over several moments when it stops dead, not in one", (_, from) => {
+    const gait = new AvatarGait(LEGS, strider()), bends: number[] = [];
+    for (let i = 0, speed = from; i < 180; i++) {
+      // As fast as a walker in the app slows down.
+      if (i >= 120) speed *= Math.exp(-18 / 60);
+      bends.push(gait.step({ ...STILL, movedMm: speed / 60 }).bend ?? 0);
+    }
+    const falls = bends.slice(120).map((bend, i) => (bends[119 + i] ?? 0) - bend);
+    expect(bends[119]).toBeCloseTo(90, 0);
+    expect(bends.at(-1)).toBeLessThan(1);
+    expect(Math.max(...falls)).toBeLessThan(15);
+  });
+
+  it("is soon in its run when it sets off in one, and not in a moment", () => {
+    const gait = new AvatarGait(LEGS, strider()), bends = [0];
+    for (let i = 0, speed = 0; i < 180; i++) {
+      speed += (3467 - speed) * (1 - Math.exp(-18 / 60));
+      bends.push(gait.step({ ...STILL, movedMm: speed / 60 }).bend ?? 0);
+    }
+    expect(Math.max(...bends.slice(1).map((bend, i) => bend - (bends[i] ?? 0)))).toBeLessThan(12);
+    // More than half way after a fifth of a second.
+    expect(bends[13]).toBeGreaterThan(50);
+  });
+
+  it("leans into a start, back into a stop and into a turn, as much as its maker says", () => {
+    const go = (avatar: PartAvatar) => {
+      const gait = new AvatarGait(LEGS, avatar), on = (step: Partial<AvatarStep>, frames: number) => { for (let i = 0; i < frames; i++) gait.step({ ...STILL, ...step }); return gait.lean; };
+      return [on({ movedMm: 55 }, 8).ahead, on({ movedMm: 55, turnedDeg: 2 }, 60).left, on({ movedMm: 55, turnedDeg: -2 }, 60).left, on({}, 8).ahead, on({}, 240).ahead];
+    };
+    const [start = 0, left = 0, right = 0, stop = 0, rest] = go(strider());
+    expect([start > 0.05, left > 0.05, right < -0.05, stop < -0.05, rest]).toEqual([true, true, true, true, 0]);
+    expect(go(strider({ lean: 0.5 }))[1]).toBeCloseTo(left / 2, 3);
+    expect(go(strider({ lean: undefined })).every((v) => Math.abs(v) === 0)).toBe(true);
+  });
+
+  it("leans the way it goes, and its feet go round the other way when that is backward", () => {
+    const start = (headedDeg: number) => {
+      const gait = new AvatarGait(LEGS, strider()), swing: number[] = [];
+      let first = gait.lean;
+      for (let i = 0; i < 150; i++) {
+        swing.push(gait.step({ ...STILL, movedMm: 55, headedDeg }).swing ?? 0);
+        if (i === 7) first = gait.lean;
+      }
+      return { ...first, swing: swing.slice(-60) };
+    };
+    const [on, back, left, right] = [start(0), start(180), start(90), start(-90)];
+    expect([on.ahead > 0.05, back.ahead < -0.05, left.left > 0.05, right.left < -0.05]).toEqual([true, true, true, true]);
+    for (const aside of [on.left, back.left, left.ahead, right.ahead]) expect(aside).toBeCloseTo(0, 6);
+    // The run's second half isn't its first one backward, so a pose tells which way round it went.
+    const skewed = strider({ motions: [{ when: "run", strideMm: 2600, seconds: 0.75, poses: [0, 10, 20, 30].map((swing) => ({ values: { swing } })) }] });
+    const rises = (headedDeg: number) => {
+      const gait = new AvatarGait(LEGS, skewed), seen = Array.from({ length: 240 }, () => gait.step({ ...STILL, movedMm: 55, headedDeg }).swing ?? 0).slice(120);
+      return seen.filter((v, i) => i > 0 && v > (seen[i - 1] ?? 0)).length / (seen.length - 1);
+    };
+    expect(rises(0)).toBeGreaterThan(0.6);
+    expect(rises(180)).toBeLessThan(0.4);
+  });
+
+  it("runs at any speed where it has only a run", () => {
+    const { most, gait } = seen(2000, { lean: 1, motions: [{ when: "still", poses: [{ values: { swing: 0 } }] }, { when: "run", strideMm: 2600, seconds: 0.75, poses: wave(40, 90) }] });
+    expect(most).toBeGreaterThan(15);
+    expect(gait.lean.ahead).toBeGreaterThan(0);
+  });
+
+  it("draws a stride out no further than a pose goes where a parameter has no limits: its joint may have some", () => {
+    const free = { ...LEGS, instanceParams: LEGS.instanceParams.map(({ min: _min, max: _max, ...param }) => param) };
+    const gait = new AvatarGait(free, strider());
+    const swing = Array.from({ length: 300 }, () => gait.step({ ...STILL, movedMm: 160 }).swing ?? 0);
+    expect(Math.max(...swing)).toBeCloseTo(40, 3);
+    expect(Math.min(...swing)).toBeCloseTo(-40, 3);
+  });
+
+  it("has room for a motion of each kind, and an add-on's", () => {
+    const all = [...AVATAR_MOTIONS, "acme.wave"].map((when) => ({ when, seconds: 1, strideMm: 1000, poses: [{ values: { fold_q: 0.2 } }] }));
+    expect(partTypeIssues(worn({ motions: all }))).toEqual([]);
+    expect(avatarOf(worn({ motions: all }))?.motions).toHaveLength(10);
+  });
+
+  it("keeps one walk for every speed where there is no run, as before", () => {
+    const [walk] = [{ when: "walk", strideMm: 1500, seconds: 1, poses: wave(20, 10) }];
+    const { gait, rounds } = seen(4500, { motions: [walk!] });
+    expect(rounds).toBeCloseTo(3, 0);
+    expect([gait.settling, gait.lean]).toEqual([undefined, { ahead: 0, left: 0 }]);
+  });
+
+  it("needs a run's stride and time, which say how fast it goes, and a run to lean", () => {
+    const pose = [{ values: { fold_q: 0.2 } }];
+    const said = (avatar: PartAvatar) => partTypeIssues(worn(avatar)).map((i) => i.message).join("\n");
+    expect(said({ lean: 1, motions: [{ when: "walk", strideMm: 1400, seconds: 1, poses: pose }, { when: "run", strideMm: 2400, seconds: 0.7, poses: pose }] })).toBe("");
+    expect(said({ motions: [{ when: "walk", strideMm: 1400, poses: pose }, { when: "run", strideMm: 2400, seconds: 0.7, poses: pose }] })).toMatch(/walk is chosen by its pace/);
+    expect(said({ motions: [{ when: "sprint", seconds: 0.7, poses: pose }] })).toMatch(/sprint is chosen by its pace/);
+    expect(said({ lean: 1, motions: [{ when: "walk", strideMm: 1400, poses: pose }] })).toMatch(/takes a run or a sprint/);
   });
 });

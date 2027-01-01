@@ -7,6 +7,7 @@ import { asElementId, DEFAULT_SETTINGS, executeCommand, UsableIndex, walkGameSch
 import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids } from "../src/native-geometry";
 import { ModelViewer3D } from "../src/viewer";
+import { WalkMotion } from "../src/walk";
 import { WalkAvatars } from "../src/walk-avatars";
 import { WalkEffects } from "../src/walk-effects";
 import type { WalkGameView } from "../src/walk-game";
@@ -60,7 +61,7 @@ function rig(readNow = true) {
   const restored = jest.fn();
   const scene = new THREE.Scene();
   Object.assign(viewer, {
-    scene, perspective, renderer: { domElement: document.createElement("canvas") }, gameWalkOn: true, walkProfile: { eyeHeightMm: 1700 }, gameWalk, gameRun: null,
+    scene, perspective, renderer: { domElement: document.createElement("canvas") }, gameWalkOn: true, walkProfile: { eyeHeightMm: 1700 }, gameWalk, gameRun: null, walk: new WalkMotion(),
     avatars: new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], skins: () => [], material: () => new THREE.MeshBasicMaterial() }),
     walkPlayHost, walkPlay: new WalkPlay(walkPlayHost), usables, useListeners, walkEffects: new WalkEffects({ changed: () => {}, linked: () => {}, near: () => [], nameOf: (id) => id }), lastAuthored: { view: model },
     solidsById: new Map([["d", elementSolids(el, DEFAULT_ELEVATIONS, model)]]), nativeEntriesByElement: new Map([["d", [{ object: { visible: true } }]]]), instanceSlotsByElement: new Map(),

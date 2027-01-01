@@ -9,6 +9,7 @@ import {
   paramValue,
   partConnectionTypeName,
   typicalFactor,
+  unlessFormulaFails,
   type BimElement,
   type CouplingCarry,
   type LoadPointElement,
@@ -181,8 +182,8 @@ function carryThroughHeaters({ elements, tree, systemKind, neighbours, own, also
       if (p?.kind !== "part") continue;
       trackRead(p.id);
       trackRead(p.typeId);
-      const h = partHotWaterWsfu(elements, p, m.slice(hash + 1), trackRead);
-      if (h <= 0) continue;
+      const h = unlessFormulaFails(() => partHotWaterWsfu(elements, p, m.slice(hash + 1), trackRead));
+      if (h === null || h <= 0) continue;
       hotTotal += h * typicalFactor(loadTypicalOf(elements, p, []).typical, part.groupId);
       const key = `part:${p.id}`;
       hot.set(key, (hot.get(key) ?? 0) + h);
@@ -213,8 +214,8 @@ function carryThroughHeaters({ elements, tree, systemKind, neighbours, own, also
       if (adjustedKeys.has(key)) continue;
       const h = hot.get(key);
       if (h === undefined) continue;
-      const t = partWaterTotals(elements, cp, cc, trackRead);
-      if (t.wsfu_total <= 0) continue;
+      const t = unlessFormulaFails(() => partWaterTotals(elements, cp, cc, trackRead));
+      if (!t || t.wsfu_total <= 0) continue;
       const adj = t.wsfu_total - t.wsfu_cold - h;
       adjustedKeys.add(key);
       if (adj === 0) continue;

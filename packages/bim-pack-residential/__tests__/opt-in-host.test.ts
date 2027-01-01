@@ -180,8 +180,25 @@ describe("a tool server started with MUTINYBIM_OPT_IN_ADDONS=bim-pack-residentia
     expect(listedTools.tools.length).toBeLessThanOrEqual(10);
 
     expect(String((await reference({})).opt_in_add_ons)).toContain("residential");
-    const listed = JSON.stringify((await reference({ target_add_ons: ["residential"] })).addon_reads);
-    for (const id of RESIDENTIAL_READ_IDS) expect(listed).toContain(id);
+    const scope = { target_add_ons: ["residential"] };
+    const listed: string[] = [];
+    let page = await reference(scope);
+    if (page.addon_reads !== undefined) {
+      listed.push(...z.array(z.object({ name: z.string() })).parse(page.addon_reads).map((read) => read.name));
+    } else {
+      // Larger catalogues page names and serve the complete entry by topic.
+      for (;;) {
+        listed.push(...z.array(z.string()).min(1).parse(page.addon_read_names));
+        if (page.next_offset === null) break;
+        expect(page.next_offset).toBe(listed.length);
+        expect(listed.length).toBeLessThan(RESIDENTIAL_READ_IDS.length);
+        page = await reference({ ...scope, offset: listed.length });
+      }
+    }
+    expect(listed.sort()).toEqual([...RESIDENTIAL_READ_IDS].sort());
+    for (const id of listed) {
+      expect(await reference({ ...scope, topic: id })).toMatchObject({ name: id, kind: "read" });
+    }
   });
 
   it("discovers residential reads via natural queries only when target_add_ons includes residential", async () => {

@@ -56,9 +56,24 @@ type FormulaFn = keyof typeof FUNCTIONS;
 const UNIT_MM: Readonly<Record<string, number>> = { mm: convert(1, "mm", "mm"), in: convert(1, "in", "mm"), ft: convert(1, "ft", "mm") };
 
 export class FormulaError extends Error {
-  constructor(message: string) {
+  /** `unset`: a value the formula reads hasn't been given yet, rather than the formula having no answer. */
+  constructor(message: string, readonly unset = false) {
     super(message);
     this.name = "FormulaError";
+  }
+
+  /** What the formula belongs to, once a reader that knows says so: a refusal names it. */
+  connector?: string;
+  part?: { readonly id: string; readonly name: string };
+}
+
+/** What `read` works out, or null when it needs a formula that has no answer: unknown, which is never zero. */
+export function unlessFormulaFails<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (err) {
+    if (err instanceof FormulaError) return null;
+    throw err;
   }
 }
 

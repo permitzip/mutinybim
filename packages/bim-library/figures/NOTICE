@@ -1,6 +1,7 @@
 Microsoft Rocketbox Avatar Library (six people a host can offer by name,
 listed in packages/bim-library/src/builtin/people.ts, with their files in
-packages/bim-library/figures)
+packages/bim-library/figures, and the movement of the low-poly workers in
+packages/bim-viewer-3d/src/walk-person-moves.generated.ts)
   Copyright (c) 2020 Microsoft. Licensed under the MIT License:
   Permission is hereby granted, free of charge, to any person obtaining a copy
   of this software and associated documentation files (the "Software"), to deal

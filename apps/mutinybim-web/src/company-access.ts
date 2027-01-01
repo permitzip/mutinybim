@@ -113,7 +113,33 @@ export async function accessPanel(db: WebStore, user: UserRow, id: string) {
 }
 
 export type AccessPanel = Awaited<ReturnType<typeof accessPanel>>;
-type Recovery = Extract<ModelAccessRequest, { action: "requestRecovery" | "decideRecovery" }>;
+/** Changing who represents an organization never changes membership, model
+ * custody, capacity, or an individual project's ownership. Both front ends
+ * submit the exact settings version they displayed. */
+export async function ownerSettingsAction(db: WebStore, user: UserRow,
+  request: Extract<ModelAccessRequest, { action: "ownerSettings" }>, apply: boolean, recheck: () => Promise<void>) {
+  const group = (await db.organizations.read(user.id)).groups.find(g => g.id === request.organization);
+  const stale = new ModelAccessRefusal(409, "Owner settings changed. Refresh Organizations or read status on new.");
+  if (!user.email_confirmed_at || group?.role !== "owner" || !group.settingsVersion) {
+    throw new ModelAccessRefusal(403, "A confirmed organization owner must update these settings.");
+  }
+  const primary = group.owners?.find(o => o.id === request.primaryOwnerId);
+  if (!primary || group.settingsVersion !== request.previousVersion) throw stale;
+  if (request.ownerRecovery && !group.ownerRecoveryAvailable) {
+    throw new ModelAccessRefusal(403, "Direct recovery is unavailable for this organization.");
+  }
+  if (primary.id === group.primaryOwnerId && request.ownerRecovery === group.ownerRecovery) {
+    throw new ModelAccessRefusal(409, "Choose a different primary owner or recovery policy.");
+  }
+  const details = { ...request, company: group.name, primaryOwner: primary.name, previousPrimary: group.primaryOwner,
+    previousPrimaryId: group.primaryOwnerId, previousOwnerRecovery: group.ownerRecovery };
+  await recheck();
+  if (apply && !await db.organizations.setOwnerSettings(user.id, group.id, primary.id,
+    request.ownerRecovery, request.previousVersion)) throw stale;
+  return details;
+}
+
+type Recovery = Extract<ModelAccessRequest, { action: "recoverCompany" | "requestRecovery" | "decideRecovery" }>;
 type Change = Recovery | Extract<ModelAccessRequest, {action:"recoveryStatus" | "companyStatus" | "adoptCompany" | "personalShare" | "companyShare" | "offerCompany"}>;
 
 export async function companyAction(db: WebStore, user: UserRow, id: string, request: Change, apply: boolean,
@@ -126,7 +152,7 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
   const denied = new ModelAccessRefusal(403, "Only the model owner or its company's owners and admins can change access.");
   await recheck();
   if (request.action === "recoveryStatus") return { action: request.action, modelId, name, recoveries: panel.recoveries };
-  if (request.action === "requestRecovery" || request.action === "decideRecovery") {
+  if (request.action === "recoverCompany" || request.action === "requestRecovery" || request.action === "decideRecovery") {
     return recoverCompany(db, user, panel, request, apply, recheck, limit, refresh, previousRequest);
   }
   if (request.action === "companyStatus") {
@@ -184,30 +210,41 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
   return { ...details, ...request, company: group.name, offeredBy: group.offeredBy };
 }
 
-/** An organization owner acts as themselves. The store verifies both signers,
+/** An organization owner acts as themselves. The store verifies the chosen policy,
  * original edit grant and current transfer constraints again under lock. */
 async function recoverCompany(db: WebStore, user: UserRow, panel: AccessPanel, request: Recovery, apply: boolean,
   recheck: () => Promise<void>, limit: Limits, refresh: (id: string) => Promise<void>, previousRequest: string | null = null) {
   const stale = new ModelAccessRefusal(409, "Recovery is unavailable or changed. Reopen Share or check recoveryStatus.");
   const row = panel.recoveries.find(r => r.organization === request.organization && r.modelId === panel.modelId);
   if (!row || !user.email_confirmed_at || panel.ownership !== "personal" || panel.ownerId !== row.ownerId || panel.access !== "edit") throw stale;
-  const start = request.action === "requestRecovery";
-  if (start ? !row.canRequest || request.ownerId !== row.ownerId
-    : row.state !== "pending" || row.requestId !== request.requestId || !(request.decision === "cancel" ? row.canCancel : row.canDecide)) throw stale;
-  const action = start ? "request" : request.decision;
-  const checkQuota = start || action === "approve";
+  if (request.action === "recoverCompany") {
+    if (!row.canRecover || row.ownerId !== request.ownerId || row.settingsVersion !== request.settingsVersion ||
+        (request.previousRequest ?? null) !== row.requestId || (row.state === "pending" && !row.canCancel)) throw stale;
+  } else if (request.action === "requestRecovery") {
+    if (!row.canRequest || request.ownerId !== row.ownerId) throw stale;
+  } else if (row.state !== "pending" || row.requestId !== request.requestId ||
+      !(request.decision === "cancel" ? row.canCancel : row.canDecide)) throw stale;
+  const checkQuota = request.action !== "decideRecovery" || request.decision === "approve";
   const slots = checkQuota ? reservationLimit(await limit(row.custodianId)) : 0;
-  // The eligibility predicate includes pending reservations against the primary owner's quota.
+  // The eligibility predicate includes pending reservations against the storage custodian's quota.
   if (checkQuota && await db.companyModels.adoptionBlocked(row.ownerId, row.modelId, row.organization, slots)) {
     throw new ModelAccessRefusal(409, "Check the company’s available model slots and recovery eligibility.");
   }
   await recheck();
   const details = { ...request, modelId: row.modelId, name: row.name, company: row.company, ownerId: row.ownerId,
     ownerName: row.ownerName, custodianId: row.custodianId, previousState: row.state,
-    ...(start ? { previousRequest: row.requestId, requestedBy: user.id, requesterName: user.display_name }
+    ...(request.action !== "decideRecovery" ? { previousRequest: row.requestId, requestedBy: user.id, requesterName: user.display_name }
       : { reason: row.reason, requestedBy: row.requestedBy, requesterName: row.requesterName, expiresAt: row.expiresAt }) };
   if (!apply) return details;
-  const requestId = start ? randomUUID() : request.requestId;
+  const requestId = request.action === "decideRecovery" ? request.requestId : randomUUID();
+  if (request.action === "recoverCompany") {
+    if (!await db.companyModels.recoverByOwner(user.id, row.modelId, row.organization, row.ownerId, requestId,
+      request.reason, slots, request.previousRequest ?? null, request.settingsVersion)) throw stale;
+    await refresh(row.modelId);
+    return { ...details, requestId, state: "recovered", direct: true, ownership: "company" };
+  }
+  const start = request.action === "requestRecovery";
+  const action = start ? "request" : request.decision;
   if (!await db.companyModels.recover(user.id, row.modelId, row.organization, row.ownerId, requestId,
     action, start ? request.reason : null, slots, start ? previousRequest : null)) throw stale;
   if (action === "approve") await refresh(row.modelId);
