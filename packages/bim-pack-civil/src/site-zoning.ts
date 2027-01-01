@@ -18,7 +18,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, mayLieWithin, MIN_OVERLAP_MM2, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
+import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -382,8 +382,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly groundOverSqFt: number;
   /** Every counted slab that may be a roof deck or a pad. Neither one breaks a setback or an easement. */
   readonly slabsInDoubt: ReadonlySet<string>;
-  /** True when a counted slab breaks a rule however the damaged records are repaired: if one no longer does, another one does instead. */
-  readonly isSurelyBroken: (breaks: (outline: readonly Vec2[]) => boolean) => boolean;
+  /** The fewest times that the ground footprints break a rule, over every repair of the damaged records: if one slab no longer does, another one may instead. */
+  readonly leastBroken: (timesBroken: (outline: readonly Vec2[]) => number) => number;
   /** The damaged records behind that. */
   readonly doubtCauses: readonly UnmeasuredOutline[];
   readonly groundFootprints: readonly BuildingFootprintSummary[];
@@ -590,9 +590,12 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const LOWER = 1e-6;
   type RoomSums = { readonly gfaSqFt: number; readonly groundSqFt: number };
   /** What the rooms and spaces give without any slab, without some of them, and with others changed. Nothing for sure when one can't be read. */
-  const roomsWithout = (left: ReadonlySet<BimElement>, changed: ReadonlyMap<string, Room | Space> = new Map<string, Room | Space>()): RoomSums => readOr(() => discoverBuildingGeometry({
-    elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed.get(id) ?? el]]))),
-  }).roomSums, { gfaSqFt: 0, groundSqFt: 0 });
+  const roomsWithout = (left: ReadonlySet<BimElement>, changed: ReadonlyMap<string, Room | Space> = new Map<string, Room | Space>()): RoomSums & { readonly outlines: readonly (readonly Vec2[])[] } => readOr(() => {
+    const { roomSums, groundFootprints: drawnRooms } = discoverBuildingGeometry({
+      elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed.get(id) ?? el]]))),
+    });
+    return { ...roomSums, outlines: drawnRooms.map(({ outline }) => outline) };
+  }, { gfaSqFt: 0, groundSqFt: 0, outlines: [] });
   const damaged = new Set<BimElement>(damagedRooms.map(({ el }) => el));
   const linking = readOr(() => elementsOfKind(model.elements, "space").filter((sp) => sp.bounds.kind === "rooms"), []);
   const drawn = readOr(() => elementsOfKind(model.elements, "space").filter((sp) => sp.bounds.kind === "outline"), []);
@@ -698,7 +701,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const leastSqFt = new Map<BimElement, number>(damagedRooms.map(({ el, leastMm2: areaMm2 }) => [el, addsOf(el, areaMm2)[sum]])), placeOf = new Map<BimElement, number>();
     return (slab) => {
       const more = (linkOf.get(slab)?.usedBy ?? []).map(({ el, leastMm2: areaMm2 }) => ({ el, sqFt: addsOf(el, areaMm2)[sum] - (leastSqFt.get(el) ?? 0) })), [only] = more;
-      const sqFt = Math.min(...more.map((one) => one.sqFt));
+      const sqFt = lowestOf(more.map((one) => one.sqFt));
       if (!only || !(sqFt > 0)) return [];
       // Any of several rooms can show it, so that isn't added to what another slab takes.
       if (more.length > 1) return [sqFt];
@@ -754,25 +757,31 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     });
     return Math.max(0, before - least);
   };
-  const isSurelyBroken = (breaks: (outline: readonly Vec2[]) => boolean): boolean => {
-    // The least number of ground floors that break it, each counted as one.
+  const leastBroken = (timesBroken: (outline: readonly Vec2[]) => number): number => {
+    const timesFor = (outline: readonly Vec2[]): number => readOr(() => timesBroken(outline), 0);
+    // Without a slab on the ground the rooms there are the building, so then they can break it instead.
+    const byRooms = links.length > 0 && groundSlabSqFt > 0 && !isGroundLost ? soundRooms().outlines.reduce((sum, outline) => sum + timesFor(outline), 0) : 0;
+    /** What shows that a slab is a floor on the ground, where that matters. It is too little to change how many break it. */
+    const here = byRooms > 0 ? 2 ** -20 : 0;
     const sizes = new Map<Slab, { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes }>();
     const sizesOf = (slab: Slab): { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes } => {
-      const one: Sizes = [isGroundFloor(slab) && areasOf(slab).floor > 0 && readOr(() => breaks(slab.outline), false) ? 1 : 0, 0];
+      const one: Sizes = isGroundFloor(slab) && areasOf(slab).floor > 0 ? [timesFor(slab.outline), here] : [0, 0];
       const known = sizes.get(slab) ?? { now: counted.has(slab) ? one : [0, 0], asFloor: one, asPad: [0, 0] };
       sizes.set(slab, known);
       return known;
     };
-    const now = [...counted].reduce((sum, slab) => sum + sizesOf(slab).now[0], 0);
-    // Only the slabs that break it count, and of the others only whether they are in use.
-    const breaking = links.filter(({ slab }) => sizesOf(slab).asFloor[0] > 0), near = new Set(breaking), needed = new Set(breaking.flatMap(({ roof, pad, usedWith }) => [...roof.needs, ...pad.needs, ...usedWith]));
+    const now = [...counted].reduce<Sizes>(([broken, ground], slab) => [broken + sizesOf(slab).now[0], ground + sizesOf(slab).now[1]], [0, 0]);
+    // Only the slabs that break it count, and the others on the ground if rooms can replace them. Of the rest, only whether they are in use.
+    const breaking = links.filter(({ slab }) => sizesOf(slab).asFloor[0] + sizesOf(slab).asFloor[1] > 0), near = new Set(breaking), needed = new Set(breaking.flatMap(({ roof, pad, usedWith }) => [...roof.needs, ...pad.needs, ...usedWith]));
     for (const slab of needed) for (const other of linkOf.get(slab)?.usedWith ?? []) needed.add(other);
     const others = links.flatMap((link) => (needed.has(link.slab) && !near.has(link) ? [{ ...link, roof: { ...link.roof, needs: [], may: false, over: [] }, pad: { ...link.pad, needs: [], hosts: [] } }] : []));
-    // There can be many easements, so each gets a short search. Cut short, it may miss that one is broken for sure.
-    return leastTotal({
-      maxSteps: 2_000, links: [...breaking, ...others], isUsed, now: [now, 0], before: now, sizesOf, roomOf: () => [], leastOf: () => undefined, lostSqFt: 0, roundingSqFt: 0,
-      totalOf: (broken) => [broken, 0], rounded: (broken) => broken, keyOf: () => "",
-    }) > 0.5;
+    const countedIds = new Set<string>([...counted].map((slab) => slab.id));
+    const byOthers = groundFootprints.reduce((sum, { elementId, outline }) => sum + (countedIds.has(elementId) ? 0 : timesFor(outline)), 0);
+    // There can be many easements, so each gets a short search. Cut short, it may find too few.
+    return byOthers + Math.round(leastTotal({
+      maxSteps: 2_000, links: [...breaking, ...others], isUsed, now, before: now[0], sizesOf, roomOf: () => [], leastOf: () => undefined, lostSqFt: 0, roundingSqFt: 0,
+      totalOf: (broken, ground) => [here > 0 && ground === 0 ? byRooms : broken, 0], rounded: (broken) => broken, keyOf: (_, ground) => String(ground > 0),
+    }));
   };
   const isGfaInDoubt = totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0) - leastGfaSqFt > 2 * LOWER;
   const footprintOverSqFt = mostCoverOver(false), footprintInDoubt = mayBeRoof.length > 0 || footprintOverSqFt > LOWER;
@@ -792,7 +801,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     footprintInDoubt,
     footprintOverSqFt,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
-    isSurelyBroken,
+    leastBroken,
     splitCauses: named(split.length > 0 ? split.flat() : others),
     groundOverSqFt: mostCoverOver(true),
     doubtCauses: named([...[...doubtful, ...mayBeRoof].flatMap(({ because }) => because), ...((isGfaInDoubt && doubtful.length === 0) || (footprintInDoubt && mayBeRoof.length === 0) ? others : [])]),
@@ -826,13 +835,17 @@ export interface SiteEasementSummary {
   readonly buildingConflictIds: readonly string[];
   /** The ones that may be a roof deck or a pad, which don't show a conflict. */
   readonly conflictIdsInDoubt?: readonly string[];
-  /** All of them are in doubt, but when one is no floor another slab is, and lies in the easement too. */
-  readonly isSurelyCrossed?: true;
+  /** With some in doubt: how many slabs lie in the easement for sure, whichever they are. When one is no floor, another one may take its place. */
+  readonly leastConflicts?: number;
 }
 
+/** How many slabs certainly lie in the easement. */
+export const sureConflicts = ({ buildingConflictIds, conflictIdsInDoubt = [], leastConflicts = 0 }: Pick<SiteEasementSummary, "buildingConflictIds" | "conflictIdsInDoubt" | "leastConflicts">): number =>
+  Math.max(leastConflicts, buildingConflictIds.length - conflictIdsInDoubt.length);
+
 /** True when a building certainly lies in the easement. */
-export function hasSureConflict(easement: Pick<SiteEasementSummary, "buildingConflictIds" | "conflictIdsInDoubt" | "isSurelyCrossed">): boolean {
-  return easement.isSurelyCrossed === true || easement.buildingConflictIds.length > (easement.conflictIdsInDoubt?.length ?? 0);
+export function hasSureConflict(easement: Pick<SiteEasementSummary, "buildingConflictIds" | "conflictIdsInDoubt" | "leastConflicts">): boolean {
+  return sureConflicts(easement) > 0;
 }
 
 export interface SiteParkingBaySummary {
@@ -928,6 +941,8 @@ export interface SiteStatisticsResult {
     readonly incompleteFloorArea?: true;
     /** The floor area may count a roof deck, so it can be too large. */
     readonly floorsInDoubt?: true;
+    /** The floor area may be too large, and with the least it can be fewer stalls are required. */
+    readonly stallsInDoubt?: true;
     /** Without every slab in doubt, a limit that looks broken would be met. */
     readonly farInDoubt?: true;
     readonly parkingInDoubt?: true;
@@ -1010,6 +1025,8 @@ export interface SiteStatisticsResult {
     readonly encroachments: readonly { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string; readonly inDoubt?: true }[];
     /** The setbacks that a building certainly breaks though each of its slabs there is in doubt: when one is no floor, another one is. */
     readonly surelyBrokenIds?: readonly string[];
+    /** With some in doubt: how many encroachments there are for sure, whichever slabs make them. */
+    readonly leastEncroachments?: number;
     readonly passSetbacks: boolean;
   };
 
@@ -1262,18 +1279,23 @@ export function evaluateSiteStatistics(
       }
     }
     const broken = encroachments.filter((e) => e.setbackId === sb.id);
-    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.isSurelyBroken((outline) => reachesOutside(outline, sbOut))) surelyBrokenIds.push(sb.id);
+    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.leastBroken((outline) => Number(reachesOutside(outline, sbOut))) > 0) surelyBrokenIds.push(sb.id);
   }
+
+  const sureEncroachments = encroachments.filter((e) => !e.inDoubt).length;
+  const leastEncroachments = sureEncroachments === encroachments.length ? undefined
+    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken((outline) => envelopes.filter((envelope) => reachesOutside(outline, envelope)).length));
 
   // Easement building conflict check
   const easementZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement));
-  const easements: SiteEasementSummary[] = [];
+  const easements: SiteEasementSummary[] = [], lasting: (readonly Vec2[])[] = [];
   for (const ez of easementZones) {
     const ezOut = zoneOutlineOf(ez);
     const areaSqFt = ezOut ? outlineAreaMm2(ezOut) / SQMM_PER_SQFT : 0;
     const easementType = strVal(ez.values, SITE_LAYOUT_PARAM.easementType) ?? "public_utility";
     const conflicts: string[] = [];
     if (ezOut && easementType !== "temporary_construction") {
+      lasting.push(ezOut);
       for (const fp of building.groundFootprints) {
         if (polygonsOverlap(fp.outline, ezOut)) {
           conflicts.push(fp.elementId);
@@ -1290,8 +1312,7 @@ export function evaluateSiteStatistics(
       instrumentRef: strVal(ez.values, SITE_LAYOUT_PARAM.instrumentRef) ?? "To be recorded",
       areaSqFt: round(areaSqFt, 1),
       buildingConflictIds: conflicts,
-      ...(conflictIdsInDoubt.length > 0 ? { conflictIdsInDoubt } : {}),
-      ...(ezOut && conflicts.length > 0 && conflictIdsInDoubt.length === conflicts.length && building.isSurelyBroken((outline) => polygonsOverlap(outline, ezOut)) ? { isSurelyCrossed: true as const } : {}),
+      ...(conflictIdsInDoubt.length > 0 ? { conflictIdsInDoubt, leastConflicts: ezOut ? building.leastBroken((outline) => Number(polygonsOverlap(outline, ezOut))) : 0 } : {}),
     });
   }
   const passEasements = easements.every((e) => e.buildingConflictIds.length === 0);
@@ -1365,11 +1386,14 @@ export function evaluateSiteStatistics(
     accessible: parkingWithinParcel,
     // Loading spaces are counted, not measured, so a doubtful floor doesn't matter.
     loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && measuredCoverage)),
-    setbacks: passSetbacks || encroachments.some((e) => !e.inDoubt) || surelyBrokenIds.length > 0 || (envelopes.length > 1 && building.isSurelyBroken((outline) => envelopes.some((envelope) => reachesOutside(outline, envelope)))),
-    easements: passEasements || easements.some(hasSureConflict),
+    setbacks: passSetbacks || (leastEncroachments ?? encroachments.length) > 0,
+    // Each easement can be clear in some repair, and one of them still always crossed.
+    easements: passEasements || easements.some(hasSureConflict) || (lasting.length > 1 && building.leastBroken((outline) => Number(lasting.some((easement) => polygonsOverlap(outline, easement)))) > 0),
   };
   const floorsInDoubt = building.floorsInDoubt || farInDoubt || parkingInDoubt;
-  const withheld = encroachments.some((e) => e.inDoubt) || easements.some((e) => e.conflictIdsInDoubt) || (floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && (passOpenSpace || dedicatedOpenSpaceSqFt > 0)));
+  // How many stalls are required isn't known if the least area needs fewer.
+  const stallsInDoubt = stallsFor(building.leastGfaSqFt) < requiredTotal;
+  const withheld = stallsInDoubt || encroachments.some((e) => e.inDoubt) || easements.some((e) => e.conflictIdsInDoubt) || (floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && (passOpenSpace || dedicatedOpenSpaceSqFt > 0)));
   const causes = [...(withheld ? building.doubtCauses : []), ...(splitMatters ? building.splitCauses : [])];
   const doubtCauses = causes.filter((o, i) => !unmeasured.has(o.id) && causes.findIndex((c) => c.id === o.id) === i);
   const unmeasuredMayHide = [...building.doubtCauses, ...causes].some((o) => unmeasured.has(o.id));
@@ -1389,6 +1413,7 @@ export function evaluateSiteStatistics(
       ...(floorsInDoubt ? { floorsInDoubt: true } : {}),
       ...(farInDoubt ? { farInDoubt: true } : {}),
       ...(parkingInDoubt ? { parkingInDoubt: true } : {}),
+      ...(stallsInDoubt ? { stallsInDoubt: true } : {}),
       ...(imperviousInDoubt ? { imperviousInDoubt: true } : {}),
       coverageWithinParcel,
       parkingWithinParcel,
@@ -1463,6 +1488,7 @@ export function evaluateSiteStatistics(
       rearFt: numVal(parcel?.values, SITE_LAYOUT_PARAM.rearSetbackFt),
       encroachments,
       ...(surelyBrokenIds.length > 0 ? { surelyBrokenIds } : {}),
+      ...(leastEncroachments !== undefined ? { leastEncroachments } : {}),
       passSetbacks,
     },
 
@@ -1567,7 +1593,7 @@ export const SITE_STATISTICS_CALC = defineCalc({
       issues.push({ severity: "error", message: `Open space ${r.openSpace.openSpacePct}% is below minimum ${r.openSpace.minOpenSpacePct}%.${standIn("minOpenSpacePct")}`, cite: [CITE_ZONING] });
     }
     if (scope.parking && !r.parking.passParking) {
-      issues.push({ severity: "error", message: `Provided parking (${r.parking.providedTotal}) is less than required${r.controlBasis.floorsInDoubt ? ". How many are required isn't certain, because the floor area isn't" : ` (${r.parking.requiredTotal})`}.${standIn("parkingRatioPer1000Sf")}`, cite: [CITE_ZONING] });
+      issues.push({ severity: "error", message: `Provided parking (${r.parking.providedTotal}) is less than required${r.controlBasis.stallsInDoubt ? ". How many are required isn't certain, because the floor area isn't" : ` (${r.parking.requiredTotal})`}.${standIn("parkingRatioPer1000Sf")}`, cite: [CITE_ZONING] });
     }
     if (scope.loading && !r.parking.passLoading) {
       issues.push({ severity: "error", message: `Provided loading spaces (${r.parking.providedLoading}) are fewer than required (${r.parking.requiredLoading}).`, cite: [CITE_ZONING] });
@@ -1579,14 +1605,14 @@ export const SITE_STATISTICS_CALC = defineCalc({
         cite: [CITE_ADA_208],
       });
     }
-    if (scope.parking && !r.controlBasis.floorsInDoubt && parkingRatioIsSet(r.limits) && r.parking.adaAtParkingTarget) {
+    if (scope.parking && !r.controlBasis.stallsInDoubt && parkingRatioIsSet(r.limits) && r.parking.adaAtParkingTarget) {
       const target = r.parking.adaAtParkingTarget;
       issues.push({ severity: "info", message: `At the zoning target of ${r.parking.requiredTotal} stalls in one facility, plan for ${target.ada} accessible stalls including ${target.van} van-accessible. The current ADA check uses the stalls drawn.`, cite: [CITE_ADA_208] });
     }
     if (scope.setbacks && !r.setbacks.passSetbacks) {
       issues.push({
         severity: "error",
-        message: `${Math.max(1, r.setbacks.encroachments.filter((e) => !e.inDoubt).length)} building footprint(s) encroach beyond drawn setback envelope.`,
+        message: `${r.setbacks.leastEncroachments ?? r.setbacks.encroachments.length} building footprint(s) encroach beyond drawn setback envelope.`,
         cite: [CITE_ZONING],
       });
     }
@@ -1617,7 +1643,7 @@ export const SITE_STATISTICS_CALC = defineCalc({
       },
       {
         label: "Parking & 2010 ADA §208.2 compliance",
-        detail: `Provided ${r.parking.providedTotal} stalls (${r.parking.providedAda} ADA incl. ${r.parking.providedAdaVan} van) vs. ${parkingRatioIsSet(r.limits) ? "zoning target" : "built-in estimate"} ${r.parking.requiredTotal}. For the spaces drawn as one facility, the minimum is ${r.parking.requiredAda} accessible including ${r.parking.requiredAdaVan} van.`,
+        detail: `Provided ${r.parking.providedTotal} stalls (${r.parking.providedAda} ADA incl. ${r.parking.providedAdaVan} van) vs. ${parkingRatioIsSet(r.limits) ? "zoning target" : "built-in estimate"} ${r.controlBasis.stallsInDoubt ? "that isn't certain, because the floor area isn't" : r.parking.requiredTotal}. For the spaces drawn as one facility, the minimum is ${r.parking.requiredAda} accessible including ${r.parking.requiredAdaVan} van.`,
         cite: [CITE_ADA_208],
       },
       {
@@ -1716,7 +1742,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
       ctx.emit({
         rule: "civil.easement_building_conflict",
         severity: "error",
-        elementIds: [el.id, ...ez.buildingConflictIds.filter((id) => ez.isSurelyCrossed || !ez.conflictIdsInDoubt?.includes(id))],
+        elementIds: [el.id, ...(ez.buildingConflictIds.length > (ez.conflictIdsInDoubt?.length ?? 0) ? ez.buildingConflictIds.filter((id) => !ez.conflictIdsInDoubt?.includes(id)) : ez.buildingConflictIds)],
         at: { level: ctx.levelNameOf(el), x_ft: round(c.x / MM_PER_FT, 1), y_ft: round(c.y / MM_PER_FT, 1), z_ft: 0 },
         message: `Building footprint overlaps ${ez.easementType.replace(/_/g, " ")} easement "${ez.name}" (${ez.instrumentRef}).`.slice(0, 160),
         fix: { tool: "bim_run_script", hint: "Relocate the building footprint outside the easement or vacate/relocate the easement by recorded plat." },
@@ -1737,7 +1763,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
       const stats = cachedSiteStats(ctx.model);
       if (stats.parcelId !== el.id) return;
       const reasons: string[] = [];
-      if (stats.scope.parking && !stats.parking.passParking && parkingRatioIsSet(stats.limits)) reasons.push(stats.controlBasis.floorsInDoubt ? `total ${stats.parking.providedTotal}, required count not certain` : `total ${stats.parking.providedTotal}/${stats.parking.requiredTotal}`);
+      if (stats.scope.parking && !stats.parking.passParking && parkingRatioIsSet(stats.limits)) reasons.push(stats.controlBasis.stallsInDoubt ? `total ${stats.parking.providedTotal}, required count not certain` : `total ${stats.parking.providedTotal}/${stats.parking.requiredTotal}`);
       if (stats.scope.accessible && !stats.parking.passAda) reasons.push(`ADA ${stats.parking.providedAda}/${stats.parking.requiredAda} (van ${stats.parking.providedAdaVan}/${stats.parking.requiredAdaVan})`);
       if (stats.scope.loading && !stats.parking.passLoading) reasons.push(`loading ${stats.parking.providedLoading}/${stats.parking.requiredLoading}`);
       if (reasons.length === 0) return;

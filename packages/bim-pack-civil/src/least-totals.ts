@@ -1,5 +1,5 @@
 import type { Slab } from "@permitzip/bim-kernel";
-import { lowestOf, PAD_SHARE, type Reached, type SlabLink } from "./building-floors";
+import { highestOf, lowestOf, PAD_SHARE, type Reached, type SlabLink } from "./building-floors";
 
 // The least area a building can have while damaged records hide which of its slabs are floors, pads or roof decks.
 
@@ -55,14 +55,14 @@ function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => numbe
     const host = hosts[at];
     if (!host || ++tries > MAX_HOST_TRIES) return 0;
     const sizes = host.pads.filter((p, i, own) => own.findIndex((q) => q.areaSqFt === p.areaSqFt) === i);
-    return Math.max(search(at + 1, gone), ...sizes.map((largest) => {
+    return Math.max(search(at + 1, gone), highestOf(sizes.map((largest) => {
       const { taken, sqFt } = over(host, largest, gone);
       return sqFt > 0 ? sqFt + search(at + 1, new Set([...gone, ...taken])) : 0;
-    }));
+    })));
   };
   const most = search(0, new Set());
   // Too many to try: each slab on its own can't take more than this, nor all of them more than every pad.
-  return tries <= MAX_HOST_TRIES ? most : Math.min(pads.reduce((sum, p) => sum + p.areaSqFt, 0), hosts.reduce((sum, host) => sum + Math.max(0, ...host.pads.map((largest) => over(host, largest, new Set()).sqFt)), 0));
+  return tries <= MAX_HOST_TRIES ? most : Math.min(pads.reduce((sum, p) => sum + p.areaSqFt, 0), hosts.reduce((sum, host) => sum + Math.max(0, highestOf(host.pads.map((largest) => over(host, largest, new Set()).sqFt))), 0));
 }
 
 export interface Sorting {
@@ -141,7 +141,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomO
   }));
   const add = (to: Map<string, Sum>, sum: Sum): void => {
     // Rooms only count without a floor.
-    const key = `${isCoarse ? isAnyFloor(sum[0]) : keyOf(sum[0], sum[1])} ${sum[2]} ${isAnyFloor(sum[0]) ? "" : sum[3].join()} ${sum[6].join()}`, known = to.get(key);
+    const key = `${isCoarse ? `${isAnyFloor(sum[0])} ${sum[1] > 0}` : keyOf(sum[0], sum[1])} ${sum[2]} ${isAnyFloor(sum[0]) ? "" : sum[3].join()} ${sum[6].join()}`, known = to.get(key);
     if (known && Math.abs(sum[0] - known[0]) + Math.abs(sum[1] - known[1]) < SAME_SQFT) {
       if (sum[4] !== known[4] || sum[5]) to.set(key, [known[0], known[1], known[2], known[3], known[4], true, known[6]]);
     } else if (!known || sum[0] + sum[1] < known[0] + known[1]) to.set(key, sum);
@@ -180,7 +180,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomO
           }
         }
       }
-      const own = new Map<string, Sum>(), exactly = state !== false ? roomOf(slab) : NO_ROOMS, rooms = isCoarse && exactly.length > 0 ? [Math.max(...exactly)] : exactly;
+      const own = new Map<string, Sum>(), exactly = state !== false ? roomOf(slab) : NO_ROOMS, rooms = isCoarse && exactly.length > 0 ? [highestOf(exactly)] : exactly;
       const count = ([f, p]: Sizes, by: RoomSizes, lost: LostSizes): void => add(own, [f, p, f !== current[0] || p !== current[1], by, bitsOf(slab, [f, p]), false, lost]);
       // Only its use needs a room.
       if (state !== false) count(asFloor, rooms, NO_ROOMS);
@@ -201,7 +201,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomO
       const joined = { links: [link], on };
       groups = [...groups.filter((g) => {
         if (![...on].some((s) => g.on.has(s))) return true;
-        joined.links.push(...g.links);
+        for (const one of g.links) joined.links.push(one);
         for (const s of g.on) joined.on.add(s);
         return false;
       }), joined];
@@ -220,7 +220,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomO
   };
   const solved = new Map<string, Sums>();
   /** In order of place, so a row of slabs is taken from one end however it was drawn. */
-  const indexOf = new Map(open.map(({ slab }) => ({ slab, x: Math.min(...slab.outline.map((p) => p.x)), y: Math.min(...slab.outline.map((p) => p.y)) })).toSorted((a, b) => a.x - b.x || a.y - b.y).map(({ slab }, i) => [slab, i]));
+  const indexOf = new Map(open.map(({ slab }) => ({ slab, x: lowestOf(slab.outline.map((p) => p.x)), y: lowestOf(slab.outline.map((p) => p.y)) })).toSorted((a, b) => a.x - b.x || a.y - b.y).map(({ slab }, i) => [slab, i]));
   /** What the ways of these slabs depend on: each one's own state, and what it still waits for. */
   const stateKey = (group: readonly SlabLink[], chosen: Chosen): string => group.map((link) => [indexOf.get(link.slab), stateOf(link.slab, chosen), isAnyUsed(link.roof.needs, chosen), isAnyUsed(link.pad.needs, chosen), ...waitsFor(link, chosen).map((s) => indexOf.get(s))].join()).toSorted().join(";");
   const search = (group: readonly SlabLink[], chosen: Chosen): Sums => {
@@ -263,7 +263,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomO
     const left = new Map(spare);
     // First an equal share for each, then what is left over in turn.
     for (const most of [(s: Slab) => (spare.get(s) ?? 0) / (shares.get(s) ?? 1), (s: Slab) => left.get(s) ?? 0]) for (const payers of bound) {
-      const paid = Math.max(0, Math.min(...payers.map(most)));
+      const paid = Math.max(0, lowestOf(payers.map(most)));
       for (const s of payers) left.set(s, (left.get(s) ?? 0) - paid);
       least += paid;
     }

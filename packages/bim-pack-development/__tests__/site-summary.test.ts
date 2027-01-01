@@ -68,12 +68,12 @@ describe("site summary blocks", () => {
     const kept = { setbacks: "does_not_meet", easements: "does_not_meet" };
     expect(results({})).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: "does_not_meet", ...kept });
     // Floors in doubt leave open only what could be met without them.
-    expect(results({ floorsInDoubt: true })).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: "does_not_meet", ...kept });
-    expect(results({ floorsInDoubt: true, farInDoubt: true })).toMatchObject({ far: null, impervious: "does_not_meet", parking: "does_not_meet", ...kept });
-    expect(results({ floorsInDoubt: true, parkingInDoubt: true })).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: null, ...kept });
+    expect(results({ stallsInDoubt: true })).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: "does_not_meet", ...kept });
+    expect(results({ stallsInDoubt: true, farInDoubt: true })).toMatchObject({ far: null, impervious: "does_not_meet", parking: "does_not_meet", ...kept });
+    expect(results({ stallsInDoubt: true, parkingInDoubt: true })).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: null, ...kept });
     expect(results({ imperviousInDoubt: true })).toMatchObject({ far: "does_not_meet", impervious: null, parking: "does_not_meet", ...kept });
     // With every slab measured, only the doubtful failures are withheld.
-    const whole = { incompleteFloorArea: undefined, floorsInDoubt: true, farInDoubt: true, parkingInDoubt: true };
+    const whole = { incompleteFloorArea: undefined, stallsInDoubt: true, farInDoubt: true, parkingInDoubt: true };
     expect(results(whole)).toMatchObject({ far: null, impervious: "does_not_meet", parking: null, ...kept });
     expect(results({ ...whole, setbacksChecked: false, easementsChecked: false })).toMatchObject({ setbacks: null, easements: null });
   });
@@ -82,9 +82,9 @@ describe("site summary blocks", () => {
     const read = zoning();
     const summary = (more: object) => block(siteSummary({ basis: BASIS, zoning: { ...read, parking: { ...read.parking, adaAtParkingTarget: { ada: 3, van: 1 } }, controlBasis: { ...read.controlBasis, ...more } } }).blocks, "zoning");
     expect(JSON.stringify(summary({}))).toMatch(/36 required.*Planning for 36 stalls/);
-    expect(JSON.stringify(summary({ floorsInDoubt: true }))).not.toMatch(/36|Planning/);
-    expect(summary({ floorsInDoubt: true }).rows.find((r) => r.key === "parking")).toMatchObject({ limit: "Required count not certain", result: "does_not_meet" });
-    expect(summary({ floorsInDoubt: true, parkingInDoubt: true }).rows.find((r) => r.key === "parking")).toMatchObject({ limit: "Required count not certain", result: null });
+    expect(JSON.stringify(summary({ stallsInDoubt: true }))).not.toMatch(/36|Planning/);
+    expect(summary({ stallsInDoubt: true }).rows.find((r) => r.key === "parking")).toMatchObject({ limit: "Required count not certain", result: "does_not_meet" });
+    expect(summary({ stallsInDoubt: true, parkingInDoubt: true }).rows.find((r) => r.key === "parking")).toMatchObject({ limit: "Required count not certain", result: null });
   });
 
   it("counts a crossing that isn't a record", () => {
@@ -93,11 +93,11 @@ describe("site summary blocks", () => {
     expect(block(siteSummary({ basis: BASIS, zoning: crossing }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "2 footprints cross" });
   });
 
-  it("counts one crossing when each one is in doubt but the setback is certainly broken", () => {
+  it("counts the crossings that are certain though each one is in doubt", () => {
     const read = zoning();
-    const setbacks = (setbacksChecked: boolean) => block(siteSummary({ basis: BASIS, zoning: { ...read, setbacks: { ...read.setbacks, passSetbacks: false, encroachments: [{ inDoubt: true }, { inDoubt: true }] as never }, controlBasis: { ...read.controlBasis, setbacksChecked } } }).blocks, "zoning").rows.find((r) => r.key === "setbacks");
-    expect(setbacks(true)).toMatchObject({ value: "1 footprint cross", result: "does_not_meet" });
-    expect(setbacks(false)).toMatchObject({ value: "Not checked", result: null });
+    const setbacks = (leastEncroachments: number | undefined, setbacksChecked = true) => block(siteSummary({ basis: BASIS, zoning: { ...read, setbacks: { ...read.setbacks, passSetbacks: false, encroachments: [{ inDoubt: true }, { inDoubt: true }, { inDoubt: true }], ...(leastEncroachments === undefined ? {} : { leastEncroachments }) }, controlBasis: { ...read.controlBasis, setbacksChecked } } }).blocks, "zoning").rows.find((r) => r.key === "setbacks");
+    expect(setbacks(2)).toMatchObject({ value: "2 footprints cross", result: "does_not_meet" });
+    expect(setbacks(0, false)).toMatchObject({ value: "Not checked", result: null });
   });
 
   it.each([["text", "x"], ["something with a length", { length: 1 }], ["a crossing marked as certain", [{ inDoubt: false }]]])("counts the crossings in %s", (_, encroachments) => {

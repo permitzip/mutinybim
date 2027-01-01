@@ -41,7 +41,7 @@ export interface SiteSummaryZoningRead {
     readonly floorsWithinParcel: boolean;
     readonly incompleteFloorArea?: true;
     /** The floor area may count a roof deck, so it can be too large. */
-    readonly floorsInDoubt?: true;
+    readonly stallsInDoubt?: true;
     /** Without every slab in doubt, a limit that looks broken would be met. */
     readonly farInDoubt?: true;
     readonly parkingInDoubt?: true;
@@ -79,7 +79,7 @@ export interface SiteSummaryZoningRead {
     readonly adaAtParkingTarget?: { readonly ada: number; readonly van: number };
     readonly passAda: boolean;
   };
-  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly passSetbacks: boolean };
+  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly leastEncroachments?: number; readonly passSetbacks: boolean };
   readonly easements: readonly unknown[];
   readonly passEasements: boolean;
 }
@@ -487,14 +487,14 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   // One that may be a roof deck or a pad isn't shown to cross.
   const stored: unknown = sb.encroachments;
   const sureCrossing = sb.encroachments.length - (Array.isArray(stored) ? stored.filter((e: unknown) => typeof e === "object" && e !== null && "inDoubt" in e && e.inDoubt === true).length : 0);
-  // When each one is in doubt and the check still fails, one of them or a slab in its place crosses.
-  const crossing = basis.setbacksChecked && !sb.passSetbacks ? Math.max(1, sureCrossing) : sureCrossing;
+  // When one in doubt doesn't cross, a slab in its place may, so more can be certain than those.
+  const crossing = Math.max(sureCrossing, sb.leastEncroachments ?? 0);
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
     control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, outside || !inParcel || !basis.coverageWithinParcel || basis.imperviousExceedsParcel),
     control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict),
-    control("parking", "Parking stalls", !parkingKnown ? null : basis.floorsInDoubt && !pk.passParking ? "Required count not certain" : `${num(pk.requiredTotal)} required`,
+    control("parking", "Parking stalls", !parkingKnown ? null : basis.stallsInDoubt ? "Required count not certain" : `${num(pk.requiredTotal)} required`,
       inParcel ? `${num(pk.providedTotal)} provided` : "Not verified for this parcel", pk.passParking, sources),
     control("ada", "Accessible stalls", adaKnown ? `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required` : null,
       inParcel ? `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided` : "Not verified for this parcel", pk.passAda, sources),
@@ -518,7 +518,7 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);
   if (missing.length) notes.push(`Missing limits or geometry for ${missing.join(", ")}.`);
   if (adaKnown) notes.push("Accessible count assumes one general parking facility. Check each lot or garage separately and verify special uses.");
-  if (!basis.incompleteFloorArea && !basis.floorsInDoubt && parkingKnown && pk.adaAtParkingTarget) {
+  if (!basis.incompleteFloorArea && !basis.stallsInDoubt && parkingKnown && pk.adaAtParkingTarget) {
     const target = pk.adaAtParkingTarget;
     notes.push(`Planning for ${num(pk.requiredTotal)} stalls in one facility would require ${num(target.ada)} accessible stalls including ${num(target.van)} van.`);
   }

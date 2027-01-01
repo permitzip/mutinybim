@@ -220,7 +220,7 @@ function lostCorner(stored: readonly Vec2[]): LostCorner | "anything" | "nothing
     left, length, whole, deep,
     along: (p) => (p.x - before.x) * u.x + (p.y - before.y) * u.y,
     round: () => {
-      const reach = Math.max(length, ...left.outline.map(deep)), meets = meetsItself(left.outline, before, after);
+      const reach = Math.max(length, highestOf(left.outline.map(deep))), meets = meetsItself(left.outline, before, after);
       const exact = meets ? withSquareCorner(corners, at) : undefined;
       const far = meets ? OUTSIDE_CORNERS.flatMap(([on, out]) => [[on, length * out], [on, -length * out]] as const)
         : !square && isBite(left.outline, deep) ? OUTSIDE_CORNERS.map(([on, out]) => [on, reach * (1 + out * 4)] as const) : [];
@@ -367,7 +367,7 @@ function leastAreaOf(stored: readonly unknown[]): number {
   if (!limits) return 0;
   // It may have been an inside corner, which takes a triangle away from what is left, no deeper than that is. A plan of four sides with a square corner opposite is taken for a rectangle.
   const [a, b] = limits.side, [beyond] = limits.lines;
-  const deepest = Math.max(0, ...limits.left.outline.map((p) => -(beyond?.(p) ?? 0)));
+  const deepest = Math.max(0, highestOf(limits.left.outline.map((p) => -(beyond?.(p) ?? 0))));
   const inside = limits.lines.length > 1 ? 0 : (Math.hypot(a.x - b.x, a.y - b.y) * deepest) / 2;
   return Math.max(0, areaOf(limits.left.pieces) - inside - areaNoise(limits.left.outline));
 }
@@ -383,7 +383,7 @@ function leastAreaTo(stored: unknown, points: readonly Vec2[], withinMm = 0): nu
 
 /** How far off a measured area can be from rounding: products of large coordinates lose their last digits. */
 export const areaNoise = (outline: readonly Vec2[]): number =>
-  (outline.length + 1) * Number.EPSILON * Math.max(0, ...outline.map((p) => Math.abs(p.x))) * Math.max(0, ...outline.map((p) => Math.abs(p.y)));
+  (outline.length + 1) * Number.EPSILON * Math.max(0, highestOf(outline.map((p) => Math.abs(p.x)))) * Math.max(0, highestOf(outline.map((p) => Math.abs(p.y))));
 
 /** Further than any site reaches from one of its corners, mm. */
 const FAR_MM = 1e8;
@@ -514,7 +514,7 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
     const ring = outline.toSpliced(at, 0, corner);
     if (selfIntersects(ring)) return undefined;
     // A piece that is nearly as large can be the largest a little further on.
-    const shape = shapeOf(ring), sizes = shape.pieces.map((piece) => areaOf([piece])), largest = Math.max(0, ...sizes);
+    const shape = shapeOf(ring), sizes = shape.pieces.map((piece) => areaOf([piece])), largest = Math.max(0, highestOf(sizes));
     return { middle: middleOf(shape), nearly: shape.pieces.filter((_, i) => (sizes[i] ?? 0) >= largest / 2).map(meanOf) };
   }));
   return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((_, j) => {
@@ -523,7 +523,7 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
     // Between the four places tried, it can lie a little outside them.
     const range = (of: (p: Vec2) => number): readonly [number, number] => {
       const at = known.map((p) => of(p.middle)), low = lowestOf(at), high = highestOf(at), spare = (high - low) / 4 + size / 100, nearly = known.flatMap((p) => p.nearly.map(of));
-      return [Math.min(low - spare, ...nearly), Math.max(high + spare, ...nearly)];
+      return [Math.min(low - spare, lowestOf(nearly)), Math.max(high + spare, highestOf(nearly))];
     };
     const [west, east] = range((p) => p.x), [south, north] = range((p) => p.y);
     return [{ west, east, south, north }];
@@ -945,9 +945,9 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
       mayRise: true,
       lowestMm: (...reach) => {
         const all = reach.map(climbOf);
-        const from = Math.min(...own, ...all.map((c) => c.from));
-        const to = Math.max(...own, ...all.map((c) => c.to));
-        return edgeMm + Math.max(0, to - from, ...all.map((c) => c.span)) / 2 - SAME_HEIGHT_MM;
+        const from = Math.min(lowestOf(own), lowestOf(all.map((c) => c.from)));
+        const to = Math.max(highestOf(own), highestOf(all.map((c) => c.to)));
+        return edgeMm + Math.max(0, to - from, highestOf(all.map((c) => c.span))) / 2 - SAME_HEIGHT_MM;
       },
       largestMm2: (topMm) => {
         const limits = limitsOf(slab.outline);
@@ -957,7 +957,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
         const rise = (p: Vec2): number => p.x * slope.x + p.y * slope.y, most = 2 * (topMm - edgeMm + SAME_HEIGHT_MM);
         const room = [...beside, (p: Vec2) => lowestOf(own) + most - rise(p), (p: Vec2) => rise(p) - highestOf(own) + most].reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), siteAround(limits.side[0]));
         const [a, b] = limits.side;
-        return limits.left.areaMm2 + (Math.hypot(b.x - a.x, b.y - a.y) * Math.max(0, ...room.map(beyond))) / 2;
+        return limits.left.areaMm2 + (Math.hypot(b.x - a.x, b.y - a.y) * Math.max(0, highestOf(room.map(beyond)))) / 2;
       },
     };
   }, unknown);
