@@ -13,8 +13,18 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
+    ctx.report("Preview stopping personal tracking", branches.reconcileModel(ctx, destination, {
+      source, destination: 12, unlink: true,
+    }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
     ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
-      source, revision: 7, destination: 12, name: "Survey review",
+      source, revision: 7, destination: 12, name: "Survey review", includeDependencies: true,
       choices: [
         { id: "datum", action: "keep", target: "level-1" },
         { id: "screen", action: "adopt" },
