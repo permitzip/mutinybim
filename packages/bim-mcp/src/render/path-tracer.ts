@@ -654,6 +654,8 @@ export interface TraceRows {
   readonly start?: number;
   /** Trace every `step`th row from `start` (default 1: every row). */
   readonly step?: number;
+  /** Trace at most this many rows, and return just those, one after another, rather than a whole frame. */
+  readonly count?: number;
   /** Called after each row this call traces, with how many it has traced so far. */
   readonly onRow?: (rowsDone: number) => void;
 }
@@ -663,9 +665,11 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
   const { width: W, height: H } = settings;
   const samples = Math.max(1, Math.floor(settings.samples));
   const bounces = Math.max(0, Math.floor(settings.bounces));
-  const out = rows.out ?? new Float32Array(W * H * 3);
-  if (out.length !== W * H * 3) throw new Error(`traceFrame: the output holds ${out.length} values, not ${W * H * 3}.`);
   const rowStep = Math.max(1, Math.floor(rows.step ?? 1));
+  const firstRow = Math.max(0, Math.floor(rows.start ?? 0));
+  const count = rows.count === undefined ? H : Math.min(rows.count, Math.max(0, Math.ceil((H - firstRow) / rowStep)));
+  const out = rows.out ?? new Float32Array(W * count * 3);
+  if (out.length !== W * count * 3) throw new Error(`traceFrame: the output holds ${out.length} values, not ${W * count * 3}.`);
   const box = prepareBox(camera.cropBox);
   const eps = Math.max(0.05, scene.diagonalMm * 2e-6);
   const far = Math.max(1e7, scene.diagonalMm * 100);
@@ -710,7 +714,8 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
   const pick = { index: 0, cache: new Float64Array(lights?.bounds ? lights.bounds.length / 3 : 0) };
   let rowsDone = 0;
 
-  for (let py = Math.max(0, Math.floor(rows.start ?? 0)); py < H; py += rowStep) {
+  for (let py = firstRow; py < H && rowsDone < count; py += rowStep) {
+    const outRow = rows.count === undefined ? py : rowsDone;
     for (let px = 0; px < W; px += 1) {
       let accR = 0, accG = 0, accB = 0;
       const pixel = py * W + px;
@@ -956,7 +961,7 @@ export function traceFrame(scene: TraceScene, camera: TraceCamera, lighting: Tra
         }
         accR += lr; accG += lg; accB += lb;
       }
-      const o = pixel * 3;
+      const o = (outRow * W + px) * 3;
       out[o] = accR / samples;
       out[o + 1] = accG / samples;
       out[o + 2] = accB / samples;

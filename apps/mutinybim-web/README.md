@@ -326,6 +326,8 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_RENDER_URL` | none (renders on this machine) | A [render machine](#render-machine) for presentation renders, such as `http://mutinybim-render.flycast`. |
 | `MUTINYBIM_WEB_RENDER_SECRET` | none | The secret this app and its render machine share: 32+ random characters, set as a secret on both. With only one of the two set, every render is refused in words that say which is missing; the server still starts. |
 | `MUTINYBIM_WEB_RENDER_FALLBACK` | `refuse` | `local` renders on this machine when the render machine can't be reached; `refuse` says so in words instead. |
+| `MUTINYBIM_WEB_RENDER_TYPE` | `machine` | `worker` when a [render worker](#render-worker) answers at that address. Set it only with `MUTINYBIM_WEB_RENDER_URL`. |
+| `MUTINYBIM_WEB_RENDER_PARALLEL` | `4` | How many requests one render makes to a render worker at once, 1 to 64. Set it only with `MUTINYBIM_WEB_RENDER_TYPE=worker`. |
 | `MUTINYBIM_WEB_SCRIPT_URL` | none (scripts run in this machine's box) | A [script machine](#script-machine) for sealed scripts, such as `http://mutinybim-scripts.flycast`. Used only with `MUTINYBIM_WEB_SCRIPTS=sealed`. |
 | `MUTINYBIM_WEB_SCRIPT_SECRET` | none | The secret this app and its script machine share: 32+ random characters, set as a secret on both. With only one of the two set, every script is refused in words that say which is missing; the server still starts. |
 | `MUTINYBIM_WEB_SCRIPT_FALLBACK` | `refuse` | `local` runs the script in this machine's box when the script machine can't be reached; `refuse` says so in words instead. |
@@ -1706,6 +1708,29 @@ and signs each reply with whichever matched), and finally set
 `MUTINYBIM_WEB_RENDER_SECRET` on `mutinybim-web`. To stop
 using it, `fly secrets unset --app mutinybim-web MUTINYBIM_WEB_RENDER_URL MUTINYBIM_WEB_RENDER_SECRET`:
 renders run on the app's machine again.
+
+### Render worker
+
+A render worker is a small stateless service for a platform of your choice:
+Cloudflare Workers, Vercel, Google Cloud Run or any other container host, or
+another computer of yours. [Its README](../../services/render-worker/README.md)
+says how to deploy one. Set `MUTINYBIM_WEB_RENDER_TYPE=worker` with the same
+`MUTINYBIM_WEB_RENDER_URL`, `_SECRET` and `_FALLBACK` as above. To stop using
+it, remove all of them, `_TYPE` and `_PARALLEL` too: renders run on the app's
+machine again.
+
+Choose by what each leaves on this machine:
+
+- A render machine takes the whole model and does everything. It sends the
+  least (0.7 MB for the Showcase) and leaves nothing to do here, but it is the
+  full app image, on a private network, and a render stays on the machine that
+  started it.
+- A render worker takes only the prepared scene: triangles, their materials and
+  finishes, cameras and light. This machine prepares it first, as it does when it
+  renders by itself: about a second of its main thread for a Showcase view, and
+  8 s for the whole Showcase, measured on a laptop. Then it sends 7 to 10 MB for
+  such a view in each of its requests. In return the worker runs anywhere, scales
+  to zero and out, and never sees the model.
 
 ### Script machine
 

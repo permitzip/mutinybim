@@ -52,7 +52,7 @@ export { RenderJobError } from "./words";
  */
 
 export interface PresentationRenderOptions {
-  /** Threads one job uses (default: up to 4, leaving one core free). Not read when `frames` is given. */
+  /** Threads of this machine one job uses (default: up to 4, leaving one core free). */
   readonly threads?: number;
   /** Where the prepared frames are traced (default: `threads` threads on this machine). */
   readonly frames?: FrameRunner;
@@ -496,6 +496,7 @@ export async function renderPresentation(model: ModelState, request: ScriptExpor
     ...(manifest ? { extras: [{ name: "flythrough.json", text: `${JSON.stringify(manifest, null, 2)}\n` }, { name: "README.txt", text: `${manifest.name}\n${RENDER_QUALITY_NOTE}\n${encodeHint}` }] } : {}),
   }, {
     timeoutMs,
+    ...(options.threads !== undefined ? { threads: options.threads } : {}),
     ...(options.deadlineAt !== undefined ? { deadlineAt: options.deadlineAt } : {}),
     ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     ...(options.signal ? { signal: options.signal } : {}),

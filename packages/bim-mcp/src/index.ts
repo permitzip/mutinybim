@@ -29,6 +29,7 @@ export type { SavedModelFile } from "./render/view-worker";
 export { RENDER_DEFAULT_DPI, RENDER_DEFAULT_MAX_PX, RENDER_MAX_DPI, RENDER_MAX_PX, highlightInView, highlightOnSheet, padBox, rasterizeSceneImage, unionBoxes, type PaperBox, type RenderedImage, type SceneImageOptions } from "./render/scene-image";
 export { printPdfsHere, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "./scripts/print-pdf";
 export { RENDER_SERVICE_LIMITS, RENDER_SERVICE_PROTOCOL, renderServiceRenderer, type RenderServiceClientOptions } from "./render/service";
+export { remoteRenderer, type RemoteFramesOptions } from "./render/remote-frames";
 export { SCRIPT_MACHINE_LIMITS, SCRIPT_MACHINE_PROTOCOL, scriptMachineRunner, type ScriptMachineBox, type ScriptMachineClientOptions, type ScriptMachineRunner } from "./machine/scripts";
 export {
   exportFileDigest,

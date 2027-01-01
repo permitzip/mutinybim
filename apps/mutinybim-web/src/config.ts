@@ -32,6 +32,9 @@
  *   MUTINYBIM_WEB_RENDER_SECRET   the secret this app and its render machine share (at least 32 characters); a secret
  *   MUTINYBIM_WEB_RENDER_FALLBACK "refuse" (default): a render the render machine can't take is refused in words;
  *                                 "local": it renders on this machine instead
+ *   MUTINYBIM_WEB_RENDER_TYPE     what answers at that address: "machine" (default) or "worker", a stateless render
+ *                                 worker on any platform (services/render-worker/README.md)
+ *   MUTINYBIM_WEB_RENDER_PARALLEL requests one render makes to a render worker at once, 1 to 64 (default 4)
  *   MUTINYBIM_WEB_SCRIPT_URL      optional script machine, e.g. http://mutinybim-scripts.flycast (Fly's private network):
  *                                 sealed script runs happen in the box there instead of on this machine (README "Script machine")
  *   MUTINYBIM_WEB_SCRIPT_SECRET   the secret this app and its script machine share (at least 32 characters); a secret
@@ -52,6 +55,7 @@
 import { isIPv4 } from "node:net";
 import path from "node:path";
 import { z } from "zod";
+import { REMOTE_PARALLEL, remoteUrlIssue } from "@permitzip/bim-mcp/render-worker";
 import { iceProvider, type IceProvider } from "@permitzip/bim-meetings/ice";
 import type { Directory } from "./organizations";
 import { storageAddress } from "./upload-target";
@@ -156,9 +160,11 @@ export type RenderMachineConfig =
       readonly fallback: "refuse" | "local";
       /** This build's id, sent so the render machine can refuse a different build. */
       readonly build?: string;
+      /** A stateless render worker answers there, and is asked for this many parts of a render at once. Absent: a render machine. */
+      readonly workerParts?: number;
     }
   /** Configured, but not usably: every render is refused with these words (the server still starts). */
-  | { readonly issue: string };
+  | { readonly issue: string; readonly worker?: boolean };
 
 /** Where sealed scripts run when not in this machine's box. */
 export type ScriptMachineConfig =
@@ -482,9 +488,27 @@ function parseMachine(env: NodeJS.ProcessEnv, names: { readonly url: string; rea
   return { url: parsed.href.replace(/\/$/, ""), secret, fallback: fallbackRaw, ...(build ? { build } : {}) };
 }
 
-/** The render machine (MUTINYBIM_WEB_RENDER_URL, _SECRET, _FALLBACK). */
+/** The render machine or render worker (MUTINYBIM_WEB_RENDER_URL, _SECRET, _FALLBACK, _TYPE, _PARALLEL). */
 export function parseRender(env: NodeJS.ProcessEnv): RenderMachineConfig | null {
-  return parseMachine(env, { url: "MUTINYBIM_WEB_RENDER_URL", secret: "MUTINYBIM_WEB_RENDER_SECRET", fallback: "MUTINYBIM_WEB_RENDER_FALLBACK" }, "render machine", "Nothing was rendered.");
+  const type = text(env.MUTINYBIM_WEB_RENDER_TYPE)?.toLowerCase();
+  const asked = text(env.MUTINYBIM_WEB_RENDER_PARALLEL);
+  const worker = type === "worker";
+  const name = worker ? "render worker" : "render machine";
+  const chosen = parseMachine(env, { url: "MUTINYBIM_WEB_RENDER_URL", secret: "MUTINYBIM_WEB_RENDER_SECRET", fallback: "MUTINYBIM_WEB_RENDER_FALLBACK" }, name, "Nothing was rendered.");
+  const off = (why: string) => ({ issue: `This server's ${name} isn't set up: ${why} Nothing was rendered. Ask the server's operator to fix it.`, ...(worker ? { worker } : {}) });
+  if (type !== undefined && type !== "machine" && !worker) return off(`MUTINYBIM_WEB_RENDER_TYPE is "machine" or "worker", not "${type}".`);
+  if (asked !== undefined && !worker) return off("MUTINYBIM_WEB_RENDER_PARALLEL is for a render worker. Set MUTINYBIM_WEB_RENDER_TYPE=worker, or remove it.");
+  // Named on purpose, so rendering on this machine instead would be a surprise.
+  if (type !== undefined && !text(env.MUTINYBIM_WEB_RENDER_URL)) return off("MUTINYBIM_WEB_RENDER_URL isn't set. Set it, or remove every MUTINYBIM_WEB_RENDER_ setting to render on this server.");
+  if (!chosen) return null;
+  if ("issue" in chosen) return { ...chosen, ...(worker ? { worker } : {}) };
+  if (!worker) return chosen;
+  const address = remoteUrlIssue(new URL(chosen.url));
+  if (address) return off(`MUTINYBIM_WEB_RENDER_URL ${address}`);
+  const workerParts = asked === undefined ? REMOTE_PARALLEL.default : /^\d+$/.test(asked) ? Number(asked) : NaN;
+  if (!Number.isInteger(workerParts) || workerParts < 1 || workerParts > REMOTE_PARALLEL.max) return off(`MUTINYBIM_WEB_RENDER_PARALLEL is a whole number from 1 to ${REMOTE_PARALLEL.max}, not "${asked}".`);
+  // As it was written: a platform may answer at /render/ and not at /render.
+  return { ...chosen, url: text(env.MUTINYBIM_WEB_RENDER_URL) ?? chosen.url, workerParts };
 }
 
 /**

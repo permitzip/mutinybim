@@ -11,14 +11,17 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { RenderJobError } from "@permitzip/bim-mcp";
 import { renderPresentation } from "../../../packages/bim-mcp/src/render/job";
+import { remoteWorker } from "@permitzip/bim-mcp/render-worker";
+import { serve } from "../../../services/render-worker/src/node";
 import { renderServiceRenderer, startRenderService, type StartedRenderService } from "@permitzip/bim-mcp/render-service";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { createApp, type App, type AppOptions } from "../src/app";
@@ -63,6 +66,25 @@ describe("the render machine's settings", () => {
       await expect(renderer!({} as never, {} as never)).rejects.toThrow(new RenderJobError((render as { issue: string }).issue));
     }
     expect(parseRender({ MUTINYBIM_WEB_RENDER_SECRET: SECRET })).toEqual({ issue: expect.stringContaining("no MUTINYBIM_WEB_RENDER_URL") });
+  });
+
+  it("name a render worker and how many parts it is asked for at once, with the same address, secret and fallback", async () => {
+    const worker = { MUTINYBIM_WEB_RENDER_TYPE: "worker", MUTINYBIM_WEB_RENDER_URL: "https://render.example.com/api/render", MUTINYBIM_WEB_RENDER_SECRET: SECRET };
+    expect(parseRender(worker)).toEqual({ url: "https://render.example.com/api/render", secret: SECRET, fallback: "refuse", workerParts: 4 });
+    expect(parseRender({ ...worker, MUTINYBIM_WEB_RENDER_URL: "http://render-worker:8080", MUTINYBIM_WEB_RENDER_PARALLEL: "16" })).toMatchObject({ url: "http://render-worker:8080", workerParts: 16 });
+    expect(parseRender({ ...worker, MUTINYBIM_WEB_RENDER_URL: "https://render.example.com/render/" })).toMatchObject({ url: "https://render.example.com/render/" });
+    expect(parseRender({ ...worker, MUTINYBIM_WEB_RENDER_TYPE: "machine" })).not.toHaveProperty("workerParts");
+    for (const [change, why] of [
+      [{ MUTINYBIM_WEB_RENDER_URL: "http://render.example.com" }, /^This server's render worker isn't set up: MUTINYBIM_WEB_RENDER_URL must start with https:\/\//],
+      [{ MUTINYBIM_WEB_RENDER_PARALLEL: "0" }, /MUTINYBIM_WEB_RENDER_PARALLEL is a whole number from 1 to 64, not "0"\./],
+      [{ MUTINYBIM_WEB_RENDER_PARALLEL: "0x10" }, /from 1 to 64, not "0x10"\./],
+      [{ MUTINYBIM_WEB_RENDER_TYPE: "cluster" }, /MUTINYBIM_WEB_RENDER_TYPE is "machine" or "worker", not "cluster"\./],
+      [{ MUTINYBIM_WEB_RENDER_SECRET: "" }, /MUTINYBIM_WEB_RENDER_SECRET isn't set\./],
+      // Named, so its renders never quietly land on this machine instead.
+      [{ MUTINYBIM_WEB_RENDER_URL: "", MUTINYBIM_WEB_RENDER_SECRET: "" }, /^This server's render worker isn't set up: MUTINYBIM_WEB_RENDER_URL isn't set\./],
+      [{ MUTINYBIM_WEB_RENDER_URL: "" }, /URL isn't set\. Set it, or remove every MUTINYBIM_WEB_RENDER_ setting to render on this server\./],
+      [{ MUTINYBIM_WEB_RENDER_TYPE: "", MUTINYBIM_WEB_RENDER_PARALLEL: "2" }, /MUTINYBIM_WEB_RENDER_PARALLEL is for a render worker\. Set MUTINYBIM_WEB_RENDER_TYPE=worker/],
+    ] as const) expect(parseRender({ ...worker, ...change })).toMatchObject({ issue: expect.stringMatching(why) });
   });
 
   it("refuse in words when the render machine can't be reached, rather than render on the shared machine", async () => {
@@ -143,10 +165,10 @@ describe("a script's render on the hosted app's render machine", () => {
   });
 
   /** The app, with the render machine in its settings and whatever else a host passes. */
-  async function open(options: Pick<AppOptions, "renderer"> = {}): Promise<void> {
+  async function open(options: Pick<AppOptions, "renderer"> = {}, render: WebConfig["render"] = { url: machine.url, secret: SECRET, fallback: "refuse" }): Promise<void> {
     const config = (port: number): WebConfig => ({
       port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false,
-      render: { url: machine.url, secret: SECRET, fallback: "refuse" },
+      render,
     });
     const probe = createApp(config(0), { editor: false, scripts });
     await new Promise<void>((resolve) => probe.server.listen(0, "127.0.0.1", resolve));
@@ -231,6 +253,30 @@ export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx
     const bytes = Buffer.from(await png.arrayBuffer());
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(still!.sha256);
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([64, 36]);
+  }, 180_000);
+
+  it("is made by a render worker when the settings name one", async () => {
+    let asked = 0;
+    const worker = remoteWorker({ secret: SECRET });
+    const server = serve((request) => { asked += 1; return worker(request); }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      await open({}, { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, secret: SECRET, fallback: "refuse", workerParts: 1 });
+      expect(app?.compute?.renders).toMatch(/^render worker at 127\.0\.0\.1:\d+$/);
+      const before = renders;
+      const { owner, body, text } = await runRender();
+      expect([body.status, text.includes("Nothing was rendered")]).toEqual(["reported", false]);
+      const [still] = body.exported_files ?? [];
+      expect(still).toMatchObject({ target: "still", mime: "image/png", file_name: "overview.png", metadata: { render: { quality_tier: "cpu_path_traced" } } });
+      const png = await fetch(still!.download_url, { headers: { cookie: owner } });
+      const bytes = Buffer.from(await png.arrayBuffer());
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(still!.sha256);
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([64, 36]);
+      expect([asked, renders - before]).toEqual([1, 0]);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   }, 180_000);
 
   it("is made by the host's own renderer instead when it passed one", async () => {

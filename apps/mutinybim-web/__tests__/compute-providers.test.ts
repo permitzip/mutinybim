@@ -28,6 +28,7 @@ describe("where scripts and renders run", () => {
     expect(computeProviders({}).where).toEqual({ scripts: "sealed", renders: "this machine" });
     expect(computeProviders({ scripts: { mode: "off" }, scriptMachine: machine("scripts") }).where.scripts).toBe("off");
     expect(computeProviders({ render: machine("render", "local"), scriptMachine: machine("scripts") }).where).toEqual({ scripts: "sealed, on the script machine at scripts.internal", renders: "render machine at render.internal, else this machine" });
+    expect(computeProviders({ render: { ...machine("render"), workerParts: 4 } }).where.renders).toBe("render worker at render.internal");
   });
 
   it("says which machine isn't set up, and never a secret", () => {
@@ -35,6 +36,7 @@ describe("where scripts and renders run", () => {
     try {
       const { where } = computeProviders({ render: { issue: "no address" }, scriptMachine: { issue: "no address" } });
       expect(where).toEqual({ scripts: "refused: the script machine isn't set up", renders: "refused: the render machine isn't set up" });
+      expect(computeProviders({ render: { issue: "no address", worker: true } }).where.renders).toBe("refused: the render worker isn't set up");
       expect(JSON.stringify(computeProviders({ render: machine("render"), scriptMachine: machine("scripts") }).where)).not.toContain(SECRET);
     } finally {
       warned.mockRestore();
