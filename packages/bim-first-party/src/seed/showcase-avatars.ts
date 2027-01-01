@@ -27,9 +27,9 @@ export function showcaseAvatarsSheet(): readonly Command[] {
     { id: "worker", typeId: worker, x: -300, y: 0, mark: "AVATAR-1", values: poseOf(worker, "walk", "Reach") },
     { id: "robot", typeId: robot, x: 1500, y: 600, mark: "AVATAR-2", values: poseOf(robot, "air", "Thrust"), up: 700 },
     { id: "dragon", typeId: dragon, x: 3900, y: 0, mark: "AVATAR-3", values: poseOf(dragon, "still", "Watch") },
-    { id: "dragon-flying", typeId: dragon, x: 5200, y: 3600, mark: "AVATAR-4", values: poseOf(dragon, "air", "Downstroke"), up: 1700 },
+    { id: "dragon-flying", typeId: dragon, x: 5200, y: 3150, mark: "AVATAR-4", values: poseOf(dragon, "air", "Downstroke"), up: 1700 },
     { id: "climbing", typeId: worker, x: 100, y: 3400, mark: "AVATAR-5", values: poseOf(worker, "climb", "Left hand up"), up: 620, facing: 0 },
-    { id: "running", typeId: worker, x: -1500, y: 1500, mark: "AVATAR-6", values: poseOf(worker, "run", "Reach"), facing: -60 },
+    { id: "running", typeId: worker, x: -1260, y: 1450, mark: "AVATAR-6", values: poseOf(worker, "run", "Reach"), facing: -60 },
   ].map((figure) => ({ ...figure, id: `showcase-avatar-${figure.id}` }));
   const ladderId = "showcase-avatar-ladder";
   const floorId = "showcase-avatar-floor";
