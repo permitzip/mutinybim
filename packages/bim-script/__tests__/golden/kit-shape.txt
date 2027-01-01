@@ -1201,13 +1201,23 @@ parts.unitAirPath :: unitAirPath(spec: UnitAirPathSpec): { sections: PartSection
 parts.views :: views: readonly ("plan" | "front" | "side")[]
 plumbing.acidNeutralization :: acidNeutralization(ctx: ScriptContext, spec: AcidNeutralizationSpec): AcidNeutralizationResult
 plumbing.acidNeutralizationBlock :: acidNeutralizationBlock(ctx: ScriptContext, spec: AcidNeutralizationBlockSpec): AcidNeutralizationBlockResult
+plumbing.boosterPumpSizing :: boosterPumpSizing(ctx: ScriptContext, spec: BoosterPumpSizingSpec): BoosterPumpSizingRun
+plumbing.boosterPumpSizingBlock :: boosterPumpSizingBlock(spec: BoosterPumpSizingSpec): BoosterPumpSizingBlockResult
 plumbing.compressedAirLoop :: compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport
+plumbing.compressedAirReceiver :: compressedAirReceiver(ctx: ScriptContext, spec: CompressedAirReceiverSpec): CompressedAirReceiverResult
+plumbing.compressedAirReceiverBlock :: compressedAirReceiverBlock(ctx: ScriptContext, spec: CompressedAirReceiverBlockSpec): CompressedAirReceiverBlockResult
 plumbing.configureCodeRules :: configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved
 plumbing.connectCombustionVent :: connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult
+plumbing.dhwRecirculationLoop :: dhwRecirculationLoop(ctx: ScriptContext, spec: DhwRecircSpec): RunResult
+plumbing.dhwRecirculationLoopBlock :: dhwRecirculationLoopBlock(spec: DhwRecircBlockSpec): DhwRecircBlock
 plumbing.drainEave :: drainEave(ctx: ScriptContext, spec: EaveDrainSpec): EaveDrainResult
 plumbing.drainFall :: drainFall(ctx: ScriptContext, spec: DrainFallSpec): DrainFallReport
+plumbing.expansionTankSizing :: expansionTankSizing(ctx: ScriptContext, spec: ExpansionTankSizingSpec): ExpansionTankSizingResult
+plumbing.expansionTankSizingBlock :: expansionTankSizingBlock(spec: ExpansionTankSizingBlockSpec): ExpansionTankSizingBlockOptions
 plumbing.fireHydraulics :: fireHydraulics(ctx: ScriptContext, spec: FireHydraulicsSpec): FireHydraulicsResult
 plumbing.fireHydraulicsBlock :: fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult
+plumbing.firePumpNfpa20 :: firePumpNfpa20(ctx: ScriptContext, spec: FirePumpNfpa20Spec): FirePumpNfpa20CheckResult
+plumbing.firePumpNfpa20Block :: firePumpNfpa20Block(spec: FirePumpNfpa20Spec): FirePumpNfpa20BlockResult
 plumbing.fixtureUnitSources :: fixtureUnitSources(ctx: ScriptContext, fixtures?: ReadonlyArray<string | PlacedPart>): FixtureUnitSourcesReport
 plumbing.gasPressurePair :: gasPressurePair(inlet: GasPressureInput, drop: GasPressureInput): GasPressurePair
 plumbing.gasReport :: gasReport(ctx: ScriptContext, systemRef: string, opts?: GasReportOptions): GasSystemReport
@@ -1216,12 +1226,21 @@ plumbing.manageStack :: manageStack(ctx: ScriptContext, spec: ManageStackSpec): 
 plumbing.markOpenEnd :: markOpenEnd(ctx: ScriptContext, spec: MarkOpenEndSpec): { segment: string; end: "start" | "end"; marked: boolean }
 plumbing.markWetSupply :: markWetSupply(ctx: ScriptContext, spec: WetSupplyStudy): string
 plumbing.markWetTee :: markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string
+plumbing.medgasPipeSizing :: medgasPipeSizing(ctx: ScriptContext, spec: MedgasPipeSizingSpec): MedgasPipeSizingResult
+plumbing.medgasPipeSizingBlock :: medgasPipeSizingBlock(spec: MedgasPipeSizingSpec): MedgasPipeSizingBlockResult
 plumbing.moveStack :: moveStack(ctx: ScriptContext, spec: MoveStackSpec): MovedRiser
+plumbing.oilInterceptor :: oilInterceptor(ctx: ScriptContext, spec: OilInterceptorSpec): OilInterceptorResult
+plumbing.oilInterceptorBlock :: oilInterceptorBlock(ctx: ScriptContext, spec: OilInterceptorBlockSpec): OilInterceptorBlockResult
 plumbing.outfallReport :: outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport
 plumbing.placeAccessory :: placeAccessory(ctx: ScriptContext, spec: PlacePlumbingAccessorySpec): PlacePlumbingAccessoryResult
 plumbing.placeRoofScupper :: placeRoofScupper(ctx: ScriptContext, spec: { level: string; wall: string; along: Measure; outside: PlanPoint; kind?: "scupper" | "nozzle"; height: Measure; type?: string; cutWall?: boolean; connection?: Measure; projection?: Measure; mark?: string; id?: string }): PlacedPart & { readonly leader: ReturnType<PlacedPart["connector"]>; readonly opening: string | null }
+plumbing.placeWaterHeaterSizing :: placeWaterHeaterSizing(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: WaterHeaterSizingSpec, options?: PlaceWaterHeaterSizingOptions): string
 plumbing.previewPipeGrade :: previewPipeGrade(ctx: ScriptContext, opts: SlopeRunOptions): PipeGradePreview
 plumbing.proposeCleanouts :: proposeCleanouts(ctx: ScriptContext, spec?: ProposeCleanoutsSpec): ProposeCleanoutsResult
+plumbing.prvWaterHammer :: prvWaterHammer(ctx: ScriptContext, spec: PrvWaterHammerSpec): RunResult
+plumbing.prvWaterHammerBlock :: prvWaterHammerBlock(spec: PrvWaterHammerBlockSpec): PrvWaterHammerBlock
+plumbing.rainwaterHarvesting :: rainwaterHarvesting(ctx: ScriptContext, spec: RainwaterHarvestingSpec): RainwaterHarvestingResult
+plumbing.rainwaterHarvestingBlock :: rainwaterHarvestingBlock(spec: RainwaterHarvestingBlockSpec): RainwaterHarvestingBlockOptions
 plumbing.readFixtureSymbols :: readFixtureSymbols(ctx: ScriptContext, drawingRef: string, spec?: ReadFixtureSymbolsSpec): FixtureSymbolRead
 plumbing.requiredFixtures :: requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult
 plumbing.reviewApplianceVent :: reviewApplianceVent(ctx: ScriptContext, spec: ApplianceVentSpec): ApplianceVentReview
@@ -1237,6 +1256,9 @@ plumbing.setInsulationSchedule :: setInsulationSchedule(ctx: ScriptContext, spec
 plumbing.setPumpedDischarge :: setPumpedDischarge(ctx: ScriptContext, partRef: string | PlacedPart, pumped?: boolean | null): { readonly partId: string; readonly pumpedDischarge: boolean | null }
 plumbing.setSystemDesign :: setSystemDesign(ctx: ScriptContext, systemRef: string, spec: PlumbingSystemDesignSpec): { readonly systemId: string }
 plumbing.sizeSystem :: sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult
+plumbing.sumpEjectorPump :: sumpEjectorPump(ctx: ScriptContext, spec: SumpEjectorPumpSpec): SumpEjectorPumpResult
+plumbing.sumpEjectorPumpBlock :: sumpEjectorPumpBlock(ctx: ScriptContext, spec: SumpEjectorPumpBlockSpec): SumpEjectorPumpBlockResult
+plumbing.waterHeaterSizing :: waterHeaterSizing(ctx: ScriptContext, spec: WaterHeaterSizingSpec): WaterHeaterSizingReport
 plumbing.waterReport :: waterReport(ctx: ScriptContext, systemRef: string, opts?: WaterReportOptions): WaterSystemReport
 plumbing.wetTree :: wetTree(ctx: ScriptContext, systemId: string): WetTreeReport
 pullRequests.comment :: comment(ctx: ScriptContext, spec: { image?: { alt: string; dataUrl: string }; body: string; anchor?: ScriptPullAnchor }): void
