@@ -4559,11 +4559,10 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     midTool: tool !== 'select' || drawingTool !== 'select' || inPlacePick || clickClaimerRef.current !== null,
   })
   // Overlap the host-authorized book read with initial sync. Only a live, editable copy can display it.
-  const estimate = sessionChrome.viewOnly || loadError ? 'off' : estimateAccess(
-    problem?.kind,
-    canEdit && socketLive && model?.modelId === authorityModelId && (onBranch?.branchId ?? null) === pageBranch,
-    status === 'connecting' || status === 'catching_up' || socketLive,
-  )
+  const estimate = sessionChrome.viewOnly || loadError ? 'off' : estimateAccess({
+    status, problem: problem?.kind, canEdit, modelId: model?.modelId, authorityModelId,
+    pageBranch, connectedBranch: onBranch?.branchId ?? null,
+  })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
       <ConstructionCost
