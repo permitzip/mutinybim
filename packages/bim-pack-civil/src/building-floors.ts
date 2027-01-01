@@ -20,7 +20,9 @@ import {
   wallSpan,
   type ElementId,
   type ModelState,
+  type Room,
   type Slab,
+  type Space,
   type Vec2,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
@@ -142,6 +144,15 @@ function beside(a: readonly Vec2[], b: readonly Vec2[]): boolean {
   return a.some((p) => pointInOutline(p, b) || distanceToOutline(p, b) <= PAD_REACH_MM) || b.some((p) => distanceToOutline(p, a) <= PAD_REACH_MM);
 }
 
+/** True when an outline comes within a pad's reach of the box around some points. */
+function besideBox(outline: readonly Vec2[], points: readonly Vec2[]): boolean {
+  const gap = (of: (p: Vec2) => number): number => {
+    const [a, b] = [outline.map(of), points.map(of)];
+    return Math.max(0, Math.min(...a) - Math.max(...b), Math.min(...b) - Math.max(...a));
+  };
+  return points.length > 0 && Math.hypot(gap((p) => p.x), gap((p) => p.y)) <= PAD_REACH_MM;
+}
+
 /** Use the kernel's joined wall faces. Isolated walls in four directions do not enclose a floor. */
 function walledIn(elements: Elements, p: Vec2, walls: readonly StoreyWall[]): boolean {
   if (walls.length < 3) return false;
@@ -164,13 +175,20 @@ function middleOf(shape: Shape): Vec2 {
   return { x: best.reduce((s, q) => s + q.x, 0) / best.length, y: best.reduce((s, q) => s + q.y, 0) / best.length };
 }
 
+export interface FloorInDoubt {
+  readonly slab: Slab;
+  readonly maybe: "roof" | "pad";
+  /** The damaged slabs, rooms and spaces that hide it. */
+  readonly because: readonly (Slab | Room | Space)[];
+}
+
 export interface BuildingSlabs {
   /** Slabs people use as floors: what gross floor area and the building's footprint count. */
   readonly floors: readonly Slab[];
   /** Pads outside the building (a door landing, a stoop, an equipment pad): hard surface, but no floor area. */
   readonly pads: readonly Slab[];
-  /** Slabs in `floors` that would be roof decks if one of these damaged slabs lay under them. */
-  readonly possibleRoofs?: readonly { readonly slab: Slab; readonly over: readonly Slab[] }[];
+  /** Slabs in `floors` that may be a roof deck or a pad, because of a damaged record near them. */
+  readonly inDoubt?: readonly FloorInDoubt[];
 }
 
 /** What `read` gives, or `otherwise` when a damaged record can't be read at all. */
@@ -231,15 +249,26 @@ const toEnter = (outline: readonly Vec2[]): Reach => (slope) => {
   return { to: Math.min(...heights), from: Math.max(...heights), span: 0 };
 };
 
+/** To come within a pad's reach of an outline. */
+const toNeighbour = (outline: readonly Vec2[]): Reach => (slope) => {
+  const heights = outline.map((p) => p.x * slope.x + p.y * slope.y);
+  const reach = PAD_REACH_MM * Math.hypot(slope.x, slope.y);
+  return { to: Math.min(...heights) - reach, from: Math.max(...heights) + reach, span: 0 };
+};
+
 /** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. Without `reach`, where it is can't be read. */
 interface Use {
   readonly fromMm: number;
   readonly toMm: number;
   readonly reach?: Reach;
+  /** Its corners or ends, when they can be read. */
+  readonly at?: readonly Vec2[];
+  /** The room or space, when its outline is damaged. */
+  readonly damaged?: Room | Space;
 }
 /** A floor is in use within a step of `atMm`. A height that can't be read rules nothing out. */
-const useAt = (atMm: number, reach?: Reach): Use => ({
-  ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM, toMm: atMm + FLOOR_STEP_MM } : { fromMm: -Infinity, toMm: Infinity }), ...(reach ? { reach } : {}),
+const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "damaged"> = {}): Use => ({
+  ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM, toMm: atMm + FLOOR_STEP_MM } : { fromMm: -Infinity, toMm: Infinity }), ...known,
 });
 
 /** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
@@ -333,8 +362,8 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   // The only slab with a shape is a floor whatever else is there, so a damaged room, space or wall can't stop this.
   const result: BuildingSlabs = slabs.length > 1 ? sortSlabs(model, slabs, shapeless) : {
     floors: [only.slab], pads: [],
-    possibleRoofs: readOr(() => sortSlabs(model, slabs, shapeless).possibleRoofs, [{
-      slab: only.slab, over: shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(toOverlap(only)) < only.topMm - FLOOR_STEP_MM),
+    inDoubt: readOr(() => sortSlabs(model, slabs, shapeless).inDoubt, [{
+      slab: only.slab, maybe: "roof", because: shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(toOverlap(only)) < only.topMm - FLOOR_STEP_MM),
     }]),
   };
   sorted.set(elements, result);
@@ -351,16 +380,18 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     else if (!readOr(() => { add(); return true; }, false)) uses.push(useAt(readOr(atMm, NaN)));
   };
   const rooms: RoomFloor[] = [];
-  const addRoom = (stored: readonly Vec2[], floorMm: number): void => {
+  const addRoom = (stored: readonly Vec2[], floorMm: number, el: Room | Space): void => {
     const shape = shapeOf(stored);
     rooms.push({ ...shape, floorMm });
-    if (!isWholeOutline(stored)) uses.push(useAt(floorMm));
-    else if (shape.areaMm2 > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, toOverlap(shape)));
+    if (!isWholeOutline(stored)) uses.push(useAt(floorMm, { damaged: el }));
+    else if (shape.areaMm2 > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, { reach: toOverlap(shape), at: shape.outline }));
   };
   for (const room of elementsOfKind(elements, "room")) {
     const floorMm = (): number => (elementLevel(elements, room)?.elevationMm ?? 0) + roomBody(room).floorOffsetMm;
     read(() => {
-      if (room.outline?.length >= 3) addRoom(room.outline, floorMm());
+      if (room.outline?.length >= 3) addRoom(room.outline, floorMm(), room);
+      // A room can be listed before it is drawn, so an empty outline isn't damage by itself.
+      else if (Array.isArray(room.outline) && room.outline.length > 0) uses.push(useAt(readOr(floorMm, NaN), { damaged: room }));
       else uses.push(useAt(readOr(floorMm, NaN)));
     }, floorMm);
   }
@@ -369,8 +400,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     read(() => {
       // A space that follows rooms is already here as its rooms.
       if (space.bounds.kind === "rooms") return;
-      if ("outline" in space.bounds) addRoom(space.bounds.outline, floorMm());
-      else if (space.bounds.kind !== "none") uses.push(useAt(readOr(floorMm, NaN)));
+      if ("outline" in space.bounds) addRoom(space.bounds.outline, floorMm(), space);
+      else if (space.bounds.kind !== "none") uses.push(useAt(readOr(floorMm, NaN), { damaged: space }));
     }, floorMm);
   }
   const walls: StoreyWall[] = [];
@@ -396,25 +427,43 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
 
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
   const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab) => ({ slab, top: topOfDamaged(elements, slab) }));
-  if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? toCarry(w) : undefined));
+  if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? { reach: toCarry(w), at: [w.a, w.b] } : {}));
   // A level floor can carry any wall round it, so only a slope needs these.
   if (lost.some(({ top }) => top.mayRise)) uses.push(...readOr(() => enclosedUses(elements, walls), []));
-  /** The damaged slabs that would make `s` a roof deck by the test below, if they lay under it. */
-  const mayCover = (s: Floor): Slab[] => {
-    if (s.damaged || s.areaMm2 <= MIN_OVERLAP_MM2) return [];
+  /** True when a damaged slab can be in use by `use`, reach something else, and have its top from `fromMm` to where `fits` ends. */
+  const canStand = (top: DamagedTop, use: Use, reach: Reach, fromMm: number, fits: (topMm: number) => boolean): boolean => {
+    const lowestMm = top.lowestMm(reach, ...(use.reach ? [use.reach] : []));
+    const topMm = Math.max(lowestMm, use.fromMm, fromMm);
+    return fits(topMm) && topMm <= use.toMm && (top.mayRise || topMm === lowestMm);
+  };
+  /** The damaged rooms and spaces that may show a use of a slab nothing else shows in use. */
+  const mayUse = (o: Floor): (Room | Space)[] => o.damaged || used.has(o) ? []
+    : uses.flatMap((use) => (use.damaged && o.topMm >= use.fromMm && o.topMm <= use.toMm ? [use.damaged] : []));
+  /** What hides whether `s` is a roof deck, by the test below. */
+  const mayRoof = (s: Floor): (Slab | Room | Space)[] => {
+    if (s.areaMm2 <= MIN_OVERLAP_MM2) return [];
     const raised = s.raisedMm > FLOOR_STEP_MM;
     const deck = toOverlap(s);
     const below = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
-    const over = lost.filter(({ top }) => raised ? below(top.lowestMm(deck)) : uses.some(({ fromMm, toMm, reach }) => {
-      const topMm = top.lowestMm(deck, ...(reach ? [reach] : []));
-      return below(Math.max(topMm, fromMm)) && topMm <= toMm && (top.mayRise || topMm >= fromMm);
-    }));
-    return over.length === 0 || (!raised && readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement), null) !== null) ? [] : over.map((o) => o.slab);
+    const because = [
+      ...lost.filter(({ top }) => raised ? below(top.lowestMm(deck)) : uses.some((use) => canStand(top, use, deck, -Infinity, below))).map((o) => o.slab),
+      ...slabs.filter((o) => below(o.topMm) && overlaps(s, o)).flatMap(mayUse),
+    ];
+    return because.length > 0 && !raised && readOr(() => structureAboveAt(model, middleOf(s), s.topMm, isLiveElement), null) !== null ? [] : because;
   };
+  /** What hides whether `s` is a pad, by the test below. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
+  const mayPad = (s: Floor): (Slab | Room | Space)[] => {
+    const edge = toNeighbour(s.outline);
+    return [
+      ...lost.filter(({ slab, top }) => uses.some((use) => (besideBox(s.outline, withSoundCorners(slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(top, use, edge, s.topMm - FLOOR_STEP_MM, (topMm) => topMm <= s.topMm + FLOOR_STEP_MM))).map((o) => o.slab),
+      ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap(mayUse),
+    ];
+  };
+  const hidden = lost.length > 0 || uses.some((use) => use.damaged);
 
   const floors: Slab[] = [];
   const pads: Slab[] = [];
-  const possibleRoofs: { slab: Slab; over: Slab[] }[] = [];
+  const inDoubt: FloorInDoubt[] = [];
   for (const s of slabs) {
     if (used.has(s) || s.outline.length < 3) {
       floors.push(s.slab);
@@ -425,9 +474,11 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     if ([...used].some((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline))) pads.push(s.slab);
     else {
       floors.push(s.slab);
-      const over = mayCover(s);
-      if (over.length > 0) possibleRoofs.push({ slab: s.slab, over });
+      if (!hidden || s.damaged) continue;
+      const roof = mayRoof(s);
+      const because = roof.length > 0 ? roof : mayPad(s);
+      if (because.length > 0) inDoubt.push({ slab: s.slab, maybe: roof.length > 0 ? "roof" : "pad", because });
     }
   }
-  return { floors, pads, possibleRoofs };
+  return { floors, pads, inDoubt };
 }

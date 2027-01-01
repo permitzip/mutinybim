@@ -363,10 +363,14 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly footprintWithinParcel: boolean;
   /** All measured slabs are on the parcel, even if other slabs were unreadable. */
   readonly measuredSlabsWithinParcel: boolean;
-  /** A damaged slab may turn a counted floor into a roof deck, so the measured area can be larger than the building's. */
+  /** A counted floor may be a roof deck or a pad, so the measured area can be larger than the building's. */
   readonly floorsInDoubt: boolean;
-  /** The same, for a slab on the ground level, which the footprint counts too. */
+  /** A counted floor on the ground level may be a roof deck, so the footprint can be too large as well. */
   readonly footprintInDoubt: boolean;
+  /** Every counted slab that may be a roof deck or a pad. Neither one breaks a setback or an easement. */
+  readonly slabsInDoubt: ReadonlySet<string>;
+  /** The damaged records behind that. */
+  readonly doubtCauses: readonly UnmeasuredOutline[];
   readonly groundFootprints: readonly BuildingFootprintSummary[];
   readonly buildingFootprintSqFt: number;
   readonly totalGfaSqFt: number;
@@ -378,7 +382,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads, possibleRoofs = [] } = buildingSlabs(model);
+  const { floors, pads, inDoubt = [] } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
     return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
@@ -547,13 +551,17 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const buildingFootprintSqFt = groundSlabSqFt > 0 ? groundSlabSqFt : roomGroundSqFt;
   const totalGfaSqFt = allSlabSqFt > 0 ? allSlabSqFt : roomAllSqFt;
 
-  const doubtful = possibleRoofs.filter(({ slab, over }) => counted.has(slab) && over.some((o) => !inMassingStudy(model.elements, o)));
+  const doubtful = inDoubt.filter(({ slab }) => counted.has(slab));
+  // A damaged slab is at least four times its pad and would count itself, unless it belongs to a massing study.
+  const mayDropArea = doubtful.some(({ maybe, because }) => maybe === "roof" || because.some((el) => el.kind !== "slab" || inMassingStudy(model.elements, el)));
   return {
     floorsWithinParcel: floorsWithinParcel && !missingFloor,
     footprintWithinParcel: footprintWithinParcel && !missingFootprint,
     measuredSlabsWithinParcel: groundSlabSqFt > 0 && floorsWithinParcel && footprintWithinParcel,
-    floorsInDoubt: doubtful.length > 0,
-    footprintInDoubt: doubtful.some(({ slab }) => isOnGround(slab)),
+    floorsInDoubt: mayDropArea,
+    footprintInDoubt: doubtful.some(({ slab, maybe }) => maybe === "roof" && isOnGround(slab)),
+    slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
+    doubtCauses: [...new Set(doubtful.flatMap(({ because }) => because))].map((el) => ({ id: el.id, name: (el.kind === "slab" ? "" : el.name) || el.id, kind: el.kind })),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
@@ -581,6 +589,13 @@ export interface SiteEasementSummary {
   readonly instrumentRef: string;
   readonly areaSqFt: number;
   readonly buildingConflictIds: readonly string[];
+  /** The ones that may be a roof deck or a pad, which don't show a conflict. */
+  readonly conflictIdsInDoubt?: readonly string[];
+}
+
+/** True when a building that is certainly a floor lies in the easement. */
+export function hasSureConflict(easement: Pick<SiteEasementSummary, "buildingConflictIds" | "conflictIdsInDoubt">): boolean {
+  return easement.buildingConflictIds.length > (easement.conflictIdsInDoubt?.length ?? 0);
 }
 
 export interface SiteParkingBaySummary {
@@ -752,7 +767,8 @@ export interface SiteStatisticsResult {
     readonly frontFt: number | null;
     readonly sideFt: number | null;
     readonly rearFt: number | null;
-    readonly encroachments: readonly { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string }[];
+    /** `inDoubt`: the slab may be a roof deck or a pad, so this doesn't show that the setback is broken. */
+    readonly encroachments: readonly { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string; readonly inDoubt?: true }[];
     readonly passSetbacks: boolean;
   };
 
@@ -771,11 +787,17 @@ export interface SiteStatisticsResult {
     readonly parking: boolean;
     readonly accessible: boolean;
     readonly loading: boolean;
+    /** False when every slab that crosses a setback may be a roof deck or a pad. */
+    readonly setbacks: boolean;
+    /** The same for easements. */
+    readonly easements: boolean;
   };
   /** False with no parcel, or one with no area. FAR, impervious coverage and open space are then 0 because nothing was measured. */
   readonly parcelMeasured: boolean;
   /** Damaged outlines, which the areas may leave out. Absent when there are none. */
   readonly unmeasured?: readonly UnmeasuredOutline[];
+  /** Other damaged records that hide whether a counted floor is a roof deck or a pad, when a failure is withheld for it. */
+  readonly doubtCauses?: readonly UnmeasuredOutline[];
   /** Only supplied limits and quantities verified for the parcel can return an overall pass. */
   readonly overallPass: boolean;
 }
@@ -980,7 +1002,7 @@ export function evaluateSiteStatistics(
 
   // Setback encroachment check: a ground building footprint must lie wholly inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
-  const encroachments: { readonly setbackId: string; readonly buildingId: string; readonly buildingName: string }[] = [];
+  const encroachments: SiteStatisticsResult["setbacks"]["encroachments"][number][] = [];
   let checkedEnvelopes = 0;
   for (const sb of setbackZones) {
     const sbOut = zoneOutlineOf(sb);
@@ -988,7 +1010,7 @@ export function evaluateSiteStatistics(
     if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
     for (const fp of building.groundFootprints) {
       if (reachesOutside(fp.outline, sbOut)) {
-        encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name });
+        encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name, ...(building.slabsInDoubt.has(fp.elementId) ? { inDoubt: true as const } : {}) });
       }
     }
   }
@@ -1017,6 +1039,7 @@ export function evaluateSiteStatistics(
       instrumentRef: strVal(ez.values, SITE_LAYOUT_PARAM.instrumentRef) ?? "To be recorded",
       areaSqFt: round(areaSqFt, 1),
       buildingConflictIds: conflicts,
+      ...(conflicts.some((id) => building.slabsInDoubt.has(id)) ? { conflictIdsInDoubt: conflicts.filter((id) => building.slabsInDoubt.has(id)) } : {}),
     });
   }
   const passEasements = easements.every((e) => e.buildingConflictIds.length === 0);
@@ -1050,35 +1073,41 @@ export function evaluateSiteStatistics(
     pmPeakExit,
   };
 
-  const passSetbacks = encroachments.length === 0;
-  const parcelMeasured = parcelAreaSqFt > 0;
-  const allLimitsSet = limits.every((l) => l.source !== "built_in");
-  const imperviousExceedsParcel = totalImperviousSqFt > parcelAreaSqFt + 1e-6;
-  const coverageWithinParcel = building.footprintWithinParcel && building.floorsWithinParcel && pavingWithinParcel;
-  const openSpaceAreaConflict = openSpaceOutsideParcel || (dedicatedOpenSpaceSqFt > 0
-    ? dedicatedOpenSpaceSqFt > parcelAreaSqFt + 1e-6
-    : !coverageWithinParcel || building.footprintInDoubt || imperviousExceedsParcel);
-  // Quantities are model-wide. Selecting a boundary alone cannot assign off-site work to that parcel.
-  // A sound, bounded subtotal can prove a violation even if another floor
-  // was unreadable. It cannot prove compliance. Don't extend this to guessed
-  // room areas or to an off-site or unmeasured parking/paving inventory.
-  const measuredCoverage = building.measuredSlabsWithinParcel && pavingWithinParcel;
-  // A total that may count a roof deck as a floor proves nothing. Loading spaces are counted, not measured, so they don't need it.
-  const floorsKnown = !building.floorsInDoubt, footprintKnown = !building.footprintInDoubt;
-  const scope = {
-    far: parcelMeasured && floorsKnown && (building.floorsWithinParcel || (!passFar && stated.maxFar !== null && building.measuredSlabsWithinParcel)),
-    impervious: parcelMeasured && footprintKnown && !imperviousExceedsParcel && (coverageWithinParcel || (!passImpervious && stated.maxImperviousPct !== null && measuredCoverage)),
-    openSpace: parcelMeasured && (!openSpaceAreaConflict || (!passOpenSpace && stated.minOpenSpacePct !== null && footprintKnown && measuredCoverage && !imperviousExceedsParcel && !openSpaceOutsideParcel && !dedicatedOpenSpaceSqFt)),
-    parking: parkingWithinParcel && floorsKnown && (building.floorsWithinParcel || (!passParking && stated.parkingRatioPer1000Sf !== null && building.measuredSlabsWithinParcel)),
-    accessible: parkingWithinParcel,
-    loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && measuredCoverage)),
-  };
   // Name every other damaged slab too: a roof, an upper pad, one with too few corners. This comes after the figures, so it changes none.
   for (const slab of elementsOfKind(model.elements, "slab")) {
     if (!isLiveElement(slab) || isWholeOutline(slab.outline) || unmeasured.has(slab.id) || isSiteSlab(model.elements, slab) || inMassingStudy(model.elements, slab)) continue;
     unmeasured.set(slab.id, { id: slab.id, name: slab.id, kind: "slab" });
   }
 
+  const passSetbacks = encroachments.length === 0;
+  const parcelMeasured = parcelAreaSqFt > 0;
+  const allLimitsSet = limits.every((l) => l.source !== "built_in");
+  const imperviousExceedsParcel = totalImperviousSqFt > parcelAreaSqFt + 1e-6;
+  const coverageWithinParcel = building.footprintWithinParcel && building.floorsWithinParcel && pavingWithinParcel;
+  // A total that may count a roof deck as a floor can't show a failure. It can still show a pass if no slab is missing from it.
+  const everySlabMeasured = ![...unmeasured.values()].some((o) => o.kind === "slab" || o.kind === "pad");
+  const known = (pass: boolean, inDoubt: boolean): boolean => !inDoubt || (pass && everySlabMeasured);
+  const openSpaceAreaConflict = openSpaceOutsideParcel || (dedicatedOpenSpaceSqFt > 0
+    ? dedicatedOpenSpaceSqFt > parcelAreaSqFt + 1e-6
+    : !coverageWithinParcel || !known(passOpenSpace, building.footprintInDoubt) || imperviousExceedsParcel);
+  // Quantities are model-wide. Selecting a boundary alone cannot assign off-site work to that parcel.
+  // A sound, bounded subtotal can prove a violation even if another floor
+  // was unreadable. It cannot prove compliance. Don't extend this to guessed
+  // room areas or to an off-site or unmeasured parking/paving inventory.
+  const measuredCoverage = building.measuredSlabsWithinParcel && pavingWithinParcel;
+  const scope = {
+    far: parcelMeasured && known(passFar, building.floorsInDoubt) && (building.floorsWithinParcel || (!passFar && stated.maxFar !== null && building.measuredSlabsWithinParcel)),
+    impervious: parcelMeasured && known(passImpervious, building.footprintInDoubt) && !imperviousExceedsParcel && (coverageWithinParcel || (!passImpervious && stated.maxImperviousPct !== null && measuredCoverage)),
+    openSpace: parcelMeasured && (!openSpaceAreaConflict || (!passOpenSpace && stated.minOpenSpacePct !== null && !building.footprintInDoubt && measuredCoverage && !imperviousExceedsParcel && !openSpaceOutsideParcel && !dedicatedOpenSpaceSqFt)),
+    parking: parkingWithinParcel && known(passParking, building.floorsInDoubt) && (building.floorsWithinParcel || (!passParking && stated.parkingRatioPer1000Sf !== null && building.measuredSlabsWithinParcel)),
+    accessible: parkingWithinParcel,
+    // Loading spaces are counted, not measured, so a doubtful floor doesn't matter.
+    loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && measuredCoverage)),
+    setbacks: passSetbacks || encroachments.some((e) => !e.inDoubt),
+    easements: passEasements || easements.some(hasSureConflict),
+  };
+  const withheld = !scope.setbacks || !scope.easements || (building.floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && passOpenSpace));
+  const doubtCauses = withheld ? building.doubtCauses.filter((o) => !unmeasured.has(o.id)) : [];
   const overallPass = unmeasured.size === 0 && allLimitsSet && Object.values(scope).every(Boolean)
     && passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
 
@@ -1100,8 +1129,8 @@ export function evaluateSiteStatistics(
       // by subtraction, an oversized impervious area invalidates that read too.
       imperviousExceedsParcel,
       openSpaceAreaConflict,
-      setbacksChecked: building.footprintWithinParcel && hasFootprints && checkedEnvelopes > 0 && checkedEnvelopes === setbackZones.length,
-      easementsChecked: building.footprintWithinParcel && hasFootprints && easements.length > 0 && easements.every((e) => e.areaSqFt > 0 && e.easementType !== "temporary_construction"),
+      setbacksChecked: scope.setbacks && building.footprintWithinParcel && hasFootprints && checkedEnvelopes > 0 && checkedEnvelopes === setbackZones.length,
+      easementsChecked: scope.easements && building.footprintWithinParcel && hasFootprints && easements.length > 0 && easements.every((e) => e.areaSqFt > 0 && e.easementType !== "temporary_construction"),
     },
     parcelId: parcel?.id ?? null,
     parcelName: parcel?.name ?? "Site Parcel",
@@ -1177,6 +1206,7 @@ export function evaluateSiteStatistics(
     allLimitsSet,
     parcelMeasured,
     ...(unmeasured.size > 0 ? { unmeasured: [...unmeasured.values()] } : {}),
+    ...(doubtCauses.length > 0 ? { doubtCauses } : {}),
     overallPass,
   };
 }
@@ -1239,6 +1269,15 @@ export const SITE_STATISTICS_CALC = defineCalc({
         cite: [CITE_ZONING],
       });
     }
+    if (r.doubtCauses) {
+      const named = r.doubtCauses.slice(0, 5).map((o) => `${o.kind} "${o.name}"${o.name === o.id ? "" : ` (${o.id})`}`).join(", ");
+      const more = r.doubtCauses.length - 5;
+      issues.push({
+        severity: "warning",
+        message: `A slab counted as a floor may be a roof deck or a pad, because the outline of ${named}${more > 0 ? ` and ${more} more` : ""} is damaged. The checks this affects are left open. Redraw it and run this again.`,
+        cite: [CITE_ZONING],
+      });
+    }
     const unset = r.limits.filter((l) => l.source === "built_in");
     if (unset.length > 0) {
       issues.push({
@@ -1275,14 +1314,14 @@ export const SITE_STATISTICS_CALC = defineCalc({
       const target = r.parking.adaAtParkingTarget;
       issues.push({ severity: "info", message: `At the zoning target of ${r.parking.requiredTotal} stalls in one facility, plan for ${target.ada} accessible stalls including ${target.van} van-accessible. The current ADA check uses the stalls drawn.`, cite: [CITE_ADA_208] });
     }
-    if (!r.setbacks.passSetbacks) {
+    if (scope.setbacks && !r.setbacks.passSetbacks) {
       issues.push({
         severity: "error",
-        message: `${r.setbacks.encroachments.length} building footprint(s) encroach beyond drawn setback envelope.`,
+        message: `${r.setbacks.encroachments.filter((e) => !e.inDoubt).length} building footprint(s) encroach beyond drawn setback envelope.`,
         cite: [CITE_ZONING],
       });
     }
-    if (!r.passEasements) {
+    if (scope.easements && !r.passEasements) {
       issues.push({ severity: "error", message: "Building footprint overlaps one or more drawn site easements.", cite: [CITE_ZONING] });
     }
 
@@ -1363,7 +1402,7 @@ const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "s
 export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   {
     id: "civil.setback_encroachment",
-    version: 1,
+    version: 2,
     pack: CIVIL_PACK_ID,
     severity: "error",
     title: "Building footprint encroaches beyond drawn zoning setback envelope",
@@ -1373,7 +1412,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
     run(ctx: RuleContext, el: BimElement) {
       if (el.kind !== "zone" || !isZoneOfCivilClass(el, SITE_LAYOUT_CLASS.setback)) return;
       const stats = cachedSiteStats(ctx.model);
-      const hits = stats.setbacks.encroachments.filter((e) => e.setbackId === el.id);
+      const hits = stats.setbacks.encroachments.filter((e) => e.setbackId === el.id && !e.inDoubt);
       if (hits.length === 0) return;
       const out = zoneOutlineOf(el);
       const c = out ? polygonCentroid(out) : { x: 0, y: 0 };
@@ -1389,7 +1428,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   },
   {
     id: "civil.easement_building_conflict",
-    version: 1,
+    version: 2,
     pack: CIVIL_PACK_ID,
     severity: "error",
     title: "Building footprint overlaps a drawn site easement",
@@ -1400,13 +1439,13 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
       if (el.kind !== "zone" || !isZoneOfCivilClass(el, SITE_LAYOUT_CLASS.easement)) return;
       const stats = cachedSiteStats(ctx.model);
       const ez = stats.easements.find((e) => e.id === el.id);
-      if (!ez || ez.buildingConflictIds.length === 0) return;
+      if (!ez || !hasSureConflict(ez)) return;
       const out = zoneOutlineOf(el);
       const c = out ? polygonCentroid(out) : { x: 0, y: 0 };
       ctx.emit({
         rule: "civil.easement_building_conflict",
         severity: "error",
-        elementIds: [el.id, ...ez.buildingConflictIds],
+        elementIds: [el.id, ...ez.buildingConflictIds.filter((id) => !ez.conflictIdsInDoubt?.includes(id))],
         at: { level: ctx.levelNameOf(el), x_ft: round(c.x / MM_PER_FT, 1), y_ft: round(c.y / MM_PER_FT, 1), z_ft: 0 },
         message: `Building footprint overlaps ${ez.easementType.replace(/_/g, " ")} easement "${ez.name}" (${ez.instrumentRef}).`.slice(0, 160),
         fix: { tool: "bim_run_script", hint: "Relocate the building footprint outside the easement or vacate/relocate the easement by recorded plat." },

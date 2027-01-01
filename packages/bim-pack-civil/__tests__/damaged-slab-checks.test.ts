@@ -552,6 +552,75 @@ it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no 
   expect(outcome(damaged, false).found).not.toContain("FAR");
 });
 
+describe("a deck or a pad that only a damaged record turns into a floor", () => {
+  const BUFFER = zone("line", SITE_LAYOUT_CLASS.setback, [-1_000, -1_000], [6_000, 6_000]), UTILITY = zone("ease", SITE_LAYOUT_CLASS.easement, [7_000, 0], [8_000, 5_000]);
+  const HOME = [LOW, room("rm", [500, 500], [4_500, 4_500])] as const;
+  const DECK = slab("deck", [4_000, 0], [9_000, 5_000], { offsetMm: 4_000 }), STOOP = slab("stoop", [5_000, 0], [8_000, 2_000]);
+  const roomy = (model: ModelState, maxFar = 5, pct = 90): ModelState => {
+    const P = SITE_LAYOUT_PARAM;
+    const { lot: parcel } = model.elements;
+    if (parcel?.kind !== "zone") throw new Error("Missing parcel");
+    const values = { ...parcel.values, [P.maxFar]: maxFar, [P.maxImperviousPct]: pct, [P.minOpenSpacePct]: 100 - pct, [P.parkingRatioPer1000Sf]: 0, [P.requiredLoadingSpaces]: 0 };
+    return { ...model, elements: { ...model.elements, lot: { ...parcel, values } } };
+  };
+  const every = Object.keys(DAMAGE) as (keyof typeof DAMAGE)[];
+
+  it.each([["a raised deck", DECK], ["a door pad", STOOP]] as const)("breaks no setback or easement with %s beside a damaged slab", (_, part) => {
+    const sound = roomy(smallLot(...HOME, part, BUFFER, UTILITY));
+    expect(outcome(sound)).toMatchObject({ found: "", form: expect.stringMatching(/PASS, INFO$/) });
+    for (const how of every) {
+      const damaged = damagedAs(sound, "low", how);
+      expect(outcome(damaged)).toMatchObject({ found: "totals, unread", form: expect.stringMatching(/CHECK SCOPE, INFO$/) });
+      expect(withPackSet(SET, () => evaluateSiteStatistics(damaged)).overallPass).toBe(false);
+    }
+  });
+  it("still breaks them with a slab on its own, or with the damaged slab itself", () => {
+    const apart = smallLot(...HOME, slab("shed", [7_000, 0], [9_500, 2_000]), BUFFER, UTILITY);
+    for (const how of every) expect(outcome(damagedAs(roomy(apart), "low", how)).found).toMatch(/^setback, easement, (totals, )?unread, check: setback, check: easement$/);
+    const across = smallLot(slab("low", [0, 0], [9_000, 5_000]), room("rm", [500, 500], [4_500, 4_500]), slab("stoop", [-900, 0], [-100, 2_000]), BUFFER, UTILITY);
+    expect(outcome(damagedAs(roomy(across), "low", "one corner lost")).found).toContain("setback, easement");
+  });
+  it("names only the slab that is certainly across a setback", () => {
+    const lot = damagedAs(roomy(smallLot(...HOME, STOOP, slab("shed", [12_000, 0], [14_000, 2_000]), BUFFER, UTILITY)), "low", "two corners");
+    const found = runPackLint(lot, SET).filter((f) => f.rule === "civil.setback_encroachment");
+    expect(found.map((f) => f.elementIds)).toEqual([["line", "shed"]]);
+    expect(statistics(lot).setbacks.encroachments.map((e) => [e.buildingId, e.inDoubt])).toEqual([["stoop", true], ["shed", undefined]]);
+  });
+
+  it.each([["one corner left", [{ x: 500, y: 500 }, {}, {}, {}]], ["two corners", [{ x: 500, y: 500 }, { x: 4_500, y: 500 }]], ["an empty list", []], ["no outline", undefined]])("counts no roof or pad as proof when only the space below has %s, and names the space", (_, outline) => {
+    const below = [LOW, spaceOn([500, 500], [4_500, 4_500])];
+    const decked = roomy(smallLot(...below, ABOVE), 0.06), stoop = roomy(smallLot(...below, slab("stoop", [5_000, 0], [7_000, 2_500]), BUFFER), 0.06);
+    for (const sound of [decked, stoop]) {
+      expect(outcome(sound).found).toBe("");
+      const damaged = withBounds(sound, "sp", outline as Vec2[] | undefined);
+      expect(outcome(damaged, outline !== undefined).found).toBe("totals");
+      expect(withPackSet(SET, () => evaluateSiteStatistics(damaged))).toMatchObject({ overallPass: false, doubtCauses: [{ id: "sp", kind: "space" }] });
+      // The measured area can only be too large, so it still shows that a looser limit is met.
+      expect(outcome(withBounds(roomy(decked), "sp", outline as Vec2[] | undefined), false)).toEqual(outcome(roomy(decked), false));
+    }
+  });
+  it.each(["two corners", "an empty list"] as const)("counts no deck over a massing study's slab as proof when that slab has %s, and names the slab", (how) => {
+    const P = SITE_LAYOUT_PARAM;
+    const option = zone("study", SITE_LAYOUT_CLASS.parcel, [40_000, 40_000], [50_000, 50_000]);
+    const put = (id: string): Command => ({ type: "set_element_values", elementIds: [id], values: { [P.massingStudy]: "study" } });
+    const sound = roomy(smallLot(LOW, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), slab("wing", [12_000, 0], [13_000, 1_000]), option, put("study"), put("low")), 0.06, 8);
+    expect(outcome(sound, false).found).toBe("");
+    const damaged = damagedAs(sound, "low", how);
+    expect(outcome(damaged, false).found).toBe("totals");
+    expect(withPackSet(SET, () => evaluateSiteStatistics(damaged))).toMatchObject({ overallPass: false, doubtCauses: [{ id: "low", kind: "slab" }] });
+  });
+  it("still fails when a damaged space can't be what the slab below is used for", () => {
+    const upstairs = { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command;
+    expect(outcome(withBounds(roomy(smallLot(LOW, ABOVE, upstairs), 0.06), "sp", []), false).found).toBe("FAR");
+  });
+  it("still fails beside a room that was listed but never drawn", () => {
+    const listed = { ...withBounds(smallLot(LOW, ABOVE), "lot", box([-5_000, -5_000], [25_000, 10_000])) };
+    const rm = { ...build(room("rm", [0, 0], [1_000, 1_000])).elements["rm"], outline: [], areaSqM: 0 };
+    const model = roomy({ ...listed, elements: Object.assign({ ...listed.elements }, { rm }) }, 0.06);
+    expect(outcome(model, false).found).toBe("FAR");
+  });
+});
+
 it("keeps the footprint failures when only an upper slab may be a roof", () => {
   const lot = smallLot(FLOOR, room("rm", [500, 500], [4_500, 4_500]), slab("low", [12_000, 0], [17_000, 5_000]), slab("above", [12_000, 0], [17_000, 5_000], { levelId: "L2" }));
   expect(outcome(damagedAs(lot, "low", "an empty list"), false).found).toBe("impervious, open space, loading, totals, unread");

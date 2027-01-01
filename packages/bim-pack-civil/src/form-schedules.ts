@@ -142,7 +142,7 @@ export function evaluateCivilSiteStatisticsForm(
       parameter: "Setbacks & Easement Encroachments",
       provided: `${s.setbacks.encroachments.length} setback, ${s.easements.filter((e) => e.buildingConflictIds.length > 0).length} easement`,
       required: "0 encroachments",
-      status: !s.setbacks.passSetbacks || !s.passEasements ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? areaPass : "CHECK SCOPE",
+      status: (scope.setbacks && !s.setbacks.passSetbacks) || (scope.easements && !s.passEasements) ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? areaPass : "CHECK SCOPE",
       ids: s.easements.map((e) => e.id),
     },
     {

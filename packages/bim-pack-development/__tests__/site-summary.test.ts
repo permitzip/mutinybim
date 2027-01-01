@@ -69,6 +69,10 @@ describe("site summary blocks", () => {
     expect(results({})).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: "does_not_meet", ...kept });
     expect(results({ floorsInDoubt: true })).toMatchObject({ far: null, impervious: "does_not_meet", parking: null, ...kept });
     expect(results({ floorsInDoubt: true, footprintInDoubt: true })).toMatchObject({ far: null, impervious: null, parking: null, ...kept });
+    // With every slab measured, only the doubtful failures are withheld.
+    const whole = { incompleteFloorArea: undefined, floorsInDoubt: true };
+    expect(results(whole)).toMatchObject({ far: null, impervious: "does_not_meet", parking: null, ...kept });
+    expect(results({ ...whole, setbacksChecked: false, easementsChecked: false })).toMatchObject({ setbacks: null, easements: null });
   });
 
   it("keeps the gross area in yield without judging a parcel by offsite floors", () => {

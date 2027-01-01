@@ -499,15 +499,14 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
       !basis.easementsChecked ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
       basis.easementsChecked ? read.passEasements : null, sources, outside),
   ];
-  if (basis.incompleteFloorArea) {
+  // The measured floors may be too large to show a failure. Open space, setbacks and easements have their own flags for that.
+  const doubtful = [...(basis.floorsInDoubt ? ["far", "parking"] : []), ...(basis.footprintInDoubt ? ["impervious"] : [])];
+  for (const [index, row] of rows.entries()) {
+    const failed = row.result === "does_not_meet";
     // ADA reads the parking inventory independently. Keep violations that
-    // can already be established from the remaining measurements, unless the
-    // measured floors may be too large. Open space has its own flag for that.
-    const doubtful = [...(basis.floorsInDoubt ? ["far", "parking"] : []), ...(basis.footprintInDoubt ? ["impervious"] : [])];
-    for (const [index, row] of rows.entries()) {
-      if (row.key === "ada" || (row.result === "does_not_meet" && !doubtful.includes(row.key))) continue;
-      rows[index] = { ...row, result: null, value: "Incomplete building geometry", state: row.limit === null ? "not_set" : "unverified" };
-    }
+    // can already be established from the remaining measurements.
+    if (failed ? !doubtful.includes(row.key) : !basis.incompleteFloorArea || row.key === "ada") continue;
+    rows[index] = { ...row, result: null, value: "Incomplete building geometry", state: row.limit === null ? "not_set" : "unverified" };
   }
   const notes: string[] = [];
   const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);

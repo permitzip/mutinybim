@@ -85,8 +85,8 @@ From an add-on.
 | `civil.pipe_insufficient_cover` | warning | 1 | `default`, `issue` | none | Site utility pipe cover below minimum frost or structural depth |
 | `civil.sanitary_min_slope_velocity` | warning | 1 | `default`, `issue` | none | Sanitary gravity pipe below Ten States minimum slope or 2.0 ft/s self-cleansing velocity |
 | `civil.water_velocity_pressure` | warning | 1 | `default`, `issue` | none | Water or fire pipe exceeds velocity limit or falls below minimum pressure |
-| `civil.setback_encroachment` | error | 1 | `default`, `issue` | none | Building footprint encroaches beyond drawn zoning setback envelope |
-| `civil.easement_building_conflict` | error | 1 | `default`, `issue` | none | Building footprint overlaps a drawn site easement |
+| `civil.setback_encroachment` | error | 2 | `default`, `issue` | none | Building footprint encroaches beyond drawn zoning setback envelope |
+| `civil.easement_building_conflict` | error | 2 | `default`, `issue` | none | Building footprint overlaps a drawn site easement |
 | `civil.parking_ada_compliance` | warning | 3 | `default`, `issue` | none | Site parking or 2010 ADA accessible stall count below zoning/ADA minimum |
 | `civil.esc_inlet_protection_missing` | error | 1 | `default`, `issue` | none | Storm inlet inside Limit of Disturbance (LOD) lacks inlet protection (IP) |
 | `civil.esc_perimeter_control_missing` | error | 1 | `default`, `issue` | none | Disturbed area (LOD) exceeds threshold with no perimeter sediment control |
