@@ -76,12 +76,16 @@ describe("Showcase S-612: lateral load path", () => {
     // All of FA's force on its one counted segment: v = 2500 lb / 19 ft.
     expect(d.unitShear * FT / LB).toBeCloseTo(2500 / 19, 1);
     // Moments about the compression chord, 3 in. (0.25 ft) in from the end: T = (V·h − 0.6·w·b·(b/2 − e)) / (b − 2e),
-    // w = 12 psf × the wall's height. Worked here in lb and ft.
+    // w = 12 psf × the wall's height. Worked here in lb and ft. The shear goes in at the deck, where the upper walls
+    // stand, so it turns the wall over from there: H is the wall's height h and the 0.98 in. up to their feet.
     const h = long.heightMm / FT;
-    const t = (2500 * h - 0.6 * 12 * h * 19 * (19 / 2 - 0.25)) / (19 - 0.5);
+    const deck = Math.min(...r.segments.filter((s) => s.counted && s.base.some((b) => b.on.kind === "diaphragm")).map((s) => s.baseZ)), gap = (deck - long.topZ) / FT;
+    expect(gap * 12).toBeCloseTo(0.98, 2);
+    const H = h + gap;
+    const t = (2500 * H - 0.6 * 12 * h * 19 * (19 / 2 - 0.25)) / (19 - 0.5);
     expect(lb(d.tension)).toBeCloseTo(t, 0);
     // The far chord takes the overturning and its half of the factored dead load.
-    expect(lb(d.compression)).toBeCloseTo((2500 * h) / 18.5 + (0.6 * 12 * h * 19) / 2, 0);
+    expect(lb(d.compression)).toBeCloseTo((2500 * H) / 18.5 + (0.6 * 12 * h * 19) / 2, 0);
   });
 
   it("stacks the upper chords down: four land mid-wall below and need a post and tie, none lands on nothing", () => {
