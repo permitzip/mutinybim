@@ -4,11 +4,12 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, fieldProviderRegistry, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, fieldProviderRegistry, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
 import { buildingSlabs, mayLieWithin } from "../src/building-floors";
+import { SITE_LINT_READS } from "../src/site-zoning";
 import { CIVIL_FIELD_PROVIDER } from "../src/fields";
 import { SITE_EASEMENT_SCHEDULE } from "../src/schedules";
 
@@ -1201,6 +1202,56 @@ describe("a failure that a slab in doubt can't undo", () => {
   const bay = (stalls: number, min: Pt, max: Pt): Command[] => [zone("bay", SITE_LAYOUT_CLASS.parkingBay, min, max), set("bay", { [P.stallCount]: stalls, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 })];
   const basis = (model: ModelState) => withPackSet(SET, () => evaluateSiteStatistics(model)).controlBasis;
 
+  /** The room "rm" with only its first corner left. */
+  const roomLeft = (model: ModelState): ModelState => ({ ...model, elements: Object.assign({ ...model.elements }, { rm: { ...model.elements["rm"], outline: [{ x: 0, y: 0 }, {}, {}, {}] } }) });
+  /** A space over a deep slab and beside a raised deck. It is an L, and its first corner is lost. `flip` draws all of it from the other end of the lot. */
+  const ELL = [[6_000, 3_000], [11_500, 3_000], [11_500, 6_000], [10_000, 6_000], [10_000, 7_000], [6_000, 7_000]].map(([x = 0, y = 0]) => ({ x, y }));
+  const space = (id: string, outline: Vec2[]) => ({ spaceId: id, number: id, name: id, levelId: "L1", outline });
+  const BELOW = { type: "create_level", levelId: "B", name: "Basement", elevationMm: -800 } as Command;
+
+  it("adds what one damaged space needs to show a slab in use to the least of another", () => {
+    const sound = smallLot(BELOW, slab("pit", [4_000, 0], [7_400, 4_800], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000], { offsetMm: 500 }),
+      { type: "create_space", spaces: [space("a", ELL), space("b", box([13_500, 3_000], [21_500, 7_000]))] });
+    const lost = withBounds(withBounds(sound, "a", ELL.with(0, {} as Vec2)), "b", box([13_500, 3_000], [21_500, 7_000]).with(2, {} as Vec2));
+    // At least 9.5 m2 and 16 m2, on a lot that may have 22.5 m2.
+    expect(outcome(lost, false).found).toMatch(/impervious, open space/);
+  });
+  it("adds up what two damaged spaces need to show two slabs in use", () => {
+    const flip = (ring: readonly Vec2[]): Vec2[] => ring.map((p) => ({ x: 25_000 - p.x, y: p.y })).toReversed();
+    const sound = smallLot(BELOW, slab("pit", [4_000, 0], [7_400, 4_800], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000], { offsetMm: 500 }),
+      slab("pit2", [17_600, 0], [21_000, 4_800], { levelId: "B" }), slab("deck2", [20_000, 0], [25_000, 6_000], { offsetMm: 500 }), { type: "create_space", spaces: [space("a", ELL), space("b", flip(ELL))] });
+    const lost = withBounds(withBounds(sound, "a", ELL.with(0, {} as Vec2)), "b", flip(ELL).with(5, {} as Vec2));
+    // At least 9.5 m2 each.
+    expect(outcome(withLimits(lost, { [P.maxImperviousPct]: 4, [P.minOpenSpacePct]: 96 }), false).found).toMatch(/impervious, open space/);
+    expect(outcome(withLimits(lost, { [P.maxImperviousPct]: 4.5, [P.minOpenSpacePct]: 95.5 }), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("counts a slab in use for every canopy that only goes because of it, also when there are too many to try", () => {
+    const grid = (n: number, make: (x: number, y: number, i: number) => Command) => Array.from({ length: n * n }, (_, i) => make((i % n) * 1_500, Math.floor(i / n) * 1_500, i));
+    const sound = smallLot(...Array.from({ length: 6 }, (_, i) => slab(`s${i}`, [0, i * 1_500 + 550], [23_000, i * 1_500 + 950], { offsetMm: -500 })), room("rm", [0, 0], [9_000, 9_000]),
+      ...grid(6, (x, y, i) => slab(`p${i}`, [x, y], [x + 1_500, y + 1_500])), ...grid(5, (x, y, i) => slab(`c${i}`, [x + 1_000, y + 1_000], [x + 2_000, y + 2_000], { levelId: "L2" })));
+    // The strips have 55.2 m2. Each canopy has 1 m2, or needs a slab of 2.25 m2 that at most four share: 69.2 m2 in all, where 67.5 m2 is allowed.
+    expect(outcome(withLimits(roomLeft(sound), { [P.maxFar]: 0.15 }), false).found).toMatch(/FAR/);
+    expect(outcome(withLimits(roomLeft(sound), { [P.maxFar]: 0.3 }), false).found).not.toMatch(/FAR/);
+  });
+  it("allows only once for rounding when there are too many sums to try", () => {
+    const landings = Array.from({ length: 20 }, (_, i) => slab(`p${i}`, [1_000 * i, -1_500 - ((i * i * 71) % 499)], [1_000 * (i + 1), 0]));
+    const model = withBounds(roomLeft(smallLot(slab("house", [0, 0], [20_000, 5_000]), room("rm", [0, 0], [20_000, 5_000]), ...landings)), "lot", box([-5_000, -5_000], [25_000, 9_800]));
+    // The slabs have 1,433.91 sq ft, and 1,433.75 is allowed. Rounding the building and its pads takes off 0.1 at most.
+    expect(outcome(withLimits(model, { [P.maxImperviousPct]: 30, [P.minOpenSpacePct]: 70 }), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("leaves the totals open when only the older placement of a damaged topping covers a deck", () => {
+    const ring = box([0, 0], [5_000, 5_000]);
+    const plan = smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 }, { type: "create_space", spaces: [{ ...space("sp", box([500, 500], [4_500, 4_500])), levelId: "B" }] },
+      slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), slab("wing", [-4_000, 0], [-2_000, 2_000]), slab("site-slab-top", [-5_000, 0], [5_000, 5_000], { offsetMm: 25 }), ...bay(1, [8_000, 0], [11_000, 6_000]));
+    const lot = withLimits(plan, { [P.maxFar]: 0.08, [P.maxImperviousPct]: 5, [P.minOpenSpacePct]: 95, [P.parkingRatioPer1000Sf]: 3 });
+    // The topping rises to the east. From its older placement, further west, it would be high enough to cover the deck.
+    const sound = store(lot, "site-slab-top", (el) => ({ outline: ring, thickness: 25, placement: { ...el.placement, slope: { rise: 0.008, directionDeg: 0 } } }));
+    expect(outcome(sound).found).toBe("");
+    expect(outcome(store(sound, "site-slab-top", () => ({ outline: ring.with(2, {} as Vec2) }))).found).not.toMatch(/FAR|impervious|open space|parking|check: total/);
+  });
+
   // On 450 m2, the sound wing is 20 m2 (215 sq ft) and the deck that may be a roof is 50 m2 more.
   const sound = smallLot(slab("wing", [12_000, 0], [16_000, 5_000]), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }));
   const parked = smallLot(slab("wing", [12_000, 0], [16_000, 5_000]), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), ...bay(1, [18_000, 0], [21_000, 5_000]));
@@ -1808,20 +1859,36 @@ it("finishes with a damaged space among 33,000 others", () => {
   expect(statistics(many).easements[0]?.conflictIdsInDoubt).toEqual(["deck"]);
 });
 
+/** The conflict status that an open easement schedule shows. */
+const openEasements = (model: ModelState) => openSchedule(model, SITE_EASEMENT_SCHEDULE, { viewId: "v", registry: fieldProviderRegistry(), revision: model.revision });
+const easementStatus = (session: ReturnType<typeof openEasements>) => {
+  const column = SITE_EASEMENT_SCHEDULE.columns.find((c) => "path" in c && c.path === "civil.easement_status");
+  return column ? session.rows().values.get(column.id)?.values : undefined;
+};
 it("updates an open easement schedule when a roof is added over a slab in doubt", () => withPackSet(SET, () => {
   const before = overBasement();
   const roof = { type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2", placement: { kind: "area", outline: box([0, 0], [5_000, 5_000]) }, size: { thicknessMm: 250 }, values: { "architecture.roof_form": "flat" } } as Command;
   const after = withUpgradePolicy(() => true, () => run(before, roof));
-  const open = (model: ModelState) => openSchedule(model, SITE_EASEMENT_SCHEDULE, { viewId: "v", registry: fieldProviderRegistry(), revision: model.revision });
-  const status = (session: ReturnType<typeof open>) => {
-    const column = SITE_EASEMENT_SCHEDULE.columns.find((c) => "path" in c && c.path === "civil.easement_status");
-    return column ? session.rows().values.get(column.id)?.values : undefined;
-  };
-  const live = open(before);
-  expect(status(live)).toEqual(["CHECK SCOPE"]);
+  const live = openEasements(before);
+  expect(easementStatus(live)).toEqual(["CHECK SCOPE"]);
   live.apply({ model: after, revision: after.revision, changedIds: ["roof"], removedIds: [] });
-  expect(status(live)).toEqual(["CONFLICT (1)"]);
+  expect(easementStatus(live)).toEqual(["CONFLICT (1)"]);
 }));
+
+it("updates an open easement schedule when a material over a slab in doubt can no longer carry anything, and back", () => withPackSet(SET, () => withUpgradePolicy(() => true, () => {
+  const pool = (supportsPlacement: boolean) => ({ type: "save_catalog_entry", entry: { type: "material", id: "project.pool", name: "Pool", color: "#3b84ce", supportsPlacement } }) as Command;
+  const carries = [slab("site-slab-pool", [0, 0], [5_000, 5_000], { levelId: "L2" }), pool(true), { type: "set_element_values", elementIds: ["site-slab-pool"], values: { "material.id": "project.pool" } } as Command].reduce(run, overBasement());
+  const open = run(carries, pool(false));
+  for (const [from, to, shows] of [[carries, open, "CHECK SCOPE"], [open, carries, "CONFLICT (1)"]] as const) {
+    const live = openEasements(from), changedIds = Object.keys(to.elements).filter((id) => from.elements[id] !== to.elements[id]);
+    expect(changedIds.map((id) => to.elements[id]?.kind)).toEqual(["service_catalog"]);
+    live.apply({ model: to, revision: to.revision, changedIds, removedIds: [] });
+    expect(easementStatus(live)).toEqual([shows]);
+  }
+})));
+it("says that it reads everything that can be over a slab", () => {
+  expect([...SITE_LINT_READS]).toEqual(expect.arrayContaining([...withPackSet(SET, () => surfaceFaceKinds()), "component", "element_type", "service_catalog", "space_separator"]));
+});
 
 /** The slab "low" slopes up to the north-east. */
 const sloping = (model: ModelState, rise: number): ModelState => store(model, "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 45, rise: Math.SQRT2 * rise } } }));

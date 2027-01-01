@@ -1068,7 +1068,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   /** True when a damaged slab can be high enough to cover `s`, and may hold its middle, or covers it now by an older placement. */
   const mayBeOver = (slab: Slab, s: Floor): boolean => readOr(() => {
     const p = middleOf(s), highestMm = (elementLevel(elements, slab)?.elevationMm ?? NaN) + highestTopAt(slab, p);
-    return !(highestMm <= s.topMm + REST_MM) && ((holdsAt(elements, slab, p) !== false && mayHold(p, slab.outline)) || coveredBy(s, (el) => el === slab));
+    return (!(highestMm <= s.topMm + REST_MM) && holdsAt(elements, slab, p) !== false && mayHold(p, slab.outline)) || coveredBy(s, (el) => el === slab);
   }, true);
   /** True when `s` is covered however the damaged slabs over it were, also if one of them doesn't cover it now. */
   const isSurelyCovered = (s: Floor): boolean => {

@@ -19,7 +19,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, mayLieWithin, MIN_OVERLAP_MM2, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
-import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type Sizes } from "./least-totals";
+import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -688,14 +688,23 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     return known(areaMm2);
   };
   const linkOf = new Map(links.map((link) => [link.slab, link]));
-  /** The least that the damaged rooms which may show a slab in use add to this sum, sq ft. */
-  const roomOf = (sum: keyof RoomSums) => (slab: Slab): number => {
-    const by = linkOf.get(slab)?.usedBy ?? [];
-    return by.length > 0 ? Math.min(...by.map(({ el, leastMm2: areaMm2 }) => addsOf(el, areaMm2)[sum])) : 0;
+  /** What a damaged room has to add to this sum, past its least area, to show a slab in use, sq ft. */
+  const roomOf = (sum: keyof RoomSums): ((slab: Slab) => RoomSizes) => {
+    const leastSqFt = new Map<BimElement, number>(damagedRooms.map(({ el, leastMm2: areaMm2 }) => [el, addsOf(el, areaMm2)[sum]])), placeOf = new Map<BimElement, number>();
+    return (slab) => {
+      const more = (linkOf.get(slab)?.usedBy ?? []).map(({ el, leastMm2: areaMm2 }) => ({ el, sqFt: addsOf(el, areaMm2)[sum] - (leastSqFt.get(el) ?? 0) })), [only] = more;
+      const sqFt = Math.min(...more.map((one) => one.sqFt));
+      if (!only || !(sqFt > 0)) return [];
+      // Any of several rooms can show it, so that isn't added to what another slab takes.
+      if (more.length > 1) return [sqFt];
+      const place = placeOf.get(only.el) ?? placeOf.size + 1;
+      placeOf.set(only.el, place);
+      return Array.from({ length: place + 1 }, (_, at) => (at === place ? sqFt : 0));
+    };
   };
   /** What the rooms and spaces give when no slab is a floor: those that are whole, and the least that the damaged ones add. */
-  const roomsSqFt = (sum: keyof RoomSums, roomSqFt: number): number => {
-    const addedSqFt = Math.max(roomSqFt, damagedRooms.reduce((all, { el, leastMm2: areaMm2 }) => all + addsOf(el, areaMm2)[sum], 0));
+  const roomsSqFt = (sum: keyof RoomSums, [oneOf = 0, ...each]: RoomSizes): number => {
+    const addedSqFt = damagedRooms.reduce((all, { el, leastMm2: areaMm2 }) => all + addsOf(el, areaMm2)[sum], 0) + Math.max(oneOf, each.reduce((all, sqFt) => all + sqFt, 0));
     return Math.max(leastRooms()[sum], addedSqFt > 0 ? roomsApart()[sum] + addedSqFt - LOWER : 0);
   };
   /** A slab's area as a pad, and as a floor: a tiny one isn't counted then. */
@@ -713,8 +722,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     links, isUsed, now: [allSlabSqFt, 0], before: totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0), roundingSqFt: LOWER,
     sizesOf: floorSizesOf,
     leastOf: (host) => (addsArea(host) ? leastSqFtOf(host) : undefined),
-    roomOf: roomOf("gfaSqFt"),
-    totalOf: (floorSqFt, _, roomSqFt, sorted) => (isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostSqFt > 0 ? undefined : sorted, floorSizesOf) + leastLostSqFt : lostSlabs.length > 0 ? Math.max(leastLostSqFt, leastUnderSqFt) : roomsSqFt("gfaSqFt", roomSqFt)),
+    roomOf: roomOf("gfaSqFt"), lostSqFt: leastLostSqFt, rounded: (sqFt) => sqFt,
+    totalOf: (floorSqFt, _, rooms, sorted) => [(isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostSqFt > 0 ? undefined : sorted, floorSizesOf) + leastLostSqFt : lostSlabs.length > 0 ? Math.max(leastLostSqFt, leastUnderSqFt) : roomsSqFt("gfaSqFt", rooms)), 0],
     keyOf: (floorSqFt) => String(isAnyFloor(floorSqFt)),
   });
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
@@ -733,8 +742,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       return canMove || !isCounted ? { now, asFloor: [floor, 0], asPad: [0, pad] } : { now, asFloor: now, asPad: now };
     };
     const least = leastTotal({
-      links, isUsed, now: [groundSlabSqFt, padSqFt], before, roomOf: roomOf("groundSqFt"), roundingSqFt: 0.1 + LOWER, sizesOf,
-      totalOf: (floorSqFt, padsSqFt, roomSqFt, sorted) => round(isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostGroundSqFt > 0 ? undefined : sorted, sizesOf) + leastLostGroundSqFt : isGroundLost ? leastLostGroundSqFt : roomsSqFt("groundSqFt", roomSqFt), 1) + round(addUp(padsSqFt, 1, sorted, sizesOf), 1),
+      links, isUsed, now: [groundSlabSqFt, padSqFt], before, roomOf: roomOf("groundSqFt"), roundingSqFt: 0.1 + LOWER, sizesOf, lostSqFt: leastLostGroundSqFt, rounded: (sqFt) => round(sqFt, 1),
+      totalOf: (floorSqFt, padsSqFt, rooms, sorted) => [isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostGroundSqFt > 0 ? undefined : sorted, sizesOf) + leastLostGroundSqFt : isGroundLost ? leastLostGroundSqFt : roomsSqFt("groundSqFt", rooms), addUp(padsSqFt, 1, sorted, sizesOf)],
       leastOf: (host) => (isGroundFloor(host) ? leastSqFtOf(host) : undefined),
       keyOf: (floorSqFt, padsSqFt) => `${isAnyFloor(floorSqFt)} ${past(floorSqFt)} ${past(padsSqFt)}`,
     });
@@ -1616,8 +1625,8 @@ function cachedSiteStats(model: ModelState): SiteStatisticsResult {
   return computed;
 }
 
-/** What the site statistics read. */
-export const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "space", "level", "part"] as const;
+/** What the site statistics read: also what can be over a slab, and the types and materials that decide whether it is. */
+export const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "space", "level", "part", "ceiling", "component", "space_separator", "element_type", "service_catalog"] as const;
 
 export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   {
