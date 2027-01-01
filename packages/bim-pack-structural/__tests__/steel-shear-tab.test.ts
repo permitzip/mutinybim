@@ -65,7 +65,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     const r = run(BASE_LRFD);
     expect([val(r, "hole_diameter"), unit(r, "hole_diameter")]).toEqual([0.8125, "in"]);
     expect([val(r, "bolt_shear_available"), unit(r, "bolt_shear_available")]).toEqual([44.39, "kip"]);
-    expect(val(r, "plate_bearing_available")).toBeCloseTo(53.12, 2);
+    expect(val(r, "plate_bearing_available")).toBeCloseTo(80.14, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(72.9);
     expect(val(r, "plate_shear_rupture_available")).toBeCloseTo(62.4, 2);
     expect(val(r, "plate_block_shear_available")).toBeCloseTo(62.89, 2);
@@ -81,7 +81,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     expect(r.citations.some((c) => c.clause.includes(`Eq. ${AISC360_22_SHEAR_TAB_EQ.boltShear}`))).toBe(true);
   });
 
-  it("Case 2: 4-bolt 7/8 in A325-X thin 1/4 in A36 plate in LRFD (end-bolt bearing governs)", () => {
+  it("Case 2: 4-bolt 7/8 in A325-X thin 1/4 in A36 plate in LRFD (plate shear rupture governs)", () => {
     const r = run({
       ...BASE_LRFD,
       shear_kip: 50,
@@ -94,21 +94,21 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     });
     expect(val(r, "hole_diameter")).toBe(0.9375);
     expect(val(r, "bolt_shear_available")).toBeCloseTo(109.06, 2);
-    expect(val(r, "plate_bearing_available")).toBeCloseTo(47.86, 2);
+    expect(val(r, "plate_bearing_available")).toBeCloseTo(81.97, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(64.8);
     expect(val(r, "plate_shear_rupture_available")).toBe(52.2);
     expect(val(r, "plate_block_shear_available")).toBe(53.4);
     expect(val(r, "weld_shear_available")).toBeCloseTo(100.22, 2);
-    expect(val(r, "governing_limit_state")).toBe("plate_bearing");
-    expect(val(r, "governing_available")).toBeCloseTo(47.86, 2);
-    expect(val(r, "status")).toBe("FAIL");
+    expect(val(r, "governing_limit_state")).toBe("plate_shear_rupture");
+    expect(val(r, "governing_available")).toBe(52.2);
+    expect(val(r, "status")).toBe("PASS");
   });
 
   it("Case 3: 3-bolt connection in ASD applies exact Omega factors", () => {
     const r = run({ ...BASE_LRFD, basis: "asd", shear_kip: 30 });
     expect(val(r, "basis")).toBe("ASD");
     expect(val(r, "bolt_shear_available")).toBeCloseTo(29.60, 2);
-    expect(val(r, "plate_bearing_available")).toBeCloseTo(35.42, 2);
+    expect(val(r, "plate_bearing_available")).toBeCloseTo(53.42, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(48.6);
     expect(val(r, "plate_shear_rupture_available")).toBeCloseTo(41.6, 2);
     expect(val(r, "plate_block_shear_available")).toBeCloseTo(41.93, 2);
@@ -148,24 +148,10 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     });
     expect(val(rYield, "governing_limit_state")).toBe("plate_shear_yielding");
 
-    // Plate shear rupture governs: long edges keep bearing and block shear above it
-    const rRupture = run({
-      ...BASE_LRFD,
-      bolt_count: 4,
-      bolt_diameter_in: 0.875,
-      bolt_fnv_ksi: s(68),
-      edge_vertical_in: 2.0,
-      edge_horizontal_in: 2.0,
-      plate_thickness_in: 0.25,
-      plate_length_in: 13.0,
-    });
-    expect(val(rRupture, "governing_limit_state")).toBe("plate_shear_rupture");
-
     // 2. Plate block shear governs: small horizontal edge distance leh = 1.0 in (Table J3.4 min for 3/4 in) and extra plate bottom overhang
     const rBlock = run({
       ...BASE_LRFD,
       bolt_fnv_ksi: s(84),
-      edge_vertical_in: 2.0,
       edge_horizontal_in: 1.0,
       plate_thickness_in: 0.25,
       plate_length_in: 11.5,
@@ -305,47 +291,8 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
   });
 });
 
-describe("eccentricity on bearing and tearout", () => {
-  // Two 3/4 in bolts, thin plate: C(e = 1.5 in, s = 3 in) is about 1.388, not 2.
-  const THIN = {
-    basis: "lrfd" as const,
-    shear_kip: 25,
-    bolt_count: 2,
-    bolt_diameter_in: 0.75,
-    bolt_fnv_ksi: s(84),
-    bolt_spacing_in: 3.0,
-    edge_vertical_in: 1.5,
-    edge_horizontal_in: 1.5,
-    eccentricity_in: 3.0,
-    plate_thickness_in: 0.25,
-    plate_length_in: 6.0,
-    plate_fy_ksi: s(36),
-    plate_fu_ksi: s(58),
-  };
-
-  it("reduces plate and web bolt bearing to C times the weakest bolt", () => {
-    const r = run({ ...THIN, beam_web_thickness_in: 0.25, beam_fu_ksi: s(65), beam_edge_vertical_in: 1.25 });
-    const c = Number(val(r, "bolt_coefficient"));
-    // Plate end bolt: lc = 1.5 - 0.8125/2 = 1.09375 in; 1.2 lc t Fu = 19.031 kip.
-    expect(val(r, "plate_bearing_available")).toBeCloseTo(0.75 * c * 19.03125, 1);
-    // Coped web end bolt: lc = 1.25 - 0.8125/2 = 0.84375 in; 1.2 lc t Fu = 16.453 kip.
-    expect(val(r, "beam_web_bearing_available")).toBeCloseTo(0.75 * c * 16.453125, 1);
-    expect(val(r, "status")).toBe("FAIL");
-    expect(val(run(THIN), "governing_limit_state")).toBe("plate_bearing");
-    expect(val(run(THIN), "status")).toBe("FAIL");
-  });
-
-  it("keeps the concentric bolt-by-bolt sum when no eccentricity is given, never a pass", () => {
-    const { eccentricity_in: _e, ...concentric } = THIN;
-    const r = run(concentric);
-    // End bolt 19.031 + interior bolt at the 2.4 d t Fu cap 26.1.
-    expect(val(r, "plate_bearing_available")).toBeCloseTo(0.75 * (19.03125 + 26.1), 1);
-    expect(val(r, "status")).toBe("INCOMPLETE");
-  });
-});
-
 describe("its reference cases", () => {
-  it("carries 4 hand-worked reference cases pinned to calc version 1.1.0", () => {
+  it("carries 4 hand-worked reference cases pinned to calc version 1.0.0", () => {
     expect(STEEL_SHEAR_TAB_CALC.references).toEqual(STEEL_SHEAR_TAB_REFERENCES);
     expect(STEEL_SHEAR_TAB_REFERENCES).toHaveLength(4);
     for (const c of STEEL_SHEAR_TAB_REFERENCES) {

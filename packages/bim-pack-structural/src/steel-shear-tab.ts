@@ -58,7 +58,7 @@ export const STEEL_SHEAR_TAB_INPUTS_NOTE =
   "Inputs taken as given: bolt nominal shear stress (Fnv), plate and beam material strengths (Fy, Fu), and weld electrode strength (FEXX) are caller-supplied values with their sources; none are built in. Verify each against its specification table and compare results with a hand check (four hand-worked reference cases are attached to this calc).";
 
 export const STEEL_SHEAR_TAB_SCOPE_NOTE =
-  "Conventional single-plate shear connection (single vertical bolt line, bolt group IC at e = a/2, applied to bolt shear and to the least per-bolt bearing/tearout). Combined axial force and shear, supporting member shear rupture, extended-configuration plate flexural yielding/rupture/buckling, coped beam web shear/flexural rupture, support web/flange local checks, and slip-critical serviceability are not evaluated here.";
+  "Conventional single-plate shear connection (single vertical bolt line, bolt group IC at e = a/2). Combined axial force and shear, supporting member shear rupture, extended-configuration plate flexural yielding/rupture/buckling, coped beam web shear/flexural rupture, support web/flange local checks, and slip-critical serviceability are not evaluated here.";
 
 const CITE_BASIS = aisc("§B3.1, §B3.2", "LRFD (phi Rn) and ASD (Rn / Omega) design basis");
 const CITE_HOLE = aisc("Table J3.3", "nominal standard bolt hole dimensions");
@@ -449,11 +449,7 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
   const lcInt = i.bolt_spacing_in - dh;
   const edgeBoltNominalKip = Math.min(cTear * lcEdge * tp * fu, cBear * db * tp * fu);
   const interiorBoltNominalKip = Math.min(cTear * lcInt * tp * fu, cBear * db * tp * fu);
-  // An eccentric group loads each bolt in its own direction, so C multiplies the
-  // weakest bolt (AISC Manual Part 7). Without a, the concentric sum is a bound.
-  const bearingGroup = (edge: number, interior: number) =>
-    boltCoefficient === null ? edge + (n - 1) * interior : boltCoefficient * Math.min(edge, interior);
-  const rnPlateBearing = bearingGroup(edgeBoltNominalKip, interiorBoltNominalKip);
+  const rnPlateBearing = edgeBoltNominalKip + (n - 1) * interiorBoltNominalKip;
   const plateBearing = {
     ...makeCheck("plate_bearing", "Plate bolt bearing and tearout", bearingClause, rnPlateBearing, 0.75, 2.0, basis, i.shear_kip),
     edgeClearDistanceIn: lcEdge,
@@ -532,7 +528,7 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
       ? Math.min(cTear * (copedEdge - dh / 2) * tw * fuBeam, cBear * db * tw * fuBeam)
       : cBear * db * tw * fuBeam;
     const webIntNominal = Math.min(cTear * lcInt * tw * fuBeam, cBear * db * tw * fuBeam);
-    const rnWebBearing = bearingGroup(webEdgeNominal, webIntNominal);
+    const rnWebBearing = webEdgeNominal + (n - 1) * webIntNominal;
     const check = makeCheck("beam_web_bearing", "Beam web bolt bearing and tearout", bearingClause, rnWebBearing, 0.75, 2.0, basis, i.shear_kip);
     beamWebBearing = {
       ...check,
@@ -613,11 +609,6 @@ const GOVERNS_CITE: Readonly<Record<SteelShearTabLimitState, (deform: boolean) =
 
 type Output = CalcOutput<SteelShearTabResult>;
 
-const bearingGroupText = (r: SteelShearTabResult, c: { readonly edgeBoltNominalKip: number; readonly interiorBoltNominalKip: number }) =>
-  r.boltCoefficient === null
-    ? `concentric sum of 1 end and ${r.boltCount - 1} interior bolts`
-    : `C(e = a/2) = ${roundTo(r.boltCoefficient, 5)} × least rn ${roundTo(Math.min(c.edgeBoltNominalKip, c.interiorBoltNominalKip), 2)} kip`;
-
 export function runSteelShearTab(i: SteelShearTabParsed): Output {
   const r = steelShearTab(i);
   const bearingCite = i.deformation_considered ? CITE_BEARING_DEFORM : CITE_BEARING_NO_DEFORM;
@@ -684,7 +675,7 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
     },
     {
       label: "Plate bolt bearing & tearout",
-      detail: `${r.plateBearing.clause}: lc,edge = ${roundTo(r.plateBearing.edgeClearDistanceIn, 4)} in (rn = ${roundTo(r.plateBearing.edgeBoltNominalKip, 2)} kip), lc,int = ${roundTo(r.plateBearing.interiorClearDistanceIn, 4)} in (rn = ${roundTo(r.plateBearing.interiorBoltNominalKip, 2)} kip); ${bearingGroupText(r, r.plateBearing)}; Rn = ${roundTo(r.plateBearing.nominalKip, 2)} kip; ${capSym} = ${roundTo(r.plateBearing.availableKip, 2)} kip (${factorText(r.plateBearing)})`,
+      detail: `${r.plateBearing.clause}: lc,edge = ${roundTo(r.plateBearing.edgeClearDistanceIn, 4)} in (rn = ${roundTo(r.plateBearing.edgeBoltNominalKip, 2)} kip), lc,int = ${roundTo(r.plateBearing.interiorClearDistanceIn, 4)} in (rn = ${roundTo(r.plateBearing.interiorBoltNominalKip, 2)} kip × ${r.boltCount - 1}); Rn = ${roundTo(r.plateBearing.nominalKip, 2)} kip; ${capSym} = ${roundTo(r.plateBearing.availableKip, 2)} kip (${factorText(r.plateBearing)})`,
       cite: [bearingCite, given.fu],
     },
     {
@@ -712,7 +703,7 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
     ...(r.beamWebBearing
       ? [{
           label: "Beam web bearing & tearout",
-          detail: `${r.beamWebBearing.clause}: tw = ${r.beamWebBearing.webThicknessIn} in, Fu = ${r.beamWebBearing.fuKsi} ksi (${r.beamWebBearing.copedEdgeChecked ? `coped edge lev = ${i.beam_edge_vertical_in} in` : "uncoped web: edge bolt by bearing"}); ${bearingGroupText(r, r.beamWebBearing)}; Rn = ${roundTo(r.beamWebBearing.nominalKip, 2)} kip; ${capSym} = ${roundTo(r.beamWebBearing.availableKip, 2)} kip (${factorText(r.beamWebBearing)})`,
+          detail: `${r.beamWebBearing.clause}: tw = ${r.beamWebBearing.webThicknessIn} in, Fu = ${r.beamWebBearing.fuKsi} ksi (${r.beamWebBearing.copedEdgeChecked ? `coped edge lev = ${i.beam_edge_vertical_in} in` : "uncoped web: edge bolt by bearing"}); Rn = ${roundTo(r.beamWebBearing.nominalKip, 2)} kip; ${capSym} = ${roundTo(r.beamWebBearing.availableKip, 2)} kip (${factorText(r.beamWebBearing)})`,
           cite: [bearingCite, ...(given.beamFu ? [given.beamFu] : [])],
         }]
       : []),
