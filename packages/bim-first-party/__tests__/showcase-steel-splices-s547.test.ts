@@ -48,7 +48,7 @@ describe("Showcase S-547: steel splices and tube columns", () => {
   });
 
   it("leaves out both lengths of a beam whose splice nobody stated", () => {
-    const made = withModelStatePacks(model, () => frameSolids(model, { ...(request as object), splices: (request as { splices: readonly unknown[] }).splices.slice(1) }, {}));
+    const made = withModelStatePacks(model, () => frameSolids(model, { ...(request as object), splices: (request as { readonly splices?: readonly unknown[] } | undefined)?.splices?.slice(1) }, {}));
     if ("problems" in made) throw new Error(made.problems.join("\n"));
     expect(made.complete).toBe(false);
     expect(made.withheld.map((w) => w.id)).toEqual(expect.arrayContaining(["s547-g1", "s547-g2"]));
