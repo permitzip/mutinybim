@@ -1495,12 +1495,18 @@ structural.acceptMasonryWall :: acceptMasonryWall(ctx: ScriptContext, id: string
 structural.acceptSteelFloor :: acceptSteelFloor(ctx: ScriptContext, idOrFloor: string, options?: { despite?: string }): void
 structural.acceptSteelRoof :: acceptSteelRoof(ctx: ScriptContext, idOrRoof: string, options?: { despite?: string }): void
 structural.acceptSteelWall :: acceptSteelWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void
+structural.aciAnchorBoltBlock :: aciAnchorBoltBlock(spec: AciAnchorBoltBlockSpec): AciAnchorBoltBlockOptions
+structural.aciAnchorBoltCheck :: aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult
+structural.aciPunchingShearBlock :: aciPunchingShearBlock(spec: AciPunchingShearCheckSpec): AciPunchingShearBlock
+structural.aciPunchingShearCheck :: aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult
 structural.adoptConnector :: adoptConnector(ctx: ScriptContext, id: string, record: { readonly catalog: string; readonly model: string; readonly as?: string; readonly replace?: boolean }): string
 structural.applyHeaderDesign :: applyHeaderDesign(ctx: ScriptContext, framing: string, opening: string, opts?: { readonly replaceOverride?: boolean }): { readonly changed: boolean; readonly size: string }
 structural.applyHouseFraming :: applyHouseFraming(ctx: ScriptContext, items: readonly HouseFramingItem[], options?: ApplyHouseFramingOptions): Readonly<Record<string, string>>
 structural.applyPadFootingAssembly :: applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult
 structural.applySteelBuilding :: applySteelBuilding(ctx: ScriptContext, path: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelBuildingSearch; readonly keep?: boolean }): readonly string[]
 structural.applySteelFraming :: applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string
+structural.asce7SnowLoadsBlock :: asce7SnowLoadsBlock(spec: Asce7SnowLoadsSpec): Asce7SnowLoadsBlockResult
+structural.asce7SnowLoadsCheck :: asce7SnowLoadsCheck(ctx: ScriptContext, spec: Asce7SnowLoadsSpec): Asce7SnowLoadsCheckResult
 structural.catalogHoleRules :: catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }
 structural.checkWoodAnchorage :: checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
 structural.checkWoodBearing :: checkWoodBearing(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
@@ -1525,6 +1531,8 @@ structural.connectorRecordsCsv :: connectorRecordsCsv(ctx: ScriptContext, id: st
 structural.connectorSets :: connectorSets(ctx: ScriptContext): ConnectorSetInfo[]
 structural.connectors :: connectors(ctx: ScriptContext, spec: ConnectorSetSpec): string
 structural.connectorsOf :: connectorsOf(ctx: ScriptContext, id: string): ConnectorSetInfo
+structural.deepBeamStm :: deepBeamStm(ctx: ScriptContext, spec: DeepBeamStmSpec): DeepBeamStmCheckResult
+structural.deepBeamStmBlock :: deepBeamStmBlock(spec: DeepBeamStmBlockSpec): DeepBeamStmBlockResult
 structural.designFloorMember :: designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo
 structural.designPathMember :: designPathMember(ctx: ScriptContext, spec: PathMemberDesignSpec): PathMemberDesignInfo
 structural.designRafterTies :: designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo
@@ -1532,6 +1540,12 @@ structural.designRoofMember :: designRoofMember(ctx: ScriptContext, spec: RoofMe
 structural.designSlopedMember :: designSlopedMember(ctx: ScriptContext, spec: SlopedMemberDesignSpec): SlopedMemberDesignInfo
 structural.designWallHeader :: designWallHeader(ctx: ScriptContext, spec: WallHeaderDesignSpec): WallHeaderDesignInfo
 structural.designWallStud :: designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo
+structural.diaphragmCollectorBlock :: diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock
+structural.diaphragmCollectorCheck :: diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult
+structural.eccentricBoltGroupBlock :: eccentricBoltGroupBlock(spec: EccentricBoltGroupCheckSpec): EccentricBoltGroupBlockResult
+structural.eccentricBoltGroupCheck :: eccentricBoltGroupCheck(ctx: ScriptContext, spec: EccentricBoltGroupCheckSpec): EccentricBoltGroupCheckResult
+structural.eccentricWeldGroupBlock :: eccentricWeldGroupBlock(spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupBlockResult
+structural.eccentricWeldGroupCheck :: eccentricWeldGroupCheck(ctx: ScriptContext, spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupCheckResult
 structural.equipmentMass :: equipmentMass(ctx: ScriptContext, partId: string): Measure | null
 structural.equipmentWeight :: equipmentWeight(input: EquipmentWeightInput): EquipmentWeightResult
 structural.exportShearPlateFabrication :: exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport
@@ -1562,7 +1576,9 @@ structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemIn
 structural.layFoundation :: layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation
 structural.linkedServiceContacts :: linkedServiceContacts(ctx: ScriptContext, options?: LinkedServiceContactsOptions): LinkedServiceContactsInfo
 structural.liveLoadReduction :: liveLoadReduction(ctx: ScriptContext, spec: { readonly kind: "floor"; readonly psf: number; readonly kll: number; readonly tributaryFt2: number; readonly floors: number; readonly allowed: boolean } | { readonly kind: "roof"; readonly psf: number; readonly tributaryFt2: number; readonly risePerFoot: number }): { readonly psf: number; readonly reason: string }
+structural.loadCombinationEnvelope :: loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult
 structural.loadCombinations :: loadCombinations(ctx: ScriptContext, spec: { readonly method: "ASD" | "LRFD"; readonly cases: readonly WoodLoadCase[] }): readonly WoodLoadCombination[]
+structural.loadCombinationsBlock :: loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock
 structural.loadCriteria :: loadCriteria(ctx: ScriptContext, input?: { readonly levelId?: string }): StructuralLoadCriteriaReadResult
 structural.lumberOrder :: lumberOrder(ctx: ScriptContext, spec: LumberOrderSpec): string
 structural.lumberOrderOf :: lumberOrderOf(ctx: ScriptContext, id: string): LumberOrderInfo
@@ -1590,6 +1606,10 @@ structural.rcBeamBlock :: rcBeamBlock(spec: RcBeamCheckSpec): RcBeamBlockResult
 structural.rcBeamCheck :: rcBeamCheck(ctx: ScriptContext, spec: RcBeamCheckSpec): RcBeamCheckResult
 structural.rcBeamTorsion :: rcBeamTorsion(ctx: ScriptContext, spec: RcBeamTorsionSpec): RcBeamTorsionCheckResult
 structural.rcBeamTorsionBlock :: rcBeamTorsionBlock(spec: RcBeamTorsionBlockSpec): RcBeamTorsionBlockResult
+structural.rcCorbelBracket :: rcCorbelBracket(ctx: ScriptContext, spec: RcCorbelBracketSpec): RcCorbelBracketResult
+structural.rcCorbelBracketBlock :: rcCorbelBracketBlock(spec: RcCorbelBracketBlockSpec): RcCorbelBracketBlockResult
+structural.rcShearWallBlock :: rcShearWallBlock(spec: RcShearWallCheckSpec): RcShearWallBlockResult
+structural.rcShearWallCheck :: rcShearWallCheck(ctx: ScriptContext, spec: RcShearWallCheckSpec): RcShearWallCheckResult
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
@@ -1611,16 +1631,27 @@ structural.setStudPacks :: setStudPacks(ctx: ScriptContext, framing: string, pac
 structural.sheetSet :: sheetSet(ctx: ScriptContext, spec?: StructuralSheetSetSpec): StructuralSheetSetResult
 structural.simpleBeamFromCriteria :: simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: "simply_supported"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult
 structural.simpleBeamReactionBounds :: simpleBeamReactionBounds(input: SimpleBeamReactionBoundsInput): SimpleBeamReactionBoundsResult
+structural.slabOnGradeDesign :: slabOnGradeDesign(ctx: ScriptContext, spec: SlabOnGradeDesignSpec): SlabOnGradeDesignResult
+structural.slabOnGradeDesignBlock :: slabOnGradeDesignBlock(spec: SlabOnGradeDesignBlockSpec): SlabOnGradeDesignBlockResult
+structural.steelBasePlateBlock :: steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock
+structural.steelBasePlateCheck :: steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult
 structural.steelBearing :: steelBearing(input: SteelBearingInput): SteelBearingResult
 structural.steelBracing :: steelBracing(input: SteelBracingInput): SteelBracingResult
 structural.steelBuiltUpColumn :: steelBuiltUpColumn(input: SteelBuiltUpColumnInput): SteelBuiltUpColumnResult
+structural.steelColumnBlock :: steelColumnBlock(spec: SteelColumnBlockSpec): SteelColumnBlock
+structural.steelColumnCheck :: steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): SteelColumnCheckResult
 structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelConnectorResult
+structural.steelDeckSdiBlock :: steelDeckSdiBlock(spec: SteelDeckSdiBlockSpec): SteelDeckSdiBlockResult
+structural.steelDeckSdiCheck :: steelDeckSdiCheck(ctx: ScriptContext, spec: SteelDeckSdiCheckSpec): SteelDeckSdiCheckResult
+structural.steelDeckSdiFromModel :: steelDeckSdiFromModel(ctx: ScriptContext, deckId: string, spec: ModeledSteelDeckSpec): SteelDeckSdiCheckResult
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
 structural.steelJoist :: steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
 structural.steelMember :: steelMember(input: CfsMemberInput): SteelMemberResult
+structural.steelMomentConnection :: steelMomentConnection(ctx: ScriptContext, spec: SteelMomentConnectionSpec): SteelMomentConnectionCheckResult
+structural.steelMomentConnectionSheetOptions :: steelMomentConnectionSheetOptions(spec: SteelMomentConnectionSpec): Record<string, string | number | boolean>
 structural.steelPrescriptive :: steelPrescriptive(input: SteelPrescriptiveInput): SteelPrescriptiveResult
 structural.steelProductCheck :: steelProductCheck(product: SteelProduct): SteelPublishedRow[]
 structural.steelProfiles :: steelProfiles(): SteelProfile[]
@@ -1633,9 +1664,13 @@ structural.steelScrews :: steelScrews(input: SteelScrewInput): SteelScrewResult
 structural.steelSection :: steelSection(input: SteelSectionInput): SteelSectionResult
 structural.steelSections :: steelSections(input: SteelSectionsInput): SteelSectionOption[]
 structural.steelSetsOnPath :: steelSetsOnPath(ctx: ScriptContext, path: string): readonly SteelSetOnPath[]
+structural.steelShearTabBlock :: steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock
+structural.steelShearTabCheck :: steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult
 structural.steelShearWall :: steelShearWall(input: SteelShearWallInput): SteelShearWallResult
 structural.steelSpans :: steelSpans(input: SteelSpansInput): SteelSpansResult
 structural.steelStrapWall :: steelStrapWall(input: SteelStrapWallInput): SteelStrapWallResult
+structural.steelTensionGussetBlock :: steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions
+structural.steelTensionGussetCheck :: steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult
 structural.steelTrack :: steelTrack(input: SteelTrackInput): SteelTrackResult
 structural.steelUplift :: steelUplift(input: SteelUpliftInput): SteelUpliftResult
 structural.steelWall :: steelWall(ctx: ScriptContext, spec: SteelWallSpec): string
@@ -1659,6 +1694,8 @@ structural.wallBracing :: wallBracing(ctx: ScriptContext, spec: WallBracingSpec)
 structural.wallBracingOf :: wallBracingOf(ctx: ScriptContext, id: string): WallBracingInfo
 structural.wallBracings :: wallBracings(ctx: ScriptContext): WallBracingInfo[]
 structural.wallFraming :: wallFraming(ctx: ScriptContext, idOrWall: string): WallFramingInfo
+structural.windVertical :: windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult
+structural.windVerticalBlock :: windVerticalBlock(spec: WindVerticalBlockSpec): WindVerticalBlock
 structural.woodCutList :: woodCutList(ctx: ScriptContext, options: WoodCutListOptions): WoodCutListInfo
 structural.woodDesigns :: woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]
 structural.woodEngineering :: woodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec & { readonly revision: string; readonly level?: string; readonly id?: string }): string
@@ -1681,6 +1718,8 @@ structural.woodProductValues :: woodProductValues(ctx: ScriptContext, record: { 
 structural.woodPurchase :: woodPurchase(ctx: ScriptContext, spec: WoodPurchaseSpec): string
 structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): WoodPurchaseInfo
 structural.woodSchedulesOf :: woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
+structural.woodShearWallBlock :: woodShearWallBlock(spec: WoodShearWallBlockSpec): WoodShearWallBlockOptions
+structural.woodShearWallCheck :: woodShearWallCheck(ctx: ScriptContext, spec: WoodShearWallCheckSpec): WoodShearWallCheckResult
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.allocateSeatingGains :: allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
