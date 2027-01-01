@@ -566,7 +566,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const addsNoArea = (el: BimElement): boolean => el.kind !== "slab" || inMassingStudy(model.elements, el) || padsOutweigh(el);
   const mayDropArea = doubtful.some(({ maybe, because }) => maybe === "roof" || because.some(addsNoArea));
   const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)));
-  const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => ({ id: el.id, name: el.kind !== "slab" && typeof el.name === "string" && el.name ? el.name : el.id, kind: el.kind }));
+  const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
+    // A damaged record's own id may not be text either.
+    const id = typeof el.id === "string" ? el.id : "no id";
+    return { id, name: el.kind !== "slab" && typeof el.name === "string" && el.name ? el.name : id, kind: el.kind };
+  });
   return {
     floorsWithinParcel: floorsWithinParcel && !missingFloor,
     footprintWithinParcel: footprintWithinParcel && !missingFootprint,

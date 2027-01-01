@@ -839,6 +839,36 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(damaged, false).found).toBe("totals");
     expect(withPackSet(SET, () => evaluateSiteStatistics(damaged)).doubtCauses).toEqual([{ id: "rm", name: "rm", kind: "room" }]);
   });
+  it("reads a damaged room whose stored id isn't text", () => {
+    const damaged = roomStored(roomy(smallLot(...HOME, ABOVE), 0.06), "rm", { outline: [{}, {}], id: { toString: null } });
+    expect(outcome(damaged, false).found).toBe("totals");
+  });
+  it("still breaks an easement with a shed beside a sloping apron too small for it to be a pad of", () => {
+    const apron = box([0, 0], [4_000, 4_000]);
+    const lot = (shed: number) => store(roomy(smallLot(slab("apron", [0, 0], [4_000, 4_000]), room("rm", [500, 500], [3_500, 3_500]), slab("shed", [4_100, 0], [4_100 + shed, shed]), zone("ease", SITE_LAYOUT_CLASS.easement, [4_500, 1_000], [6_000, 1_500]))), "apron", (el) => ({ placement: { ...el.placement, slope: { rise: 0.1, directionDeg: 45 } } }));
+    // Within a step of the shed, the apron can't cover more than 57 m2, so it has no pad over 14 m2.
+    const without = (shed: number) => outcome(bothStoredAs(lot(shed), "apron", apron.map((p, i) => (i === 2 ? {} : p)))).found;
+    expect(without(8_000)).toContain("check: easement");
+    expect(without(3_800)).toContain("check: easement");
+    expect(without(3_700)).not.toContain("easement");
+  });
+  it("still fails for a platform when neither the damaged pit under it nor the damaged room can reach past it", () => {
+    const ring = box([0, 0], [410, 410]);
+    const lot = roomy(smallLot(slab("pit", [0, 0], [4_000, 4_000], { offsetMm: -800 }), slab("platform", [-500, -500], [4_500, 4_500], { offsetMm: 800 }), slab("wing", [12_000, 0], [14_000, 2_000]), room("rm", [0, 0], [410, 410])), 0.06);
+    const damaged = (corner: number) => bothStoredAs(roomStored(lot, "rm", { outline: ring.map((p, i) => (i === corner ? {} : p)) }), "pit", box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)));
+    expect(outcome(lot, false).found).toBe("FAR");
+    expect(outcome(damaged(0), false).found).toMatch(/^FAR, (totals, )?unread$/);
+    // Without its northeast corner the room can have gone on past the platform, and the pit too.
+    expect(outcome(damaged(2), false).found).toBe("totals, unread");
+  });
+  it.each([0, 2_000_000_000])("counts no deck as proof over a damaged slab with a small room on it, %i mm from the origin", (by) => {
+    const moved = (ring: readonly Vec2[]) => ring.map((p) => ({ x: p.x + by, y: p.y + by }));
+    const plan = { low: box([0, 0], [4_000, 4_000]), rm: box([0, 0], [360, 278]), upper: box([0, 0], [8_000, 5_000]), wing: box([11_000, 0], [13_000, 2_000]) };
+    const near = roomy(smallLot(slab("low", [0, 0], [4_000, 4_000]), room("rm", [0, 0], [360, 278]), slab("upper", [0, 0], [8_000, 5_000], { levelId: "L2" }), slab("wing", [11_000, 0], [13_000, 2_000])), 0.06);
+    const lot = Object.entries(plan).reduce((m, [id, ring]) => (id === "rm" ? roomStored(m, id, { outline: moved(ring) }) : bothStoredAs(m, id, moved(ring))), withBounds(near, "lot", moved(box([-5_000, -5_000], [25_000, 10_000]))));
+    expect(outcome(lot, false).found).toBe("");
+    expect(outcome(bothStoredAs(lot, "low", moved(plan.low).map((p, i) => (i === 0 ? {} : p))), false).found).toBe("totals, unread");
+  });
   it("counts no deck as proof under a damaged roof slab whose placement is out of date", () => {
     const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
     const ell = [[0, 0], [10_000, 0], [10_000, 1_000], [1_000, 1_000], [1_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
