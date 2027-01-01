@@ -150,8 +150,9 @@ thermal.runEnergyPlus(ctx, { hvacMode: "auto", stagedUnits: ["RTU-1"], writeback
 - Outside the unit's own operating schedule it runs only on its night setpoints,
   with the outdoor air damper closed, and is off when none is stated.
   A unit that cycles all night may not start at the same minute each day.
-  EnergyPlus then warns that the warm-up did not converge, and values can differ
-  a little from one day to the next.
+  If EnergyPlus reports a severe warm-up convergence error, the thermal worker
+  fails the run and leaves the saved loads unchanged, even when EnergyPlus
+  exits with code zero. Check the zone and failed comparison in the log.
 - `thermal.stagedRunResult` reads the saved result: hours in each mode, starts
   per hour, room temperature and humidity, unmet hours, outdoor air against the
   need, and hours a table was held at its edge. Its `notes` say what the
