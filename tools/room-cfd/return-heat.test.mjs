@@ -80,6 +80,31 @@ test("the host reference must match both supplies and returns across all handler
   assert.throws(()=>hvacBalance(hvac,hvac,ventilation,duration,watts,cp),/components/);
 });
 
+for (const kind of ["supply","return"]) {
+  test("laminar humid "+kind+" rejects a dry meter despite identical net heat",()=>{
+    const {hvac,ventilation} = pair();
+    const cp = 1004.84+1858.95*0.013;
+    for (const p of ventilation.records) {
+      if (p.kind==="return") p.temperatureK = 295;
+      p.advectiveJ = -cp*p.massKg*(p.temperatureK-293.15);
+      p.heatJ = p.advectiveJ+p.diffusiveJ;
+    }
+    ventilation.netJ = ventilation.records.reduce((s,p)=>s+p.heatJ,0);
+    ventilation.openingJ = ventilation.records.slice(4).reduce((s,p)=>s+p.heatJ,0);
+    for (const loop of hvac.airLoops) loop.sensibleW = -0.02*cp*5;
+    hvac.sensibleW = -0.04*cp*5;
+    const check = ()=>hvacBalance(hvac,hvac,ventilation,duration,undefined,cp);
+    const result = check();
+    assert.ok(Math.abs(result.differenceJ)<1e-9);
+    assert.equal(result.returnJ,undefined);
+    const p = ventilation.records.find(r=>r.kind===kind);
+    p.advectiveJ = -1005*p.massKg*(p.temperatureK-293.15);
+    p.diffusiveJ = p.heatJ-p.advectiveJ;
+    assert.notEqual(p.diffusiveJ,0);
+    assert.throws(check,/components/);
+  });
+}
+
 test("opposing return shifts cannot converge on zone watts alone or reuse a previous clock",()=>{
   const {hvac,ventilation} = pair();
   const before = returnTransfers(hvac,ventilation,duration);

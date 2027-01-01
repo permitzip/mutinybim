@@ -150,15 +150,16 @@ export function branchBalances(measured,applied,ventilation,durationS,withReturn
       if (!(Math.abs(record.massKg/durationS-expected)<=Math.max(1e-9,Math.abs(expected)*1e-4))) {
         throw Error("Check each measured terminal mass against its air loop.");
       }
-      if (withReturn) {
-        const {massKg,temperatureK,advectiveJ,diffusiveJ} = record;
-        if (!(Math.abs(advectiveJ+diffusiveJ-record.heatJ)<=1e-5) ||
-            (expected===0 && (massKg!==0 || advectiveJ!==0 || diffusiveJ!==0 || temperatureK!==null)) ||
-            (expected!==0 && p.kind==="supply" && !(massKg<0 &&
-              Math.abs(temperatureK-source.temperatureK)<=1e-5 &&
-              Math.abs(advectiveJ+sensibleHeatJ(massKg,temperatureK,specificHeatJkgK))<=1e-5))) {
-          throw Error("Check the measured supply and return heat components.");
-        }
+      // Laminar rooms omit the return adjustment, not the port meters.
+      // A wrong reference can hide inside an equal and opposite diffusion error.
+      const {massKg,temperatureK,advectiveJ,diffusiveJ} = record;
+      if (!(Math.abs(advectiveJ+diffusiveJ-record.heatJ)<=1e-5) ||
+          (expected===0 && (massKg!==0 || advectiveJ!==0 || diffusiveJ!==0 || temperatureK!==null)) ||
+          (expected!==0 && !(
+            (p.kind==="supply" ? massKg<0 && Math.abs(temperatureK-source.temperatureK)<=1e-5 :
+              massKg>0 && temperatureK>=260 && temperatureK<=340) &&
+            Math.abs(advectiveJ+sensibleHeatJ(massKg,temperatureK,specificHeatJkgK))<=1e-5))) {
+        throw Error("Check the measured supply and return heat components.");
       }
       return record.heatJ;
     });
