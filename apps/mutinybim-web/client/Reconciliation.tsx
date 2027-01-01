@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
-import type { BimElement, ReconcileChoice } from '@permitzip/bim-kernel'
+import { type BimElement, type ReconcileChoice, reconciliationDependencies } from '@permitzip/bim-kernel'
 import { readAnswer } from '@permitzip/bim-editor/contracts/read-answer'
 import { Button, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogContent, NativeSelect, Input, Badge } from '@permitzip/bim-ui'
 import type { ReviewComparisonSession } from './Reviews'
 
 const words = z.string()
 const sync = z.object({
+  tracking: z.enum(['unlinked', 'tracking', 'untracked']).optional(),
   head: z.number().nullable(), reviewed: z.object({ revision: z.number(), destinationRevision: z.number() }).nullable(),
   accepted: z.object({ earliest: z.number(), latest: z.number(), objects: z.number() }).nullable(),
   upstreamRevisions: z.number().nullable(), localRevisions: z.number().nullable(),
@@ -99,10 +100,22 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
         body: JSON.stringify({ source, revision: p.revision, destination: p.destination, expectedOrigin: p.upstream,
           markReviewed: true, choices: [] }) }), z.object({ reviewed: z.literal(true) }), 'save the review marker')
       const reviewed = { revision: p.upstream?.revision ?? p.revision, destinationRevision: p.destination }
-      const status = { ...p.sync, reviewed, localRevisions: 0,
+      const status = { ...p.sync, tracking: "tracking" as const, reviewed, localRevisions: 0,
         upstreamRevisions: p.sync.head == null ? null : Math.max(0, p.sync.head - Math.max(reviewed.revision, p.sync.accepted?.latest ?? 0)) }
       setData({ ...p, sync: status })
       if (options) setOptions({ sources: options.sources.map(m => m.id === (p.upstream?.modelId ?? source) ? { ...m, sync: status } : m) })
+    } catch (e) { setError(message(e)); setReady(false) } finally { setBusy(false) }
+  }
+  async function stopTracking(p: Preview) {
+    setBusy(true)
+    setError('')
+    try {
+      const tracked = p.upstream?.modelId ?? source
+      await readAnswer(fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source: tracked, destination: p.destination, unlink: true }) }),
+        z.object({ unlinked: z.literal(true) }), 'stop tracking this source')
+      setData({ ...p, sync: { ...p.sync, tracking: 'unlinked', reviewed: null, upstreamRevisions: null, localRevisions: null } })
+      if (options) setOptions({ sources: options.sources.map(m => m.id === tracked ? { ...m, sync: undefined } : m) })
     } catch (e) { setError(message(e)); setReady(false) } finally { setBusy(false) }
   }
   function choose(c: ReconcileChoice) {
@@ -111,17 +124,12 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
   }
   function dependencies() {
     if (!data) return
-    const byId = new Map(data.rows.map(r => [r.id, r]))
-    const next = new Map(choices)
-    const queue = new Set([...next.values()].filter(c => c.action === 'adopt').map(c => c.id))
-    for (const id of queue) for (const dep of byId.get(id)?.dependencies ?? []) {
-      const r = byId.get(dep)
-      if (!r || r.state === 'accepted' || r.state === 'local edits' || next.has(dep) || r.blocked || r.state === 'ambiguous' || r.state === 'conflict') continue
-      next.set(dep, { id: dep, action: r.target ? 'keep' : 'adopt' })
-      if (!r.target) queue.add(dep)
-    }
-    setChoices(next)
-    setReady(false)
+    try {
+      const expanded = reconciliationDependencies(data.rows, [...choices.values()])
+      setChoices(new Map(expanded.map(c => [c.id, c])))
+      setError('')
+      setReady(false)
+    } catch (e) { setError(message(e)) }
   }
   function compare(p: Preview) {
     setShowing(true)
@@ -161,7 +169,9 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
             {!!data.sync.upstreamRevisions && <Badge>{data.sync.upstreamRevisions} newer upstream</Badge>}
             {(!data.sync.reviewed || (data.upstream?.revision ?? data.revision) >= data.sync.reviewed.revision &&
               ((data.upstream?.revision ?? data.revision) !== data.sync.reviewed.revision || data.destination !== data.sync.reviewed.destinationRevision)) &&
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => void markReviewed(data)}>Mark reviewed for me</Button>}
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void markReviewed(data)}>{data.sync.tracking === 'unlinked' ? 'Resume tracking and mark reviewed' : 'Mark reviewed for me'}</Button>}
+            {data.sync.tracking === 'tracking' && <Button variant="outline" size="sm" onClick={() => void stopTracking(data)}>Stop tracking for me</Button>}
+            {data.sync.tracking === 'unlinked' && <span>Updates hidden for you. Accepted matches and access are unchanged.</span>}
             <span>Marking reviewed leaves object decisions open.</span>
           </div>
           {data.upstream && <p role="status">Fork snapshot r0 tracks upstream r{data.upstream.revision}. Later snapshots of the same source reuse reviewed matches.</p>}
@@ -198,7 +208,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Button variant="outline" onClick={dependencies}>Include dependencies</Button>
-            <span>Keep matched dependencies and adopt new ones. Resolve conflicts separately.</span>
+            <span>Keep matches and adopt new dependencies. Review updated, ambiguous and conflicting dependencies separately.</span>
           </div>
           {ready && <div className="text-sm" role="status">{data.records.length} {data.records.length === 1 ? 'object' : 'objects'} {canStage ? 'to stage' : 'in selection'}
             {!!data.missing.length && <p>Resolve dependencies first · {data.missing.join(', ')}</p>}

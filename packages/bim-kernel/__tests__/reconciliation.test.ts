@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, asRevision, DEFAULT_SETTINGS, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
+import { asElementId, asRevision, DEFAULT_SETTINGS, reconciliationDependencies, planReconciliationSelection, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
 
 function item(kind: string, id: string, fields: object): BimElement {
   return { kind, id: asElementId(id), version: 1, authoredRev: {}, ...fields } as BimElement;
@@ -192,4 +192,18 @@ test("selective acceptance on Main reports a range only for accessible sources",
   expect(reconciliationBaselines(final, ["source"]).get("source")).toEqual({ earliest: 1, latest: 4, objects: 2 });
   expect(reconciliationBaselines(final, ["unrelated"]).size).toBe(0);
   expect(reconciliationBaselines(local, ["source"]).size).toBe(0);
+});
+
+test("expansion respects explicit decisions and leaves ambiguous or updated dependencies unresolved", () => {
+  const request = { choices: [adopt("access")], includeDependencies: true };
+  const expand = (destination: ModelState, choices = request.choices) =>
+    planReconciliationSelection(destination, source, { ...request, choices });
+  expect(expand(local)).toMatchObject({ missing: [], rows: [{ action: "keep" }, { action: "adopt" }] });
+  expect(expand(local, [...request.choices, { id: "survey", action: "defer" }]).missing).toContain("survey");
+  expect(expand(design("other", [wall("one"), wall("two")])).missing).toContain("survey");
+  const old = planReconciliation(local, design("source", [wall("survey", 60)], 0), [adopt("survey")]);
+  expect(expand(design("destination", [old.writes[0]!.record!])).missing).toContain("survey");
+  const row = (id: string, ...dependencies: string[]) => ({ id, dependencies, state: "new", blocked: false });
+  expect(reconciliationDependencies([row("a", "b"), row("b", "a", "c"), row("c", "d"), { ...row("d"), blocked: true }],
+    [adopt("a")])).toEqual([adopt("a"), adopt("b"), adopt("c")]);
 });

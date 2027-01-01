@@ -6120,6 +6120,8 @@ export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_on
 /** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
 export interface ReconciliationRequest {
   readonly markReviewed?: boolean;
+  readonly unlink?: boolean;
+  readonly includeDependencies?: boolean;
   readonly source: string;
   readonly revision?: number;
   readonly destination?: number;

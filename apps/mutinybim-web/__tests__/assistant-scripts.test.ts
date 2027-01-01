@@ -4785,3 +4785,26 @@ test("headless reconciliation pins both models and stages only an approved desti
     await other.close();
   }
 }, 180_000);
+
+test("headless reconciliation unlink and resume each require a fresh personal preview", async () => {
+  const owner = await signUp("tracking@example.test", "Reviewer");
+  const source = await makeModel(owner, "Reference");
+  const model_id = await makeModel(owner, "Destination");
+  const client = await connect(await signInAssistant(owner), () => "accept");
+  const script = { key: "host.reconciliation", version: "1" };
+  const preview = (who: Client, request: Body) => call(who, "bim_run_script", { model_id, script, values: request });
+  try {
+    const marker = await preview(client, { source, revision: 0, destination: 0, markReviewed: true });
+    expect(await call(client, "bim_apply_output", (marker.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    const unlink = await preview(client, { source, destination: 0, unlink: true });
+    expect(unlink).toMatchObject({ status: "previewed", nothing_changed: true });
+    expect(await preview(client, { updates: true })).toMatchObject({ updates: { sources: [{ id: source }] } });
+    const stopArgs = (unlink.apply_with as { args: Body }).args;
+    expect(await call(client, "bim_apply_output", stopArgs)).toMatchObject({ status: "saved", unlinked: true, models_unchanged: true });
+    expect(await call(client, "bim_apply_output", stopArgs)).toMatchObject({ status: "refused" });
+    expect(await preview(client, { updates: true })).toMatchObject({ updates: { sources: [] } });
+    const resume = await preview(client, { source, revision: 0, destination: 0, markReviewed: true });
+    expect(await call(client, "bim_apply_output", (resume.apply_with as { args: Body }).args)).toMatchObject({ status: "saved", reviewed: 0 });
+    expect(await preview(client, { updates: true })).toMatchObject({ updates: { sources: [{ id: source, sync: { tracking: "tracking" } }] } });
+  } finally { await client.close(); }
+}, 60_000);
