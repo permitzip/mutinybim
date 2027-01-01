@@ -3,9 +3,9 @@ import '@testing-library/jest-dom'
 import { createElement } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ConnectionStatusChip } from '../src/editor/connection-status/ConnectionStatusChip'
-import { editAccess } from '../src/editor/edit-access'
+import { editAccess, editAccessMark } from '../src/editor/edit-access'
 import { ModelSession } from '../src/editor/model-session'
-import { AWAITING_WRITE_ACCESS, MODEL_VIEW_ONLY } from '../src/editor/operator-messages'
+import { AWAITING_WRITE_ACCESS, MODEL_VIEW_ONLY, connectionProblem } from '../src/editor/operator-messages'
 
 const open = { status: 'live', model: true, problem: null, live: true, requireWriteGrant: false, editPaused: null } as const
 
@@ -55,4 +55,22 @@ test('the chip says who can let them edit, and offers no retry that would not he
   expect(screen.queryByTestId('connection-status-retry')).not.toBeInTheDocument()
   view.rerender(chip(MODEL_VIEW_ONLY, 'offline'))
   expect(screen.getByTestId('connection-status-retry')).toBeInTheDocument()
+})
+
+test('the editor root says edit, view or waiting, and view only once the server said so (#3500)', () => {
+  const mark = (input: Parameters<typeof editAccess>[0]) => editAccessMark({ ...input, ...editAccess(input) })
+  expect(mark(open)).toBe('edit')
+  expect(mark({ ...open, editPaused: MODEL_VIEW_ONLY })).toBe('view')
+  const viewer = { ...open, editPaused: MODEL_VIEW_ONLY }
+  expect(mark({ ...open, status: 'denied' })).toBe('waiting')
+  expect(mark({ ...open, problem: connectionProblem('no_access') })).toBe('waiting')
+  expect(mark({ ...viewer, problem: connectionProblem('no_access') })).toBe('waiting')
+  expect(mark({ ...viewer, status: 'offline' })).toBe('waiting')
+  expect(mark({ ...viewer, status: 'connecting' })).toBe('waiting')
+  expect(mark({ ...viewer, model: false })).toBe('waiting')
+  expect(mark({ ...viewer, live: false })).toBe('waiting')
+  // Still connecting, or a host that waits for a write grant: not yet either answer.
+  expect(mark({ ...open, model: false })).toBe('waiting')
+  expect(mark({ ...open, live: false, requireWriteGrant: true })).toBe('waiting')
+  expect(mark({ ...open, status: 'read_only' })).toBe('waiting')
 })

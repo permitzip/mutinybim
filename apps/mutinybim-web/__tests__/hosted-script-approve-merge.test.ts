@@ -134,6 +134,12 @@ describe("HostedMerges approval-gated script branch merge execution (#850)", () 
       await expect(env.merges.approveAndMergeForAgent(revocableLogin, revocablePlan.pin)).rejects.toThrow(/isn't available/i);
       expect((await env.host.main.sequencer.head()).revision).toBe(mainBefore);
 
+      // The decision covers both what lands and whether the host records an approval.
+      for (const field of ["publicDeterminationsOnly", "recordsApproval"] as const) {
+        await expect(env.merges.approveAndMergeForAgent(login, { ...planned.pin, [field]: !planned.pin[field] })).rejects.toThrow(/changed/i);
+        expect((await env.host.main.sequencer.head()).revision).toBe(mainBefore);
+      }
+
       // Authorized owner executes after approval -> Main advances, branch marked merged, durable receipt persisted.
       const outcome = await env.merges.approveAndMergeForAgent(login, planned.pin, "Approved via script");
       expect(outcome).toMatchObject({

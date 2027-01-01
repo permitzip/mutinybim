@@ -3098,7 +3098,7 @@ Search phrases: point cloud viewer, show scan in 3D, registered scan, read point
 import { building, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report",
+  kind: "layout",
   reads: { pointClouds: ["showcase-scan"] },
   parameters: {},
   run(ctx) {
@@ -6895,10 +6895,10 @@ export default defineScript({
 
 ## building.resizeOpening
 
-Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice.
+Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice. A plain opening may grow into others in its wall when `combineWith` names them (an id or ids): each keeps its own record and the wall is cut once (example `combine-openings`).
 
 ```ts
-resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void
+resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure; readonly combineWith?: string | readonly string[] }): void
 ```
 
 Topics: set_opening_size, resize opening, architecture
@@ -8158,13 +8158,13 @@ export default defineScript({
 
 ## building.wallOpening
 
-A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's base, or above its level with `sillFrom: "level"`; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). **`pastTop: true` lets it run past the wall's top**, for a sleeve centred on the wall's head: its size and place stay as given and only the wall that is there is cut. Its bottom still has to be in the wall, the answer says the top edge is cut, and `envelope-opening-past-top` keeps that as a warning. **`combine: "name"` lets openings that share the name overlap** (a sleeve that breaks into a louver opening): each keeps its own id, size and mark, and the wall is cut once. One that would lie wholly inside another is refused. For openings already in the wall, set the same two on them: `ctx.edit({ type: "set_element_values", elementIds: [id], values: { "opening.combine": "name" } })`, or `"opening.past_top": true`. Example `wall-head-sleeve`. It can run the full width of a wall over a door's head. Where a door or window is, it is refused, because it would cut away the wall that holds it, and the answer says where it does fit. To run a pocket past a door, cut `building.wallRecess` around the whole of it (example `door-in-recess`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id. A jamb may lie right on either end of the wall (example `openings-at-wall-ends`); past the end by more than 0.5 mm is refused.
+A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's base, or above its level with `sillFrom: "level"`; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). **`pastTop: true` lets it run past the wall's top**, for a sleeve centred on the wall's head: its size and place stay as given and only the wall that is there is cut. Its bottom still has to be in the wall, the answer says the top edge is cut, and `envelope-opening-past-top` keeps that as a warning. **`combine: "name"` lets openings that share the name overlap** (a sleeve that breaks into a louver opening): each keeps its own id, size and mark, and the wall is cut once. One that would lie wholly inside another is refused. **To run into an opening that is already there, such as after the wall was raised, name it: `combineWith: id` (or ids)** gives it the shared name and changes nothing else about it; a door, a window, one in another wall, one this doesn't reach or one either would cover whole is refused with nothing changed (example `combine-openings`). For the rest already in the wall, set the same two on them: `ctx.edit({ type: "set_element_values", elementIds: [id], values: { "opening.combine": "name" } })`, or `"opening.past_top": true`. Example `wall-head-sleeve`. It can run the full width of a wall over a door's head. Where a door or window is, it is refused, because it would cut away the wall that holds it, and the answer says where it does fit. To run a pocket past a door, cut `building.wallRecess` around the whole of it (example `door-in-recess`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id. A jamb may lie right on either end of the wall (example `openings-at-wall-ends`); past the end by more than 0.5 mm is refused.
 
 ```ts
 wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
 ```
 
-Topics: opening at wall end, jamb at wall end, wall head, sleeve at top of wall, past the top of the wall, pastTop, opening.past_top, overlapping openings, combine openings, opening.combine, round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, louver opening, wall cap, opening too small, beam pocket, girder pocket, architecture, coordination
+Topics: opening at wall end, jamb at wall end, wall head, sleeve at top of wall, past the top of the wall, pastTop, opening.past_top, overlapping openings, combine openings, combineWith, merge openings, raised wall, opening.combine, round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, louver opening, wall cap, opening too small, beam pocket, girder pocket, architecture, coordination
 
 <details><summary>Example script</summary>
 

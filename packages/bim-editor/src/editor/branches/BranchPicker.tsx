@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { branchCreator, branchNameMatchesReviewRules, type BranchRef } from '@permitzip/bim-kernel'
+import { branchPatternsText } from './branch-patterns'
 import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
 import { Badge } from '@permitzip/bim-ui'
 import CheckIcon from 'lucide-react/icons/check'
@@ -83,7 +84,7 @@ export function reviewRuleWords(state: BranchListState, current: BranchRef | nul
       ? 'Reviews for this branch submit and update automatically. Merge checks still apply.'
       : null
   }
-  const names = (list: readonly string[]) => list.slice(0, 3).join(', ') + (list.length > 3 ? ` +${list.length - 3} more` : '')
+  const names = (list: readonly string[]) => branchPatternsText(list.slice(0, 3)) + (list.length > 3 ? ` +${list.length - 3} more` : '')
   const create = state.reviewRules?.autoCreateBranches
   return [
     create && (create.length ? `Automatic creation and reconciliation for ${names(create)}.` : 'Ask before creating a branch.'),

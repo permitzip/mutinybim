@@ -15,6 +15,7 @@ import {
   paramValue,
   elementValues,
   elementsById,
+  recordsOfKinds,
   evaluateEquipmentSchedule,
   evaluateRoutingZones,
   partitionKey,
@@ -765,13 +766,22 @@ function openEnd(model: ModelState, segmentId: string, end: "start" | "end"): st
 
 export function queryElements(model: ModelState, query: ElementQuery): { readonly revision: number; readonly total: number; readonly rows: readonly ElementRow[] } {
   const kinds = query.kinds ? new Set<string>(query.kinds) : null;
-  const candidates = query.ids ? elementsById(model.elements, new Set(query.ids)) : elementValues(model.elements);
+  // A single kind uses the existing per-chunk index. Mixed kinds keep the linear walk
+  // in model order, without merging and sorting a potentially large set of matches.
+  const candidates = query.ids ? elementsById(model.elements, new Set(query.ids))
+    : kinds?.size === 1 ? recordsOfKinds(model.elements, [...kinds]) : elementValues(model.elements);
+  const filterArea = query.level || query.zone || query.discipline;
   const limit = Math.min(Math.max(query.limit ?? 50, 1), 500);
   const matches: ElementRow[] = [];
   let total = 0;
   for (const el of candidates) {
     if (!isLiveElement(el)) continue;
     if (kinds && !kinds.has(el.kind)) continue;
+    // Once the page is full, only a scoped count needs the remaining partitions.
+    if (!filterArea && matches.length >= limit) {
+      total += 1;
+      continue;
+    }
     const p = readPartition(el, model.elements);
     if (query.level && p.level !== query.level) continue;
     if (query.zone && p.zone !== query.zone) continue;

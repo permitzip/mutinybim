@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+import { executeCommand, withUpgradePolicy, type Command } from "@permitzip/bim-kernel";
 import { starterModel } from "@permitzip/bim-mcp/local";
 import { InMemoryBranchHost, type InMemoryHostSnapshot } from "@permitzip/bim-sync";
 import { runMutiny, type MutinyIo } from "../src/cli";
@@ -61,4 +62,34 @@ test("file reconciliation refuses stale pins, duplicate choices, remote scope an
   expect(await run(request, "--main")).toBe(1);
   expect(errors.at(-1)).toMatch(/one model/);
   expect(files.size).toBe(2);
+}, 60_000);
+
+test("headless dependency expansion leaves a continuous wall over a split facade for review", async () => {
+  const { run, answers, files } = fixture();
+  const panel = (elementId: string, start: number, end: number): Command => ({
+    type: "create_element", kind: "wall", elementId, levelId: "level-1", size: { thicknessMm: 200, heightMm: 3000 },
+    placement: { kind: "line", start: { x: start, y: 0 }, end: { x: end, y: 0 } },
+  });
+  const seed = (id: string, ...commands: Command[]) => {
+    let model = starterModel(id);
+    for (const command of commands) {
+      const result = withUpgradePolicy(() => true, () => executeCommand(model, command));
+      if (!result.ok) throw Error(result.error.message);
+      model = result.model;
+    }
+    files.set(id, new TextEncoder().encode(modelFileText(model)));
+  };
+  seed("local", panel("left", 0, 6000), panel("right", 6000, 12000));
+  seed("survey", panel("facade", 0, 12000), { type: "create_hosted", kind: "opening", openingType: "door",
+    elementId: "entry", hostId: "facade", s: 1500, side: 1, size: { widthMm: 900, heightMm: 2100 } });
+  const selection = { ...request, includeDependencies: true, "adopt.entry": true, kind: "wall" };
+  expect(await run(selection, "--apply", "--out", "review")).toBe(1);
+  expect(JSON.parse(answers[0]!)).toMatchObject({ status: "refused", missing: ["facade"],
+    rows: [{ state: "ambiguous", candidates: ["left", "right"], warning: expect.stringContaining("openings") }] });
+  expect(files.has("review")).toBe(false);
+  expect(await run({ ...selection, "keep.facade": "left" })).toBe(0);
+  expect(JSON.parse(answers[1]!)).toMatchObject({ status: "previewed", missing: [], rows: [{ action: "keep", target: "left" }] });
+  expect(await run({ ...selection, kind: "opening", "adopt.facade": false })).toBe(0);
+  expect(JSON.parse(answers[2]!)).toMatchObject({ status: "previewed", rows: [{ id: "entry" }],
+    warningCount: 1, warnings: [{ id: "facade", warning: expect.stringContaining("openings") }] });
 }, 60_000);

@@ -2,6 +2,9 @@
 import { sha384Digest } from "@permitzip/bim-authorship";
 import { designFields } from "../elements/design-fields";
 import { topTieRow, tiedHeightMm } from "../placement/top-tie";
+import { cross, distance, dot, sub, unit } from "../geometry";
+import { boxOf } from "../spaces/space-geometry";
+import { cellRange } from "../spaces/cell-range";
 import { canonicalJson } from "../canonical";
 import { withModelStatePacks } from "../packs/scope";
 import { surfaceFaceRow } from "../surfaces/faces";
@@ -93,7 +96,36 @@ function buckets(s: Signature, search: boolean) {
     for (let i = -radius; i <= radius; i++) for (let j = -radius; j <= radius; j++)
       keys.push(Math.floor(s.center.x / 1000) + i + "/" + (Math.floor(s.center.y / 1000) + j));
   }
+  // A long host can share a face with several walls nowhere near its midpoint.
+  // Oversized boxes use the same crowded-bucket limit as the normal index.
+  const w = s.el;
+  if (w.kind === "wall" && w.thickness > 0 && s.length && w.start && w.end) {
+    const cells = cellRange(boxOf([w.start, w.end]), 4000, w.thickness / 2);
+    keys.push(search ? "large" : "all");
+    if (cells.count > 128) keys.push(search ? "all" : "large");
+    else for (let x = cells.x0; x <= cells.x1; x++) for (let y = cells.y0; y <= cells.y1; y++) keys.push("span/" + x + "/" + y);
+  }
   return keys.map(k => s.el.kind + "/" + k);
+}
+
+/** Find a shared finish plane or a thinner wall within a thicker one. Opposing faces only
+ * touch, as with a separate lining.
+ * Reusing a host with a different axis, station origin or thickness could move its devices. */
+function wallOverlap(a: Signature, b: Signature) {
+  const w = a.el, v = b.el;
+  if (w.kind !== "wall" || v.kind !== "wall" || !a.length || !b.length || !(w.thickness > 0 && v.thickness > 0) ||
+    !w.start || !w.end || !v.start || !v.end || (a.context[0] && b.context[0] && a.context[0] !== b.context[0])) return;
+  const av = a.vertical, bv = b.vertical;
+  if (av && bv && ((av.height && av.base + av.height <= bv.base) || (bv.height && bv.base + bv.height <= av.base))) return;
+  const tolerance = 0.5;
+  const axis = unit(sub(w.end, w.start)), start = sub(v.start, w.start), end = sub(v.end, w.start);
+  const offset = cross(axis, start);
+  if (Math.abs(offset - cross(axis, end)) > tolerance ||
+    Math.abs(offset) > Math.abs(w.thickness - v.thickness) / 2 + tolerance) return;
+  const first = dot(axis, start), last = dot(axis, end);
+  if (Math.min(a.length, Math.max(first, last)) - Math.max(0, Math.min(first, last)) <= tolerance) return;
+  return distance(w.start, v.start) <= tolerance && distance(w.end, v.end) <= tolerance &&
+    Math.abs(w.thickness - v.thickness) <= tolerance ? "same" : "review";
 }
 
 function evidence(a: Signature, b: Signature) {
@@ -123,7 +155,7 @@ function evidence(a: Signature, b: Signature) {
 }
 
 /** Index candidates once. Equal evidence and competing sources require an explicit choice. */
-export function reconciliationCandidates(local: readonly BimElement[], incoming: readonly BimElement[]) {
+function findCandidates(local: readonly BimElement[], incoming: readonly BimElement[]) {
   const targets = new Map(local.map(el => [String(el.id), el]));
   const sources = new Map(incoming.map(el => [String(el.id), el]));
   const index = new Map<string, Signature[]>();
@@ -145,15 +177,25 @@ export function reconciliationCandidates(local: readonly BimElement[], incoming:
       if (group && group.length > 128) crowded = true;
       else for (const item of group ?? []) nearby.add(item);
     }
-    const candidates = [...nearby].map(other => ({ id: other.el.id, score: evidence(s, other) }))
-      .filter(c => c.score > 0).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 8);
+    const scored = [...nearby].map(other => {
+      const overlap = wallOverlap(s, other);
+      return { id: other.el.id, overlap, score: Math.max(overlap ? 1 : 0, evidence(s, other)) };
+    });
+    const overlaps = scored.filter(c => c.overlap);
+    const candidates = scored.filter(c => c.score > 0).sort((a, b) =>
+      Number(!!b.overlap) - Number(!!a.overlap) || b.score - a.score || a.id.localeCompare(b.id)).slice(0, 8);
     const best = candidates[0];
-    const target = !crowded && best && best.score >= 5 && best.score > (candidates[1]?.score ?? 0) + 1 ? best.id : undefined;
+    const review = overlaps.length > 1 || best?.overlap === "review";
+    const target = !review && !crowded && best && best.score >= 5 && best.score > (candidates[1]?.score ?? 0) + 1 ? best.id : undefined;
     if (target && claimed.has(target)) collisions.add(target);
     if (target) claimed.add(target);
-    return { id: el.id, label: s.name, candidates: candidates.map(c => c.id), crowded, target };
+    return { id: el.id, label: s.name, candidates: candidates.map(c => c.id), crowded, target, overlap: !!overlaps.length };
   });
   return matches.map(m => ({ ...m, target: m.target && !collisions.has(m.target) ? m.target : undefined }));
+}
+
+export function reconciliationCandidates(local: readonly BimElement[], incoming: readonly BimElement[]) {
+  return findCandidates(local, incoming).map(({ id, label, candidates, crowded, target }) => ({ id, label, candidates, crowded, target }));
 }
 
 // Only rewrite identifier slots. A label, text or parameter equal to an id is still text.
@@ -280,7 +322,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const here = local.elements[original.id];
     if (isLiveElement(here)) mapped.set(original.id, here);
   }
-  const candidates = reconciliationCandidates(current, objects);
+  const candidates = findCandidates(current, objects);
   const ids = new Map<ElementId, ElementId>();
   const assetNames = new Map<ElementId, string>();
   const peers = new Map<string, Set<ElementId>>();
@@ -355,6 +397,8 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
         : legacyRoute ? "Previous connection history is unknown. Verify both endpoints before keeping local routing."
         : connectionsChanged ? "Upstream connections changed. Resolve the route locally and keep it, or defer."
         : connectionsEdited ? "Local connections changed. Check the affected route before adopting."
+        : !base && match.overlap && (!match.target || selected === null)
+          ? "Walls overlap. A new wall may cover openings. Check the host and mounted devices before adopting."
         : undefined,
       caution: /superseded|owner.?s? (?:concept|changes)/i.test(title) ? "Reference drawing. Confirm design authority." : undefined };
   });
