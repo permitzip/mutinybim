@@ -2,8 +2,8 @@
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { viewModelLevel, type ModelState } from '@permitzip/bim-kernel'
-import { ceilingRibbonCommand, ceilingToolReason, DEFAULT_CEILING_SETTINGS, parseCeilingSettings, type CeilingToolSettings, type ParsedCeilingSettings } from './ceiling-tool'
+import { unitSystemOf, viewModelLevel, type ModelState } from '@permitzip/bim-kernel'
+import { ceilingRibbonCommand, ceilingSettingsIn, ceilingToolReason, parseCeilingSettings, startingCeilingSettings, type CeilingToolSettings, type ParsedCeilingSettings } from './ceiling-tool'
 
 const CeilingToolBar = dynamic(() => import('./CeilingToolBar').then((m) => m.CeilingToolBar), { ssr: false })
 
@@ -38,7 +38,10 @@ export interface CeilingCanvasTool {
  */
 export function useCeilingTool({ model, openView, editBlocked, onStart }: Options) {
   const [active, setActive] = useState(false)
-  const [settings, setSettings] = useState<CeilingToolSettings>(DEFAULT_CEILING_SETTINGS)
+  const units = unitSystemOf(model)
+  const [typed, setSettings] = useState<CeilingToolSettings>(() => startingCeilingSettings(units))
+  // The model can arrive, or change its units, after the tool is mounted.
+  const settings = useMemo(() => ceilingSettingsIn(typed, units), [typed, units])
   const [last, setLast] = useState<{ readonly ok: boolean; readonly message: string } | null>(null)
   const ceilingPlanOpen = openView?.viewType === 'ceiling_plan'
   const levelId = useMemo(() => (model && openView && ceilingPlanOpen ? (viewModelLevel(model, openView.props?.level, openView.props?.levelElevationMm)?.id ?? null) : null), [model, openView, ceilingPlanOpen])

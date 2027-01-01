@@ -246,7 +246,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
 | Calculation sheets | 70 |
-| Calculations | 87 |
+| Calculations | 88 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -254,7 +254,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Element classes | 54 |
 | Element completion on drawing | 1 |
 | Element kinds | 3 |
-| Export formats | 1 |
+| Export formats | 2 |
 | Field providers | 4 |
 | Field resolvers | 4 |
 | Graphics profiles | 1 |
@@ -265,7 +265,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Materials | 12 |
 | Measure rules | 9 |
 | Network adapters | 1 |
-| Pack reads | 4 |
+| Pack reads | 5 |
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |

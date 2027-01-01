@@ -537,6 +537,10 @@ test("hands swing further and faster at a run than at a walk", () => {
   const walk = swings(3.2), run = swings(9.6), calm = swings(9.6, true);
   expect(run.reach).toBeGreaterThan(2 * walk.reach);
   expect(run.turns).toBeGreaterThan(walk.turns);
+  // Outside a game people walk and sprint slower. A sprint still swings as a run does, and a walk more calmly than a hurried one.
+  const sprint = swings(5.8), stroll = swings(1.6);
+  expect(sprint.reach).toBeGreaterThan(2 * stroll.reach);
+  expect(stroll.turns).toBeLessThan(walk.turns);
   expect(calm.reach).toBeCloseTo(walk.reach, 3);
 });
 

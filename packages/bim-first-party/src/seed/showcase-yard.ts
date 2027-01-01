@@ -35,7 +35,7 @@ const WAYS = {
   short: [[20_000, 4000], [27_000, 4000], [27_000, 24_000], [4200, 24_000], [4200, 4000], [20_000, 4000]],
   long: [[27_000, 4000], [40_000, 4000], [40_000, 24_000], [27_000, 24_000]],
 } as const satisfies Record<string, Way>;
-/** Walkers keep to a walk, 3.2 m/s, so either machine beats them round. Nobody runs, flies, or gets over a barrier. A view with a body of its own also starts the walk as it opens. */
+/** Walkers keep to a walk, which in a game is 3.2 m/s, so either machine beats them round. Nobody runs, flies, or gets over a barrier. A view with a body of its own also starts the walk as it opens. */
 const ON_FOOT: WalkProfile = { abilities: { sprint: false, fly: false, changeSpeed: false, jump: false, climb: false } };
 
 const inner = { front: 845, top: 2110 } as const;

@@ -440,14 +440,14 @@ export interface EditorReferencesPort {
    * by one say their file isn't loaded.
    */
   meshFile?(input: { readonly digest: string }, options?: EditorRequestOptions): Promise<EditorFileAnswer>
-  /** Absent: this host offers nobody, and whoever chose no avatar walks as the plain person. */
+  /** Absent: this host offers nobody, and whoever chose no avatar walks as a low-poly worker. */
   readonly walkPeople?: EditorWalkPeoplePort
 }
 
 /** The people a host offers to whoever walks (`FigureList.everyday`). Nothing is asked before a walk begins. */
 export interface EditorWalkPeoplePort {
   /**
-   * Without an id: who there are, `{ everyday: [id], figures: [{ id, name }] }`, where whoever chose nobody is one of
+   * Without an id: who there are, `{ everyday: [id], figures: [{ id, name, hands?, lowPoly? }] }`, where whoever chose nobody is one of
    * `everyday`. With one: `{ definition }`, that person's part type, or null when they aren't offered.
    */
   read(input: { readonly id?: string }, options: EditorRequestOptions): Promise<EditorDataAnswer>

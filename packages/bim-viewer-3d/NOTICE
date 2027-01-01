@@ -1,0 +1,29 @@
+The movement of the low-poly workers (src/walk-person-moves.generated.ts), from the
+Microsoft Rocketbox Avatar Library
+  Copyright (c) 2020 Microsoft. Licensed under the MIT License:
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+  Source: https://github.com/microsoft/Microsoft-Rocketbox
+  Changed by tools/characters/person.ts: the joints' turns are fitted to the low-poly workers' own joints.
+
+Low-poly workers by Quaternius (src/walk-low-poly.generated.ts)
+  "Worker", Ultimate Modular Men: https://poly.pizza/m/Yg2bQZO6Hj, CC0 1.0
+  "Worker", Ultimate Modular Women, of which only the head is used:
+  https://poly.pizza/m/E8079Ahx7k. That page says CC BY 3.0
+  (https://creativecommons.org/licenses/by/3.0/), and the creator's own page for
+  the set, https://quaternius.com/packs/ultimatemodularwomen.html, says CC0.
+  Changed by tools/characters/low-poly.ts: fewer joints, other colors, half-closed
+  hands, stiff boots, and the woman's head on the man's body.

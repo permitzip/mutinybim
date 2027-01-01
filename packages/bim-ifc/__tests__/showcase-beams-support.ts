@@ -31,7 +31,9 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(deck.map(b => b.id).sort()).toEqual(["s658-b1", "s658-b2", "s658-b3", "s658-b4", "s658-b5", "s658-g1", "s658-g2"]);
   const shearPlate = level.filter((b) => b.groupId === "group-s545-shear-plate");
   expect(shearPlate.map((b) => b.id)).toEqual(["s545-beam"]);
-  const studyBeams = [...shearPlate, ...deck, ...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
+  const steelFrame = level.filter((b) => b.groupId === "group-s546-steel-frame");
+  expect(steelFrame.map((b) => b.id).sort()).toEqual(["b00", "b01", "b10", "b11", "f0", "f1", "g0", "g1", "g2"].map((id) => `s546-${id}`));
+  const studyBeams = [...shearPlate, ...steelFrame, ...deck, ...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
   for (const beam of studyBeams) expect(beam.classId).toBe("struct.beam_steel");
   // S-602 uses material-tagged rectangular beams without catalogue sections.
   // They must keep their geometry without inflating the classified steel count.
