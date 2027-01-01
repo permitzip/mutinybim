@@ -131,6 +131,22 @@ describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
     // The 16 in. is for unfaced glass fiber alone.
     expect((await state({ kind: "batts", batts: { ...batts, product: "mineral_wool", heightIn: 12 } })).status).toEqual(["blocked"]);
   });
+  it("checks the full stud depth at both ceilings even when they share a single block", async () => {
+    const m = await run(house, (ctx) => {
+      for (const height of [84, 85]) {
+        building.ceiling(ctx, { level: ids.l1!, outline: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)], height: inch(height) });
+      }
+    });
+    const ceilings = read(m).places.filter(p => p.kind === "dropped_ceiling");
+    expect(ceilings).toHaveLength(4);
+    const decisions = ceilings.map(p => ({ at: p.key, do: "block" as const, source: "detail 6/A-501" }));
+    const check = async (thicknessIn: number) => {
+      const material = { kind: "batts" as const, source: "test specification", batts: { ...batts, product: "unfaced_glass_fiber" as const, thicknessIn } };
+      return read(await restate(m, { decisions, material })).places.filter(p => p.kind === "dropped_ceiling").map(p => p.status);
+    };
+    expect(await check(3.5)).toEqual(Array(4).fill("input"));
+    expect(await check(5.5)).toEqual(Array(4).fill("blocked"));
+  });
   it("takes cellulose only with the test it was put in by", async () => {
     expect((await state({ kind: "cellulose" })).why).toEqual([expect.stringMatching(/no test is stated/)]);
     expect((await state({ kind: "cellulose", test: "SAMPLE test report 1" })).status).toEqual(["blocked"]);
