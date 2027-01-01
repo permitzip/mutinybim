@@ -5243,8 +5243,17 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const status = got.check.ok && one && !exportIssue && actionSupported ? "previewed" : "has_issues";
           const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
             got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, status === "previewed" ? "staged" : "unattempted") : undefined;
+          // Read access is not a write grant. A host may accept a new note without exposing old ones.
+          // Inspect only the outgoing commands, never the model's hidden records or the script source.
+          const warnPrivateWrite = !allowPriv && got.output.batches.some(batch =>
+            batch.commands.some(command => "privateNote" in command && command.privateNote !== undefined));
           const previewWarnings = (() => {
             const raw = [
+              ...(warnPrivateWrite ? [{
+                line: 1, rule: "provenance", code: "private_note_write",
+                message: "This script writes a private note while using a shared view. The model server may require owner access to save it, even after approval.",
+                next: "If the note is optional, omit privateNote and preview again. Keep internal text out of publicNote.",
+              }] : []),
               ...(got.placement?.warnings ?? []),
               ...nativeFirstSourceWarnings(resolved.script.source),
               ...(got.check.kind === "edits" && got.check.warnings ? got.check.warnings : []),

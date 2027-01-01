@@ -85,6 +85,26 @@ describe("a save sent by a client whose tool form is older than the server", () 
     await models.close();
   });
 
+  it("flags private note writes on a restricted preview without revealing the note or changing the edit", async () => {
+    const { session, branch } = await newBranch();
+    const note = script(`${attic} ctx.note({ publicNote: "Added the attic", privateNote: "sensitive internal text" });`);
+    const preview = (source: string) => session.call("bim_run_script", { ...branch, script: { source } });
+    const warning = expect.objectContaining({ code: "private_note_write" });
+    readsNotes = false;
+    const restricted = await preview(note);
+    expect(restricted.status).toBe("previewed");
+    expect(restricted.warnings).toEqual(expect.arrayContaining([warning]));
+    expect(restricted.apply_with).toBeDefined();
+    expect(JSON.stringify(restricted)).not.toContain("sensitive internal text");
+    const publicOnly = await preview(script(`${attic} ctx.note({ publicNote: "Added the attic" });`));
+    expect(publicOnly.status).toBe("previewed");
+    expect(publicOnly.warnings ?? []).not.toContainEqual(warning);
+    readsNotes = true;
+    const owner = await preview(note);
+    expect(owner.status).toBe("previewed");
+    expect(owner.warnings ?? []).not.toContainEqual(warning);
+  }, 120_000);
+
   it.each([
     ["true as text, then as a boolean", true, true], ["false as text, then as a boolean", false, true],
     ["true as a boolean, then as text", true, false], ["false as a boolean, then as text", false, false],
