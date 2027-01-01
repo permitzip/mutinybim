@@ -872,8 +872,8 @@ test("hosted project lookup separates assistant access, linked consent and exact
   const cookie = await signInWithHost({ skipModels: true });
   const script = { key: "host.model-access", version: "1" };
   const client = await assistant(cookie, null);
-  const read = async (projectId = PROJECT, model_id = "new") => JSON.parse(textOf(await client.callTool({
-    name: "bim_run_script", arguments: { model_id, script, values: { action: "linkedProjects", projectId } },
+  const read = async (projectId = PROJECT, model_id = "new", page?: number) => JSON.parse(textOf(await client.callTool({
+    name: "bim_run_script", arguments: { model_id, script, values: { action: "linkedProjects", projectId, page } },
   })));
   try {
     expect(await read()).toMatchObject({ status: "refused", message: "Confirm your email first." });
@@ -892,6 +892,21 @@ test("hosted project lookup separates assistant access, linked consent and exact
     expect((await read(VIEW_PROJECT)).modelAccess.hosts[0].models).toMatchObject([{ canEdit: false }]);
     expect((await read("9901")).modelAccess.hosts[0]).toMatchObject({ state: "ok", models: [] });
     expect(await read(PROJECT, "m-other")).toMatchObject({ status: "refused" });
+    const models = Array.from({ length: 42 }, (_, i) => ({
+      id: "sample-" + i, project_id: i === 0 ? VIEW_PROJECT : PROJECT, label: "Workshop " + (100 + i), can_edit: false,
+    }));
+    host.listPage = offset => ({
+      subject: host.subject, models: models.slice(offset, offset + 40), next_offset: offset === 0 ? 40 : null,
+    });
+    const first = (await read()).modelAccess.hosts[0];
+    expect(first.nextPage).toBe(2);
+    expect(first.models).toHaveLength(40);
+    const second = (await read(PROJECT, "new", first.nextPage)).modelAccess.hosts[0];
+    expect(second.nextPage).toBeNull();
+    expect(second.models).toHaveLength(1);
+    const labels = [...first.models, ...second.models].map(model => model.label).sort();
+    expect(labels).toEqual(models.slice(1).map(model => model.label));
+    delete host.listPage;
     host.listStatus = 503;
     expect((await read()).modelAccess.hosts[0]).toMatchObject({ state: "down", models: [] });
     host.listStatus = 200;
