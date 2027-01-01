@@ -7,7 +7,7 @@ import { beamVerticalDepthMm } from "./elements/beam-depth";
 import { beamPlanOutline, hasBeamEndCuts } from "./elements/beam-prism";
 import { beamDimensions } from "./elements/read";
 import { beamTopZ } from "./elements/member-section";
-import { paramValue, resolveGeometry } from "./parts";
+import { paramValue, resolveGeometry, type PartTypeDefinition } from "./parts";
 import { mountedGeometry } from "./part-mount";
 import { inspectPlanRings } from "./placement/plan-rings";
 import { readSlabEdgeThickenings } from "./placement/slab-edge-thickening";
@@ -26,7 +26,9 @@ import type { Beam, ModelState, ParamValue, PartInstance, Slab, Vec2 } from "./t
  * A support is a placed part that declares the run it carries
  * (`supportedRunId`, `set_run_support`), or any part named in `supportIds`.
  * Its rods are the vertical cylinders in its type's geometry no thicker than
- * `ROD_MAX_RADIUS_MM`; a type with none gives one point at its insertion.
+ * `ROD_MAX_RADIUS_MM`, or, in a type modeled from sketches, the round or square
+ * uprights as long as its `rod_length` (`supportRods`); a type with none gives
+ * one point at its insertion.
  * The structure above is the lowest slab whose outline holds the point and
  * whose underside, counting any thickened edge over the point, is at or above
  * the support's insertion height; a beam (its square-ended footprint) under
@@ -514,14 +516,42 @@ function beamTopAt(line: BeamLine, p: Vec2): number {
   return line.top.start + (line.top.end - line.top.start) * t;
 }
 
+/** The instance parameter that sets how long a support's rods are. */
+export const ROD_LENGTH_PARAM = "rod_length";
+
+/** One rod in the part's own frame, before rotation, mm. */
+export interface SupportRod {
+  readonly x: number;
+  readonly y: number;
+  readonly bottom: number;
+  readonly top: number;
+  readonly radius: number;
+}
+
+/**
+ * The upright rods of a support type at these values. A type modeled from sketches (as a script draws one) resolves
+ * to one box per solid, so its rods are the thin uprights exactly as long as its `rod_length`; without that parameter it has none here.
+ */
+export function supportRods(definition: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, mount?: PartInstance["mount"]): readonly SupportRod[] {
+  const length = definition.model && definition.instanceParams.some((p) => p.name === ROD_LENGTH_PARAM) ? paramValue(definition, values, ROD_LENGTH_PARAM) : undefined;
+  const rods: SupportRod[] = [];
+  for (const p of mountedGeometry(resolveGeometry(definition, values), mount)) {
+    if (p.kind === "cylinder" && p.axis === "z" && p.radius > 0 && p.radius <= ROD_MAX_RADIUS_MM) {
+      rods.push({ x: p.center[0], y: p.center[1], bottom: p.center[2] - p.height / 2, top: p.center[2] + p.height / 2, radius: p.radius });
+    } else if (typeof length === "number" && p.kind === "box" && Math.abs(p.size[2] - length) < 0.5 && p.size[0] > 0 && Math.abs(p.size[0] - p.size[1]) < 0.5 && p.size[0] <= 2 * ROD_MAX_RADIUS_MM) {
+      rods.push({ x: p.center[0], y: p.center[1], bottom: p.center[2] - length / 2, top: p.center[2] + length / 2, radius: p.size[0] / 2 });
+    }
+  }
+  return rods;
+}
+
 /** Rod positions in the part's own plan frame, before rotation. */
 function rodOffsets(model: ModelState, part: PartInstance): { readonly offsets: readonly Vec2[]; readonly source: "rod" | "insertion" } {
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return { offsets: [{ x: 0, y: 0 }], source: "insertion" };
   const seen = new Map<string, Vec2>();
-  for (const p of mountedGeometry(resolveGeometry(type.definition, part.values), part.mount)) {
-    if (p.kind !== "cylinder" || p.axis !== "z" || !(p.radius > 0) || p.radius > ROD_MAX_RADIUS_MM) continue;
-    const at = { x: round(p.center[0]), y: round(p.center[1]) };
+  for (const rod of supportRods(type.definition, part.values, part.mount)) {
+    const at = { x: round(rod.x), y: round(rod.y) };
     seen.set(`${at.x},${at.y}`, at);
   }
   const offsets = [...seen.values()].sort((a, b) => a.x - b.x || a.y - b.y);
