@@ -1226,6 +1226,17 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(withLimits(lost, { [P.maxImperviousPct]: 4.5, [P.minOpenSpacePct]: 95.5 }), false).found).not.toMatch(/impervious|open space/);
   });
 
+  it("leaves the cover open in survey coordinates, where a repaired space can measure less than the rooms in it", () => {
+    const far = (ring: readonly Vec2[]): Vec2[] => ring.map((p) => ({ x: p.x + 500_000_000, y: p.y + 4_000_000_000 })), ring = far(box([6_000, 3_000], [9_000, 9_000]));
+    const near = smallLot(zone("drive", SITE_LAYOUT_CLASS.pavementArea, [11_000, -3_000], [24_500, 9_000]), BELOW, slab("pit", [4_000, 0], [7_400, 4_800], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000], { offsetMm: 500 }),
+      { type: "create_space", spaces: [space("sp", ring)] }, room("r1", [6_000, 3_000], [7_600, 9_000]), room("r2", [7_400, 3_000], [9_000, 9_000]), { type: "make_spaces_from_rooms", roomIds: ["r1", "r2"] } as unknown as Command);
+    const moved = ["pit", "deck"].reduce((model, id) => store(model, id, (el) => ({ outline: far(el.outline), placement: { ...el.placement, outline: far(el.outline) } })), near);
+    const rooms = Object.fromEntries(["r1", "r2"].map((id) => { const el = moved.elements[id]; if (el?.kind !== "room") throw new Error(`no room ${id}`); return [id, { ...el, outline: far(el.outline), placement: { kind: "area", levelId: "L1", outline: far(el.outline), offsetMm: 300 } }]; }));
+    const placed = { ...moved, elements: Object.assign({ ...moved.elements }, rooms) };
+    const sound = withLimits(withBounds(withBounds(placed, "lot", far(box([-5_000, -5_000], [25_000, 10_000]))), "drive", far(box([11_000, -3_000], [24_500, 9_000]))), { [P.maxImperviousPct]: 40, [P.minOpenSpacePct]: 60 });
+    expect(outcome(sound).found).toBe("");
+    expect(outcome(withBounds(sound, "sp", ring.with(0, {} as Vec2))).found).not.toMatch(/impervious|open space/);
+  });
   it("counts a slab in use for every canopy that only goes because of it, also when there are too many to try", () => {
     const grid = (n: number, make: (x: number, y: number, i: number) => Command) => Array.from({ length: n * n }, (_, i) => make((i % n) * 1_500, Math.floor(i / n) * 1_500, i));
     const sound = smallLot(...Array.from({ length: 6 }, (_, i) => slab(`s${i}`, [0, i * 1_500 + 550], [23_000, i * 1_500 + 950], { offsetMm: -500 })), room("rm", [0, 0], [9_000, 9_000]),
@@ -1887,7 +1898,7 @@ it("updates an open easement schedule when a material over a slab in doubt can n
   }
 })));
 it("says that it reads everything that can be over a slab", () => {
-  expect([...SITE_LINT_READS]).toEqual(expect.arrayContaining([...withPackSet(SET, () => surfaceFaceKinds()), "component", "element_type", "service_catalog", "space_separator"]));
+  expect([...SITE_LINT_READS]).toEqual(expect.arrayContaining([...withPackSet(SET, () => surfaceFaceKinds()), "component", "element_type", "part_type", "service_catalog", "space_separator"]));
 });
 
 /** The slab "low" slopes up to the north-east. */
