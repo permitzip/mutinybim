@@ -55,6 +55,25 @@ export function pipeTurnAngles(kind: SystemKind | undefined, size: PipeSize | un
   });
 }
 
+/** The sharpest turn a family made to any angle takes when it states none. */
+const ADJUSTABLE_MAX_TURN_DEG = 90;
+
+/**
+ * The sharpest turn an adjustable elbow (`angles: "any"`) in force makes for this pipe and system, or null when no
+ * add-on here makes one. A run may then turn at any angle up to it, as well as at the fixed elbows' angles.
+ */
+export function pipeAdjustableTurnLimit(kind: SystemKind | undefined, size: PipeSize | undefined): number | null {
+  const key = `kernel.pipe_adjustable_turn#${kind ?? ""}|${size ? `${size.material}|${size.nominalMm}` : ""}`;
+  return activePackSet().memo(key, () => {
+    let most: number | null = null;
+    for (const f of fittingFamilies()) {
+      if (f.angles !== "any" || !turnFamilyFits(f, kind, size)) continue;
+      most = Math.max(most ?? 0, f.maxTurnDeg ?? ADJUSTABLE_MAX_TURN_DEG);
+    }
+    return most;
+  });
+}
+
 /** The first elbow family in force made for a turn of `angleDeg` on this pipe, or null. */
 export function pipeElbowForTurn(kind: SystemKind | undefined, size: PipeSize | undefined, angleDeg: number): FittingFamily | null {
   for (const f of fittingFamilies()) {

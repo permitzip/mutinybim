@@ -220,11 +220,13 @@ export function planHeadingOk(domain: RunDomain, d: RunPoint, angles: readonly n
 }
 
 /** The elbow angle for a turn of `turn` degrees at point `at`, or the reason no elbow makes it. `angles`: a pipe's turns (45° and 90° when absent). */
-export function elbowTurnFor(pipe: boolean, turn: number, tolDeg: number, at: number, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES, maxTurnDeg: number = MAX_DUCT_TURN_DEG): number | string {
+export function elbowTurnFor(pipe: boolean, turn: number, tolDeg: number, at: number, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES, maxTurnDeg: number = MAX_DUCT_TURN_DEG, adjustableDeg: number | null = null): number | string {
   if (pipe) {
     let best: number | null = null;
     for (const a of angles) if (Math.abs(turn - a) <= tolDeg && (best === null || Math.abs(turn - a) < Math.abs(turn - best))) best = a;
-    if (best === null) return `The turn at point ${at} is ${turn.toFixed(0)}°; this run's pipe elbows turn ${turnAnglesWords(angles)}`;
+    // A fixed elbow that fits is used before an adjustable one.
+    if (best === null && adjustableDeg !== null && turn <= adjustableDeg + 0.5) return Math.round(turn * 100) / 100;
+    if (best === null) return `The turn at point ${at} is ${turn.toFixed(0)}°; this run's pipe elbows turn ${turnAnglesWords(angles)}${adjustableDeg !== null ? `, and its adjustable elbow up to ${adjustableDeg}°` : ""}`;
     return best;
   }
   if (turn > maxTurnDeg + 0.5) return `The turn at point ${at} is ${turn.toFixed(0)}°; an elbow turns at most ${maxTurnDeg}°, so turn it in two elbows with a straight piece between`;

@@ -81,7 +81,7 @@ import { branchLabelOnFace, FITTING_FAMILY_POINT, packFittingFamilyRow, type Fit
 import { arbitraryPipeHeadings, anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor, joinedFramesDeg } from "./route-angles";
 import { pipeTakeoffs, takeoffWords, type PipeTakeoff } from "./pipe/branch-takeoffs";
 import { workingAngleOf } from "../work-frame";
-import { OFFSET_SLOPES, isListedSlope, isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
+import { OFFSET_SLOPES, isListedSlope, isSlopeAt, pipeAdjustableTurnLimit, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { floorForPiece, floorsBetween, frameShiftMm, heightFrameOf, leavesStorey, levelsByHeight, partitionOnFloor, portInfoIn, runOnLevel } from "./levels-across";
 import { requireRunHeights, runHeightSchema } from "./run-height";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
@@ -755,6 +755,27 @@ function leanIssue(i: number, v: RunPoint): string | null {
   return `Leg ${i + 1} slopes at ${Math.round(slope * 10) / 10}°, and the model server or a connected app can't take a run at that slope yet. Update it, or draw the leg level, upright or at ${turnAnglesWords(OFFSET_SLOPES)}`;
 }
 
+/**
+ * What a refused pipe heading at leg `i` means for the turns: the point whose turn no elbow makes, or, when every turn
+ * on the route is one the elbows make, that the route as a whole is off the plan grid and how to keep its points.
+ */
+function turnWords(pts: ReadonlyArray<RunPoint | undefined>, i: number, angles: readonly number[]): string {
+  const legs = pts.slice(1).map((to, n) => { const from = pts[n]; return from && to ? sub3(to, from) : null; });
+  const unmade = (n: number): number | null => {
+    const a = legs[n - 1];
+    const b = legs[n];
+    if (!a || !b || isPlumbLeg(a) || isPlumbLeg(b)) return null;
+    const plan = pitchedPlanTurnDeg(a, b);
+    const turn = plan ?? angleBetween(a, b);
+    const tol = plan === null ? PIPE_TURN_TOLERANCE_DEG : PLAN_TURN_TOLERANCE_DEG;
+    return turn <= tol || angles.some((x) => Math.abs(x - turn) <= tol) ? null : turn;
+  };
+  const here = unmade(i);
+  if (here !== null) return `. The turn at point ${i + 1} is ${Math.round(here * 10) / 10}°, which no elbow here makes (they turn ${turnAnglesWords(angles)}): move point ${i + 2}, or add a point so two elbows make it`;
+  if (legs.length < 2 || legs.some((_, n) => n > 0 && unmade(n) !== null)) return "";
+  return `. Every turn on this route is one the elbows make, so only its direction is off the plan grid: to keep these points, set the working angle to it or give the system planHeadings "any"`;
+}
+
 /** `riseSlopes: "any"`: an air run through explicit vertices, whose elbows are made to any angle. */
 function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pipeAngles?: readonly number[], riseSlopes?: readonly number[] | "any", units: UnitSystem = DEFAULT_UNIT_SYSTEM, workFrameDeg = 0, joinedDeg: readonly number[] = [], arbitraryHeading = false): LegIssue | null {
   const geometry = (message: string): LegIssue => ({ code: "unsupported_geometry", message });
@@ -887,6 +908,7 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
   const turnDepth = (a: Anchor) => turnDepthMm(fitSystem, a.size ?? cmd.size, cmd.domain, model.settings.minStraightMm);
   const pipeAngles = cmd.domain === "pipe" ? pipeTurnAngles(system.systemKind, cmd.size.shape === "pipe" ? cmd.size : undefined) : undefined;
   const maxTurn = anyAngleTurnLimit(cmd.domain) ?? undefined;
+  const adjustable = cmd.domain === "pipe" ? pipeAdjustableTurnLimit(system.systemKind, cmd.size.shape === "pipe" ? cmd.size : undefined) : null;
   // Rises slope at the angles the run's elbow families are made for (`runSlopeAngles`).
   const riseSlopes = cmd.riseStyle === "vertices" ? OFFSET_SLOPES : runSlopeAngles(cmd.domain, system.systemKind, cmd.size);
   // A route already drawn on the centreline an eccentric transition puts it on starts there; one drawn straight on is moved onto it once it is built.
@@ -1017,7 +1039,7 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
     // A leg may also sit where an elbow turns it from the leg before, which is legal by now.
     const frames = pipe && lastPlanLeg ? [...joinedDeg, ...joinedFramesDeg([lastPlanLeg], pipeAngles, workDeg)] : joinedDeg;
     if (!isPlumbLeg(v)) lastPlanLeg = v;
-    const issue = legIssue(i, v, shortestStraightMm(model.settings, cmd.size), pipe, pipeAngles, cmd.riseStyle === "vertices" && cmd.domain === AIR_RUN_DOMAIN ? "any" : riseSlopes, unitSystemOf(model), workDeg, frames, freeHeading);
+    const issue = legIssue(i, v, shortestStraightMm(model.settings, cmd.size), pipe, pipeAngles, cmd.riseStyle === "vertices" && cmd.domain === AIR_RUN_DOMAIN ? "any" : riseSlopes, unitSystemOf(model), workDeg, frames, freeHeading || adjustable !== null);
     if (issue) {
       // A leg turning out of an up- or down-facing connector: say how deep the turn needs, not just this leg.
       const at = i === 0 ? start : i + 2 === pts.length ? end : null;
@@ -1026,7 +1048,8 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
         refuse(issue.code, `${issue.message}. ${end.label} is ${lengthText(Math.abs(v.z), unitSystemOf(model))} ${v.z > 0 ? "above" : "below"} ${start.label}, so the straight piece joining them is too short: move one of them until the gap is at least the shortest straight piece`);
       }
       const turn = at && at.kind !== "run_branch" && isVertical(at.outward) ? ` ${at.label} faces ${at.outward.z < 0 ? "down" : "up"}: leave about ${lengthText(turnDepth(at), unitSystemOf(model), { round: "up" })} between it and the level run (a 90° elbow plus the shortest straight piece)` : "";
-      refuse(issue.code, turn ? `${issue.message}.${turn}` : issue.message);
+      const why = pipe && pipeAngles && !isPlumbLeg(v) ? turnWords(pts, i, pipeAngles) : "";
+      refuse(issue.code, `${turn ? `${issue.message}.${turn}` : issue.message}${why}`);
     }
     legs.push(dir3(v));
   }
@@ -1039,7 +1062,7 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
     if (!a || !c) continue;
     const turn = Math.round(angleBetween(a, c) * 100) / 100;
     const planTurn = pipe ? pitchedPlanTurnDeg(a, c) : null;
-    const elbow = planTurn === null ? elbowTurnFor(pipe, turn, turnTol, i + 2, pipeAngles, maxTurn) : elbowTurnFor(pipe, planTurn, PLAN_TURN_TOLERANCE_DEG, i + 2, pipeAngles, maxTurn);
+    const elbow = planTurn === null ? elbowTurnFor(pipe, turn, turnTol, i + 2, pipeAngles, maxTurn, adjustable) : elbowTurnFor(pipe, planTurn, PLAN_TURN_TOLERANCE_DEG, i + 2, pipeAngles, maxTurn, adjustable);
     if (typeof elbow === "string") refuse("unsupported_geometry", elbow);
     turns.push(elbow);
   }
@@ -1063,7 +1086,7 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
       refuse("unsupported_geometry", `A ${sizeLabel(cmd.size)} run turns up or down from ${start.label} only after a straight piece; turn it sideways here, or route straight out and rise`, [turnOn.elementId]);
     }
     const planTurn = pipe ? pitchedPlanTurnDeg(start.outward, firstLeg) : null;
-    const elbow = planTurn === null ? elbowTurnFor(pipe, Math.round(angleBetween(start.outward, firstLeg) * 100) / 100, turnTol, 1, pipeAngles, maxTurn) : elbowTurnFor(pipe, planTurn, PLAN_TURN_TOLERANCE_DEG, 1, pipeAngles, maxTurn);
+    const elbow = planTurn === null ? elbowTurnFor(pipe, Math.round(angleBetween(start.outward, firstLeg) * 100) / 100, turnTol, 1, pipeAngles, maxTurn, adjustable) : elbowTurnFor(pipe, planTurn, PLAN_TURN_TOLERANCE_DEG, 1, pipeAngles, maxTurn, adjustable);
     if (typeof elbow === "string") refuse("unsupported_geometry", elbow, [turnOn.elementId]);
     turnAtStartDeg = elbow;
   }

@@ -66,6 +66,8 @@ Give a route point a fitting to override the route and system at that turn, incl
 1. Select a family with routes.fittingTypes and set points[i].fitting to { family, params? }.
 2. For a vertical end connector, include its plan point with the choice. A point without a turn is refused.
 3. Preview and review the fitting loss before approving the route.
+4. Through fixed points, every turn must be one the pipe's elbows make. A refusal names the point and angle; when only the route's direction is off the plan grid, set the working angle or the system's planHeadings "any" (example pipe-through-points).
+5. An add-on elbow family with angles "any" makes other turns, up to its maxTurnDeg (90° when absent). A fixed elbow that fits is used first. No first-party pipe elbow is adjustable.
 
 Uses: `routes.along`, `routes.fittingTypes`
 
