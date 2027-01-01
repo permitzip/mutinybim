@@ -62,6 +62,7 @@ import {
   DEFAULT_INTERIOR_WALL_R_SI,
   DEFAULT_ROOF_R_SI,
   R_AIR_FILMS_SI,
+  thermalCategory,
   defaultConstructionForCategory,
   defaultMaterialRSiForCategory,
   energyPlusRoughnessOf,
@@ -383,6 +384,9 @@ export interface EpJsonCompileResult {
   /** What each room holds against bare air, when the run stated it or runs units in stages. */
   readonly roomCapacitance?: CompiledRoomCapacitance;
 }
+
+/** Where the design-day loads and the energy model place a site with no location. A weather file's own location replaces it. */
+export const DEFAULT_SITE_COORDINATES = { latitudeDeg: 39.7392, longitudeDeg: -104.9903 } as const;
 
 /** Fallback design days when a site has no authored `designConditions`. */
 export const DEFAULT_DESIGN_CONDITIONS: readonly SiteDesignCondition[] = [
@@ -1161,8 +1165,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     );
   }
 
-  const lat = site.location?.latitudeDeg ?? 39.7392;
-  const lon = site.location?.longitudeDeg ?? -104.9903;
+  const lat = site.location?.latitudeDeg ?? DEFAULT_SITE_COORDINATES.latitudeDeg;
+  const lon = site.location?.longitudeDeg ?? DEFAULT_SITE_COORDINATES.longitudeDeg;
   // Keep the original order for hashed design-day receipts. Later interzone
   // warnings can move to the front, so a saved array offset would go stale.
   const defaultLocationWarning = `Site has no authored geographic location; using default Site:Location coordinates (${lat}, ${lon}).`;
@@ -1271,7 +1275,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       y_origin: 0,
       z_origin: 0,
       multiplier: 1,
-      ceiling_height: roundN(sp.verticalBounds.heightMm / 1000, 4),
+      // EnergyPlus has one height per zone. For multiple rooms use the area-weighted mean.
+      ceiling_height: roundN(sp.outlineBounds && sp.floorAreaM2 > 0 && sp.volumeM3 > 0
+        ? sp.volumeM3 / sp.floorAreaM2 : sp.verticalBounds.heightMm / 1000, 4),
       volume: roundN(Math.max(0.01, sp.volumeM3), 4),
       floor_area: roundN(Math.max(0.01, sp.floorAreaM2), 4),
       ...(isPlenum ? { part_of_total_floor_area: "No" } : {}),
@@ -1804,9 +1810,10 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     if (!bc) throw new Error(`Surface ${ps.name} has no boundary condition.`);
     const { outsideBoundaryCondition, sunExposure, windExposure, outsideBoundaryConditionObject, useAirBoundaryConstruction } = bc;
 
-    const ordered = surfaceTypeOf(surface.category) === "Wall" ? lowerLeftFirst(surface.verticesMm) : surface.verticesMm;
+    const hostType = surfaceTypeOf(thermalCategory(surface));
+    const ordered = hostType === "Wall" ? lowerLeftFirst(surface.verticesMm) : surface.verticesMm;
     const surfEntry: Record<string, unknown> = {
-      surface_type: surfaceTypeOf(surface.category),
+      surface_type: hostType,
       construction_name: useAirBoundaryConstruction ? AIR_BOUNDARY_CONSTRUCTION_NAME : (pairedConstruction.get(ps.name) ?? ps.constructionName),
       zone_name: ps.zoneName,
       outside_boundary_condition: outsideBoundaryCondition,
@@ -1879,7 +1886,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const whole = lowerLeftFirst(fit && fit.kind !== "outside" ? fit.verticesMm : sub.verticesMm);
       const middle = centroidMm(whole);
       const fitted = scale === 1 ? whole : whole.map((v): Vec3 => [middle[0] + (v[0] - middle[0]) * scale, middle[1] + (v[1] - middle[1]) * scale, middle[2] + (v[2] - middle[2]) * scale]);
-      const placed = surfaceTypeOf(surface.category) === "Roof" ? offBaseEdges(surface.verticesMm, fitted) : fitted;
+      const placed = hostType === "Roof" ? offBaseEdges(surface.verticesMm, fitted) : fitted;
       written += 1;
       if (fit) recordOpeningFit(ps, sub, fit, fenName, scale);
       for (const [i, v] of placed.slice(0, 4).entries()) {
@@ -1891,7 +1898,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       surfaceSources.set(`FenestrationSurface:Detailed.${fenName}`, { ...ps.source, openingId: sub.elementId });
     }
     if (scale < 1 && written > 0) {
-      const what = surfaceTypeOf(surface.category) === "Wall" ? "wall" : "roof";
+      const what = hostType === "Wall" ? "wall" : "roof";
       warnings.push(`The openings on ${what} surface ${ps.name} leave no ${what}, and EnergyPlus stops without some. Each is written at ${roundN(scale * 100, 1)}% of its width and height.`);
     }
 

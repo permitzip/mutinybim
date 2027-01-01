@@ -7,7 +7,7 @@ Pack-decoupled civil site engineering: LandXML TIN import, feature lines, Constr
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`civil.importLandXml`](#civilimportlandxml): Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements (`civil.import_landxml_surfaces`).
-- [`civil.safetyZones`](#civilsafetyzones): Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`).
+- [`civil.safetyZones`](#civilsafetyzones): Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), plus optional unguarded slab and roof fall-hazard edges via `fallHazards: { guardHeight, minDrop, ids?, reach?, band?, maxGap?, maxItems?, stages?, timing? }` (both `guardHeight` and `minDrop` are required — no threshold is assumed; needs `reads: { all: true }`), emitted as linear `kind: "hazard"` zones (`lines` -> GeoJSON `LineString` / `MultiLineString`) with `top` at the edge elevation, `bottom` at the landing elevation below, and 4D stage windows on construction-only runs when stages carry planned dates.
 - [`civil.safetyZoneSeries`](#civilsafetyzoneseries): The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period.
 - [`civil.createSafetyZone`](#civilcreatesafetyzone): Creates an operational site-safety zone (`gen.zone`) carrying a kind (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, or `reversing_path`), a polygon `outline` or circular `circle` footprint (`{ center, radius, segments? }`, circumscribed so points at exact radius lie safely inside), vertical range (`bottom`, `top`), an active time window (`from`/`to` ISO 8601 dates or date-times) or linked 4D construction `stage` id, audience `rules` (`machines`, `people`, or a named role such as `signaller` with policy `exclude`, `warn`, or `permit`), and an optional motion `trigger` (`always`, `moving`, `slewing`, or `reversing`).
 - [`civil.markSafetyZone`](#civilmarksafetyzone): Marks zones, spaces or slabs as site safety zones for civil.safetyZones: sets `site_safety.zone` to restricted, hazard, muster or level_boundary (a slab only marks a level boundary), and either an optional time window `from` / `to` (ISO 8601 date or date-time, from before to) or a construction `stage` to follow (`site_safety.stage`: the zone is in force from the stage's planned start to its planned finish, and moves when they move; the stage needs both dates).
@@ -27,16 +27,26 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.inletCapacity`](#civilinletcapacity): Evaluates FHWA HEC-22 on-grade and sag grate, curb-opening, or combination inlet capture, bypass, gutter spread, and ponding depth (`civil.inlet_capacity`).
 - [`civil.designStorm`](#civildesignstorm): Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`).
 - [`civil.detentionRouting`](#civildetentionrouting): Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).
+- [`civil.bioretentionBasin`](#civilbioretentionbasin): Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22.
+- [`civil.bioretentionBasinBlock`](#civilbioretentionbasinblock): Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: "civil.bioretention_basin"`, `title`, `options`) ready for `documents.placeCalcBlock`.
+- [`civil.culvertHydraulics`](#civilculverthydraulics): Evaluates FHWA HDS-5 (3rd Ed.) circular and box culvert inlet control (Appendix A Eqs.
+- [`civil.placeCulvertHydraulics`](#civilplaceculverthydraulics): Places a live FHWA HDS-5 culvert hydraulics calculation block (`civil.culvert_hydraulics`) on a sheet showing inlet vs. outlet control headwater, HW/D check, roadway overtopping/freeboard, outlet velocity, and HDS-5 citations.
 - [`civil.stormNetwork`](#civilstormnetwork): Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).
 - [`civil.siteDiagnostics`](#civilsitediagnostics): Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 - [`civil.utilityGroundProfile`](#civilutilitygroundprofile): Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground.
 - [`civil.reviewCadUtilityRevision`](#civilreviewcadutilityrevision): Compares saved straight site pipes with a revised CAD utility survey (`civil.cad_utility_revision`).
 - [`civil.regradeToCadSurvey`](#civilregradetocadsurvey): Re-grades one saved straight site pipe to its line in a linked CAD survey (`civil.cad_survey_regrade`, then `routes.slope`).
+- [`civil.addCadSurveyPipe`](#civiladdcadsurveypipe): Adds one new straight site pipe from a single 3D line on a named layer in a linked CAD survey (`civil.cad_survey_new_pipe`, then `civil.add_cad_survey_pipe`).
+- [`civil.joinCadSurveyPipe`](#civiljoincadsurveypipe): Joins one named open end of a surveyed site pipe to one named open end of an existing site pipe (`civil.cad_survey_join`, then `connect_runs`).
 - [`civil.placeInletChart`](#civilplaceinletchart): Places a live printable FHWA HEC-22 Inlet Capacity Curve chart (`civil.inlet_capacity_curve`) onto a sheet.
 - [`civil.fireFlow`](#civilfireflow): ISO/IFC Appendix B fire flow, duration & storage (`civil.fire_flow`).
+- [`civil.aashtoPavementDesign`](#civilaashtopavementdesign): AASHTO 1993 flexible (HMA) and rigid (JPCP) pavement thickness design (`civil.aashto_pavement_design`): direct or compound-growth 18-kip ESALs, reliability ZR, exact required structural number SN_req with layered SN, base/subbase protection, and Table 3.1 minimum thickness checks (flexible), or exact required PCC slab thickness D_req with ESAL capacity, JPCP joint spacing (<= min(24*D, 15 ft)), and dowel bar recommendation (rigid).
+- [`civil.aashtoPavementDesignBlock`](#civilaashtopavementdesignblock): Build a live `civil.aashto_pavement_design` AASHTO 1993 pavement thickness design calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
 - [`civil.utilityDemand`](#civilutilitydemand): Potable water & Harmon sanitary GPD/GPM demand (`civil.utility_demand`).
 - [`civil.pressureHydraulics`](#civilpressurehydraulics): Hazen-Williams head loss, residual PSI & AWWA M41 thrust (`civil.pressure_hydraulics`).
 - [`civil.sanitaryHydraulics`](#civilsanitaryhydraulics): Ten States sanitary slope, Manning partial flow & velocity (`civil.sanitary_hydraulics`).
+- [`civil.sanitaryLiftStation`](#civilsanitaryliftstation): Sizes a sanitary sewer lift station wet well, duplex/triplex pump duty & NEMA motor HP, elevation schedule, anti-flotation safety factor, and force main Hazen-Williams TDH & scouring velocity per Ten States Standards Ch. 40 and WEF MOP FD-4 (`civil.sanitary_lift_station`).
+- [`civil.sanitaryLiftStationBlock`](#civilsanitaryliftstationblock): Builds a live `civil.sanitary_lift_station` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock` showing Ten States Ch. 40 / WEF MOP FD-4 force main hydraulics, wet well cycle/retention checks, elevation schedule, and anti-flotation safety factor.
 - [`civil.siteUtilities`](#civilsiteutilities): Reads site utility pipes, appurtenances, cover, separation & handoffs (`civil.site_utilities`).
 - [`civil.layoutStorm`](#civillayoutstorm): Design a pitched storm network at any bearing with per-connector inverts, a catch basin sump and orifice plate, manhole, tee, storage chamber and outfall.
 - [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` & `<Alignments>` (`civil.import_landxml_pipe_networks`).
@@ -56,7 +66,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.escTakeoff`](#civilesctakeoff): Phased E&SC BMP takeoffs (SF, SSF, CE, IP, LOD, seeding), soils & inlet checks (`civil.esc_quantities`).
 - [`civil.landscapeCompliance`](#civillandscapecompliance): Live Plant Schedule & interior/peripheral parking lot landscaping compliance (`civil.landscape_compliance`).
 - [`civil.sweptPath`](#civilsweptpath): Check a preset or custom vehicle swept path in plan or on terrain.
-- [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
+- [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, max lot coverage %, setbacks, height cap + basis, recorded lot area, parking ratio, ITE code) on a parcel zone, and optionally records shared ValueBasis provenance on those parcel parameters via set_element_basis (either one valueBasis for all written fields or a per-field map).
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
 - [`civil.alignment`](#civilalignment): Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station.
@@ -64,6 +74,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.roadReport`](#civilroadreport): A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave.
 - [`civil.roadPoints`](#civilroadpoints): Where to put a sign, a light or a tree beside a road, or the end of a sight triangle.
 - [`civil.pool`](#civilpool): Lay out a pool: a rectangle or a freeform outline with rounded corners, water depths along a line (level, sloped and deep stretches), steps, benches and ledges standing off its straight sides, an interior finish, a coping and a deck.
+- [`civil.soilBoring`](#civilsoilboring): Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on).
+- [`civil.reviseSoilBoring`](#civilrevisesoilboring): Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on).
+- [`civil.readDiggs`](#civilreaddiggs): Read the boreholes in the text of a DIGGS file (requires the @permitzip/bim-pack-geotech opt-in add-on).
 - [`civil.poolReport`](#civilpoolreport): A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave.
 - [`civil.roadGround`](#civilroadground): A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all.
 - [`civil.gradeRoad`](#civilgraderoad): Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name.
@@ -71,10 +84,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.junctionReport`](#civiljunctionreport): One junction: where the centrelines meet, the angle, the station where the side road's lanes stop, the grade across the mouth, each corner's radius and stations, and the area and volume of the mouth and each corner strip. problems says when its roads no longer fit it.
 - [`civil.roadNetwork`](#civilroadnetwork): Every road as edges between nodes.
 - [`civil.reviewCadastralParcel`](#civilreviewcadastralparcel): Reads one parcel boundary from a GeoJSON or WKT file (one polygon, one ring, no holes) in the saved site's projected CRS and places it in the model through the site frame: base point, true north, linear unit and grid scale.
-- [`civil.reviewCadastralParcels`](#civilreviewcadastralparcels): Reads every parcel in one GeoJSON FeatureCollection (with a crs member), WKT MULTIPOLYGON or WKT file with one POLYGON per line, in the saved site's projected CRS, for lot consolidation.
+- [`civil.reviewCadastralParcels`](#civilreviewcadastralparcels): Reads every parcel in one GeoJSON FeatureCollection (with a crs member), WKT GEOMETRYCOLLECTION, WKT MULTIPOLYGON or WKT file with one POLYGON per line, in the saved site's projected CRS, for lot consolidation.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
-- [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
-- [`civil.zoningEnvelope`](#civilzoningenvelope): Derives a parcel's buildable footprint from its setbacks: give each parcel edge a role (front, side or rear, in outline order) and each role a setback with its source, or fromParcel: true for the feet value civil.setZoningRequirements stored.
+- [`civil.yieldMassing`](#civilyieldmassing): Writes a parcel's site yield study as a reviewable block massing staged as ordinary model edits: reuses matching levels or creates storey levels, places one floor slab per active storey tagged with struct.occupancy (use / groundUse) and a roof slab (struct.roof_ordinary), and groups them under one named element group ready for civil.massingFit and civil.compareMassing.
+- [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, optional per-storey step-back breakdown and unit mix schedule, the binding control and the result, as civil.yieldStudy works them.
+- [`civil.zoningEnvelope`](#civilzoningenvelope): Derives a parcel's buildable footprint and optional 3D envelope prism from per-edge setbacks and typed zoning controls (heightCap with explicit measurement datum/basis such as grade or datum, maxLotCoverage, maxFar, and recordedLotArea): give each parcel edge a role (front, side or rear, in outline order) and each control a typed Measure or ratio with its source, verified state, and optional ValueBasis provenance, or fromParcel: true to read stored parcel values and their ValueBasis (unit-neutral mm or legacy ft).
+- [`civil.checkZoning`](#civilcheckzoning): Checks a parcel's real modeled buildings — or a specific massing option group (spec.group) — directly against the derived buildable footprint and 3D height cap (not only a hand-drawn setback zone): footprint encroachments (area, regions, and vertices outside the derived envelope), building height vs heightCap (explicitly naming the height datum/basis), lot coverage vs maxLotCoverage (reporting both recorded and drawn lot areas and stating which one ratios use), and FAR vs maxFar.
 - [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
 - [`civil.placeMassingFit`](#civilplacemassingfit): Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them.
 - [`civil.compareMassing`](#civilcomparemassing): Compares one to six massing options on one parcel, each the slabs in a group of its own (what building.stackFloors writes), in one read and one table.
@@ -87,8 +102,28 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
 - [`civil.clearVision`](#civilclearvision): What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear.
 - [`civil.pathReview`](#civilpathreview): Reviews a network of walks or paths against a grading surface.
+- [`civil.irrigationPlan`](#civilirrigationplan): Reads an irrigation plan from the parts and pipes in the model and the product figures you state.
 - [`civil.plantSpread`](#civilplantspread): Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed.
+- [`civil.areaGround`](#civilareaground): How a flat area, such as civil.groundcover or a paving slab, sits on a grading surface.
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
+- [`civil.standardDetails`](#civilstandarddetails): Lists and filters the 12 built-in versioned, vector-clean parametric civil standard detail templates (`builtin:detail_assembly:civil_*`): asphalt pavement section, curb & gutter, sidewalk, dumpster pad/enclosure, bollard, ADA sign, fire hydrant & valve box, utility trench bedding, sanitary cleanout, and E&SC silt fence, construction entrance, and inlet protection.
+- [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
+- [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
+- [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.sheetPileWall`](#civilsheetpilewall): USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`).
+- [`civil.sheetPileWallBlock`](#civilsheetpilewallblock): Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`.
+- [`civil.roadwaySightDistance`](#civilroadwaysightdistance): Evaluates AASHTO Green Book (7th Ed., Chapter 3) roadway Stopping Sight Distance (SSD) on level and sloped grades, crest and sag vertical curve minimum lengths and K-values (both L >= S and L < S regimes, sag rider comfort, K <= 167 curbed drainage advisory), horizontal curve minimum radius R_min (Table 3-7 side friction) and sightline offset HSO (Eq. 3-38), Decision Sight Distance (Table 3-3 Maneuvers A-E), and two-lane Passing Sight Distance (Table 3-4) via `civil.roadway_sight_distance`.
+- [`civil.roadwaySightDistanceBlock`](#civilroadwaysightdistanceblock): Builds flat scalar sheet block options (`{ template: "civil.roadway_sight_distance", options }`) for a live AASHTO Green Book roadway sight distance calculation block to pass directly into `documents.placeCalcBlock`.
+- [`civil.slopeStability`](#civilslopestability): Deterministic USACE EM 1110-2-1902 / FHWA GEC-11 geotechnical slope stability analysis (`civil.slope_stability`): closed-form infinite slope translational check (with pore-water ratio `ru` or parallel seepage ratio `seepage_depth_ratio`) or circular slip Ordinary Method of Slices (Fellenius) plus Simplified Bishop iterative solver (`m_alpha > 0.2` guard, explicit slip circle or deterministic toe/base critical circle grid search), crest surcharge, and pseudostatic seismic loading (`kh`).
+- [`civil.slopeStabilityBlock`](#civilslopestabilityblock): Build a live `civil.slope_stability` calculation sheet block (`{ template, title, options }`) for Simplified Bishop, Fellenius OMS, or infinite slope stability to pass directly into `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.
+- [`civil.deepFoundationPile`](#civildeepfoundationpile): Runs FHWA GEC-10 (Drilled Shafts) / FHWA GEC-12 (Driven Piles) & AASHTO LRFD §10.7–10.8 axial compression, uplift, negative skin friction (downdrag), and pile group capacity (`civil.deep_foundation_pile`).
+- [`civil.deepFoundationPileBlock`](#civildeepfoundationpileblock): Builds a live FHWA GEC-10/12 & AASHTO LRFD deep foundation axial capacity calculation sheet block payload (`{ template: "civil.deep_foundation_pile", options }`) ready to pass to `documents.placeCalcBlock`.
+- [`civil.weirOrificeSpillway`](#civilweirorificespillway): USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice, and multi-stage (1–6) outlet spillway rating curve and freeboard check.
+- [`civil.weirOrificeSpillwayBlock`](#civilweirorificespillwayblock): Builds a live USBR / FHWA HDS-4 hydraulic weir, orifice, and multi-stage outlet spillway rating curve calculation sheet block (`{ template: "civil.weir_orifice_spillway", options }`) for `documents.placeCalcBlock`, chunking `stages_json` automatically when needed.
+- [`civil.soilConsolidation`](#civilsoilconsolidation): Runs Terzaghi 1D primary consolidation settlement (3-case NC / OC elastic / OC yielding), optional 2:1 or Boussinesq center footing stress distribution, Skempton-Bjerrum 3D pore-pressure mu correction, exact Terzaghi Fourier series time-rate (Tv, U, t50, t90, time to target), secondary compression creep (C_alpha), and post-construction residual / surcharge preload evaluation per USACE EM 1110-1-1904 and FHWA-NHI-06-088 (GEC-5).
+- [`civil.soilConsolidationBlock`](#civilsoilconsolidationblock): Runs `civil.soil_consolidation` and places a live Terzaghi 1D soil consolidation calculation block onto `spec.sheet` at `spec.at` (`CALC_SHEET_POINT`), returning `{ itemId, template, title, options, result }`.
+- [`civil.gravitySewer`](#civilgravitysewer): Ten States Standards (Ch. 30 & §11.243) and ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing and partial-flow hydraulic check (`civil.gravity_sewer`).
+- [`civil.gravitySewerBlock`](#civilgravitysewerblock): Builds a live Ten States Standards / ASCE MOP 60 sanitary gravity sewer calculation sheet block payload (`{ template: "civil.gravity_sewer", options }`) for `documents.placeCalcBlock`.
 
 ## civil.importLandXml
 
@@ -119,13 +154,15 @@ export default defineScript({
 
 ## civil.safetyZones
 
-Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), with its outlines in model millimetres, its level, its floor range (a zone outline's own bottom and top, otherwise the level's floor up to the next storey level, null when there is none) and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre and the floor range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused). Write the file with documents.exportModel(ctx, { format: "site-zones-geojson", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), muster points as points, refused without a survey basis; the file names the model revision and its metadata records the SHA-256. Reads every level, site, zone, space, room and slab, and construction stages when a zone follows one; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.
+Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with the value `site_safety.zone` (restricted, hazard, muster or level_boundary; civil.markSafetyZone), plus optional unguarded slab and roof fall-hazard edges via `fallHazards: { guardHeight, minDrop, ids?, reach?, band?, maxGap?, maxItems?, stages?, timing? }` (both `guardHeight` and `minDrop` are required — no threshold is assumed; needs `reads: { all: true }`), emitted as linear `kind: "hazard"` zones (`lines` -> GeoJSON `LineString` / `MultiLineString`) with `top` at the edge elevation, `bottom` at the landing elevation below, and 4D stage windows on construction-only runs when stages carry planned dates. Each zone carries its outlines (`polygons`) or polylines (`lines`) in model millimetres, its level, its elevation range and its time window (`site_safety.from` / `site_safety.to`, ISO 8601, or the planned start and finish of the construction stage it follows, `site_safety.stage`, named in `stage`). A zone of spaces on several levels is one zone per level; every boundary slab on a level is one level boundary. `site` gives each centre (or longest polyline midpoint) and the elevation range in the saved survey system and its unit; without a survey basis it is null and `basisProblem` says what to set. Marked elements or edges that can't be read are named in `skipped`, never dropped. `include` and `levels` filter (omitted: all; an empty or unknown entry is refused; passing `fallHazards` with `include` excluding `"hazard"` is refused). Write the file with documents.exportModel(ctx, { format: "site-zones-geojson", zones }): GeoJSON in the saved projected CRS (easting, northing; never WGS 84), polygons for outlined zones, LineString/MultiLineString for linear hazard lines, muster points as points, refused without a survey basis; the file's `mutinybim` metadata names the model revision (no digest is embedded in the GeoJSON), and the host's export record carries the file's digest (`digest` as `sha384:<hex>`, alongside legacy `sha256` during transition). Reads every level, site, zone, space, room and slab, construction stages when a zone follows one, or `reads: { all: true }` when `fallHazards` is set; a level or zone filtered run is refused. For the zones in force period by period, see civil.safetyZoneSeries. See site-safety-zones.
 
 ```ts
-safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[] }): SafetyZoneSet
+safetyZones(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; fallHazards?: SafetyZoneFallHazardsSpec }): SafetyZoneSet
 ```
 
-Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, site logistics, crane swing, survey basis, C-120
+Topics: site safety, safety zones, restricted area, exclusion zone, hazard zone, hazard lines, fall hazard lines, linestring, muster point, assembly point, level boundary, floor boundary, worker tracking, equipment tracking, geofence, geojson, site-zones-geojson, kml, kml-zones, ogc kml 2.2, google earth, wgs84, site logistics, crane swing, survey basis, C-120
+
+Search phrases: export site safety zones KML, export safety zones to KML 2.2, Google Earth safety zones, export fall hazard lines as GeoJSON, fall hazard edges in site safety zones, site safety zones hazard lines, unguarded edges GeoJSON, site-zones-geojson hazard lines
 
 <details><summary>Example script</summary>
 
@@ -147,13 +184,13 @@ export default defineScript({
 
 ## civil.safetyZoneSeries
 
-The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period. A new period starts each day a zone's window opens or the day after it closes, and each day a construction stage (not a milestone) is planned to start or the day after it is planned to finish; back-to-back periods with the same zones and stages are joined. Each period gives `from` and `until` (YYYY-MM-DD; null for the opening period before anything starts or stops, and for the last one, which runs on), the construction `stages` planned on site on every day of it, and `items`, the zones in force (as civil.safetyZones returns them). A window of date-times covers each day it touches. A zone that follows a stage (civil.markSafetyZone with `stage`) takes the stage's planned dates, read again each run. `from` / `to` limit the series to a stretch of days; `include` and `levels` filter as in civil.safetyZones. `zones` is the whole read. Pass a period to documents.exportModel(ctx, { format: "site-zones-geojson", zones: period }) for that period's file (at most 6 files a run). Planned dates only, never what was built. Reads every level, site, zone, space, room, slab and construction stage. See site-safety-zone-series.
+The site safety zones in force period by period, as the 4D schedule plans them, for a tracking system that loads one zone file per period. A new period starts each day a zone's window opens or the day after it closes, and each day a construction stage (not a milestone) is planned to start or the day after it is planned to finish; back-to-back periods with the same zones and stages are joined. Each period gives `from` and `until` (YYYY-MM-DD; null for the opening period before anything starts or stops, and for the last one, which runs on), the construction `stages` planned on site on every day of it, and `items`, the zones in force (as civil.safetyZones returns them). A window of date-times covers each day it touches. A zone that follows a stage (civil.markSafetyZone with `stage`) takes the stage's planned dates, read again each run. Optional `fallHazards` includes unguarded fall-hazard edges as linear hazard zones (`LineString`), with construction-only edges scoped to their planned stage dates (needs `reads: { all: true }`). `from` / `to` limit the series to a stretch of days; `include` and `levels` filter as in civil.safetyZones. `zones` is the whole read. Pass a period to documents.exportModel(ctx, { format: "site-zones-geojson", zones: period }) for that period's file (at most 6 files a run). Planned dates only, never what was built. Reads every level, site, zone, space, room, slab and construction stage (or `reads: { all: true }` with `fallHazards`). See site-safety-zone-series.
 
 ```ts
-safetyZoneSeries(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; from?: string; to?: string }): SafetyZoneSeries
+safetyZoneSeries(ctx: ScriptContext, spec?: { include?: readonly ("restricted" | "hazard" | "muster" | "level_boundary")[]; levels?: readonly string[]; fallHazards?: SafetyZoneFallHazardsSpec; from?: string; to?: string }): SafetyZoneSeries
 ```
 
-Topics: site safety, safety zones, 4d, construction stage, schedule, series, period, time window, crane swing, worker tracking, geofence, geojson, site-zones-geojson, site logistics, C-129
+Topics: site safety, safety zones, 4d, construction stage, schedule, series, period, time window, crane swing, fall hazard lines, hazard lines, worker tracking, geofence, geojson, site-zones-geojson, site logistics, C-129
 
 <details><summary>Example script</summary>
 
@@ -591,13 +628,13 @@ export default defineScript({
 
 ## civil.stormHydraulics
 
-Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results from the model's storm network (`civil.storm_hydraulics`).
+Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results from the model's storm network (`civil.storm_hydraulics`). Give the site's own rainfall `depths` for one return period, or it uses a built-in made-up table; `rainfall` in the answer says which.
 
 ```ts
 stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown
 ```
 
-Topics: civil, storm, hec-22, hgl, egl, hydraulics, pipe capacity, backwater
+Topics: civil, storm, hec-22, hgl, egl, hydraulics, pipe capacity, backwater, rainfall depth, noaa atlas 14
 
 <details><summary>Example script</summary>
 
@@ -608,7 +645,10 @@ export default defineScript({
   reads: { levels: true, kinds: ["part", "run_segment", "zone", "mep_system", "civil.grading_surface"] },
   parameters: {},
   run(ctx) {
-    const hyd = civil.stormHydraulics(ctx, { returnPeriodYr: 10, useIdf: true });
+    const hyd = civil.stormHydraulics(ctx, {
+      returnPeriodYr: 10,
+      depths: [{ durationMin: 5, depth: units.in(0.52) }, { durationMin: 10, depth: units.in(0.83) }, { durationMin: 60, depth: units.in(1.94) }],
+    });
     ctx.report("Storm hydraulics", hyd);
   },
 });
@@ -672,7 +712,7 @@ export default defineScript({
 
 ## civil.designStorm
 
-Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`). Give `returnPeriodYr` for the pack's synthetic table, or the site's NOAA Atlas 14 `depths`. Returns the total depth, peak intensity and every block. A peak intensity held or tapered over the whole storm rains several times too much.
+Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`). Give `returnPeriodYr` for the pack's synthetic table, or the site's NOAA Atlas 14 `depths`. Returns the total depth, peak intensity and every block. A peak intensity held or tapered over the whole storm rains several times too much. To run the storm into a basin, give the same options to `civil.detentionRouting` as `storm`, not the total depth.
 
 ```ts
 designStorm(ctx: ScriptContext, spec: CivilDesignStormSpec): RunResult
@@ -699,13 +739,13 @@ export default defineScript({
 
 ## civil.detentionRouting
 
-Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`). Reports signed volume closure. Refuses a routing step outside modeled storage range; no emptying or overflow path is inferred.
+Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`). Give `storm` to let the rain fall over time: the options of `civil.designStorm`, or `blocks` from 0 min, all one length. `rainfallIn` drops all the rain in a single burst, so its peak reads far higher. Give an existing and a proposed site the same kind of rain, as the two peaks aren't comparable; each result says which it used. The storm's time step is the longest that divides a block evenly and is no longer than 0.133 Tc. Long blocks average out the hardest rain, so keep them short. Report `run.values` and `run.steps`, not the whole result: a timed storm's hydrograph is longer than a script report may be. Reports signed volume closure. Refuses a routing step outside modeled storage range; no emptying or overflow path is inferred.
 
 ```ts
 detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult
 ```
 
-Topics: civil, detention, pond, chamber, tr-55, curve number, modified puls, routing, stormwater
+Topics: civil, detention, pond, chamber, design storm, hyetograph, tr-55, curve number, modified puls, routing, stormwater
 
 <details><summary>Example script</summary>
 
@@ -720,10 +760,17 @@ export default defineScript({
   reads: { calc: ["civil.detention_routing"] },
   parameters: {},
   run(ctx) {
-    ctx.label("Detention volume closure and unsupported storage range");
+    ctx.label("Detention storm timing, volume closure and unsupported storage range");
     const common = { area: 2.5, rainfallIn: 4.5, curveNumber: 86, tcMin: 15 };
     const bounded = civil.detentionRouting(ctx, {
       ...common,
+      basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 92, area_ft2: 6500 }, { stage_ft: 94, area_ft2: 9500 }, { stage_ft: 96, area_ft2: 13000 }] },
+      outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }],
+    });
+    // The same pond when a storm falls over a day, not in one burst. Don't compare the two peaks as before and after.
+    const timed = civil.detentionRouting(ctx, {
+      area: common.area, curveNumber: common.curveNumber, tcMin: common.tcMin,
+      storm: { durationMin: 24 * 60, returnPeriodYr: 10 },
       basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 92, area_ft2: 6500 }, { stage_ft: 94, area_ft2: 9500 }, { stage_ft: 96, area_ft2: 13000 }] },
       outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }],
     });
@@ -748,6 +795,253 @@ export default defineScript({
     ctx.report("Shifted chamber numerical control", shiftedChamber.ok
       ? { ok: true, values: shiftedChamber.run.values }
       : { ok: false, reason: shiftedChamber.reason });
+    ctx.report("Storm that falls over a day", timed.ok
+      ? { ok: true, values: timed.run.values.map(({ key, value, unit }) => ({ key, value, unit })), steps: timed.run.steps.map((step) => step.detail) }
+      : { ok: false, reason: timed.reason });
+  },
+});
+```
+
+</details>
+
+## civil.bioretentionBasin
+
+Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22. Computes Simple Method Water Quality Volume (WQv = P·Rv·A/12), multi-layer surface ponding / engineered soil media / stone reservoir storage (with automatic bottom-area sizing when omitted), Modified Darcy required media filter area Af, surface and full-basin exfiltration draindown times, automatic underdrain requirement flag (fd < 0.50 in/h), perforated underdrain Manning capacity, optional sharp-crested emergency overflow weir capacity (Q = 3.33·L·H^1.5), and seasonal high groundwater separation (>= 2.0 ft). Read-only.
+
+```ts
+bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult
+```
+
+Topics: civil, bioretention, rain garden, infiltration basin, water quality volume, wqv, darcy, darcy filter, exfiltration, subsoil infiltration, draindown, underdrain, perforated underdrain, overflow weir, groundwater separation, stormwater bmp, low impact development, lid, bioswale, planting media, civil.bioretention_basin
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = civil.bioretentionBasin(ctx, { mark: "BIO-1", facility_mode: "bioretention_full_infiltration", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });
+    ctx.report("Bioretention basin", { status: res.status, wqvFt3: res.detail.requiredWqvFt3, providedFt3: res.detail.totalProvidedStorageFt3, drainHr: res.detail.totalDraindownHr });
+  },
+});
+```
+
+</details>
+
+## civil.bioretentionBasinBlock
+
+Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: "civil.bioretention_basin"`, `title`, `options`) ready for `documents.placeCalcBlock`.
+
+```ts
+bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult
+```
+
+Topics: civil, bioretention, rain garden, infiltration basin, wqv, calc block, sheet block, stormwater bmp, civil.bioretention_basin, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-501", name: "BIORETENTION BASIN SIZING", discipline: "civil" });
+    const block = civil.bioretentionBasinBlock({ mark: "BIO-1", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(22) }, { title: block.title, options: block.options });
+    ctx.report("Placed bioretention block", { template: block.template, title: block.title });
+  },
+});
+```
+
+</details>
+
+## civil.culvertHydraulics
+
+Evaluates FHWA HDS-5 (3rd Ed.) circular and box culvert inlet control (Appendix A Eqs. A.1-A.3, Table A.1, linear transition across 3.5 < Q/(A·D^0.5) < 4.0) and outlet control (Chapter 3 Eq. 3.4b full-flow energy balance), returning governing headwater HW, HW/D ratio, roadway overtopping/freeboard, normal/critical depth, and outlet velocity scour warning (`civil.culvert_hydraulics`).
+
+```ts
+culvertHydraulics(ctx: ScriptContext, spec: CivilCulvertHydraulicsSpec): RunResult
+```
+
+Topics: civil, culvert, hds-5, fhwa, hydraulics, inlet control, outlet control, headwater, hw/d, overtopping, freeboard, outlet velocity, scour, box culvert, rcp, cmp, civil.culvert_hydraulics
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// FHWA HDS-5 highway culvert hydraulics (inlet control, outlet control,
+// roadway overtopping/freeboard, and outlet velocity) + live sheet block.
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.culvert_hydraulics"] },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Evaluate circular RCP (inlet control), long CMP (outlet control), and twin concrete box culverts per FHWA HDS-5 and place live calculation blocks on sheet C-501.",
+  },
+  run(ctx) {
+    ctx.label("FHWA HDS-5 culvert hydraulics analysis and live calc sheet");
+
+    const rcpSpec = {
+      shape: "circular" as const,
+      barrels: 1,
+      diameter: units.in(36),
+      entranceType: "concrete_square_edge_headwall" as const,
+      flowCfs: 35,
+      length: units.ft(80),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.4),
+      tailwaterDepth: units.ft(1.5),
+      roadwayCrestElev: units.ft(106.0),
+      maxHwToD: 1.2,
+    };
+
+    const boxSpec = {
+      shape: "box" as const,
+      barrels: 2,
+      span: units.ft(6),
+      rise: units.ft(4),
+      entranceType: "box_wingwall_30_to_75" as const,
+      flowCfs: 260,
+      length: units.ft(100),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.5),
+      tailwaterDepth: units.ft(2.0),
+      roadwayCrestElev: units.ft(108.0),
+      maxHwToD: 1.2,
+    };
+
+    const rcp = civil.culvertHydraulics(ctx, rcpSpec);
+    const box = civil.culvertHydraulics(ctx, boxSpec);
+
+    const sheet = documents.sheet(ctx, {
+      number: "C-501",
+      name: "CULVERT HYDRAULICS (FHWA HDS-5)",
+      discipline: "civil",
+    });
+
+    const rcpBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(45) },
+      rcpSpec,
+      { mark: "CULV-1 (36 in RCP)", textSize: units.mm(2.6) },
+    );
+    const boxBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(265) },
+      boxSpec,
+      { mark: "CULV-2 (Twin 6x4 Box)", textSize: units.mm(2.6) },
+    );
+
+    ctx.report("Culvert hydraulics summary", {
+      sheet,
+      blocks: [rcpBlock, boxBlock],
+      rcp: rcp.ok ? { values: rcp.run.values, issues: rcp.run.issues } : { ok: false, reason: rcp.reason },
+      box: box.ok ? { values: box.run.values, issues: box.run.issues } : { ok: false, reason: box.reason },
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeCulvertHydraulics
+
+Places a live FHWA HDS-5 culvert hydraulics calculation block (`civil.culvert_hydraulics`) on a sheet showing inlet vs. outlet control headwater, HW/D check, roadway overtopping/freeboard, outlet velocity, and HDS-5 citations.
+
+```ts
+placeCulvertHydraulics(ctx: ScriptContext, sheet: string, at: { readonly x: Measure; readonly y: Measure }, spec: CivilCulvertHydraulicsSpec, options?: CivilCulvertHydraulicsBlockOptions): string
+```
+
+Topics: civil, culvert, hds-5, calc block, sheet block, inlet control, outlet control, headwater, overtopping, freeboard, civil.culvert_hydraulics
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// FHWA HDS-5 highway culvert hydraulics (inlet control, outlet control,
+// roadway overtopping/freeboard, and outlet velocity) + live sheet block.
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.culvert_hydraulics"] },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Evaluate circular RCP (inlet control), long CMP (outlet control), and twin concrete box culverts per FHWA HDS-5 and place live calculation blocks on sheet C-501.",
+  },
+  run(ctx) {
+    ctx.label("FHWA HDS-5 culvert hydraulics analysis and live calc sheet");
+
+    const rcpSpec = {
+      shape: "circular" as const,
+      barrels: 1,
+      diameter: units.in(36),
+      entranceType: "concrete_square_edge_headwall" as const,
+      flowCfs: 35,
+      length: units.ft(80),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.4),
+      tailwaterDepth: units.ft(1.5),
+      roadwayCrestElev: units.ft(106.0),
+      maxHwToD: 1.2,
+    };
+
+    const boxSpec = {
+      shape: "box" as const,
+      barrels: 2,
+      span: units.ft(6),
+      rise: units.ft(4),
+      entranceType: "box_wingwall_30_to_75" as const,
+      flowCfs: 260,
+      length: units.ft(100),
+      inletInvert: units.ft(100.0),
+      outletInvert: units.ft(98.5),
+      tailwaterDepth: units.ft(2.0),
+      roadwayCrestElev: units.ft(108.0),
+      maxHwToD: 1.2,
+    };
+
+    const rcp = civil.culvertHydraulics(ctx, rcpSpec);
+    const box = civil.culvertHydraulics(ctx, boxSpec);
+
+    const sheet = documents.sheet(ctx, {
+      number: "C-501",
+      name: "CULVERT HYDRAULICS (FHWA HDS-5)",
+      discipline: "civil",
+    });
+
+    const rcpBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(45) },
+      rcpSpec,
+      { mark: "CULV-1 (36 in RCP)", textSize: units.mm(2.6) },
+    );
+    const boxBlock = civil.placeCulvertHydraulics(
+      ctx,
+      sheet,
+      { x: units.mm(30), y: units.mm(265) },
+      boxSpec,
+      { mark: "CULV-2 (Twin 6x4 Box)", textSize: units.mm(2.6) },
+    );
+
+    ctx.report("Culvert hydraulics summary", {
+      sheet,
+      blocks: [rcpBlock, boxBlock],
+      rcp: rcp.ok ? { values: rcp.run.values, issues: rcp.run.issues } : { ok: false, reason: rcp.reason },
+      box: box.ok ? { values: box.run.values, issues: box.run.issues } : { ok: false, reason: box.reason },
+    });
   },
 });
 ```
@@ -902,6 +1196,67 @@ export default defineScript({
 
 </details>
 
+## civil.addCadSurveyPipe
+
+Adds one new straight site pipe from a single 3D line on a named layer in a linked CAD survey (`civil.cad_survey_new_pipe`, then `civil.add_cad_survey_pipe`). Copies size, material, service/system, level, and outside diameter from a named existing water, sanitary, or storm pipe (`templateSegment`) — never guessed. Converts `invert`, `centerline`, or `crown` heights to centreline endpoints using the template's outside diameter, records start and end inverts (`gravity.start_invert_mm` / `gravity.end_invert_mm`), and leaves both ends unconnected (never infers a connection from CAD). Supports an optional `offset`. Refuses in words missing or doubled layers, 2D lines, unstated units, zero-length lines, or a missing/non-site-pipe template. Preview it, then apply. See the cad-survey-add-join-pipe example.
+
+```ts
+addCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyNewPipeSpec): CivilCadSurveyNewPipe
+```
+
+Topics: civil, utility, survey, cad, dxf, revision, new pipe, add pipe, surveyed pipe, unconnected, template, water, sanitary, storm, invert, crown, centerline
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "mep_system", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Survey datum", elevation: units.m(0) });
+    const existing = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(8), "pvc"), system: { id: "site-water", kind: "civil.water", name: "Site Water" }, height: units.m(-1.2), points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(10), y: units.m(0) }] });
+    const underlay = documents.linkCad(ctx, { name: "survey-rev-b.dxf", format: "dxf", cadUnit: "m", host: { kind: "level", level }, vectors: { cadUnit: "m" as const, layers: [{ name: "W-NEW" }], segments: [], segments3d: [[10, 0, -1.2, 20, 0, -1.2, 0] as const], bounds: { minX: 10, minY: 0, maxX: 20, maxY: 0 } } });
+    const added = civil.addCadSurveyPipe(ctx, { underlay, unit: "m", layer: "W-NEW", z: "centerline", templateSegment: existing.segment(1) });
+    ctx.report("New surveyed water pipe", { segmentId: added.segmentId, connected: added.connected, invertsMm: added.invertsMm });
+  },
+});
+```
+
+</details>
+
+## civil.joinCadSurveyPipe
+
+Joins one named open end of a surveyed site pipe to one named open end of an existing site pipe (`civil.cad_survey_join`, then `connect_runs`). Succeeds only when both ends are currently open (unconnected), both pipes share the same compatible service/system and matching pipe size, and the two ends already meet within `tolerance` (defaulting to the model's connector tolerance, never exceeding it) and face each other (collinear). Never auto-routes or jumps across a gap. Refuses in words whenever ends are already connected, do not meet, do not face each other, or mismatch in size or service. Preview it, then apply. See the cad-survey-add-join-pipe example.
+
+```ts
+joinCadSurveyPipe(ctx: ScriptContext, spec: CivilCadSurveyJoinSpec): CivilCadSurveyJoin
+```
+
+Topics: civil, utility, survey, cad, dxf, join pipe, connect pipe, open end, connect_runs, surveyed pipe, water, sanitary, storm, collinear
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "mep_system", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Survey datum", elevation: units.m(0) });
+    const existing = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(8), "pvc"), system: { id: "site-water", kind: "civil.water", name: "Site Water" }, height: units.m(-1.2), points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(10), y: units.m(0) }] });
+    const underlay = documents.linkCad(ctx, { name: "survey-rev-b.dxf", format: "dxf", cadUnit: "m", host: { kind: "level", level }, vectors: { cadUnit: "m" as const, layers: [{ name: "W-NEW" }], segments: [], segments3d: [[10, 0, -1.2, 20, 0, -1.2, 0] as const], bounds: { minX: 10, minY: 0, maxX: 20, maxY: 0 } } });
+    const added = civil.addCadSurveyPipe(ctx, { underlay, unit: "m", layer: "W-NEW", z: "centerline", templateSegment: existing.segment(1) });
+    const joined = civil.joinCadSurveyPipe(ctx, { from: { segment: added.segmentId, end: "start" }, to: { segment: existing.segment(1), end: "end" } });
+    ctx.report("Joined surveyed pipe", { from: joined.from, to: joined.to, gapMm: joined.gapMm, connected: joined.connected });
+  },
+});
+```
+
+</details>
+
 ## civil.placeInletChart
 
 Places a live printable FHWA HEC-22 Inlet Capacity Curve chart (`civil.inlet_capacity_curve`) onto a sheet.
@@ -950,6 +1305,84 @@ export default defineScript({
   run(ctx) {
     const ff = civil.fireFlow(ctx, { areaFt2: 18000, constructionType: "IIB", sprinklerReductionPct: 50 });
     ctx.report("Fire flow", ff);
+  },
+});
+```
+
+</details>
+
+## civil.aashtoPavementDesign
+
+AASHTO 1993 flexible (HMA) and rigid (JPCP) pavement thickness design (`civil.aashto_pavement_design`): direct or compound-growth 18-kip ESALs, reliability ZR, exact required structural number SN_req with layered SN, base/subbase protection, and Table 3.1 minimum thickness checks (flexible), or exact required PCC slab thickness D_req with ESAL capacity, JPCP joint spacing (<= min(24*D, 15 ft)), and dowel bar recommendation (rigid). Read-only.
+
+```ts
+aashtoPavementDesign(ctx: ScriptContext, spec: CivilAashtoPavementSpec): CivilAashtoPavementResult
+```
+
+Topics: civil, pavement, pavement design, pavement thickness, aashto, aashto 1993, flexible pavement, rigid pavement, hma, asphalt, jpcp, pcc slab, concrete pavement, structural number, esal, w18, resilient modulus, subgrade modulus, dowel bars, joint spacing, civil.aashto_pavement_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const flex = civil.aashtoPavementDesign(ctx, {
+      mark: "PV-FLEX-1",
+      pavement_type: "flexible",
+      design_esal_w18: 5_000_000,
+      reliability_pct: 95,
+      subgrade_mr_psi: 5_000,
+      base_mr_psi: 30_000,
+      layers: [
+        { name: "HMA Surface", role: "surface", thickness_in: 6.5, layer_coeff_a: 0.44 },
+        { name: "Crushed Base", role: "base", thickness_in: 10.0, layer_coeff_a: 0.14, drainage_coeff_m: 1.0 },
+        { name: "Granular Subbase", role: "subbase", thickness_in: 14.0, layer_coeff_a: 0.11, drainage_coeff_m: 1.0 },
+      ],
+    });
+    ctx.report("Flexible pavement", { status: flex.status, snReq: flex.detail.flexible?.snRequired, snProv: flex.detail.flexible?.snProvided });
+  },
+});
+```
+
+</details>
+
+## civil.aashtoPavementDesignBlock
+
+Build a live `civil.aashto_pavement_design` AASHTO 1993 pavement thickness design calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Supports both flexible (HMA layered section) and rigid (JPCP slab) pavement modes.
+
+```ts
+aashtoPavementDesignBlock(spec: CivilAashtoPavementSpec): CivilAashtoPavementBlockResult
+```
+
+Topics: civil, pavement, pavement design, pavement sheet block, aashto, aashto 1993, calc block, flexible pavement, rigid pavement, jpcp, hma, civil.aashto_pavement_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, civil, documents, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-502", name: "AASHTO 1993 Pavement Design", discipline: "civil" });
+    const block = civil.aashtoPavementDesignBlock({
+      mark: "PV-RIGID-1",
+      pavement_type: "rigid",
+      design_esal_w18: 5_100_000,
+      reliability_pct: 95,
+      pcc_modulus_rupture_sc_psi: 650,
+      pcc_elastic_modulus_ec_psi: 4_200_000,
+      subgrade_k_pci: 72,
+      load_transfer_j: 3.2,
+      drainage_coeff_cd: 1.0,
+      slab_thickness_in: 10.0,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "RIGID JPCP DESIGN", options: block.options });
   },
 });
 ```
@@ -1031,6 +1464,61 @@ export default defineScript({
   run(ctx) {
     const sh = civil.sanitaryHydraulics(ctx, { diameter: units.in(8), slopePct: 0.5, peakFlowGpm: 110, material: "civil.pvc_sdr26", pipeRole: "main" });
     ctx.report("Sanitary hydraulics", sh);
+  },
+});
+```
+
+</details>
+
+## civil.sanitaryLiftStation
+
+Sizes a sanitary sewer lift station wet well, duplex/triplex pump duty & NEMA motor HP, elevation schedule, anti-flotation safety factor, and force main Hazen-Williams TDH & scouring velocity per Ten States Standards Ch. 40 and WEF MOP FD-4 (`civil.sanitary_lift_station`). Read-only.
+
+```ts
+sanitaryLiftStation(ctx: ScriptContext, spec: CivilSanitaryLiftStationSpec): CivilSanitaryLiftStationResult
+```
+
+Topics: civil, lift station, pump station, wet well, force main, sanitary sewer, ten states, wef mop fd-4, scouring velocity, total dynamic head, tdh, cycle time, buoyancy, flotation, submersible pump, civil.sanitary_lift_station
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.sanitary_lift_station"] },
+  parameters: {},
+  run(ctx) {
+    const ls = civil.sanitaryLiftStation(ctx, { mark: "LS-1", peak_flow_gpm: 300, average_flow_gpm: 100, pump_configuration: "duplex_100_100", force_main_length_ft: 1200, force_main_diameter_in: 6, pipe_material: "pvc_c900", wet_well_diameter_ft: 8, active_depth_ft: 2.5, bottom_elev_ft: 80, pump_off_elev_ft: 82, influent_invert_elev_ft: 87.5, discharge_invert_ft: 112, rim_elev_ft: 98, groundwater_elev_ft: 90, base_projection_in: 12 });
+    ctx.report("Lift station", { status: ls.status, tdhAgedFt: ls.detail.tdhAgedFt, motorHp: ls.detail.selectedMotorHp });
+  },
+});
+```
+
+</details>
+
+## civil.sanitaryLiftStationBlock
+
+Builds a live `civil.sanitary_lift_station` calculation sheet block spec (`{ template, options }`) for `documents.placeCalcBlock` showing Ten States Ch. 40 / WEF MOP FD-4 force main hydraulics, wet well cycle/retention checks, elevation schedule, and anti-flotation safety factor.
+
+```ts
+sanitaryLiftStationBlock(spec: CivilSanitaryLiftStationSpec): CivilSanitaryLiftStationBlockResult
+```
+
+Topics: civil, lift station, wet well, force main, calc block, calculation sheet, ten states, wef mop fd-4, civil.sanitary_lift_station
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const block = civil.sanitaryLiftStationBlock({ mark: "LS-1", peak_flow_gpm: 300, average_flow_gpm: 100, pump_configuration: "duplex_100_100", force_main_length_ft: 1200, force_main_diameter_in: 6, pipe_material: "pvc_c900", wet_well_diameter_ft: 8, active_depth_ft: 2.5, bottom_elev_ft: 80, pump_off_elev_ft: 82, influent_invert_elev_ft: 87.5, discharge_invert_ft: 112, rim_elev_ft: 98, groundwater_elev_ft: 90, base_projection_in: 12 });
+    const sh = documents.sheet(ctx, { number: "C-503", name: "SANITARY LIFT STATION SIZING", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sh, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "LIFT STATION LS-1", options: block.options });
   },
 });
 ```
@@ -1818,7 +2306,7 @@ export default defineScript({
 
 ## civil.setZoningRequirements
 
-Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
+Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, max lot coverage %, setbacks, height cap + basis, recorded lot area, parking ratio, ITE code) on a parcel zone, and optionally records shared ValueBasis provenance on those parcel parameters via set_element_basis (either one valueBasis for all written fields or a per-field map).
 
 ```ts
 setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void
@@ -2254,6 +2742,121 @@ export default defineScript({
 
 </details>
 
+## civil.soilBoring
+
+Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on). Give layers, samples and every water reading by depth in the log's own unit, and the collar elevation with its datum. A stretch nobody logged stays a gap, and nothing is drawn between holes. Sections draw it at its real place with its offset from the cut. Read geotech.borings for contacts, elevations and cover under the proposed ground.
+
+```ts
+soilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string
+```
+
+Topics: soil boring, borehole, geotechnical, boring log, soil layers, groundwater, water level, test boring, subsurface
+
+Search phrases: add a soil boring, draw boring logs on a section, enter a borehole log, depth to groundwater
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+  },
+});
+```
+
+</details>
+
+## civil.reviseSoilBoring
+
+Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on). Give the whole log: it takes the place of the old one, and the boring keeps its place.
+
+```ts
+reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void
+```
+
+Topics: soil boring, borehole, geotechnical, boring log, soil layers, groundwater, water level, test boring, subsurface
+
+Search phrases: correct a boring log, change a soil layer depth
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const boring = civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+    civil.reviseSoilBoring(ctx, { boring, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 9, description: "Made ground" }, { top: 9, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+  },
+});
+```
+
+</details>
+
+## civil.readDiggs
+
+Read the boreholes in the text of a DIGGS file (requires the @permitzip/bim-pack-geotech opt-in add-on). Each comes back as a log for civil.soilBoring, or with log null and the problems that stop it. Units and datums stay as written, and notes and notRead give the line of whatever was left out: show them before saving. You give each boring's place in the model, because the file's coordinates aren't converted. holes settles by borehole id what the file leaves open: the collar, that a hole is vertical, or which set of layers to use. Edits nothing. An inline script holds 200,000 characters, so cut a larger file down to the boreholes you need.
+
+```ts
+readDiggs(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport
+```
+
+Topics: DIGGS, soil boring, borehole, geotechnical, boring log, XML, import, subsurface
+
+Search phrases: import borings from a DIGGS file, read a DIGGS XML file, import borehole logs
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run on a model that pins @permitzip/bim-pack-geotech (MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-geotech).
+// Reads a made-up DIGGS file with two boreholes. One gives its collar in no datum, so the script states it.
+import { civil, defineScript, units } from "@permitzip/bim-script";
+
+/** A synthetic borehole, down to `bottom` feet. Paste a real file's text in place of `DIGGS`. */
+const hole = (id: string, crs: string, x: number, bottom: number) => `
+<samplingFeature><Borehole gml:id="${id}"><gml:name>${id}</gml:name>
+<referencePoint><PointLocation><gml:pos srsName="${crs}">${x} 80 12</gml:pos></PointLocation></referencePoint>
+<centerLine><LinearExtent gml:id="${id}-line"><gml:posList srsName="${crs}">${x} 80 12 ${x} 80 ${12 - bottom}</gml:posList></LinearExtent></centerLine>
+<linearReferencing><LinearSpatialReferenceSystem gml:id="${id}-depths"><glr:linearElement xlink:href="#${id}-line"/><glr:lrm><glr:LinearReferencingMethod><glr:type>absolute</glr:type><glr:units>ft</glr:units></glr:LinearReferencingMethod></glr:lrm></LinearSpatialReferenceSystem></linearReferencing>
+<totalMeasuredDepth uom="ft">${bottom}</totalMeasuredDepth></Borehole></samplingFeature>
+<observation><LithologySystem gml:id="${id}-soil"><samplingFeatureRef xlink:href="#${id}"/>${[[0, 6, "Loose silty sand"], [6, bottom, "Stiff clay"]].map(([from, to, words]) => `
+<lithologyObservation><LithologyObservation><location><LinearExtent><gml:posList srsName="#${id}-depths">${from} ${to}</gml:posList></LinearExtent></location><primaryLithology><Lithology><lithDescription>${words}</lithDescription></Lithology></primaryLithology></LithologyObservation></lithologyObservation>`).join("")}
+</LithologySystem></observation>`;
+const DIGGS = `<Diggs xmlns="http://diggsml.org/schemas/2.6" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:glr="http://www.opengis.net/gml/3.3/lr" xmlns:xlink="http://www.w3.org/1999/xlink">
+${hole("D-1", "urn:diggs:def:crs:DIGGS:0.1:26917_8228", 120, 20)}${hole("D-2", "site grid", 160, 25)}
+</Diggs>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) throw new Error("This example needs a level.");
+    ctx.note({ publicNote: "Read two borings from a DIGGS file and place them." });
+    const file = civil.readDiggs(ctx, { diggs: DIGGS, fileName: "made-up.xml", holes: { "D-2": { collar: { elevation: 12, unit: "ft", datum: "NAVD88" } } } });
+    // The file's coordinates aren't converted, so each hole's place in the model is given here.
+    const places = new Map([["D-1", { x: units.m(6), y: units.m(-220) }], ["D-2", { x: units.m(18), y: units.m(-220) }]]);
+    for (const { id, log } of file.borings) {
+      const at = places.get(id);
+      if (log && at) civil.soilBoring(ctx, { level: level.name, at, log });
+    }
+    ctx.report("Borings in the file", file.borings.map((b) => ({ name: b.name, placed: b.log !== null && places.has(b.id), problems: b.problems })));
+    ctx.report("Notes", file.notes.slice(0, 40));
+    ctx.report("Not read", file.notRead.slice(0, 40).map((n) => ({ element: n.element, line: n.lines[0], times: n.lines.length })));
+  },
+});
+```
+
+</details>
+
 ## civil.poolReport
 
 A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave. Edits nothing. The live sheet block civil.pool_quantities prints it on a pool.
@@ -2663,15 +3266,15 @@ export default defineScript({
 
 ## civil.reviewCadastralParcel
 
-Reads one parcel boundary from a GeoJSON or WKT file (one polygon, one ring, no holes) in the saved site's projected CRS and places it in the model through the site frame: base point, true north, linear unit and grid scale. Grid distances are measured from the project base point, as in site zone GeoJSON exports. Reports corners, ground area, perimeter, grid and model coordinates, and with compareZoneId the farthest corner gap to a parcel already drawn against a tolerance (default 10 mm). Refuses another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member, more than one feature, holes, an open, repeated or self-crossing ring, and files over 1 MiB or 1000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone, saved only when the person applies the run; without it nothing is written. A reference, not a survey. Async: await it.
+Reads one parcel boundary from a GeoJSON or WKT file (one polygon, one ring, no holes) in the saved site's projected CRS and places it in the model through the site frame: base point, true north, linear unit and grid scale. Grid distances are measured from the project base point, as in site zone GeoJSON exports. Reports corners, ground area, perimeter, grid and model coordinates, and with compareZoneId both the farthest corner gap (maxGapMm) and exact edge-to-edge gap (maxEdgeGapMm) to a parcel already drawn, classifying tolerance (default 10 mm) by maxEdgeGapMm. Refuses another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member, more than one feature, holes, an open, repeated or self-crossing ring, and files over 1 MiB or 1000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone, saved only when the person applies the run; without it nothing is written. A reference, not a survey. Async: await it.
 
 ```ts
 reviewCadastralParcel(ctx: ScriptContext, spec: CivilCadastralParcelSpec): Promise<CivilCadastralParcel>
 ```
 
-Topics: civil, cadastral, parcel, parcel boundary, property line, survey file, geojson, wkt, crs, epsg, state plane, grid scale, shared coordinates, site frame, civil.parcel, C-133
+Topics: civil, cadastral, parcel, parcel boundary, property line, survey file, geojson, wkt, crs, epsg, state plane, grid scale, shared coordinates, site frame, civil.parcel, edge gap, maxEdgeGapMm, C-133
 
-Search phrases: import a parcel from geojson, bring a parcel boundary from a wkt file, read a survey parcel file, compare the survey parcel with the drawn parcel, cadastral parcel
+Search phrases: import a parcel from geojson, bring a parcel boundary from a wkt file, read a survey parcel file, compare the survey parcel with the drawn parcel, exact edge-to-edge parcel gap, cadastral parcel
 
 <details><summary>Example script</summary>
 
@@ -2723,15 +3326,15 @@ export default defineScript({
 
 ## civil.reviewCadastralParcels
 
-Reads every parcel in one GeoJSON FeatureCollection (with a crs member), WKT MULTIPOLYGON or WKT file with one POLYGON per line, in the saved site's projected CRS, for lot consolidation. Each parcel is placed through the site frame and reported on its own, in the file's order, with its name from the feature's name, parcel or id: read, with corners, ground area, perimeter, grid and model coordinates, or turned away with the reason (holes, an open, repeated or self-crossing ring, not a Polygon). Adds up the read parcels' areas (overlaps are not taken out). A problem with the whole file refuses the run: another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member or conflicting CRS names, files over 1 MiB, 200 parcels or 10,000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone per parcel, only when every parcel was read, saved only when the person applies the run. A reference, not a survey. Async: await it.
+Reads every parcel in one GeoJSON FeatureCollection (with a crs member), WKT GEOMETRYCOLLECTION, WKT MULTIPOLYGON or WKT file with one POLYGON per line, in the saved site's projected CRS, for lot consolidation. Each parcel is placed through the site frame and reported on its own, in the file's order, with its label from the feature's name, parcel, parcelId, apn or id: read, with corners, ground area, perimeter, grid and model coordinates, or turned away with the reason (holes, an open, repeated or self-crossing ring, not a Polygon). Detects pairwise interior overlaps among read parcels (reporting indices, labels and overlap area in m² and ft²) and flags them without subtracting from individual parcel areas or totalAreaM2. With compareZoneIds or compareExistingParcels it compares read parcels against existing outlined zones (reporting corner gap, edge-to-edge gap, area delta and overlap area against tolerance, default 10 mm) without modifying or overwriting existing zones. A problem with the whole file refuses the run: another CRS (nothing is reprojected or fetched), a GeoJSON with no crs member or conflicting CRS names, files over 1 MiB, 200 parcels or 10,000 corners. An optional sha384 or sha512 digest refuses a changed file. With keepOnLevel it proposes one civil.parcel zone per parcel, only when every parcel was read, saved only when the person applies the run. A reference, not a survey. Async: await it.
 
 ```ts
 reviewCadastralParcels(ctx: ScriptContext, spec: CivilCadastralParcelsSpec): Promise<CivilCadastralParcels>
 ```
 
-Topics: civil, cadastral, parcels, lots, lot consolidation, survey file, geojson, featurecollection, wkt, multipolygon, crs, epsg, state plane, grid scale, site frame, civil.parcel, C-140
+Topics: civil, cadastral, parcels, lots, lot consolidation, survey file, geojson, featurecollection, wkt, multipolygon, geometrycollection, overlap, parcel overlap, compare parcels, apn, parcelId, crs, epsg, state plane, grid scale, site frame, civil.parcel, C-140
 
-Search phrases: import several parcels from geojson, read all the lots in a survey file, lot consolidation from a parcel file, bring parcels from a multipolygon, which parcels in the file can be read
+Search phrases: import several parcels from geojson, read all the lots in a survey file, lot consolidation from a parcel file, bring parcels from a multipolygon, which parcels in the file can be read, check overlapping parcels in a geojson file, compare imported parcels with existing parcel zones, import parcels from wkt geometrycollection
 
 <details><summary>Example script</summary>
 
@@ -2768,6 +3371,7 @@ export default defineScript({
     const review = await civil.reviewCadastralParcels(ctx, { text: LOTS, fileName: "SYN-LOTS.wkt", crsCode: "EPSG:2283", keepOnLevel: level });
     ctx.report("Cadastral lots", {
       features: review.features, read: review.read, refused: review.refused, totalAreaM2: review.totalAreaM2,
+      overlaps: review.overlaps,
       lots: review.parcels.map((p) => ({ index: p.index, status: p.status, areaM2: p.parcel?.areaM2 ?? null, reason: p.reason ?? null, proposedZone: p.proposedZone?.name ?? null })),
       note: review.note,
     });
@@ -2780,15 +3384,15 @@ export default defineScript({
 
 ## civil.yieldStudy
 
-Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.
+Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint comes from either the setback zone drawn inside the parcel or derived parcel setbacks (envelope: { edges, setbacks }, via civil.zoningEnvelope), stating the footprint source explicitly. Storeys fit under the height cap with optional upper-storey stepBacks (fromStorey with inset, footprintFactor, or maxFootprint), reporting each storey's gross, net and binding control before FAR caps the total. Supply either one average unitSize or an explicit unitMix (name, area, share summing to 1.0, optional per-type parkingPerUnit) for per-type whole unit counts, weighted average unit size, residual net area and parking stalls. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it with no figures, and an unverified control or setback gives not_checked with the figures. Imperial or metric. Writes nothing.
 
 ```ts
 yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy
 ```
 
-Topics: civil, site yield, yield study, zoning envelope, buildable area, development capacity, far, floor-area ratio, lot coverage, height cap, storeys, net to gross, efficiency, unit count, dwelling units, parking ratio, binding control, not checked
+Topics: civil, site yield, yield study, zoning envelope, buildable area, development capacity, far, floor-area ratio, lot coverage, height cap, storeys, step-backs, stepBacks, upper-storey footprint, podium tower, net to gross, efficiency, unit count, unit mix, unitMix, studio 1br 2br, weighted average unit size, residual area, dwelling units, parking ratio, per-type parking, derived setbacks, binding control, not checked
 
-Search phrases: site yield, how much can I build, maximum floor area, how many units fit, zoning envelope yield, far height coverage binding, development yield study
+Search phrases: site yield, how much can I build, maximum floor area, how many units fit, zoning envelope yield, far height coverage binding, development yield study, site yield with unit mix, studio 1br 2br unit mix yield, upper storey step-backs yield, yield study from derived setbacks
 
 <details><summary>Example script</summary>
 
@@ -2848,17 +3452,113 @@ export default defineScript({
 
 </details>
 
+## civil.yieldMassing
+
+Writes a parcel's site yield study as a reviewable block massing staged as ordinary model edits: reuses matching levels or creates storey levels, places one floor slab per active storey tagged with struct.occupancy (use / groundUse) and a roof slab (struct.roof_ordinary), and groups them under one named element group ready for civil.massingFit and civil.compareMassing. Runs the exact civil.yieldStudy calculation first (never duplicating zoning, step-back, coverage, FAR or storey-height math), shrinks storey footprints inside the setback boundary when coverage, stepBacks or FAR trims an area, refuses cleanly with zero staged elements when the study is blocked or missing controls, and verifies envelope compliance via civil.massingFit in the returned result.
+
+```ts
+yieldMassing(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec, options?: CivilYieldMassingOptions): CivilYieldMassing
+```
+
+Topics: civil, yield massing, site yield, yield study, block massing, massing option, zoning envelope, step-backs, far, lot coverage, massing fit, compare massing
+
+Search phrases: yield study to massing, generate massing from yield study, write site yield as block massing, turn yield study into massing slabs, build block massing from site yield, yield massing inside setbacks
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Turn Showcase Parcel B-1's site yield study into a reviewable block massing
+ * staged as ordinary levels, floor slabs and a roof slab in a named group, and
+ * verify full zoning envelope compliance with civil.massingFit in the preview.
+ * Uses made-up C-2 zoning controls with an upper-storey step-back above the
+ * 3rd floor and mixed-use retail/residential occupancy tags.
+ *
+ * Run: npm run example -- yield-to-massing --showcase
+ */
+import { defineScript, civil, units } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+const sf = (m: Parameters<typeof units.in_>[0] | null) => (m === null ? null : Math.round(units.in_(m, "ft2")));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Generate a reviewable block massing on Showcase Parcel B-1 directly from its site yield study and verify envelope compliance." },
+  run(ctx) {
+    ctx.label("Build a reviewable block massing from Parcel B-1's site yield study");
+    const studySpec = {
+      display: "imperial" as const,
+      controls: {
+        maxHeight: { value: units.ft(65), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true as const, verified: true },
+        maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+      },
+      floorToFloor: { ground: units.ft(15), typical: units.ft(10.5) },
+      stepBacks: [
+        { fromStorey: 4, inset: units.ft(15), source: table + ", upper-storey step-back above 3rd floor" },
+      ],
+      efficiency: 0.82,
+      unitSize: units.of("area", 850, "ft2"),
+      parkingPerUnit: 1,
+      basis: "Showcase test-fit assumptions (made up)",
+    };
+    const check = civil.yieldStudy(ctx, "civil-parcel-1", studySpec);
+    // Without the Showcase's parcel and setback zone there is nothing to stage.
+    if (check.state === "blocked") {
+      ctx.report("Parcel B-1 yield massing", { state: check.state, reasons: check.reasons });
+      return;
+    }
+    const massing = civil.yieldMassing(
+      ctx,
+      "civil-parcel-1",
+      studySpec,
+      {
+        group: "parcel-b1-yield-massing",
+        groupName: "Parcel B-1 yield massing",
+        visibility: "hide",
+        groundUse: "retail",
+        use: "residential",
+      },
+    );
+
+    ctx.report("Parcel B-1 yield massing", {
+      groupId: massing.groupId,
+      storeysBuilt: massing.storeysBuilt,
+      levelIds: massing.levelIds,
+      floorSlabIds: massing.floorSlabIds,
+      roofSlabId: massing.roofSlabId,
+      heightFt: Math.round(units.in_(massing.height, "ft") * 10) / 10,
+      studyGrossSf: sf(massing.study.grossArea),
+      builtGrossSf: sf(massing.grossArea),
+      units: massing.study.units,
+      stalls: massing.study.stalls,
+      binding: massing.study.binding,
+      fit: {
+        state: massing.fit.state,
+        envelope: massing.fit.envelope,
+        breaches: massing.fit.breaches.map((b) => b.message),
+        checks: massing.fit.checks.map((c) => `${c.label}: ${c.value} vs ${c.limit} (${c.result})`),
+      },
+    });
+  },
+});
+```
+
+</details>
+
 ## civil.placeYieldStudy
 
-Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them. The block stores the parcel and the stated controls and assumptions, never the figures, so each time the sheet draws or prints it works the study again on the model as it is: an edit to the parcel, its stored FAR or its setback zone, or an undo, shows on the sheet without editing the block. Same spec as civil.yieldStudy. Returns the block's id.
+Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, optional per-storey step-back breakdown and unit mix schedule, the binding control and the result, as civil.yieldStudy works them. The block stores the parcel and the stated controls and assumptions (including unitMix, stepBacks and derived envelope setbacks), never the figures, so each time the sheet draws or prints it works the study again on the model as it is: an edit to the parcel, its stored FAR or its setback zone, or an undo, shows on the sheet without editing the block. Same spec as civil.yieldStudy. Returns the block's id.
 
 ```ts
 placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string
 ```
 
-Topics: civil, site yield, yield study, live sheet, calculation block, sheet table, zoning envelope, far, C-118
+Topics: civil, site yield, yield study, live sheet, calculation block, sheet table, unit mix, step-backs, derived setbacks, zoning envelope, far, C-118
 
-Search phrases: put the yield study on a sheet, live yield table, site yield sheet
+Search phrases: put the yield study on a sheet, live yield table, site yield sheet, live unit mix yield block, step-back yield sheet
 
 <details><summary>Example script</summary>
 
@@ -2923,45 +3623,46 @@ export default defineScript({
 
 ## civil.zoningEnvelope
 
-Derives a parcel's buildable footprint from its setbacks: give each parcel edge a role (front, side or rear, in outline order) and each role a setback with its source, or fromParcel: true for the feet value civil.setZoningRequirements stored. Each edge moves inward by its setback: a convex parcel's footprint is exact, a concave one's is flagged approximate (corners mitred), and one whose offset folds over itself is blocked, never guessed. Reports every edge with its role, length, setback and source, the parcel and footprint areas, and checks the drawn civil.setback zone in the parcel against the footprint (matches, inside, or outside with which setback it breaks and by how much), so a hand-drawn envelope left stale by a changed lot or setback is caught. A missing role or setback gives not_checked with no footprint; an unverified one gives the footprint, still not_checked. Nothing is assumed. Writes nothing.
+Derives a parcel's buildable footprint and optional 3D envelope prism from per-edge setbacks and typed zoning controls (heightCap with explicit measurement datum/basis such as grade or datum, maxLotCoverage, maxFar, and recordedLotArea): give each parcel edge a role (front, side or rear, in outline order) and each control a typed Measure or ratio with its source, verified state, and optional ValueBasis provenance, or fromParcel: true to read stored parcel values and their ValueBasis (unit-neutral mm or legacy ft). Surfaces per-control valueBasis / valueBasisWords and an aggregated basisSummary rollup (unstated controls stay not recorded, never upgraded). A convex parcel's footprint is exact; a concave one's is flagged approximate: true (corners mitred), and one whose offset folds over itself is blocked. When heightCap is supplied, returns envelope3d (baseElevation, topElevation, heightCap, maxEnvelopeVolume, and 3D prism faces). Reports drawn vs recorded lot areas, typed controls (unset controls report not_set, never a silent default; unverified controls stay not_checked, never pass), and checks any drawn civil.setback zone against the derived footprint. Writes nothing.
 
 ```ts
 zoningEnvelope(ctx: ScriptContext, parcelId: string, spec: CivilZoningEnvelopeSpec): CivilZoningEnvelope
 ```
 
-Topics: civil, zoning envelope, buildable footprint, buildable area, setbacks, setback per edge, front setback, side setback, rear setback, edge roles, inward offset, parcel, stale setback line, not checked, C-117
+Topics: civil, zoning envelope, buildable footprint, buildable area, 3d envelope, height cap, envelope prism, max envelope volume, setbacks, setback per edge, front setback, side setback, rear setback, edge roles, inward offset, parcel, stale setback line, lot coverage, far, not checked, not set, C-117
 
-Search phrases: derive the buildable footprint from setbacks, offset the parcel by its setbacks, where can I build on this lot, check the drawn setback line is still right, buildable envelope from zoning
+Search phrases: derive the buildable footprint from setbacks, 3d zoning envelope with height cap, offset the parcel by its setbacks, where can I build on this lot, check the drawn setback line is still right, buildable envelope from zoning, zoning envelope 3d volume height cap
 
 <details><summary>Example script</summary>
 
 ```ts
 /**
- * Zoning envelope on the Showcase's Parcel B-1: the buildable footprint its
- * setbacks leave, derived from the parcel outline instead of drawn by hand.
- * Each parcel edge gets a role, in outline order from the first point: the
- * south edge is the front, then the east side, the north rear and the west
- * side. The front and side setbacks are made up for this example and say so.
- * The rear setback is the 12 ft stored on the parcel and is not marked
- * verified, so the footprint is shown but the result stays not_checked, the
- * way the C-117 sheet shows it. A second run asks for a 25 ft front setback:
- * the setback zone drawn on C-100 no longer fits, and the read says by how
- * much. Reads only; writes nothing.
+ * Zoning envelope, 3D height cap, and live massing check on Showcase Parcel B-1:
+ * derives the buildable footprint and 3D envelope prism from per-edge setbacks
+ * and a 35 ft height cap (above grade), checks the drawn setback zone on C-100,
+ * and checks the real modeled buildings against the derived envelope (setbacks,
+ * height cap, lot coverage, and FAR) with `civil.checkZoning`.
+ *
+ * The front and side setbacks, height cap, lot coverage, and FAR are made-up
+ * Showcase controls marked verified; the rear setback is read from the parcel
+ * and left unverified so its check stays `not_checked` (never `pass`). A second
+ * run tests a tighter 25 ft front setback and 20 ft height cap to show a stale
+ * drawn setback zone and a failing height check. Reads only; writes nothing.
  *
  * Run: npm run example -- zoning-envelope --showcase
  */
-import { defineScript, civil, units, type CivilZoningEnvelopeSpec } from "@permitzip/bim-script";
+import { defineScript, civil, units, type CivilZoningCheckSpec } from "@permitzip/bim-script";
 
 const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
 const sf = (m: Parameters<typeof units.in_>[0] | null) => (m === null ? null : Math.round(units.in_(m, "ft2")));
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["zone"] },
+  reads: { levels: true, kinds: ["zone", "slab", "wall", "architecture.roof"] },
   parameters: {},
   run(ctx) {
-    ctx.label("Derive Parcel B-1's buildable footprint from its setbacks");
-    const spec: CivilZoningEnvelopeSpec = {
+    ctx.label("Derive Parcel B-1's 3D buildable envelope and check modeled buildings against it");
+    const spec: CivilZoningCheckSpec = {
       display: "imperial",
       edges: ["front", "side", "rear", "side"],
       setbacks: {
@@ -2969,22 +3670,133 @@ export default defineScript({
         side: { value: units.ft(10), source: table + ", side yard", verified: true },
         rear: { fromParcel: true },
       },
+      heightCap: { value: units.ft(35), basis: "grade", source: table + ", max height", verified: true },
+      maxLotCoverage: { value: 45, source: table + ", max lot coverage", verified: true },
+      maxFar: { fromParcel: true, source: table + ", max FAR (stored on parcel)", verified: true },
     };
     const env = civil.zoningEnvelope(ctx, "civil-parcel-1", spec);
-    ctx.report("Parcel B-1 envelope", {
+    ctx.report("Parcel B-1 3D envelope", {
       state: env.state,
       geometry: env.geometry,
+      approximate: env.approximate,
       parcelSf: sf(env.parcelArea),
       footprintSf: sf(env.footprintArea),
-      edges: env.edges.map((e) => `${e.index} ${e.role}: ${e.setback ? units.in_(e.setback, "ft") : "-"} ft (${e.source ?? "not stated"}${e.verified ? "" : ", unverified"})`),
+      maxEnvelopeVolumeM3: env.envelope3d ? Math.round(env.envelope3d.maxEnvelopeVolumeM3) : null,
+      topElevFt: env.envelope3d ? Math.round(units.in_(env.envelope3d.topElevation, "ft")) : null,
       drawn: env.drawn?.message ?? null,
-      reasons: env.reasons,
     });
     // Without the Showcase's parcel there is nothing to derive: the read says so.
     if (env.state === "blocked") return;
 
-    const deeper = civil.zoningEnvelope(ctx, "civil-parcel-1", { ...spec, setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: a deeper front yard", verified: true } } });
-    ctx.report("With a 25 ft front setback", { footprintSf: sf(deeper.footprintArea), drawn: deeper.drawn?.fit ?? null, message: deeper.drawn?.message ?? null });
+    const check = civil.checkZoning(ctx, "civil-parcel-1", spec);
+    ctx.report("Parcel B-1 massing check", {
+      overall: check.overall,
+      lotAreaBasis: check.lotArea.basis,
+      buildingHeightFt: check.building.height ? Math.round(units.in_(check.building.height, "ft") * 10) / 10 : null,
+      controls: check.controls.map((c) => `${c.control}: ${c.result} (${c.value} vs ${c.limit}, verified=${c.verified})`),
+    });
+
+    const tighter = civil.checkZoning(ctx, "civil-parcel-1", {
+      ...spec,
+      setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: deeper front yard", verified: true } },
+      heightCap: { value: units.ft(20), basis: "grade", source: "What-if: tighter 20 ft height cap", verified: true },
+    });
+    ctx.report("With tighter 25 ft front setback and 20 ft height cap", {
+      overall: tighter.overall,
+      drawnFit: tighter.envelope.drawn?.fit ?? null,
+      heightRow: tighter.controls.find((c) => c.control === "height"),
+    });
+  },
+});
+```
+
+</details>
+
+## civil.checkZoning
+
+Checks a parcel's real modeled buildings — or a specific massing option group (spec.group) — directly against the derived buildable footprint and 3D height cap (not only a hand-drawn setback zone): footprint encroachments (area, regions, and vertices outside the derived envelope), building height vs heightCap (explicitly naming the height datum/basis), lot coverage vs maxLotCoverage (reporting both recorded and drawn lot areas and stating which one ratios use), and FAR vs maxFar. Every control row carries { control, label, value, limit, source, verified, result, detail, valueBasis, valueBasisWords } and the check returns an aggregated basisSummary rollup across all evaluated controls (unstated controls stay not recorded), where result is strictly pass, fail, not_checked, or not_set (never pass when unverified or unset, and never a silent default). Needs zone and slab in reads.kinds (plus wall and architecture.roof for roof/wall height, and organization for spec.group). Writes nothing.
+
+```ts
+checkZoning(ctx: ScriptContext, parcelId: string, spec: CivilZoningCheckSpec): CivilZoningCheck
+```
+
+Topics: civil, check zoning, zoning compliance, zoning envelope, massing check, derived footprint, height cap, height check, height datum, lot coverage, recorded lot area, drawn lot area, far, encroachment, unverified control, not set, C-117
+
+Search phrases: check building against derived zoning envelope, check zoning height cap far coverage setbacks, does the building fit the derived setbacks and height limit, zoning massing check against derived footprint, check height limit against grade or datum
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Zoning envelope, 3D height cap, and live massing check on Showcase Parcel B-1:
+ * derives the buildable footprint and 3D envelope prism from per-edge setbacks
+ * and a 35 ft height cap (above grade), checks the drawn setback zone on C-100,
+ * and checks the real modeled buildings against the derived envelope (setbacks,
+ * height cap, lot coverage, and FAR) with `civil.checkZoning`.
+ *
+ * The front and side setbacks, height cap, lot coverage, and FAR are made-up
+ * Showcase controls marked verified; the rear setback is read from the parcel
+ * and left unverified so its check stays `not_checked` (never `pass`). A second
+ * run tests a tighter 25 ft front setback and 20 ft height cap to show a stale
+ * drawn setback zone and a failing height check. Reads only; writes nothing.
+ *
+ * Run: npm run example -- zoning-envelope --showcase
+ */
+import { defineScript, civil, units, type CivilZoningCheckSpec } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+const sf = (m: Parameters<typeof units.in_>[0] | null) => (m === null ? null : Math.round(units.in_(m, "ft2")));
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["zone", "slab", "wall", "architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Derive Parcel B-1's 3D buildable envelope and check modeled buildings against it");
+    const spec: CivilZoningCheckSpec = {
+      display: "imperial",
+      edges: ["front", "side", "rear", "side"],
+      setbacks: {
+        front: { value: units.ft(15), source: table + ", front yard", verified: true },
+        side: { value: units.ft(10), source: table + ", side yard", verified: true },
+        rear: { fromParcel: true },
+      },
+      heightCap: { value: units.ft(35), basis: "grade", source: table + ", max height", verified: true },
+      maxLotCoverage: { value: 45, source: table + ", max lot coverage", verified: true },
+      maxFar: { fromParcel: true, source: table + ", max FAR (stored on parcel)", verified: true },
+    };
+    const env = civil.zoningEnvelope(ctx, "civil-parcel-1", spec);
+    ctx.report("Parcel B-1 3D envelope", {
+      state: env.state,
+      geometry: env.geometry,
+      approximate: env.approximate,
+      parcelSf: sf(env.parcelArea),
+      footprintSf: sf(env.footprintArea),
+      maxEnvelopeVolumeM3: env.envelope3d ? Math.round(env.envelope3d.maxEnvelopeVolumeM3) : null,
+      topElevFt: env.envelope3d ? Math.round(units.in_(env.envelope3d.topElevation, "ft")) : null,
+      drawn: env.drawn?.message ?? null,
+    });
+    // Without the Showcase's parcel there is nothing to derive: the read says so.
+    if (env.state === "blocked") return;
+
+    const check = civil.checkZoning(ctx, "civil-parcel-1", spec);
+    ctx.report("Parcel B-1 massing check", {
+      overall: check.overall,
+      lotAreaBasis: check.lotArea.basis,
+      buildingHeightFt: check.building.height ? Math.round(units.in_(check.building.height, "ft") * 10) / 10 : null,
+      controls: check.controls.map((c) => `${c.control}: ${c.result} (${c.value} vs ${c.limit}, verified=${c.verified})`),
+    });
+
+    const tighter = civil.checkZoning(ctx, "civil-parcel-1", {
+      ...spec,
+      setbacks: { ...spec.setbacks, front: { value: units.ft(25), source: "What-if: deeper front yard", verified: true } },
+      heightCap: { value: units.ft(20), basis: "grade", source: "What-if: tighter 20 ft height cap", verified: true },
+    });
+    ctx.report("With tighter 25 ft front setback and 20 ft height cap", {
+      overall: tighter.overall,
+      drawnFit: tighter.envelope.drawn?.fit ?? null,
+      heightRow: tighter.controls.find((c) => c.control === "height"),
+    });
   },
 });
 ```
@@ -3864,6 +4676,120 @@ export default defineScript({
 
 </details>
 
+## civil.irrigationPlan
+
+Reads an irrigation plan from the parts and pipes in the model and the product figures you state. Name each zone (a zone with an outline), its valve (a placed part with two or more pipe connectors and a pipe joined to each end; a head on the side a connector declares as in is not on that valve), its heads (placed parts, each throwing along its own rotation) or its drip lines (pipe runs), and give flow, radius, arcDeg, emitterFlow, emitterSpacing and runMinutes with a source. For each head and drip line it follows the joined pipes and gives feed: connected, other_valve, no_valve, loose, not_reached or not_checked. For each zone it gives demandLPerMin, litresPerRun, overSupply against the stated supply, the time the controller runs it, and where the throw lands: covered, uncovered, overlap (two heads or more) and outside, looked at on a grid and hidden behind walls. keepClear lists pipes too near a wall, slab, zone or part, seen from above. A figure you leave out is listed under unknown and its total is null; nothing is assumed. notVerified always lists what this doesn't check: pressure, pipe sizes, even watering, backflow protection and local approval. When a head moves, its joined pipe follows in the model, so read again. Set reads: { all: true }. Edits nothing.
+
+```ts
+irrigationPlan(ctx: ScriptContext, spec: IrrigationPlanSpec): IrrigationPlan
+```
+
+Topics: irrigation, irrigation zone, sprinkler head spacing, lawn sprinkler, drip irrigation, emitter, irrigation valve, irrigation controller, watering schedule, spray coverage, C-141
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Two irrigation zones: two heads that throw over a lawn, and a drip line along a planting bed. Each has a valve on
+ * one supply.
+ *
+ * `civil.irrigationPlan` follows the pipes from each head back to its valve, adds up the flows you state, looks where
+ * the throw lands, and times the controller. Then a head is moved: its pipe follows, and the plan is read again.
+ * What isn't stated is listed as unknown. Pressure, pipe sizes and backflow protection are not checked.
+ *
+ * Run it: `npm run example -- irrigation-plan`.
+ */
+import { building, civil, defineScript, parts, units, type IrrigationPlanSpec } from "@permitzip/bim-script";
+
+const { mm, m } = units;
+const SAMPLE = "Made-up figures for this example";
+const SYSTEM = { id: "irr-water", kind: "domestic_cold_water", name: "Irrigation" } as const;
+
+export default defineScript({
+  kind: "layout",
+  // The plan follows every pipe and looks past every wall.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Lay out two sample irrigation zones, then read their valves, flows, throw and timing." });
+    const level = building.level(ctx, { name: "Irrigation sample grade", elevation: m(-300) });
+    const at = (x: number, y: number) => ({ x: 720_000 + x, y: 420_000 + y });
+    const outline = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+    // One small part for each job. A connector faces along x, so pipes meet it square.
+    const kind = (type: string, ports: readonly { id: string; faces: 1 | -1; role: "source" | "load" | "passthrough" }[]) => {
+      const part = parts.part(type === "Head" ? "Irrigation sample" : "Sample water part", { category: "pipe_accessory", type });
+      part.cylinder({ diameter: mm(100), height: mm(100) });
+      for (const p of ports) part.connectorAt({
+        id: p.id, label: p.id, domain: "pipe", systemKind: SYSTEM.kind, shape: "round", diameter: units.in(1),
+        at: [mm(50 * p.faces), mm(0), mm(50)], facing: [p.faces, 0, 0], flowDirection: p.faces === 1 ? "out" : "in", role: p.role,
+      });
+      return part.build();
+    };
+    const supply = kind("Supply", [{ id: "out", faces: 1, role: "source" }]);
+    const valve = kind("Zone valve", [{ id: "in", faces: -1, role: "passthrough" }, { id: "out", faces: 1, role: "passthrough" }]);
+    // Keeps lawn water out of the drinking water. Which device, and how high it stands, is for the project.
+    const breaker = kind("Pressure vacuum breaker", [{ id: "in", faces: -1, role: "passthrough" }, { id: "out", faces: 1, role: "passthrough" }]);
+    const head = kind("Head", [{ id: "in", faces: -1, role: "load" }]);
+    const place = (partId: string, partType: ReturnType<typeof kind>, typeId: string, x: number, y: number) =>
+      ctx.edit({ type: "place_part", partId, mark: partId.toUpperCase(), typeId, partType, levelId: level, position: at(x, y), offsetMm: -50, discipline: "civil" });
+    const pipe = (idPrefix: string, points: readonly (readonly [number, number])[], from?: { kind: "run_branch"; segmentId: string }) =>
+      ctx.edit({ type: "route_run", idPrefix, levelId: level, domain: "pipe", system: SYSTEM, size: { shape: "pipe", nominalMm: 25.4, material: "pvc" }, elevationMm: 0, points: points.map(([x, y]) => at(x, y)), ...(from ? { from } : {}) });
+    const join = (run: string, end: "start" | "end", part: string, port: string) => ctx.edit({ type: "connect_runs", a: { elementId: run, port: end }, b: { elementId: part, port } });
+
+    ctx.edit({ type: "create_zone", zoneId: "irr-lawn", name: "Lawn", purpose: "civil.irrigation_zone", outline: { levelId: level, outline: outline(4000, 0, 16_000, 6000) } });
+    ctx.edit({ type: "create_zone", zoneId: "irr-bed", name: "Planting bed", purpose: "civil.irrigation_zone", outline: { levelId: level, outline: outline(4000, -4000, 16_000, -2500) } });
+
+    place("irr-supply", supply, "irr-type-supply", 0, 3000);
+    place("irr-pvb", breaker, "irr-type-breaker", 700, 3000);
+    place("irr-v1", valve, "irr-type-valve", 2500, 3000);
+    place("irr-v2", valve, "irr-type-valve", 2500, -3250);
+    place("irr-h1", head, "irr-type-head", 13_000, 3000);
+    place("irr-h2", head, "irr-type-head", 7000, 4500);
+    pipe("irr-in", [[50, 3000], [650, 3000]]);
+    join("irr-in-s1", "start", "irr-supply", "out");
+    join("irr-in-s1", "end", "irr-pvb", "in");
+    pipe("irr-main", [[750, 3000], [2450, 3000]]);
+    join("irr-main-s1", "start", "irr-pvb", "out");
+    join("irr-main-s1", "end", "irr-v1", "in");
+    pipe("irr-lat", [[2550, 3000], [12_950, 3000]]);
+    join("irr-lat-s1", "start", "irr-v1", "out");
+    join("irr-lat-s1", "end", "irr-h1", "in");
+    pipe("irr-arm", [[5000, 3000], [5000, 4500], [6950, 4500]], { kind: "run_branch", segmentId: "irr-lat-s1" });
+    join("irr-arm-s2", "end", "irr-h2", "in");
+    pipe("irr-feed", [[1600, 3000], [1600, -3250], [2450, -3250]], { kind: "run_branch", segmentId: "irr-main-s1" });
+    join("irr-feed-s2", "end", "irr-v2", "in");
+    pipe("irr-drip", [[2550, -3250], [15_500, -3250]]);
+    join("irr-drip-s1", "start", "irr-v2", "out");
+
+    const spec: IrrigationPlanSpec = {
+      zones: [
+        { zoneId: "irr-lawn", valveId: "irr-v1", heads: [{ ids: ["irr-h1", "irr-h2"], flow: units.of("flow_liquid", 8, "L/min"), radius: m(4), arcDeg: 360, source: SAMPLE }], runMinutes: 20, runSource: SAMPLE },
+        { zoneId: "irr-bed", valveId: "irr-v2", drip: [{ ids: ["irr-drip-s1"], emitterFlow: units.of("flow_liquid", 2 / 60, "L/min"), emitterSpacing: mm(300), source: SAMPLE }], runMinutes: 45, runSource: SAMPLE },
+      ],
+      supply: { partId: "irr-supply", flow: units.of("flow_liquid", 15, "L/min"), source: SAMPLE },
+      controller: { stations: 4, windowMinutes: 60, source: SAMPLE },
+    };
+    const tell = (title: string) => {
+      const plan = civil.irrigationPlan(ctx, spec), round = (v: number | null | undefined) => (typeof v === "number" ? Math.round(v * 10) / 10 : null);
+      ctx.report(title, plan.zones.map((z) => ({
+        zone: z.name, fed: z.devices.map((d) => `${d.id}: ${d.feed}`), supply: z.supply, demandLPerMin: round(z.demandLPerMin), overSupply: z.overSupply, litresPerRun: round(z.litresPerRun),
+        coveredM2: round(z.throw?.coveredM2), valveConnectedM2: round(z.throw?.valveConnectedM2), overlapM2: round(z.throw?.overlapM2), outsideM2: round(z.throw?.outsideM2), from: z.run?.fromMin ?? null, unknown: [...new Set(z.devices.flatMap((d) => d.unknown))],
+      })));
+      return plan;
+    };
+    const first = tell("As laid out");
+    // The head moves back along its pipe, and the pipe shortens with it.
+    ctx.edit({ type: "move_elements", ids: ["irr-h1"], delta: { x: -1000, y: 0 } });
+    tell("With the first head moved 1 m west");
+    ctx.report("Controller", { cycleMinutes: first.cycleMinutes, overWindow: first.overWindow, stationsShort: first.stationsShort });
+    ctx.report("Not checked", first.notVerified);
+  },
+});
+```
+
+</details>
+
 ## civil.plantSpread
 
 Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed. Pairs that just meet are listed as touching. Plants with no usable spread are listed as unassessed with the reason, never guessed from the symbol or species. An overlap is information, not a violation: no planting rule is applied. Narrow the selection with plantIds or parcelIds if there are more than 5000 plants, parcels, overlapping or touching pairs, or parcel crossings. The read refuses oversized results and never reports partial totals. Changes nothing (civil.plant_spread).
@@ -3925,6 +4851,61 @@ export default defineScript({
 
 </details>
 
+## civil.areaGround
+
+How a flat area, such as civil.groundcover or a paving slab, sits on a grading surface. Gives the area in plan, the ground found under it in plan and on the slope (mm²), the part with no ground under it with its outline, and the lowest and highest the area's top and underside are above the ground in mm (below zero is under it). status: covered, partly_covered or no_ground. Missing ground is reported, never filled in, and the figures cover only the ground found. The area is cut by the surface's own triangles, not sampled. The area stays flat: nothing drapes or moves it. Not a plant count or a take-off of foliage. Changes nothing (civil.area_ground).
+
+```ts
+areaGround(ctx: ScriptContext, spec: CivilAreaGroundSpec): CivilAreaGroundReview
+```
+
+Topics: civil, landscape, ground cover on a slope, groundcover terrain, slope area, surface area on a slope, missing terrain, floating slab, buried slab, area against grade, mulch, paving
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does a flat planting bed sit on the ground, float over it or run off the survey?
+ *
+ * Ground cover is drawn flat. `civil.areaGround` cuts the bed by the surface's own triangles and gives the ground under
+ * it in plan and on the slope, the part with no ground, and how far the bed is above or below. It moves nothing.
+ *
+ * Run it: `npm run example -- area-ground`.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const m = (v: number) => units.mm(v * 1000);
+
+/** One plane 8 m by 6 m that rises 3 in 4 toward the east, so each square metre in plan is 1.25 on the slope. LandXML is N, E, Z. */
+const SURFACE = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>
+<Surface name="Bank"><Definition surfType="TIN"><Pnts>
+<P id="1">0 0 0</P><P id="2">0 8 6</P><P id="3">6 8 6</P><P id="4">6 0 0</P>
+</Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Site", elevation: units.mm(0) });
+    ctx.edit({ type: "civil.import_landxml_surfaces", landXml: SURFACE, roles: { Bank: "existing" } });
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x = 0, y = 0]) => ({ x: m(x), y: m(y) }));
+
+    const inside = civil.groundcover(ctx, { points: rect(1, 1, 5, 5), level, depth: units.mm(150), top: m(3), species: "Bank bed" });
+    const past = civil.groundcover(ctx, { points: rect(6, 1, 10, 5), level, depth: units.mm(150), top: m(6), species: "Bed past the survey" });
+
+    for (const [name, area] of [["Bank bed", inside], ["Bed past the survey", past]] as const) {
+      const { status, planMm2, ground, missing, top, underside } = civil.areaGround(ctx, { area, surface: "gs-bank" });
+      ctx.report(name, { status, planMm2, groundPlanMm2: ground.planMm2, groundSlopeMm2: ground.slopeMm2, missingMm2: missing.planMm2, top, underside });
+    }
+    ctx.label("Compare two flat beds with sloping ground");
+  },
+});
+```
+
+</details>
+
 ## civil.siteCompliance
 
 Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
@@ -3946,6 +4927,667 @@ export default defineScript({
   run(ctx) {
     const sc = civil.siteCompliance(ctx);
     ctx.report("Site compliance", sc);
+  },
+});
+```
+
+</details>
+
+## civil.standardDetails
+
+Lists and filters the 12 built-in versioned, vector-clean parametric civil standard detail templates (`builtin:detail_assembly:civil_*`): asphalt pavement section, curb & gutter, sidewalk, dumpster pad/enclosure, bollard, ADA sign, fire hydrant & valve box, utility trench bedding, sanitary cleanout, and E&SC silt fence, construction entrance, and inlet protection. Pure read; returns each template's default scale and parameter bounds.
+
+```ts
+standardDetails(spec?: CivilStandardDetailsFilter): readonly CivilStandardDetailSummary[]
+```
+
+Topics: civil, standard detail, detail library, pavement, curb, gutter, sidewalk, bollard, dumpster, ada sign, hydrant, trench, cleanout, silt fence, inlet protection, construction entrance
+
+Search phrases: list civil standard details, available civil detail templates, parametric civil details catalog
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const details = civil.standardDetails({ category: "utilities" });
+    ctx.report("Civil standard details", details.map((d) => ({ id: d.id, name: d.name, scale: d.defaultScale })));
+  },
+});
+```
+
+</details>
+
+## civil.placeStandardDetail
+
+Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`. Creates a civil detail view with recorded library provenance, formats callout dimensions in the model's display units, refuses invalid/negative parameters fail-closed, and returns the exact printed paper size.
+
+```ts
+placeStandardDetail(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, detailId: string, options?: CivilPlaceStandardDetailOptions): CivilPlacedStandardDetail
+```
+
+Topics: civil, standard detail, place detail, curb, gutter, trench, bedding, pavement, sidewalk, bollard, dumpster, ada sign, hydrant, valve box, cleanout, silt fence, construction entrance, inlet protection, detail sheet
+
+Search phrases: civil standard detail curb trench, place civil standard detail on sheet, curb and gutter detail, utility trench bedding detail, silt fence detail, hydrant valve box detail, pavement section detail, dumpster pad detail, bollard detail, ada sign detail, inlet protection detail
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-501", name: "Civil Standard Details", discipline: "civil" });
+    const curb = civil.placeStandardDetail(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "builtin:detail_assembly:civil_curb_and_gutter", { parameters: { curbHeightMm: units.in(6), gutterWidthMm: units.in(24) } });
+    const trench = civil.placeStandardDetail(ctx, sheet, { x: units.mm(25 + curb.paperWidthMm + 20), y: units.mm(25) }, "builtin:detail_assembly:civil_utility_trench_bedding");
+    ctx.report("Placed civil details", { curb, trench });
+  },
+});
+```
+
+</details>
+
+## civil.standardNarratives
+
+Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings. Pure read.
+
+```ts
+standardNarratives(spec?: CivilStandardNarrativesFilter): readonly CivilStandardNarrativeSummary[]
+```
+
+Topics: civil, narrative, general notes, utility notes, esc sequence, seeding table, certification block, specification
+
+Search phrases: list civil narrative templates, available civil notes and seeding tables, civil specification blocks
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const narratives = civil.standardNarratives({ category: "esc" });
+    ctx.report("Civil narratives", narratives.map((n) => ({ id: n.id, kind: n.kind, quantities: n.supportedQuantities })));
+  },
+});
+```
+
+</details>
+
+## civil.placeNarrativeBlock
+
+Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`. Automatically binds live model quantities (disturbed area, impervious area, parcel area, storm/sanitary/water/fire pipe lengths, silt fence & curb lengths, construction entrances, inlet protections) in the model's display units and prints "not modeled" whenever a quantity is absent or zero.
+
+```ts
+placeNarrativeBlock(ctx: ScriptContext, sheet: string, at: CivilSheetPoint, narrativeId: string, options?: CivilPlaceNarrativeBlockOptions): CivilPlacedNarrativeBlock
+```
+
+Topics: civil, narrative, esc, erosion control, seeding, seeding table, stabilization, general notes, utility notes, certification, approval block, model quantities, disturbed area, pipe length
+
+Search phrases: civil narrative E&SC seeding, place civil general notes on sheet, E&SC construction sequence notes, seeding and stabilization table, civil utility separation notes, site plan certification approval block, bind model quantities to civil notes
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "view", "zone", "run_segment", "mep_system", "part", "civil.feature_line"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-002", name: "Civil Notes & E&SC Sequence", discipline: "civil" });
+    const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
+    const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
+    ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.sheetPileWall
+
+USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`). Computes Rankine (`wallFrictionDeg = 0`) or Coulomb (`wallFrictionDeg > 0`) active/passive coefficients (`Ka`, `Kp`, factored `Kp_design = Kp / passiveFs`), zero net lateral earth force depth `L3`, exact theoretical and design embedment (`+30%` cantilever, `+20%` anchored), total pile length, zero-shear depth, maximum bending moment `M_max` (kip-ft/ft), tieback anchor tension `T` and design tie-rod load (`1.25T`, anchored walls), required elastic section modulus `Sx` (`Fb = 0.65 Fy`), auto-selected lightest compliant standard PZ/PZC sheet pile (`PZC13`, `PZ22`, `PZ27`, `PZC18`, `PZC26`, `PZ35`, `PZ40`) or provided section/embedment pass-fail check, and simplified differential-head hydraulic piping screening. Read-only. Put `civil.sheet_pile_wall` in `reads.calc`.
+
+```ts
+sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult
+```
+
+Topics: civil, geotechnical, sheet pile, sheet pile wall, sheet piling, bulkhead, cantilever, anchored, free earth support, tieback, embedment, rankine, coulomb, usace, em 1110-2-2504, pz22, pz27, pz35, pz40, pzc13, pzc18, pzc26, piping, civil.sheet_pile_wall
+
+Search phrases: sheet pile wall embedment depth USACE EM 1110-2-2504, cantilever sheet pile wall bending moment and section modulus, anchored bulkhead free earth support tieback force, size PZ27 or PZC26 steel sheet piling, sheet pile wall differential water head piping check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.sheet_pile_wall"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.sheetPileWall(ctx, {
+      wallType: "anchored_free_earth",
+      retainedHeight: units.ft(22),
+      anchorDepth: units.ft(4),
+      waterTableDepth: units.ft(5),
+      frictionAngleDeg: 34,
+      soilUnitWeightPcf: 120,
+      saturatedUnitWeightPcf: 125,
+      providedSection: "PZ35",
+    });
+    if (res.ok) ctx.report("Sheet pile wall", res.run.values);
+  },
+});
+```
+
+</details>
+
+## civil.sheetPileWallBlock
+
+Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`. Validates geometry, soil, groundwater, and PZ/PZC section options upfront so sheet output matches `civil.sheetPileWall` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock
+```
+
+Topics: civil, sheet pile, sheet pile wall, calc block, live block, sheet, placeCalcBlock, usace, civil.sheet_pile_wall
+
+Search phrases: place sheet pile wall calc block on sheet, sheet pile calculation block USACE
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-509", name: "SHEET PILE WALL DESIGN", discipline: "civil" });
+    const block = civil.sheetPileWallBlock({
+      wallType: "cantilever",
+      retainedHeight: units.ft(12),
+      frictionAngleDeg: 32,
+      soilUnitWeightPcf: 120,
+      surchargePsf: 200,
+      mark: "SPW-1",
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## civil.roadwaySightDistance
+
+Evaluates AASHTO Green Book (7th Ed., Chapter 3) roadway Stopping Sight Distance (SSD) on level and sloped grades, crest and sag vertical curve minimum lengths and K-values (both L >= S and L < S regimes, sag rider comfort, K <= 167 curbed drainage advisory), horizontal curve minimum radius R_min (Table 3-7 side friction) and sightline offset HSO (Eq. 3-38), Decision Sight Distance (Table 3-3 Maneuvers A-E), and two-lane Passing Sight Distance (Table 3-4) via `civil.roadway_sight_distance`. Read-only.
+
+```ts
+roadwaySightDistance(ctx: ScriptContext, spec: RoadwaySightDistanceSpec): RoadwaySightDistanceCheckResult
+```
+
+Topics: civil, roadway, sight distance, stopping sight distance, SSD, AASHTO, Green Book, vertical curve, crest curve, sag curve, K-value, horizontal curve, HSO, sightline offset, decision sight distance, DSD, passing sight distance, PSD, superelevation, drainage K 167
+
+Search phrases: AASHTO stopping sight distance, vertical curve K value crest sag, horizontal sightline offset HSO, decision sight distance maneuver, passing sight distance two lane highway, minimum horizontal curve radius superelevation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const check = civil.roadwaySightDistance(ctx, {
+      mark: "STA 14+50 CREST VC-1",
+      design_speed_mph: 55,
+      grade_pct: -4,
+      vertical_curve: { kind: "crest", g1_pct: 3, g2_pct: -4, provided_length_ft: 950 },
+      dsd_maneuver: "A",
+      include_passing_sight: true,
+    });
+    ctx.report("AASHTO sight distance", { status: check.status, ssdDesignFt: check.detail.ssdDesignFt, kMin: check.detail.verticalCurve?.kMin });
+  },
+});
+```
+
+</details>
+
+## civil.roadwaySightDistanceBlock
+
+Builds flat scalar sheet block options (`{ template: "civil.roadway_sight_distance", options }`) for a live AASHTO Green Book roadway sight distance calculation block to pass directly into `documents.placeCalcBlock`.
+
+```ts
+roadwaySightDistanceBlock(spec: RoadwaySightDistanceSpec): RoadwaySightDistanceBlockResult
+```
+
+Topics: civil, roadway, sight distance, calc block, sheet block, AASHTO, Green Book, SSD, vertical curve, horizontal curve, HSO
+
+Search phrases: roadway sight distance calc block, place AASHTO sight distance on sheet, vertical curve sheet calculation block, HSO sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-505", name: "Roadway Sight Distance", discipline: "civil" });
+    const block = civil.roadwaySightDistanceBlock({
+      mark: "STA 14+50 CREST VC-1",
+      design_speed_mph: 55,
+      grade_pct: -4,
+      vertical_curve: { kind: "crest", g1_pct: 3, g2_pct: -4, provided_length_ft: 950 },
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## civil.slopeStability
+
+Deterministic USACE EM 1110-2-1902 / FHWA GEC-11 geotechnical slope stability analysis (`civil.slope_stability`): closed-form infinite slope translational check (with pore-water ratio `ru` or parallel seepage ratio `seepage_depth_ratio`) or circular slip Ordinary Method of Slices (Fellenius) plus Simplified Bishop iterative solver (`m_alpha > 0.2` guard, explicit slip circle or deterministic toe/base critical circle grid search), crest surcharge, and pseudostatic seismic loading (`kh`). Read-only.
+
+```ts
+slopeStability(ctx: ScriptContext, spec: CivilSlopeStabilitySpec): CivilSlopeStabilityResult
+```
+
+Topics: civil, geotechnical, slope stability, bishop, simplified bishop, fellenius, ordinary method of slices, infinite slope, slip circle, factor of safety, pore water ratio, ru, pseudostatic, seismic slope, kh, embankment, cut slope, usace em 1110-2-1902, fhwa gec-11
+
+Search phrases: geotechnical slope stability, simplified bishop circular slip, ordinary method of slices fellenius, infinite slope factor of safety, pseudostatic seismic slope stability, embankment slope stability check, critical slip circle search
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = civil.slopeStability(ctx, {
+      mode: "circular_bishop",
+      slope_height_ft: 25,
+      horizontal_to_vertical: 2.0,
+      c_psf: 250,
+      phi_deg: 28,
+      gamma_pcf: 120,
+      ru: 0.1,
+      kh: 0,
+      n_slices: 20,
+      required_fs_static: 1.5,
+      mark: "East Embankment 2H:1V",
+    });
+    ctx.report("Slope stability", { status: res.status, fsStatic: res.fsStatic, fsFellenius: res.detail.circular?.governingResult.fsFellenius });
+  },
+});
+```
+
+</details>
+
+## civil.slopeStabilityBlock
+
+Build a live `civil.slope_stability` calculation sheet block (`{ template, title, options }`) for Simplified Bishop, Fellenius OMS, or infinite slope stability to pass directly into `documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.
+
+```ts
+slopeStabilityBlock(spec: CivilSlopeStabilityBlockSpec): CivilSlopeStabilityBlockResult
+```
+
+Topics: civil, geotechnical, slope stability, bishop, fellenius, infinite slope, calc block, calculation sheet, C-506
+
+Search phrases: place slope stability calculation block on sheet, geotechnical slope stability sheet block, bishop slope stability calc block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = civil.slopeStabilityBlock({
+      mode: "circular_bishop",
+      slope_height_ft: 25,
+      horizontal_to_vertical: 2.0,
+      c_psf: 250,
+      phi_deg: 28,
+      gamma_pcf: 120,
+      ru: 0.1,
+      mark: "East Embankment 2H:1V",
+    });
+    const sheet = documents.sheet(ctx, { number: "C-506", name: "GEOTECHNICAL SLOPE STABILITY CALCULATIONS", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: block.title, options: block.options });
+  },
+});
+```
+
+</details>
+
+## civil.deepFoundationPile
+
+Runs FHWA GEC-10 (Drilled Shafts) / FHWA GEC-12 (Driven Piles) & AASHTO LRFD §10.7–10.8 axial compression, uplift, negative skin friction (downdrag), and pile group capacity (`civil.deep_foundation_pile`). Integrates effective overburden stress across 1–10 clay, sand, and bedrock strata with groundwater table splitting, computes alpha/beta/Horvath-Kenney side resistance and tip bearing, applies AASHTO LRFD resistance factors or ASD safety factors, checks buoyant self-weight in uplift and optional structural limits, and evaluates Converse-Labarre efficiency versus Terzaghi-Peck block failure for pile groups. Edits nothing.
+
+```ts
+deepFoundationPile(ctx: ScriptContext, spec: CivilDeepFoundationPileSpec): RunResult
+```
+
+Topics: civil, geotechnical, deep foundation, drilled shaft, caisson, driven pile, h-pile, pipe pile, precast pile, axial capacity, uplift, downdrag, negative skin friction, pile group, Converse-Labarre, block failure, bedrock embedment, FHWA GEC-10, FHWA GEC-12, AASHTO LRFD, alpha method, beta method, end bearing
+
+Search phrases: drilled shaft axial capacity, driven pile axial capacity, deep foundation pile capacity, pile group efficiency Converse-Labarre, negative skin friction downdrag pile, FHWA GEC-10 drilled shaft, FHWA GEC-12 driven pile, AASHTO LRFD pile resistance, bedrock drilled shaft capacity, pile uplift capacity buoyant weight, Terzaghi-Peck pile block failure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.deep_foundation_pile"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.deepFoundationPile(ctx, {
+      foundationName: "DS-1 Bridge Pier Shaft",
+      foundationType: "drilled_shaft",
+      diameterOrWidth: units.in(36),
+      embedment: units.ft(45),
+      groundwaterDepth: units.ft(15),
+      designMethod: "LRFD",
+      factoredCompressionKips: 360,
+      factoredUpliftKips: 120,
+      layers: [
+        { name: "Stiff Clay", thickness: units.ft(25), soilType: "clay", gammaPcf: 120, suPsf: 2000 },
+        { name: "Dense Sand", thickness: units.ft(30), soilType: "sand", gammaPcf: 125, phiDeg: 36, n60: 35 },
+      ],
+    });
+    ctx.report("Drilled shaft axial capacity", res);
+  },
+});
+```
+
+</details>
+
+## civil.deepFoundationPileBlock
+
+Builds a live FHWA GEC-10/12 & AASHTO LRFD deep foundation axial capacity calculation sheet block payload (`{ template: "civil.deep_foundation_pile", options }`) ready to pass to `documents.placeCalcBlock`. Automatically chunks `layers_json` when longer than `CALC_OPTION_LENGTH` and validates all scalar, stratum, and pile group options against the same solver as `civil.deepFoundationPile`.
+
+```ts
+deepFoundationPileBlock(spec: CivilDeepFoundationPileBlockSpec): CivilDeepFoundationPileBlock
+```
+
+Topics: civil, geotechnical, deep foundation, drilled shaft, driven pile, calc block, calculation sheet, FHWA GEC-10, FHWA GEC-12, AASHTO LRFD
+
+Search phrases: deep foundation calculation sheet block, place drilled shaft calc block on sheet, place driven pile capacity block, civil.deep_foundation_pile sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["civil.deep_foundation_pile"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-507", name: "Deep Foundation Axial Capacity", discipline: "civil" });
+    const block = civil.deepFoundationPileBlock({
+      mark: "DS-1",
+      foundationType: "drilled_shaft",
+      diameterOrWidth: units.in(36),
+      embedment: units.ft(45),
+      groundwaterDepth: units.ft(15),
+      factoredCompressionKips: 360,
+      layers: [
+        { name: "Stiff Clay", thickness: units.ft(25), soilType: "clay", gammaPcf: 120, suPsf: 2000 },
+        { name: "Dense Sand", thickness: units.ft(30), soilType: "sand", gammaPcf: 125, phiDeg: 36, n60: 35 },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## civil.weirOrificeSpillway
+
+USBR Design of Small Dams / FHWA HDS-4 / HEC-22 hydraulic weir, orifice, and multi-stage (1–6) outlet spillway rating curve and freeboard check. Supports Francis sharp-crested rectangular weirs with end contractions, broad-crested weirs, V-notch triangular weirs, Cipolletti trapezoidal weirs, USBR ogee crests with head-ratio adjustment, and circular/rectangular orifices with partial-flow weir transition and optional Villemonte tailwater submergence. Checks freeboard and overtopping and returns a stage-discharge rating curve. If `designWse` is omitted, bisection must balance flow. A rating gap leaves the trial level unresolved and fails the check. Needs `civil.weir_orifice_spillway` in `reads.calc`; edits nothing.
+
+```ts
+weirOrificeSpillway(ctx: ScriptContext, spec: CivilWeirOrificeSpillwaySpec): RunResult
+```
+
+Topics: civil, hydraulics, weir, orifice, spillway, rating curve, freeboard, USBR, HDS-4, HEC-22, Villemonte, ogee, v-notch, cipolletti, broad-crested, sharp-crested, Francis, detention riser, tailwater, submergence, civil.weir_orifice_spillway
+
+Search phrases: weir orifice spillway rating curve, USBR ogee spillway freeboard check, Villemonte submerged weir discharge, multi-stage detention riser outlet rating
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.weir_orifice_spillway"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.weirOrificeSpillway(ctx, {
+      structureName: "Detention Basin Riser",
+      designInflowCfs: 45,
+      topOfDamEl: units.ft(106),
+      minFreeboard: units.ft(1),
+      stages: [
+        { id: "low-orifice", type: "orifice_circular", invertEl: units.ft(100), diameter: units.in(12), cd: 0.6 },
+        { id: "main-weir", type: "sharp_crested_rect", invertEl: units.ft(103), crestLength: units.ft(8), cw: 3.33, nContractions: 2 },
+      ],
+    });
+    ctx.report("Outlet spillway rating", res);
+  },
+});
+```
+
+</details>
+
+## civil.weirOrificeSpillwayBlock
+
+Builds a live USBR / FHWA HDS-4 hydraulic weir, orifice, and multi-stage outlet spillway rating curve calculation sheet block (`{ template: "civil.weir_orifice_spillway", options }`) for `documents.placeCalcBlock`, chunking `stages_json` automatically when needed.
+
+```ts
+weirOrificeSpillwayBlock(spec: CivilWeirOrificeSpillwayBlockSpec): CivilWeirOrificeSpillwayBlock
+```
+
+Topics: civil, hydraulics, weir, orifice, spillway, rating curve, calc block, live block, sheet, placeCalcBlock, civil.weir_orifice_spillway
+
+Search phrases: place weir orifice spillway calc block on sheet, outlet spillway rating curve sheet block
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-508", name: "Outlet Spillway Rating Curve", discipline: "civil" });
+    const block = civil.weirOrificeSpillwayBlock({
+      mark: "OS-1",
+      designInflowCfs: 45,
+      topOfDamEl: units.ft(106),
+      minFreeboard: units.ft(1),
+      stages: [
+        { id: "low-orifice", type: "orifice_circular", invertEl: units.ft(100), diameter: units.in(12) },
+        { id: "main-weir", type: "sharp_crested_rect", invertEl: units.ft(103), crestLength: units.ft(8), nContractions: 2 },
+      ],
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+  },
+});
+```
+
+</details>
+
+## civil.soilConsolidation
+
+Runs Terzaghi 1D primary consolidation settlement (3-case NC / OC elastic / OC yielding), optional 2:1 or Boussinesq center footing stress distribution, Skempton-Bjerrum 3D pore-pressure mu correction, exact Terzaghi Fourier series time-rate (Tv, U, t50, t90, time to target), secondary compression creep (C_alpha), and post-construction residual / surcharge preload evaluation per USACE EM 1110-1-1904 and FHWA-NHI-06-088 (GEC-5). Read-only.
+
+```ts
+soilConsolidation(ctx: ScriptContext, spec: CivilSoilConsolidationSpec): CivilSoilConsolidationResult
+```
+
+Topics: civil, geotechnical, soil consolidation, terzaghi, consolidation settlement, primary consolidation, secondary compression, creep, ocr, overconsolidation ratio, preconsolidation, time rate, t50, t90, cv, clay settlement, surcharge, preload, skempton bjerrum, boussinesq, EM 1110-1-1904, FHWA GEC-5, civil.soil_consolidation
+
+Search phrases: Terzaghi 1D soil consolidation settlement, clay consolidation settlement and time rate t90, overconsolidation ratio OCR preconsolidation settlement, secondary compression creep settlement clay, preload surcharge residual clay settlement
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = civil.soilConsolidation(ctx, {
+      mark: "B-1",
+      layer_thickness_ft: 20,
+      initial_void_ratio: 1.1,
+      compression_index_cc: 0.35,
+      initial_effective_stress_psf: 1200,
+      delta_stress_psf: 800,
+      drainage: "double",
+      cv_ft2_per_day: 0.08,
+      elapsed_time_years: 1.0,
+      allowable_total_settlement_in: 12.0,
+    });
+    ctx.report("Soil consolidation", { regime: res.consolidationRegime, primaryIn: res.primarySettlementIn, t90Yr: res.timeTo90PctYears, status: res.status });
+  },
+});
+```
+
+</details>
+
+## civil.soilConsolidationBlock
+
+Runs `civil.soil_consolidation` and places a live Terzaghi 1D soil consolidation calculation block onto `spec.sheet` at `spec.at` (`CALC_SHEET_POINT`), returning `{ itemId, template, title, options, result }`.
+
+```ts
+soilConsolidationBlock(ctx: ScriptContext, spec: CivilSoilConsolidationBlockSpec): CivilSoilConsolidationBlockResult
+```
+
+Topics: civil, geotechnical, soil consolidation, terzaghi, calc block, calculation sheet, clay settlement, civil.soil_consolidation, EM 1110-1-1904, FHWA GEC-5
+
+Search phrases: place soil consolidation calc block on sheet, Terzaghi consolidation sheet block, clay settlement calculation sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-520", name: "SOIL CONSOLIDATION SETTLEMENT", discipline: "civil" });
+    const block = civil.soilConsolidationBlock(ctx, {
+      sheet,
+      at: { x: units.mm(20), y: units.mm(20) },
+      textSize: units.mm(2.0),
+      inputs: {
+        mark: "B-1",
+        layer_thickness_ft: 20,
+        initial_void_ratio: 1.1,
+        compression_index_cc: 0.35,
+        initial_effective_stress_psf: 1200,
+        delta_stress_psf: 800,
+        drainage: "double",
+        cv_ft2_per_day: 0.08,
+        allowable_total_settlement_in: 12.0,
+      },
+    });
+    ctx.report("Placed consolidation block", { itemId: block.itemId, totalIn: block.result.totalSettlementIn, status: block.result.status });
+  },
+});
+```
+
+</details>
+
+## civil.gravitySewer
+
+Ten States Standards (Ch. 30 & §11.243) and ASCE MOP 60 / WEF FD-5 sanitary gravity sewer sizing and partial-flow hydraulic check (`civil.gravity_sewer`). Computes Harmon peaking factor (`PF = 1 + 14 / (4 + sqrt(P))`, optional infiltration/inflow, or direct cfs/gpm/MGD peak flow), full-pipe Manning capacity and velocity, exact circular partial-flow central angle `theta`, normal depth ratio `d/D` (default max `0.75` for <= 15 in, `0.80` for > 15 in), peak partial-flow velocity (`>= 2.0` ft/s self-cleansing, `<= 15.0` ft/s abrasion limit), Froude number flow regime, boundary shear / tractive force (`tau = gamma_w * R * S >= 0.04` psf), Ten States minimum slope compliance, recommended standard pipe diameter, soil cover check, and `>= 2.0` ft drop manhole trigger. Read-only. Put `civil.gravity_sewer` in `reads.calc`.
+
+```ts
+gravitySewer(ctx: ScriptContext, spec: CivilGravitySewerSpec): RunResult
+```
+
+Topics: civil, gravity sewer, sanitary sewer, sewer sizing, ten states standards, asce mop 60, wef fd-5, harmon peaking factor, partial flow, manning, depth ratio, self-cleansing velocity, tractive force, scour, minimum slope, drop manhole, froude number, civil.gravity_sewer
+
+Search phrases: gravity sewer sizing Ten States Standards, sanitary sewer partial flow d/D and tractive force ASCE MOP 60, Harmon peaking factor sanitary gravity sewer, self-cleansing velocity and minimum slope gravity sewer, sanitary sewer drop manhole threshold check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.gravity_sewer"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.gravitySewer(ctx, {
+      pipeDiameter: units.in(8),
+      slopeFtPerFt: 0.0045,
+      averageDailyFlowGpd: 120000,
+      manningN: 0.013,
+    });
+    if (res.ok) ctx.report("Gravity sewer sizing", res.run.values);
+  },
+});
+```
+
+</details>
+
+## civil.gravitySewerBlock
+
+Builds a live Ten States Standards / ASCE MOP 60 sanitary gravity sewer calculation sheet block payload (`{ template: "civil.gravity_sewer", options }`) for `documents.placeCalcBlock`. Validates diameter, slope/invert, flow, velocity, tractive force, cover, and drop manhole options upfront so sheet output matches `civil.gravitySewer` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+gravitySewerBlock(spec: CivilGravitySewerBlockSpec): CivilGravitySewerBlock
+```
+
+Topics: civil, gravity sewer, sanitary sewer, calc block, live block, sheet, placeCalcBlock, ten states, asce mop 60, civil.gravity_sewer
+
+Search phrases: place gravity sewer calc block on sheet, sanitary sewer calculation block Ten States
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-502", name: "SANITARY GRAVITY SEWER SIZING", discipline: "civil" });
+    const block = civil.gravitySewerBlock({
+      pipeDiameter: units.in(8),
+      slopeFtPerFt: 0.0045,
+      averageDailyFlowGpd: 120000,
+      mark: "SS-1",
+    });
+    const id = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
+    ctx.report("Gravity sewer block", { sheet, id, template: block.template });
   },
 });
 ```

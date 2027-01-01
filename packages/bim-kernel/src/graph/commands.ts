@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readQuestionRecord, writtenQuestionAnswer } from "../questions/records";
 import { canonicalJson } from "../canonical";
 import { directTouchedIdsOf, finish, guard, refuse, withReportingSettings, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
@@ -135,6 +136,8 @@ export const graphCommandSchemas = [
       /** Chosen by the sender so a retried request makes the same record. */
       determinationId: id,
       subject: subjectInput,
+      /** When copying an answer verbatim, recheck the reviewed question at commit time. */
+      fromAnswer: z.object({ questionId: id, version: z.number().int().nonnegative() }).strict().optional(),
       /** What was decided ("occupancy", "hazard", "occupant_load", a pack's key). */
       key: words(120),
       ...decision,
@@ -347,6 +350,15 @@ function recordDetermination(model: ModelState, c: Extract<GraphCommand, { type:
   const e = begin(model);
   const rid = asElementId(c.determinationId);
   if (existing(e, rid)) refuse("already_exists", `${c.determinationId} already exists; choose a new id for the determination`, [rid]);
+  if (c.fromAnswer) {
+    const sourceId = asElementId(c.fromAnswer.questionId);
+    const source = e.reader.find(sourceId);
+    const q = readQuestionRecord(source);
+    if (!source || ("deleted" in source && source.deleted) || !q.ok || q.value.version !== c.fromAnswer.version
+      || writtenQuestionAnswer(q.value) !== c.value) {
+      refuse("invalid_value", "The question or its answer has changed. Review the current answer before recording a decision.", [sourceId]);
+    }
+  }
   const subject = subjectOf(e, c.subject);
   const where = subject.id ? nameOf(existing(e, asElementId(subject.id)), subject.id) : "the model";
   guardDecisionThatOverrides(model, subject, c.key, c.reasoning, where);
@@ -605,11 +617,22 @@ export function strictProvenanceRefusal(
 ): ExecuteResult {
   if (!result.ok || beforeModel.settings.strictProvenance !== true) return result;
   const touchedSet = new Set<string>();
+  const removedSet = new Set<string>(result.removedIds);
+  const authoredFieldsById = new Map<string, Set<string>>();
+  for (const write of result.authored) {
+    let fields = authoredFieldsById.get(write.elementId);
+    if (!fields) authoredFieldsById.set(write.elementId, (fields = new Set()));
+    fields.add(write.field);
+  }
   const candidateIds = directTouchedIdsOf(result);
   for (const eid of [...candidateIds, ...result.removedIds]) {
     const prior = beforeModel.elements[eid];
     if (!prior) continue;
     if (prior.kind === "determination" || prior.kind === "rule" || prior.kind === "requirement_state") continue;
+    // Field commissioning test records observe a built part without altering any design value,
+    // so they never overturn an active engineering determination unless the edit also modifies design fields.
+    const fields = authoredFieldsById.get(eid);
+    if (!removedSet.has(eid) && fields && fields.size > 0 && [...fields].every((f) => f === "commissioningResults")) continue;
     touchedSet.add(eid);
   }
   // An edit to a shared part type changes every placed part of that type (#275).

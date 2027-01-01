@@ -6,6 +6,7 @@ import {
   canonicalJson,
   checkImportFields,
   classificationWritable,
+  constructionStagesWritable,
   importObjectCheckRows,
   isObjectCheckProbe,
   disciplineLabel,
@@ -36,6 +37,7 @@ import {
   type PlanImportOptions,
 } from "@permitzip/bim-kernel";
 import { z } from "zod";
+import { agentOnBehalfOf } from "../agent-principal";
 import type { Sequencer } from "../sequencer";
 import { InMemoryBranchHost } from "./in-memory";
 import { StaleLeaseError } from "../store";
@@ -69,8 +71,13 @@ export interface ImportLandDeps {
   /**
    * Where this host keeps the model's mesh files (`MeshFileStore`). With one, a product whose shape is a free-form mesh
    * may convert: every file the plan names is stored before any record lands. Without one, it stays linked.
+   *
+   * Hosts with quota or atomic batch storage may supply `putAll`, which receives every planned mesh file together (along
+   * with the importing actor) so quota is reserved across all files before any write and rolled back completely on failure.
    */
-  readonly meshFiles?: Pick<MeshFileStore, "put">;
+  readonly meshFiles?: Pick<MeshFileStore, "put"> & {
+    putAll?(files: ReadonlyMap<string, Uint8Array>, modelId: string, actor: Actor): Promise<void>;
+  };
   /** Nothing is kept (`previewImport`), so an import without a record isn't worth a line in the log. */
   readonly preview?: true;
 }
@@ -178,6 +185,9 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     // Classification codes (#2145): a peer that doesn't store them yet would lose them, so the report says why they are left out.
     const codesBlocked = (plan.report.classification?.stored ?? 0) > 0 && !withUpgradePolicy(reads, classificationWritable, thisServerReads)
       ? `the server can't store classification codes yet. Try again once it is updated` : undefined;
+    // Construction stages (#2306): a peer that doesn't store them yet would reject them, so the report says why they are left out.
+    const stagesBlocked = (plan.report.workSchedule?.stages ?? 0) > 0 && !withUpgradePolicy(reads, constructionStagesWritable, thisServerReads)
+      ? `the server can't store construction stages yet. Try again once it is updated` : undefined;
     const checked = new Set<string>();
     for (const record of plan.records) {
       if (record.kind !== "part") continue;
@@ -191,8 +201,8 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     // Recesses in walls: a wall landed without its own would be drawn whole, so it stays linked instead.
     const wallCutsBlocked = plan.records.some((r) => r.kind === "wall" && r.cuts && r.cuts.length > 0) && !reads(WALLS_CUTS_FEATURE)
       ? "the server can't store recesses in walls yet. Try again once it is updated" : undefined;
-    if (blockedPartDisciplines.size || codesBlocked || wallCutsBlocked) {
-      plan = planIfcImport(input.source, { ...options, ...(wallCutsBlocked ? { wallCutsBlocked } : {}), ...(blockedPartDisciplines.size ? { blockedPartDisciplines } : {}), ...(codesBlocked ? { classificationBlocked: codesBlocked } : {}) });
+    if (blockedPartDisciplines.size || codesBlocked || stagesBlocked || wallCutsBlocked) {
+      plan = planIfcImport(input.source, { ...options, ...(wallCutsBlocked ? { wallCutsBlocked } : {}), ...(blockedPartDisciplines.size ? { blockedPartDisciplines } : {}), ...(codesBlocked ? { classificationBlocked: codesBlocked } : {}), ...(stagesBlocked ? { stagesBlocked } : {}) });
       if (plan.report.converted === 0 || plan.records.length === 0) {
         await closeQuietly(deps, branch.modelId);
         return { status: "nothing", report: withObjectEvidence(plan, plan.report, [], false) };
@@ -200,18 +210,27 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     }
   }
   // Every mesh file first: no part may land naming a file that isn't kept. A file that can't be stored stops the import.
-  if (plan.meshFiles && deps.meshFiles) {
-    for (const [digest, bytes] of plan.meshFiles) {
-      try {
-        await deps.meshFiles.put(digest, bytes, input.main.modelId);
-      } catch (err) {
-        await closeQuietly(deps, branch.modelId);
-        throw new ImportRefusal(`A mesh file couldn't be stored (${err instanceof Error ? err.message : String(err)}), so nothing was imported`);
+  if (plan.meshFiles?.size && deps.meshFiles) {
+    if (await input.isCancelled?.()) {
+      await closeQuietly(deps, branch.modelId);
+      return { status: "cancelled", report: plan.report, landed: 0 };
+    }
+    try {
+      if (deps.meshFiles.putAll) {
+        await deps.meshFiles.putAll(plan.meshFiles, input.main.modelId, input.actor);
+      } else {
+        for (const [digest, bytes] of plan.meshFiles) {
+          await deps.meshFiles.put(digest, bytes, input.main.modelId);
+        }
       }
+    } catch (err) {
+      await closeQuietly(deps, branch.modelId);
+      if (err instanceof ImportRefusal) throw err;
+      throw new ImportRefusal(`A mesh file couldn't be stored (${err instanceof Error ? err.message : String(err)}), so nothing was imported`);
     }
   }
   const session = `import-${globalThis.crypto.randomUUID()}`;
-  const chunks = importChunks(plan.records, input.chunkSize ?? IMPORT_CHUNK_SIZE);
+  const chunks = importChunks(plan.records, input.chunkSize ?? IMPORT_CHUNK_SIZE, input.main.elements);
   const dropped: ImportSetAside[] = [];
   const lostLinks: ImportSetAside[] = [];
   const needing: ImportSetAside[] = [];
@@ -365,6 +384,19 @@ async function wroteRecord(sequencer: Pick<Sequencer, "head"> & Partial<Pick<Seq
   }
 }
 
+/** Common branch hooks for a disposable preview or a local model-server snapshot. */
+export function localImportBranches(host: InMemoryBranchHost, baseModelId: string): ImportLandDeps {
+  return {
+    createBranch: (branch) => host.registry.create({ baseModelId, ...branch }),
+    closeBranch: async (id) => void (await host.registry.close(id)),
+    openBranch: async (id) => {
+      const served = await host.open(id);
+      if (!served) throw new Error(`[bim-sync/import-land] the review branch ${id} didn't open`);
+      return served.sequencer;
+    },
+  };
+}
+
 export type ImportPreview =
   | { readonly status: "done"; readonly report: IfcImportReport }
   | { readonly status: "cancelled" };
@@ -381,13 +413,7 @@ export async function previewImport(input: Omit<ImportLandInput, "branchName" | 
   const { meshFiles, ...landing } = input;
   const scratch = await InMemoryBranchHost.start(input.main);
   const result = await landImportOnBranch({
-    createBranch: (branch) => scratch.registry.create({ baseModelId: input.main.modelId, ...branch }),
-    closeBranch: async (id) => void (await scratch.registry.close(id)),
-    openBranch: async (id) => {
-      const served = await scratch.open(id);
-      if (!served) throw new Error(`[bim-sync/import-land] the preview's copy ${id} didn't open`);
-      return served.sequencer;
-    },
+    ...localImportBranches(scratch, input.main.modelId),
     ...(meshFiles ? { meshFiles: { put: async () => undefined } } : {}),
     preview: true,
   }, { ...landing, branchName: "Preview" });
@@ -476,4 +502,38 @@ function withDropped(plan: IfcImportPlan, dropped: readonly ImportSetAside[], lo
     notes: [...report.notes, `${ids.size} converted ${ids.size === 1 ? "item" : "items"} didn't fit the model and stay on the linked model (${first})`, ...needs, ...lostLinks.map((l) => l.reason)],
     summary: importSummary(surviving, lost),
   };
+}
+
+/** Only destination Main supplies ancestry. Never transmit source records as client commands. */
+export async function stageReconciliation(deps: ImportLandDeps, input: {
+  readonly main: ModelState;
+  readonly plan: ReturnType<typeof import("@permitzip/bim-kernel").planReconciliation>;
+  readonly actor: Actor;
+  readonly name: string;
+  readonly sourceRevision: number;
+  readonly recheck: () => Promise<string | null>;
+  readonly managerRequired: boolean;
+}): Promise<BranchRef> {
+  const { main, actor, plan, recheck, managerRequired } = input;
+  if (plan.missing.length || plan.problems.length || !plan.writes.length || plan.writes.length > IMPORT_CHUNK_SIZE)
+    throw Error("Review the dependencies or choose a smaller set of changes.");
+  const refused = await recheck();
+  if (refused) throw Error(refused);
+  const createdBy = actor.kind === "agent" ? agentOnBehalfOf(actor.id) ?? actor.id : actor.id;
+  const branch = await deps.createBranch({ name: input.name, baseRevision: main.revision, createdBy });
+  try {
+    const seq = await deps.openBranch(branch.modelId);
+    const session = "reconcile-" + globalThis.crypto.randomUUID();
+    const outcome = await seq.submit({
+      actor, baseRevision: main.revision, idempotencyKey: session, clientSessionId: session,
+      command: { type: "import_elements", label: "Reconcile native revision " + input.sourceRevision,
+        sourceId: session, chunk: 1, of: 1, startsImport: true },
+    }, { managerRequired: managerRequired || undefined, privateNotesHidden: true, writerReads: thisServerReads, recheck,
+      importLanding: { reconciliation: { writes: plan.writes, add: plan.add }, revision: main.revision } });
+    if (outcome.status !== "committed") throw Error(outcome.error.message);
+    return branch;
+  } catch (error) {
+    await closeQuietly(deps, branch.modelId);
+    throw error;
+  }
 }
