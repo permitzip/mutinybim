@@ -3,6 +3,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { commit, threeOffices } from '../../bim-kernel/__tests__/q7-fixtures'
+import { LinkedEstimateProvider } from '../src/editor/cost/LinkedEstimate'
 import { ConstructionCost } from '../src/editor/cost/ConstructionCost'
 import { estimateAccess } from '../src/editor/cost/use-private-estimate'
 import { ModelStore } from '../src/editor/model-store'
@@ -27,7 +28,11 @@ function sample(minor: number) {
   }
 }
 function ribbon(store: ModelStore, branch: string | null = 'main', user = 'reader', opening = false) {
-  return <ConstructionCost key={user} projectId="test" store={store} room={null} branch={branch} opening={opening} />
+  return (
+    <LinkedEstimateProvider store={store} scope={user} branch={branch} opening={opening}>
+      <ConstructionCost key={user} projectId="test" store={store} room={null} />
+    </LinkedEstimateProvider>
+  )
 }
 const button = () => screen.getByRole('button', { name: /Construction cost/ })
 const refresh = () => act(async () => { fireEvent.focus(window) })
