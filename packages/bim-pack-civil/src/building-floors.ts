@@ -1,7 +1,9 @@
 import {
   areaConvexPieces,
+  boundingElementRow,
   clipConvexHalfPlane,
   convexIntersectionArea,
+  detectRoomsFromWalls,
   distanceToOutline,
   elementLevel,
   elementsOfKind,
@@ -192,20 +194,27 @@ type Reach = (slope: Vec2) => Climb;
 /** To overlap a shape by more than `MIN_OVERLAP_MM2`. */
 const toOverlap = (shape: Shape): Reach => (slope) => {
   const rise = (p: Vec2): number => p.x * slope.x + p.y * slope.y;
-  const climb = (sign: 1 | -1): number => {
-    const heights = shape.outline.map((p) => sign * rise(p));
-    let low = Math.min(...heights);
-    let high = Math.max(...heights);
+  /** The shape's area between two heights on the slope. */
+  const between = (low: number, high: number): number => shape.pieces.reduce((sum, piece) =>
+    sum + Math.abs(signedPolygonArea(clipConvexHalfPlane(clipConvexHalfPlane(piece, (p) => rise(p) - low), (p) => high - rise(p)))), 0);
+  const heights = shape.outline.map(rise);
+  const lowest = Math.min(...heights);
+  const highest = Math.max(...heights);
+  /** How far in from one end the shape's area passes the smallest overlap. */
+  const depth = (area: (depth: number) => number): number => {
+    let short = 0;
+    let enough = highest - lowest;
     for (let i = 0; i < 40; i++) {
-      const middle = (low + high) / 2;
-      const covered = shape.pieces.reduce((sum, piece) => sum + Math.abs(signedPolygonArea(clipConvexHalfPlane(piece, (p) => middle - sign * rise(p)))), 0);
-      if (covered > MIN_OVERLAP_MM2) high = middle;
-      else low = middle;
+      const middle = (short + enough) / 2;
+      if (area(middle) > MIN_OVERLAP_MM2) enough = middle;
+      else short = middle;
     }
-    return sign * low;
+    return short;
   };
-  const across = shape.outline.map((p) => p.y * slope.x - p.x * slope.y);
-  return { to: climb(1), from: climb(-1), span: (MIN_OVERLAP_MM2 * (slope.x ** 2 + slope.y ** 2)) / (Math.max(...across) - Math.min(...across)) };
+  // The widest place is at a corner, so a thin slice on each side of every corner gives the most area a climb can cover.
+  const slice = (highest - lowest) * 1e-6;
+  const most = Math.max(...heights.flatMap((h) => [between(h - slice, h), between(h, h + slice)])) / slice;
+  return { to: lowest + depth((d) => between(lowest, lowest + d)), from: highest - depth((d) => between(highest - d, highest)), span: MIN_OVERLAP_MM2 / most };
 };
 
 /** To have a wall stand on it, by `runsOver`. */
@@ -214,6 +223,12 @@ const toCarry = (wall: StoreyWall): Reach => (slope) => {
   const edge = EDGE_MM * Math.hypot(slope.x, slope.y);
   const [first = -Infinity, second = -Infinity] = heights;
   return { to: second + edge, from: (heights.at(-2) ?? Infinity) - edge, span: heights.length > 1 ? second - first + 2 * edge : 0 };
+};
+
+/** To have its middle in a space that walls enclose. */
+const toEnter = (outline: readonly Vec2[]): Reach => (slope) => {
+  const heights = outline.map((p) => p.x * slope.x + p.y * slope.y);
+  return { to: Math.min(...heights), from: Math.max(...heights), span: 0 };
 };
 
 /** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. Without `reach`, where it is can't be read. */
@@ -226,6 +241,26 @@ interface Use {
 const useAt = (atMm: number, reach?: Reach): Use => ({
   ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM, toMm: atMm + FLOOR_STEP_MM } : { fromMm: -Infinity, toMm: Infinity }), ...(reach ? { reach } : {}),
 });
+
+/** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor that all its walls stand near. */
+function enclosedUses(elements: Elements, walls: readonly StoreyWall[]): Use[] {
+  const uses: Use[] = [];
+  for (const levelId of new Set(walls.map((w) => w.levelId))) {
+    if (!levelId) continue;
+    const onLevel = walls.filter((w) => w.levelId === levelId);
+    for (const lowestMm of new Set(onLevel.map((w) => w.baseMm))) {
+      const baseMm = new Map(onLevel.filter((w) => w.baseMm >= lowestMm && w.baseMm <= lowestMm + 2 * FLOOR_STEP_MM).map((w) => [w.id, w.baseMm]));
+      if (baseMm.size < 3) continue;
+      // Only these walls bound a space here, as in `walledIn`.
+      const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? baseMm.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
+      for (const { outline, boundary } of detectRoomsFromWalls(only, levelId)) {
+        const bases = boundary.flatMap((b) => baseMm.get(b.elementId) ?? []);
+        uses.push({ fromMm: Math.max(...bases) - FLOOR_STEP_MM, toMm: Math.min(...bases) + FLOOR_STEP_MM, reach: toEnter(outline) });
+      }
+    }
+  }
+  return uses;
+}
 
 interface DamagedTop {
   /** It may be higher than `lowestMm`: its slope rises further the more it covers, or its height can't be read. */
@@ -361,8 +396,9 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
 
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
   const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab) => ({ slab, top: topOfDamaged(elements, slab) }));
-  // This covers walls round a floor too: a slab anywhere inside them can reach the one beside it with hardly any more slope to climb.
   if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? toCarry(w) : undefined));
+  // A level floor can carry any wall round it, so only a slope needs these.
+  if (lost.some(({ top }) => top.mayRise)) uses.push(...readOr(() => enclosedUses(elements, walls), []));
   /** The damaged slabs that would make `s` a roof deck by the test below, if they lay under it. */
   const mayCover = (s: Floor): Slab[] => {
     if (s.damaged || s.areaMm2 <= MIN_OVERLAP_MM2) return [];

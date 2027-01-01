@@ -504,6 +504,11 @@ it.each<[string, () => ModelState]>([
   ["its slope lifts it too high before it reaches the only room", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 800 }), slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), room("rm", [18_000, 0], [22_000, 4_000])), "low", "two corners", EAST)],
   ["its slope lifts it too high before it reaches the only wall", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 800 }), slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), wall("w", { x: 18_000, y: 0 }, { x: 22_000, y: 0 }, 3_000)), "low", "two corners", EAST)],
   ["its slope lifts it too near a raised deck before it reaches far enough under it", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 2_750 }), slab("deck", [4_990, 0], [14_990, 5_000], { offsetMm: 4_000 })), "low", "two corners", EAST)],
+  ["it can't cover enough of a narrow diagonal deck before its slope lifts it too near", () => {
+    const strip = [[0, 0], [10_000, 8_000], [10_000, 8_150], [0, 150]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(slab("low", [4_000, 1_000], [4_500, 2_500], { offsetMm: 2_980 }), slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), slab("wing", [15_000, 0], [20_500, 4_000]));
+    return bothStoredAs(damagedAs(bothStoredAs(lot, "deck", strip), "low", "two corners", { directionDeg: 0, rise: 0.5 }), "low", [{ x: 4_000, y: 1_000 }, { x: 4_000, y: 2_500 }]);
+  }],
   ["three walls enclose nothing and its slope lifts it too high to carry one", () => damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000], { offsetMm: 800 }), slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), wall("w-a", { x: 18_000, y: 0 }, { x: 22_000, y: 0 }, 3_000), wall("w-b", { x: 18_000, y: 3_000 }, { x: 22_000, y: 3_000 }, 3_000), wall("w-c", { x: -4_500, y: 0 }, { x: -2_500, y: 0 }, 3_000)), "low", "two corners", EAST)],
   ["the only space has no outline and is a storey above it", () => withBounds(damagedAs(smallLot(...LONE, spaceOn([0, 0], [10_000, 5_000])), "low", "an empty list"), "sp", null as never)],
   ["the only wall has no line and is a storey above it", () => {
@@ -518,10 +523,9 @@ it("fails no floor area limit when a sloped slab can just reach far enough under
   expect(outcome(damagedAs(lot, "low", "two corners", EAST), false).found).not.toContain("FAR");
 });
 it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no floor area limit when a short ramp in a walled hall has %s", (how) => {
-  // The ramp would be too high by the time it reached a wall. The walls round it show its use.
+  // The ramp is too narrow to carry a wall at a height where it is in use. The walls round it show its use.
   const hall = box([-4_500, -4_500], [16_000, 9_500]).map((p, i, ring) => wall(`w-${i}`, p, ring[(i + 1) % 4] ?? p, 3_000));
-  const ramp = { directionDeg: 0, rise: 0.3 };
-  const sound = store(smallLot(slab("low", [4_000, 1_000], [4_600, 4_000], { offsetMm: 900 }), slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), slab("wing", [20_000, 0], [21_000, 1_000]), ...hall), "low", (el) => ({ placement: { ...el.placement, slope: ramp } }));
+  const sound = store(smallLot(slab("low", [4_000, 1_000], [4_100, 2_500], { offsetMm: 940 }), slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), slab("wing", [20_000, 0], [21_000, 1_000]), ...hall), "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise: 1 } } }));
   expect(outcome(sound, false).found).not.toContain("FAR");
   expect(outcome(damagedAs(sound, "low", how), false).found).not.toContain("FAR");
 });
