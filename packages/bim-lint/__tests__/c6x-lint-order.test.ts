@@ -209,12 +209,18 @@ const WATER_DROP: Row = [
   "water-straight-drop", "info", "systems", 1, undefined,
   "An open domestic water drop turns under its own main",
 ];
+/** #4886: a part whose symbol or connector formula has no answer, before the part that draws nothing. */
+const PART_FORMULA: Row = [
+  "part-formula-fails", "error", "systems", 1, undefined,
+  "A part whose plan symbol or connector has a formula that can't be worked out, so plans draw its body instead of the symbol",
+];
 const SAVED_OPERATION: Row = [
   "saved-operation-blocked", "warning", "clearance", 1, undefined,
   "A saved operation is blocked or could not be checked",
 ];
 const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
   if (row[0] === "dedicated-space-intrusion") return [row, SAVED_OPERATION];
+  if (row[0] === "part-draws-nothing") return [PART_FORMULA, row];
   if (row[0] === "stale-print-before-issue") return [WATER_DROP, row];
   if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR, NOTE_ABOUT_MISSING];
   if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];

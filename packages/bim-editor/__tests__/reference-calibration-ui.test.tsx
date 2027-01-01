@@ -52,6 +52,7 @@ function Subject({ submit }: { readonly submit: (cmd: Command, label: string) =>
           projectId="demo"
           underlay={sampleUnderlay}
           modelAt={{ x: 0, y: 0 }}
+          units="imperial"
           submit={submit}
           verifiedPage={verifiedPage}
         />
@@ -148,6 +149,7 @@ it.each(['light', 'dark'] as const)('defines a named scale region and refuses an
             projectId="demo"
             underlay={calibratedUnderlay}
             modelAt={{ x: 0, y: 0 }}
+            units="imperial"
             submit={submit}
             verifiedPage={verifiedPage}
           />

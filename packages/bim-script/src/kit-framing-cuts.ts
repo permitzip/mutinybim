@@ -64,6 +64,8 @@ export interface HoleRuleSpec {
   readonly fromSupport: Measure;
   /** Clear wood to any other hole. */
   readonly spacing: Measure;
+  /** The longest span the row holds for, center to center of its supports. */
+  readonly maxSpan?: Measure;
   /** An I-joist's flange depth. Without it no hole in an I-joist is judged. */
   readonly flange?: Measure;
   /** An I-joist's web thickness. With the flange it gives the joist's real outline: a run in the recess beside the web is then clear of it. */
@@ -73,6 +75,8 @@ export interface HoleRuleSpec {
   /** The maker's document, and its revision. */
   readonly source: string;
   readonly revision: string;
+  /** Given by catalogHoleRules: the record the row was copied from. Once that changes, no hole passes on it. */
+  readonly from?: { readonly catalog: string; readonly record: string; readonly digest: string };
 }
 export interface CatalogHoleRulesSpec {
   /** The labels the framing gives the member. */
@@ -150,10 +154,11 @@ const lengthMm = (v: Measure) => Math.round(measureIn(v, "mm") * 100) / 100;
 export function holeRuleRows(helper: string, rules: readonly HoleRuleSpec[]): readonly HoleRule[] {
   const read = holeRulesSchema.safeParse(rules.map((r) => ({
     members: [...r.members], shape: r.shape, max_mm: lengthMm(r.max), ...(r.maxLength ? { max_length_mm: lengthMm(r.maxLength) } : {}), from_support_mm: lengthMm(r.fromSupport), spacing_mm: lengthMm(r.spacing),
+    ...(r.maxSpan ? { max_span_mm: measureIn(r.maxSpan, "mm") } : {}),
     ...(r.flange ? { flange_mm: lengthMm(r.flange) } : {}),
     ...(r.web ? { web_mm: lengthMm(r.web) } : {}),
     ...(r.zone ? { zone: { ...(r.zone.depthFrom !== undefined ? { depth_from: r.zone.depthFrom } : {}), ...(r.zone.depthTo !== undefined ? { depth_to: r.zone.depthTo } : {}), ...(r.zone.spanFrom !== undefined ? { span_from: r.zone.spanFrom } : {}), ...(r.zone.spanTo !== undefined ? { span_to: r.zone.spanTo } : {}) } } : {}),
-    source: r.source, revision: r.revision,
+    source: r.source, revision: r.revision, ...(r.from ? { from: { ...r.from } } : {}),
   })));
   if (!read.success) throw new ScriptRunError(`${helper}: hole rule ${read.error.issues[0]?.path.join(".") ?? ""} ${read.error.issues[0]?.message ?? "can't be read"}.`);
   return read.data;
@@ -254,7 +259,7 @@ export const framingCuts = {
     return {
       rules: made.rows.map((r) => ({
         members: r.members, shape: r.shape, max: mm(r.max_mm), ...(r.max_length_mm === undefined ? {} : { maxLength: mm(r.max_length_mm) }), fromSupport: mm(r.from_support_mm), spacing: mm(r.spacing_mm),
-        ...(r.flange_mm === undefined ? {} : { flange: mm(r.flange_mm) }), ...(r.zone ? { zone: { depthFrom: r.zone.depth_from ?? 0, depthTo: r.zone.depth_to ?? 1 } } : {}), source: r.source, revision: r.revision,
+        ...(r.max_span_mm === undefined ? {} : { maxSpan: measure("length", r.max_span_mm, "mm") }), ...(r.flange_mm === undefined ? {} : { flange: mm(r.flange_mm) }), ...(r.zone ? { zone: { depthFrom: r.zone.depth_from ?? 0, depthTo: r.zone.depth_to ?? 1 } } : {}), source: r.source, revision: r.revision, ...(r.from ? { from: r.from } : {}),
       })),
       notes: made.notes,
     };

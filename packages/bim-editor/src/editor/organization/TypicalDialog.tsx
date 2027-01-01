@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { MAX_TYPICAL_COPIES, arrayCopies, sameCanonicalJson, typicalCopyMark, type GroupEntry, type Resolved, type TypicalCapStatus, type TypicalCopy } from '@permitzip/bim-kernel'
+import { MAX_TYPICAL_COPIES, arrayCopies, lengthText, parseLengthText, sameCanonicalJson, typicalCopyMark, type GroupEntry, type Resolved, type TypicalCapStatus, type TypicalCopy, type UnitSystem } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
@@ -19,6 +19,8 @@ interface Props {
   readonly elementCount: number
   /** How many typical types the project has against the contract's cap. */
   readonly capStatus?: TypicalCapStatus
+  /** The units the model is shown in: a spacing is shown and read in them. */
+  readonly units: UnitSystem
   readonly canEdit: boolean
   readonly blockedReason: string
   readonly submit: SubmitCommand
@@ -29,13 +31,19 @@ function feet(mm: number): string {
   return `${Math.round((mm / FT) * 100) / 100}'`
 }
 
+/** A typed spacing in a metric model, in mm; null when it doesn't read. One left as it was keeps its exact stored length, not the whole millimetres shown. */
+function metricSpacing(text: string, stored: number | undefined): number | null {
+  if (stored !== undefined && text.trim() === lengthText(stored, 'metric')) return stored
+  return parseLengthText(text.trim(), 'metric')
+}
+
 /**
  * Make a group a typical unit or bay: how many there are in all, laid out in
  * rows, and how far apart. The copies draw on plans and their loads count on
  * whatever serves the group from outside it (24 units: 24 times the load on
  * the house panel). Editing the original edits every copy.
  */
-export function TypicalDialog({ group, elementCount, capStatus, canEdit, blockedReason, submit, onClose }: Props) {
+export function TypicalDialog({ group, elementCount, capStatus, units: modelUnits, canEdit, blockedReason, submit, onClose }: Props) {
   const spec = group.entry.typical
   // Making a new typical adds a type; changing an existing one's copies does not.
   const wouldBe = capStatus ? capStatus.count + (spec ? 0 : 1) : 0
@@ -47,8 +55,12 @@ export function TypicalDialog({ group, elementCount, capStatus, canEdit, blocked
   const [mark, setMark] = useState(spec?.mark ?? '001')
   const [count, setCount] = useState(String(spec ? spec.copies.length + 1 : 24))
   const [columns, setColumns] = useState(String(across))
-  const [dx, setDx] = useState(first ? feet(first.offset.x) : "40'")
-  const [dy, setDy] = useState(down ? feet(down.offset.y) : "-30'")
+  /** The units the dialog opened in: a bare number keeps its meaning if the model's units change while it is open. */
+  const [units] = useState(modelUnits)
+  const metric = units === 'metric'
+  const shown = (mm: number) => (metric ? lengthText(mm, units) : feet(mm))
+  const [dx, setDx] = useState(first ? shown(first.offset.x) : metric ? shown(12000) : "40'")
+  const [dy, setDy] = useState(down ? shown(down.offset.y) : metric ? shown(-9000) : "-30'")
   const [error, setError] = useState<string | null>(null)
   // Undefined: nobody chose, so what feeds a copy decides (`rotatesPhases`) and saving leaves it that way.
   const [spread, setSpread] = useState(spec ? spec.phaseRotation && spec.phaseRotation === 'rotate' : true)
@@ -60,9 +72,9 @@ export function TypicalDialog({ group, elementCount, capStatus, canEdit, blocked
   const n = Number(count)
   const cols = Number(columns)
   // The boxes round to 0.01 ft, so a spacing nobody retyped is read from the copies.
-  const sx = first && dx === feet(first.offset.x) ? first.offset.x : parseLength(dx)
+  const sx = metric ? metricSpacing(dx, first?.offset.x) : first && dx === feet(first.offset.x) ? first.offset.x : parseLength(dx)
   const sy = parseLength(dy.trim().startsWith('-') ? dy.trim().slice(1) : dy)
-  const spacingY = down && dy === feet(down.offset.y) ? down.offset.y : sy === null ? null : dy.trim().startsWith('-') ? -sy : sy
+  const spacingY = metric ? metricSpacing(dy, down?.offset.y) : down && dy === feet(down.offset.y) ? down.offset.y : sy === null ? null : dy.trim().startsWith('-') ? -sy : sy
   // Using the mirror switch asks for every other one, which the stored copies may not be though the switch was already on.
   const [mirrorSet, setMirrorSet] = useState(false)
   const setMirroring = (on: boolean, axis: 'x' | 'y') => { setMirrorSet(true); setMirror(on); setMirrorAxis(axis) }
@@ -88,7 +100,7 @@ export function TypicalDialog({ group, elementCount, capStatus, canEdit, blocked
         : !kept && (!Number.isInteger(cols) || cols < 1 || cols > 100)
           ? 'Across must be a whole number from 1 to 100.'
           : !kept && (sx === null || spacingY === null)
-            ? 'Type the spacing as a length, like 40\' or 12.5\'.'
+            ? metric ? 'Type the spacing as a length, like 12000 or 12 m.' : 'Type the spacing as a length, like 40\' or 12.5\'.'
             : mark.trim() === ''
               ? 'Give this unit a mark, like 001.'
               : (kept ? newMark : mirror) && lastMark.length > 20

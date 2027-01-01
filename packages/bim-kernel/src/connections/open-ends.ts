@@ -1,6 +1,7 @@
 import { loadPointsOfPart } from "../load-points/model";
 import { endMarkedOpen } from "./open-end-values";
 import { endHasLoadPoint } from "../load-points/walk-loads";
+import { unlessFormulaFails } from "../part-model/formula";
 import { intakeOf } from "../part-model/intake-hood";
 import { livePartType, resolveConnectors, type ConnectorDispositionStatus } from "../parts";
 import { connectorRoleOf } from "../routing/derive";
@@ -71,12 +72,7 @@ export function partOpenConnectors(
   if (!type) return [];
   const domains = options.domains && options.domains.length > 0 ? new Set(options.domains) : null;
   const includeIntentional = options.includeIntentional === true;
-  let connectors;
-  try {
-    connectors = resolveConnectors(type.definition, part.values);
-  } catch {
-    return [];
-  }
+  const connectors = resolveConnectors(type.definition, part.values);
   const elev = levelElevationOf(elements, part.levelId);
   const elementName = partLabelOf(elements, part);
   const out: OpenEnd[] = [];
@@ -101,7 +97,9 @@ export function partOpenConnectors(
       disposition = { status: "open_as_designed", source: "part_type" };
     }
     if (disposition !== null && !includeIntentional) continue;
-    const world = worldConnector(part, c);
+    // With no place to show it at, the part's formula is what to fix first.
+    const world = unlessFormulaFails(() => worldConnector(part, c));
+    if (!world) continue;
     out.push({
       kind: "part_connector",
       elementId: part.id,

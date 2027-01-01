@@ -299,6 +299,24 @@ describe("Issue #950: script kit stair continuity & trade-neutral verification c
       .toMatchObject({ summary: { complete: false }, uncovered_rules: { rules: ["clash-hard"] } });
   });
 
+  it("does not certify an untouched wall whose id happens to be __none__", () => {
+    const m = twoLevels();
+    m.ok({
+      type: "create_element", kind: "slab", levelId: "L1", elementId: "base", size: { thicknessMm: 160 },
+      placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 9200, y: 0 }, { x: 9200, y: 2000 }, { x: 0, y: 2000 }] },
+    });
+    m.ok({
+      type: "create_element", kind: "wall", levelId: "L1", elementId: "__none__", size: { thicknessMm: 200 },
+      placement: { kind: "line", start: { x: 900, y: 1200 }, end: { x: 8300, y: 1200 } },
+      baseSurface: { to: "floor", elementId: "base" },
+    });
+    const opts = { scope: "touched" as const, onlyRules: ["wall-floor-junction-clearance"] };
+    expect(evaluateVerificationCoverage(m.head, opts, ["__none__"]).summary).toMatchObject({ pass: 1, certified: true });
+    expect(evaluateVerificationCoverage(m.head, opts).summary).toMatchObject({ total: 0, certified: false });
+    expect(evaluateVerificationCoverage(m.head, { ...opts, onlyRules: [...opts.onlyRules, "clash-hard"] }))
+      .toMatchObject({ summary: { total: 0, complete: false }, uncovered_rules: { rules: ["clash-hard"] } });
+  });
+
   it("a review that runs only on request is named as uncovered, not refused as an unknown rule", () => {
     const m = buildStairModel();
     expect(evaluateVerificationCoverage(m.head, { onlyRules: ["structural-part-clash"] }).uncovered_rules)

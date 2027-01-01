@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  builtinPartType, FormulaError, handoffSourceReceipt, handoffValue, isLiveElement, paramUnitBinding, paramValue, resolveConnectors,
+  builtinPartType, FormulaError, handoffSourceReceipt, handoffValue, isLiveElement, paramUnitBinding, paramValue, connectorFormulaFailures, resolveConnectors,
   type HandoffSourcePin, type HandoffSourceReceipt, type HandoffValue, type ModelState, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { recordedConnectorVa } from "./connections/panel";
@@ -154,6 +154,8 @@ function nativeOf(model: ModelState, target: NonNullable<LoadBasisConsumerInput[
   const ports = def.connectors.filter((p) => p.domain === "electrical");
   const port = ports.some(p => p.id === target.connectorId) ? resolveConnectors(def, part.values, target.connectorId)[0] : undefined;
   if (!port) return { native: { ...ids, state: "not_electrical" }, modeled: {} };
+  const [failed] = connectorFormulaFailures(port);
+  if (failed) throw failed;
   // A nameplate value for the whole part can't be counted against one of several electrical connectors.
   const one = ports.length === 1;
   const va = recordedConnectorVa(def, part, port);

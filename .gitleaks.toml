@@ -54,6 +54,10 @@ regexes = [
   '''^stage1_wet_deflection_in$''',
   '''^suction_pressure_150_psi$''',
   '''^suction_velocity_150_fps$''',
+  # Calc output value key(s) in packages/bim-pack-structural/src/diaphragm-collector.ts, not a credential.
+  '''^(peak_collector_omega0_kip)$''',
+  # Calc output value keys in packages/bim-pack-structural/src/steel-moment-connection.ts, not a credential.
+  '''^(j10_1_effective_phi_rn_kip|j10_6_effective_phi_rn_kip)$''',
   # IEEE 1584-2018 arc-flash incident energy calc output field keys (cal/cm² and J/cm² units, not credentials).
   '''^(nominal_|reduced_)?incident_energy_(cal|j)_cm2$''',
   # IEEE C57.110 transformer derating calc sheet step key, not a credential.

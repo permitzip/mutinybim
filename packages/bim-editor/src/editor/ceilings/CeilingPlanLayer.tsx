@@ -158,7 +158,7 @@ export function CeilingPlanLayer({ model, view, paperOf, paperPerPixel, submit, 
   const outline = drawing && cursor ? [...corners, cursor.point] : corners
   const hovered = !drawing && cursor && levelId ? spaceAt(model.elements, levelId, cursor.point) : null
   const hoveredOutline = hovered ? spaceOutlines(model.elements, hovered).filter((poly) => poly.length >= 3) : []
-  const cursorHeight = cursor && drawing && showsHeightAtCursor(settings.form) ? heightAtCursorText(parsed, corners[0], cursor.point) : null
+  const cursorHeight = cursor && drawing && showsHeightAtCursor(settings.form) ? heightAtCursorText(parsed, corners[0], cursor.point, settings.units) : null
   const points = (poly: readonly Vec2[]) => poly.map((p) => { const q = toPaper(p); return `${q.x},${q.y}` }).join(' ')
   const r = view.paperRect
 

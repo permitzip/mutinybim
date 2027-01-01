@@ -1,6 +1,7 @@
-import { livePartType } from "../../parts";
+import { livePartType, resolveConnectors } from "../../parts";
+import { unlessFormulaFails } from "../../part-model/formula";
 import { asElementId, type BimElement } from "../../types";
-import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
+import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldDirection } from "../geometry";
 import { riserBranchFitTarget } from "../rules";
 import { isBranchTakeoff } from "../topology";
 import { AIR_RUN_DOMAIN, ELBOW_FITTING, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
@@ -187,14 +188,17 @@ function connectorWidthAxis(elements: Elements, ref: PortRef, size: RunSize): Ru
   const type = part?.kind === "part" ? livePartType(elements, part) : undefined;
   if (part?.kind !== "part" || !type) return null;
   const declared = type.definition.connectors.find((c) => c.id === ref.port)?.widthAxis;
-  const world = declared ? partConnector(part, type, ref.port) : null;
-  if (!declared || !world || world.connector.shape !== "rect") return null;
-  const across = worldConnector(part, { ...world.connector, direction: declared }).direction;
+  // Orientation needs the opening's size, not its position or flow. If the size itself
+  // is unknown, let the search continue to the other end instead of guessing a turn.
+  const c = declared ? resolveConnectors(type.definition, part.values, ref.port)[0] : undefined;
+  if (!declared || c?.shape !== "rect") return null;
+  const dims = unlessFormulaFails(() => ({ width: c.width, height: c.height }));
+  if (!dims) return null;
+  const across = worldDirection(part, declared);
   const level = Math.hypot(across.x, across.y);
   if (level < 1e-6) return null;
   const w = p3(across.x / level, across.y / level, 0);
-  const c = world.connector;
-  const otherWayRound = (size.shape === "rect" || size.shape === "oval") && sameDim(c.height, size.width) && sameDim(c.width, size.height) && !sameDim(c.width, size.width);
+  const otherWayRound = (size.shape === "rect" || size.shape === "oval") && sameDim(dims.height, size.width) && sameDim(dims.width, size.height) && !sameDim(dims.width, size.width);
   return dir3(otherWayRound ? cross3(Z, w) : w);
 }
 

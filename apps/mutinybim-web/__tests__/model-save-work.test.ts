@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { Actor, Command } from "@permitzip/bim-kernel";
+import { asElementId, draftElements, freezeElements, type Actor, type BimElement, type Command } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { BYTES_KEPT, KeptBytes, ModelFileBytes, writeParts } from "../src/model-file-bytes";
 import { ModelStore } from "../src/models";
@@ -60,6 +60,69 @@ test("the file is byte for byte what JSON.stringify writes, and reopens", async 
   expect(await readFile(path.join(dir, `${modelId}.json`), "utf8")).toBe(JSON.stringify({ format: "mutinybim-web/model@2", host: snapshot }));
   const reopened = await new ModelStore(dir).host(modelId);
   expect(await reopened.snapshot()).toEqual(snapshot);
+});
+
+test("one edit reuses the untouched parts of Main in the exact JSON key order", async () => {
+  const store = new ModelStore(dir);
+  const host = await project(store, 1, 2);
+  const snapshot = await host.snapshot();
+  const roof = snapshot.main.head.elements.roof!;
+  const ids = Array.from({ length: 4096 }, (_, i) => `level-${i}`);
+  ids.push("__proto__", "12", "quote\"雪");
+  const base = freezeElements(Object.fromEntries(ids.map(id => [id, { ...roof, id: asElementId(id) }])));
+  const bytes = new ModelFileBytes(new KeptBytes());
+  const encode = async (elements: Readonly<Record<string, BimElement>>) => {
+    const head = { future: { elements: {} }, ...snapshot.main.head, elements, optional: undefined };
+    const saved = { ...snapshot, main: { ...snapshot.main, head } };
+    const parts = await bytes.encode("f", saved, {});
+    expect(Buffer.concat(parts).toString()).toBe(JSON.stringify({ format: "f", host: saved }));
+    return parts;
+  };
+  const first = new Set(await encode(base));
+  const draft = draftElements(base);
+  draft["level-1"] = { ...base["level-1"]!, version: 7 };
+  const edited = freezeElements(draft);
+  const next = await encode(edited);
+  const reused = next.filter(part => first.has(part)).reduce((sum, part) => sum + part.length, 0);
+  expect(reused).toBeGreaterThan(Buffer.byteLength(JSON.stringify(edited)) / 2);
+
+  const removed = draftElements(edited);
+  for (const id of ids.slice(1023, 2047)) delete removed[id];
+  const gap = freezeElements(removed);
+  await encode(gap);
+  const moved = draftElements(gap);
+  delete moved["level-1"];
+  moved["level-1"] = base["level-1"]!;
+  await encode(freezeElements(moved));
+  await encode(base);
+  bytes.release();
+  await encode(edited);
+  await store.flush();
+});
+
+test("a preview that reserved whole chunks cannot break the next save or leak its elements", async () => {
+  const store = new ModelStore(dir);
+  const snapshot = await (await project(store, 0, 0)).snapshot();
+  const roof = snapshot.main.head.elements.roof!;
+  const base = freezeElements({ roof });
+  const preview = draftElements(base);
+  for (let i = 0; i < 2048; i++) {
+    const id = "preview-" + i;
+    preview[id] = { ...roof, id: asElementId(id) };
+  }
+  const sibling = freezeElements(preview);
+  // The next new id uses slot 2049. Slots 1024 through 2047 have no chunk in this revision.
+  const next = draftElements(base);
+  next["saved"] = { ...roof, id: asElementId("saved") };
+  const saved = freezeElements(next);
+  const bytes = new ModelFileBytes(new KeptBytes());
+  for (const elements of [sibling, saved, sibling, saved]) {
+    const head = { ...snapshot.main.head, elements };
+    const host = { ...snapshot, main: { ...snapshot.main, head } };
+    const parts = await bytes.encode("f", host, {});
+    expect(Buffer.concat(parts).toString()).toBe(JSON.stringify({ format: "f", host }));
+  }
+  await store.flush();
 });
 
 test("all models together keep at most one limit, and what is not kept is still saved whole", async () => {

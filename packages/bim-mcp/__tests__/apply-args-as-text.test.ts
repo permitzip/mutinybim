@@ -85,6 +85,67 @@ describe("a save sent by a client whose tool form is older than the server", () 
     await models.close();
   });
 
+  it("warns about scoped and nested private writes on shared-only previews, even for readers with access", async () => {
+    const { session, branch, revision } = await newBranch();
+    const before = await revision();
+    const privateNotes = [{ partyId: "test-firm", text: "synthetic internal detail" }];
+    const decision = {
+      type: "record_determination", determinationId: "sample", subject: { kind: "model" },
+      key: "synthetic-review", value: "Sample", reasoning: "Test of shared previews.", decidedBy: "Test", confidence: "high",
+    };
+    const artifact = {
+      artifactType: "drawing_set", title: "Test fixture", issueNumber: "1", lineageId: "main",
+      revision: 0, contentDigest: "sha384:" + "1".repeat(96), sealedBy: "Synthetic fixture", sealedAt: "2026-01-01",
+    };
+    const rule = {
+      ruleId: "test.note_preview", title: "Preview", summary: "A synthetic rule for shared previews.", discipline: "architecture",
+      citation: { instrument: "Internal", edition: "2026", section: "1" }, applies: {}, reads: [],
+      produces: [{ key: "arch.note_anchor", anchor: "model", value: "1", unit: "count", compare: "at_least" }],
+      verification: { status: "draft" },
+    };
+    const preview = (...commands: object[]) => session.call("bim_run_script", {
+      ...branch, script: { source: script(commands.map(c => "ctx.edit(" + JSON.stringify(c) + ");").join(" "), "all: true, sharedOnly: true") },
+    });
+    const warning = expect.objectContaining({ code: "private_note_write" });
+    const add = { type: "add_local_rule", rule };
+    for (const commands of [
+      [{ ...decision, privateNotes }],
+      [{ type: "record_issued_artifact", artifactId: "fixture", artifact: { ...artifact, privateNotes } }],
+      [{ ...add, rule: { ...rule, privateNote: "synthetic internal detail" } }],
+      [add, { type: "edit_local_rule", ruleId: rule.ruleId, rule: { ...rule, title: "Updated", privateNotes } }],
+      [decision, { type: "set_record_notes", recordId: "sample", publicNote: "Updated", privateNote: { partyId: "test-firm", text: null } }],
+    ]) {
+      const result = await preview(...commands);
+      expect(result).toMatchObject({ status: "previewed", apply_with: { args: { private_notes: false } } });
+      expect(result.warnings).toEqual(expect.arrayContaining([warning]));
+      expect(JSON.stringify(result)).not.toContain("synthetic internal detail");
+    }
+    const empty = await preview({ ...decision, privateNotes: [], publicNote: "The field privateNote is optional." }, add);
+    expect(empty.status).toBe("previewed");
+    expect(empty.warnings ?? []).not.toContainEqual(warning);
+    expect(await revision()).toBe(before);
+  }, 180_000);
+
+  it("flags private note writes on a restricted preview without revealing the note or changing the edit", async () => {
+    const { session, branch } = await newBranch();
+    const note = script(`${attic} ctx.note({ publicNote: "Added the attic", privateNote: "sensitive internal text" });`);
+    const preview = (source: string) => session.call("bim_run_script", { ...branch, script: { source } });
+    const warning = expect.objectContaining({ code: "private_note_write" });
+    readsNotes = false;
+    const restricted = await preview(note);
+    expect(restricted.status).toBe("previewed");
+    expect(restricted.warnings).toEqual(expect.arrayContaining([warning]));
+    expect(restricted.apply_with).toBeDefined();
+    expect(JSON.stringify(restricted)).not.toContain("sensitive internal text");
+    const publicOnly = await preview(script(`${attic} ctx.note({ publicNote: "Added the attic" });`));
+    expect(publicOnly.status).toBe("previewed");
+    expect(publicOnly.warnings ?? []).not.toContainEqual(warning);
+    readsNotes = true;
+    const owner = await preview(note);
+    expect(owner.status).toBe("previewed");
+    expect(owner.warnings ?? []).not.toContainEqual(warning);
+  }, 120_000);
+
   it.each([
     ["true as text, then as a boolean", true, true], ["false as text, then as a boolean", false, true],
     ["true as a boolean, then as text", true, false], ["false as a boolean, then as text", false, false],

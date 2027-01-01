@@ -188,9 +188,9 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | --- | --- |
 | Built-in part types | 3 |
 | Disciplines | 3 |
-| Form schedules | 4 |
+| Form schedules | 5 |
 | Linked model categories in plans | 1 |
-| Pack reads | 5 |
+| Pack reads | 6 |
 | Service inline codes | 2 |
 | Services | 2 |
 
@@ -245,8 +245,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 49 |
-| Calculations | 66 |
+| Calculation sheets | 70 |
+| Calculations | 87 |
 | Catalog record types | 1 |
 | Commands | 9 |
 | Derived-zone rules | 1 |

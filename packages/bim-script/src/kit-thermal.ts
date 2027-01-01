@@ -418,6 +418,8 @@ export interface CompileEpJsonSpec {
    * missing is refused, and the message names it. A stage airflow up to 3% outside its table is held at the table's edge and
    * said so; farther out is refused. Design-day runs only. The unit parameter `dehumidification_priority` selects
    * `economizer` (default) or `humidity` (keep outdoor air at its minimum during an eligible drying call).
+   * Outside operating hours the damper closes. Drying requires an explicit `space.unoccupied_humidity_setpoint`
+   * and uses the occupied RH differential. The optional `dehumidification.outdoor_low_limit` applies at all hours.
    */
   readonly stagedUnits?: StagedUnitRunOptions;
   /**

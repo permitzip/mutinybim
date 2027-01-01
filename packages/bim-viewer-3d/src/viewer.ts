@@ -1615,7 +1615,13 @@ export class ModelViewer3D {
             return solids?.some(s => this.hiddenGroups.has(s.group)) ? undefined : solids;
           },
           material: s => this.material(s.group, s.tint, s),
-          hide: id => this.hidePartForPreview(asElementId(id)),
+          hide: id => {
+            // Hidden only while this picture is drawn: that alone must not ask for the next one.
+            const asked = this.redrawAsked;
+            const restore = this.hidePartForPreview(asElementId(id));
+            this.redrawAsked = asked;
+            return restore;
+          },
         }, () => this.renderScene(cam, null)));
     } else this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
@@ -5816,6 +5822,7 @@ export class ModelViewer3D {
     }, game, report);
     this.gameRun = run;
     this.gameId = id;
+    this.fitBody();
     const redraw = <T extends unknown[]>(act: (...given: T) => void) => (...given: T) => {
       if (this.gameRun !== run) return;
       act(...given);
@@ -5835,6 +5842,7 @@ export class ModelViewer3D {
         run.dispose();
         this.gameRun = null;
         this.gameId = undefined;
+        this.fitBody();
       }),
     };
   }
@@ -5856,7 +5864,7 @@ export class ModelViewer3D {
         if (this.gameRun) this.gameRun.by(from, receive);
         else receive();
       },
-      this.avatars.wardrobe, () => this.avatars.worn(),
+      this.avatars.wardrobe, () => this.avatars.said(),
       () => [...this.walkPlay.driveStates(), ...(this.walkUse?.states() ?? [])],
       (states, from) => {
         this.walkUse?.join(states);
@@ -5882,7 +5890,6 @@ export class ModelViewer3D {
         said: () => this.walkInside.said(),
         heard: (from, person, inside) => this.walkInside.hear(from, person && { name: person.name, color: walkerAccent(person.id) }, inside),
       });
-    walk.group.softwareGpu = this.softwareGpu;
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
   }
@@ -5944,7 +5951,7 @@ export class ModelViewer3D {
     return { at: sceneToPoint(pose), ...(hit ? { toward: sceneToPoint(hit.point) } : {}), ...(elementId ? { elementId } : {}) };
   }
 
-  /** Who a person can be while walking: the model's own part types, the built-in ones and the people the host offers. */
+  /** Who a person can be while walking: the model's own part types, the built-in ones, the people the host offers and the low-poly workers. */
   avatarChoices(): AvatarChoice[] {
     return this.avatars.choices();
   }
@@ -5954,12 +5961,12 @@ export class ModelViewer3D {
     return this.options.walkPeople?.filesOf(definition) ?? view.modelId;
   }
 
-  /** What this person is drawn as now, whether or not they chose it. Null: the plain person. */
+  /** What this person is drawn as now, whether or not they chose it. Null while that isn't known. */
   avatarNow(): string | null {
     return this.avatars.worn() ?? null;
   }
 
-  /** Whether this computer shows the plain person for what they are drawn as elsewhere. */
+  /** Whether this computer shows a low-poly worker for what they are drawn as elsewhere. */
   avatarPlainHere(): boolean {
     const worn = this.avatars.worn();
     return worn !== undefined && this.avatars.wardrobe.plainHere(worn);
@@ -5970,7 +5977,7 @@ export class ModelViewer3D {
     return this.options.walkPeople?.onChange(listener) ?? (() => undefined);
   }
 
-  /** Wear a part type (null: whoever the walk gives them, `PLAIN_PERSON`: the plain person) on this walk and the next. Others see it from the next moment; `preview` also stands it in front of the wearer for a few seconds, under this name. */
+  /** Wear a part type or a low-poly worker (null: whoever the walk gives them) on this walk and the next. Others see it from the next moment; `preview` also stands it in front of the wearer for a few seconds, under this name. */
   wearAvatar(typeId: string | null, preview?: string): void {
     this.avatars.wear(typeId);
     this.dressWalker();
@@ -6031,6 +6038,7 @@ export class ModelViewer3D {
     this.avatars.stop();
     this.gameRun?.dispose();
     this.gameRun = null;
+    this.fitBody();
     this.marks.clear();
     this.lightingController?.setWalking(false);
     this.walkLighting?.stop();
@@ -6078,6 +6086,13 @@ export class ModelViewer3D {
 
   private walkBody(): WalkProfile | undefined {
     return this.worn ? this.worn.view.props?.walkProfile : this.walkProfile;
+  }
+
+  /** Walk in the body the view gives, at a game's pace while one is on. */
+  private fitBody(): void {
+    this.gameWalk.setBody(gameWalkConfig(this.walkBody() ?? {}, this.gameRun !== null));
+    this.gameWalk.setSpeedScale(this.walk.speedScale);
+    this.dressWalker();
   }
 
   /** The view sets the height people see from, so an avatar doesn't. */
@@ -6147,11 +6162,8 @@ export class ModelViewer3D {
       light: light ? atmosphereStateFromView(light) : null,
     } : null;
     if (this.disposed) return;
-    const profile = this.walkBody();
-    this.avatars.viewWears(profile?.wear);
-    this.gameWalk.setBody(profile && gameWalkConfig(profile));
-    this.gameWalk.setSpeedScale(this.walk.speedScale);
-    this.dressWalker();
+    this.avatars.viewWears(this.walkBody()?.wear);
+    this.fitBody();
     this.syncCropBox();
     this.lightLikeView();
     if (this.lastAuthored) this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
@@ -7968,7 +7980,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hasRealisticFrame", "renderInteractive", "walkPhotoPose", "walkPhotoMarker",
   // The shared walk decides during step whether a received pose changes the picture.
   "updateWalker", "hearWalker", "tintSolidsOf", "tintedElements", "leavesOut",
-  "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "stepLook", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",

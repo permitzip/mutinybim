@@ -719,6 +719,15 @@ describe("gravity load transfer from the model", () => {
 
   it("puts an overhang load on the cantilever and lifts its backspan", async () => {
     const m = await floorBeam(ctx => { post(ctx, 4); post(ctx, 148); });
+    // The carrying beam below the floor joins the same pattern pass as
+    // the framing. Dead load is fixed, live load beyond the right post
+    // can be absent when sizing the left one.
+    const gravity = readOf(m);
+    const left = gravity.result.posts.find((p) => p.id === "C4")!.load;
+    const upper = gravity.heaviest.posts.find((p) => p.id === "C4")!.load;
+    expect(upper.floor_live).toBeGreaterThan(left.floor_live);
+    expect(upper.dead).toBeCloseTo(left.dead, 6);
+    expect(gravity.result.equilibrium.residual).toEqual(NO_FORCE);
     const r = pointOnBeam(m, 184);
     // 36 in. beyond a 144 in. backspan. Moment about the right post gives -P/4 on the left.
     const b = r.spans.find(s => s.id === "B")!;

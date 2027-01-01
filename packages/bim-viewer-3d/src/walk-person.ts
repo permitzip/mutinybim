@@ -1,37 +1,44 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { DEFAULT_WALKER_BODY, groundTouch, type GroundTouch } from "@permitzip/bim-kernel";
-import type { WalkCrowd } from "./walk-crowd";
+import { AvatarGait, AvatarStance, DEFAULT_WALKER_BODY, groundTouch, LEG_PIECES, mat4Of, type GroundTouch, type LegPlaces, type LegShape, type PartTypeDefinition, type StanceStep } from "@permitzip/bim-kernel";
+import { JointSkeleton, type WalkCrowd } from "./walk-crowd";
 import type { Figure, FigureClimb, FigureHold, FigureStep } from "./walk-figure";
 import { reachWith, type Limb } from "./walk-limb";
+import { PERSON_JOINTS, PERSON_MOVES } from "./walk-person-moves.generated";
+import { LOW_POLY_JOINTS } from "./walk-low-poly.generated";
+import { LOW_POLY_LOOKS, lowPolyFor, lowPolyFrames, makeLowPoly, solePoints, type LowPolyJoint, type LowPolyShape } from "./walk-low-poly";
 
 /**
- * Whoever has not chosen an avatar: a person dressed for site, whose face is
- * their picture, or their initials. Local forward is -Z, like the walk camera.
+ * One of the low-poly workers, for a computer whose graphics can't take a
+ * lifelike person, for whoever can't be had, and for whoever chose to be one.
+ * They move as someone recorded did, by the same rules as every other avatar (`AvatarGait`). Local forward is -Z, like the walk camera.
  */
 
 const STANDING_EYE_M = DEFAULT_WALKER_BODY.eyeHeightMm / 1000;
 /** How far the eyes come down in a full crouch (`DEFAULT_GAME_WALK_CONFIG`). */
 const CROUCH_DROP_M = 0.5;
+/** With their eyes this share of the way down they are crouching. */
+const CROUCHED = 0.8;
+/** Eyes that go up or down slower than this, for this long, say how tall someone is. */
+const STEADY_M_PER_S = 0.1;
+const STEADY_SECONDS = 0.25;
+/** One long step for all they did out of sight says no more than this. */
+const STEADY_STEP_SECONDS = 0.1;
 const HIP_M = 0.93;
 const THIGH_M = 0.43;
 const SHIN_M = 0.42;
-const FACE_PX = 256;
-/** How far each joint turns to sit at a wheel, radians. */
-const SIT = { thigh: 1.45, shin: -1.3, upperArm: 0.7, foreArm: 0.6 } as const;
-
-const SHOULDER = { x: 0.222, y: 0.462 } as const;
-const UPPER_ARM_M = 0.27;
-const FORE_ARM_M = 0.262;
+const SHOULDER = { x: 0.172, y: 0.45 } as const;
+const UPPER_ARM_M = 0.225;
+const FORE_ARM_M = 0.245;
 /** From the wrist to the middle of a closed hand. */
-const FIST_M = 0.02;
+const FIST_M = 0.075;
+/** The head's joint over the hips. */
+const HEAD_UP_M = 0.615;
 const ARM_M = UPPER_ARM_M + FORE_ARM_M + FIST_M;
 /** Someone climbing keeps their middle this far from what they hold, and comes up at most this much for a high one. */
 const HANG_M = 0.3;
 const TIPTOE_M = 0.16;
-/** Someone this much in the air or in a seat has no foot on the ground. */
-const OFF_GROUND = 0.05;
+/** How fast they come to stand on the ground, or leave it, per second. */
+const SETTLE_RATE = 10;
 /** At most how far over someone else leans to what their arms don't reach (radians). */
 const LEAN = 0.6;
 /** A hand is this long on its way to the next hold, and so is a foot (s). */
@@ -44,199 +51,77 @@ const FOOT_STRETCH_M = 0.16;
 const SAME_M = 0.1;
 /** With nothing to say how far apart the rungs are, feet go this far at a time. */
 const STEP_M = 0.2;
-/** Where the round front and back edges of a sole are from its ankle: the middle of the rounding, up and forward (-z), and how round. */
-const SOLE_EDGE = { y: -0.066, z: [-0.188, 0.058], radius: 0.012 } as const;
-/** Half as wide as a sole, and how far out from the middle its leg is. */
-const SOLE_HALF_M = 0.056;
-const LEG_OUT_M = 0.092;
+const LEG_OUT_M = 0.105;
 /** The ankle over whatever the ball of the foot stands on, and how far behind it. */
 const ANKLE = { up: 0.085, back: 0.1 } as const;
 
-const NAVY = 0x27364d;
-const BOOT = 0x4a3526;
-const SOLE = 0x1b1f24;
-const SKIN = 0xd8b49a;
-const SHIRT = 0x55657c;
-const REFLECTIVE = 0xf1f4f2;
+type Joint = (typeof PERSON_JOINTS)[number];
+/** At a wheel: thighs along the seat, shins down, both hands forward. */
+const SEATED: Partial<Record<Joint, number>> = { leftLegX: 83, rightLegX: 83, leftKnee: -75, rightKnee: -75, leftArmX: 40, rightArmX: 40, leftArmZ: -5, rightArmZ: 5, leftElbow: 34, rightElbow: 34 };
+const TURN_MOST_DEG = 180;
+/** How far their body turns from where they look, to walk the way they go, degrees. */
+const ASIDE = "lookAside";
+const ASIDE_MOST_DEG = 70;
+/** Past this nobody sees a foot slide. */
+const STEPS_SEEN_M = 12;
+/** From the frame they stand in (-z ahead, metres) to the one of the ground in the kernel (x ahead, y left, z up, millimetres). */
+const TO_GROUND = new THREE.Matrix4().set(0, 0, -1000, 0, -1000, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 1);
+const FROM_GROUND = TO_GROUND.clone().invert();
+/** One leg of theirs for `AvatarStance`. Each piece hangs from the joint at its top. */
+const LEG: LegShape = { thigh: { hip: [0, 0, 0], knee: [0, 0, -THIGH_M * 1000] }, shin: { knee: [0, 0, 0], ankle: [0, 0, -SHIN_M * 1000] }, foot: { ankle: [0, 0, 0] } };
 
-type Tone = number | "own";
-type Joint = "torso" | "head" | "upperArm" | "foreArm" | "hand" | "thigh" | "shin" | "foot";
-/** A joint's pieces in fixed colours, and those in the person's own. */
-interface JointShape {
-  readonly fixed: THREE.BufferGeometry | null;
-  readonly own: THREE.BufferGeometry | null;
-}
-type PersonShapes = Readonly<Record<Joint, JointShape>>;
+/** The person as the kernel sees an avatar: its joints as parameters, and what each does in each movement. It has no shape there. */
+const PERSON: PartTypeDefinition = {
+  familyName: "Person", typeName: "Low-poly worker", category: "generic", typeParams: [], typeValues: {}, connectors: [], geometry: [], symbol: [], tagFields: [], source: { kind: "builtin", libraryVersion: "1" },
+  instanceParams: [...PERSON_JOINTS.map((name) => (name.length === 1
+    ? { name, label: name, kind: "length" as const, default: 0 }
+    : { name, label: name, kind: "number" as const, default: 0, min: -TURN_MOST_DEG, max: TURN_MOST_DEG })),
+  { name: ASIDE, label: ASIDE, kind: "number", default: 0, min: -ASIDE_MOST_DEG, max: ASIDE_MOST_DEG }],
+};
+/** The names of one side's joints. */
+const LEFT = { arm: ["leftArmX", "leftArmY", "leftArmZ"], elbow: "leftElbow", leg: ["leftLegX", "leftLegY", "leftLegZ"], knee: "leftKnee", foot: ["leftFootX", "leftFootY", "leftFootZ"] } as const;
+const RIGHT = { arm: ["rightArmX", "rightArmY", "rightArmZ"], elbow: "rightElbow", leg: ["rightLegX", "rightLegY", "rightLegZ"], knee: "rightKnee", foot: ["rightFootX", "rightFootY", "rightFootZ"] } as const;
+const rad = (deg = 0) => (deg * Math.PI) / 180;
+const MOVES = {
+  lean: 1,
+  turn: ASIDE,
+  motions: [
+    ...PERSON_MOVES.map(({ poses, ...move }) => ({ ...move, poses: poses.map((pose) => ({ values: Object.fromEntries(PERSON_JOINTS.map((name, i) => [name, pose[i] ?? 0])) })) })),
+    { when: "sit" as const, poses: [{ values: { ...Object.fromEntries(PERSON_JOINTS.map((name) => [name, 0])), ...SEATED } }] },
+  ],
+};
 
-interface Placed {
-  readonly geometry: THREE.BufferGeometry;
-  readonly tone: Tone;
-}
-
-/** A primitive scaled, turned and moved into its joint's frame. */
-function piece(geometry: THREE.BufferGeometry, tone: Tone, at: readonly [number, number, number], scale: readonly [number, number, number] = [1, 1, 1], tilt: readonly [number, number, number] = [0, 0, 0]): Placed {
-  geometry.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...tilt)), new THREE.Vector3(...scale)));
-  return { geometry, tone };
-}
-
-function joined(pieces: readonly Placed[]): JointShape {
-  const merge = (of: readonly Placed[]) => {
-    if (of.length === 0) return null;
-    const ready = of.map(({ geometry, tone }) => {
-      // The merge needs one index format. Only the rounded boxes lack an index.
-      // Keep their face normals and the shared vertices of every curved piece.
-      geometry.deleteAttribute("uv");
-      const color = new THREE.Color(tone === "own" ? 0xffffff : tone);
-      const count = geometry.getAttribute("position").count;
-      if (!geometry.index) geometry.setIndex(Array.from({ length: count }, (_, i) => i));
-      const colors = new Float32Array(count * 3);
-      for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
-      geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-      return geometry;
-    });
-    return mergeGeometries(ready);
-  };
-  return { fixed: merge(pieces.filter((p) => p.tone !== "own")), own: merge(pieces.filter((p) => p.tone === "own")) };
-}
-
-function makeShapes(software: boolean): PersonShapes {
-  // At software walk resolution a round limb spans only a few pixels. Keep
-  // every piece, its placement and its colours, with fewer sides on curves.
-  const ball = (r: number) => new THREE.SphereGeometry(r, software ? 10 : 24, software ? 6 : 16);
-  const limb = (r: number, length: number) => new THREE.CapsuleGeometry(r, length, software ? 2 : 6, software ? 8 : 16);
-  /** A tube of revolution through [radius, height] points. */
-  const turned = (points: readonly (readonly [number, number])[], from = 0, sweep = 2 * Math.PI) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), Math.max(3, Math.round(((software ? 10 : 32) * sweep) / (2 * Math.PI))), from, sweep);
-  const flat = [1, 1, 0.66] as const;
-  // The vest, 4 mm proud of itself at each reflective band.
-  const vest = [[0.165, 0.02], [0.188, 0.06], [0.194, 0.2], [0.212, 0.36], [0.212, 0.44], [0.185, 0.5], [0.13, 0.55], [0.07, 0.575]] as const;
-  // Braces over both shoulders, front and back: strips of the vest, just proud of it.
-  const brace = vest.filter(([, y]) => y > 0.3).map(([r, y]) => [r + 0.006, y] as const);
-  const band = (y: number, r: number) => piece(turned([[r, y - 0.025], [r + 0.005, y - 0.022], [r + 0.005, y + 0.022], [r, y + 0.025]]), REFLECTIVE, [0, 0, 0], flat);
-  return {
-    // From the hips up.
-    torso: joined([
-      piece(limb(0.15, 0.06), NAVY, [0, 0.02, 0], [1.12, 0.85, 0.82]),
-      piece(turned([[0.176, 0.015], [0.182, 0.02], [0.182, 0.055], [0.176, 0.06]]), SOLE, [0, 0, 0], flat),
-      piece(new RoundedBoxGeometry(0.055, 0.04, 0.02, software ? 1 : 2, 0.006), REFLECTIVE, [0, 0.038, -0.122]),
-      piece(turned(vest), "own", [0, 0, 0], flat),
-      band(0.15, 0.192),
-      band(0.27, 0.203),
-      ...[0.5, -0.5, Math.PI - 0.5, Math.PI + 0.5].map((turn) => piece(turned([[0.204, 0.28], ...brace], turn - 0.11, 0.22), REFLECTIVE, [0, 0, 0], flat)),
-      piece(turned(vest.slice(1, -1).map(([r, y]) => [r + 0.007, y] as const), Math.PI - 0.022, 0.044), SOLE, [0, 0, 0], flat),
-      piece(new RoundedBoxGeometry(0.07, 0.09, 0.02, software ? 1 : 2, 0.008), SOLE, [0.1, 0.355, -0.131], [1, 1, 1], [0.05, 0, 0]),
-      piece(new THREE.CylinderGeometry(0.052, 0.06, 0.1, software ? 8 : 20), SKIN, [0, 0.6, 0.005]),
-      piece(new THREE.TorusGeometry(0.062, 0.014, software ? 4 : 10, software ? 10 : 24), SHIRT, [0, 0.572, 0.005], [1, 1, 1], [Math.PI / 2, 0, 0]),
-    ]),
-    // From the neck up; the eyes are 0.105 above it.
-    head: joined([
-      piece(ball(0.115), SKIN, [0, 0.105, 0], [0.92, 1.14, 1]),
-      ...[-1, 1].map((side) => piece(ball(0.026), SKIN, [side * 0.108, 0.1, 0.012], [0.45, 1.2, 0.8])),
-      // A hard hat: crown, ridge, brim and peak.
-      piece(new THREE.SphereGeometry(0.138, software ? 12 : 32, software ? 6 : 14, 0, 2 * Math.PI, 0, Math.PI / 2), "own", [0, 0.165, 0.004], [0.97, 0.86, 1.1]),
-      piece(new THREE.TorusGeometry(0.139, 0.007, software ? 4 : 8, software ? 12 : 32), "own", [0, 0.168, 0.004], [0.97, 1.1, 1], [Math.PI / 2, 0, 0]),
-      piece(new THREE.CylinderGeometry(0.128, 0.142, 0.012, software ? 12 : 32, 1, false, Math.PI * 0.68, Math.PI * 0.64), "own", [0, 0.166, -0.05], [0.95, 1, 1.05], [0.1, 0, 0]),
-      ...[-0.032, 0, 0.032].map((x) => piece(new THREE.TorusGeometry(0.122, 0.006, software ? 4 : 8, software ? 10 : 24, Math.PI * 0.8), "own", [x, 0.166, 0.004], [1.06, 0.98, 1], [0, Math.PI / 2, Math.PI * 0.1])),
-      // Hair under it, at the back and sides.
-      piece(new THREE.SphereGeometry(0.119, software ? 12 : 28, software ? 6 : 14, Math.PI / 2 - 1.45, 2.9, 0, Math.PI * 0.6), SOLE, [0, 0.105, 0.002], [0.93, 1.14, 1]),
-    ]),
-    upperArm: joined([
-      piece(turned([[0.05, -0.065], [0.063, -0.06], [0.064, 0], [0.052, 0.036], [0.028, 0.054], [0, 0.06]]), "own", [0, 0, 0]),
-      piece(turned([[0, -0.315], [0.034, -0.305], [0.044, -0.27], [0.05, -0.14], [0.056, 0], [0, 0.04]]), SHIRT, [0, 0, 0]),
-    ]),
-    foreArm: joined([
-      piece(turned([[0.034, -0.21], [0.045, -0.06], [0.044, 0], [0.03, 0.036], [0, 0.045]]), SHIRT, [0, 0, 0]),
-    ]),
-    // A glove in the person's own colour, as they see their own hands (walk-hands.ts).
-    hand: joined([
-      piece(new THREE.CylinderGeometry(0.046, 0.042, 0.05, software ? 8 : 16), "own", [0, 0.047, 0]),
-      piece(new RoundedBoxGeometry(0.045, 0.1, 0.082, software ? 1 : 3, 0.02), "own", [0, -0.018, 0]),
-      piece(limb(0.014, 0.035), "own", [0, 0, -0.048], [1, 1, 1], [-0.5, 0, 0]),
-    ]),
-    thigh: joined([piece(turned([[0, -0.49], [0.045, -0.475], [0.061, -0.43], [0.066, -0.34], [0.084, -0.1], [0.088, 0], [0.06, 0.07], [0, 0.09]]), NAVY, [0, 0, 0], [1, 1, 1.05])]),
-    shin: joined([
-      piece(turned([[0.054, -0.33], [0.056, -0.24], [0.064, -0.11], [0.061, 0], [0.04, 0.045], [0, 0.06]]), NAVY, [0, 0, 0], [1, 1, 1.05]),
-      piece(new THREE.CylinderGeometry(0.063, 0.06, 0.045, software ? 8 : 20), REFLECTIVE, [0, -0.2, 0], [1, 1, 1.05]),
-      piece(new THREE.CylinderGeometry(0.064, 0.06, 0.12, software ? 8 : 20), BOOT, [0, -0.36, 0]),
-    ]),
-    foot: joined([
-      piece(ball(0.06), BOOT, [0, 0.005, 0.005], [0.95, 0.85, 1.05]),
-      piece(ball(0.062), BOOT, [0, -0.022, -0.1], [0.92, 0.72, 1.5]),
-      piece(new RoundedBoxGeometry(0.112, 0.028, 0.27, software ? 1 : 2, 0.012), SOLE, [0, -0.064, -0.065]),
-    ]),
-  };
-}
-
-/** One set of buffers per detail level, freed with its last person. */
-class PersonBuffers {
-  private shapes: PersonShapes | null = null;
+/** Each worker's buffers, freed with the last person who is it. */
+class LowPolyBuffers {
+  private shape: LowPolyShape | null = null;
   private people = 0;
-  constructor(readonly software: boolean) {}
+  readonly frames: readonly THREE.Matrix4[];
+  constructor(private readonly look: string) {
+    this.frames = lowPolyFrames(look);
+  }
 
-  take(): PersonShapes {
+  take(): LowPolyShape {
     this.people++;
-    return (this.shapes ??= makeShapes(this.software));
+    return (this.shape ??= makeLowPoly(this.look));
   }
 
   leave(): void {
-    if (--this.people > 0 || !this.shapes) return;
-    for (const { fixed, own } of Object.values(this.shapes)) {
-      fixed?.dispose();
-      own?.dispose();
-    }
-    this.shapes = null;
+    if (--this.people > 0 || !this.shape) return;
+    this.shape.fixed.dispose();
+    this.shape.own.dispose();
+    this.shape = null;
   }
 }
 
-const fullBuffers = new PersonBuffers(false);
-const softwareBuffers = new PersonBuffers(true);
-
-/** At most two letters: the first of the first and last words. */
-export function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/);
-  const first = [words[0], words.length > 1 ? words.at(-1) : undefined].map((word) => Array.from(word ?? "")[0] ?? "");
-  return first.join("").toUpperCase() || "?";
-}
-
-/** A round picture of the person for the front of the head. The picture is one the host already holds: nothing is fetched here. */
-function faceOf(name: string, color: THREE.Color, picture: CanvasImageSource | undefined, software: boolean): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = FACE_PX;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const mid = FACE_PX / 2;
-  ctx.beginPath();
-  ctx.arc(mid, mid, mid - 2, 0, 2 * Math.PI);
-  ctx.clip();
-  ctx.fillStyle = color.clone().lerp(new THREE.Color(0xffffff), 0.82).getStyle();
-  ctx.fillRect(0, 0, FACE_PX, FACE_PX);
-  if (picture) ctx.drawImage(picture, 0, 0, FACE_PX, FACE_PX);
-  else {
-    ctx.fillStyle = "#1b2636";
-    ctx.font = `700 ${FACE_PX * 0.46}px system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(initialsOf(name), mid, mid + FACE_PX * 0.03, FACE_PX * 0.8);
-  }
-  ctx.lineWidth = FACE_PX * 0.05;
-  ctx.strokeStyle = color.getStyle();
-  ctx.stroke();
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  // A patch of the head's own oval, just outside it, from brow to chin.
-  const wide = 1.5, tall = 1.3;
-  const patch = new THREE.SphereGeometry(0.118, software ? 10 : 20, software ? 10 : 20, 1.5 * Math.PI - wide / 2, wide, Math.PI / 2 + 0.18 - tall / 2, tall);
-  const face = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(patch, new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
-  face.position.set(0, 0.105, 0);
-  face.scale.set(0.92, 1.14, 1);
-  face.raycast = () => {};
-  return face;
-}
+const buffers = new Map(Object.keys(LOW_POLY_LOOKS).map((look) => [look, new LowPolyBuffers(look)]));
+/** Wherever their arms and legs are, they are in here. */
+const ROUND_THEM = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.5);
 
 export interface Person {
   readonly name: string;
   readonly color: THREE.Color;
-  readonly picture?: CanvasImageSource | undefined;
+  /** Which low-poly worker they are (`LOW_POLY_LOOKS`). Absent: the one that is theirs. */
+  readonly look?: string | undefined;
 }
 
 /** What a foot stands on, or a hand holds, whichever way it faces. */
@@ -290,29 +175,43 @@ const POINT = new THREE.Vector3();
 const SPOT = new THREE.Vector3();
 const POLE = new THREE.Vector3();
 const LEVEL = new THREE.Quaternion();
+const ABOVE = new THREE.Quaternion();
+const PLACE = new THREE.Matrix4();
+const OTHER = new THREE.Matrix4();
+const SPIN = new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0);
+
+let made = 0;
 
 export class PersonFigure implements Figure {
   readonly root = new THREE.Group();
   readonly topM = 1.84;
   readonly spread = { across: 0.58, along: 0.46, ahead: 0 } as const;
   touches: readonly GroundTouch[] = [];
+  /** All of them, which leans about their feet. */
+  private readonly whole = new THREE.Group();
   private readonly hips = new THREE.Group();
-  private readonly head: THREE.Group;
-  private readonly torso: THREE.Group;
-  private readonly limbs: readonly { readonly side: number; readonly upperArm: THREE.Group; readonly foreArm: THREE.Group; readonly thigh: THREE.Group; readonly shin: THREE.Group; readonly foot: THREE.Group; readonly arm: Limb; readonly leg: Limb; readonly hand: Grasp; readonly step: Grasp }[];
-  private readonly fixed = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+  private readonly head: THREE.Object3D;
+  private readonly torso: THREE.Object3D;
+  private readonly limbs: readonly { readonly side: number; readonly upperArm: THREE.Object3D; readonly foreArm: THREE.Object3D; readonly thigh: THREE.Object3D; readonly shin: THREE.Object3D; readonly foot: THREE.Object3D; readonly arm: Limb; readonly leg: Limb; readonly hand: Grasp; readonly step: Grasp }[];
+  private readonly fixed = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
   private readonly own: THREE.MeshStandardMaterial;
   private readonly leaveCrowd?: () => void;
-  private readonly face: ReturnType<typeof faceOf>;
-  private readonly buffers: PersonBuffers;
-  private phase = 0;
-  private clock = 0;
-  private stride = 0;
-  private air = 0;
+  private readonly buffers: LowPolyBuffers;
+  private readonly skeleton: THREE.Skeleton;
+  private readonly gait = new AvatarGait(PERSON, MOVES, made++);
+  /** Null until they stood once, which says where their feet go. */
+  private stance: AvatarStance | null = null;
+  private yaw: number | null = null;
+  /** 1 while they stand or go on foot, 0 in the air, in a seat and on a ladder. */
+  private grounded = 1;
   private sit = 0;
   private climbing = 0;
-  /** Either hand is on something, or on its way back from it. */
-  private holding = false;
+  /** How tall they are, as a share of everyone else. Their eyes say so while they stay at one height. */
+  private stature = 1;
+  private eyes = NaN;
+  private low = false;
+  private steady = 0;
   /** How far ahead of them what they climb is, and how far up they come for a high hold. */
   private ahead = HANG_M;
   private tiptoe = 0;
@@ -324,116 +223,180 @@ export class PersonFigure implements Figure {
   private readonly stood: [number, number] = [NaN, NaN];
   private readonly stands: [Foothold, Foothold] = [{ at: new THREE.Vector3() }, { at: new THREE.Vector3() }];
 
-  constructor({ name, color, picture }: Person, crowd?: WalkCrowd) {
-    const pieces: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
-    this.own = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.55 });
-    this.buffers = crowd?.softwareGpu ? softwareBuffers : fullBuffers;
-    const from = this.buffers.take();
-    const joint = (parent: THREE.Object3D, shape: Joint, x: number, y: number, z = 0, ownName = "") => {
-      const group = new THREE.Group();
-      group.position.set(x, y, z);
-      for (const [geometry, material] of [[from[shape].fixed, this.fixed], [from[shape].own, this.own]] as const) {
-        if (!geometry) continue;
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.raycast = () => {};
-        if (material === this.own || !from[shape].own) mesh.name = ownName;
-        group.add(mesh);
-        pieces.push(mesh);
-      }
-      parent.add(group);
-      return group;
+  constructor({ name, color, look }: Person, crowd?: WalkCrowd) {
+    this.own = new THREE.MeshStandardMaterial({ color, vertexColors: true, flatShading: true, roughness: 0.7 });
+    const kept = buffers.get(look ?? lowPolyFor(name));
+    if (!kept) throw new Error("there are no low-poly workers");
+    this.buffers = kept;
+    const { fixed, own } = kept.take();
+    const joints = new Map<LowPolyJoint, THREE.Bone>();
+    const joint = (parent: THREE.Object3D, of: LowPolyJoint, x: number, y: number, name = "") => {
+      const bone = new THREE.Bone();
+      bone.position.set(x, y, 0);
+      bone.name = name;
+      joints.set(of, bone);
+      parent.add(bone);
+      return bone;
     };
-    this.root.add(this.hips);
+    this.root.add(this.whole);
+    // They lean along where they look, whichever way their body stands.
+    this.whole.rotation.order = "XZY";
+    this.whole.add(this.hips);
     this.hips.position.y = HIP_M;
-    const torso = this.torso = joint(this.hips, "torso", 0, 0, 0, "Vest");
-    this.head = joint(torso, "head", 0, STANDING_EYE_M - HIP_M - 0.105);
-    this.face = faceOf(name, color, picture, this.buffers.software);
-    if (this.face) this.head.add(this.face);
-    this.limbs = [-1, 1].map((side) => {
-      const upperArm = joint(torso, "upperArm", side * SHOULDER.x, SHOULDER.y);
-      const thigh = joint(this.hips, "thigh", side * LEG_OUT_M, 0);
-      const shin = joint(thigh, "shin", 0, -THIGH_M);
-      const foreArm = joint(upperArm, "foreArm", 0, -UPPER_ARM_M);
-      joint(foreArm, "hand", 0, -FORE_ARM_M, 0, side > 0 ? "Right glove" : "Left glove");
+    joint(this.hips, "pelvis", 0, 0);
+    const torso = this.torso = joint(this.hips, "torso", 0, 0, "Chest");
+    this.head = joint(torso, "head", 0, HEAD_UP_M, "Hat");
+    this.limbs = ([[-1, "left", "Left"], [1, "right", "Right"]] as const).map(([side, of, called]) => {
+      const upperArm = joint(torso, `${of}UpperArm`, side * SHOULDER.x, SHOULDER.y);
+      const foreArm = joint(upperArm, `${of}ForeArm`, 0, -UPPER_ARM_M);
+      joint(foreArm, `${of}Hand`, 0, -FORE_ARM_M, `${called} glove`);
+      const thigh = joint(this.hips, `${of}Thigh`, side * LEG_OUT_M, 0);
+      const shin = joint(thigh, `${of}Shin`, 0, -THIGH_M);
       return {
-        side, upperArm, foreArm, thigh, shin, foot: joint(shin, "foot", 0, -SHIN_M, 0, side > 0 ? "Right boot" : "Left boot"),
+        side, upperArm, foreArm, thigh, shin, foot: joint(shin, `${of}Foot`, 0, -SHIN_M, `${called} boot`),
         arm: { upper: upperArm, lower: foreArm, upperM: UPPER_ARM_M, lowerM: FORE_ARM_M + FIST_M, bends: 1 },
         leg: { upper: thigh, lower: shin, upperM: THIGH_M, lowerM: SHIN_M, bends: -1 },
         hand: new Grasp(), step: new Grasp(),
       };
     });
+    const skeleton = new JointSkeleton(LOW_POLY_JOINTS.flatMap((of) => joints.get(of) ?? []), [...kept.frames], this.root);
+    const pieces = ([["Worker", fixed, this.fixed], ["Vest", own, this.own]] as const).map(([called, geometry, material]) => {
+      const mesh = new THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(geometry, material);
+      mesh.name = called;
+      mesh.raycast = () => {};
+      // The joints are where they are from the feet, so the mesh stands where the root does.
+      mesh.bindMode = THREE.DetachedBindMode;
+      mesh.bind(skeleton, new THREE.Matrix4());
+      mesh.boundingSphere = ROUND_THEM;
+      this.root.add(mesh);
+      return mesh;
+    });
+    this.skeleton = skeleton;
     this.leaveCrowd = crowd?.join(pieces, this.own);
     this.step({ seconds: 0, movedM: 0, pitch: 0, eyeHeightM: STANDING_EYE_M, crouched: false, airborne: false, seated: false, reach: 0 });
+    this.stance = new AvatarStance([LEG, LEG], this.legs().map(({ foot }) => foot));
   }
 
-  step({ seconds, movedM, pitch, eyeHeightM, airborne, seated, reach, holds, climb }: FigureStep): void {
-    const ease = 1 - Math.exp(-10 * seconds);
-    const speed = seconds > 0 ? movedM / seconds : 0;
-    this.clock += seconds;
-    this.phase += movedM * 3.6;
-    this.stride += ((airborne ? 0 : Math.min(1, speed / 2.6)) - this.stride) * ease;
-    this.air += (Number(airborne) - this.air) * ease;
+  step({ seconds, movedM, headed = 0, pitch, yaw, eyeHeightM, crouched, airborne, seated, reach, holds, faces = false, climb, awayM = 0 }: FigureStep): void {
+    const { root, whole, hips, torso, gait } = this;
+    const turn = yaw === undefined || this.yaw === null ? 0 : yaw - this.yaw, turned = Math.atan2(Math.sin(turn), Math.cos(turn));
+    this.yaw = yaw ?? null;
+    const down = STANDING_EYE_M - eyeHeightM;
+    // A walker from an older version only says how low their eyes are.
+    const low = !airborne && (crouched || down > CROUCHED * CROUCH_DROP_M);
+    const at = gait.step({ seconds, movedMm: movedM * 1000, headedDeg: THREE.MathUtils.radToDeg(headed), crouched: low, airborne, seated, reach: 0, lookDeg: 0, turnedDeg: THREE.MathUtils.radToDeg(turned), faces: faces || climb !== undefined || holds?.some((hold) => hold !== null) === true });
+    const ease = 1 - Math.exp(-SETTLE_RATE * seconds);
     this.sit += (Number(seated) - this.sit) * ease;
-    const { stride, air, sit } = this;
-    // The eyes say how far down a person is, so a walker from an older version crouches too.
-    const crouch = THREE.MathUtils.clamp((STANDING_EYE_M - eyeHeightM) / CROUCH_DROP_M, 0, 1) * (1 - air);
-    const breath = Math.sin(this.clock * 1.7);
-    const bend = 1.32 * crouch;
-    const drop = THIGH_M * (1 - Math.cos(bend)) + SHIN_M * (1 - Math.cos(bend * 0.62));
-    this.hips.position.y = HIP_M - drop + Math.abs(Math.cos(this.phase)) * 0.028 * stride - 0.012 * stride;
-    this.hips.rotation.x = -0.09 * stride - 0.35 * crouch - Math.min(0.5, speed * 0.07) * air;
-    this.root.scale.y = THREE.MathUtils.clamp(eyeHeightM / (STANDING_EYE_M - CROUCH_DROP_M * crouch), 0.5, 1.2);
-    this.head.rotation.x = pitch - this.hips.rotation.x;
-    for (const { side, upperArm, foreArm, thigh, shin, foot } of this.limbs) {
-      if (this.climbing > 0 || this.holding) for (const joint of [upperArm, foreArm, thigh, shin, foot]) joint.rotation.set(0, 0, 0);
-      const swing = side * Math.sin(this.phase);
-      const lift = Math.max(0, side * Math.cos(this.phase));
-      thigh.rotation.x = (swing * 0.62 + 0.12) * stride + bend - this.hips.rotation.x + 0.35 * air * (side > 0 ? 1 : 0.2);
-      shin.rotation.x = -(0.12 + lift * 0.95) * stride - bend * 1.62 - 0.6 * air;
-      // Thighs along the seat, shins down, and both hands on the wheel.
-      thigh.rotation.x += SIT.thigh * sit;
-      shin.rotation.x += SIT.shin * sit;
-      foot.rotation.x = -(thigh.rotation.x + shin.rotation.x + this.hips.rotation.x) * (1 - 0.4 * stride - 0.7 * air);
-      upperArm.rotation.x = -swing * 0.5 * stride + 0.5 * crouch + 0.02 * breath;
-      upperArm.rotation.z = side * (0.09 + 0.012 * breath + 0.75 * air);
-      foreArm.rotation.x = 0.16 + 0.5 * stride + 0.8 * crouch + 0.25 * air;
-      upperArm.rotation.x += SIT.upperArm * sit;
-      foreArm.rotation.x += SIT.foreArm * sit;
-      if (side < 0 || !reach) continue;
-      // The right arm goes out along their gaze, however they lean.
-      const out = Math.PI / 2 + THREE.MathUtils.clamp(pitch, -0.9, 0.8) - this.hips.rotation.x;
-      upperArm.rotation.x = THREE.MathUtils.lerp(upperArm.rotation.x, out, reach);
-      foreArm.rotation.x = THREE.MathUtils.lerp(foreArm.rotation.x, 0.05, reach);
+    const stands = Number(!airborne && !climb && !seated);
+    this.grounded += (stands - this.grounded) * ease;
+    if (Math.abs(stands - this.grounded) < 1e-3) this.grounded = stands;
+    // On the way into a crouch and out of it, and off their feet, they are as tall as they were.
+    const first = Number.isNaN(this.eyes);
+    this.steady = stands && low === this.low && Math.abs(eyeHeightM - this.eyes) < STEADY_M_PER_S * seconds ? this.steady + Math.min(seconds, STEADY_STEP_SECONDS) : 0;
+    // Bent, they may be held anywhere between a crouch and upright by what is over them, so only who starts so is measured by it.
+    if (first || (!low && this.steady > STEADY_SECONDS)) {
+      const tall = THREE.MathUtils.clamp(eyeHeightM / (STANDING_EYE_M - (low ? CROUCH_DROP_M : 0)), 0.5, low ? 1 : 1.2);
+      this.stature += (tall - this.stature) * (first ? 1 : ease);
+      if (Math.abs(tall - this.stature) < 1e-3) this.stature = tall;
     }
-    // Whichever foot is lower stays on the ground.
-    this.hips.position.y += (this.standing() - this.hips.position.y) * (1 - air) * (1 - sit) * (1 - this.climbing);
-    const free = air > OFF_GROUND || sit > OFF_GROUND || climb !== undefined || this.climbing > 0;
-    this.touches = free ? [] : this.limbs.flatMap((leg) => this.soleOf(leg) ?? []);
+    this.low = low;
+    if (seconds > 0) this.eyes = eyeHeightM;
+    root.scale.y = this.stature;
+
+    const facing = -rad(gait.behindDeg);
+    const put = (joint: THREE.Object3D, [x, y, z]: readonly [Joint, Joint, Joint]) => joint.rotation.set(rad(at[x]), rad(at[y]), rad(at[z]));
+    whole.position.y = 0;
+    whole.rotation.set(-gait.lean.ahead, facing, gait.lean.left);
+    put(hips, ["hipsX", "hipsY", "hipsZ"]);
+    put(torso, ["torsoX", "torsoY", "torsoZ"]);
+    for (const { side, upperArm, foreArm, thigh, shin, foot } of this.limbs) {
+      const own = side < 0 ? LEFT : RIGHT;
+      put(upperArm, own.arm);
+      foreArm.rotation.set(rad(at[own.elbow]), 0, 0);
+      put(thigh, own.leg);
+      shin.rotation.set(rad(at[own.knee]), 0, 0);
+      put(foot, own.foot);
+    }
+    // In a seat their eyes are where they are said to be, and what is under them follows.
+    hips.position.set((at.x ?? 0) / 1000, HIP_M + (at.y ?? 0) / 1000 - down * this.sit, (at.z ?? 0) / 1000);
+    this.look(pitch);
+    const [, right] = this.limbs;
+    if (reach && right) {
+      // The right arm goes out along their gaze, however they lean.
+      ABOVE.multiply(LEVEL.setFromAxisAngle(X, Math.PI / 2 + THREE.MathUtils.clamp(pitch, -0.9, 0.8)));
+      right.upperArm.quaternion.slerp(ABOVE, reach);
+      right.foreArm.rotation.x = THREE.MathUtils.lerp(right.foreArm.rotation.x, 0.05, reach);
+    }
+    this.stand({ seconds, ahead: movedM * 1000 * Math.cos(headed), left: movedM * 1000 * Math.sin(headed), turned, facing, stands: stands === 1 && !low && !holds && awayM < STEPS_SEEN_M });
     if (climb || this.climbing > 0) this.hang(seconds, climb, holds);
-    if (holds || this.holding) this.hold(seconds, holds, pitch);
+    if (holds || this.lean > 0 || this.limbs.some(({ hand }) => hand.weight > 0)) this.hold(seconds, holds, pitch);
   }
 
-  /** How high the hips are when the lower sole is on the ground. */
-  private standing(): number {
-    let lowest = 0;
-    for (const leg of this.limbs) for (const [, y] of this.edges(leg)) lowest = Math.min(lowest, y);
-    return -lowest;
+  /** The head goes with their gaze, whatever is under it does. Leaves the way back from the chest to upright in `ABOVE`. */
+  private look(pitch: number): void {
+    ABOVE.copy(this.whole.quaternion).multiply(this.hips.quaternion).multiply(this.torso.quaternion).invert();
+    this.head.quaternion.copy(ABOVE).multiply(LEVEL.setFromAxisAngle(X, pitch));
   }
 
-  /** The front and the back edge of a sole: how far behind the hips and how high over them. */
-  private edges({ thigh, shin, foot }: Record<"thigh" | "shin" | "foot", THREE.Object3D>): [z: number, y: number][] {
-    const upper = this.hips.rotation.x + thigh.rotation.x;
-    const lower = upper + shin.rotation.x;
-    const sole = lower + foot.rotation.x;
-    const [cos, sin] = [Math.cos(sole), Math.sin(sole)];
-    const up = -THIGH_M * Math.cos(upper) - SHIN_M * Math.cos(lower);
-    const back = -THIGH_M * Math.sin(upper) - SHIN_M * Math.sin(lower);
-    return SOLE_EDGE.z.map((z) => [back + SOLE_EDGE.y * sin + z * cos, up + SOLE_EDGE.y * cos - z * sin - SOLE_EDGE.radius]);
+  /** Put the lower foot on the ground, but for how much of a run is off it, stop on it, and say where they touch it. */
+  private stand(step: StanceStep): void {
+    const { whole, hips, grounded, stance } = this;
+    const { feet: now, lowest } = this.soles();
+    let feet = now;
+    const up = -lowest * grounded * (lowest > 0 ? this.gait.settling?.falls ?? 1 : 1);
+    hips.position.y += up;
+    let places: readonly LegPlaces[] = [];
+    const stood = stance?.step(() => (places = this.legs()), step);
+    if (stood) {
+      whole.position.y = -stood.dropMm / 1000;
+      ABOVE.copy(whole.quaternion).multiply(hips.quaternion);
+      for (const [i, { thigh, shin, foot }] of this.limbs.entries()) {
+        // Each joint from the one over it: how far that is turned is in ABOVE, then in SPIN.
+        SPIN.copy(ABOVE).invert();
+        for (const [k, joint] of [thigh, shin, foot].entries()) {
+          const piece = LEG_PIECES[k], move = piece && stood.moves[i]?.[piece], place = piece && places[i]?.[piece];
+          if (!move || !place) continue;
+          PLACE.fromArray(move).multiply(OTHER.fromArray(place)).premultiply(FROM_GROUND).multiply(TO_GROUND);
+          PLACE.decompose(POINT, LEVEL, SPOT);
+          joint.quaternion.multiplyQuaternions(SPIN, LEVEL);
+          SPIN.copy(LEVEL).invert();
+        }
+      }
+      ({ feet } = this.soles());
+    }
+    const over = stood ? 0 : up * 1000;
+    this.touches = grounded < 1 ? [] : feet.flatMap((points) => groundTouch(points.map(([x, z, y]) => [x, z, y + over] as const)) ?? []);
   }
 
-  private soleOf(leg: Record<"thigh" | "shin" | "foot", THREE.Object3D> & { readonly side: number }): GroundTouch | null {
-    const corners = this.edges(leg).flatMap(([z, y]) => [-1, 1].map((edge) => [leg.side * LEG_OUT_M + edge * SOLE_HALF_M, z, (y + this.hips.position.y) * 1000] as const));
-    return groundTouch(corners);
+  /** Where the soles are: x and z in metres, and how high in millimetres. The lowest of them is in metres. */
+  private soles(): { readonly feet: readonly (readonly [x: number, z: number, up: number])[][]; readonly lowest: number } {
+    let lowest = Infinity;
+    const feet = this.limbs.map(({ side, thigh, shin, foot }) => {
+      this.chain(thigh, shin, foot);
+      return solePoints()[side < 0 ? 0 : 1].map((point) => {
+        const { x, y, z } = POINT.copy(point).applyMatrix4(PLACE);
+        lowest = Math.min(lowest, y);
+        return [x, z, y * 1000] as const;
+      });
+    });
+    return { feet, lowest };
+  }
+
+  /** What is under the hips, joint after joint, into `PLACE`: from the last one's frame to the one they stand in. */
+  private chain(...joints: readonly THREE.Object3D[]): THREE.Matrix4 {
+    this.whole.updateMatrix();
+    this.hips.updateMatrix();
+    PLACE.multiplyMatrices(this.whole.matrix, this.hips.matrix);
+    for (const joint of joints) {
+      joint.updateMatrix();
+      PLACE.multiply(joint.matrix);
+    }
+    return PLACE;
+  }
+
+  private legs(): LegPlaces[] {
+    const place = (...joints: readonly THREE.Object3D[]) => mat4Of(this.chain(...joints).premultiply(TO_GROUND).multiply(FROM_GROUND).elements);
+    return this.limbs.map(({ thigh, shin, foot }) => ({ thigh: place(thigh), shin: place(thigh, shin), foot: place(thigh, shin, foot) }));
   }
 
   /** Each hand on what it holds, over the pose of the moment. Only someone who holds something pays for it. */
@@ -446,14 +409,13 @@ export class PersonFigure implements Figure {
       if (hold) over = Math.max(over, leanTo(hips.worldToLocal(SPOT.copy(hold.at)), side));
     }
     this.lean += (over - this.lean) * (1 - Math.exp(-10 * seconds));
-    torso.rotation.x = -this.lean;
-    this.head.rotation.x = pitch - hips.rotation.x + this.lean;
-    this.holding = this.lean > 1e-3;
+    if (this.lean < 1e-3 && over === 0) this.lean = 0;
+    torso.rotation.x -= this.lean;
+    this.look(pitch);
     for (const [i, { side, arm, hand }] of this.limbs.entries()) {
       arm.lower.localToWorld(POINT.set(0, -arm.lowerM, 0));
       hand.step(seconds, holds?.[i] ?? null, POINT);
       if (hand.weight === 0) continue;
-      this.holding = true;
       reachWith(arm, torso.worldToLocal(SPOT.copy(hand.at)), POLE.set(side * 0.7, -1, 0.25), hand.weight);
     }
   }
@@ -475,7 +437,7 @@ export class PersonFigure implements Figure {
     }
     this.tiptoe += (Math.min(TIPTOE_M, high) - this.tiptoe) * ease;
     hips.position.y += this.tiptoe * this.climbing;
-    hips.position.z = -(this.ahead - HANG_M) * this.climbing;
+    hips.position.z -= (this.ahead - HANG_M) * this.climbing;
     // Rungs go on below the hands as far apart as the hands were at their closest.
     const apart = left && right ? Math.abs(left.y - right.y) : 0;
     if (apart > 0.15) this.pitch = Math.min(this.pitch, apart);
@@ -499,17 +461,14 @@ export class PersonFigure implements Figure {
     if (this.climbing > 0) return;
     stood.fill(NaN);
     this.pitch = Infinity;
-    hips.position.z = 0;
   }
 
   dispose(): void {
     this.root.removeFromParent();
     this.leaveCrowd?.();
+    this.skeleton.dispose();
     this.fixed.dispose();
     this.own.dispose();
-    this.face?.geometry.dispose();
-    this.face?.material.map?.dispose();
-    this.face?.material.dispose();
     this.buffers.leave();
   }
 }

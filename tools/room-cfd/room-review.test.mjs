@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { currentCase, localStudy, terminalReview } from "./room-review.mjs";
+import { currentCase, load, localStudy, terminalReview } from "./room-review.mjs";
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(),"room-review-test-"));
@@ -20,6 +20,19 @@ function fixture(t) {
   save();
   return {file,plan,data,save};
 }
+
+test("private observation file errors expose neither raw data nor paths",t => {
+  const {file} = fixture(t);
+  writeFileSync(file,'{"airK":private-temperature}');
+  for (const path of [file,file+".private-room"]) {
+    assert.throws(()=>load(path,2_000_000),e=>{
+      assert.equal(e.message,"Check the local room input file, size and JSON format.");
+      assert.equal(e.cause,undefined);
+      assert.equal(e.path,undefined);
+      return true;
+    });
+  }
+});
 
 test("read the host's current binding again and refuse a changed model or zone",t => {
   const {file,data,save} = fixture(t);
