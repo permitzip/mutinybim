@@ -444,7 +444,7 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
   // 2. Bolt Bearing & Tearout on Plate (§J3.11, Eq. J3-6a/b)
   const { tearout: cTear, bearing: cBear } = bearingFactors(i.deformation_considered);
   const bearingEq = i.deformation_considered ? EQ.bearingDeform : EQ.bearingNoDeform;
-  const bearingClause = i.deformation_considered ? `§J3.11a(1), Eq. ${bearingEq}` : `§J3.11a(1), Eq. ${bearingEq}`;
+  const bearingClause = `§J3.11a(1), Eq. ${bearingEq}`;
   const lcEdge = i.edge_vertical_in - dh / 2;
   const lcInt = i.bolt_spacing_in - dh;
   const edgeBoltNominalKip = Math.min(cTear * lcEdge * tp * fu, cBear * db * tp * fu);

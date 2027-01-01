@@ -187,7 +187,7 @@ describe("struct.steel_moment_connection (AISC 360-22 Ch. J10)", () => {
   });
 
   it("fails continuity plate verification when provided plate violates b/t slenderness or min thickness", () => {
-    // W14X61 + W24X76 needs t_min = 0.386 in; supply thin 0.25 in plate -> fails both b/t and thickness
+    // W14X61 + W24X76 needs t_min = 0.441 in; supply thin 0.25 in plate -> fails both b/t and thickness
     const r = run({
       beam_section: "W24X76",
       column_section: "W14X61",

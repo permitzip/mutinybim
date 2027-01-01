@@ -25,7 +25,7 @@ export default defineScript({
     ctx.label("Composite steel floor deck slab design on a new sheet");
     ctx.note({
       publicNote:
-        "Run ANSI/SDI C-2017 composite steel floor deck slab checks (Stage 1 unshored construction, Stage 2 composite strength & serviceability, and shrinkage/temperature WWR) via structural.steelDeckSdiCheck on synthetic commercial office and over-spanned deck cases, and place the live calculation block on a new sheet.",
+        "Run ANSI/SDI C-2017 composite steel floor deck slab checks (Stage 1 unshored construction, Stage 2 composite strength & serviceability, and shrinkage/temperature WWR) via structural.steelDeckSdiCheck on illustrative commercial office and over-spanned deck cases, and place the live calculation block on a new sheet.",
     });
 
     const officeSlab = {
@@ -43,21 +43,22 @@ export default defineScript({
       ll_psf: 50,
     };
 
-    const passing = structural.steelDeckSdiCheck(ctx, officeSlab);
+    const office = structural.steelDeckSdiCheck(ctx, officeSlab);
     const checked = ctx.calcs().find((c) => c.id === "struct.steel_deck_sdi")?.references.count ?? 0;
 
     ctx.report("Commercial office composite deck (ANSI/SDI C-2017)", {
-      status: passing.status,
-      shoring_required: passing.shoringRequired,
-      max_unshored_span_ft: Number(passing.maxUnshoredSpanFt.toFixed(2)),
-      topping_in: passing.detail.toppingThicknessIn,
-      stage1_pos_dc: Number(passing.detail.stage1PosMomentUtilization.toFixed(3)),
-      stage1_wet_defl_in: Number(passing.detail.stage1WetDeflectionIn.toFixed(3)),
-      composite_id_in4_ft: Number(passing.detail.idIn4Ft.toFixed(2)),
-      composite_phi_mn_kip_ft: Number(passing.detail.compositeDesignMomentKipFt.toFixed(3)),
-      composite_flexure_dc: Number(passing.detail.compositeMomentUtilization.toFixed(3)),
-      live_defl_in: Number(passing.detail.liveLoadDeflectionIn.toFixed(4)),
-      recommended_wwr: passing.detail.recommendedWwr,
+      status: office.status,
+      properties: office.detail.deckSource ?? "Illustrative section. Supply custom_deck and deck_source.",
+      shoring_required: office.shoringRequired,
+      max_unshored_span_ft: Number(office.maxUnshoredSpanFt.toFixed(2)),
+      topping_in: office.detail.toppingThicknessIn,
+      stage1_pos_dc: Number(office.detail.stage1PosMomentUtilization.toFixed(3)),
+      stage1_wet_defl_in: Number(office.detail.stage1WetDeflectionIn.toFixed(3)),
+      composite_id_in4_ft: Number(office.detail.idIn4Ft.toFixed(2)),
+      composite_phi_mn_kip_ft: Number(office.detail.compositeDesignMomentKipFt.toFixed(3)),
+      composite_flexure_dc: Number(office.detail.compositeMomentUtilization.toFixed(3)),
+      live_defl_in: Number(office.detail.liveLoadDeflectionIn.toFixed(4)),
+      recommended_wwr: office.detail.recommendedWwr,
       reference_cases: checked,
     });
 

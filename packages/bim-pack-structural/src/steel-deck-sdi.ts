@@ -410,7 +410,11 @@ function selectWwr(asMinIn2Ft: number): WwrOption {
   for (const opt of STANDARD_WWR_OPTIONS) {
     if (opt.areaIn2Ft + 1e-9 >= asMinIn2Ft) return opt;
   }
-  return { designation: "#4 @ 12 in o.c. E.W. (deformed bars)", areaIn2Ft: 0.2 };
+  // One #4 per foot is short of the required area for deep toppings.
+  // 10 in spacing provides 0.24 in²/ft, enough over the full input range.
+  return asMinIn2Ft <= 0.2
+    ? { designation: "#4 @ 12 in o.c. E.W. (deformed bars)", areaIn2Ft: 0.2 }
+    : { designation: "#4 @ 10 in o.c. E.W. (deformed bars)", areaIn2Ft: 0.24 };
 }
 
 /**
@@ -693,7 +697,8 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
 
   const deckSource = i.deck_source && Object.keys(deck).every(key => i.custom_deck?.[key as keyof SteelDeckBareProperties] !== undefined)
     ? i.deck_source : null;
-  const status: SteelDeckSdiStatus = failedChecks.length ? "FAIL" : deckSource ? "PASS" : "UNVERIFIED";
+  const status: SteelDeckSdiStatus = failedChecks.length ? "FAIL"
+    : deckSource && wLc >= 20 && pC >= 150 ? "PASS" : "UNVERIFIED";
   const governingUtilization = Math.max(
     stage1PosMomentUtilization,
     stage1NegMomentUtilization,
@@ -854,7 +859,7 @@ export function runSteelDeckSdi(i: SteelDeckSdiParsed): Output {
     { key: "live_load_deflection_limit_in", label: `Composite live-load deflection limit L/${r.deflectionLimitRatio}`, value: roundTo(r.liveLoadDeflectionLimitIn, 4), unit: "in", cite: [SDI_CITE_COMPOSITE_I] },
     { key: "live_load_deflection_utilization", label: "Composite live-load deflection ratio", value: roundTo(r.liveLoadDeflectionUtilization, 3), unit: "ratio", cite: [SDI_CITE_COMPOSITE_I] },
     { key: "shrinkage_steel_min_in2_ft", label: "Minimum shrinkage & temperature steel A_s,min (per ft width)", value: roundTo(r.shrinkageSteelMinIn2Ft, 4), unit: "in2", cite: [SDI_CITE_WWR] },
-    { key: "recommended_wwr", label: "Recommended WWR (ASTM A1064)", value: r.recommendedWwr, unit: null, cite: [SDI_CITE_WWR] },
+    { key: "recommended_wwr", label: "Shrinkage reinforcement per direction", value: r.recommendedWwr, unit: null, cite: [SDI_CITE_WWR] },
     { key: "governing_utilization", label: "Governing demand/capacity utilization", value: roundTo(r.governingUtilization, 3), unit: "ratio", cite: [SDI_CITE_CONSTRUCTION, SDI_CITE_COMPOSITE_FLEXURE] },
     { key: "status", label: "Overall composite deck slab status", value: r.status, unit: null, cite: [SDI_CITE_TOPPING, SDI_CITE_CONSTRUCTION, SDI_CITE_COMPOSITE_FLEXURE] },
   ];
@@ -934,6 +939,9 @@ export function runSteelDeckSdi(i: SteelDeckSdiParsed): Output {
       message: `Composite live-load deflection (${roundTo(r.liveLoadDeflectionIn, 4)} in) exceeds L/${r.deflectionLimitRatio} (${roundTo(r.liveLoadDeflectionLimitIn, 4)} in).`,
       cite: [SDI_CITE_COMPOSITE_I],
     });
+  }
+  if (i.construction_uniform_psf < 20 || i.construction_line_plf < 150) {
+    issues.push({ severity: "warning", message: "Construction live load below the 20 psf or 150 plf baseline. Verify alternate loads before accepting an unshored span.", cite: [SDI_CITE_CONSTRUCTION] });
   }
   issues.push({ severity: "info", message: STEEL_DECK_SDI_SCOPE_NOTE, cite: [SDI_CITE_CONSTRUCTION, SDI_CITE_COMPOSITE_FLEXURE] });
   issues.push({ severity: r.deckSource ? "info" : "warning", message: r.deckSource ? `Deck properties: ${r.deckSource}` : STEEL_DECK_SDI_INPUTS_NOTE, cite: [] });

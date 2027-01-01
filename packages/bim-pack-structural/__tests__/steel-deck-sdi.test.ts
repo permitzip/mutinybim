@@ -88,6 +88,9 @@ describe("struct.steel_deck_sdi engineering physics", () => {
     expect(r.maxUnshoredSpanFt).toBeCloseTo(10.597895, 5);
     expect(parseAndRun({ ...project, custom_deck: { t_in: bare.t_in } }).detail.status).toBe("UNVERIFIED");
     expect(parseAndRun({ ...STEEL_DECK_SDI_EXAMPLE, custom_deck: bare }).detail.status).toBe("UNVERIFIED");
+    for (const lowered of [{ construction_uniform_psf: 0 }, { construction_line_plf: 100 }]) {
+      expect(parseAndRun({ ...project, ...lowered }).detail.status).toBe("UNVERIFIED");
+    }
     const opts = steelDeckSdiSheetOptions(project);
     expect("options" in opts && opts.options.deck_source).toBe(project.deck_source);
   });
@@ -217,4 +220,10 @@ describe("struct.steel_deck_sdi live sheet block", () => {
     });
     expect("refused" in refused && refused.refused).toMatch(/bogus_opt/);
   });
+});
+
+it("never recommends less than the minimum shrinkage area on thick toppings", () => {
+  const r = parseAndRun({ ...STEEL_DECK_SDI_EXAMPLE, deck_profile: "1.5VL", slab_total_depth_in: 24 }).detail;
+  expect(r.shrinkageSteelMinIn2Ft).toBeCloseTo(0.2025, 5);
+  expect(r.recommendedWwrAreaIn2Ft).toBeGreaterThanOrEqual(r.shrinkageSteelMinIn2Ft);
 });

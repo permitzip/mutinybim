@@ -269,7 +269,7 @@ export function steelDeckSdiSheetSpec(
     ),
   ];
 
-  const withinLimit = r.deckSource ? "PASS" : "UNVERIFIED";
+  const withinLimit = r.deckSource && i.construction_uniform_psf >= 20 && i.construction_line_plf >= 150 ? "PASS" : "UNVERIFIED";
   const stage1Rows: string[][] = [
     [
       "Positive bending (M+)",
@@ -303,7 +303,7 @@ export function steelDeckSdiSheetSpec(
       "Unshored span limit",
       `L = ${fmt(r.spanFt, 2)} ft`,
       `L_max = ${fmt(r.maxUnshoredSpanFt, 2)} ft (${r.governingUnshoredLimit.replace(/_/g, " ")})`,
-      r.shoringRequired ? "SHORING REQ" : r.deckSource ? "UNSHORED" : "VERIFY",
+      r.shoringRequired ? "SHORING REQ" : withinLimit === "PASS" ? "UNSHORED" : "VERIFY",
       r.shoringRequired ? "FAIL" : withinLimit,
     ],
   ];
