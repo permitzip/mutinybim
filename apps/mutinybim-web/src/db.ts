@@ -13,17 +13,21 @@
  * (linked-hosts.ts), and AI provider keys are not stored on the server at all
  * (they stay in the person's browser).
  */
+import { isBranchId } from "@permitzip/bim-kernel";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { SQLITE_RECONCILIATION_REVIEWS, sqliteReconciliationReviews, type ReconciliationReviews } from "./reconciliation-reviews";
+import { SQLITE_PRIVATE_ESTIMATES, sqlitePrivateEstimates, type PrivateEstimates } from "./private-estimates";
 import { LIBRARY_SCHEMA, sqliteLibrary, type OrganizationLibrary } from "./organization-library-store";
 import { ORGANIZATION_SCHEMA, sqliteOrganizations, type Organizations, type Audience } from "./organizations";
+import { matchesForkOrigin, mayReserveFork, recordFork, sqliteForks, SQLITE_FORK_SCHEMA, type ForkPermissions, type ForkPin } from "./fork-permissions";
 import { occupiedSlots, sqliteTransfers, SQLITE_TRANSFER_SCHEMA, type Transfers } from "./model-transfers";
 import { sqliteInvitations, SQLITE_INVITATION_SCHEMA, type Invitations } from "./model-invitations";
 import { sqliteModelFiles, SQLITE_MODEL_FILES_SCHEMA, type ModelFiles } from "./model-files";
 import { sqliteIssuedSheetShares, SQLITE_ISSUED_SHEET_SHARES_SCHEMA, type IssuedSheetShares } from "./issued-sheet-shares";
-import { readRows, teamGrantSchema, type TeamGrant } from "./model-audience";
+import { readRows, recordSqliteShareEvent, shareEventSchema, SQLITE_SHARE_EVENTS_SCHEMA, teamGrantSchema, type ShareEvent, type TeamGrant } from "./model-audience";
 import { SQLITE_MODEL_ACCESS, SQLITE_SHARED_MODELS, SQLITE_TEAM_SCHEMA } from "./team-access";
 
 export interface UserRow {
@@ -292,6 +296,15 @@ CREATE TABLE IF NOT EXISTS main_review_markers (
   PRIMARY KEY (user_id, model_id)
 );
 CREATE INDEX IF NOT EXISTS main_review_markers_model ON main_review_markers (model_id);
+CREATE TABLE IF NOT EXISTS branch_review_markers (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+  branch_id TEXT NOT NULL CHECK (length(branch_id) BETWEEN 1 AND 64 AND branch_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+  version_id TEXT NOT NULL CHECK (length(version_id) BETWEEN 1 AND 160),
+  revision INTEGER NOT NULL CHECK (revision BETWEEN 0 AND 9007199254740991),
+  PRIMARY KEY (user_id, model_id, branch_id)
+);
+CREATE INDEX IF NOT EXISTS branch_review_markers_model ON branch_review_markers (model_id, branch_id);
 CREATE INDEX IF NOT EXISTS models_owner ON models(owner_id, updated_at);
 CREATE TABLE IF NOT EXISTS agent_keys (
   id TEXT PRIMARY KEY,
@@ -442,10 +455,13 @@ CREATE TABLE IF NOT EXISTS linked_offers (
 `;
 
 export interface WebStore {
+  readonly forks?: ForkPermissions;
   readonly transfers: Transfers;
   readonly invitations: Invitations;
   readonly organizations: Organizations;
   readonly organizationLibrary: OrganizationLibrary;
+  readonly reconciliationReviews: ReconciliationReviews;
+  readonly privateEstimates: PrivateEstimates;
   readonly files: ModelFiles;
   readonly issuedSheetShares: IssuedSheetShares;
   close(): Promise<void>;
@@ -459,6 +475,8 @@ export interface WebStore {
   setColorScheme(id: string, scheme: ColorScheme): Promise<void>;
   mainReviewMarker?(userId: string, modelId: string): Promise<MainReviewMarker | null>;
   setMainReviewMarker?(userId: string, modelId: string, marker: MainReviewMarker): Promise<void>;
+  branchReviewMarker?(userId: string, modelId: string, branchId: string): Promise<MainReviewMarker | null>;
+  setBranchReviewMarker?(userId: string, modelId: string, branchId: string, marker: MainReviewMarker): Promise<void>;
 
   userByIdentity(provider: string, subject: string): Promise<UserRow | null>;
   linkIdentity(provider: string, subject: string, userId: string): Promise<void>;
@@ -513,7 +531,7 @@ export interface WebStore {
   createModel(input: { id: string; ownerId: string; name: string }): Promise<ModelRow>;
   creationByKey(ownerId: string, key: string): Promise<ModelCreation | null>;
   pendingCreations(ownerId: string): Promise<readonly ModelCreation[]>;
-  reserveCreation(input: ModelCreation, limit: number): Promise<CreationReservation>;
+  reserveCreation(input: ModelCreation, limit: number, fork?: ForkPin): Promise<CreationReservation>;
   finishCreation(ownerId: string, key: string, state: "ready" | "abandoned"): Promise<ModelCreation>;
   modelsOf(userId: string): Promise<readonly ModelRow[]>;
   modelById(id: string): Promise<ModelRow | null>;
@@ -532,6 +550,8 @@ export interface WebStore {
   teamGrantsOf(modelId: string): Promise<readonly TeamGrant[]>;
   /** Personal grants only. A model handover offer binds to one of these grants. */
   sharesOf(modelId: string): Promise<readonly ShareRow[]>;
+  /** Recent personal share grants, role changes and removals, newest first. Only returns rows when ownerId owns the model. */
+  shareHistoryOf(modelId: string, ownerId: string, limit: number): Promise<readonly ShareEvent[]>;
   changeShareRole(modelId: string, userId: string, ownerId: string, grantId: string, role: ShareRole): Promise<boolean>;
   share(input: { modelId: string; userId: string; role: ShareRole; invitedBy: string }): Promise<boolean>;
   unshare(modelId: string, userId: string, ownerId: string): Promise<boolean>;
@@ -885,12 +905,16 @@ export function openDb(file: string): WebStore {
     db.exec(SQLITE_INVITATION_SCHEMA);
     db.exec(ORGANIZATION_SCHEMA);
     db.exec(LIBRARY_SCHEMA);
+    db.exec(SQLITE_PRIVATE_ESTIMATES);
+    db.exec(SQLITE_RECONCILIATION_REVIEWS);
     if (!db.prepare("SELECT 1 FROM pragma_table_info('model_creations') WHERE name = 'organization_id'").get()) {
       db.exec("ALTER TABLE model_creations ADD COLUMN organization_id TEXT");
       db.exec("ALTER TABLE model_creations ADD COLUMN organization_role TEXT CHECK (organization_role IN ('view','edit'))");
     }
     db.exec(SQLITE_MODEL_FILES_SCHEMA);
     db.exec(SQLITE_ISSUED_SHEET_SHARES_SCHEMA);
+    db.exec(SQLITE_SHARE_EVENTS_SCHEMA);
+    db.exec(SQLITE_FORK_SCHEMA);
   });
 
   function creationByKey(ownerId: string, key: string): ModelCreation | null {
@@ -917,9 +941,12 @@ export function openDb(file: string): WebStore {
   }
 
   return {
+    forks: sqliteForks(db, writeTransaction),
     transfers: sqliteTransfers(db, writeTransaction),
     organizations: sqliteOrganizations(db, writeTransaction),
     organizationLibrary: sqliteLibrary(db, writeTransaction),
+    privateEstimates: sqlitePrivateEstimates(db),
+    reconciliationReviews: sqliteReconciliationReviews(db),
     invitations: sqliteInvitations(db, writeTransaction),
     files: sqliteModelFiles(db, writeTransaction),
     issuedSheetShares: sqliteIssuedSheetShares(db, writeTransaction),
@@ -967,6 +994,17 @@ export function openDb(file: string): WebStore {
       db.prepare(`INSERT INTO main_review_markers (user_id, model_id, version_id, revision) VALUES (?, ?, ?, ?)
         ON CONFLICT (user_id, model_id) DO UPDATE SET version_id = excluded.version_id, revision = excluded.revision`)
         .run(userId, modelId, marker.versionId, marker.revision);
+    },
+    async branchReviewMarker(userId, modelId, branchId) {
+      if (!isBranchId(branchId)) return null;
+      const marker = db.prepare("SELECT version_id AS versionId, revision FROM branch_review_markers WHERE user_id = ? AND model_id = ? AND branch_id = ?").get(userId, modelId, branchId);
+      return isMainReviewMarker(marker) ? { versionId: marker.versionId, revision: marker.revision } : null;
+    },
+    async setBranchReviewMarker(userId, modelId, branchId, marker) {
+      if (!isBranchId(branchId)) throw new Error("Invalid branch id.");
+      db.prepare(`INSERT INTO branch_review_markers (user_id, model_id, branch_id, version_id, revision) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (user_id, model_id, branch_id) DO UPDATE SET version_id = excluded.version_id, revision = excluded.revision`)
+        .run(userId, modelId, branchId, marker.versionId, marker.revision);
     },
 
     async userByIdentity(provider, subject) {
@@ -1154,9 +1192,12 @@ export function openDb(file: string): WebStore {
       return db.prepare("SELECT * FROM model_creations WHERE owner_id = ? AND state = 'reserved' ORDER BY model_id")
         .all(ownerId).map(toModelCreation);
     },
-    async reserveCreation(input, limit) {
+    async reserveCreation(input, limit, fork) {
       return writeTransaction(() => {
+        if (fork && (input.audience || input.starter !== "blank" || input.owner_id !== fork.recipientId ||
+            !mayReserveFork(db, fork))) return "conflict";
         const prior = creationByKey(input.owner_id, input.creation_key);
+        if (prior && fork && !matchesForkOrigin(db, prior.model_id, fork)) return "conflict";
         if (prior) return prior.name === input.name && prior.starter === input.starter &&
           prior.audience?.organization_id === input.audience?.organization_id &&
           prior.audience?.organization_role === input.audience?.organization_role ? prior : "conflict";
@@ -1170,6 +1211,7 @@ export function openDb(file: string): WebStore {
           VALUES (?, ?, ?, ?, ?, ?, 'reserved', ?, ?)`)
           .run(input.owner_id, input.creation_key, input.model_id, input.name, input.starter, input.starter_hash,
             input.audience?.organization_id ?? null, input.audience?.organization_role ?? null);
+        if (fork) recordFork(db, input.model_id, fork);
         return { ...input, state: "reserved" as const };
       });
     },
@@ -1235,21 +1277,78 @@ export function openDb(file: string): WebStore {
         .all(modelId)
         .flatMap((r) => (isRecord(r) ? [{ grant_id: str(r, "grant_id"), user_id: str(r, "user_id"), email: str(r, "email"), display_name: str(r, "display_name"), role: shareRole(r.role), created_at: str(r, "created_at") }] : []));
     },
+    async shareHistoryOf(modelId, ownerId, limit) {
+      const bounded = Math.max(0, Math.min(200, Math.trunc(limit)));
+      if (bounded === 0) return [];
+      return readRows(
+        shareEventSchema,
+        db.prepare(`SELECT e.id, e.model_id, e.target_user_id, e.target_name, e.target_email,
+            e.actor_user_id, e.actor_name, e.event_kind, e.previous_role, e.role, e.recorded_at
+          FROM model_share_events e
+          JOIN models m ON m.id = e.model_id
+          WHERE e.model_id = ? AND m.owner_id = ?
+          ORDER BY e.recorded_at DESC, e.seq DESC
+          LIMIT ?`).all(modelId, ownerId, bounded),
+        "share history",
+      );
+    },
     async changeShareRole(modelId, userId, ownerId, grantId, role) {
-      return db.prepare(`UPDATE model_shares SET role = ? WHERE model_id = ? AND user_id = ? AND grant_id = ?
-        AND EXISTS (SELECT 1 FROM models WHERE id = model_shares.model_id AND owner_id = ? AND owner_id <> model_shares.user_id)`)
-        .run(role, modelId, userId, grantId, ownerId).changes === 1;
+      return writeTransaction(() => {
+        const existing = db.prepare(`SELECT s.role FROM model_shares s
+          JOIN models m ON m.id = s.model_id
+          WHERE s.model_id = ? AND s.user_id = ? AND s.grant_id = ?
+            AND m.owner_id = ? AND m.owner_id <> s.user_id`).get(modelId, userId, grantId, ownerId);
+        if (!isRecord(existing)) return false;
+        const previousRole = shareRole(existing.role);
+        if (previousRole !== role) {
+          db.prepare("UPDATE model_shares SET role = ? WHERE model_id = ? AND user_id = ? AND grant_id = ?")
+            .run(role, modelId, userId, grantId);
+          recordSqliteShareEvent(db, {
+            modelId, targetUserId: userId, actorUserId: ownerId,
+            eventKind: "role_changed", previousRole, role, recordedAt: now(),
+          });
+        }
+        return true;
+      });
     },
     async share(input) {
-      return db.prepare(`INSERT INTO model_shares (model_id, user_id, role, invited_by, created_at)
-        SELECT id, ?, ?, owner_id, ? FROM models WHERE id = ? AND owner_id = ? AND owner_id <> ?
-        ON CONFLICT (model_id, user_id) DO UPDATE SET role = excluded.role`)
-        .run(input.userId, input.role, now(), input.modelId, input.invitedBy, input.userId).changes === 1;
+      return writeTransaction(() => {
+        if (!db.prepare("SELECT 1 FROM models WHERE id = ? AND owner_id = ? AND owner_id <> ?").get(input.modelId, input.invitedBy, input.userId)) return false;
+        const existing = db.prepare("SELECT role FROM model_shares WHERE model_id = ? AND user_id = ?").get(input.modelId, input.userId);
+        const at = now();
+        if (!isRecord(existing)) {
+          db.prepare("INSERT INTO model_shares (model_id, user_id, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?)")
+            .run(input.modelId, input.userId, input.role, input.invitedBy, at);
+          recordSqliteShareEvent(db, {
+            modelId: input.modelId, targetUserId: input.userId, actorUserId: input.invitedBy,
+            eventKind: "granted", previousRole: null, role: input.role, recordedAt: at,
+          });
+        } else {
+          const previousRole = shareRole(existing.role);
+          if (previousRole !== input.role) {
+            db.prepare("UPDATE model_shares SET role = ? WHERE model_id = ? AND user_id = ?")
+              .run(input.role, input.modelId, input.userId);
+            recordSqliteShareEvent(db, {
+              modelId: input.modelId, targetUserId: input.userId, actorUserId: input.invitedBy,
+              eventKind: "role_changed", previousRole, role: input.role, recordedAt: at,
+            });
+          }
+        }
+        return true;
+      });
     },
     async unshare(modelId, userId, ownerId) {
       return writeTransaction(() => {
         if (!db.prepare("SELECT 1 FROM models WHERE id = ? AND owner_id = ?").get(modelId, ownerId)) return false;
-        db.prepare("DELETE FROM model_shares WHERE model_id = ? AND user_id = ?").run(modelId, userId);
+        const existing = db.prepare("SELECT role FROM model_shares WHERE model_id = ? AND user_id = ?").get(modelId, userId);
+        if (isRecord(existing)) {
+          const previousRole = shareRole(existing.role);
+          db.prepare("DELETE FROM model_shares WHERE model_id = ? AND user_id = ?").run(modelId, userId);
+          recordSqliteShareEvent(db, {
+            modelId, targetUserId: userId, actorUserId: ownerId,
+            eventKind: "removed", previousRole, role: null, recordedAt: now(),
+          });
+        }
         return true;
       });
     },

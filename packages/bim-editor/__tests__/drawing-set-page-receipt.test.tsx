@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { asRevision, DEFAULT_SETTINGS, type ElementId, type ModelState, type Sheet } from '@permitzip/bim-kernel'
 import { MutinyThemeProvider } from '@permitzip/bim-ui'
 import type { EditorDataAnswer, EditorDrawingSetsPort } from '@permitzip/bim-editor-host'
+import { loadAddOns } from '../src/contracts/building-model/add-ons'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 import { IssueSetDialog, PrintSetDialog } from '../src/editor/views-sheets/DrawingSetDialogs'
@@ -31,6 +32,9 @@ function show(component: React.ReactNode, data: Partial<EditorDrawingSetsPort>, 
   const view = render(wrap(component))
   return (child: React.ReactNode) => view.rerender(wrap(child))
 }
+
+// As in the editor, where a model opens only once they are in: without them the model check can't finish, and Issue set asks about that.
+beforeAll(() => loadAddOns())
 
 it.each(['light', 'dark'] as const)('shows selected page order and the actual print receipt in %s', async (scheme) => {
   const print = jest.fn(async () => printReply([page(second, 1)]))
@@ -360,5 +364,48 @@ describe('picking sheets to issue', () => {
     expect(sheetPdfs.getByRole('link', { name: /A-101/ })).toHaveAttribute('href', '/a101.pdf')
     expect(screen.getByTestId('record-set-manifest-download')).toHaveAttribute('href', '/record-set.json')
     expect(screen.getByTestId('record-set-signature-download')).toHaveAttribute('href', '/record-set-signature.json')
+  })
+
+  it('issues a site summary for decision through the drawing-set flow and badges history entries', async () => {
+    const issue = jest.fn(async () => reply({
+      status: 'issued',
+      message: 'Issued for decision "Issued for decision": 1 sheet from Rev 4.',
+      issueId: 'dec-issue-1',
+      revision: 4,
+      downloadUrl: '/decision.pdf',
+      purpose: 'decision',
+      sheets: [{ ...page(first, 1), revision: '1' }],
+    }))
+    show(issueDialog(), {
+      issue,
+      status: async () => reply({
+        check: { status: 'ready', message: 'Compared.', revision: 4, nextRevision: '1', sheets: [page(first, 1), page(second, 2)], comparison: { status: 'matches_print' } },
+        history: {
+          lastPrint: null,
+          issues: [{
+            issueId: 'prior-dec',
+            name: 'Earlier go/no-go',
+            modelRevision: 3,
+            issuedAt: '2026-12-29T10:00:00Z',
+            sheets: [{ number: 'A-101', title: 'Ground floor', revision: '0' }],
+            downloadUrl: '/prior-decision.pdf',
+            purpose: 'decision',
+          }],
+        },
+      }),
+    })
+    await screen.findByTestId('issue-purpose-decision')
+    expect(screen.getByTestId('history-decision-issue-badge')).toHaveTextContent('Issued for decision')
+    fireEvent.click(screen.getByTestId('issue-purpose-decision'))
+    expect(screen.getByLabelText('Issue')).toHaveValue('Issued for decision')
+    expect(screen.getByLabelText('Description')).toHaveValue('ISSUED FOR DECISION')
+    fireEvent.click(screen.getByTestId('issue-set-confirm'))
+    await screen.findByTestId('drawing-set-receipt')
+    expect(issue).toHaveBeenCalledWith(expect.objectContaining({
+      input: expect.objectContaining({
+        name: 'Issued for decision',
+        purpose: 'decision',
+      }),
+    }))
   })
 })

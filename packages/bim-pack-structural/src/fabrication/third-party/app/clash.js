@@ -337,4 +337,3 @@ export function clashCheck(state, built, { tol = 1, phases = null, only = null }
   clashes.sort((a, b) => b.depth - a.depth);
   return { clashes, pairs, checked: S.length };   // MutinyBIM change: no clock, so no running time
 }
-

@@ -11,16 +11,17 @@
  */
 import { scriptDefaultExport } from "@permitzip/bim-library";
 import * as kit from "@permitzip/bim-script";
-// The IFC writer registers on the kernel's export point as it loads, so `ifc.exportReport` in a script reads the same
-// writer a host's export runs. It loads with the kit (before any request), not per run.
+// The IFC and CAD writers register on the kernel's export point as they load, so `ifc.exportReport` and
+// `documents.exportReport` in a script read the same writers a host's export runs. They load with the kit (before any request), not per run.
 import "@permitzip/bim-ifc";
+import "@permitzip/bim-cad/export";
 import { addImportedBodyFallback, isStoredFile, meshFileBodies, meshFileDigestsOf, readSkinFile, shapeFileDigestsIn, type SkinFile } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import { answerOnce, scriptErrorWords, scriptLineOf } from "./answer-once";
 import { OPT_IN_ADDONS } from "./opt-in-packs";
-import { CATALOG_LINE, type ChildLine } from "./protocol";
+import { CATALOG_LINE, CTX_ENTRIES_LINE, type ChildLine } from "./protocol";
 
 const KIT_MODULE = "@permitzip/bim-script";
 
@@ -129,6 +130,11 @@ export { scriptErrorWords, scriptLineOf };
 
 // Run as the bundled CommonJS entry only; an ES module import has no `require`.
 if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) {
-  if (process.argv[2] === "--catalog") void import("./addons").then(async ({ lookupCatalog }) => process.stdout.write(`\n${CATALOG_LINE}${JSON.stringify(await lookupCatalog())}\n`));
-  else if (process.argv[2] !== "--warm-cache") answerOnce(runOnce, stoppedLine);
+  if (process.argv[2] === "--catalog") {
+    const ctxCalls = kit.ctxFirstKitCalls();
+    const ctxEntries = kit.KIT_ENTRIES.filter((entry) => ctxCalls.has(entry.name)).map(({ name, signature }) => ({ name, signature }));
+    void import("./addons").then(async ({ lookupCatalog }) => {
+      process.stdout.write(`\n${CTX_ENTRIES_LINE}${JSON.stringify(ctxEntries)}\n${CATALOG_LINE}${JSON.stringify(await lookupCatalog())}\n`);
+    });
+  } else if (process.argv[2] !== "--warm-cache") answerOnce(runOnce, stoppedLine);
 }

@@ -189,6 +189,8 @@ export interface RowUpsert {
   readonly elementId: ElementId;
   readonly values: Readonly<Record<ColumnId, CellValue>>;
   readonly children?: Readonly<Record<ColumnId, RowSet>>;
+  /** This row's highlights after the change. A column that is null or left out has none. */
+  readonly highlights?: Readonly<Record<ColumnId, RowHighlight | null>>;
   readonly elementIds?: readonly ElementId[];
   readonly varying?: readonly ColumnId[];
 }
@@ -206,6 +208,9 @@ export interface RowPatch {
 }
 
 // ---------------------------------------------------------------- protocol (G, §6)
+
+/** The most rows one window may ask for. The live-sync protocol refuses more. */
+export const MAX_SCHEDULE_WINDOW_ROWS = 2_000;
 
 export interface ScheduleWindow {
   readonly offset: number;
@@ -230,7 +235,7 @@ export type ScheduleClientMessage =
 export type ScheduleClosedReason = "denied" | "deleted" | "closed";
 
 export type ScheduleServerMessage =
-  | { readonly type: "schedule_rows"; readonly subscriptionId: string; readonly window: ScheduleWindow; readonly total: number; readonly rows: RowSet }
+  | { readonly type: "schedule_rows"; readonly subscriptionId: string; readonly window: ScheduleWindow; readonly total: number; readonly rows: RowSet; readonly policyRevision?: number }
   | { readonly type: "schedule_patch"; readonly subscriptionId: string; readonly patch: RowPatch }
   | { readonly type: "schedule_closed"; readonly subscriptionId: string; readonly reason: ScheduleClosedReason; readonly message: string }
   | { readonly type: "editing_cell"; readonly actor: ActorRef; readonly viewId: string; readonly rowKey: RowKey; readonly columnId: ColumnId; readonly expiresAt: number }
@@ -292,8 +297,10 @@ export interface EditingPresence extends CellRef {
 }
 
 export type ScheduleEvent =
-  | { readonly type: "rows"; readonly rows: RowSet }
-  | { readonly type: "patch"; readonly patch: RowPatch }
+  /** `rows` holds one window of the schedule. `total` is the row count of all of it. */
+  | { readonly type: "rows"; readonly rows: RowSet; readonly total: number; readonly window: ScheduleWindow; readonly policyRevision?: number }
+  /** `total`: present when the whole schedule's row count changed. */
+  | { readonly type: "patch"; readonly patch: RowPatch; readonly total?: number }
   | { readonly type: "closed"; readonly reason: ScheduleClosedReason; readonly message: string }
   | { readonly type: "presence"; readonly editing: readonly EditingPresence[] }
   | { readonly type: "connection"; readonly state: "connected" | "reconnecting" };

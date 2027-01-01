@@ -66,7 +66,7 @@ function supportedGirderFrame(): ModelState {
   const outline = [at(5, 0), at(25, 0), at(25, 20), at(5, 20)];
   elements.push({
     id: id("DECK"), version: 1, authoredRev: {}, kind: "slab", outline, thickness: 38, classId: "struct.roof_deck",
-    values: { "struct.occupancy": "struct.roof_ordinary", mark: "DECK" },
+    values: { "struct.occupancy": "struct.roof_ordinary", "struct.deck_self_weight": 0, mark: "DECK" },
     placement: { kind: "area", levelId: id("roof"), outline, offsetMm: 0, vertical: "top", spanDirectionDeg: 0 },
   });
   const equipmentType = {
@@ -234,7 +234,8 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
       expect(result.beams.map((beam) => beam.id)).toContain("G1");
       expect(to(girder.uniformDead, "plf")).toBeGreaterThan(0); // The receiving girder's own load remains analyzed.
       expect(result.unsupportedBeamEnds).toEqual([]);
-      expect(result.problems).toEqual([]);
+      // Moving B1 to the girder's end takes it off the deck, so B2 holds the deck alone.
+      expect(result.problems).toEqual([expect.stringContaining("past B2 with no beam under"), expect.stringContaining("past B2 with no beam under")]);
 
       const transferred = girder.pointLoads.filter((point) => point.sourceMemberId === "B1" && point.sourceEnd === beamEnd);
       const deadTransfer = transferred.find((point) => point.loadCase === "dead");

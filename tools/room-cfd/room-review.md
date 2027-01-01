@@ -15,3 +15,22 @@ The terminal shows the host-derived review summary and input fingerprint on stde
 Stdout returns a JSON receipt. Exit zero means the exact numerical protocol passed for the research window. A nonzero exit may carry a declined, stale, cancelled, failed or one-way result. Never label that as paired evidence. Keep authorized output private and revalidate the fingerprint before reuse. A saved copy cannot be revoked. Share only the approved evidence with the agent for interpretation. Neither the adapter nor the solver writes design changes.
 
 Use regular files. The plan is limited to 16 KiB and the protected case to 64 MB. The host's smaller thermal and weather limits still apply. For regression tests run `node --import tsx --test tools/room-cfd/room-review.test.mjs`.
+
+For prescribed ventilation see [balanced terminal cases](terminal-ports.md). The protected binding owns terminal geometry and flows.
+
+The review also lists [occupied-zone samples](reviewed-exchange.md#occupied-zone-air-samples).
+Use the default grid or set `occupied` in the protected current.json to
+select a grid or explicit seat coordinates. Check those locations before
+entering the fingerprint.
+
+For [mean radiant and operative estimates](reviewed-exchange.md#mean-radiant-and-operative-temperatures),
+pair the plan's `withRadiation` request with a protected `radiation` record.
+Review the method, the clothing surface temperature in K and the assumption
+that grilles radiate at the surrounding face temperature before approval.
+
+For an ordered return-to-supply loop across two to four rooms, follow the
+[interzone review](interzone.md). The operator approves the complete route once.
+
+For scheduled [door and window airflow](dynamic-openings.md), request
+`withOpenings` and review every protected opening schedule, pressure
+reference, effective area and mesh before authorizing the study.
