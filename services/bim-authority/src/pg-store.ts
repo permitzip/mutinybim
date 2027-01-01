@@ -79,14 +79,14 @@ export function connect(dbUrl: string, max = 8): Sql {
   });
 }
 
-/** Someone else holds an unexpired lease on the model; connect to them instead. */
+/** Someone else holds an unexpired lease on the model; connect to them instead. With no expiry: this process lost it while opening the model. */
 export class LeaseHeldError extends Error {
   constructor(
     readonly modelId: string,
     readonly holderMachine: string | null,
     readonly expiresAt: Date | null,
   ) {
-    super(`Model ${modelId} is owned by machine ${holderMachine ?? "unknown"} until ${expiresAt?.toISOString() ?? "unknown"}`);
+    super(expiresAt ? `Model ${modelId} is owned by machine ${holderMachine ?? "unknown"} until ${expiresAt.toISOString()}` : `Model ${modelId} lost its lease while it was opening`);
     this.name = "LeaseHeldError";
   }
 }

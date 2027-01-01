@@ -12,7 +12,7 @@ import { isPipelinedStore } from "@permitzip/bim-sync";
 import { PostgresCommitStore, type Sql } from "../pg-store";
 import { isForbiddenDbRef, loadConfig, servedModelId } from "../config";
 import { decideRoute, isFlyMachineId } from "../routing";
-import { LeaseKeeper } from "../lease";
+import { LeaseKeeper, openOnce } from "../lease";
 
 const REF = "testref0000000000001";
 const baseEnv = {
@@ -147,7 +147,7 @@ describe("lease keeper", () => {
   function keeperWith(renew: () => Promise<boolean>) {
     let t = 0;
     const lost: string[] = [];
-    const keeper = new LeaseKeeper("m", { renewLease: renew }, 10_000, 3_000, (reason) => lost.push(reason), () => t);
+    const keeper = new LeaseKeeper("m", { renewLease: renew }, 10_000, 3_000, 0, (reason) => lost.push(reason), () => t);
     return { keeper, lost, advance: (ms: number) => (t += ms) };
   }
 
@@ -191,5 +191,119 @@ describe("lease keeper", () => {
     advance(4_500); // 7.5 s since the last good renewal: inside the lease but past the safety margin
     await keeper.tick();
     expect(lost).toEqual(["renewal_deadline_passed"]);
+  });
+
+  it("counts a renewed lease from when the renewal was sent, not from when its answer arrived", async () => {
+    let answer: (ok: boolean) => void = () => undefined;
+    const { keeper, lost, advance } = keeperWith(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    advance(3_000);
+    const renewal = keeper.tick();
+    advance(3_000);
+    answer(true);
+    await renewal;
+    expect([lost, keeper.stats.renewals, keeper.stats.maxRenewGapMs]).toEqual([[], 1, 6_000]);
+    advance(3_999); // just under 7 s since it was sent
+    expect(keeper.fresh()).toBe(true);
+    advance(1);
+    expect(keeper.fresh()).toBe(false);
+  });
+
+  describe("once started", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => jest.useRealTimers());
+
+    /** The lease was asked for `takenMs` ago. `sent` is when each renewal went out, counted from then. */
+    function started(takenMs: number, renew: () => Promise<boolean>, { ttlMs = 10_000, checks = true } = {}) {
+      const lost: string[] = [];
+      const sent: number[] = [];
+      const asked = performance.now() - takenMs;
+      const store = { renewLease: () => (sent.push(Math.round(performance.now() - asked)), renew()) };
+      const keeper = new LeaseKeeper("m", store, ttlMs, 3_000, asked, (reason) => lost.push(reason), undefined, () => checks);
+      const ready = keeper.start();
+      return { keeper, lost, sent, ready };
+    }
+    const unanswered = () => new Promise<boolean>(() => undefined);
+
+    it.each([[0, 10_000, [3_000, 6_000]], [2_500, 8_000, [3_000, 6_000]], [4_000, 10_000, [4_000, 7_000]], [7_500, 10_000, [7_500]]])(
+      "a lease that took %i ms to get, of %i ms, is renewed in time and kept", async (takenMs, ttlMs, expected) => {
+        const { keeper, lost, sent, ready } = started(takenMs, async () => true, { ttlMs });
+        await ready;
+        expect(keeper.fresh()).toBe(true);
+        await jest.advanceTimersByTimeAsync(7_000 - takenMs > 0 ? 7_000 - takenMs : 0);
+        expect([sent, lost, keeper.fresh()]).toEqual([expected, [], true]);
+        keeper.stop();
+      });
+
+    it("retries after one failed first renewal", async () => {
+      const renew = jest.fn(async () => true).mockRejectedValueOnce(new Error("database unreachable"));
+      const { keeper, lost, sent } = started(2_500, renew);
+      await jest.advanceTimersByTimeAsync(3_500);
+      expect([sent, lost, keeper.fresh()]).toEqual([[3_000, 6_000], [], true]);
+      keeper.stop();
+    });
+
+    it.each([
+      ["refused", 4_000, async () => false, "renewal_refused"],
+      ["failed past the deadline", 7_500, () => Promise.reject(new Error("database unreachable")), "renewal_deadline_passed"],
+    ])("gives up, and stops its timer, when a first renewal already due is %s", async (_name, takenMs, renew, reason) => {
+      const { keeper, lost, sent, ready } = started(takenMs, renew);
+      await ready;
+      expect([lost, keeper.fresh(), jest.getTimerCount()]).toEqual([[reason], false, 0]);
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect([sent.length, lost.length]).toEqual([1, 1]);
+    });
+
+    it("with a drill's checks off, a slow lease is neither renewed nor given up", async () => {
+      const { keeper, lost, sent, ready } = started(7_500, async () => true, { checks: false });
+      await ready;
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect([sent, lost, keeper.fresh()]).toEqual([[], [], true]);
+      keeper.stop();
+    });
+
+    /** Opens one model, its lease asked for `takenMs` ago, then loads it with `load`. */
+    function opener(takenMs: number, renew: () => Promise<boolean>, release: () => Promise<boolean>, load: () => Promise<string>) {
+      const creating = new Map<string, Promise<string>>();
+      const undo = jest.fn();
+      const open = () => openOnce(creating, "m", 3_000, async (opening) => {
+        opening.store = { releaseLease: release };
+        const keeper = new LeaseKeeper("m", { renewLease: renew }, 10_000, 3_000, performance.now() - takenMs, (reason) => opening.lost(new Error(reason)));
+        opening.keeper = keeper;
+        await keeper.start();
+        const model = keeper.holds() ? await load() : "";
+        if (!keeper.holds()) throw new Error("given up");
+        return model;
+      }, undo).catch((err: Error) => err.message);
+      return { creating, undo, open };
+    }
+
+    it.each([[0, 9_000], [5_000, 3_000]])("a lease that took %i ms, lost while opening, answers everyone at once, and the next open waits for that one to end", async (takenMs, lostAfter) => {
+      let finish: (model: string) => void = () => undefined;
+      const load = jest.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+      const release = jest.fn(unanswered);
+      const { creating, undo, open } = opener(takenMs, unanswered, release, load);
+      const first = open();
+      await jest.advanceTimersByTimeAsync(lostAfter);
+      expect([await first, await open()]).toEqual(["renewal_deadline_passed", "renewal_deadline_passed"]);
+      expect([load.mock.calls.length, release.mock.calls.length]).toEqual(takenMs === 0 ? [1, 0] : [0, 1]); // still loading, or never began to
+      finish("too late");
+      await jest.advanceTimersByTimeAsync(3_000); // the release is never answered either
+      expect([creating.size, undo.mock.calls.length, jest.getTimerCount()]).toEqual([0, 1, 0]);
+      void open();
+      expect(creating.size).toBe(1);
+    });
+
+    it("an open that fails for another reason releases, then answers, and leaves no timer or renewal behind", async () => {
+      const renew = jest.fn(async () => true);
+      const release = jest.fn(async () => true);
+      const { creating, undo, open } = opener(0, renew, release, () => Promise.reject(new Error("bad row")));
+      expect(await open()).toBe("bad row");
+      expect([release.mock.calls.length, undo.mock.calls.length, creating.size, jest.getTimerCount()]).toEqual([1, 1, 0, 0]);
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(renew).not.toHaveBeenCalled();
+    });
   });
 });
