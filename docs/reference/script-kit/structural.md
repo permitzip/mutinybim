@@ -46,7 +46,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.unsaveRoofFraming`](#structuralunsaveroofframing): Turn saved roof framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
 - [`structural.designRoofMember`](#structuraldesignroofmember): Check one sawn roof member (common rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member: the member as the equivalent simply supported beam along its slope with struct.wood_beam (bending with beam stability, shear, bearing and deflection; NDS ASD).
 - [`structural.gravityTransfer`](#structuralgravitytransfer): Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations.
-- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
+- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; each support that carries more with live load left off another span of a continuous or cantilevered member; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
 - [`structural.gravityTransfers`](#structuralgravitytransfers): Every gravity transfer set in the model, each read as structural.gravityTransferOf reads one.
 - [`structural.reviewGravityTransfer`](#structuralreviewgravitytransfer): Record an engineer's review of a gravity transfer path as the model is now: by, date, source (the calculation package reviewed) and verified, the supports on the path whose bearing they verified (or ["*"], refused while any load reaches no support).
 - [`structural.lateralSystem`](#structurallateralsystem): Lay out a house's lateral system: shear walls, braced wall lines and diaphragms.
@@ -157,7 +157,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.woodCutList`](#structuralwoodcutlist): One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker.
 - [`structural.framingCuts`](#structuralframingcuts): What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1.
 - [`structural.serviceContacts`](#structuralservicecontacts): Every meeting of a run, bend, fitting, box or other placed part with wood framing and placed wood trusses, under one class each, worst first: prohibited_cut, physical_clash, insufficient, review, clearance, permitted or intended.
-- [`structural.holeRules`](#structuralholerules): State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision.
+- [`structural.holeRules`](#structuralholerules): State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision.
 - [`structural.catalogHoleRules`](#structuralcatalogholerules): The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take.
 - [`structural.suggestServiceRoutes`](#structuralsuggestserviceroutes): Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from.
 - [`structural.useServiceRoute`](#structuraluseserviceroute): Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again.
@@ -3930,7 +3930,7 @@ export default defineScript({
 
 ## structural.gravityTransferOf
 
-Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
+Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; each support that carries more with live load left off another span of a continuous or cantilevered member; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
 
 ```ts
 gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo
@@ -23054,7 +23054,7 @@ export default defineScript({
 
 ## structural.holeRules
 
-State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.
+State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.
 
 ```ts
 holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void
@@ -23148,7 +23148,7 @@ export default defineScript({
 
 ## structural.catalogHoleRules
 
-The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.
+The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row's span limit goes with it, and so does the record it is from: once that record changes, no hole passes on the row until it is copied again. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.
 
 ```ts
 catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }
@@ -23740,7 +23740,7 @@ export default defineScript({
 
 ## structural.wallBracing
 
-Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.
+Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath?, wideRooms? [{ lines, areaSqFt }] }, each with its source (in SDC D0 to D2 lines may be 25 to 35 ft apart only for a single room of 900 sq ft at most, stated in wideRooms); stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.
 
 ```ts
 wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string
@@ -23767,6 +23767,8 @@ Topics: structural, wood, wall bracing, braced wall line, braced wall panel, pre
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -23818,7 +23820,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -23831,7 +23833,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -23851,6 +23854,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });
@@ -23887,6 +23898,8 @@ Topics: structural, wood, wall bracing, braced wall line, braced wall panel, pre
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -23938,7 +23951,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -23951,7 +23964,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -23971,6 +23985,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });
@@ -24007,6 +24029,8 @@ Topics: structural, wood, wall bracing, braced wall line, braced wall panel, pre
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -24058,7 +24082,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -24071,7 +24095,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -24091,6 +24116,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });
@@ -26534,7 +26567,7 @@ Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) ove
 checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
 ```
 
-Topics: structural, wood, beam, girder, continuous, multi-span, cantilever, overhang, pattern loading, uplift, moment, shear, deflection, LVL, PSL, glulam, I-joist, NDS 2024, NDS 2018, ASD, LRFD, struct.wood_member
+Topics: structural, wood, beam, girder, continuous, multi-span, cantilever, overhang, pattern loading, uplift, moment, shear, deflection, creep, sustained_live_fraction, LVL, PSL, glulam, I-joist, NDS 2024, NDS 2018, ASD, LRFD, struct.wood_member
 
 <details><summary>Example script</summary>
 

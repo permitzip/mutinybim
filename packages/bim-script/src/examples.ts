@@ -1995,8 +1995,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, request or decide legacy company recovery, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "company ownership", "legacy company recovery", "request recovery", "approve recovery", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
+    builds: "Prepares host.model-access calls to find linked projects, choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "linkedProjects", "linked projects", "find project by id", "model creation", "organization", "company access", "company ownership", "legacy company recovery", "owner settings", "primary owner", "direct company recovery", "request recovery", "approve recovery", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -3312,6 +3312,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "pavement", "pavement design", "pavement thickness", "aashto", "aashto 1993", "flexible pavement", "rigid pavement", "hma", "asphalt", "jpcp", "pcc slab", "structural number", "esal", "w18", "resilient modulus", "dowel bars", "joint spacing", "C-502", "civil.aashtoPavementDesign", "civil.aashtoPavementDesignBlock"],
   },
   {
+    name: "redraw-site-zone",
+    title: "Revise a parking bay outline in place",
+    builds: "Deepens the C-100 staff bay or creates and revises a sample row. Reports the retained zone ID.",
+    topics: ["civil", "civil.redrawSiteZone", "edit parking bay", "redraw site zone"],
+  },
+  {
     name: "civil-site",
     title: "Commercial site plan showcase (11-sheet Arch D permit set)",
     builds: "Builds the synthetic 1.500-acre Sample Commerce Park commercial pad-site across 11 Arch D sheets (C-001..C-401): NAD83/NAVD88 CRS, LandXML EG/FG grading TINs & earthwork balance, parcel/zoning/parking/ADA/easements/open-space, water/fire/sanitary/storm utilities & crossings, phased E&SC (Phase 1 & 2), 1\"=50' H / 1\"=5' V utility & storm profiles with HEC-22 HGL, 19-col pipe capacity & 17-col HGL schedules, inlet curve chart, TR-55 detention, landscaping, exterior photometrics, fire-truck swept path, and parametric civil standard details & narratives.",
@@ -3377,6 +3383,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Valve and reducer losses on a wet sprinkler branch",
     builds: "Places an open study valve and two opposite transitions, sets explicit body coefficients and prints a static FP-608 study. Tee loss omitted.",
     topics: ["plumbing.wetTree", "fitting loss", "valve", "reducer", "FP-608"],
+  },
+  {
+    name: "fp-wet-systems",
+    title: "Several wet systems, each on its own row",
+    builds: "Solves one synthetic wet system beside one with no pipe C, which refuses and keeps its row, and places the live list of every wet system on FP-616.",
+    topics: ["plumbing.wetSystems", "wet systems", "independent systems", "FP-616", "wet sprinkler"],
   },
   {
     name: "fp-wet-tree",
@@ -4837,8 +4849,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "unit-operating-model",
     title: "How a two-stage rooftop unit runs, with what is missing and what disagrees",
-    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
-    topics: ["operating model", "operating modes", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
+    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. It supplies 1,800 cfm in heating and 1,900 cfm in high cooling. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
+    topics: ["operating model", "operating modes", "heating supply airflow", "heating fan speed", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
   },
   {
     name: "published-cooling-tables",

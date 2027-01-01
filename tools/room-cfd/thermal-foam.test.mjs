@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from "node:test";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { thermalRoom, integrateHeat, patches, pressureSolvers, verifyClippedPressure, peakCourant } from "./thermal-foam.mjs";
 import { cavityBenchmark } from "./cavity.mjs";
@@ -134,6 +137,28 @@ test("changing air-step counts preserves every intermediate field and the next r
       assert.ok(frames.every(f=>f.temperaturesK.length===8 && f.velocitiesMps.length===8));
       room.accept(trial);
     }
+  } finally {
+    await room.dispose();
+  }
+});
+
+test("integrate every wall step without storing an extra field at each step",native,async t=>{
+  const home = await mkdtemp(join(tmpdir(),"wall-heat-test-"));
+  const previous = process.env.TMPDIR;
+  t.after(async()=>{
+    if (previous===undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+    await rm(home,{force:true,recursive:true});
+  });
+  process.env.TMPDIR = home;
+  const room = await thermalRoom({dimensionsM:[2,2,2],initialK:293,maxCellM:1,captureFrames:2});
+  try {
+    const trial = await room.trial({temperatureK:faces(294),internalW:0,durationS:20,steps:20});
+    assert.ok(patches.every(p=>trial.energyJ[p]>0));
+    assert.deepEqual((await room.capture(trial)).map(f=>f.endS),[10,20]);
+    const [dir] = (await readdir(home)).filter(name=>name.startsWith("mutiny-thermal-"));
+    const times = (await readdir(join(home,dir))).map(Number).filter(Number.isFinite);
+    assert.deepEqual(times.sort((a,b)=>a-b),[0,10,20]);
   } finally {
     await room.dispose();
   }

@@ -20,7 +20,7 @@ export function OrganizationInvites({ inbox }: Pick<Directory, "inbox">) {
         <Button type="submit" name="action" value="decline" variant="ghost">Decline</Button>
       </form>
     }>
-      {i.owner} owns this organization. Members see your name. You get access to models shared with everyone.
+      {i.owner} is the primary owner. Members see your name. You get access to models shared with everyone.
     </NoticeRow>
   ))}</>;
 }
@@ -49,6 +49,7 @@ export function Organizations({ directory, actor, confirmed, mail, inventory = [
           <CardDescription>{count(g)} · You’re {g.role === "owner" ? "an owner" : can(g, "admin") ? "an admin" : g.role === "manager" ? "a manager" : "a member"}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
+          {g.primaryOwnerId && <OwnerSettings group={g} confirmed={confirmed} />}
           <section className={list}>
             <h2 className="font-semibold">Company models ({models.length})</h2>
             <p className={muted}>Members can edit. Owners and admins manage access. Sharing a personal model with this company does not transfer ownership. Its owner can move it from Share after granting the company edit access.</p>
@@ -59,11 +60,13 @@ export function Organizations({ directory, actor, confirmed, mail, inventory = [
           </section>
           {recovery.length > 0 && <section className={list}>
             <h2 className="font-semibold">Company recovery ({recovery.length})</h2>
-            <p className={muted}>For eligible legacy projects shared for editing at creation, two owners can confirm company ownership. One must be the primary owner.</p>
+            <p className={muted}>{g.ownerRecovery
+              ? "Eligible owners can bring legacy projects into the company directly. Open a project to check its history and record the reason."
+              : "Two owners can confirm company ownership of eligible legacy projects shared for editing at creation."}</p>
             {recovery.map(r => <div className={row} key={r.modelId}>
               <span className="[overflow-wrap:anywhere]">{r.name} · {r.state}</span>
               <Button asChild variant="outline" size="sm"><a href={`/models/${r.modelId}/share#recovery`}>
-                {r.canDecide ? "Review recovery" : r.canRequest ? "Start recovery" : "View recovery"}
+                {r.canRecover ? "Recover project" : r.canDecide ? "Review recovery" : r.canRequest ? "Start recovery" : "View recovery"}
               </a></Button>
             </div>)}
           </section>}
@@ -90,7 +93,7 @@ export function Organizations({ directory, actor, confirmed, mail, inventory = [
             <h2 className="font-semibold">Members</h2>
             {members.map((m) => <div key={m.id} className={memberRow}>
               <span className="pt-1 [overflow-wrap:anywhere]">{m.name}{actor === m.id && " (you)"}{" "}
-                <Badge variant="secondary">{roleOf(m)}</Badge>
+                <Badge variant="secondary">{g.primaryOwnerId === m.id ? "Primary owner" : roleOf(m)}</Badge>
                 {legacyPublisher(m) && <span className={muted}> · Can also publish showcases as a manager</span>}
                 {m.rights.map((right) => right !== "admin" && <span key={right} className={muted}> · {capabilities[right]}</span>)}
               </span>
@@ -168,6 +171,42 @@ const explanations = {
 
 function legacyPublisher(member: Member) {
   return member.policy === null && member.role === "manager" && roleOf(member) === "admin";
+}
+
+function OwnerSettings({ group: g, confirmed }: { group: Organization; confirmed: boolean }) {
+  const editable = confirmed && g.role === "owner" && g.settingsVersion && g.owners?.some(o => o.id === g.primaryOwnerId);
+  return <section className={list} aria-labelledby={`owners-${g.id}`}>
+    <div className={row}>
+      <h2 id={`owners-${g.id}`} className="font-semibold">Organization owners</h2>
+      {editable && <Badge variant="outline">{g.ownerRecovery ? "Direct recovery enabled" : "Two-owner recovery"}</Badge>}
+    </div>
+    <p className={muted}><bdi>{g.primaryOwner}</bdi> is the primary owner shown on invitations.
+      All owners have the same organization permissions. Changing the primary owner keeps projects and storage in place.</p>
+    {editable && <form method="post" action="/organizations" className={list}
+      data-confirm={`Update owner settings for ${g.name}? The recovery policy applies to every eligible owner. This does not transfer any project.`}>
+      <input type="hidden" name="action" value="ownerSettings" />
+      <input type="hidden" name="organization" value={g.id} />
+      <input type="hidden" name="previousVersion" value={g.settingsVersion ?? ""} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field>
+          <Label htmlFor={`primary-${g.id}`}>Primary owner</Label>
+          <NativeSelect id={`primary-${g.id}`} name="primaryOwnerId" defaultValue={g.primaryOwnerId ?? undefined} data-confirm-label="Primary owner">
+            {g.owners?.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </NativeSelect>
+        </Field>
+        {g.ownerRecoveryAvailable ? <Field>
+          <Label htmlFor={`policy-${g.id}`}>Legacy project recovery</Label>
+          <NativeSelect id={`policy-${g.id}`} name="ownerRecovery" defaultValue={String(!!g.ownerRecovery)} data-confirm-label="Recovery">
+            <option value="false">Require two owners</option>
+            <option value="true">Allow one eligible owner</option>
+          </NativeSelect>
+        </Field> : <input type="hidden" name="ownerRecovery" value="false" />}
+      </div>
+      {g.ownerRecoveryAvailable && <p className={muted}>Direct recovery lets one owner transfer qualifying company work with a recorded reason.
+        Private projects and later shares remain excluded.</p>}
+      <div><Button variant="outline" size="sm" type="submit">Save owner settings</Button></div>
+    </form>}
+  </section>;
 }
 
 function RoleSettings({ group, confirmed, hybrid }: { group: Organization; confirmed: boolean; hybrid: boolean }) {

@@ -40696,7 +40696,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, request or decide legacy company recovery, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
+Prepares host.model-access calls to find linked projects, choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -40719,13 +40719,22 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
 // Use that grantId, the eligible organization ID and active true to offer it.
 // Use active false to withdraw. Existing access stays until companyShare changes it.
+// On "new" read status for modelAccess.organizations. For ownerSettings use
+// the organization ID, an existing owner from owners as primaryOwnerId,
+// settingsVersion as previousVersion and the desired ownerRecovery flag.
+// Only an operator-enabled organization can enable direct recovery. Changing
+// the primary contact preserves model custody and existing owner roles.
 // For a legacy project shared for editing at creation, check recoveries and
 // moreRecoveries in status on "new", then read recoveryStatus on the project Main.
 // With canRequest, use requestRecovery with organization and ownerId from the
 // row and a one-line reason (10 to 500 characters). If it exceeds the 400-character
 // input limit, put the last characters in reasonContinued. Requesting or approving
 // attests your authority to recover this company work. The audit is permanent.
-// Two distinct confirmed company owners must act, including the primary owner.
+// With canRecover, recoverCompany transfers control on personal approval.
+// Use organization, ownerId, reason and settingsVersion from a fresh check.
+// If a request is listed, copy requestId into previousRequest. This action
+// withdraws your own pending request and keeps creator attribution and shares.
+// The requestRecovery workflow needs two owners, including the custodian.
 // With canDecide, use decideRecovery with organization and requestId to approve
 // or decline within seven days. The requester can cancel with canCancel.
 // Run forkStatus on the original Main. To ask for an independent copy, set
@@ -40748,11 +40757,16 @@ export default defineScript({
   reads: {},
   notes: { publicNote: "Prepare a hosted model request without changing access." },
   parameters: {
+    projectId: { type: "text", label: "Exact linked project ID (optional)", default: "", maxLength: 256 },
+    page: { type: "number", label: "Linked projects page", integer: true, default: 1, min: 1, max: 1000000 },
     action: {
       type: "choice", label: "Request", default: "status",
       choices: [
+        { value: "linkedProjects", label: "Check linked project hosts and list matching models" },
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
+        { value: "ownerSettings", label: "Set the primary owner and recovery policy" },
+        { value: "recoverCompany", label: "Recover a company model directly on approval" },
         { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
         { value: "recoveryStatus", label: "Check recovery of an older company project" },
         { value: "requestRecovery", label: "Request company recovery and attest authority" },
@@ -40789,6 +40803,11 @@ export default defineScript({
       type: "choice", label: "Reply to this invitation", default: "choose",
       choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
     },
+    primaryOwnerId: { type: "text", label: "Existing owner ID from status", default: "", maxLength: 120 },
+    ownerRecovery: { type: "boolean", label: "Allow direct owner recovery where available", default: false },
+    previousVersion: { type: "text", label: "Settings version UUID from status", default: "", maxLength: 36 },
+    settingsVersion: { type: "text", label: "Settings version UUID from recoveryStatus", default: "", maxLength: 36 },
+    previousRequest: { type: "text", label: "Latest recovery request UUID, if present", default: "", maxLength: 36 },
     ownerId: { type: "text", label: "Original owner ID from recoveryStatus", default: "", maxLength: 120 },
     reason: { type: "text", label: "Why the company owns this work (at least 10 characters, one line)", default: "", maxLength: 400 },
     reasonContinued: { type: "text", label: "Optional continuation after 400 characters", default: "", maxLength: 100 },
@@ -40827,17 +40846,32 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision }) {
+  run(ctx, { action, projectId, page, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+    email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision,
+    primaryOwnerId, ownerRecovery, previousVersion, settingsVersion, previousRequest }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
-    if (action === "create") {
+    if (action === "linkedProjects") {
+      if (grant !== "none") throw new Error("A linked project lookup cannot grant access.");
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, ...(projectId ? { projectId } : {}), ...(page === 1 ? {} : { page }),
+      }, modelId));
+    } else if (action === "create") {
       if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
         ...(ownership === "automatic" ? {} : { ownership }),
         ...(organization ? { organization } : {}),
         ...(grant === "none" ? {} : { grant }),
+      }, modelId));
+    } else if (action === "ownerSettings") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, organization, primaryOwnerId, ownerRecovery, previousVersion,
+      }, modelId));
+    } else if (action === "recoverCompany") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, organization, ownerId, reason: reason + reasonContinued, settingsVersion,
+        ...(previousRequest ? { previousRequest } : {}),
       }, modelId));
     } else if (action === "requestRecovery") {
       ctx.report(label, branches.modelAccess(ctx, { action, organization, ownerId, reason: reason + reasonContinued }, modelId));
@@ -41897,6 +41931,7 @@ export default defineScript({
       dependencies: state.dependencies.map((d) => ({
         id: d.id,
         branch: d.branchName,
+        branchId: d.branchId, // Run updates to this dependency on this branch.
         elementId: d.target.elementId,
         status: d.status,
         assumption: d.assumption,
@@ -53563,7 +53598,8 @@ Run it: `npm run example -- residential-floor-openings`, or paste it to an assis
  *    follows the angled edge and the joists are cut to it.
  * 2. Frame the walls (structural.frameWall) with their details.
  * 3. Carry the loads (structural.gravityTransfer) with an upper wall near the
- *    free end. What lifts at the back of the joists is reported.
+ *    free end. What lifts at the back of the joists is reported, and so is what
+ *    bears harder there with live load left off the overhang.
  * 4. Ask for what can't be framed, and read why: a backspan longer than the
  *    floor has, and a plate joint over the window.
  *
@@ -53639,6 +53675,8 @@ export default defineScript({
     ctx.report("3. Gravity path", {
       lifts: loads.findings.filter((f) => f.code === "end-lifts").map((f) => f.message),
       residual: Math.round(units.in_(loads.equilibrium.residual.dead, "lbf")),
+      // Live load on the floor but not on the overhang: what the back of the joists then carries.
+      heaviest: loads.patterned.map((p) => `${p.label}: ${Math.round(units.in_(p.heaviest.floorLive, "lbf"))} lb live`),
       other: loads.findings.filter((f) => f.code !== "end-lifts").map((f) => `${f.severity}: ${f.message}`),
     });
 
@@ -55970,6 +56008,8 @@ Run it: `npm run example -- residential-wall-bracing`, or paste it to an assista
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -56021,7 +56061,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -56034,7 +56074,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -56054,6 +56095,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });
@@ -59567,6 +59616,43 @@ export default defineScript({
 });
 ```
 
+## Revise a parking bay outline in place
+
+Deepens the C-100 staff bay or creates and revises a sample row. Reports the retained zone ID.
+
+Run it: `npm run example -- redraw-site-zone`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/redraw-site-zone.ts`](../../packages/bim-script/examples/redraw-site-zone.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const east = ctx.model.ofKind("zone").find(z => z.id === "parking-bay-east" && z.name === "East Staff Parking Bay" && z.purpose === "civil.parking_bay");
+    if (east) {
+      ctx.note({ publicNote: "Deepen the staff bay on C-100 by one foot while keeping its six stalls." });
+      const kept = civil.redrawSiteZone(ctx, east.id, [p(70, -14), p(89, -14), p(89, 40), p(70, 40)]);
+      ctx.report("East staff bay", { kept, depthFt: 19 });
+      ctx.label("Deepen the east staff parking bay");
+      return;
+    }
+    ctx.note({ publicNote: "Correct the north row to 18 ft while retaining the parking count." });
+    const level = building.level(ctx, { name: "Parking", elevation: units.ft(0) });
+    const bay = civil.siteZone(ctx, {
+      level, name: "North row", purpose: "civil.parking_bay", values: { "civil.stall_count": 10 },
+      outline: [p(0, 0), p(90, 0), p(90, 17), p(0, 17)],
+    });
+    const kept = civil.redrawSiteZone(ctx, bay, [p(0, 0), p(90, 0), p(90, 18), p(0, 18)]);
+    ctx.report("North row", { kept, depthFt: 18 });
+    ctx.label("Correct the depth of the north parking row");
+  },
+});
+```
+
 ## Commercial site plan showcase (11-sheet Arch D permit set)
 
 Builds the synthetic 1.500-acre Sample Commerce Park commercial pad-site across 11 Arch D sheets (C-001..C-401): NAD83/NAVD88 CRS, LandXML EG/FG grading TINs & earthwork balance, parcel/zoning/parking/ADA/easements/open-space, water/fire/sanitary/storm utilities & crossings, phased E&SC (Phase 1 & 2), 1"=50' H / 1"=5' V utility & storm profiles with HEC-22 HGL, 19-col pipe capacity & 17-col HGL schedules, inlet curve chart, TR-55 detention, landscaping, exterior photometrics, fire-truck swept path, and parametric civil standard details & narratives.
@@ -61924,6 +62010,55 @@ export default defineScript({
       "Result "+result.receipt.resultDigest.slice(0,32)+"...   /   Full tagged digests and fitting evidence in script report.",
     ]);
     ctx.note({publicNote:"Synthetic FP-608. Three fitting losses included. Tee loss omitted."});
+  },
+});
+```
+
+## Several wet systems, each on its own row
+
+Solves one synthetic wet system beside one with no pipe C, which refuses and keeps its row, and places the live list of every wet system on FP-616.
+
+Run it: `npm run example -- fp-wet-systems`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fp-wet-systems.ts`](../../packages/bim-script/examples/fp-wet-systems.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic wet systems, one of them unfinished, each answered on its own row. Run once on a scratch copy. */
+import { building, defineScript, documents, parts, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
+    const x = 331000;
+    for (const [key,y] of [["north",289000],["south",292000]] as const) {
+      const system = {id:"ex-fp616-"+key,name:"Synthetic "+key+" system",kind:"fire_protection_wet"} as const;
+      const id = "S616-"+key, main = "s616-"+key;
+      ctx.edit({type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
+        size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"},
+        idPrefix:main,points:[{x,y},{x:x+5000,y}]});
+      const head = parts.part("FP-616 sprinkler",{category:"pipe_accessory",type:id});
+      head.cylinder({diameter:units.mm(40),height:units.mm(50)});
+      head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
+        at:[units.mm(0),units.mm(0),units.mm(50)],facing:[-1,0,0],flowDirection:"in",role:"load"});
+      const partType = parts.fpDeviceType(head.build(),"sprinkler",
+        units.of("k_factor",5.6,"gpm/psi^0.5"),units.of("pressure",10,"psi"));
+      ctx.edit({type:"place_part",partId:id,typeId:id+"-type",mark:id,partType,levelId,
+        position:{x:x+5000,y},offsetMm:2450,discipline:"fire_protection"});
+      ctx.edit({type:"connect_runs",a:{elementId:main+"-s1",port:"end"},b:{elementId:id,port:"inlet"}});
+      // The south pipes have no Hazen-Williams C yet, so that system refuses. It doesn't borrow the north's.
+      if (key === "north") ctx.edit({type:"set_system_design",systemId:system.id,
+        design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
+    }
+    const result = plumbing.wetSystems(ctx,{systemIds:["ex-fp616-north","ex-fp616-south"]});
+    ctx.report("Wet systems",{snapshot:result.snapshotDigest,rows:result.rows.map(({systemId,report,refused}) =>
+      report ? {systemId,entryPsi:report.entryPsi,flowGpm:report.totalGpm} : {systemId,refused})});
+    const sheet = documents.sheet(ctx,{id:"sheet-fp616",number:"FP-616",name:"WET SYSTEMS",
+      titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
+    const view = documents.formSchedule(ctx,{kind:"fire_protection.wet_systems"});
+    documents.place(ctx,sheet,view,{x:units.mm(165),y:units.mm(100)},1,"none");
+    ctx.note({publicNote:"Synthetic systems only. Each is solved alone and nothing is added up."});
   },
 });
 ```
@@ -79888,7 +80023,7 @@ export default defineScript({
 
 ## How a two-stage rooftop unit runs, with what is missing and what disagrees
 
-A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.
+A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. It supplies 1,800 cfm in heating and 1,900 cfm in high cooling. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.
 
 Run it: `npm run example -- unit-operating-model`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/unit-operating-model.ts`](../../packages/bim-script/examples/unit-operating-model.ts).
 
@@ -79905,7 +80040,8 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * Demonstrates:
  * - each mode with its supply airflow, outdoor airflow and capacity. This unit
  *   takes 340 cfm of outdoor air on the fan alone and first stage, 300 cfm
- *   on second stage and 375 cfm while heating, independent of CO2 reset;
+ *   on second stage and 375 cfm while heating, independent of CO2 reset.
+ *   Heating supplies 1,800 cfm in total, high cooling supplies 1,900 cfm.
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -79945,7 +80081,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, heatingAirflowCfm: 1800, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
@@ -80371,8 +80507,11 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  * it most, so this script asks for a second run with more in the rooms.
  *
  * Set `unit_starts` and `unit_stops` to give the unit operating hours. Outside
- * them it runs only on its night setpoints and doesn't dry. A room's humidity
- * rises then, and the whole-day hours above the setpoint count that. The
+ * them the damper closes. To model drying on recirculated air, try
+ * unit_starts: 7, unit_stops: 18, overnight_drying: true. This example
+ * starts drying at 65% RH overnight, releases five points lower and locks
+ * drying out below 40°F outdoors at all hours. Without these two settings
+ * it stops drying after hours and applies no outdoor lockout. The
  * occupied values cover only the hours the unit's own schedule runs it, so read
  * those to see whether it holds the rooms. With no schedule (0 to 24, the
  * default) both are the same.
@@ -80412,6 +80551,7 @@ export default defineScript({
   notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
+    overnight_drying: { type: "boolean", label: "Dry at 65% RH after hours and lock out drying below 40°F outdoors", default: false },
     drying_first: { type: "boolean", label: "Give drying priority over free cooling", default: false },
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
     enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
@@ -80422,7 +80562,7 @@ export default defineScript({
     unit_starts: { type: "number", integer: true, label: "Hour the unit starts (0 and 24: it has no schedule)", default: 0, min: 0, max: 23 },
     unit_stops: { type: "number", integer: true, label: "Hour the unit stops", default: 24, min: 1, max: 24 },
   },
-  run(ctx, { drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
+  run(ctx, { overnight_drying, drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
     if (unit_starts >= unit_stops) throw new Error("The unit must start before it stops. For a unit with no schedule use 0 and 24.");
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
@@ -80483,7 +80623,7 @@ export default defineScript({
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
-    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300", ehh: String(enthalpy_limit) } });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), ...(overnight_drying ? { urhsp: "65", dryoatmin: "40" } : {}), edly: "300", ehh: String(enthalpy_limit) } });
     ctx.report("Free cooling", sequence.review(ctx, unit).steps.find((s) => s.starter === "economizer")?.text);
 
     // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.

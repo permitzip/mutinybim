@@ -136,6 +136,13 @@ thermal.runEnergyPlus(ctx, { hvacMode: "auto", stagedUnits: ["RTU-1"], writeback
   stage 2, a cooling call in a humid room runs both compressors at stage 2
   airflow, and stays in subcooling however warm the room is. When stage 1 has
   one too, stage 1 dries, and a call for stage 2 cooling ends the drying.
+- When the fan supplies a different amount of air during heating, set
+  `heatingAirflowCfm` in `PartBuilder.hvacRatings` or `heating_supply_cfm`
+  on the unit. Otherwise heating uses the rated supply. In the
+  `unit-operating-model` example, high cooling supplies 1,900 cfm and
+  heating supplies 1,800 cfm. Of that 1,800 cfm, 375 cfm comes from
+  outdoors (`heatingOutdoorAirCfm`). Check both flows on a heating call
+  in `thermal.unitOperatingModel`. Use `stagedUnits` to simulate them.
 - Everything comes from `thermal.unitOperatingModel`, and capacity from the
   unit's published tables. A missing differential, minimum time, stage delay,
   humidity setpoint or release, or economizer limit stops the run, and the

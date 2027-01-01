@@ -717,7 +717,8 @@ Each organization has its own settings. Owners always have full organization acc
 On hosted PostgreSQL, a database operator can designate another owner by
 adding an existing membership to `organization_co_owners` using the exact
 `team_id` and `user_id`. Both owners can configure roles and appoint admins.
-The primary owner remains the contact shown on invitations. This does not
+Either confirmed owner can set the primary owner shown on invitations
+under **Organizations → Organization owners**. Choosing a primary owner does not
 transfer models, change model access, or duplicate the membership. Only a
 database operator can revoke that designation. Deleting the matching row
 restores the underlying role and individual permissions. Removing a membership
@@ -2102,10 +2103,12 @@ checks do not certify that a PDF is safe or that its contents are correct.
 ## Hosted model creation and sharing
 
 **Company model rollout.** Apply the company models, company personal shares,
-company partner offers and company model recovery migrations in timestamp order before deploying
+company partner offers, company model recovery and company owner settings
+migrations in timestamp order before deploying
 the web server. They leave existing model ownership and grants untouched.
-SQLite installs the tables on open. The company’s primary owner holds the
-model slot. A company binding keeps the creator’s attribution and protects
+SQLite installs the tables on open. The original account in `teams.owner_id`
+holds the company’s storage and model slots. Changing the primary owner
+updates the directory and invitations without moving those resources. A company binding keeps the creator’s attribution and protects
 the company edit grant. Owners and admins manage shares from Organizations
 or Share. Membership alone never authorizes an independent copy.
 
@@ -2119,8 +2122,9 @@ ownership rules.
 
 **Legacy company recovery.** Under Organizations, open **Company recovery**
 or go to Share on an eligible project. Record the basis for company ownership.
-A second owner reviews it in My models and can approve or decline within
-seven days. The requester can cancel. One signer must be the primary owner.
+By default, a second owner reviews it in My models and can approve or decline
+within seven days. The requester can cancel. One signer must be the owner
+who holds the company’s model slots.
 Approval preserves the model ID, history and existing shares. The creator
 keeps member access and attribution. Company owners and admins control access.
 Verify the contractual basis before requesting or approving a transfer.
@@ -2128,12 +2132,28 @@ The audit retains the reason, actor IDs and timestamps even after deletion.
 
 Recovery applies only to projects created before 2027-01-01 03:43:27 UTC
 with a creation receipt and uninterrupted original edit grant to one company.
-The creator and both owners must have continuous memberships predating the
+The creator and participating owners must have continuous memberships predating the
 project and confirmed addresses on the same work domain. Common personal
 mail providers are excluded. The co-owner designation must already exist
 when the request starts. Prior transfers, fork records, incompatible grants,
 pending invitations or a full company quota can prevent recovery. Later
 shares and privately created projects still require the individual owner.
+
+**Direct recovery.** An operator can enroll a verified company by adding
+its team ID to `organization_owner_recovery_access`. Existing organizations
+start unenrolled. After enrollment, a confirmed owner can enable **Allow
+one eligible owner** under **Organizations → Organization owners**. An owner
+can revert to two-owner review. Admins and delegated managers cannot change
+these settings. Removing enrollment disables direct recovery and invalidates
+previous previews. Settings changes do not transfer projects.
+
+For enrolled companies with the setting enabled, **Share → Company recovery**
+offers a direct transfer with a recorded reason. Either eligible owner can act.
+The eligibility checks above still apply. Direct recovery excludes models
+held by another organization owner, previous declines and other owners’
+pending requests. If the acting owner already requested review, confirmation
+withdraws that exact request and records a separate direct transfer in one
+transaction. Audit records distinguish direct transfers from reviewed ones.
 
 The [model-access guide](../../docs/CONNECT-AN-AGENT.md#create-a-hosted-model-and-manage-company-access) covers creating a model from an empty account, checking company grants and removing a share. The hosted script uses the same creation receipts, quota and organization transactions as My models. It requires a confirmed account and personal approval of each change. The sealed script runner only prepares arguments.
 

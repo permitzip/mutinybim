@@ -270,7 +270,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.gravityTransferOf",
-    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
+    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; each support that carries more with live load left off another span of a continuous or cantilevered member; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
     topics: ["structural", "gravity", "load path", "reactions", "foundation reactions", "equilibrium", "schedule", "findings", "proposals", "verified", "geometric", "stale"],
     signature: "gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -1049,14 +1049,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.holeRules",
-    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
+    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "hole chart", "LVL", "PSL", "LSL", "glulam", "flange", "manufacturer"],
     signature: "holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void",
     example: kitExampleSource("wood-service-coordination"),
   },
   {
     name: "structural.catalogHoleRules",
-    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
+    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row's span limit goes with it, and so does the record it is from: once that record changes, no hole passes on the row until it is copied again. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
     topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "hole table", "hole chart", "manufacturer", "catalog", "services", "penetration", "coordination"],
     signature: "catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }",
     example: kitExampleSource("wood-product-catalog"),
@@ -1098,7 +1098,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.wallBracing",
-    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
+    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath?, wideRooms? [{ lines, areaSqFt }] }, each with its source (in SDC D0 to D2 lines may be 25 to 35 ft apart only for a single room of 900 sq ft at most, stated in wideRooms); stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
     topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
     signature: "wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string",
     example: kitExampleSource("residential-wall-bracing"),
@@ -1225,7 +1225,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "structural.checkWoodMember",
     summary: "Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in. Moment both ways with beam stability, shear, bearing at each support, deflection of spans and overhangs, notches, and net uplift that nothing holds. Give length_ft, supports with at_ft and bearing_length_in, values (sawn_lumber, lvl, psl, lsl, glulam or i_joist, each with its source), size, plies, loads with load_source, self_weight, top_edge, bottom_edge and the deflection limits. The editions are the project's confirmed Codes of Record. Something missing leaves it incomplete with no utilisation. Changes nothing.",
-    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
+    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "creep", "sustained_live_fraction", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
     signature: "checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo",
     example: kitExampleSource("residential-wood-load-path"),
   },
@@ -1562,9 +1562,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.unitOperatingModel",
-    summary: "Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. `cautions` names settings that together let the unit do something worth knowing, such as free cooling on damp air when the economizer has a dry bulb limit alone. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.",
+    summary: "Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). Heating modes use `heating_supply_cfm` when stated, otherwise rated supply. `heating_outdoor_cfm` sets the outdoor portion separately. `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. `cautions` names settings that together let the unit do something worth knowing, such as free cooling on damp air when the economizer has a dry bulb limit alone. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.",
     topics: ["thermal", "energyplus", "operating model", "operating modes", "control settings", "rooftop unit", "packaged unit", "two-stage", "stages", "stage-up delay", "minimum run time", "minimum off time", "thermostat differential", "dead band", "humidity setpoint", "dehumidification", "hot gas reheat", "subcooling", "economizer high limit", "night setback", "fan only", "sequence of operation", "missing settings", "BA-206"],
-    searchPhrases: ["what modes does the rooftop unit have", "what is missing from the unit's controls", "economizer opens on humid outdoor air", "compressor minimum on and off time", "does the unit agree with its sequence", "stage 2 delay", "which settings does the energy model use"],
+    searchPhrases: ["heating supply cfm", "how much air does the fan supply in heating", "what modes does the rooftop unit have", "what is missing from the unit's controls", "economizer opens on humid outdoor air", "compressor minimum on and off time", "does the unit agree with its sequence", "stage 2 delay", "which settings does the energy model use"],
     signature: "unitOperatingModel(ctx: ScriptContext, unit: string | { id: string }, run?: { indoorRelativeHumidity?: number }): UnitOperatingModel",
     example: kitExampleSource("unit-operating-model"),
   },
@@ -1634,9 +1634,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling has priority by default. For staged runs set the unit parameter `dehumidification_priority` to `humidity` to hold minimum outdoor air during eligible drying calls, or `economizer` for the default. Read `summary.stagedUnits.units[].dehumidificationPriority` for units with both subcooling and free cooling. A humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling has priority by default. For staged runs set the unit parameter `dehumidification_priority` to `humidity` to hold minimum outdoor air during eligible drying calls, or `economizer` for the default. Off schedule the damper closes. Drying stays off unless `urhsp` sets a night RH target, with the occupied setpoint-to-release difference. `dryoatmin` independently sets the outdoor temperature in °F below which drying stops at all hours. Supply these optional values via `sequence.addStarter` or use unit parameters `unoccupied_dehumidification_setpoint_rh_pct` and `dehumidification_outdoor_low_limit_f`. Read `summary.stagedUnits.units[].dehumidificationPriority` for units with both subcooling and free cooling. A humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
     topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "occupied hours", "operating schedule", "hours above humidity setpoint", "runEnergyPlus"],
-    searchPhrases: ["dehumidification_priority", "humidity priority", "economizer priority", "drying before free cooling", "does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
+    searchPhrases: ["overnight dehumidification", "unoccupied humidity", "urhsp", "dryoatmin", "dehumidification_priority", "humidity priority", "economizer priority", "drying before free cooling", "does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
     example: kitExampleSource("staged-unit-run"),
   },
@@ -3235,7 +3235,7 @@ export interface UnitAirStatesSummary {
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
-  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number; readonly lowFanOutdoorAirCfm?: number;
+  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly heatingAirflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number; readonly lowFanOutdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
   readonly economizer?: boolean; readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number;
 }
@@ -4555,6 +4555,7 @@ export interface GravityTransferInfo {
   readonly walls: readonly { readonly id: string; readonly carries: TransferForces; readonly pointLoads: number; readonly headers: readonly { readonly openingId: string; readonly span: Measure; readonly jambs: readonly [TransferForces, TransferForces] }[]; readonly packs: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces; readonly from: readonly string[]; readonly offset: Measure }[] }[];
   readonly trusses: readonly { readonly part: string; readonly mark: string; readonly bearings: readonly { readonly id: string; readonly on: string; readonly reaction: TransferForces }[] }[];
   readonly posts: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces }[];
+  readonly patterned: readonly { readonly kind: "wall" | "post" | "header" | "pack" | "foundation" | "handoff"; readonly id: string; readonly label: string; readonly heaviest: TransferForces }[];
   readonly foundations: readonly { readonly id: string; readonly reaction: TransferForces; readonly from: readonly string[] }[];
   readonly handedOff: readonly { readonly id: string; readonly load: TransferForces; readonly from: readonly string[] }[];
   readonly missing: readonly { readonly from: string; readonly why: string; readonly load: TransferForces }[];
@@ -5172,6 +5173,8 @@ export interface WallBracingSpec {
     readonly veneer: { readonly kind: "none" | "first_story" | "above"; readonly source: string };
     readonly dead?: { readonly wallPsf: number; readonly roofPsf: number; readonly source: string };
     readonly upliftPath?: { readonly text: string; readonly source: string };
+    /** SDC D0 to D2: a room of 900 sq ft at most whose two lines are 25 to 35 ft apart. */
+    readonly wideRooms?: readonly { readonly lines: readonly [string, string]; readonly areaSqFt: number; readonly source: string }[];
   };
   readonly stories: readonly { readonly level: string; readonly supports: "roof" | "roof_1_floor" | "roof_2_floors"; readonly heightFt: number; readonly eaveToRidgeFt: number; readonly source: string }[];
   readonly lines: readonly {
@@ -6415,12 +6418,17 @@ export interface BranchCheckoutSpec { readonly target: string }
  * a choice among several, or uses personal ownership with no memberships. For company ownership
  * choose an organization (optional with one membership). Company members have edit access.
  * A personal model can have both organization and grant to share it, or neither for private access.
+ * Use linkedProjects on "new" to check each project host and optionally filter by exact source projectId.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
  * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
- * recoveryStatus on Main for the original ownerId, organization and permitted actions. Recovery
- * needs two distinct confirmed organization owners including the primary owner within seven days.
- * Requesting or approving attests authority to recover the company work. Admins cannot sign.
+ * recoveryStatus on Main for the original ownerId, organization and permitted actions. On "new"
+ * use ownerSettings with a confirmed owner ID and previousVersion from the organization’s
+ * settingsVersion in status. Direct owner recovery requires operator support and company opt-in.
+ * With canRecover, use recoverCompany on Main with the current settingsVersion and any requestId
+ * as previousRequest. Personal approval transfers control immediately and withdraws your own
+ * pending request. For requestRecovery two owners, including the custodian, act within seven days.
+ * Each recovery attests authority to recover the company work. Admins cannot sign.
  * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
  * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
@@ -6430,6 +6438,7 @@ export interface BranchCheckoutSpec { readonly target: string }
  * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
+  | { action: "linkedProjects"; projectId?: string; page?: number }
   | { action: "inbox" }
   | { action: "forkRequests" }
   | { action: "outgoing" }
@@ -6446,6 +6455,8 @@ export type ModelAccessRequest =
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "companyStatus" }
+  | { action: "ownerSettings"; organization: string; primaryOwnerId: string; ownerRecovery: boolean; previousVersion: string }
+  | { action: "recoverCompany"; organization: string; ownerId: string; reason: string; settingsVersion: string; previousRequest?: string }
   | { action: "recoveryStatus" }
   | { action: "requestRecovery"; organization: string; ownerId: string; reason: string }
   | { action: "decideRecovery"; organization: string; requestId: string; decision: "approve" | "decline" | "cancel" }
@@ -6641,6 +6652,7 @@ export interface BranchCoordinationFilter { readonly sinceSeq?: number; readonly
 export interface BranchCoordinationPolicySpec { readonly assignments?: CoordinationPermissionMode; readonly dependencies?: CoordinationPermissionMode; readonly questionProposals?: CoordinationPermissionMode; readonly allowInferredNotices?: boolean }
 export interface BranchClaimWorkSpec { readonly assignmentId?: string; readonly summary: string; readonly scope: CoordinationScope; readonly role?: CoordinationAssignmentRole; readonly status?: CoordinationAssignmentStatus }
 export interface BranchReleaseWorkSpec { readonly assignmentId: string; readonly status?: "paused" | "completed" | "released" }
+/** Use dependencyId only on the branch that recorded the assumption. */
 export interface BranchDependOnSpec { readonly dependencyId?: string; readonly assignmentId?: string; readonly elementId: string; readonly fields?: readonly string[]; readonly sourceBranchId?: string; readonly dependentElementIds?: readonly string[]; readonly assumption: string }
 export interface BranchRemoveDependencySpec { readonly dependencyId: string }
 export interface BranchAcknowledgeNoticesSpec { readonly upToSeq: number; readonly branchId?: string }
@@ -19556,6 +19568,13 @@ export interface WetCasesSpec {
   readonly snapshotDigest?: string;
 }
 
+export interface WetSystemsSpec {
+  /** Each system once, in the order to answer. */
+  readonly systemIds: readonly string[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
 export type WetCaseRow = { readonly label: string; readonly refused: string } | {
   readonly label: string;
   readonly report: WetTreeReport;
@@ -19579,6 +19598,17 @@ export interface WetCasesReport {
   readonly snapshotDigest: string;
   /** The model as it is, then each case in order. */
   readonly rows: readonly WetCaseRow[];
+}
+
+/** Each system's own study. There is no total: the systems may or may not share a supply. */
+export interface WetSystemsReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly snapshotDigest: string;
+  readonly rows: readonly (
+    | { readonly systemId: string; readonly report: WetTreeReport; readonly refused?: undefined }
+    | { readonly systemId: string; readonly refused: string; readonly report?: undefined }
+  )[];
 }
 
 export interface IndirectWasteReviewSpec {
@@ -30892,6 +30922,7 @@ export interface UnitOperatingMode {
 /** The purpose code of the control point that holds the setting. */
 export type UnitControlId =
   | "cooling.differential" | "heating.differential" | "cooling.minimum_on" | "cooling.minimum_off" | "space.humidity_setpoint" | "space.humidity_release"
+  | "space.unoccupied_humidity_setpoint" | "dehumidification.outdoor_low_limit"
   | "economizer.high_limit" | "economizer.high_limit_enthalpy" | "economizer.compressor_delay" | "unit.unoccupied_heating_setpoint" | "unit.unoccupied_cooling_setpoint"
   | \`\${"cooling" | "heating"}.stage_\${number}_\${"delay" | "differential"}\`;
 /** \`text\` is the value as it prints: "72 °F", "60% RH", "120 s". */
@@ -30978,6 +31009,7 @@ export interface CompiledStagedUnit {
   readonly scheduled: boolean;
   readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
+  readonly unoccupiedHumiditySetpointPct?: number;
   /** Which call wins when the unit can both economize and subcool. Absent if those calls cannot compete. */
   readonly dehumidificationPriority?: "humidity" | "economizer";
   readonly outdoorAirNeedM3PerS: number | null;

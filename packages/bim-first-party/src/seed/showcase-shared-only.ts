@@ -42,6 +42,9 @@ export function showcaseSharedOnlySheet(m: ModelState): Command[] {
         { runs: [{ text: `${notes}. A script that reads the decisions can count them with documents.audienceWithheld. It never sees their text.` }] },
         { runs: [{ text: "" }] },
         { runs: [{ text: "Run the shared-only-draft example to draft for an outside reader. Its report lists public notes by page. For the next page pass next as start. The private-note count covers all decisions." }] },
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "WRITING A PRIVATE NOTE", bold: true }] },
+        { runs: [{ text: "If a shared-view script writes a private note, the preview warns that saving it may require owner access. Leave optional internal notes out of the script. Keep confidential text out of public notes." }] },
       ],
     },
   ];

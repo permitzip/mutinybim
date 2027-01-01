@@ -5,7 +5,7 @@ import {
 } from "../parts";
 import { linksOf } from "../routing/geometry";
 import type { ModelState, ParamValue, PartInstance } from "../types";
-import { FormulaError } from "./formula";
+import { FormulaError, unlessFormulaFails } from "./formula";
 
 const MOVE_TOLERANCE_MM = 0.5;
 const DETAIL_MAX = 12;
@@ -21,7 +21,9 @@ function strandedFromPorts(part: PartInstance, was: Ports, now: Ports): { readon
     const a = was.get(connectorId);
     const b = now.get(connectorId);
     if (!b) return { connectorId, reason: `${name} has a run connected to ${a?.label ?? connectorId}, which the new definition removes` };
-    if (a && Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]) > MOVE_TOLERANCE_MM) {
+    // A place with no answer, before or after, hasn't moved as far as anyone can tell: the check of the edit's result says which part has none.
+    const moved = a && unlessFormulaFails(() => Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]));
+    if (moved && moved > MOVE_TOLERANCE_MM) {
       return { connectorId, reason: `${name} has a run connected to ${b.label}, which the new definition moves` };
     }
     if (a && (a.domain !== b.domain || a.shape !== b.shape)) {

@@ -156,10 +156,15 @@ the same host. These use synthetic BIM and native solvers. Start with a
 48-minute morning EnergyPlus replay and a three-minute core-grid exchange.
 The second command runs twelve coupled minutes from both 05:30 and midnight.
 The optional 48-minute core-grid run checks every VAV interval and playback time.
-The last two commands run the independent cavity and round jet, both wall
+The last three commands run the independent cavity and round jet, both wall
 grids, the halved timestep and private field checks. The one-minute
 open-door case and its closed control each need four frames. The
 three-minute test needs twelve frames through opening and closure.
+The full test repeats the same case over 48 consecutive minutes. It checks
+each sensitivity channel and HVAC balance, the matching substep counts on
+both meshes, twice that count on the final run and the 48 private frames.
+Allow a dedicated host up to 725 minutes. Run one study at a time.
+A refusal or timeout supplies no qualified field.
 
 ```sh
 RUN_ENERGYPLUS=1 node --import tsx --test tools/room-cfd/advanced-room.test.mjs
@@ -167,6 +172,7 @@ RUN_LONG_ROOM=1 node --import tsx --test --test-name-pattern 'couple 12 VAV' too
 RUN_EXTENDED_ROOM=1 node --import tsx --test --test-name-pattern 'couple 48 VAV' tools/room-cfd/advanced-room.test.mjs
 RUN_ADVANCED_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'independent references' tools/room-cfd/advanced-room.test.mjs
 RUN_LONG_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'qualify the daylight transient' tools/room-cfd/advanced-room.test.mjs
+RUN_FULL_ROOM_QUALIFICATION=1 node --import tsx --test --test-name-pattern 'qualify the daylight transient' tools/room-cfd/advanced-room.test.mjs
 ```
 
 A core-grid run or an EnergyPlus replay alone cannot qualify a study.
@@ -198,6 +204,9 @@ removes job directories after worker exit, including cancellation. A
 forced shutdown of the host itself may prevent cleanup. Check access with
 authorized, unrelated and revoked accounts on the deployment. Verify an
 operator can decline, cancel, discard and publish on a disposable copy.
+
+For a physical check, [compare the reviewed room against independent
+measurements](room-observations.md). Keep field data on the authorized host.
 
 ### Decide whether the result is useful
 

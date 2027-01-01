@@ -18,7 +18,6 @@ export {
   MAX_LINKED_FOOTPRINT_POINTS,
   ScriptReadError,
   globMatch,
-  sliceModel,
   sliceAsModel,
   sliceReader,
   type LinkedPointSample,
@@ -43,7 +42,6 @@ export {
   type SliceSavedVersionGuard,
   type SliceSavedVersionGuardReason,
   type SliceBranchProposal,
-  type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
   type IssuedAgainRow,
@@ -57,6 +55,7 @@ export {
   type ScriptRiskTrend,
   type ScriptSavedVersion,
 } from "./slice";
+export { sliceModel, type SliceModelOptions } from "./slice-model";
 export * from "./output";
 export * from "./branch-coordination";
 export * from "./consequences";
@@ -740,7 +739,7 @@ export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";
 export { reconciliationReport } from "./reconciliation-report";
 export { reconciliationModelId, reconciliationSelection, reconciliationScriptRef, reconciliationValuesSchema, type ReconciliationRequest, type ReconciliationCall } from "./reconciliation";
-export { modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
+export { modelAccessScope, modelAccessScriptRef, modelAccessIdSchema, modelAccessRequestSchema, type ModelAccessRequest, type ModelAccessCall } from "./kit-branches";
 export type { ClassificationCodeRead, ClassificationRead } from "./kit-classification";
 export { branches, MAIN_CANNOT_APPROVE_MERGE_SCRIPT_ERROR, MERGE_INTO_MAIN_SCRIPT_ERROR, type OwnRevision, type BranchUndoSpec, type BranchApprovalsSpec, type BranchReviewRulesSpec, type BranchApproveMergeSpec, type BranchReverseMergeSpec, type BranchDiscardSpec, type BranchCheckoutSpec, type BranchCloseSpec, type BranchReopenSpec, type BranchCreateSpec, type BranchMergeIntoSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution, type BranchRebaseSpec, type CompareToBaseSpec, type CompareToBaseMetricsSpec, type CompareToBaseMetricsResult, type CompareToBaseOptionMetricsReview, type CompareToBaseOptionNote, type CompareToBaseOptionReview, type CompareToBaseReviewResult, type CompareToBaseRequirement, type CompareToBaseAssumption, type CompareToBaseRole, type SavedVersionGuardSpec } from "./kit-branches";
 export * from "./self-clash";
@@ -749,7 +748,7 @@ export * from "./sheet-values-check";
 export * from "./lint";
 export { sheetNameWarnings, sheetReadsWarnings, type SheetCheckWarning } from "./sheet-check";
 export * from "./preflight";
-export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx";
+export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx-guard";
 export * from "./reference";
 export * from "./discovery";
 export * from "./recipe-catalog";

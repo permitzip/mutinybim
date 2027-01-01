@@ -39,6 +39,14 @@ describe('Pressurization section: a unit with two air streams', () => {
     expect(errors).not.toHaveBeenCalled()
   })
 
+  it('keeps the stated intake when the exhaust rating is blank', () => {
+    openBuilding({ outdoor_air_cfm: 730 })
+    const lines = screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(lines).toContain('HRU-1Outdoor air+730')
+    expect(screen.getByText('HRU-1 has no exhaust airflow (exhaust_cfm). Type it in Properties.')).toBeTruthy()
+    expect(errors).not.toHaveBeenCalled()
+  })
+
   it('says what is missing for each blank stream', () => {
     openBuilding({})
     expect(screen.getAllByText(/^HRU-1 has no (outdoor|exhaust) airflow \(\w+\)\. Type it in Properties\.$/)).toHaveLength(2)
