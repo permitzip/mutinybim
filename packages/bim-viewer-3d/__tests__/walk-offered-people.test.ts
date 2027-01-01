@@ -181,6 +181,20 @@ it("is whom they chose while the host is still asked about them, and nobody the 
   walk.end();
 });
 
+it("shows one low-poly worker and its own gloves if a host offers the same id", () => {
+  setDeviceTierOverrideForTests("standard");
+  const { offered, avatars, list, asked } = people();
+  const id = "low-poly.man";
+  list([id]);
+  offered.choices = () => [{ id, name: "Another figure" }];
+  offered.hands = () => ({ hand: "#ff0000", finish: "skin" });
+  avatars.wear(id);
+  expect(avatars.choices().filter((choice) => choice.id === id)).toEqual([{ id, name: LOW_POLY_LOOKS[id]?.name }]);
+  expect(avatars.hands()).toBeNull();
+  expect(avatars.wardrobe.wearable(id)).toBeNull();
+  expect(asked.size).toBe(0);
+});
+
 it("shows a low-poly worker at once, whatever the host is still asked", () => {
   const at = people(), walk = walkBehind(at);
   at.offered.awaits = () => true;

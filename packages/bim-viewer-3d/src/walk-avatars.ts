@@ -160,6 +160,7 @@ export class Wardrobe {
   handsOf(typeId: string | undefined): HandColors | null {
     if (typeId === undefined || typeId === PLAIN_PERSON || this.plainHere(typeId)) return null;
     const definition = this.host.definition(typeId) ?? builtinPartType(typeId)?.definition;
+    if (!definition && isLowPoly(typeId)) return null;
     const hands = definition ? avatarOf(definition)?.hands : this.host.offered?.()?.hands?.(typeId);
     const color = (ref: string | undefined) => {
       const of = (definition ? partMaterial(definition, ref) : materialOf(ref))?.color;
@@ -203,7 +204,8 @@ export class Wardrobe {
   choices(): AvatarChoice[] {
     // The model's own types come last, so they win over another with the same id.
     const all = new Map([...builtinPartTypes().map(({ id, definition }) => [id, definition] as const), ...this.host.types()]);
-    const out: AvatarChoice[] = [...this.host.offered?.()?.choices() ?? []].filter(({ id }) => !all.has(id));
+    // Match wearable(): a model or built-in type wins, then a low-poly worker, then the host's offer.
+    const out: AvatarChoice[] = [...this.host.offered?.()?.choices() ?? []].filter(({ id }) => !all.has(id) && !isLowPoly(id));
     for (const [id, { name }] of Object.entries(LOW_POLY_LOOKS)) if (!all.has(id)) out.push({ id, name });
     for (const [id, definition] of all) {
       if (!avatarOf(definition)) continue;
