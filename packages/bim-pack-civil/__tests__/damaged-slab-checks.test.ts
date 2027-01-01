@@ -362,9 +362,9 @@ function outcome(model: ModelState, checks = true): { readonly found: string; re
 }
 /** How a damaged file stored a slab's outline. */
 const DAMAGE = { "one corner lost": (ring: readonly Vec2[]) => [...ring.slice(0, 3), {}], "two corners": (ring: readonly Vec2[]) => ring.slice(0, 2), "an empty list": () => [] };
-const damagedAs = (model: ModelState, id: string, how: keyof typeof DAMAGE) => store(model, id, (el) => {
+const damagedAs = (model: ModelState, id: string, how: keyof typeof DAMAGE, slope?: object) => store(model, id, (el) => {
   const outline = DAMAGE[how](el.outline);
-  return { outline, placement: { ...el.placement, outline } };
+  return { outline, placement: { ...el.placement, outline, ...(slope ? { slope } : {}) } };
 });
 
 const EVERY = "FAR, impervious, open space, parking, loading, ADA, setback, easement, check: total, check: ADA, check: loading, check: setback, check: easement";
@@ -480,9 +480,20 @@ it.each<[string, () => ModelState]>([
   ["only a slab too small to count may be a roof", () => damagedAs(smallLot(LOW, slab("wing", [12_000, 0], [22_000, 5_000]), slab("bit", [2_000, 1_000], [2_250, 1_250], { offsetMm: 4_000 })), "low", "one corner lost")],
   ["the raised slab is too small to ever be a roof", () => damagedAs(smallLot(FLOOR, slab("bit", [2_000, 1_000], [2_310, 1_310], { offsetMm: 4_000 }), slab("wing", [12_000, 0], [22_000, 5_000])), "floor", "an empty list")],
   ["the damaged slab's level is gone and nothing shows a use", () => store(damagedAs(smallLot(FLOOR, slab("other", [12_000, 0], [22_000, 5_000])), "other", "an empty list"), "other", (el) => ({ partition: undefined, placement: { ...el.placement, levelId: "gone" } }))],
+  ["the damaged slab's slope brings it too near the slab above", () => damagedAs(smallLot(FLOOR, slab("above", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), slab("under", [0, 0], [10_000, 5_000], { offsetMm: 2_900 })), "under", "two corners", { directionDeg: 0, rise: 0.1 })],
   ["a space can't be read and the damaged slab is at the same height", () => withBounds(damagedAs(smallLot(FLOOR, slab("other", [12_000, 0], [22_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command), "other", "an empty list"), "sp", null as never)],
 ])("keeps what the floors break when %s", (_, make) => {
   expect(outcome(make(), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
+});
+
+const spaceOn = (min: Pt, max: Pt) => ({ type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box(min, max) }] }) as Command;
+it("keeps the floor area failure when the only space below is too small to show a use", () => {
+  const lot = smallLot(LOW, ABOVE, slab("wing", [12_000, 0], [22_000, 5_000]), spaceOn([0, 0], [310, 310]));
+  expect(outcome(damagedAs(lot, "low", "an empty list"), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
+});
+it("keeps the floor area failure when a wall stands on the only readable slab and a space can't be read", () => {
+  const lot = smallLot(LOW, slab("above", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), wall("w", { x: 1_000, y: 2_000 }, { x: 9_000, y: 2_000 }, 3_000, 4_000), spaceOn([0, 0], [3_000, 3_000]));
+  expect(outcome(withBounds(damagedAs(lot, "low", "an empty list"), "sp", null as never), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
 });
 
 it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no floor area limit when the slab below slopes, is in use and has %s", (how) => {
