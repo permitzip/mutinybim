@@ -24,6 +24,7 @@ import { connectorDomainOf } from "./rules";
 import { planDistanceToRun, runsNear } from "./run-index";
 import { gripRoutesDomain } from "./commands";
 import { RUN_DOMAINS, type MepSystem, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
+import { pipeTurnAngles } from "./pipe/turn-angles";
 import { serviceBranchesFrom } from "./service-branch";
 import { runHeightIssue, runHeightSchema } from "./run-height";
 import { partLabelOf, runLabel } from "./validate";
@@ -115,6 +116,8 @@ export interface ConnectIntoSourcePlan {
   readonly slope: { readonly ratio: number } | null;
   /** A flexible length at the source, when the system allows one; null otherwise. */
   readonly flex: { readonly lengthMm: number } | null;
+  /** How it gets there when no elbow makes the direct turn ("1'-0" up and over, into its top"); absent when the direct way was built. */
+  readonly round?: string;
   /** The commands that build this source's connection (they run inside the plan's one batch). */
   readonly commands: readonly Command[];
 }
@@ -254,7 +257,30 @@ type PlanPoint = Vec2 & { elevationMm?: number };
 /** One way to join the end to the run: the commands, run in order as one step. */
 interface Attempt {
   readonly commands: (model: ModelState) => readonly Command[] | null;
+  /** Set when the elbows can't make the direct turn and this way goes round it: how, in words. */
+  readonly round?: string;
+  /** This way turns back 180°, for an end that faces away from where it has to go. */
+  readonly back?: true;
 }
+
+/** How far a pipe steps up or down to turn in plan through two 90° elbows, and the most sequences of elbows tried in plan. */
+const STEP_HEIGHTS_MM = [0.5 * FT, FT, 1.5 * FT, 2 * FT, 3 * FT] as const;
+const MAX_ELBOW_SEQUENCES = 6;
+/** The angle a fitting may be off the turn it makes, as the router allows. */
+const TURN_TOLERANCE_DEG = 0.5;
+
+/** Two or three of `angles` that add up to `turnDeg`, the fewest elbows first. */
+function elbowsAddingTo(turnDeg: number, angles: readonly number[]): readonly (readonly number[])[] {
+  const is = (sum: number) => Math.abs(sum - turnDeg) <= TURN_TOLERANCE_DEG;
+  const two = angles.flatMap((a) => angles.filter((b) => is(a + b)).map((b) => [a, b]));
+  const three = angles.flatMap((a) => angles.flatMap((b) => angles.filter((c) => is(a + b + c)).map((c) => [a, b, c])));
+  return [...two, ...three].slice(0, MAX_ELBOW_SEQUENCES);
+}
+
+const turned = (v: Vec2, deg: number): Vec2 => {
+  const t = (deg * Math.PI) / 180;
+  return { x: v.x * Math.cos(t) - v.y * Math.sin(t), y: v.x * Math.sin(t) + v.y * Math.cos(t) };
+};
 
 function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefix: string, explicitPumped?: boolean, drawn?: readonly ConnectIntoPoint[]): Attempt[] {
   const elements = model.elements;
@@ -300,10 +326,51 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     ];
   };
 
+  /**
+   * The ways to an upright run at `H` from an end that faces neither at it nor square to it: carry on until one of the
+   * elbows points at the run, or step up or down and turn there, where two 90° elbows head any way in plan.
+   */
+  const towardsRiser = (H: Vec2): Attempt[] => {
+    const to = { x: H.x - P.x, y: H.y - P.y };
+    if (!elbowAngles || unmadeTurn(to) === null) return [];
+    const ahead = to.x * d.x + to.y * d.y;
+    const aside = Math.abs(to.x * d.y - to.y * d.x);
+    const out: Attempt[] = [];
+    for (const a of elbowAngles) {
+      const leg = ahead - aside / Math.tan((a * Math.PI) / 180);
+      if (leg < minStraight) continue;
+      out.push(round(`one ${a}° elbow where it points at the run`, route([{ x: r3(P.x + d.x * leg), y: r3(P.y + d.y * leg) }, H])));
+    }
+    for (const sign of gravity ? [-1] : [1, -1]) {
+      for (const h of STEP_HEIGHTS_MM) {
+        const reach = Math.max(2 * minStraight, h);
+        const turn = { x: r3(P.x + d.x * reach), y: r3(P.y + d.y * reach), elevationMm: r3(P.z + sign * h) };
+        const how = `${lengthText(h, units)} ${sign > 0 ? "up" : "down"}, then over`;
+        // Straight to it where that is a heading pipe runs at, else square, by way of a corner.
+        const corners = orthoCorners(turn, H).filter((c) => Math.hypot(c.x - turn.x, c.y - turn.y) >= minStraight && Math.hypot(c.x - H.x, c.y - H.y) >= minStraight);
+        for (const points of [[turn, H], ...corners.map((c) => [turn, c, H])]) out.push(round(how, route(points)));
+      }
+    }
+    return out;
+  };
+
   const off = (q: Vec2, at: Vec2) => Math.hypot(q.x - at.x, q.y - at.y);
   const tol = model.settings.connectorToleranceMm;
   // Vertical sources have no inherited route height. Their first specified height sets the initial turn.
   const firstHeight = drawn?.find((p) => p.elevationMm !== undefined)?.elevationMm;
+  /**
+   * The turn in plan from the way the end faces to `heading`, left positive, when this pipe's elbows don't make it.
+   * Null when they do, or for a run whose elbows are made to any angle.
+   */
+  const elbowAngles = trunk.domain === "pipe" && size.shape === "pipe" ? pipeTurnAngles(routeSystem.systemKind, size) : null;
+  const unmadeTurn = (heading: Vec2): number | null => {
+    if (!elbowAngles) return null;
+    const turn = (Math.atan2(d.x * heading.y - d.y * heading.x, d.x * heading.x + d.y * heading.y) * 180) / Math.PI;
+    return Math.abs(turn) <= TURN_TOLERANCE_DEG || elbowAngles.some((a) => Math.abs(Math.abs(turn) - a) <= TURN_TOLERANCE_DEG) ? null : turn;
+  };
+  const units = unitSystemOf(model);
+  const round = (how: string, attempt: Attempt): Attempt => ({ ...attempt, round: how });
+
   // An upright run (a stack): the branch leaves it level, towards the end.
   if (L < 1) {
     const H = { x: r3(trunk.start.x), y: r3(trunk.start.y) };
@@ -352,7 +419,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
         ways.push({ commands: () => [{ type: "drag_run", ...exactDrag(), elementId: own.id, grip: port, delta: { x: r3(-d.x * back), y: r3(-d.y * back), z: r3(-d.z * back) } }, ...(route([H]).commands(model) ?? [])] });
       }
     }
-    return [...ways, route([P1, c1, H]), route([P1, c2, H])];
+    return [...ways, route([P1, c1, H]), route([P1, c2, H]), ...towardsRiser(H)];
   }
 
   const u = { x: (trunk.end.x - trunk.start.x) / L, y: (trunk.end.y - trunk.start.y) / L };
@@ -467,6 +534,85 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
       commands: () => [{ ...base, riseStyle: "45" as const, points: [{ ...q, elevationMm: r3(zT) }, ...points] }],
     }));
 
+  /**
+   * The ways onto a level or sloped run when its elbows don't make the turn onto it. In plan: elbows that add up to
+   * the turn. Otherwise over it (or under it): two 90° elbows that step up head any way in plan, and the pipe comes down
+   * into the run's top. A drain keeps to its plan turns: it can't climb, and its own drop is tried before this.
+   */
+  const roundTheTurn = (H: Vec2): Attempt[] => {
+    const e = { x: H.x - P1.x, y: H.y - P1.y };
+    const turn = unmadeTurn(e);
+    if (turn === null || !elbowAngles) return [];
+    const ways: Attempt[] = [];
+    for (const sequence of elbowsAddingTo(Math.abs(turn), elbowAngles)) {
+      for (const k of [1, 2]) {
+        let at: Vec2 = { x: P.x, y: P.y };
+        let heading: Vec2 = { x: d.x, y: d.y };
+        const points: Vec2[] = [];
+        for (const a of sequence) {
+          at = { x: r3(at.x + heading.x * clear * k), y: r3(at.y + heading.y * clear * k) };
+          points.push(at);
+          heading = turned(heading, Math.sign(turn) * a);
+        }
+        const last = onTrunk(at);
+        // Past the run already, or held back from its end: this sequence doesn't arrive square.
+        const leg = off(at, last.at);
+        if (leg < minStraight || Math.abs((last.at.x - at.x) * heading.y - (last.at.y - at.y) * heading.x) > 1 || (last.at.x - at.x) * heading.x + (last.at.y - at.y) * heading.y <= 0) continue;
+        ways.push(...levelWays([...points, last.at], last.z, [points[points.length - 1] ?? at]).map((way) => round(`${sequence.map((a) => `${a}°`).join(" and ")} elbows in plan`, way)));
+      }
+    }
+    if (gravity || Math.abs(trunk.end.z - trunk.start.z) > 1) return ways;
+    for (const face of ["top", "bottom"] as const) {
+      const sign = face === "top" ? 1 : -1;
+      const faceZ = trunk.start.z + sign * hostHalfHeight(trunk.size);
+      for (const h of STEP_HEIGHTS_MM) {
+        const reach = Math.max(clear, h);
+        const turnAt = { x: r3(P.x + d.x * reach), y: r3(P.y + d.y * reach) };
+        const over = r3((face === "top" ? Math.max(P.z, faceZ) : Math.min(P.z, faceZ)) + sign * h);
+        const { at } = onTrunk(turnAt);
+        if (off(turnAt, at) < clear) continue;
+        ways.push(round(`${lengthText(Math.abs(over - P.z), units)} ${face === "top" ? "up and over, into its top" : "down and under, into its bottom"}`, {
+          commands: () => [{ ...base, to: { kind: "run_branch", segmentId: trunk.id, face }, points: [{ ...turnAt, elevationMm: over }, at], elevationMm: r3(P.z) }],
+        }));
+      }
+    }
+    return ways;
+  };
+
+  /**
+   * The ways back for an end the run lies behind: out, across, and back into the run's side, every turn a 90°
+   * elbow (there is no 180° one). The run passes square to the end's facing, or along it.
+   */
+  const turnBack = (): Attempt[] => {
+    if (trunk.domain !== "pipe") return [];
+    const n = { x: -d.y, y: d.x };
+    const stations = [onTrunk(P), onTrunk({ x: trunk.start.x, y: trunk.start.y }), onTrunk({ x: trunk.end.x, y: trunk.end.y })];
+    const ways: Attempt[] = [];
+    const seen = new Set<string>();
+    for (const { at: T, z } of stations) {
+      const behind = (P.x - T.x) * d.x + (P.y - T.y) * d.y;
+      if (behind < -minStraight) continue;
+      for (const reach of [clear, 2 * clear]) {
+        const out1 = { x: r3(P.x + d.x * reach), y: r3(P.y + d.y * reach) };
+        const aside = (T.x - out1.x) * n.x + (T.y - out1.y) * n.y;
+        const along = Math.abs(u.x * d.x + u.y * d.y) > 0.999;
+        // Along the run: pass beside it, on either side, and turn into it. Square to it: one crossing, then back.
+        for (const w of along ? [aside - 2 * clear, aside + 2 * clear] : [aside]) {
+          const over = { x: r3(out1.x + n.x * w), y: r3(out1.y + n.y * w) };
+          const k = (T.x - over.x) * d.x + (T.y - over.y) * d.y;
+          const level = { x: r3(over.x + d.x * k), y: r3(over.y + d.y * k) };
+          const points = along ? [out1, over, level, T] : [out1, over, T];
+          if (points.some((p, i) => i > 0 && off(p, points[i - 1] ?? p) < minStraight) || k > -minStraight) continue;
+          const key = JSON.stringify(points);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          ways.push(...levelWays(points, z, [out1, over]).map((way): Attempt => ({ ...round("turned back with 90° elbows", way), back: true })));
+        }
+      }
+    }
+    return ways;
+  };
+
   // Sideways: straight out of the end, then square into the run's side at its height there.
   const P1 = { x: r3(P.x + d.x * clear), y: r3(P.y + d.y * clear) };
   const straight = onTrunk(P);
@@ -530,6 +676,7 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     const P2 = { x: r3(P1.x + u.x * clear * 2), y: r3(P1.y + u.y * clear * 2) };
     const { at: H, z } = onTrunk(P2);
     out.push(...levelWays([P1, P2, H], z, [P1, P2]));
+    out.push(...turnBack());
     return out;
   }
   const { at: H, z } = onTrunk(P1);
@@ -568,6 +715,8 @@ function attemptsFor(model: ModelState, end: SourceEnd, trunk: RunSegment, prefi
     return [refused(`${end.label} sits over the ${runLabel(elements, trunk)} at its height, with no room to drop into it. Place it higher, or route the run below it`)];
   }
   out.push(...levelWays([P1, H], z, [P1]));
+  out.push(...roundTheTurn(H));
+  out.push(...turnBack());
   return out;
 }
 
@@ -789,6 +938,9 @@ function planWith(model: ModelState, request: ConnectInto, exec: Execute): { rea
       return;
     }
     let why: string | null = null;
+    let whyNotRound: string | null = null;
+    /** Why no way of turning back fit, for an end the run lies behind. */
+    let whyNotBack: string | null = null;
     for (const run of runs) {
       for (const attempt of attemptsFor(chain.current, end, run, prefix, request.pumped, request.points?.map((p) => ({ ...p, x: r3(p.x), y: r3(p.y) })))) {
         let commands: readonly Command[] | null;
@@ -796,6 +948,8 @@ function planWith(model: ModelState, request: ConnectInto, exec: Execute): { rea
           commands = attempt.commands(chain.current);
         } catch (err) {
           if (!(err instanceof KernelError)) throw err;
+          if (attempt.back) whyNotBack ??= err.message;
+          else if (attempt.round) whyNotRound ??= err.message;
           why ??= err.message;
           continue;
         }
@@ -803,17 +957,21 @@ function planWith(model: ModelState, request: ConnectInto, exec: Execute): { rea
         if (!only) continue;
         const r = chain.attempt(more.length === 0 ? only : batchOf([only, ...more]));
         if (!r.ok) {
+          if (attempt.back) whyNotBack ??= r.error.message;
+          else if (attempt.round) whyNotRound ??= r.error.message;
           why ??= r.error.message;
           continue;
         }
-        sources.push({ source, intoRunId: run.id, ...described(chain.current, prefix), commands: [only, ...more] });
+        sources.push({ source, intoRunId: run.id, ...described(chain.current, prefix), ...(attempt.round ? { round: attempt.round } : {}), commands: [only, ...more] });
         steps.push(only, ...more);
         return;
       }
     }
     const first = runs[0];
     const uphill = first && !request.points ? uphillRefusal(chain.current, end, first, request.pumped) : null;
-    const reason = uphill ?? why ?? (request.points ? "the drawn path doesn't reach it. Draw the points from the end towards the run" : "no way in fits where it sits (square into its side, with a drop, or into its top). Route the branch from the run by hand");
+    const both = why !== null && whyNotRound !== null && whyNotRound !== why ? `${why}. Going round that turn doesn't fit either: ${whyNotRound}` : why;
+    const turned180 = whyNotBack === null ? null : `the run lies behind the way it faces, and no turn back with 90° elbows fits (${whyNotBack}). Leave room to each side of it and past its end, or give the points`;
+    const reason = uphill ?? turned180 ?? both ?? (request.points ? "the drawn path doesn't reach it. Draw the points from the end towards the run" : "no way in fits where it sits (square into its side, with a drop, or into its top). Route the branch from the run by hand");
     sources.push({ source, refused: `${end.label} can't join ${first ? `the ${runLabel(chain.current.elements, first)}` : "a run"}: ${reason}` });
   });
   return { plan: { sources, commands: steps.length > 0 ? [batchOf(steps)] : [] }, chain };
@@ -907,5 +1065,5 @@ export const physicalConnect: ConnectFace = (model, ref, source, newId) => {
   if (isConnectIntoRefusal(answer)) return { ok: false, reason: answer.refused };
   const end = sourceEnd(elements, from[0] ?? { elementId: ref.elementId, port });
   const who = typeof end === "string" || "missing" in end ? ref.elementId : end.label;
-  return { ok: true, commands: [{ type: "connect_into", from, into: seg.id, idPrefix: newId }], labels: [`Connect ${who} into the ${runLabel(elements, seg)}`] };
+  return { ok: true, commands: [{ type: "connect_into", from, into: seg.id, idPrefix: newId }], labels: [`Connect ${who} into the ${runLabel(elements, seg)}${answer.round ? ` (${answer.round})` : ""}`] };
 };

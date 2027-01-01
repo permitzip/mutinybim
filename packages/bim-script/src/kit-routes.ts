@@ -1682,7 +1682,8 @@ export const routes = {
    * Connects open ends (fixture connectors, run ends) into a run: `into` a
    * segment's id, on this level or another (true heights are compared, and
    * nothing moves or changes level), or "nearest" on the same level. The kernel picks the fittings from the
-   * system's preferences and slopes drains by its rule. With `points`, one
+   * system's preferences and slopes drains by its rule. Where no elbow makes the
+   * direct turn it goes round it with ones that exist (see example `connect-into-odd-angles`). With `points`, one
    * end follows the path a drawing shows into the named run: through the
    * points in order, then square onto the run from the last one (or ending
    * on it); size, system and slope still come from the end and the run.
