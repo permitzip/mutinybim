@@ -64,6 +64,7 @@ import {
   fitWalls as fitWallsImpl,
   scanDeviation as scanDeviationImpl,
   scanLinks as scanLinksImpl,
+  scanOverlay as scanOverlayImpl,
   scanSlice as scanSliceImpl,
   type CompareScanProgressReport,
   type CompareScanProgressSpec,
@@ -76,6 +77,7 @@ import {
   type ScanDeviationReport,
   type ScanDeviationSpec,
   type ScanLinkRead,
+  type ScanOverlay,
   type ScanSlice,
   type WallCandidate,
   type WallOpeningsReport,
@@ -3080,6 +3082,10 @@ export const building = {
    */
   scanLinks(ctx: ScriptContext): readonly ScanLinkRead[] {
     return scanLinksImpl(ctx);
+  },
+  /** Read the linked 3D overlay as flat x, y, z triples in model mm. Requires the link in reads.pointClouds. */
+  scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay {
+    return scanOverlayImpl(ctx, spec);
   },
   /** A horizontal cut through a linked point cloud at `at` (above `level` when given), `thickness` thick (default 50 mm). */
   scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice {

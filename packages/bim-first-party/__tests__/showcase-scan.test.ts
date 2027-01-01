@@ -70,6 +70,11 @@ it("prints G-928 with both tables in the Showcase", () => {
   expect(sheet).toMatchObject({ kind: "sheet", number: "G-928" });
   expect(JSON.stringify(sheet)).toContain("SCAN TO WALLS");
   const svg = sceneToSvg(buildSheetSceneFor(model, SCAN_SHOWCASE_SHEET, { projectName: "Showcase" }));
+  const bounds = showcaseScanCloud().boundsMm;
+  const printed = svg.replace(/<[^>]+>|\s+/gu, "");
+  for (const corner of [bounds.min, bounds.max]) {
+    expect(printed).toContain(`(${corner.map(Math.round).join(",")})`);
+  }
   expect(svg).toContain(drawingCaps("BEYOND 10 mm"));
   expect(svg).toContain("WITHIN 10 mm");
   expect(svg).toContain("NOT MEASURED");

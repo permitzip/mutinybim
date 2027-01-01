@@ -83330,6 +83330,38 @@ export default defineScript({
 });
 ```
 
+## Check a 3D scan overlay
+
+Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.
+
+Run it: `npm run example -- scan-overlay`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scan-overlay.ts`](../../packages/bim-script/examples/scan-overlay.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check the synthetic room scan against the model coordinates on G-928.
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { pointClouds: ["showcase-scan"] },
+  parameters: {},
+  run(ctx) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("3D scan overlay", "The synthetic showcase-scan link is unavailable for this run.");
+      return;
+    }
+    const overlay = building.scanOverlay(ctx, { link: scan.link });
+    // The host applied the placement. Report a small check instead of printing the full sample.
+    ctx.report("3D scan overlay", {
+      link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
+      sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
+      boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+    });
+  },
+});
+```
+
 ## Scan to walls
 
 Six walls fitted to the Showcase's synthetic room scan, a linked point cloud cut at 1.2 m: the four outer walls and the two halves of a partition split by its door, each with its deviation from the scan against a 10 mm tolerance.

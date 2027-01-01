@@ -5031,6 +5031,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
   },
   {
+    name: "scan-overlay",
+    title: "Check a 3D scan overlay",
+    builds: "Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.",
+    topics: ["scan overlay", "3D point cloud", "XYZ", "LAS", "building.scanOverlay", "survey", "existing conditions"],
+  },
+  {
     name: "scan-to-walls",
     title: "Scan to walls",
     builds: "Six walls fitted to the Showcase's synthetic room scan, a linked point cloud cut at 1.2 m: the four outer walls and the two halves of a partition split by its door, each with its deviation from the scan against a 10 mm tolerance.",

@@ -53,6 +53,12 @@ RUN groupadd --system --gid 10001 mutinybim \
   && useradd --system --uid 10001 --gid 10001 mutinybim \
   && mkdir -p /data && chown mutinybim:mutinybim /data && chown -R mutinybim:mutinybim /app/editor-build
 
+# Warm tsx's per-user transform cache while building, before users reconnect.
+# Import the factory only. The server entry point needs live storage and secrets.
+# A cleared /tmp or expired cache falls back to ordinary compilation.
+RUN HOME=/tmp setpriv --reuid=10001 --regid=10001 --clear-groups -- \
+    node --import tsx --input-type=module -e 'await import("./apps/mutinybim-web/src/app.ts")'
+
 # The commit this image was built from (fly deploy --build-arg MUTINYBIM_BUILD=...), so the app and its
 # render machine (fly.render.toml, the same image with another command) refuse to work across builds.
 ARG MUTINYBIM_BUILD=""
