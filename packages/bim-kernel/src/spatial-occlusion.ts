@@ -1,3 +1,4 @@
+import { signedPolygonArea } from "./placement/area-pieces";
 import { isBuildingSurfaceSlab } from "./placement/building-floor";
 import { isReadonlyArray } from "./is-readonly-array";
 import { relativeLuminance } from "./materials/luminance";
@@ -596,12 +597,20 @@ export function isOpenDoorwayOpening(elements: Readonly<Record<string, BimElemen
   return false;
 }
 
+/** A collapsed boundary cannot cast a shadow, even with readable elevations. */
+function hasSurfaceArea(outline: readonly Vec2[]): boolean {
+  if (outline.length < 3) return false;
+  for (const p of outline) if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+  const area = signedPolygonArea(outline);
+  return Number.isFinite(area) && Math.abs(area) >= 1e-9;
+}
+
 /** Fit an affine 3D mid-plane `z(x, y) = c + gx * x + gy * y` and unit upward normal for a planar facet polygon. Returns `null` when unreadable, `undefined` when flat. */
 export function fitSurfacePlane(
   outline: readonly Vec2[],
   faceAt: (p: Vec2) => FacePair | null,
 ): { readonly plane?: SpatialSlabPlane; readonly zBottom: number; readonly zTop: number } | null {
-  if (outline.length < 3) return null;
+  if (!hasSurfaceArea(outline)) return null;
   const faces: { readonly p: Vec2; readonly f: FacePair }[] = [];
   let zBottom = Infinity;
   let zTop = -Infinity;
@@ -1088,7 +1097,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
       baseOffsetMm?: number;
       slope?: { directionDeg: number; rise: number };
     };
-    if (!isReadonlyArray(raw.outline) || raw.outline.length < 3) {
+    if (!isReadonlyArray(raw.outline) || !hasSurfaceArea(raw.outline)) {
       unreadRoofs.push(el.id);
       continue;
     }
