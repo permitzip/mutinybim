@@ -23,7 +23,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.installSequence`](#documentsinstallsequence): Read an assembly's install sequence against the model.
 - [`documents.installSheet`](#documentsinstallsheet): One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction, optional live inspection checkpoint status from #2286, and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing, unreadable and broken checkpoint links) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden.
 - [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
-- [`documents.runBillOfMaterialsSchedule`](#documentsrunbillofmaterialsschedule): Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe) — or one row per (system, size) when bySize: true for systems with per-size product overrides — with its sizes, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH. systemKinds keeps only those kinds.
+- [`documents.runBillOfMaterialsSchedule`](#documentsrunbillofmaterialsschedule): Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe) — or one row per (system, size) when bySize: true for systems with per-size product overrides — with its sizes, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH of the runs the job builds. systemKinds keeps only those kinds.
 - [`documents.longLeadTimelineSchedule`](#documentslongleadtimelineschedule): Create a live long-lead timeline schedule view: one row per long-lead item and 4D stage with product (manufacturer, "Allowance, not selected", or "Generic, not selected"), lead time and its source, 4D stage, NEED BY (stage planned start) and ORDER BY (that date less the lead time), earliest order-by first.
 - [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe or duct spool (rectangular, round or oval), numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list (piece marks P1.. with WxH or ØD sizes), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
 - [`documents.spoolInstallSequence`](#documentsspoolinstallsequence): Convert an ordered list of prefabricated pipe or duct spools (#2293) into an #2288 InstallSequenceInput (one step per spool carrying its run segments, fittings, joint summary note, and optional #2286 inspection checkpoints) ready to pass to documents.installSequence or documents.installSheet so spool erection sheets reuse the shared install-sequence block and staged greyed/hatched step pictures.
@@ -68,6 +68,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
 - [`documents.moveRunLabel`](#documentsmoverunlabel): Moves a label a plan prints on a run by itself, in that view and its sheets only. `code` moves the letters in the line ("CW") along the pipe, toward its end or, negative, its start: every one on the run, or the one `which` counts from the start. `aside` takes the letters off the pipe, square to it: positive toward the top of the letters as they read.
 - [`documents.resetRunLabel`](#documentsresetrunlabel): Puts moved run labels back where the plan prints them by itself: one run's, or every one in the view without `run`.
+- [`documents.placeOpeningMark`](#documentsplaceopeningmark): Moves or hides the mark a plan prints on a door or window by itself ("101"), in that view and its sheets only. `right` and `up` are paper distances from its usual spot, negative for left and down; `stagger` moves each further opening in the list that much further up. `hidden: true` leaves the mark off and `false` prints it again: the door still draws and keeps its stored mark for schedules.
+- [`documents.resetOpeningTags`](#documentsresetopeningtags): Prints moved or hidden door and window marks as the plan does by itself: those named, or every one in the view without `openings`.
 - [`documents.runLabelMoves`](#documentsrunlabelmoves): Every run label moved in a plan (`documents.moveRunLabel`), and whether it prints there. `placed`: where it was put. `nudged`: the nearest spot that is clear, or that fits inside the crop. `outside_crop`: it doesn't print, because it was put outside the view's crop, or its whole run is outside the crop (moving a label doesn't bring in a run the view doesn't show). `not_printed`: this view prints no such label, because the run or its codes are hidden, the run is too short for a code in its line, or it has fewer codes. `which` counts codes from the run's start.
 - [`documents.setView`](#documentssetview): `hide: ["walls", "equipment"]` replaces the categories a view hides and `hideElements` its single elements; `[]` shows them again. `documents.viewSettings` reads them back under their stored names, `hiddenCategories` and `hiddenElementIds`.
 - [`documents.hideLinkedElements`](#documentshidelinkedelements): Hides linked IFC elements in one view, one by one, by GlobalId: an old rooftop unit modelled as an IfcBuildingElementProxy goes, while the trees, trim and gutters of that same category still draw.
@@ -2622,7 +2624,7 @@ export default defineScript({
 
 ## documents.billOfMaterialsSchedule
 
-Create a live bill of materials schedule view: one row per part type (family and type) with its count, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver. Prints the same rows as schedule.billOfMaterials. Returns the view id.
+Create a live bill of materials schedule view: one row per part type (family and type) with its count, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver. Prints the same rows as schedule.billOfMaterials, so only what the job builds. Returns the view id.
 
 ```ts
 billOfMaterialsSchedule(ctx: ScriptContext, input?: BillOfMaterialsReadOptions & { name?: string; id?: string }): string
@@ -2684,7 +2686,7 @@ export default defineScript({
 
 ## documents.runBillOfMaterialsSchedule
 
-Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe) — or one row per (system, size) when bySize: true for systems with per-size product overrides — with its sizes, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH. systemKinds keeps only those kinds. Prints the same rows as schedule.billOfMaterials runs. Returns the view id.
+Create a live bill of materials by length: one row per system with runs (busway, cable tray, duct, pipe) — or one row per (system, size) when bySize: true for systems with per-size product overrides — with its sizes, product (manufacturer, "Allowance, not selected", or "Generic, not selected"), model, a linked cut sheet column, the stored lead time and its source, LONG LEAD over longLeadOver, and the centreline LENGTH of the runs the job builds. systemKinds keeps only those kinds. Prints the same rows as schedule.billOfMaterials runs. Returns the view id.
 
 ```ts
 runBillOfMaterialsSchedule(ctx: ScriptContext, input?: RunBillOfMaterialsScheduleOptions): string
@@ -2755,7 +2757,7 @@ export default defineScript({
 
 ## documents.longLeadTimelineSchedule
 
-Create a live long-lead timeline schedule view: one row per long-lead item and 4D stage with product (manufacturer, "Allowance, not selected", or "Generic, not selected"), lead time and its source, 4D stage, NEED BY (stage planned start) and ORDER BY (that date less the lead time), earliest order-by first. With runs ({} or { systemKinds }), includes long-lead runs (busway, cable tray, duct, pipe) grouped by system or (system, size) with summed LENGTH alongside part counts. Elements with no stage date print first with those cells empty. Prints the same dates as schedule.longLeadTimeline. Returns the view id.
+Create a live long-lead timeline schedule view: one row per long-lead item and 4D stage with product (manufacturer, "Allowance, not selected", or "Generic, not selected"), lead time and its source, 4D stage, NEED BY (stage planned start) and ORDER BY (that date less the lead time), earliest order-by first. With runs ({} or { systemKinds }), includes long-lead runs (busway, cable tray, duct, pipe) grouped by system or (system, size) with summed LENGTH alongside part counts. Elements with no stage date print first with those cells empty. Prints the same dates as schedule.longLeadTimeline, so only what the job builds. Returns the view id.
 
 ```ts
 longLeadTimelineSchedule(ctx: ScriptContext, input: { longLeadOver: { weeks: number }; families?: string[]; runs?: { systemKinds?: string[] }; name?: string; id?: string }): string
@@ -4933,6 +4935,118 @@ export default defineScript({
 
     ctx.report("Water service", { rpz: rpz.partTypeId, valve: valve.family, returnPieces: own.elementIds.length, plan });
     ctx.label("4 in. water service and hot water return");
+  },
+});
+```
+
+</details>
+
+## documents.placeOpeningMark
+
+Moves or hides the mark a plan prints on a door or window by itself ("101"), in that view and its sheets only. `right` and `up` are paper distances from its usual spot, negative for left and down; `stagger` moves each further opening in the list that much further up. `hidden: true` leaves the mark off and `false` prints it again: the door still draws and keeps its stored mark for schedules. Calling it again replaces the move and keeps `hidden` unless given. A tag placed on the door prints in place of this mark, never beside it, and can take a leader (documents.tag). To hide every such mark use documents.setView with categoryOverrides `opening_tags`. Refused: something that isn't a door or window in a wall, or a view that isn't a plan. `documents.resetOpeningTags` puts marks back.
+
+```ts
+placeOpeningMark(ctx: ScriptContext, spec: { view: string; openings: string | readonly string[]; right?: Measure; up?: Measure; stagger?: Measure; hidden?: boolean }): void
+```
+
+Topics: door mark, window mark, door tag, window tag, move mark, stagger marks, hide one mark, overlapping marks, openingMarks, opening_tags
+
+Search phrases: hide one door tag without hiding the door, move a window mark on a plan, door marks overlap
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- stagger-door-window-marks
+ * A wall with three doors and a window close together. On one plan their marks are staggered and the window's is
+ * left off. The other plan prints every mark where it always did.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-951", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw one wall twice: with its door and window marks as printed, and with them staggered and one hidden." });
+    const level = building.level(ctx, { name: "Mark study", elevation: ft(400), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, height: ft(10), thickness: mm(150) });
+    const doors = [3, 6, 9].map((at, i) => building.door(ctx, { wall, along: ft(at), width: ft(2.5), height: ft(7), mark: `STORE-10${i + 1}` }));
+    const window = building.window(ctx, { wall, along: ft(14), width: ft(4), height: ft(4), sill: ft(3), mark: "WINDOW-A" });
+
+    const crop = { from: { x: ft(-2), y: ft(-6) }, to: { x: ft(22), y: ft(6) } };
+    const asPrinted = documents.planView(ctx, { level, name: "Marks as printed", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, asPrinted, crop);
+    const staggered = documents.planView(ctx, { level, name: "Marks staggered", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, staggered, crop);
+    // Each mark further along moves 4 mm further on paper. The doors and their marks in the schedule don't change.
+    documents.placeOpeningMark(ctx, { view: staggered, openings: doors, stagger: mm(-4) });
+    documents.placeOpeningMark(ctx, { view: staggered, openings: window, hidden: true });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DOOR AND WINDOW MARKS" });
+    documents.place(ctx, sheet, asPrinted, { x: mm(220), y: mm(130) });
+    documents.place(ctx, sheet, staggered, { x: mm(220), y: mm(280) });
+
+    ctx.report("Marks", { doors: doors.length, asPrinted, staggered });
+    ctx.label("Door and window marks, staggered on one plan");
+  },
+});
+```
+
+</details>
+
+## documents.resetOpeningTags
+
+Prints moved or hidden door and window marks as the plan does by itself: those named, or every one in the view without `openings`. Returns the openings whose marks went back.
+
+```ts
+resetOpeningTags(ctx: ScriptContext, spec: { view: string; openings?: string | readonly string[] }): readonly string[]
+```
+
+Topics: reset mark, door mark, window mark, show mark again, openingMarks
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- stagger-door-window-marks
+ * A wall with three doors and a window close together. On one plan their marks are staggered and the window's is
+ * left off. The other plan prints every mark where it always did.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-951", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw one wall twice: with its door and window marks as printed, and with them staggered and one hidden." });
+    const level = building.level(ctx, { name: "Mark study", elevation: ft(400), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, height: ft(10), thickness: mm(150) });
+    const doors = [3, 6, 9].map((at, i) => building.door(ctx, { wall, along: ft(at), width: ft(2.5), height: ft(7), mark: `STORE-10${i + 1}` }));
+    const window = building.window(ctx, { wall, along: ft(14), width: ft(4), height: ft(4), sill: ft(3), mark: "WINDOW-A" });
+
+    const crop = { from: { x: ft(-2), y: ft(-6) }, to: { x: ft(22), y: ft(6) } };
+    const asPrinted = documents.planView(ctx, { level, name: "Marks as printed", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, asPrinted, crop);
+    const staggered = documents.planView(ctx, { level, name: "Marks staggered", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, staggered, crop);
+    // Each mark further along moves 4 mm further on paper. The doors and their marks in the schedule don't change.
+    documents.placeOpeningMark(ctx, { view: staggered, openings: doors, stagger: mm(-4) });
+    documents.placeOpeningMark(ctx, { view: staggered, openings: window, hidden: true });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DOOR AND WINDOW MARKS" });
+    documents.place(ctx, sheet, asPrinted, { x: mm(220), y: mm(130) });
+    documents.place(ctx, sheet, staggered, { x: mm(220), y: mm(280) });
+
+    ctx.report("Marks", { doors: doors.length, asPrinted, staggered });
+    ctx.label("Door and window marks, staggered on one plan");
   },
 });
 ```

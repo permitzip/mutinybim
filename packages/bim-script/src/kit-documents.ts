@@ -690,6 +690,7 @@ import {
 } from "./underlay-reads";
 import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
+import { placeOpeningMark as placeOpeningMarkImpl, resetOpeningTags as resetOpeningTagsImpl, type PlaceOpeningMarkSpec, type ResetOpeningTagsSpec } from "./kit-opening-marks";
 import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, runLabelMoves as runLabelMovesImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
 import { spoolInstallSequenceRead, spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
@@ -6664,6 +6665,17 @@ export const documents = {
   /** Puts moved run labels back where the plan prints them by itself: one run's, or every one in the view. Returns the runs. */
   resetRunLabel(ctx: ScriptContext, spec: ResetRunLabelSpec): readonly string[] {
     return resetRunLabelImpl(ctx, spec);
+  },
+  /**
+   * Moves the mark a plan prints on a door or window by itself, staggers several, or leaves them off, in that view only.
+   * Distances are on paper. The door, its stored mark and other views don't change. Call it again to replace the move.
+   */
+  placeOpeningMark(ctx: ScriptContext, spec: PlaceOpeningMarkSpec): void {
+    placeOpeningMarkImpl(ctx, spec);
+  },
+  /** Prints moved or hidden door and window marks as the plan does by itself: those named, or every one in the view. Returns the openings. */
+  resetOpeningTags(ctx: ScriptContext, spec: ResetOpeningTagsSpec): readonly string[] {
+    return resetOpeningTagsImpl(ctx, spec);
   },
   /** Every run label moved in a plan and whether it prints: `placed`, `nudged` to a clear spot, `outside_crop` or `not_printed`. Needs reads: { all: true }. */
   runLabelMoves(ctx: ScriptContext, spec: { readonly view: string }): readonly MovedRunLabel[] {

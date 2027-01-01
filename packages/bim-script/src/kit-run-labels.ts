@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { movedRunLabels, type ModelState, type MovedRunLabel, type RunLabelMove, type ViewElement } from "@permitzip/bim-kernel";
+import { movedRunLabels, type MovedRunLabel } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking, onWorking, workingSlice } from "./working";
+import { livePlacements, planIn } from "./plan-annotations";
+import { onCompleteWorking, onWorking } from "./working";
 
 /** A run's own labels in one plan: where they print, never where the run is. */
 
@@ -35,21 +36,6 @@ const MOVE_OPTIONS = knownOptionKeys<MoveRunLabelSpec>({ view: true, run: true, 
 const SIZE_OPTIONS = knownOptionKeys<NonNullable<MoveRunLabelSpec["size"]>>({ right: true, up: true });
 const RESET_OPTIONS = knownOptionKeys<ResetRunLabelSpec>({ view: true, run: true });
 
-function planIn(model: Pick<ModelState, "elements">, ref: string, what: string): ViewElement {
-  const direct = model.elements[ref];
-  const key = ref.trim().toLowerCase();
-  const view = direct?.kind === "view" && !direct.deleted ? direct : Object.values(model.elements).find((e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key);
-  if (!view) throw new ScriptRunError(`${what}: no view "${ref}" in what the script reads. Give its id, or add "view" to reads.kinds.`);
-  return view;
-}
-
-/** Only a full model can distinguish a deleted run from one outside the script's reads. */
-function liveMoves(ctx: ScriptContext, what: string, model: Pick<ModelState, "elements">, view: ViewElement): Record<string, RunLabelMove> {
-  const slice = workingSlice(ctx, what);
-  if (!slice?.complete || slice.areaOnly) return { ...view.props?.runLabelMoves };
-  return Object.fromEntries(Object.entries(view.props?.runLabelMoves ?? {}).filter(([id]) => model.elements[id]?.kind === "run_segment"));
-}
-
 export function moveRunLabel(ctx: ScriptContext, spec: MoveRunLabelSpec): void {
   const what = "documents.moveRunLabel";
   assertKnownOptions(spec, MOVE_OPTIONS, what);
@@ -60,7 +46,7 @@ export function moveRunLabel(ctx: ScriptContext, spec: MoveRunLabelSpec): void {
   const { viewId, moves } = onWorking(ctx, what, (model) => {
     const view = planIn(model, spec.view, what);
     if (model.elements[spec.run]?.kind !== "run_segment") throw new ScriptRunError(`${what}: "${spec.run}" ${model.elements[spec.run] ? "isn't a straight run" : "isn't in what the script reads"}. Name the run segment whose label it is.`);
-    return { viewId: view.id, moves: liveMoves(ctx, what, model, view) };
+    return { viewId: view.id, moves: livePlacements(ctx, model, "run_segment", view.props?.runLabelMoves) };
   });
   const was = moves[spec.run] ?? {};
   const moved = (by: Measure | undefined, old: Readonly<Record<string, number>> | undefined) => (by === undefined ? old : spec.which === undefined ? { all: measureIn(by, "mm") } : { ...old, [spec.which - 1]: measureIn(by, "mm") });
@@ -75,7 +61,7 @@ export function resetRunLabel(ctx: ScriptContext, spec: ResetRunLabelSpec): read
   assertKnownOptions(spec, RESET_OPTIONS, what);
   const { viewId, moves } = onWorking(ctx, what, (model) => {
     const view = planIn(model, spec.view, what);
-    return { viewId: view.id, moves: liveMoves(ctx, what, model, view) };
+    return { viewId: view.id, moves: livePlacements(ctx, model, "run_segment", view.props?.runLabelMoves) };
   });
   const put = spec.run === undefined ? Object.keys(moves) : moves[spec.run] ? [spec.run] : [];
   if (put.length === 0) return [];
