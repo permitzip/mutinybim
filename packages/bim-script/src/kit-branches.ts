@@ -83,6 +83,13 @@ const directShare = {
   grantId: modelAccessIdSchema,
 };
 const forkRecipient = { ...directShare, revision: forkRevision };
+const recoveryAttestation = {
+  organization: z.uuid(),
+  ownerId: modelAccessIdSchema,
+  // Zod counts code points. Use string.length for the editor’s UTF-16 upper bound.
+  reason: z.string().regex(/^[^\p{Cc}\u2028\u2029]*$/u, "Use a single line without control characters.")
+    .trim().min(10).refine(text => text.length <= 500, "Keep the reason within the 500-character input limit."),
+};
 /** Values for host.model-access. Ownership and current membership are checked by the host. */
 export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
@@ -127,12 +134,18 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("companyStatus") }),
   z.strictObject({ action: z.literal("recoveryStatus") }),
   z.strictObject({
-    action: z.literal("requestRecovery"),
+    action: z.literal("ownerSettings"),
     organization: z.uuid(),
-    ownerId: modelAccessIdSchema,
-    // Zod counts code points. Use string.length for the editor’s UTF-16 upper bound.
-    reason: z.string().regex(/^[^\p{Cc}\u2028\u2029]*$/u, "Use a single line without control characters.")
-      .trim().min(10).refine(text => text.length <= 500, "Keep the reason within the 500-character input limit."),
+    primaryOwnerId: modelAccessIdSchema,
+    ownerRecovery: z.boolean(),
+    previousVersion: z.uuid(),
+  }),
+  z.strictObject({ action: z.literal("requestRecovery"), ...recoveryAttestation }),
+  z.strictObject({
+    action: z.literal("recoverCompany"),
+    ...recoveryAttestation,
+    settingsVersion: z.uuid(),
+    previousRequest: z.uuid().optional(),
   }),
   z.strictObject({
     action: z.literal("decideRecovery"),
@@ -152,6 +165,15 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
 ]);
 
 export type ModelAccessRequest = z.infer<typeof modelAccessRequestSchema>;
+
+/** The sandbox and hosted endpoint must agree whether an action targets an account or a model. */
+export function modelAccessScope(action: ModelAccessRequest["action"]): "account" | "main" | "either" {
+  if (action === "status") return "either";
+  if (action === "create" || action === "ownerSettings" || action === "inbox" ||
+      action === "answerInvite" || action === "forkRequests") return "account";
+  return "main";
+}
+
 export interface ModelAccessCall {
   readonly model_id: string;
   readonly script: typeof modelAccessScriptRef;
@@ -620,14 +642,11 @@ export const branches = {
       throw new ScriptBuildError(`branches.modelAccess: invalid ${issue?.path.join(".") || "request"}. ${issue?.message}`);
     }
     const values = result.data;
-    if (values.action === "create" && modelId !== "new") {
-      throw new ScriptBuildError('Use model id "new" to create a model.');
+    const scope = modelAccessScope(values.action);
+    if (scope === "account" && modelId !== "new") {
+      throw new ScriptBuildError('Use model id "new" for creation, invitations, replies, owner settings and the fork request inbox.');
     }
-    const inbox = values.action === "inbox" || values.action === "answerInvite" || values.action === "forkRequests";
-    if (inbox && modelId !== "new") {
-      throw new ScriptBuildError('Use model id "new" for invitations, replies and the fork request inbox.');
-    }
-    if (!modelAccessIdSchema.safeParse(modelId).success || (modelId === "new" && !inbox && values.action !== "status" && values.action !== "create")) {
+    if (!modelAccessIdSchema.safeParse(modelId).success || (modelId === "new" && scope === "main")) {
       throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');
     }
     return { model_id: modelId, script: { ...modelAccessScriptRef }, values };

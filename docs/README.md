@@ -35,6 +35,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: structural visual library](structural-decisions/visual-assets.md)
 - [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
 - [Decisions: wood splices and collar ties](structural-decisions/wood-splices-and-ties.md)
+- [Decisions: where the bracing tables stop](structural-decisions/bracing-limits.md)
 - [Decisions: wood connections](structural-decisions/wood-connections.md)
 - [Decisions: wood trusses](structural-decisions/wood-trusses.md)
 - [Decisions: wood takeoff and purchase list](structural-decisions/wood-takeoff.md)
