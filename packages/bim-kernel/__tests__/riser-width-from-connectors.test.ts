@@ -140,6 +140,28 @@ const X: RunPoint = { x: 1, y: 0, z: 0 };
 const Y: RunPoint = { x: 0, y: 1, z: 0 };
 
 describe("a drop between two part connectors takes its width from the openings", () => {
+  it.each(["height", "position"] as const)("still draws a saved drop when its first opening has no %s", (field) => {
+    // The other opening can supply the width if the first opening's size is unknown.
+    // When only its position is unknown the first opening can supply the width on its own.
+    const m = drop(unitOverFitting(field === "position" ? { fittingAxis: undefined } : {}), WIDE);
+    const type = m.elements["pt-rtu"];
+    if (type?.kind !== "part_type") throw new Error("missing unit type");
+    const bad = { formula: "1 / 0" };
+    const connectors: PartTypeDefinition["connectors"] = type.definition.connectors.map((c): PartTypeDefinition["connectors"][number] =>
+      field === "height" ? { ...c, height: bad } : { ...c, position: [bad, 0, 0] },
+    );
+    const saved = { ...m, elements: { ...m.elements, [type.id]: { ...type, definition: { ...type.definition, connectors } } } };
+    const riser = onlySegment(saved);
+    expectAxis(segmentWidthAxis(saved.elements, riser), X);
+    const points: Array<{ x: number; y: number }> = [];
+    drawRunSegment(saved, riser, (a, b) => { points.push(a, b); }, null, 48);
+    const span = (k: "x" | "y") => Math.max(...points.map((q) => q[k])) - Math.min(...points.map((q) => q[k]));
+    expect(span("x")).toBeCloseTo(24 * IN, 3);
+    expect(span("y")).toBeCloseTo(12 * IN, 3);
+    expect(elementSolid(saved, riser, 0)).not.toBeNull();
+    expect(validateModel(saved).some((issue) => issue.message.includes("Division by zero"))).toBe(true);
+  });
+
   it("openings 24\" wide east-west: the 24\" x 12\" drop is drawn 24\" east-west, in 3D and in plan", () => {
     const m = drop(unitOverFitting(), WIDE);
     const riser = onlySegment(m);

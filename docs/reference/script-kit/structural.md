@@ -151,7 +151,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.woodCutList`](#structuralwoodcutlist): One lumber list from the wood framing as it is now: every cut by size and length with its uses, the stock lengths to order (8 to 24 ft unless you state your own), nominal board feet, the share left over, sawn pieces longer than any stock, and engineered wood listed for its maker.
 - [`structural.framingCuts`](#structuralframingcuts): What the pipes, ducts and conduits cut out of wood framing, against IRC 2021 R602.6, R602.6.1, R502.8, R802.7 and P2603.2.1.
 - [`structural.serviceContacts`](#structuralservicecontacts): Every meeting of a run, bend, fitting, box or other placed part with wood framing and placed wood trusses, under one class each, worst first: prohibited_cut, physical_clash, insufficient, review, clearance, permitted or intended.
-- [`structural.holeRules`](#structuralholerules): State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision.
+- [`structural.holeRules`](#structuralholerules): State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision.
 - [`structural.catalogHoleRules`](#structuralcatalogholerules): The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take.
 - [`structural.suggestServiceRoutes`](#structuralsuggestserviceroutes): Ways to take one straight pipe, duct or conduit run past the wood framing it clashes with, for a person to choose from.
 - [`structural.useServiceRoute`](#structuraluseserviceroute): Put a route from structural.suggestServiceRoutes in place of its run, joined where the run was, as edits in this script's preview for a person to approve, then read it again.
@@ -22238,7 +22238,7 @@ export default defineScript({
 
 ## structural.holeRules
 
-State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.
+State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.
 
 ```ts
 holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void
@@ -22332,7 +22332,7 @@ export default defineScript({
 
 ## structural.catalogHoleRules
 
-The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.
+The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row's span limit goes with it, and so does the record it is from: once that record changes, no hole passes on the row until it is copied again. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.
 
 ```ts
 catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }

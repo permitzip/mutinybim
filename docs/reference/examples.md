@@ -40696,7 +40696,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
+Prepares host.model-access calls to find linked projects, choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -40757,9 +40757,12 @@ export default defineScript({
   reads: {},
   notes: { publicNote: "Prepare a hosted model request without changing access." },
   parameters: {
+    projectId: { type: "text", label: "Exact linked project ID (optional)", default: "", maxLength: 256 },
+    page: { type: "number", label: "Linked projects page", integer: true, default: 1, min: 1, max: 1000000 },
     action: {
       type: "choice", label: "Request", default: "status",
       choices: [
+        { value: "linkedProjects", label: "Check linked project hosts and list matching models" },
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "ownerSettings", label: "Set the primary owner and recovery policy" },
@@ -40843,12 +40846,17 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+  run(ctx, { action, projectId, page, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
     email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision,
     primaryOwnerId, ownerRecovery, previousVersion, settingsVersion, previousRequest }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
-    if (action === "create") {
+    if (action === "linkedProjects") {
+      if (grant !== "none") throw new Error("A linked project lookup cannot grant access.");
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, ...(projectId ? { projectId } : {}), ...(page === 1 ? {} : { page }),
+      }, modelId));
+    } else if (action === "create") {
       if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
@@ -59498,6 +59506,43 @@ export default defineScript({
 });
 ```
 
+## Revise a parking bay outline in place
+
+Deepens the C-100 staff bay or creates and revises a sample row. Reports the retained zone ID.
+
+Run it: `npm run example -- redraw-site-zone`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/redraw-site-zone.ts`](../../packages/bim-script/examples/redraw-site-zone.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const east = ctx.model.ofKind("zone").find(z => z.id === "parking-bay-east" && z.name === "East Staff Parking Bay" && z.purpose === "civil.parking_bay");
+    if (east) {
+      ctx.note({ publicNote: "Deepen the staff bay on C-100 by one foot while keeping its six stalls." });
+      const kept = civil.redrawSiteZone(ctx, east.id, [p(70, -14), p(89, -14), p(89, 40), p(70, 40)]);
+      ctx.report("East staff bay", { kept, depthFt: 19 });
+      ctx.label("Deepen the east staff parking bay");
+      return;
+    }
+    ctx.note({ publicNote: "Correct the north row to 18 ft while retaining the parking count." });
+    const level = building.level(ctx, { name: "Parking", elevation: units.ft(0) });
+    const bay = civil.siteZone(ctx, {
+      level, name: "North row", purpose: "civil.parking_bay", values: { "civil.stall_count": 10 },
+      outline: [p(0, 0), p(90, 0), p(90, 17), p(0, 17)],
+    });
+    const kept = civil.redrawSiteZone(ctx, bay, [p(0, 0), p(90, 0), p(90, 18), p(0, 18)]);
+    ctx.report("North row", { kept, depthFt: 18 });
+    ctx.label("Correct the depth of the north parking row");
+  },
+});
+```
+
 ## Commercial site plan showcase (11-sheet Arch D permit set)
 
 Builds the synthetic 1.500-acre Sample Commerce Park commercial pad-site across 11 Arch D sheets (C-001..C-401): NAD83/NAVD88 CRS, LandXML EG/FG grading TINs & earthwork balance, parcel/zoning/parking/ADA/easements/open-space, water/fire/sanitary/storm utilities & crossings, phased E&SC (Phase 1 & 2), 1"=50' H / 1"=5' V utility & storm profiles with HEC-22 HGL, 19-col pipe capacity & 17-col HGL schedules, inlet curve chart, TR-55 detention, landscaping, exterior photometrics, fire-truck swept path, and parametric civil standard details & narratives.
@@ -61855,6 +61900,55 @@ export default defineScript({
       "Result "+result.receipt.resultDigest.slice(0,32)+"...   /   Full tagged digests and fitting evidence in script report.",
     ]);
     ctx.note({publicNote:"Synthetic FP-608. Three fitting losses included. Tee loss omitted."});
+  },
+});
+```
+
+## Several wet systems, each on its own row
+
+Solves one synthetic wet system beside one with no pipe C, which refuses and keeps its row, and places the live list of every wet system on FP-616.
+
+Run it: `npm run example -- fp-wet-systems`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fp-wet-systems.ts`](../../packages/bim-script/examples/fp-wet-systems.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic wet systems, one of them unfinished, each answered on its own row. Run once on a scratch copy. */
+import { building, defineScript, documents, parts, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
+    const x = 331000;
+    for (const [key,y] of [["north",289000],["south",292000]] as const) {
+      const system = {id:"ex-fp616-"+key,name:"Synthetic "+key+" system",kind:"fire_protection_wet"} as const;
+      const id = "S616-"+key, main = "s616-"+key;
+      ctx.edit({type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
+        size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"},
+        idPrefix:main,points:[{x,y},{x:x+5000,y}]});
+      const head = parts.part("FP-616 sprinkler",{category:"pipe_accessory",type:id});
+      head.cylinder({diameter:units.mm(40),height:units.mm(50)});
+      head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
+        at:[units.mm(0),units.mm(0),units.mm(50)],facing:[-1,0,0],flowDirection:"in",role:"load"});
+      const partType = parts.fpDeviceType(head.build(),"sprinkler",
+        units.of("k_factor",5.6,"gpm/psi^0.5"),units.of("pressure",10,"psi"));
+      ctx.edit({type:"place_part",partId:id,typeId:id+"-type",mark:id,partType,levelId,
+        position:{x:x+5000,y},offsetMm:2450,discipline:"fire_protection"});
+      ctx.edit({type:"connect_runs",a:{elementId:main+"-s1",port:"end"},b:{elementId:id,port:"inlet"}});
+      // The south pipes have no Hazen-Williams C yet, so that system refuses. It doesn't borrow the north's.
+      if (key === "north") ctx.edit({type:"set_system_design",systemId:system.id,
+        design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
+    }
+    const result = plumbing.wetSystems(ctx,{systemIds:["ex-fp616-north","ex-fp616-south"]});
+    ctx.report("Wet systems",{snapshot:result.snapshotDigest,rows:result.rows.map(({systemId,report,refused}) =>
+      report ? {systemId,entryPsi:report.entryPsi,flowGpm:report.totalGpm} : {systemId,refused})});
+    const sheet = documents.sheet(ctx,{id:"sheet-fp616",number:"FP-616",name:"WET SYSTEMS",
+      titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
+    const view = documents.formSchedule(ctx,{kind:"fire_protection.wet_systems"});
+    documents.place(ctx,sheet,view,{x:units.mm(165),y:units.mm(100)},1,"none");
+    ctx.note({publicNote:"Synthetic systems only. Each is solved alone and nothing is added up."});
   },
 });
 ```

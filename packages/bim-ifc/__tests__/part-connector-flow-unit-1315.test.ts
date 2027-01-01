@@ -129,4 +129,19 @@ describe("a part's pipe connector flow is written in its system's unit (#1315)",
     expect(flows.get("Waste")).toBe(3);
     expect(flows.get("Process")).toBeUndefined();
   });
+
+  it("writes the rest of a part whose connector formulas have no answer, and says what it left out (#4886)", () => {
+    const type = model.elements["repro.fixture"];
+    if (type?.kind !== "part_type") throw new Error("no type");
+    const none = { formula: "1 / 0" };
+    const connectors = type.definition.connectors.map((c) => (c.id === "cw" ? { ...c, flow: none } : c.id === "w" ? { ...c, position: [none, 0, 0] as const } : c));
+    const held = { ...model, elements: { ...model.elements, [type.id]: { ...type, definition: { ...type.definition, connectors } } as BimElement } };
+    const out = exportIfc({ model: held, project: PROJECT, timeStamp: TIME_STAMP });
+    const names = (step: string) => ofType(readStep(step), "IFCDISTRIBUTIONPORT").map((p) => text(p, 2)).sort();
+    expect(names(out.text)).toEqual(names(exported.text).filter((n) => n !== "Waste"));
+    expect(out.report.warnings).toEqual(expect.arrayContaining([
+      expect.stringMatching(/its Cold water connector's size or rating can't be worked out \(Division by zero\), so that isn't in the file/),
+      expect.stringMatching(/its Waste connector's place can't be worked out \(Division by zero\), so the connector isn't in the file/),
+    ]));
+  });
 });

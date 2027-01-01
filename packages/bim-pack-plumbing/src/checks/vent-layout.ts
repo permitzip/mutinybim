@@ -17,6 +17,7 @@ import {
   runOpenEnds,
   serviceOf,
   unitSystemOf,
+  unlessFormulaFails,
   worldConnector,
   type BimElement,
   type Level,
@@ -49,6 +50,7 @@ import {
   readPartParam,
   readPartText,
   throughInlineDrainPart,
+  unknownLoadWords,
 } from "./venting";
 
 /**
@@ -289,7 +291,8 @@ interface Fixture {
   readonly rimZ: number;
   /** Whether the fixture gives a rim or a height. Without either, `rimZ` is only its base. */
   readonly rimKnown: boolean;
-  readonly dfu: number;
+  /** Null when its formula has no answer: unknown, never zero. */
+  readonly dfu: number | null;
   readonly systemId: string | null;
   ownVent: boolean;
   vent: VentPoint | null;
@@ -310,7 +313,9 @@ interface Fixture {
 interface BranchInfo {
   /** Fixtures draining through this node (capped at FIXTURE_CAP). */
   readonly fixtures: readonly string[];
+  /** What is known of it. `unknown` names the fixtures it leaves out (capped at FIXTURE_CAP). */
   readonly dfu: number;
+  readonly unknown: readonly string[];
   /** The one fixture, when the piping above is that fixture's own drain and nothing else joins it. */
   readonly single: string | null;
   /** A vent pipe joins that single fixture's drain. */
@@ -393,6 +398,8 @@ class Dwv {
   readonly tapsOnDrain: ReadonlyMap<string, readonly Tap[]>;
   readonly tapOfVentEnd: ReadonlyMap<string, Tap>;
   readonly fixtures: Fixture[] = [];
+  /** Fixtures on a drain whose place or size has no answer, by its node. */
+  private readonly unmeasured = new Map<string, PartInstance>();
   readonly fixtureByDrainNode = new Map<string, Fixture>();
   readonly fixtureById = new Map<string, Fixture>();
   readonly drainComponentOf = new Map<string, number>();
@@ -557,8 +564,8 @@ class Dwv {
     const type = this.els[part.typeId];
     if (type?.kind !== "part_type") return null;
     const c = placedConnectors(type, part).find((x) => x.id === connectorId);
-    if (!c) return null;
-    const w = worldConnector(part, c);
+    const w = c && unlessFormulaFails(() => worldConnector(part, c));
+    if (!w) return null;
     return { x: w.position.x, y: w.position.y, z: this.worldZ(part.levelId, w.position.z) };
   }
 
@@ -572,6 +579,11 @@ class Dwv {
         if (c.domain !== "pipe" || (c.systemKind !== "sanitary" && c.systemKind !== "grease_waste")) continue;
         const node = `${part.id}#${c.id}`;
         if (!this.parent.has(node) || this.parent.get(node) === null) continue;
+        // A drain with no place or size has no trap arm to measure, and totals below it say they leave it out.
+        if (!unlessFormulaFails(() => [c.position, c.diameter])) {
+          this.unmeasured.set(node, part);
+          break;
+        }
         const w = worldConnector(part, c);
         const drainAt: P3 = { x: w.position.x, y: w.position.y, z: this.worldZ(part.levelId, w.position.z) };
         const first = this.els[idOfNode(this.parent.get(node) as string)];
@@ -675,14 +687,21 @@ class Dwv {
       stack.pop();
       const fx = this.fixtureByDrainNode.get(top.node);
       if (fx) {
-        this.branchMemo.set(top.node, { fixtures: [fx.part.id], dfu: fx.dfu, single: fx.part.id, singleHasTakeoff: false });
+        this.branchMemo.set(top.node, { fixtures: [fx.part.id], dfu: fx.dfu ?? 0, unknown: fx.dfu === null ? [fx.name] : [], single: fx.part.id, singleHasTakeoff: false });
+        continue;
+      }
+      const lost = this.unmeasured.get(top.node);
+      if (lost) {
+        this.branchMemo.set(top.node, { fixtures: [lost.id], dfu: 0, unknown: [lost.mark.trim() || lost.id], single: lost.id, singleHasTakeoff: false });
         continue;
       }
       const fixtures: string[] = [];
+      const unknown: string[] = [];
       let dfu = 0;
       for (const k of kids) {
         const b = this.branchMemo.get(k) as BranchInfo;
         dfu += b.dfu;
+        for (const name of b.unknown) if (unknown.length < FIXTURE_CAP) unknown.push(name);
         for (const id of b.fixtures) if (fixtures.length < FIXTURE_CAP) fixtures.push(id);
       }
       const only = kids.length === 1 ? (this.branchMemo.get(kids[0] as string) as BranchInfo) : null;
@@ -693,7 +712,7 @@ class Dwv {
         if (info) takeoff = (this.tapsOnDrain.get(top.node)?.length ?? 0) > 0 || info.hosted.some((h) => !this.parent.has(h.id) && this.ventTakeoffAt(h.id, new Set()) !== null);
         else if (this.els[top.node]?.kind === "run_fitting") takeoff = this.ventTakeoffAt(top.node, new Set()) !== null;
       }
-      this.branchMemo.set(top.node, { fixtures, dfu, single, singleHasTakeoff: single !== null && takeoff });
+      this.branchMemo.set(top.node, { fixtures, dfu, unknown, single, singleHasTakeoff: single !== null && takeoff });
     }
     return this.branchMemo.get(node) as BranchInfo;
   }
@@ -1716,6 +1735,7 @@ interface VentStack {
   readonly node: string;
   readonly fixtures: readonly string[];
   readonly dfu: number;
+  readonly unknown: readonly string[];
   readonly stackIn: number;
   readonly baseMm: number;
 }
@@ -1749,7 +1769,7 @@ function ventStacks(net: Dwv, comp: VentComponent): VentStack[] {
     if (stackKeys.has(foot)) continue;
     stackKeys.add(foot);
     const b = net.branch(foot);
-    stacks.push({ node: a.ventNode, fixtures: b.fixtures, dfu: b.dfu, stackIn: footInfo.nominalIn, baseMm: height });
+    stacks.push({ node: a.ventNode, fixtures: b.fixtures, dfu: b.dfu, unknown: b.unknown, stackIn: footInfo.nominalIn, baseMm: height });
   }
   return stacks;
 }
@@ -1955,8 +1975,25 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
     dfu = Math.max(dfu, stacks.reduce((sum, s) => sum + s.dfu, 0) > dfu && fixtures.size >= FIXTURE_CAP ? stacks.reduce((sum, s) => sum + s.dfu, 0) : dfu);
     const developedFt = Math.max(...stacks.map((s) => rootLen + (d.get(s.node) ?? 0) + s.baseMm)) / MM_PER_FT;
     const stackIn = Math.max(...stacks.map((s) => s.stackIn));
+    const unknown = [...new Set(stacks.flatMap((s) => s.unknown))];
+    if (unknown.length > 0) {
+      const first = headers[0] as SegInfo;
+      out.push({
+        rule: "vent-header-review",
+        code: "vent_header_limit_unknown",
+        severity: "warning",
+        ...firstOf(headers.map((s) => s.seg.id), LIST_CAP),
+        anchorId: first.seg.id,
+        systemId: comp.systemId,
+        at: first.a,
+        message: `Review header sizing: the drainage load of ${unknownLoadWords(unknown)} isn't known, so the header is checked only for the rest (IPC 904.5)`,
+        cite: `${net.rules.codeBasis} / IPC 904.5`,
+        fixHint: "give the value the fixture's drainage load is worked out from, then check again",
+      });
+    }
     const table = ventByTable(stackIn, dfu, developedFt);
     if ("reason" in table) {
+      if (unknown.length > 0) continue;
       const first = headers[0] as SegInfo;
       out.push({
         rule: "vent-header-review",
@@ -1984,7 +2021,7 @@ function checkVentHeaders(net: Dwv, comps: readonly VentComponent[], out: VentLa
       anchorId: first.seg.id,
       systemId: comp.systemId,
       at: first.a,
-      message: `Vent header (${inchText(first.nominalIn)}) joins ${stacks.length} stacks carrying ${Math.round(dfu * 10) / 10} DFU over ${Math.round(developedFt * 10) / 10} ft of developed length; it needs ${inchText(requiredIn)} (IPC 904.5 / Table 906.1)`,
+      message: `Vent header (${inchText(first.nominalIn)}) joins ${stacks.length} stacks carrying ${unknown.length > 0 ? "at least " : ""}${Math.round(dfu * 10) / 10} DFU over ${Math.round(developedFt * 10) / 10} ft of developed length; it needs ${inchText(requiredIn)} (IPC 904.5 / Table 906.1)`,
       cite: `${net.rules.codeBasis} / IPC 904.5 / reference: VPC 2021 Table 906.1`,
       fixHint: `make the header and its extension to the open air ${inchText(requiredIn)}`,
     });

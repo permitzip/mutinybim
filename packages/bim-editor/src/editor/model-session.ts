@@ -27,6 +27,7 @@ import { linkedSnapNear } from './linked-reference/linked-reference-store'
 import { projectFamilyTable, projectPartTypesToSave } from '../contracts/bim/firm-part-versions'
 import { isStarterLevelRace, starterLevelCommand } from './levels/starter-level'
 import { axisBadge, resolveRoutePoint, snapDrag, type AxisLock, type RouteAxis } from './route-axis'
+import { noPlace } from './route-like'
 import { effectiveRouteSystem, routeSystemAngles } from './route-system-angles'
 import { hostForPlacement, placementOnSurface, routeStartOnSurface, type RouteStart } from './surface-point'
 import { toast } from 'sonner'
@@ -4478,7 +4479,7 @@ export class ModelSession {
       const near = kernel
         .resolveConnectors(type.definition, el.values)
         .filter((c) => (!domain || c.domain === domain) && !el.links?.[c.id])
-        .map((c) => ({ c, w: kernel.worldConnector(el, c) }))
+        .flatMap((c) => { const w = kernel.unlessFormulaFails(() => kernel.worldConnector(el, c)); return w ? [{ c, w }] : [] })
         .sort((a, b) => (at ? Math.hypot(a.w.position.x - at.x, a.w.position.y - at.y) - Math.hypot(b.w.position.x - at.x, b.w.position.y - at.y) : 0))[0]
       if (!near) return `${kernel.partLabelOf(view.elements, el)} has no free connector of this kind to inherit from.`
       return { label: `${kernel.partLabelOf(view.elements, el)}'s ${near.c.label.toLowerCase()}`, levelId: el.levelId, elevationMm: Math.round(near.w.position.z * 1000) / 1000, element: null }
@@ -4596,7 +4597,8 @@ export class ModelSession {
     const conn = kernel.resolveConnectors(type.definition, el.values).find((c) => c.id === connectorId)
     if (!conn) return 'That connector is no longer on this part.'
     if (el.links?.[conn.id]) return 'That connector is already connected.'
-    const w = kernel.worldConnector(el, conn)
+    const w = kernel.unlessFormulaFails(() => kernel.worldConnector(el, conn))
+    if (!w) return noPlace(kernel.partLabelOf(view.elements, el), conn.label)
     const vertical = isVerticalDirection(w.direction)
     const label = `${kernel.partLabelOf(view.elements, el)}'s ${conn.label.toLowerCase()}`
     const startElevationMm = vertical ? verticalStubElevationMm(w.position.z, w.direction.z, spec.size) : w.position.z
@@ -4725,7 +4727,7 @@ export class ModelSession {
       const candidates = kernel
         .resolveConnectors(type.definition, el.values)
         .filter((c) => c.domain === kernel.connectorDomainOf(spec.domain) && c.systemKind === spec.system.kind && !el.links?.[c.id])
-        .map((c) => ({ c, w: kernel.worldConnector(el, c) }))
+        .flatMap((c) => { const w = kernel.unlessFormulaFails(() => kernel.worldConnector(el, c)); return w ? [{ c, w }] : [] })
       if (candidates.length === 0) return null
       const near = (q: { x: number; y: number }) => (at ? Math.hypot(q.x - at.x, q.y - at.y) : 0)
       const best = candidates.sort((a, b) => near(a.w.position) - near(b.w.position))[0]
@@ -5003,8 +5005,8 @@ export class ModelSession {
       if (type?.kind !== 'part_type') return null
       const conn = kernel.resolveConnectors(type.definition, part.values).find((c) => c.id === ep.connectorId)
       if (!conn) return null
-      const w = kernel.worldConnector(part, conn)
-      if (isVerticalDirection(w.direction)) return null
+      const w = kernel.unlessFormulaFails(() => kernel.worldConnector(part, conn))
+      if (!w || isVerticalDirection(w.direction)) return null
       const len = Math.hypot(w.direction.x, w.direction.y)
       return len > 1e-6 ? { x: w.direction.x / len, y: w.direction.y / len } : null
     }
@@ -6041,7 +6043,7 @@ export class ModelSession {
     if (!view || !kernel || part?.kind !== 'part') return []
     const type = view.elements[part.typeId]
     if (type?.kind !== 'part_type') return []
-    const neck = kernel.partConnector(part, type, connectorId)
+    const neck = kernel.unlessFormulaFails(() => kernel.partConnector(part, type, connectorId))
     if (!neck || neck.connector.domain !== 'duct' || part.links?.[connectorId]) return []
     const neckAbs = (this.levelElevation(part.levelId) ?? 0) + neck.position.z
     const out: Array<{ elementId: string; port: string; label: string; distanceMm: number }> = []

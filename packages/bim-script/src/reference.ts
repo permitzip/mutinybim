@@ -1007,14 +1007,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.holeRules",
-    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
+    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "hole chart", "LVL", "PSL", "LSL", "glulam", "flange", "manufacturer"],
     signature: "holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void",
     example: kitExampleSource("wood-service-coordination"),
   },
   {
     name: "structural.catalogHoleRules",
-    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
+    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row's span limit goes with it, and so does the record it is from: once that record changes, no hole passes on the row until it is copied again. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
     topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "hole table", "hole chart", "manufacturer", "catalog", "services", "penetration", "coordination"],
     signature: "catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }",
     example: kitExampleSource("wood-product-catalog"),
@@ -6296,6 +6296,7 @@ export interface BranchCheckoutSpec { readonly target: string }
  * a choice among several, or uses personal ownership with no memberships. For company ownership
  * choose an organization (optional with one membership). Company members have edit access.
  * A personal model can have both organization and grant to share it, or neither for private access.
+ * Use linkedProjects on "new" to check each project host and optionally filter by exact source projectId.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
  * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
@@ -6315,6 +6316,7 @@ export interface BranchCheckoutSpec { readonly target: string }
  * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
+  | { action: "linkedProjects"; projectId?: string; page?: number }
   | { action: "inbox" }
   | { action: "forkRequests" }
   | { action: "outgoing" }
@@ -19444,6 +19446,13 @@ export interface WetCasesSpec {
   readonly snapshotDigest?: string;
 }
 
+export interface WetSystemsSpec {
+  /** Each system once, in the order to answer. */
+  readonly systemIds: readonly string[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
 export type WetCaseRow = { readonly label: string; readonly refused: string } | {
   readonly label: string;
   readonly report: WetTreeReport;
@@ -19467,6 +19476,17 @@ export interface WetCasesReport {
   readonly snapshotDigest: string;
   /** The model as it is, then each case in order. */
   readonly rows: readonly WetCaseRow[];
+}
+
+/** Each system's own study. There is no total: the systems may or may not share a supply. */
+export interface WetSystemsReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly snapshotDigest: string;
+  readonly rows: readonly (
+    | { readonly systemId: string; readonly report: WetTreeReport; readonly refused?: undefined }
+    | { readonly systemId: string; readonly refused: string; readonly report?: undefined }
+  )[];
 }
 
 export interface IndirectWasteReviewSpec {

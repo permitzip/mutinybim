@@ -95,41 +95,44 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
     expect(impacted.map((s) => s.number)).toEqual(["G-706"]);
     expect(impacted[0]?.reasons).toEqual(["Sheet note modified"]);
     expect(impacted[0]?.highlights.length).toBeGreaterThanOrEqual(1);
-    // FP-606 prints the receipt of the whole snapshot. It moves with any edit,
-    // stays current on paper, and is the only thing on that sheet that does.
-    const printed = (model: typeof base) => buildSheetSceneFor(model, "sheet-fp606", { projectName: "Test" })
-      .primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
-    const beforeText = printed(base);
-    const afterText = printed(after);
-    expect(afterText).toHaveLength(beforeText.length);
-    const changed = afterText.filter((text, i) => text !== beforeText[i]);
-    expect(changed.length).toBeGreaterThan(0);
-    for (const text of changed) expect(text).toMatch(/sha(384|512):/i);
+    // FP-606 and FP-616 print the receipt of the whole snapshot. It moves with any
+    // edit, stays current on paper, and is the only thing on those sheets that does.
+    for (const sheetId of ["sheet-fp606", "sheet-fp616"]) {
+      const printed = (model: typeof base) => buildSheetSceneFor(model, sheetId, { projectName: "Test" })
+        .primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+      const beforeText = printed(base);
+      const afterText = printed(after);
+      expect(afterText).toHaveLength(beforeText.length);
+      const changed = afterText.filter((text, i) => text !== beforeText[i]);
+      expect(changed.length).toBeGreaterThan(0);
+      for (const text of changed) expect(text).toMatch(/sha(384|512):/i);
+    }
   });
 
-  it("a hydraulic sheet changes with its sprinklers, not with the receipt of an edit elsewhere", () => {
+  it.each(["606", "616"])("FP-%s changes with its sprinklers, not with the receipt of an edit elsewhere", (number) => {
+    const sheetId = `sheet-fp${number}`;
     const edited = (id: string, change: (el: BimElement) => object) => {
       const el = base.elements[id];
       if (!el) throw new Error(`Missing ${id}`);
       return { ...base, revision: asRevision(base.revision + 1), elements: { ...base.elements, [id]: { ...el, ...change(el) } } } as ModelState;
     };
-    const words = (model: ModelState) => buildSheetBaseScene(model, "sheet-fp606", { projectName: "Test" }).primitives.map((p) => (p.kind === "text" ? p.text : ""));
+    const words = (model: ModelState) => buildSheetBaseScene(model, sheetId, { projectName: "Test" }).primitives.map((p) => (p.kind === "text" ? p.text : ""));
 
     const elsewhere = edited("rtu-1", () => ({ mark: "RTU-1A" }));
     expect(words(elsewhere)).not.toEqual(words(base)); // the printed receipt still moves
-    expect(diffSheetScenes(base, elsewhere, "sheet-fp606").changed).toBe(false);
-    expect(findImpactedSheets(base, elsewhere).map((s) => s.number)).not.toContain("FP-606");
+    expect(diffSheetScenes(base, elsewhere, sheetId).changed).toBe(false);
+    expect(findImpactedSheets(base, elsewhere).map((s) => s.number)).not.toContain(`FP-${number}`);
     // The comparison's panes each show their own receipt, not the other one's.
     const shown = (scene: { primitives: readonly { kind: string }[] } | null) => (scene?.primitives ?? []).flatMap((p) => ("text" in p && /sha512:/i.test(String(p.text)) ? [p.text] : []));
-    const panes = buildSheetDiffScenes(base, elsewhere, "sheet-fp606");
+    const panes = buildSheetDiffScenes(base, elsewhere, sheetId);
     expect(shown(panes.rawAfterScene)).not.toEqual(shown(panes.rawBeforeScene));
     expect(shown(panes.beforeHighlightScene)).toEqual(shown(panes.rawBeforeScene));
     expect(shown(panes.afterHighlightScene)).toEqual(shown(panes.rawAfterScene));
     expect(shown(panes.overlayScene)).toEqual(shown(panes.rawAfterScene));
 
     const sprinkler = edited("t606-valve", () => ({ coefficientOverride: { c: 4, by: "Synthetic", at: "2026-01-01T00:00:00Z", role: "body" } }));
-    expect(diffSheetScenes(base, sprinkler, "sheet-fp606").changed).toBe(true);
-    expect(findImpactedSheets(base, sprinkler).map((s) => s.number)).toContain("FP-606");
+    expect(diffSheetScenes(base, sprinkler, sheetId).changed).toBe(true);
+    expect(findImpactedSheets(base, sprinkler).map((s) => s.number)).toContain(`FP-${number}`);
   });
 
   it("the pressure cases on FP-615 change with a hydraulic result, not with a note elsewhere", () => {
