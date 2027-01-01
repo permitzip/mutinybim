@@ -1237,6 +1237,20 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(sound).found).toBe("");
     expect(outcome(withBounds(sound, "sp", ring.with(0, {} as Vec2))).found).not.toMatch(/impervious|open space/);
   });
+  it.each(["", ", and the room beside it lost one too"])("leaves a deck open when a slanting recess in the roof over it lost its inner corner%s", (also) => {
+    const ring = (...points: Pt[]): Vec2[] => points.map(([x, y]) => ({ x, y }));
+    const terrace = ring([0, 0], [4_000, 0], [3_000, 1_000], [7_000, 1_000], [7_000, 0], [10_000, 0], [10_000, 6_000], [0, 6_000]), ell = ring([-2_500, -2_000], [500, -2_000], [500, 3_300], [7_000, 3_300], [7_000, 6_000], [-2_500, 6_000]);
+    const plan = smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 }, { type: "create_space", spaces: [{ ...space("sp", box([2_500, 100], [4_500, 1_500])), levelId: "B" }] },
+      slab("pit", [2_000, -700], [5_000, 2_300], { levelId: "B" }), slab("deck", [500, -1_700], [6_500, 3_300]), slab("wing", [-2_500, 0], [500, 2_000]), slab("top", [0, 0], [10_000, 6_000], { offsetMm: 3_000 }),
+      zone("ease", SITE_LAYOUT_CLASS.easement, [2_000, -1_500], [5_000, -500]), zone("yard", SITE_LAYOUT_CLASS.setback, [-4_000, -4_000], [2_000, 8_000]), ...bay(1, [11_500, 0], [14_500, 5_000]), ...(also ? [room("rm", [-2_500, 0], [500, 2_000])] : []));
+    const as = (roof: readonly Vec2[], outline: readonly Vec2[]): ModelState => {
+      const model = store(plan, "top", (el) => ({ role: "roof", outline: roof, ...(also ? { placement: { ...el.placement, outline: roof } } : {}) }));
+      return also ? { ...model, elements: Object.assign({ ...model.elements }, { rm: { ...model.elements["rm"], outline } }) } : model;
+    };
+    // The recess runs in under the roof past the end of its opening, and leaves the middle of the deck in the open.
+    expect(outcome(as(terrace, ell)).found).not.toMatch(/FAR|impervious|open space|parking|setback|easement/);
+    expect(outcome(as(terrace.with(2, {} as Vec2), ell.with(2, {} as Vec2))).found).not.toMatch(/FAR|impervious|open space|parking|setback|easement/);
+  });
   it("counts a slab in use for every canopy that only goes because of it, also when there are too many to try", () => {
     const grid = (n: number, make: (x: number, y: number, i: number) => Command) => Array.from({ length: n * n }, (_, i) => make((i % n) * 1_500, Math.floor(i / n) * 1_500, i));
     const sound = smallLot(...Array.from({ length: 6 }, (_, i) => slab(`s${i}`, [0, i * 1_500 + 550], [23_000, i * 1_500 + 950], { offsetMm: -500 })), room("rm", [0, 0], [9_000, 9_000]),
@@ -1859,6 +1873,21 @@ const overBasement = (): ModelState => withBounds(build(
   { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([500, 500], [4_500, 4_500]) }] },
   slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [2_000, 1_000], [4_000, 3_000]),
 ), "sp", box([500, 500], [4_500, 4_500]).slice(0, 2));
+
+it.each([["too high for", 3_000, 0], ["too far from", 0, 200_000]] as const)("doesn't look for rooms between walls that are %s a damaged slab", (_, upMm, awayMm) => {
+  const walls = Array.from({ length: 20 }, (__, i) => {
+    const x = awayMm + 5_000 * (i % 5), y = 5_000 * Math.floor(i / 5);
+    return box([x, y], [x + 4_000, y + 4_000]).map((p, j, ring) => wall(`w${i}-${j}`, p, ring[(j + 1) % 4] ?? p, 3_000, upMm + 20 * i));
+  }).flat();
+  const model = bothLost(build(slab("house", [0, 0], [4_000, 4_000]), slab("annex", [5_000, 0], [9_000, 4_000]), room("rm", [0, 0], [4_000, 4_000]), room("other", [5_000, 0], [9_000, 4_000]), ...walls), "house");
+  const first = model.elements["w10-0"];
+  if (first?.kind !== "wall") throw new Error("no wall");
+  let reads = 0;
+  const counted = Object.defineProperty({ ...first }, "start", { enumerable: true, get: () => { reads++; return first.start; } });
+  expect(withPackSet(SET, () => buildingSlabs({ ...model, elements: Object.assign({ ...model.elements }, { "w10-0": counted }) })).floors.map(({ id }) => id)).toEqual(["house", "annex"]);
+  // Looking for rooms reads each wall hundreds of times.
+  expect(reads).toBeLessThan(20);
+});
 
 it("finishes with a damaged space among 33,000 others", () => {
   const lost = overBasement(), { sp } = lost.elements;
