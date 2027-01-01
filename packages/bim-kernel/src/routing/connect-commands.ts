@@ -528,6 +528,9 @@ function autoConnect(model: ModelState, cmd: Extract<ConnectCommand, { type: "au
     type: "route_run" as const,
     idPrefix: cmd.idPrefix,
     ...height,
+    // Auto-connect promises a square change in height. Only a free route
+    // may choose a sloped leg when the two vertical bends do not fit.
+    riseStyle: "vertical" as const,
     levelId: segA.levelId,
     domain: segA.domain,
     size,
