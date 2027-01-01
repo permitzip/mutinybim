@@ -5,7 +5,7 @@
  * A run's own code moved off its pipe, and a moved label that never vanishes
  * inside the crop (#415). Distances are paper mm.
  */
-import { DEFAULT_SETTINGS, asRevision, buildSheetSceneFor, buildViewScene, executeCommand, inlineCodeGapsOnSegment, modelToPaper, movedRunLabels, planAutoPartMarks, setProof, sheetProof, withUpgradePolicy, type Command, type ModelState, type Primitive, type RunLabelMove, type Vec2 } from "../src";
+import { DEFAULT_SETTINGS, RUN_LINE_CODE_KEY, asRevision, buildSheetSceneFor, buildViewScene, executeCommand, inlineCodeGapsOnSegment, modelToPaper, movedRunLabels, planAutoPartMarks, setProof, sheetProof, withUpgradePolicy, type Command, type ModelState, type Primitive, type RunLabelMove, type Vec2 } from "../src";
 import { K15Model } from "./k15-fixtures";
 
 type Text = Extract<Primitive, { kind: "text" }>;
@@ -76,6 +76,19 @@ describe("a code off its pipe", () => {
       expect(gaps).toEqual([]);
       expect(states(m)).toEqual(["placed"]);
     }
+  });
+
+  it("moves the run's own code even when its system has no line code", () => {
+    const base = apply(plan(1500),
+      { type: "set_system_graphics", systemId: "sys-domestic_cold_water", lineCode: "" },
+      { type: "set_element_values", elementIds: ["cw-s1"], values: { [RUN_LINE_CODE_KEY]: "LAB" } },
+    );
+    const m = move(base, { "cw-s1": { aside: { all: 5 } } });
+    const placed = only(read(m).codes);
+    expect(placed.text).toBe("LAB");
+    expect(only(read(m, "other").codes).at.y - placed.at.y).toBeCloseTo(5, 6);
+    expect(read(m).gaps).toEqual([]);
+    expect(states(m)).toEqual(["placed"]);
   });
 
   it("goes past the pipe's end, where a code in the line stops", () => {

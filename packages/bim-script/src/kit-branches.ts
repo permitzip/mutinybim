@@ -76,6 +76,7 @@ const accessGrant = z.enum(["none", "view", "edit"]);
 export const modelAccessScriptRef = { key: "host.model-access", version: "1" } as const;
 export const modelAccessIdSchema = z.string().regex(/^[a-z0-9-]{1,120}$/);
 const forkRevision = z.int().nonnegative();
+const forkReply = { requestId: z.uuid(), revision: forkRevision };
 const forkRecipient = {
   recipientId: modelAccessIdSchema,
   grantId: modelAccessIdSchema,
@@ -85,6 +86,7 @@ const forkRecipient = {
 export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
   z.strictObject({ action: z.literal("inbox") }),
+  z.strictObject({ action: z.literal("forkRequests") }),
   z.strictObject({ action: z.literal("outgoing") }),
   z.strictObject({
     action: z.literal("invite"),
@@ -94,6 +96,10 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("cancelInvite"), invitationId: z.uuid() }),
   z.strictObject({ action: z.literal("answerInvite"), invitationId: z.uuid(), answer: z.enum(["accept", "decline"]) }),
   z.strictObject({ action: z.literal("forkStatus") }),
+  z.strictObject({ action: z.literal("requestFork"), grantId: modelAccessIdSchema, revision: forkRevision }),
+  z.strictObject({ action: z.literal("cancelForkRequest"), ...forkReply }),
+  z.strictObject({ action: z.literal("approveForkRequest"), ...forkReply }),
+  z.strictObject({ action: z.literal("declineForkRequest"), ...forkReply }),
   z.strictObject({ action: z.literal("allowFork"), ...forkRecipient }),
   z.strictObject({ action: z.literal("stopFork"), ...forkRecipient, permissionId: z.uuid() }),
   z.strictObject({
@@ -581,6 +587,7 @@ export const branches = {
   },
 
   /** Prepare the arguments for a separate hosted bim_run_script call. No account data enters the sandbox.
+   * Read forkStatus on the original for your direct share or pending requests.
    * Use forkStatus on your copy to read upstream revisions through the host. */
   modelAccess(_ctx: ScriptContext, request: ModelAccessRequest, modelId = "new"): ModelAccessCall {
     const result = modelAccessRequestSchema.safeParse(request);
@@ -592,9 +599,9 @@ export const branches = {
     if (values.action === "create" && modelId !== "new") {
       throw new ScriptBuildError('Use model id "new" to create a model.');
     }
-    const inbox = values.action === "inbox" || values.action === "answerInvite";
+    const inbox = values.action === "inbox" || values.action === "answerInvite" || values.action === "forkRequests";
     if (inbox && modelId !== "new") {
-      throw new ScriptBuildError('Use model id "new" for your invitation inbox and replies.');
+      throw new ScriptBuildError('Use model id "new" for invitations, replies and the fork request inbox.');
     }
     if (!modelAccessIdSchema.safeParse(modelId).success || (modelId === "new" && !inbox && values.action !== "status" && values.action !== "create")) {
       throw new ScriptBuildError('Supply the Main model id from bim_model_summary({ model_id: "list" }).');

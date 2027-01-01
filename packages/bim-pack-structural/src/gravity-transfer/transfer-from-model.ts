@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaRingsProblem, beamPlanOutline, hasBeamEndCuts, beamTopZ, beamVerticalDepthMm, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, pointInPolygon, quantityText, signedPolygonArea, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, hasBeamEndCuts, beamTopZ, beamVerticalDepthMm, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, memberSectionHoleOutline, memberSectionOutline, planHostHoles, pointInPolygon, quantityText, signedPolygonArea, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { wallCornerReach } from "../wood-framing/wall-corner";
 import { frameSupportsOf, type FrameSupports } from "../frame";
-import { foundationPad, foundationsUnder } from "../load-path";
+import { areaMoment, carryingMembers, Grid, PLAN_SLACK_MM, POCKET_FIT_MM, type WallGeom } from "./carrying-beams";
+import { foundationPad } from "../load-path";
 import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
@@ -31,13 +32,16 @@ import { GRAVITY_TRANSFER_CLASS, isGravityTransfer, readTransferSettings, type G
  * - A framing member bears on what its framing set says (`bearsOn`): a wall,
  *   a beam, a column, another member of the set, or a post. Nothing else is
  *   inferred for a member.
- * - A wall or post bears on what is under its base: a wall whose top is at
+ * - A wall or post bears on a touching wall, beam or column. Otherwise
+ *   the floor zone is searched for a wall whose top is at
  *   most `FLOOR_ZONE_MM` below (the floor framing between them, a rim or
  *   blocking, is assumed to pass the load and is not checked), then a floor
  *   member of a listed framing set under it (the load is a point load on that
  *   member; between two parallel members, it is shared by the lever rule, the
- *   deck spreading it, where there is deck: not over an opening), then a footing (the load path's footprint and
- *   elevation rules), then a steel or concrete beam or column (handed off).
+ *   deck spreading it, where there is deck: not over an opening), then a
+ *   footing or a member across the floor zone.
+ *   A carrying beam bears on its actual contact areas. Timber columns carry
+ *   their reactions down. Other columns and nonwood beams are handed off.
  *   A beam carries only what lands on its top: within its section's width
  *   (its drawn outline's box, else its stated width) of its line, between its
  *   ends, with its top at that point (a sloped beam's from its end heights)
@@ -68,8 +72,6 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 /** A wall or post above bears on a support whose top is at most this far below its base (the floor zone between storeys). */
 export const FLOOR_ZONE_MM = 600;
-/** Plan slack: a point this far outside a wall's thickness or a member's outline still bears on it. */
-const PLAN_SLACK_MM = 25;
 /** A load between two parallel floor members farther than this from either is on the deck alone: a missing support. */
 const DECK_SPREAD_MM = 900;
 /** psf in N/mm². */
@@ -77,8 +79,6 @@ const LBF = 4.4482216152605;
 const PSF = LBF / (304.8 * 304.8);
 /** A strip that narrows beside an angled edge is carried as stretches no longer than this. */
 const TAPER_STEP_MM = 300;
-/** A beam further than this from its pocket's bearing does not sit on it. */
-const POCKET_FIT_MM = 13;
 /** An added line load is carried as stretches no longer than this. */
 const ADDED_LOAD_STEP_MM = 400;
 
@@ -170,23 +170,6 @@ function clipHalf(poly: readonly Vec2[], n: Vec2, c: number): Vec2[] {
     }
   }
   return out;
-}
-
-/** Area and area-weighted position of a polygon (any winding). */
-function areaMoment(poly: readonly Vec2[]): { readonly area: number; readonly cx: number; readonly cy: number } {
-  let a = 0;
-  let cx = 0;
-  let cy = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const p = poly[i] as Vec2;
-    const q = poly[(i + 1) % poly.length] as Vec2;
-    const k = p.x * q.y - q.x * p.y;
-    a += k;
-    cx += (p.x + q.x) * k;
-    cy += (p.y + q.y) * k;
-  }
-  if (Math.abs(a) < 1e-9) return { area: 0, cx: 0, cy: 0 };
-  return { area: Math.abs(a / 2), cx: cx / (3 * a), cy: cy / (3 * a) };
 }
 
 /** The part of a polygon inside the strip `s0 <= dot(p, d) <= s1`, `t0 <= dot(p, n) <= t1`. */
@@ -342,37 +325,6 @@ function roofPlies(m: readonly PlacedRoofMember[]): Ply[] {
   return out;
 }
 
-/** A plan grid of anything with a bounding box, so a point search reads only what is near it. */
-class Grid<T> {
-  private readonly cells = new Map<string, T[]>();
-  constructor(private readonly cell: number) {}
-  add(item: T, min: Vec2, max: Vec2) {
-    for (let i = Math.floor(min.x / this.cell); i <= Math.floor(max.x / this.cell); i++) {
-      for (let j = Math.floor(min.y / this.cell); j <= Math.floor(max.y / this.cell); j++) {
-        const k = `${i},${j}`;
-        const list = this.cells.get(k);
-        if (list) list.push(item);
-        else this.cells.set(k, [item]);
-      }
-    }
-  }
-  at(p: Vec2): readonly T[] {
-    return this.cells.get(`${Math.floor(p.x / this.cell)},${Math.floor(p.y / this.cell)}`) ?? [];
-  }
-}
-
-interface WallGeom {
-  readonly id: string;
-  readonly a: Vec2;
-  readonly b: Vec2;
-  readonly baseZ: number;
-  readonly topZ: number;
-  readonly thickness: number;
-  readonly levelId: string;
-  /** Its base along it, where the base slopes or steps. */
-  readonly baseAt?: (s: number) => number;
-}
-
 /** A height along a wall from its corners, each [along, height]. */
 function profileAt(points: readonly (readonly [number, number])[], s: number): number {
   const first = points[0] ?? [0, 0];
@@ -406,51 +358,13 @@ function wallIndex(elements: Elements) {
   return out;
 }
 
-/**
- * A beam as a support for what lands on it: its top in plan (its section's width about its line) and the top's height
- * at each end (its level, offsets and vertical justification, as its body is drawn), or why it can't be read.
- */
-interface BeamSupport {
-  readonly mitre?: readonly Vec2[];
-  readonly id: string; readonly a: Vec2; readonly b: Vec2; readonly half: number; readonly top0: number; readonly top1: number;
-  readonly problem: string | null;
-}
-/** With no section to read, a beam's line is taken this far each side only to say its bearing can't be checked. */
-const UNREAD_BEAM_HALF_MM = 150;
-const beamIndexes = new WeakMap<Elements, Grid<BeamSupport>>();
-function beamIndex(elements: Elements): Grid<BeamSupport> {
-  const hit = beamIndexes.get(elements);
-  if (hit) return hit;
-  const grid = new Grid<BeamSupport>(4000);
-  for (const b of elementsOfKind(elements, "beam")) {
-    if (b.kind !== "beam") continue;
-    const floor = levelOf(elements, b)?.elevationMm ?? 0;
-    const box = beamSectionBox(b);
-    const roll = b.placement?.kind === "line" ? (b.placement.rollDeg ?? 0) % 360 : 0;
-    const top = beamTopZ(b, floor, box?.depth ?? 0);
-    const problem = !box ? `beam ${b.id} has no section size, so what bears on it can't be checked` : roll !== 0 ? `beam ${b.id} is rolled ${roll}°, so its top is not level across: what bears on it is not checked here` : null;
-    const half = box && !problem ? box.width / 2 : UNREAD_BEAM_HALF_MM;
-    const mitre = box && !problem && hasBeamEndCuts(b) ? beamPlanOutline(b, elements, box.width) : null;
-    const row = { id: b.id, a: b.start, b: b.end, half, top0: top.start, top1: top.end, problem };
-    if (mitre) {
-      const xs = mitre.map(p => p.x), ys = mitre.map(p => p.y);
-      grid.add({ ...row, mitre }, { x: Math.min(...xs) - PLAN_SLACK_MM, y: Math.min(...ys) - PLAN_SLACK_MM },
-        { x: Math.max(...xs) + PLAN_SLACK_MM, y: Math.max(...ys) + PLAN_SLACK_MM });
-    } else {
-      grid.add(row, { x: Math.min(b.start.x, b.end.x) - half, y: Math.min(b.start.y, b.end.y) - half }, { x: Math.max(b.start.x, b.end.x) + half, y: Math.max(b.start.y, b.end.y) + half });
-    }
-  }
-  beamIndexes.set(elements, grid);
-  return grid;
-}
-
 /** Geometry at the receiving end of each load path. A support can move under
  * the same post without losing the handoff. Keep labels, revisions and other
  * candidates out of the review, and order by id regardless of model order. */
-function terminalGeometry(elements: Elements, supports: FrameSupports, result: TransferResult) {
+function terminalGeometry(elements: Elements, supports: FrameSupports, result: TransferResult, modeled: Iterable<string>) {
   const point = (p: Vec2) => [r1(p.x), r1(p.y)];
   const angle = (deg: number) => ((deg % 360) + 360) % 360;
-  return [...result.foundations, ...result.handoffs].map((t) => t.id).sort().map((id) => {
+  return [...[...result.foundations, ...result.handoffs].map(t => t.id), ...modeled].sort().map((id) => {
     const member = elements[id];
     if (member?.kind === "column" || member?.kind === "beam") {
       const section = [memberSectionOutline(member)?.map(point), memberSectionHoleOutline(member)?.map(point)];
@@ -714,6 +628,28 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   };
   const supports = frameSupportsOf({ elements });
 
+  const modeled = carryingMembers({
+    elements, supports, walls: walls.grid, dependsOn,
+    wallDetails(id) {
+      const set = wallSets.get(id)?.[0];
+      const framed = set && wallFramingOf(elements, set, units);
+      if (set) dependsOn.add(set.id);
+      for (const dep of framed?.dependsOn ?? []) dependsOn.add(dep);
+      const settings = framed?.settings.settings;
+      const pockets = (settings?.details?.pockets ?? []).map(p => ({
+        ...p, framed: !!wallNode(id)?.packs?.some(pack => pack.id === `pocket-${p.id}`),
+      }));
+      return { bearing: settings?.bearing !== "non_bearing", pockets };
+    },
+    pocketError(beam, wall, pocket, at, off) {
+      const why = `${beam} is ${len(Math.abs(off))} ${off > 0 ? "above" : "below"} pocket ${pocket} in wall ${wall}`;
+      findings.push({ code: "pocket-height", severity: "error", ids: [el.id, beam, wall], at, message: `${why}. Set the pocket bearing at the underside of the beam.` });
+      return why;
+    },
+  });
+  const namedTarget = (src: string, id: string): Target => modeled.compatible(src, id)
+    ? modeled.target(id) : { kind: "missing", why: `${id} is in another structure or phase` };
+
   // Local names (ridge, girder, post, purlin) must stay inside their framing set.
   // A remote model element can take a reaction only when explicitly listed.
   const modelSupport = (setId: string, id: string) => listedSupports.get(setId)?.has(id) ? elements[id] : undefined;
@@ -734,7 +670,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     }
     if (named?.kind === "beam" || named?.kind === "column") {
       dependsOn.add(name);
-      return { target: { kind: "handoff", id: name }, via, centre: named.kind === "beam" ? [named.start, named.end] : null };
+      return { target: namedTarget(g.setId, name), via, centre: named.kind === "beam" ? [named.start, named.end] : null };
     }
     if (named?.kind === "component" && supports.footings.some((f) => f.id === name)) {
       dependsOn.add(name);
@@ -917,7 +853,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         const at = along(g.p0, d, b.atMm);
         const member = named ? undefined : (bySet.get(g.setId) ?? []).filter((c) => c !== g && nameMatches(c, b.on)).sort((x, y) => distToGroup(x, at) - distToGroup(y, at))[0];
         if (member) return { station: b.atMm - sa, target: { kind: "node", id: member.id }, via: "bearing" as TransferVia };
-        const target: Target = named?.kind === "wall" && wallNode(b.on) ? { kind: "node", id: b.on } : named?.kind === "beam" ? { kind: "handoff", id: b.on } : { kind: "missing", why: `it names ${b.on}, which carries no load in this transfer` };
+        const target: Target = named?.kind === "wall" && wallNode(b.on) ? { kind: "node", id: b.on } : named?.kind === "beam" ? namedTarget(g.setId, b.on) : { kind: "missing", why: `it names ${b.on}, which carries no load in this transfer` };
         if (named) dependsOn.add(b.on);
         return { station: b.atMm - sa, target, via: "bearing" as TransferVia };
       }) } } : {}),
@@ -977,46 +913,35 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     // A wall that follows a roof's slope, such as a dormer's cheek, stands at its own height at each point.
     const own = node.kind === "wall" ? walls.byId.get(node.id) : undefined;
     const z = own?.baseAt ? own.baseAt(onSegment(own.a, own.b, at).s) : node.baseZ;
+    const src = node.kind === "post" && !elements[node.id] ? node.setId : node.id;
     // A wall under it.
     let best: { w: WallGeom; gap: number } | null = null;
     for (const w of walls.grid.at(at)) {
-      if (w.id === node.id) continue;
+      if (!modeled.compatible(src, w.id)) continue;
       const gap = z - w.topZ;
       if (gap < -PLAN_SLACK_MM || gap > FLOOR_ZONE_MM) continue;
       const o = onSegment(w.a, w.b, at);
       if (o.off > w.thickness / 2 + PLAN_SLACK_MM || o.s < -PLAN_SLACK_MM || o.s > o.length + PLAN_SLACK_MM) continue;
       if (!best || gap < best.gap) best = { w, gap };
     }
+    // A wall, floor or footing can be within the floor zone but under the beam carrying this load.
+    if (!best || best.gap > PLAN_SLACK_MM) {
+      const touching = modeled.below(src, at, z, Math.min(50, best?.gap ?? 50));
+      if (touching) return [{ ...touching, share: 1, via: "bearing" }];
+    }
     if (best && wallNode(best.w.id)) return [{ target: { kind: "node", id: best.w.id }, share: 1, via: best.gap > PLAN_SLACK_MM ? "through_floor" : "bearing" }];
     // A floor member under it, or the two either side.
-    const zone = spanGrid.at(at).filter((s) => z - topAt(s, at) >= -PLAN_SLACK_MM && z - topAt(s, at) <= FLOOR_ZONE_MM && s.setId !== (node.kind === "post" ? node.setId : ""));
+    const zone = spanGrid.at(at).filter((s) => z - topAt(s, at) >= -PLAN_SLACK_MM && z - topAt(s, at) <= FLOOR_ZONE_MM && s.setId !== (node.kind === "post" ? node.setId : "") && modeled.compatible(src, s.setId));
     const under = membersUnder(zone, at);
     if (under.length) return under.map((u) => ({ target: { kind: "node", id: u.s.id } as Target, share: u.share, via: u.via }));
     // A footing under it.
-    const pads = foundationsUnder(supports.footings, at, z);
+    const pads = modeled.padsAt(src, at, z);
     if (pads.length) {
       for (const p of pads) dependsOn.add(p.id);
       return pads.map((p) => ({ target: { kind: "foundation", id: p.id } as Target, share: 1 / pads.length, via: "bearing" as TransferVia }));
     }
-    // A steel or concrete member: another analysis carries it.
-    // Within its top in plan (its section's width), between its ends, and its top at that point (a sloped beam's rises
-    // along it) no higher than the base and at most the floor zone below it.
-    for (const b of beamIndex(elements).at(at)) {
-      const o = onSegment(b.a, b.b, at);
-      if (b.mitre ? !pointInPolygon(at, b.mitre, PLAN_SLACK_MM)
-        : o.off > b.half + PLAN_SLACK_MM || o.s < -PLAN_SLACK_MM || o.s > o.length + PLAN_SLACK_MM) continue;
-      dependsOn.add(b.id);
-      if (b.problem) return [{ target: { kind: "missing", why: b.problem }, share: 1, via: "bearing" }];
-      const topAt = o.length > 0 ? b.top0 + ((b.top1 - b.top0) * (b.mitre ? o.s : Math.min(Math.max(o.s, 0), o.length))) / o.length : b.top0;
-      if (z - topAt >= -PLAN_SLACK_MM && z - topAt <= FLOOR_ZONE_MM) return [{ target: { kind: "handoff", id: b.id }, share: 1, via: "bearing" }];
-    }
-    for (const c of supports.columns) {
-      if (Math.hypot(c.position.x - at.x, c.position.y - at.y) <= c.radiusMm + PLAN_SLACK_MM && z - c.topZMm >= -PLAN_SLACK_MM && z - c.topZMm <= FLOOR_ZONE_MM) {
-        dependsOn.add(c.id);
-        return [{ target: { kind: "handoff", id: c.id }, share: 1, via: "bearing" }];
-      }
-    }
-    return [];
+    const lower = modeled.below(src, at, z, FLOOR_ZONE_MM);
+    return lower ? [{ ...lower, share: 1, via: "bearing" }] : [];
   };
 
   const foundationLabels = new Map(supports.footings.map((f) => [f.id, f.label || f.id]));
@@ -1028,7 +953,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       const r = trussNodeOf(fit, t.id, (id) => {
         const target = id ? elements[id] : undefined;
         if (id && target?.kind === "wall" && wallNode(id)) return { kind: "node", id };
-        if (id && target?.kind === "beam") { dependsOn.add(id); handoffLabels.set(id, id); return { kind: "handoff", id }; }
+        if (id && target?.kind === "beam") return namedTarget(t.id, id);
         return { kind: "missing", why: "the roof framing found no listed wall or beam under this truss bearing" };
       }, units);
       for (const f of r.findings) findings.push({ ...f, ids: [el.id, t.id, fit.partId], ...(fit.bearings[0] ? { at: fit.bearings[0].at, z: fit.bearings[0].zMm } : {}) });
@@ -1087,8 +1012,15 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     }
   });
 
-  const nodes: TransferNode[] = [...spans, ...posts, ...trusses];
-  const result = solveTransfer({ nodes, added, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
+  const members = modeled.drain();
+  const member = (id: string) => modeled.drain().get(id);
+  const nodes: TransferNode[] = [...spans, ...posts, ...trusses, ...members.values()];
+  const result = solveTransfer({ nodes, added, foundations: foundationLabels, handoffs: handoffLabels, below, member, wall: (id) => wallNode(id) }, { force, length: len });
+
+  for (const n of members.values()) {
+    if (n.kind === "span") spans.push(n);
+    else posts.push(n);
+  }
 
   // Reuse geometry, never the original gravity forces, for an independent load case.
   // Supplier reactions arrive through the stated bearings below exactly once.
@@ -1096,7 +1028,7 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     areas, dependsOn, wall: (id) => wallNode(id), addedUplift: added.filter((a) => a.load.wind_up !== 0),
     loaded(own) {
       return spans.map((n): SpanNode => {
-        const ownLoad = own(n);
+        const ownLoad = n.role === "carrying_beam" ? NO_FORCE : own(n);
         const area = areas.get(n.id) ?? 0;
         const pieces = n.ownPieces?.map((p) => ({ ...p, load: area ? scaleForces(ownLoad, (p.area ?? 0) / area) : NO_FORCE }));
         return { ...n, ownLoad, ownPieces: pieces, ...(n.continuous ? { continuous: { ...n.continuous, pieces: pieces ?? [] } } : {}) };
@@ -1104,14 +1036,16 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     },
     solve(own, applied = []) {
       const reactions = applied.map((l) => ({ id: l.from, label: l.from, at: l.at, z: l.z, target: l.to, load: l.load, concentrated: false }));
-      return solveTransfer({ nodes: [...path.loaded(own), ...posts], added: reactions, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
+      return solveTransfer({ nodes: [...path.loaded(own), ...posts], added: reactions, foundations: foundationLabels, handoffs: handoffLabels, below, member, wall: (id) => wallNode(id) }, { force, length: len });
     },
   };
 
   // Signatures: what was reviewed. Geometry, loads and the supports each loaded member was found to bear on.
-  const terminals = terminalGeometry(elements, supports, result);
+  const terminals = terminalGeometry(elements, supports, result, members.keys());
   const geometry = digest(JSON.stringify([
-    spans.map((s) => [s.id, r1(s.a.x), r1(s.a.y), r1(s.b.x), r1(s.b.y), r1(s.baseZ), Math.round((areas.get(s.id) ?? 0) / 100), r1(s.ownAt), s.supports.map((t) => (t.kind === "missing" ? "missing" : t.id))]),
+    spans.map((s) => [s.id, r1(s.a.x), r1(s.a.y), r1(s.b.x), r1(s.b.y), r1(s.baseZ), Math.round((areas.get(s.id) ?? 0) / 100), r1(s.ownAt), s.supports.map((t) => (t.kind === "missing" ? "missing" : t.id)),
+      ...(s.seats ? [s.seats.map(p => [r1(p.at.x), r1(p.at.y), r1(p.z)])] : []),
+      ...(s.continuous?.between.length ? [s.continuous.between.map(m => [r1(m.station), m.target, m.at, m.z])] : [])]),
     [...wallNodes.values()].map((w) => [w.id, r1(w.a.x), r1(w.a.y), r1(w.b.x), r1(w.b.y), r1(w.baseZ), r1(w.topZ), w.openings.map((o) => [o.id, r1(o.u0), r1(o.u1)])]),
     posts.map((p) => [p.id, r1(p.at.x), r1(p.at.y), r1(p.baseZ)]),
     // Added after the first reviews: only paths that have them read them.
