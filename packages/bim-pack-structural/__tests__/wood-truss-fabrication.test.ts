@@ -130,6 +130,18 @@ describe("wood truss fabrication handoff", () => {
     const { bracing } = runWoodTrussFabrication(sample()).detail!;
     expect(bracing.map((b) => [b.member, b.rows, b.atMostIn, b.forceLb])).toEqual([["W1", 1, 41, null], ["W2", 1, 41, null], ["W3", 1, 41, null]]);
     expect(bracing.map((b) => b.atIn)).toEqual([72 * 72 + 36 * 36, 72 * 72, 72 * 72 + 36 * 36].map((l2) => [expect.closeTo(Math.sqrt(l2) / 2, 5)]));
+    const members = (sample().analysis as { members: { id: string }[] }).members;
+    const spacing = (id: string, inches: number) => again({
+      members: members.map((m) => m.id === id ? { ...m, weak_axis: { unbraced_length_in: inches, ke: 1 } } : m),
+    });
+    const split = runWoodTrussFabrication(spacing("TC1", 41)).detail!;
+    const chord = split.bracing.filter((b) => b.member === "TC1");
+    expect(chord.map((b) => b.rows)).toEqual([1, 1]);
+    expect(chord[1]?.atIn[0]).toBeCloseTo(1.5 * Math.hypot(72, 36), 5);
+    expect(runWoodTrussFabrication(spacing("W2", 35.999999)).detail?.bracing.find((b) => b.member === "W2")?.rows).toBe(2);
+    const seventh = runWoodTrussFabrication(spacing("W2", 72 / 7)).detail?.bracing.find((b) => b.member === "W2");
+    expect(seventh?.atIn).toEqual(Array.from({ length: 6 }, (_, n) => 72 * (n + 1) / 7));
+    expect(errors({ ...spacing("W2", 0.001), verification: undefined })).toMatch(/10,000 bracing locations/);
     const plain = woodTrussFabricationCsv(sample());
     expect(plain).toHaveProperty("bracing", expect.stringMatching(/^Member,.*\nW1,\w,\w,1,41,40\.249\d*,\d+,not stated\nW2,/));
     const stated = again({ lateral_brace: { percent: 2, source: "SAMPLE" } });

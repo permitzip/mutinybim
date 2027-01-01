@@ -208,16 +208,16 @@ function fabrication(i: z.output<typeof woodTrussFabricationInputSchema>): Worke
   }
   if (i.stock) for (const c of cuts) if (c.stockLengthIn > i.stock.longest_in + 1e-6)
     open.push(`${c.member} needs a ${c.stockLengthIn} in. stick, and the longest there is ${i.stock.longest_in} in. (${i.stock.source}). It needs a splice from the truss designer, as separate pieces.`);
-  const bracing = (analysis.detail?.restraints ?? []).flatMap((r): TrussBraceRow[] => {
-    const at = (members.get(r.member)?.joints ?? []).flatMap((id) => joints.get(id) ?? []);
-    let before = 0;
-    return at.slice(1).flatMap((to, k): TrussBraceRow[] => {
-      const from = at[k] as typeof to, l = Math.hypot(to.x_in - from.x_in, to.y_in - from.y_in), start = before;
-      before += l;
-      const rows = Math.ceil(l / r.unbracedIn - 1e-6) - 1;
-      return rows < 1 ? [] : [{ member: r.member, from: from.id, to: to.id, rows, atMostIn: r.unbracedIn, atIn: Array.from({ length: rows }, (_, n) => round(start + l * (n + 1) / (rows + 1))), compressionLb: r.compressionLb, forceLb: r.forceLb }];
-    });
-  });
+  const restraints = analysis.detail?.restraints ?? [];
+  // Limit generated stations across the drawing and CSV before expanding any arrays.
+  // This is an output budget only. The analysis can still report the full row count.
+  if (restraints.reduce((sum, r) => sum + r.rows, 0) > 10_000)
+    return "More than 10,000 bracing locations on one truss. Check the unbraced lengths and their units.";
+  const bracing = restraints.flatMap((r) => r.panels.map((p): TrussBraceRow => ({
+    member: r.member, from: p.from, to: p.to, rows: p.rows, atMostIn: r.unbracedIn,
+    atIn: Array.from({ length: p.rows }, (_, n) => p.startIn + p.lengthIn * (n + 1) / (p.rows + 1)),
+    compressionLb: r.compressionLb, forceLb: r.forceLb,
+  })));
   let basisDigest: string;
   // The stock length is in the digest only where it is stated, so a record made before it could be still matches.
   try { basisDigest = digestOf({ analysis: a, pieces: i.pieces, plates: i.plates, ...(i.stock ? { stock: i.stock } : {}) }); }
