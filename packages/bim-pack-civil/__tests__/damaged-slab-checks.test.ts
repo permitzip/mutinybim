@@ -2311,6 +2311,35 @@ it("keeps a landing that main finds beside a damaged study of impossible size", 
   expect(withPackSet(SET, () => evaluateSiteStatistics(model).totalGfaSqFt)).toBe(96.9);
 });
 
+it("takes no long time over a damaged slab in a tower of 80 storeys with walls at many heights", () => {
+  const { w, L1, ...rest } = bothLost(build(slab("low", [0, 0], [50_000, 50_000]), slab("deck", [1_000, 43_000], [4_000, 46_000], { levelId: "L2" }), room("rm", [40_000, 1_000], [49_000, 5_000]), wall("w", { x: 0, y: 0 }, { x: 0, y: 1_000 }, 3_000)), "low").elements;
+  if (w?.kind !== "wall" || w.placement?.kind !== "line" || L1?.kind !== "level") throw new Error("no wall or level");
+  const els: Record<string, unknown> = { ...rest };
+  for (let k = 0; k < 80; k++) {
+    const levelId = `L${k + 1}`, name = `Level ${k + 1}`;
+    els[levelId] = { ...L1, id: levelId, name, elevationMm: k * 4_000 };
+    for (let j = 0; j < 100; j++) {
+      const id = `w${k}-${j}`, start = { x: (j % 10) * 5_000, y: Math.floor(j / 10) * 5_000 }, end = { x: start.x, y: start.y + 4_500 };
+      els[id] = { ...w, id, start, end, partition: { ...w.partition, level: name }, placement: { ...w.placement, start, end, levelId, startOffsetMm: j * 5, endOffsetMm: j * 5 } };
+    }
+  }
+  const model = { modelId: "tower", revision: 0 as Revision, elements: els as ModelState["elements"], connections: [], settings: DEFAULT_SETTINGS };
+  const start = performance.now(), total = withPackSet(SET, () => evaluateSiteStatistics(model).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(total).toBe(96.9);
+}, 90_000);
+
+it("counts an upper floor as before when a room or a wall on it reaches impossibly far", () => {
+  const plan = build(slab("low", [-5_000, 0], [-1_000, 5_000]), slab("deck", [-5_000, 0], [-1_000, 5_000], { levelId: "L2" }), room("rm", [-5_000, 0], [-1_000, 5_000]), room("far", [0, 0], [3_000, 3_000]), wall("w", { x: -3_000, y: 1_000 }, { x: -3_000, y: 4_000 }, 3_000, 4_000));
+  const { far, w, ...rest } = plan.elements;
+  if (far?.kind !== "room" || w?.kind !== "wall") throw new Error("no room or wall");
+  const totalWith = (more: Record<string, unknown>) => withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: { ...rest, ...more } as ModelState["elements"] }).totalGfaSqFt);
+  expect(totalWith({})).toBe(215.3);
+  // Coordinates that large lose their last digits, or don't fit in a number. Main counts the deck then.
+  expect(totalWith({ far: { ...far, levelId: "L2", partition: { ...far.partition, level: "Level 2" }, outline: [{ x: 0, y: 0 }, { x: 5_000, y: 0 }, { x: 1e20, y: 1e20 }] } })).toBe(430.6);
+  expect(totalWith({ w: { ...w, end: { x: 1.5e308, y: 1.5e308 } } })).toBe(430.6);
+});
+
 it("counts two easements that were stored with one id", () => {
   const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
   const printed = (model: ModelState) => JSON.stringify(withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })));
