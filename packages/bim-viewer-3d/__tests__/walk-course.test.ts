@@ -61,7 +61,9 @@ it("moves the local NPC to the next stop only after its own player reaches the f
     first.step(lobby, camera, .1);
     second.step(outside, camera, .1);
   }
-  expect(guide.position.x).toBeCloseTo(2.2, 1);
+  // Its place is 2.2 m by now. It is drawn following that: a little behind on the way, never ahead, and there once it stops.
+  expect(guide.position.x).toBeGreaterThan(2.2 - .12);
+  expect(guide.position.x).toBeLessThanOrEqual(2.2);
   expect(other.position.x).toBeCloseTo(1.2);
   for (let i = 0; i < 60; i++) first.step(lobby, camera, .1);
   expect(guide.position.x).toBeCloseTo(5.2);

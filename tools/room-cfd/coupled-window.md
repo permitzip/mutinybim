@@ -21,7 +21,9 @@ The review shows the nominal boundary estimate when a zone frequency is
 available. Screen design terminal flows and every scheduled opening at
 300 K reference room air, using both wall grids. For a fitted model HVAC
 study above the 0.4 target at the requested count, start both grids at the
-approved cadence ceiling. Review `initialBaseSteps` and the possible budget
+approved cadence ceiling. Turbulent fitted rooms always start there.
+An inlet estimate can miss interior peaks as air hits the floor or an
+obstruction. Review `initialBaseSteps` and the possible budget
 conflict flag `nominalAboveLimit`. A forecast never replaces the checks at
 actual operating flow and room temperature.
 
@@ -81,8 +83,42 @@ Opening schedules, current weather and live HVAC are evaluated anew.
 Keep the EnergyPlus prefix identical and remeasure all fluxes before
 acceptance. The initial interval still uses the native operating point.
 
-Start the next refinement with the preceding grid's converged wall,
-opening air and equipment conditions for the same interval. Recompute
+After two accepted minutes, if all openings stayed closed and remain
+closed in the requested minute, forecast each signed heat rate separately.
+On the first grid add the last change to the most recent accepted rate.
+For example, 20 W then 23 W gives a 26 W initial guess. On a subsequent
+grid, add the preceding grid's change over the target interval to this
+grid's last accepted value. If that grid went from 21 to 22 W, start
+from 23 + 1 = 24 W. Do not extrapolate across a sign change or when the
+increment exceeds half the magnitude of the last accepted value. In either
+case keep that rate constant for the guess. Recompute the initial operating
+point in EnergyPlus and verify the accepted history. These estimates
+never enter the accepted energy ledger.
+
+Without a forecast, start the next refinement with the preceding grid's
+converged wall, opening air and equipment conditions for the same interval. Recompute
 all loads, flows and fields from the original case and that grid's own
 accepted history. Reject differing IDs, areas, clocks or parent runs.
 Every grid still requires at least two independent coupled trials.
+
+### When the walls settle before the equipment
+
+EnergyPlus can finish its interior surface iteration at slightly different
+temperatures for neighboring heat inputs. A millikelvin jump can disturb
+a VAV damper even when the surface exchange is already within tolerance.
+On a closed interval with a detailed turbulent HVAC forecast, keep the
+applied wall temperatures for the next trial if all three wall checks
+pass but the remaining checks have not settled. Repeat OpenFOAM from the
+same checkpoint with the new live operating point. Replay EnergyPlus
+against the new measurements and the identical accepted history.
+
+No temperature, power, damper or return residual is averaged or waived.
+If any wall check leaves tolerance, resume relaxation with fresh Aitken
+history. The trial count, time allowance and independent refinement
+requirements still apply. A trial at the last iteration gets no extra
+retry. The approach cannot make an oscillating air loop pass by itself.
+
+Run `node --test tools/room-cfd/surface-exchange.test.mjs` to reproduce
+the small surface jump, damper feedback and subsequent wall disturbance.
+The opt-in 48-minute test in [editor-study.md](editor-study.md) checks
+the installed engines and the three refinements separately.

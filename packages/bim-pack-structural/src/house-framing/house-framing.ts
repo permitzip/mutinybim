@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { beamTopZ, clipPolygonToConvex, elementsOfKind, lengthText, levelOf, signedPolygonArea, slabTop, surfaceFaceRow, wallBodyProfile, type BimElement, type Command, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, clipPolygonToConvex, clipSegmentToPolygon, distanceToOutline, elementsOfKind, lengthText, levelOf, pointSegmentDistanceMm, signedPolygonArea, slabTop, surfaceFaceRow, wallBodyProfile, wallPointTopMm, type BimElement, type Command, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { cfsDeckIndex } from "../cfs/cfs-deck-settings";
 import { cfsDeckOf } from "../cfs/cfs-deck-from-model";
 import { FLOOR_ZONE_MM } from "../gravity-transfer/transfer-from-model";
@@ -161,28 +161,22 @@ function trialElement(elements: Elements, of: BimElement, category: string, clas
 
 interface Segment { readonly id: string; readonly a: Vec2; readonly b: Vec2; readonly interior: boolean; readonly lengthMm: number }
 
-const distToSegment = (p: Vec2, a: Vec2, b: Vec2): number => {
-  const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
-  const t = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / l2));
-  return Math.hypot(p.x - a.x - t * (b.x - a.x), p.y - a.y - t * (b.y - a.y));
-};
-const insideRing = (p: Vec2, ring: readonly Vec2[]): boolean => {
-  let on = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [a, b] = [ring[i] as Vec2, ring[j] as Vec2];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on;
-  }
-  return on;
-};
+// A short piece at any point on a long wall can carry a floor. Test the whole
+// segment against the outline, including endpoints close to the opposite edge.
+function nearFloor(a: Vec2, b: Vec2, ring: readonly Vec2[]): boolean {
+  return clipSegmentToPolygon(a, b, ring).length > 0
+    || distanceToOutline(a, ring) < EDGE_REACH_MM || distanceToOutline(b, ring) < EDGE_REACH_MM
+    || ring.some((p) => pointSegmentDistanceMm(p, a, b) < EDGE_REACH_MM);
+}
 
 /** Walls and beams under a ring whose top is at a height, split into those under its edge and those inside. */
 function supportsUnder(elements: Elements, ring: readonly Vec2[], undersideMm: number, topMm: number): Segment[] {
-  const edgeOff = (p: Vec2) => Math.min(...ring.map((a, i) => distToSegment(p, a, ring[(i + 1) % ring.length] as Vec2)));
+  const edgeOff = (p: Vec2) => distanceToOutline(p, ring);
   const out: Segment[] = [];
   for (const el of [...elementsOfKind(elements, "wall"), ...elementsOfKind(elements, "beam")]) {
     if (el.kind !== "wall" && el.kind !== "beam") continue;
-    const mids = [0.02, 0.25, 0.5, 0.75, 0.98].map((k) => ({ x: el.start.x + k * (el.end.x - el.start.x), y: el.start.y + k * (el.end.y - el.start.y) }));
-    if (!mids.some((p) => insideRing(p, ring) || edgeOff(p) < EDGE_REACH_MM)) continue;
+    const mids = [0.25, 0.5, 0.75].map((k) => ({ x: el.start.x + k * (el.end.x - el.start.x), y: el.start.y + k * (el.end.y - el.start.y) }));
+    if (!nearFloor(el.start, el.end, ring)) continue;
     if (el.kind === "wall") {
       const tops = wallBodyProfile(el)?.map((p) => p.topMm) ?? [el.height];
       if (!tops.every((t) => Math.abs(levelMm(elements, el) + t - undersideMm) <= BEARING_TOLERANCE_MM)) continue;
@@ -192,7 +186,7 @@ function supportsUnder(elements: Elements, ring: readonly Vec2[], undersideMm: n
       const z = beamTopZ(el, levelMm(elements, el), box.depth);
       if (![undersideMm, topMm].some((t) => Math.abs(z.start - t) <= BEARING_TOLERANCE_MM && Math.abs(z.end - t) <= BEARING_TOLERANCE_MM)) continue;
     }
-    out.push({ id: el.id, a: el.start, b: el.end, interior: !mids.slice(1, 4).every((p) => edgeOff(p) < EDGE_REACH_MM), lengthMm: Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) });
+    out.push({ id: el.id, a: el.start, b: el.end, interior: !mids.every((p) => edgeOff(p) < EDGE_REACH_MM), lengthMm: Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) });
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
@@ -308,7 +302,7 @@ function floorItem(elements: Elements, slab: Extract<BimElement, { kind: "slab" 
 
 // ---------------------------------------------------------------- roofs
 
-interface RoofShape { readonly el: BimElement; readonly ring: readonly Vec2[]; readonly topMm: number; readonly at: (p: Vec2) => number | null }
+interface RoofShape { readonly el: BimElement; readonly ring: readonly Vec2[]; readonly topMm: number; readonly hasHeight: boolean; readonly at: (p: Vec2) => number | null }
 
 function roofShape(elements: Elements, el: BimElement): RoofShape | null {
   const row = surfaceFaceRow(el.kind);
@@ -318,7 +312,7 @@ function roofShape(elements: Elements, el: BimElement): RoofShape | null {
   const at = (p: Vec2) => row.faceAt(el, elements, p)?.underside ?? null;
   const mid = { x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length };
   const corners = [...(row.planarFacets?.(el, elements) ?? [ring]).flat(), mid].map((p) => at({ x: p.x + (mid.x - p.x) * 0.001, y: p.y + (mid.y - p.y) * 0.001 })).filter((z): z is number => z !== null);
-  return { el, ring, topMm: corners.length ? Math.max(...corners) : 0, at };
+  return { el, ring, hasHeight: corners.length > 0, topMm: corners.length ? Math.max(...corners) : 0, at };
 }
 
 /** Two roofs cross when they overlap in plan and neither is clear of the other over the whole overlap. */
@@ -463,17 +457,31 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
   const onWall = new Map<string, string[]>();
   /** Loaded beams that pass over a wall between their ends: they may bear on it, or only run over a partition. */
   const passing = new Map<string, string[]>();
-  const carry = (id: string, what: string, through: readonly string[] = []): void => {
-    const el = elements[id];
-    if (el?.kind === "wall") (onWall.get(id) ?? onWall.set(id, []).get(id) as string[]).push(what);
-    // A beam hands it on where it ends.
-    if (el?.kind !== "beam" || through.includes(id)) return;
-    const { ends, under } = beamBearings(elements, el);
-    for (const next of ends) carry(next, `${nameOf(el, id)}, a beam under ${what}`, [...through, id]);
-    for (const wall of under) (passing.get(wall) ?? passing.set(wall, []).get(wall) as string[]).push(`${nameOf(el, id)}, a beam that passes over it`);
+  // Once per beam for the proposal, once per support for each load path.
+  // A closed frame must not enumerate every possible walk around its beams.
+  const bearings = new Map<string, BeamBearings>();
+  const carry = (id: string, what: string): void => {
+    const queue = [{ id, what }];
+    const seen = new Set<string>();
+    for (const next of queue) {
+      if (seen.has(next.id)) continue;
+      seen.add(next.id);
+      const el = elements[next.id];
+      if (el?.kind === "wall") (onWall.get(next.id) ?? onWall.set(next.id, []).get(next.id) as string[]).push(next.what);
+      if (el?.kind !== "beam") continue;
+      // A beam hands it on where it ends.
+      const held = bearings.get(next.id) ?? beamBearings(elements, el);
+      bearings.set(next.id, held);
+      for (const support of held.ends) queue.push({ id: support, what: `${nameOf(el, next.id)}, a beam under ${next.what}` });
+      for (const wall of held.under) (passing.get(wall) ?? passing.set(wall, []).get(wall) as string[]).push(`${nameOf(el, next.id)}, a beam that passes over it`);
+    }
   };
   /** Floors and roofs with no complete framing, found or proposed: what they stand on isn't known. */
   const unframed: { readonly what: string; readonly over: (w: Wall) => boolean }[] = [];
+  const unresolvedRoof = (roof: BimElement): void => {
+    const shape = roofShape(elements, roof);
+    unframed.push(shape ? overRoof(elements, shape) : { what: nameOf(roof, roof.id), over: () => true });
+  };
   const keep = (kind: "floor" | "roof" | "wall", ids: readonly string[], set: BimElement, read: { readonly findings: Read["findings"]; readonly complete: boolean; readonly members: readonly object[] } | null, supports: readonly string[]): HouseFramingItem => ({
     key: `${kind}:${ids[0]}`, kind, elementIds: ids, action: "keep", framingId: set.id,
     because: [`Framed already by ${set.id}${read?.complete === false ? ", which is not complete" : ""}: left as it is.`], findings: read ? findingsOf(read) : [], supports, members: read?.members.length ?? 0, values: null,
@@ -488,6 +496,10 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
     const read = cfsDeckOf(elements, set, units);
     const supports = [...new Set(read?.members.flatMap((m) => m.supports.map((s) => s.id)) ?? [])].filter((key) => elements[key]);
     for (const key of supports) carry(key, `the steel framing of ${nameOf(host, host.id)}`);
+    if (!read?.complete) {
+      if (kind === "floor" && host.kind === "slab") unframed.push(overFloor(elements, host));
+      else unresolvedRoof(host);
+    }
     if ((kind === "floor" ? spec.floors : spec.roofs) && wanted(host)) items.push(keep(kind, [host.id], set, read, supports));
     return true;
   };
@@ -524,17 +536,14 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
       const ids = [read?.roofId ?? roof.id, ...(read?.settings.settings.joined ?? [])];
       const supports = bearersOf(elements, read?.members ?? []);
       for (const id of supports) carry(id, `the rafters of ${nameOf(elements[ids[0] as string], ids[0] as string)}`);
-      if (!read?.complete) for (const id of ids) { const el = elements[id]; const shape = el && roofShape(elements, el); if (shape) unframed.push(overRoof(elements, shape)); }
+      if (!read?.complete) for (const id of ids) { const el = elements[id]; if (el) unresolvedRoof(el); }
       if (spec.roofs && ids.some((id) => { const el = elements[id]; return el && wanted(el); })) items.push(keep("roof", ids, set, read, supports));
     } else if (spec.roofs && wanted(roof)) {
       const shape = roofShape(elements, roof);
       if (shape) open.push(shape);
       else unframed.push({ what: nameOf(roof, roof.id), over: () => true });
       if (!shape) items.push({ key: `roof:${roof.id}`, kind: "roof", elementIds: [roof.id], action: "manual", framingId: null, because: ["The roof's outline can't be read."], findings: [], supports: [], members: 0, values: null });
-    } else {
-      const shape = roofShape(elements, roof);
-      if (shape) unframed.push(overRoof(elements, shape));
-    }
+    } else unresolvedRoof(roof);
   }
   const left = new Set(open);
   for (const seed of open) {
@@ -552,22 +561,35 @@ export function proposeHouseFraming(elements: Elements, spec: HouseFramingSpec, 
 }
 
 type Wall = Extract<BimElement, { kind: "wall" }>;
-const wallTopMm = (elements: Elements, w: Wall): number => levelMm(elements, w) + Math.max(...(wallBodyProfile(w)?.map((p) => p.topMm) ?? [w.height]));
-/** Points along a wall's line, its ends drawn in a little. */
-const alongWall = (w: Wall): Vec2[] => [0.02, 0.25, 0.5, 0.75, 0.98].map((k) => ({ x: w.start.x + k * (w.end.x - w.start.x), y: w.start.y + k * (w.end.y - w.start.y) }));
-const nearRing = (p: Vec2, ring: readonly Vec2[], reach: number): boolean => insideRing(p, ring) || ring.some((a, i) => distToSegment(p, a, ring[(i + 1) % ring.length] as Vec2) < reach);
-
+const wallTopMm = (elements: Elements, w: Wall): number => levelMm(elements, w) + Math.max(...(wallBodyProfile(w)?.map((p) => wallPointTopMm(p, "max")) ?? [w.height]));
 /** Walls that reach up to a floor no framing is known for, whatever it will be framed with. */
 function overFloor(elements: Elements, slab: Extract<BimElement, { kind: "slab" }>): { readonly what: string; readonly over: (w: Wall) => boolean } {
   const top = levelMm(elements, slab) + slabTop(slab).topMm;
   return { what: nameOf(slab, slab.id), over: (w) => {
-    const gap = top - wallTopMm(elements, w);
-    return gap >= -BEARING_TOLERANCE_MM && gap <= FLOOR_ZONE_MM && alongWall(w).some((p) => nearRing(p, slab.outline, EDGE_REACH_MM));
+    // Any station or side of a sloping top can reach the deck. Using the high point
+    // alone would discard a lower seat when the opposite end extends above it.
+    const low = levelMm(elements, w) + Math.min(...(wallBodyProfile(w)?.map((p) => wallPointTopMm(p, "min")) ?? [w.height]));
+    return low <= top + BEARING_TOLERANCE_MM && top - wallTopMm(elements, w) <= FLOOR_ZONE_MM && nearFloor(w.start, w.end, slab.outline);
   } };
 }
 /** The same for a roof, by its underside over the wall. */
 function overRoof(elements: Elements, roof: RoofShape): { readonly what: string; readonly over: (w: Wall) => boolean } {
-  return { what: nameOf(roof.el, roof.el.id), over: (w) => levelMm(elements, w) < roof.topMm && alongWall(w).some((p) => { const z = roof.at(p); return z !== null && z - wallTopMm(elements, w) <= FLOOR_ZONE_MM; }) };
+  const facets = surfaceFaceRow(roof.el.kind)?.planarFacets?.(roof.el, elements);
+
+  return { what: nameOf(roof.el, roof.el.id), over: (w) => {
+    if (!roof.hasHeight) return nearFloor(w.start, w.end, roof.ring);
+    if (levelMm(elements, w) >= roof.topMm) return false;
+    const ceiling = wallTopMm(elements, w) + FLOOR_ZONE_MM;
+    // A face can extend beyond the footprint. Clip to the footprint first,
+    // then use the lower of the two ends on each planar face.
+    const near = (p: Vec2) => {
+      const z = roof.at(p);
+      return z === null || z <= ceiling;
+    };
+    return clipSegmentToPolygon(w.start, w.end, roof.ring).some(([a, b]) =>
+      facets?.length ? facets.some((face) => clipSegmentToPolygon(a, b, face).some(([u, v]) => near(u) || near(v)))
+        : near(a) || near(b) || near({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
+  } };
 }
 
 type Beam = Extract<BimElement, { kind: "beam" }>;
@@ -581,7 +603,7 @@ function beamBearings(elements: Elements, beam: Beam): BeamBearings {
     const reaches = (from: number, to: number): boolean => from < top && to >= top - depth - BEARING_TOLERANCE_MM;
     const posts = elementsOfKind(elements, "column").some((c) => c.kind === "column" && Math.hypot(c.position.x - p.x, c.position.y - p.y) < 150 && reaches(levelMm(elements, c), c.height === undefined ? top : levelMm(elements, c) + c.height));
     if (posts) continue;
-    const walls = elementsOfKind(elements, "wall").filter((w): w is Wall => w.kind === "wall" && distToSegment(p, w.start, w.end) <= w.thickness / 2 + 25 && reaches(levelMm(elements, w), wallTopMm(elements, w)));
+    const walls = elementsOfKind(elements, "wall").filter((w): w is Wall => w.kind === "wall" && pointSegmentDistanceMm(p, w.start, w.end) <= w.thickness / 2 + 25 && reaches(levelMm(elements, w), wallTopMm(elements, w)));
     for (const w of walls) out.add(w.id);
     if (walls.length) continue;
     let on = false;
@@ -592,7 +614,7 @@ function beamBearings(elements: Elements, beam: Beam): BeamBearings {
       const l2 = (b.end.x - b.start.x) ** 2 + (b.end.y - b.start.y) ** 2 || 1;
       const t = Math.min(1, Math.max(0, ((p.x - b.start.x) * (b.end.x - b.start.x) + (p.y - b.start.y) * (b.end.y - b.start.y)) / l2));
       const at = other.start + t * (other.end - other.start);
-      if (distToSegment(p, b.start, b.end) <= (box?.width ?? 0) / 2 + 25 && at >= top - depth - BEARING_TOLERANCE_MM && at - (box?.depth ?? 0) < top) { out.add(b.id); on = true; }
+      if (pointSegmentDistanceMm(p, b.start, b.end) <= (box?.width ?? 0) / 2 + 25 && at >= top - depth - BEARING_TOLERANCE_MM && at - (box?.depth ?? 0) < top) { out.add(b.id); on = true; }
     }
     if (!on) loose.push(p);
   }

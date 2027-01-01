@@ -94,6 +94,7 @@ function bendLines(bends, room) {
 const CODE = { I: 'I', C: 'U', L: 'L', RHS: 'M', CHS: 'RO', PL: 'B' };
 export function ncRefusal(part) {
   const k = part.profile.kind;
+  if (part.profile.inexact) return part.profileName + ': ' + part.profile.inexact;   // MutinyBIM change: no machine file from a contour the caller says is simplified
   const KIND = { L: 'nc.kind.l', CHS: 'nc.kind.chs' };
   if ((k === 'L' || k === 'CHS') && (part.cuts || []).some((c) => c.kind === 'cope')) return t('nc.refusal.cope', { profile: part.profileName, kind: t(KIND[k]) });
   if (part.endCuts && k !== 'I') return t('nc.refusal.endcut', { profile: part.profileName });
@@ -156,7 +157,7 @@ export function writeNc1(part0, info) {
   field(CODE[k]);
   const per = p.perimeter / 1000;
   const nums = isPlate ? [L, p.b, 0, 0, p.t, 0, p.t * STEEL_KG_PER_M3 / 1000, 2]
-    : k === 'L' ? [L, p.b, p.h ?? p.b, p.t, p.t, 0, p.mass, per]
+    : k === 'L' ? [L, p.b, p.h ?? p.b, p.t, p.t, p.r || 0, p.mass, per]   // MutinyBIM change: the curve between the legs, where the caller knows it
       : k === 'RHS' ? [L, p.h, p.b, p.t, p.t, p.ro, p.mass, per]
         : k === 'CHS' ? [L, p.D, p.D, p.t, p.t, 0, p.mass, per]
           : [L, p.d, p.bf, p.tf, p.tw, p.r || 0, p.mass, per];

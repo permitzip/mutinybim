@@ -1,7 +1,7 @@
 import { buildSheetSceneFor, commandSchema, executeCommand, sheetBaseSceneStats, type ModelState } from "@permitzip/bim-kernel";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { compareWithPrint, describePrintComparison, sheetDigests, type SetPrintRecord } from "../src/print-record";
+import { compareWithPrint, describePrintComparison, sheetDigester, sheetDigests, type SetPrintRecord } from "../src/print-record";
 
 function run(model: ModelState, command: Record<string, unknown> & { type: string }): ModelState {
   const r = executeCommand(model, commandSchema.parse(command));
@@ -59,6 +59,13 @@ describe("set print records", () => {
     const m = createShowcaseDemoModel("receipt");
     const digest = (model: ModelState) => sheetDigests(model, ["sheet-fp606"], opts)[0]?.digest;
     expect(digest(run(m, { type: "create_view", viewId: "v-x", name: "Unplaced", viewType: "floor_plan", props: { level: "L1" } }))).toBe(digest(m));
+    const id = "sheet-fp606";
+    const printed = buildSheetSceneFor(m, id, opts);
+    expect(printed.primitives.some(p => p.kind === "text" && p.comparedAs !== undefined && p.comparedAs !== p.text)).toBe(true);
+    const before = sheetBaseSceneStats();
+    const reused = sheetDigester(m, [id], opts)(id, printed);
+    expect(sheetBaseSceneStats()).toEqual(before);
+    expect(reused.digest).toBe(digest(m));
     const resized = run(m, { type: "set_fitting_coefficient", fittingId: "t606-valve", role: "body", c: 4, by: "Synthetic", at: "2026-01-01T00:00:00Z" });
     expect(digest(resized)).not.toBe(digest(m));
   });

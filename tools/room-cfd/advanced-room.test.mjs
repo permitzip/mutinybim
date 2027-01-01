@@ -192,17 +192,45 @@ for (const [start,intervals] of [[330,12],[0,12],[330,48]]) {
     });
 }
 
-test("qualify the daylight transient through opening, closing and the following minute",
-  {skip:process.env.RUN_LONG_QUALIFICATION!=="1"},async t=>{
-    const {record,result,model} = await daylightReview(t,true,3);
-    assert.equal(result.qualified,true,result.reason);
-    assert.equal(result.mode,"two-way");
-    assert.ok(roomConverged(result.diagnostics));
-    assert.deepEqual(result.steps.map(s=>s.envelope.index),[330,331,332]);
-    assert.deepEqual(result.steps.map(s=>s.air.ventilation.openingJ!==0),[true,false,false]);
-    assert.ok(result.steps.every(s=>Number.isFinite(s.envelope.returnW)));
-    const {viewerFile} = await import("./room-review.mjs");
-    const {playback} = JSON.parse(viewerFile(record,model));
-    assert.deepEqual(playback.frames.map(f=>f.endS),Array.from({length:12},(_,i)=>15*(i+1)));
-    t.diagnostic(JSON.stringify({humidity:humiditySummary(result.steps),solar:solarSummary(result.steps)}));
-  });
+for (const intervals of [3,48]) {
+  const enabled = intervals===48 ? process.env.RUN_FULL_ROOM_QUALIFICATION : process.env.RUN_LONG_QUALIFICATION;
+  test("qualify the daylight transient through opening and closing for "+intervals+" minutes",
+    {skip:enabled!=="1"},async t=>{
+      const {record,result,model} = await daylightReview(t,true,intervals);
+      assert.equal(result.qualified,true,result.reason);
+      assert.equal(result.mode,"two-way");
+      const {diagnostics,steps} = result;
+      const {reference,jetReference,mesh,time,timeSteps,peakCo} = diagnostics;
+      assert.ok(roomConverged(diagnostics));
+      assert.equal(reference.length,3);
+      assert.ok(jetReference.stations.length>0);
+      assert.ok(peakCo<=0.5);
+      assert.equal(steps.length,intervals);
+      assert.deepEqual(timeSteps.map(grid=>grid.length),[intervals,intervals,intervals]);
+      for (const rows of [mesh,time]) {
+        assert.deepEqual(rows.map(row=>row.stepId),steps.map(step=>step.stepId));
+        for (const row of rows) {
+          for (const metric of ["heat","terminal","hvac","opening","solar","humidity","turbulence"]) {
+            assert.ok(Number.isFinite(row[metric+"Fraction"]),metric);
+          }
+        }
+      }
+      const {hvacBalance} = await import("./live-hvac.mjs");
+      const residuals = steps.map(({air,envelope,appliedHVAC,durationS},i)=>{
+        assert.equal(envelope.index,330+i);
+        assert.equal(durationS,60);
+        assert.equal(air.ventilation.openingJ!==0,i===0);
+        assert.ok(Number.isFinite(envelope.returnW));
+        const [coarse,fine,half] = timeSteps.map(grid=>grid[i]);
+        assert.equal(coarse.steps,fine.steps);
+        assert.equal(half.steps,2*fine.steps);
+        return Math.abs(hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW).differenceJ)/durationS;
+      });
+      const {viewerFile} = await import("./room-review.mjs");
+      const {playback} = JSON.parse(viewerFile(record,model));
+      const cadence = intervals===48 ? 60 : 15;
+      assert.deepEqual(playback.frames.map(f=>f.endS),Array.from({length:intervals*60/cadence},(_,i)=>cadence*(i+1)));
+      t.diagnostic(JSON.stringify({humidity:humiditySummary(steps),solar:solarSummary(steps),
+        peakResidualW:Math.max(...residuals)}));
+    });
+}

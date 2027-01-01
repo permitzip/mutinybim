@@ -18,6 +18,7 @@
  * inside the lint rule.
  */
 import {
+  applyChangeset,
   asElementId,
   buildViewScene,
   builtinPartType,
@@ -25,12 +26,14 @@ import {
   DEFAULT_SETTINGS,
   executeCommand,
   gatedRecordFeatures,
+  planCommit,
   recomputeDerived,
   schemaVersionOf,
   storedSchemaVersion,
   validateModel,
   withUpgradePolicy,
   type BimElement,
+  type Changeset,
   type Command,
   type ModelState,
 } from "../src";
@@ -161,6 +164,53 @@ describe("r5z outlined zones", () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error.message).toMatch(/older version that can't read outlined or code zones yet.*reload/);
+  });
+
+  it("redraws a saved outline in place and keeps its level, height and identity", () => {
+    const m = everyoneReads(() => space(base(), { type: "create_zone", zoneId: "bay", name: "Bay", purpose: "fire_area", outline }));
+    const shape = SQ(1, 2, 25);
+    const redraw = { type: "edit_zone" as const, zoneId: "bay", outline: shape };
+    const changed = everyoneReads(() => space(m, redraw));
+    expect(changed.elements.bay).toMatchObject({ id: "bay", name: "Bay", bounds: { kind: "outline", levelId: L1, top: 9 * FT, outline: shape } });
+    expect((m.elements.bay as Zone).bounds).toMatchObject({ outline: outline.outline });
+    expect(executeSpaceDesignCommand(m, redraw).ok).toBe(false);
+    expect(everyoneReads(() => executeSpaceDesignCommand(changed, redraw)).ok).toBe(false);
+    expect(everyoneReads(() => executeSpaceDesignCommand(m, { ...redraw, outline: [shape[0]!, shape[2]!, shape[1]!, shape[3]!] })).ok).toBe(false);
+    const group = space(withSpaces(base()), { type: "create_zone", zoneId: "group", name: "Group", purpose: "thermal", spaceIds: ["s1"] });
+    expect(everyoneReads(() => executeSpaceDesignCommand(group, { ...redraw, zoneId: "group" })).ok).toBe(false);
+  });
+
+  it("keeps the outline and values through an empty membership edit, replay, undo and redo", () => {
+    const before = everyoneReads(() => space(base(), { type: "create_zone", zoneId: "bay", name: "Bay", purpose: "fire_area", outline: { ...outline, bottomMm: FT } }));
+    const bay = { ...(before.elements.bay as Zone), values: { "firm:count": 6 } };
+    let head: ModelState = { ...before, elements: { ...before.elements, bay } };
+    const log: Changeset[] = [];
+    const submit = (command: Command) => {
+      const d = everyoneReads(() => planCommit(head, [], {
+        idempotencyKey: `zone-${log.length}`, baseRevision: head.revision, actor: { id: "a", name: "A", kind: "human" }, command,
+      }, () => "2026-12-01T00:00:00Z", log));
+      if (!d.ok) throw new Error(d.error.message);
+      expect(canonicalJson(applyChangeset(head, d.changeset))).toBe(canonicalJson(d.model));
+      head = d.model;
+      log.push(d.changeset);
+      return d.changeset.revision;
+    };
+    const shape = SQ(1, 2, 25);
+    const edit = submit({ type: "edit_zone", zoneId: "bay", outline: [...shape, shape[0]!], removeSpaceIds: [] });
+    const revised = { id: "bay", values: bay.values, bounds: { kind: "outline", levelId: L1, top: 9 * FT, bottom: FT, outline: shape } };
+    expect(head.elements.bay).toMatchObject(revised);
+    const undo = submit({ type: "undo", revision: edit });
+    expect(head.elements.bay).toMatchObject({ bounds: bay.bounds, values: bay.values });
+    submit({ type: "undo", revision: undo });
+    expect(head.elements.bay).toMatchObject(revised);
+  });
+
+  it("rejects a corner touching a nonadjacent edge even when the zone still has positive area", () => {
+    const m = everyoneReads(() => space(base(), { type: "create_zone", zoneId: "bay", name: "Bay", purpose: "fire_area", outline }));
+    const [a, b, c, d] = outline.outline;
+    const pinched = [a!, b!, c!, { x: 15 * FT, y: 0 }, d!];
+    const r = everyoneReads(() => executeSpaceDesignCommand(m, { type: "edit_zone", zoneId: "bay", outline: pinched }));
+    expect(!r.ok && r.error.message).toMatch(/touches/);
   });
 
   it("draws a fire area across a corridor as an outline on the level, no spaces needed", () => {

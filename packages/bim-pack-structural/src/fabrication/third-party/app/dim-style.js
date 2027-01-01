@@ -18,7 +18,7 @@
  *
  * The figures always come from the model: nothing here changes a value, only which ones are shown and how.
  */
-export const DIM_DEFAULTS = Object.freeze({ style: 'auto', group: true, h: 2.2, holes: true, edges: true, heights: true, overall: true });
+export const DIM_DEFAULTS = Object.freeze({ style: 'auto', group: true, h: 2.2, holes: true, edges: true, heights: true, overall: true, clear: false });   // MutinyBIM change: clear breaks a line that would run through a figure
 export const DIM_STYLES = ['auto', 'chain', 'running', 'both'];
 export const DIM_HEIGHTS = [2.2, 2.5, 3, 3.5];
 export const DIM_GROUPS = ['holes', 'edges', 'heights', 'overall'];
@@ -28,7 +28,7 @@ export function cleanDims(o) {
   if (DIM_STYLES.includes(q.style)) out.style = q.style;
   const h = Number(q.h);
   if (DIM_HEIGHTS.includes(h)) out.h = h;
-  for (const k of ['group', ...DIM_GROUPS]) if (typeof q[k] === 'boolean') out[k] = q[k];
+  for (const k of ['group', 'clear', ...DIM_GROUPS]) if (typeof q[k] === 'boolean') out[k] = q[k];
   return out;
 }
 

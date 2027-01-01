@@ -10,7 +10,7 @@ import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { roofFramingOf } from "../wood-roof/roof-framing-from-model";
 import { isRoofFraming } from "../wood-roof/roof-framing-settings";
 import { chimneyClearance, corniceCrossings, fireplaceClearance, holeRound, outlineGap, overlaps, ringArea, ringOf, stripOutside } from "./concealed-spaces";
-import { FIRE_BLOCK_PART_KEYS, FIREBLOCK_MATERIALS, isFireBlocking, readFireBlockingSettings, savedValues, type FireBlockingDecision, type FireBlockingSettings } from "./fire-blocking-settings";
+import { FIRE_BLOCK_PART_KEYS, FIREBLOCK_MATERIALS, isFireBlocking, materialGap, readFireBlockingSettings, savedValues, type FireBlockingDecision, type FireBlockingSettings } from "./fire-blocking-settings";
 import { draftstopLayout, type Draftstop } from "./draftstops";
 import { assemblyName, assemblyProblems, assemblyStale, coveredId } from "./listed-assemblies";
 import { footprintsOver, placeStringerBlocks, stairFootprints, stairShapeOf, TREAD_MM } from "./stair-shape";
@@ -211,7 +211,14 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     const used = new Set<string>();
     const decide = (key: string): FireBlockingDecision | undefined => { const d = decided.get(key); if (d) used.add(key); return d; };
     type Place = Omit<FirePlace, "status" | "spaces" | "closure"> & { readonly closure?: FireClosure };
-    const put = (p: Place, status: FirePlace["status"], spaces = 0) => { places.push({ closure: "fireblocking", ...p, status, spaces }); };
+    const gaps = new Map<string, { readonly p: Place; count: number }>();
+    const put = (p: Place, status: FirePlace["status"], fillResult: number | { spaces: number; depth: number | null } = 0) => {
+      const spaces = typeof fillResult === "number" ? fillResult : fillResult.spaces;
+      const depth = typeof fillResult === "number" ? null : fillResult.depth;
+      const why = status === "blocked" && (p.closure ?? "fireblocking") === "fireblocking" ? materialGap(scope.material, depth, both) : null;
+      if (why) { const g = gaps.get(why) ?? { p, count: 0 }; g.count++; gaps.set(why, g); }
+      places.push({ closure: "fireblocking", ...p, status: why ? "input" : status, spaces });
+    };
     /** A place the model can't settle. */
     const ask = (p: Place, question: string, cuts = false): FireBlockingDecision | undefined => {
       const d = decide(p.key);
@@ -253,8 +260,11 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     const lumber = scope.material.kind === "lumber_2x";
     /** A block, or its material's face, in each of these stud spaces. */
     const filled = new Map<string, number[]>();
-    const fill = (w: FireWall, f: Frame, base: number, bays: readonly StudBay[], z0: number, place: string): number => {
+    const fill = (w: FireWall, f: Frame, base: number, bays: readonly StudBay[], z0: number, place: string) => {
+      let depth: number | null = null;
       for (const b of bays) {
+        // Count a shared block once, but check the full bay depth at every place it closes.
+        depth = Math.max(depth ?? 0, b.v1 - b.v0);
         // Two places that meet at one height in one stud space take one block between them.
         const bay = `${w.set.id}|${b.key}`;
         const had = filled.get(bay) ?? [];
@@ -266,7 +276,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
         const stud = w.read.members.find((m) => m.key === b.key.split(">")[0]);
         blocks.push({ id: derivedId(`${el.id}~${key}`), key, place, wallId: w.read.wallId ?? "", size: stud?.size ?? "2x", lengthMm: b.u1 - b.u0, outline: [world(f, b.u0, b.v0), world(f, b.u1, b.v0), world(f, b.u1, b.v1), world(f, b.u0, b.v1)], z0: base + z0, z1: base + z0 + LUMBER_MM });
       }
-      return bays.length;
+      return { spaces: bays.length, depth };
     };
 
     const levelsOfWalls = new Set<string>();
@@ -622,6 +632,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       ask(p, "Say what divides the joist spaces between them, or why R302.12 doesn't ask for draftstops there.");
     }
 
+    for (const [why, { p, count }] of gaps) find({ code: "input-material", severity: "warning", ids: [el.id, ...p.ids], at: p.at, z: p.z, message: `${count} place${count === 1 ? " is" : "s are"} not closed by the stated material: ${why}.` });
     for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" || s.kind === "under_stair" ? `${s.kind === "stringers" ? "Stringers are" : "The space under it is"} stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
     for (const d of settings.decisions) if (!used.has(d.at) && !d.at.startsWith("service:")) find({ code: "decision-lost", severity: "warning", ids: [el.id], message: `The decision at ${d.at} is about a place the model no longer has. Take it out, or restate it.` });
     // One for a service is matched by the model check, which reads the services' bodies.

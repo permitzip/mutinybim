@@ -2,7 +2,7 @@
 import { runInNewContext } from "node:vm";
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { checkStraightMove, checkTurnMove, isMoveAnswerCurrent, linkedMoveBounds, type TurnMove, type TurnMoveAnswer } from "@permitzip/bim-moves";
+import { checkStraightMove, checkTurnMove, isMoveAnswerCurrent, linkedMoveBounds, type MoveAnswer, type TurnMove, type TurnMoveAnswer } from "@permitzip/bim-moves";
 import { checks, defineScript, runScript, searchReference, sliceModel, units, type MoveCheckSpec } from "../src";
 
 installFirstPartyAddOns();
@@ -404,7 +404,7 @@ describe("a turn on a named floor", () => {
   it("never reuses a blocked move key for a support hidden from its receipt", () => {
     const read = jest.fn(() => "deck");
     const changed = Object.defineProperty(["missing"], "0", { enumerable: true, get: read });
-    const verify = <T extends { restsOn?: readonly string[] }>(ask: T, check: (spec: T) => Pick<TurnMoveAnswer, "state" | "basis" | "unresolved">) => {
+    const verify = <T extends { restsOn?: readonly string[] }>(ask: T, check: (spec: T) => Pick<MoveAnswer, "state" | "basis" | "unresolved">) => {
       const plain = check(ask);
       expect(plain.state).toBe("blocked");
       for (const spec of [

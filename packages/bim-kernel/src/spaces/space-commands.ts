@@ -6,6 +6,7 @@ import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from ".
 import { levelOf } from "../fields/providers/spatial";
 import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
+import { simpleRingSignedAreaMm2 } from "../placement/area-holes";
 import { draftElements, elementsOfKind } from "../store";
 import { connectorEndsTable } from "../kinds/ends";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
@@ -297,6 +298,8 @@ export const spaceCommandSchemas = [
     .object({
       type: z.literal("edit_zone"),
       zoneId: id,
+      /** Redraw only a zone already defined by a polygon. Its level and vertical limits stay fixed. */
+      outline: outline.optional(),
       name: text(80).min(1).optional(),
       purpose: zonePurpose.optional(),
       addSpaceIds: z.array(id).max(2000).optional(),
@@ -1176,6 +1179,8 @@ function zoneOutline(points: readonly Vec2[]): Vec2[] {
   const o = cleanOutline(points);
   const problem = outlineProblem(o);
   if (problem) refuse("invalid_value", problem.replace(/^A space needs/, "A zone needs").replace("around the space", "around the zone"));
+  // A zone has a single perimeter. Strict edge crossings alone miss folds and pinched corners.
+  if (simpleRingSignedAreaMm2(o) === null) refuse("invalid_value", "The zone outline touches or folds back on itself. Draw one perimeter without overlapping edges");
   return o;
 }
 
@@ -1239,11 +1244,17 @@ function editZone(model: ModelState, command: Extract<SpaceDesignCommand, { type
   const e = begin(model);
   const z = current(e, command.zoneId, "zone", "zone");
   let next: Zone = { ...z, ...(command.name !== undefined ? { name: command.name } : {}), ...(command.purpose !== undefined ? { purpose: command.purpose as ZonePurpose } : {}) };
+  if (command.outline !== undefined) {
+    requireZoneBoundsWritable();
+    const bounds = zoneBoundsOf(z);
+    if (bounds.kind !== "outline") refuse("invalid_value", "Only a zone drawn as an outline can be redrawn. Change its spaces or source equipment instead", [z.id]);
+    next = { ...next, bounds: { ...bounds, outline: zoneOutline(command.outline) } };
+  }
   if ((command.removeSpaceIds?.length || command.addSpaceIds?.length) && !isSpacesZone(z)) {
     const b = zoneBoundsOf(z);
     refuse("invalid_value", `${z.name} ${b.kind === "outline" ? "is drawn as an outline" : b.kind === "derived" ? "comes from its equipment's code clearance" : "is a kind of zone this version can't change"}, so it has no spaces to add or take out. Make a zone from spaces instead`, [z.id]);
   }
-  if (command.removeSpaceIds) next = withZoneSpaceIds(next, zoneSpaceIds(next).filter((s) => !command.removeSpaceIds?.includes(s)));
+  if (command.removeSpaceIds?.length) next = withZoneSpaceIds(next, zoneSpaceIds(next).filter((s) => !command.removeSpaceIds?.includes(s)));
   if (command.addSpaceIds?.length) next = withSpaces(e, next, command.addSpaceIds);
   if (command.servedBy === null) {
     const { servedBy: _gone, ...rest } = next;

@@ -35,7 +35,7 @@ export default defineScript({
       weld: { type: "fillet_both_sides", size: inch(5 / 16) },
       beamEndGap: inch(0.5),
       drawingUnits: "feet_inches",
-      paper: "ANSI-B",
+      paper: "ARCH-D",
     });
 
     // 3. What was made, what was checked and what wasn't.

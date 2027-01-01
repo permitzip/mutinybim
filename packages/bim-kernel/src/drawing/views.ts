@@ -1701,7 +1701,8 @@ function drawPlan(
   // crossing breaks are applied uniformly on paper-space single-line primitives in `drawViewBody`).
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceiling, floor, reached);
   p.runLayout = runLayout;
-  const runLines = planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout);
+  const riserFittingVisible = planRiserFittingVisibility(model, view, shownAs, reached, outsideRange, aboveCut);
+  const runLines = planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout, riserFittingVisible);
   p.codeCenters = new Map();
   const labels = planRunLabels(p, takenPartBoxes, runLines, runLayout, p.codeCenters);
   const runOffsets = runLayout.offsets;
@@ -2010,6 +2011,7 @@ function drawPlan(
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
           clipBounds: { min: p.min, max: p.max },
           fittingHidden: f => hiddenById(view.props, f.id),
+          riserFittingVisible,
           fittingIsSingleLine,
           riseSymbol,
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
@@ -2807,11 +2809,12 @@ interface LabelCover {
   coveringRuns(): PartLabelIndex | undefined;
 }
 
-const labelCovers = new WeakMap<ModelState["elements"], WeakMap<ViewElement, LabelCover>>();
+// A model keeps its views alive, so hold at most eight plans' obstacles. The one worked out first goes first.
+const labelCovers = new WeakMap<ModelState["elements"], Map<ViewElement, LabelCover>>();
 
 function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists): LabelCover {
   let byView = labelCovers.get(model.elements);
-  if (!byView) labelCovers.set(model.elements, (byView = new WeakMap()));
+  if (!byView) labelCovers.set(model.elements, (byView = new Map<ViewElement, LabelCover>()));
   const cached = byView.get(view);
   if (cached) return cached;
 
@@ -2953,6 +2956,8 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
       return boxes;
     },
   };
+  const oldest = byView.keys().next();
+  if (byView.size >= 8 && !oldest.done) byView.delete(oldest.value);
   byView.set(view, cover);
   return cover;
 }
@@ -5365,10 +5370,9 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
     if (view.viewType === "schedule") {
       const layout = view.props?.scheduleV2?.presentation;
       const formKind = view.props?.formSchedule?.kind ?? (layout?.kind === "form" ? layout.form?.kind ?? layout.template : undefined);
-      if (formKind && formScheduleRow(formKind)?.requiresWholeModel) {
-        anything = true;
-        wholeSnapshot = true;
-      }
+      const form = formKind ? formScheduleRow(formKind) : null;
+      if (form?.requiresWholeModel) anything = true;
+      if (form?.requiresWholeModel || form?.readsRevision) wholeSnapshot = true;
       schedules.add(view.id);
       for (const section of index.placementsByView.get(view.id) ?? []) {
         owned.add(section.id);
@@ -5550,7 +5554,7 @@ interface SheetBaseCacheEntry {
   /** Which imported shapes were loaded when it was drawn: a file can arrive with no change to the model. */
   readonly importedBodies: string;
   readonly dependsOn: SheetRule;
-  /** A receipt can change even on a revision-only update. Do not retain the model. */
+  /** A form can change even on a revision-only update. Do not retain the model. */
   readonly wholeSnapshot: WeakSet<ModelState> | undefined;
   readonly scene: SheetScene;
 }
@@ -5975,6 +5979,16 @@ function buildSheetBaseSceneInScope(
     perSheet.delete(oldest.value);
   }
   return scene;
+}
+
+/** Can a print reuse this scene for its history after clearing the selected
+ * revision tables? A sheet list, for example, can read another sheet.
+ * As for carrying a drawing across an edit, check both versions of each
+ * changed record. A missing or decorated cache entry means draw again. */
+export function unaffectedBySheetRevisions(model: ModelState, sheetId: string, scene: SheetScene, cleared: ModelState, changed: readonly string[]): boolean {
+  const entry = sheetBaseCache.get(model.elements)?.get(sheetId)?.find(e => e.scene === scene);
+  return !!entry && withModelStatePacks(model, () => changed.every(id =>
+    !entry.dependsOn(id, model.elements[id], model.elements) && !entry.dependsOn(id, cleared.elements[id], cleared.elements)));
 }
 
 /** The sheet as drawn and printed: border, viewports at scale with titles, sheet notes and linework, title block, plus optional review markups. */
@@ -6488,9 +6502,21 @@ export function planTagRunOffset(model: ModelState, rawView: ViewElement, id: st
 
 /** Build only at the first mark fit test. Scene and picker consume the same
  * clipped, trimmed paths as the renderer, including stack and fitting shifts. */
+/** Look up only the linked ends of a vertical run. Other levels have already
+ * passed the height test on their own floor in otherLevelReach. */
+function planRiserFittingVisibility(
+  model: ModelState, view: ViewElement, shownAs: DisplayResolver, reached: ReadonlyMap<string, number>,
+  outsideRange: ReturnType<typeof planHeightRangeExcludes>, aboveCut: ReturnType<typeof planCutLeavesOut>,
+): (f: RunFitting) => boolean {
+  const levels = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
+  return f => (reached.has(f.id) || ((!levels || levels.has(partitionOf(f).level)) && !outsideRange?.(f)))
+    && !aboveCut?.(f) && !leftOutOfDisciplineView(view, f, model.elements) && !hidden(model, view, f) && shownAs(f).visible;
+}
+
 function planLineObstacles(
   model: ModelState, view: ViewElement, p: Painter, frame: ViewFrame, display: Display,
   shownAs: DisplayResolver, candidates: readonly BimElement[], layout: StackedRunLayout,
+  riserFittingVisible: (f: RunFitting) => boolean,
 ): Pick<PartLabelIndex, "overlaps"> {
   let index: PartLabelIndex | undefined;
   // A lone run needs no index of its own strokes. Add that first host only
@@ -6558,6 +6584,7 @@ function planLineObstacles(
         ...(ends?.start ? { startDisplayOffset: ends.start } : {}),
         ...(ends?.end ? { endDisplayOffset: ends.end } : {}),
         fittingHidden: f => hiddenById(view.props, f.id),
+        riserFittingVisible,
         fittingIsSingleLine: (f) => {
           const style = elementLook(model, view, f);
           return isSingleLineRun(f.domain, f.ports[0]?.size ?? el.size, style.detailLevel ?? display.detail, style.singleLineBelowMm);
@@ -6825,7 +6852,8 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
     markParts.push({ el, planSymbol: look.planSymbol, detail: look.detailLevel ?? display.detail });
   });
   const runLayout = computeViewRunLayout(model, view, frame, display, shownAs, candidates, ceilingView, floor, reached);
-  const runLines = planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout);
+  const riserFittingVisible = planRiserFittingVisibility(model, view, shownAs, reached, outsideRange, aboveCut);
+  const runLines = planLineObstacles(model, view, p, frame, display, shownAs, candidates, runLayout, riserFittingVisible);
   const runOffsets = runLayout.offsets;
   const callouts = stackedCallouts(model, p, view, runLayout.groups);
   const showCodes = view.props?.showLineCodes !== false;
@@ -6879,6 +6907,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
           fittingHidden: f => hiddenById(view.props, f.id),
+          riserFittingVisible,
           ...(code ? { lineCode: code, inlineText: labels.reserve.bind(null, el) } : {}),
           fittingIsSingleLine: (f) => {
             const style = elementLook(model, view, f);

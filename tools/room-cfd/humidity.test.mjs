@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkHumidity, checkMoistureResponse, humiditySensitivity, humiditySummary,
+import { checkHumidity, checkMoistureResponse, humidityDifferences, humiditySensitivity, humiditySummary,
   openingLatentW, reviewHumidity } from "./humidity.mjs";
 
 function envelope() {
@@ -88,6 +88,85 @@ test("reject unaccounted vapor storage and changes to individual stream measurem
   assert.throws(()=>checkMoistureResponse(a,b,29),/clock/);
 });
 
+test("matching replay errors cannot hide missing vapor after three accepted intervals",()=>{
+  const previous = [0,1,2].map(index=>({...envelope(),index}));
+  const candidate = {...envelope(),index:3};
+  // With constant humidity and no aperture the mechanical sink needs
+  // an equal internal source. Both trial and predictor can be wrong.
+  assert.throws(()=>checkMoistureResponse(candidate,candidate,29,previous),/storage/);
+  candidate.humidity.internalLatentW = -candidate.humidity.mechanicalWaterKgS*2547413.75;
+  checkMoistureResponse(candidate,candidate,29,previous);
+  for (const change of [
+    t=>t.durationS=30,
+    t=>t.index++,
+    t=>t.environment++,
+    t=>t.humidity.systemSteps++,
+  ]) {
+    const history = structuredClone(previous);
+    change(history[1]);
+    assert.throws(()=>checkMoistureResponse(candidate,candidate,29,history),/clock/);
+  }
+});
+
+test("a rising humidity ratio follows the issued timestep and the latest three states",()=>{
+  const row = index=>{
+    const s = {...envelope(),index,durationS:120};
+    const h = s.humidity;
+    h.humidityRatio += index*0.00005;
+    h.airLoops[0].dryKg = 12;
+    h.airLoops[0].supplyWaterKg = 12*0.008;
+    h.airLoops[0].returnWaterKg = 12*(h.humidityRatio-0.00005);
+    h.mechanicalWaterKgS = 0.1*(0.008-h.humidityRatio);
+    // A linear ramp has a constant derivative. Independently calculate the
+    // dry-air mass and supply the latent power needed to maintain that ramp.
+    const kg = 15*101325/(287.042*298.15*(1+1.607858*h.humidityRatio));
+    h.internalLatentW = (kg*0.00005/120-h.mechanicalWaterKgS)*2547413.75;
+    return s;
+  };
+  const prior = [0,1,2,3].map(row);
+  checkMoistureResponse(row(4),row(4),15,prior);
+  prior[3].humidity.humidityRatio -= 0.0001;
+  assert.throws(()=>checkMoistureResponse(row(4),row(4),15,prior),/storage/);
+});
+
+test("opposing handler moisture changes must not cancel before refinement",()=>{
+  const a = envelope();
+  const h = a.humidity;
+  h.mechanicalWaterKgS = 0;
+  h.airLoops = ["a","b"].map(handlerId=>({
+    handlerId,dryKg:6,supplyWaterKg:6*h.humidityRatio,returnWaterKg:6*h.humidityRatio,
+  }));
+  a.hvac.airLoops = h.airLoops.map(({handlerId})=>({handlerId,massFlowKgS:0.1}));
+  const b = structuredClone(a);
+  b.humidity.airLoops[0].supplyWaterKg += 0.00001;
+  b.humidity.airLoops[1].supplyWaterKg -= 0.00001;
+  checkHumidity(a,0);
+  checkHumidity(b,0);
+  assert.equal(humiditySensitivity(a,b),1);
+  const issue = humidityDifferences(a,b);
+  assert.equal(issue.quantity,"handlerWaterKgS");
+  assert.equal(issue.first,0);
+  assert.ok(Math.abs(issue.refined-0.00001/60)<1e-15);
+  assert.deepEqual(Object.keys(issue).sort(),["first","fraction","quantity","refined"]);
+});
+
+test("the signed zone source uses the corrected humidity even if the return still lags",()=>{
+  const a = envelope(), b = envelope();
+  for (const [s,water] of [[a,-1e-6],[b,1e-6]]) {
+    const h = s.humidity, meter = h.airLoops[0];
+    // The last return meter implies a positive transfer on both grids.
+    meter.returnWaterKg = 0.055;
+    meter.supplyWaterKg = h.humidityRatio*meter.dryKg+water*s.durationS;
+    h.mechanicalWaterKgS = water;
+    checkHumidity(s,0);
+  }
+  assert.deepEqual(humidityDifferences(a,b),{
+    quantity:"mechanicalWaterKgS",first:-1e-6,refined:1e-6,fraction:2,
+  });
+  a.humidity.mechanicalWaterKgS = (a.humidity.airLoops[0].supplyWaterKg-0.055)/a.durationS;
+  assert.throws(()=>checkHumidity(a,0),/mechanical moisture/);
+});
+
 test("meter humidity with both openings and clear the aperture latent pulse after closure",
   {skip:!process.env.RUN_ENERGYPLUS || process.env.WM_PROJECT_VERSION!=="14"},async t=>{
     const { installFirstPartyAddOns } = await import("@permitzip/bim-first-party");
@@ -104,9 +183,19 @@ test("meter humidity with both openings and clear the aperture latent pulse afte
     assert.equal(room.spec.withHumidity,true);
     const {faces,airVolumeM3} = room.domainReview;
     const walls = Object.fromEntries(Object.keys(faces).map(key=>[key,0]));
-    const pulse = async power=>(await replay(room.epJSON,0,[walls],undefined,undefined,
+    const pulse = async (power,model=room.epJSON)=>(await replay(model,0,[walls],undefined,undefined,
       undefined,room.liveHVAC,[0],faces,[power])).steps[0];
+    for (const override of [
+      {ZoneAirHeatBalanceAlgorithm:{method:{algorithm:"EulerMethod"}}},
+      {"ZoneCapacitanceMultiplier:ResearchSpecial":{storage:{humidity_capacity_multiplier:2}}},
+    ]) {
+      await assert.rejects(pulse(0,{...room.epJSON,...override}),/EnergyPlus replay failed/);
+    }
     const zero = await pulse(0);
+    const replays = await replay(room.epJSON,0,[walls,walls,walls,walls],undefined,undefined,
+      undefined,room.liveHVAC,[0,0,0,0],faces,[0,100,0,-100]);
+    const last = replays.steps.at(-1);
+    checkMoistureResponse(last,last,airVolumeM3,replays.steps.slice(0,3));
     for (const watts of [-100,100]) {
       const trial = await pulse(watts);
       const change = trial.humidity.humidityRatio-zero.humidity.humidityRatio;

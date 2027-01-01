@@ -6,7 +6,7 @@
  * so the React surface stays a thin shell; created only after the surface's
  * chunk loads (three.js and That Open never reach first load).
  */
-import { gridArcOf, isReadonlyArray, branchApprovalsOf, coordinationPolicyOf, parseBranchModelId, type BranchApprovals, type CoordinationPolicy, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost, branchReviewRulesOf, normalizeBranchReviewPatterns, sameBranchReviewRules, type BranchReviewRules } from "@permitzip/bim-kernel";
+import { gridArcOf, isReadonlyArray, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, parseBranchModelId, type BranchApprovals, type CoordinationPolicy, FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, collectHeightChange, elementEntries, elementsOfKind, hostName, hostTopMm, openEndsNear, planOrthogonalLRoute, standsOnRow, standsOnWord, type BranchRef, type LegalRunAngles, type PartHost, branchReviewRulesOf, branchReviewRulesEdit, branchReviewRulesWords, sameBranchReviewRules, type BranchReviewRules } from "@permitzip/bim-kernel";
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
 import type { AskChange, AskPlace } from '@permitzip/bim-sync/meetings'
@@ -27,6 +27,7 @@ import { linkedSnapNear } from './linked-reference/linked-reference-store'
 import { projectFamilyTable, projectPartTypesToSave } from '../contracts/bim/firm-part-versions'
 import { isStarterLevelRace, starterLevelCommand } from './levels/starter-level'
 import { axisBadge, resolveRoutePoint, snapDrag, type AxisLock, type RouteAxis } from './route-axis'
+import { noPlace } from './route-like'
 import { effectiveRouteSystem, routeSystemAngles } from './route-system-angles'
 import { hostForPlacement, placementOnSurface, routeStartOnSurface, type RouteStart } from './surface-point'
 import { toast } from 'sonner'
@@ -1733,54 +1734,29 @@ export class ModelSession {
       this.serverFeatures()?.includes(this.syncModule.PROTOCOL_FEATURES.scriptExactReview) === true
   }
 
-  setBranchApprovals(reviewed: ModelState, approvals: BranchApprovals): string | null {
+  setBranchApprovals(reviewed: ModelState, approvals: BranchApprovals, rules?: BranchReviewRules, policy?: CoordinationPolicy): string | null {
     const head = this.confirmedModel()
     if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change branch approvals on Main.'
     if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
       return 'Main changed or has edits waiting to save. Review the saved rule and choose again.'
     const expected = branchApprovalsOf(reviewed.settings)
+    const current = branchReviewRulesOf(reviewed.settings)
+    const coordination = coordinationPolicyOf(reviewed.settings)
+    const commands = [
+      ...(approvals !== expected ? [{ type: 'set_branch_approvals' as const, expected, approvals }] : []),
+      ...(rules && !sameBranchReviewRules(current, rules) ? [branchReviewRulesEdit(current, rules)] : []),
+      ...(policy && !coordinationPolicyEquals(coordination, policy)
+        ? [{ type: 'set_coordination_policy' as const, expected: coordination, policy }] : []),
+    ]
+    if (!commands.length) return null
     return this.submitCommand({
       type: 'batch_edits', expectedHeadRevision: reviewed.revision,
-      label: approvals === 'none_including_merges'
-        ? 'Allow unattended agent work on development branches and merges into Main'
-        : approvals === 'none' ? 'Allow unattended agent work on development branches only' : 'Require approval at each agent step',
-      commands: [{ type: 'set_branch_approvals', expected, approvals }],
-    })
-  }
-
-  setBranchReviewRules(reviewed: ModelState, rules: BranchReviewRules): string | null {
-    const head = this.confirmedModel()
-    if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change branch review submission rules on Main.'
-    if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
-      return 'Main changed or has edits waiting to save. Review the saved rule and choose again.'
-    const checked = normalizeBranchReviewPatterns(rules.autoSubmitBranches)
-    if (!checked.ok) return checked.message
-    const expected = branchReviewRulesOf(reviewed.settings)
-    const next: BranchReviewRules = { autoSubmitBranches: checked.patterns }
-    if (sameBranchReviewRules(expected, next)) return null
-    return this.submitCommand({
-      type: 'batch_edits', expectedHeadRevision: reviewed.revision,
-      label: next.autoSubmitBranches.length > 0
-        ? `Allow automatic review submissions for ${next.autoSubmitBranches.join(', ')}`.slice(0, 160)
-        : 'Require confirmation for every branch review submission',
-      commands: [{
-        type: 'set_branch_review_rules',
-        expected: [...expected.autoSubmitBranches],
-        autoSubmitBranches: [...next.autoSubmitBranches],
-      }],
-    })
-  }
-
-  setCoordinationPolicy(reviewed: ModelState, policy: CoordinationPolicy): string | null {
-    const head = this.confirmedModel()
-    if (!head || !this.canSetBranchApprovals()) return 'Only a connected model manager can change coordination permissions on Main.'
-    if (head.modelId !== reviewed.modelId || head.revision !== reviewed.revision || this.client?.saveState().pending !== 0)
-      return 'Main changed or has edits waiting to save. Review the saved settings and choose again.'
-    const expected = coordinationPolicyOf(reviewed.settings)
-    return this.submitCommand({
-      type: 'batch_edits', expectedHeadRevision: reviewed.revision,
-      label: 'Update cross-branch coordination permissions',
-      commands: [{ type: 'set_coordination_policy', expected, policy }],
+      label: approvals !== expected
+        ? approvals === 'none_including_merges' ? 'Allow unattended branch work and merges into Main'
+          : approvals === 'none' ? 'Allow unattended agent work on development branches only' : 'Require approval at each agent step'
+        : rules && !sameBranchReviewRules(current, rules) ? branchReviewRulesWords(rules).slice(0, 160)
+          : 'Update cross-branch coordination permissions',
+      commands,
     })
   }
 
@@ -4478,7 +4454,7 @@ export class ModelSession {
       const near = kernel
         .resolveConnectors(type.definition, el.values)
         .filter((c) => (!domain || c.domain === domain) && !el.links?.[c.id])
-        .map((c) => ({ c, w: kernel.worldConnector(el, c) }))
+        .flatMap((c) => { const w = kernel.unlessFormulaFails(() => kernel.worldConnector(el, c)); return w ? [{ c, w }] : [] })
         .sort((a, b) => (at ? Math.hypot(a.w.position.x - at.x, a.w.position.y - at.y) - Math.hypot(b.w.position.x - at.x, b.w.position.y - at.y) : 0))[0]
       if (!near) return `${kernel.partLabelOf(view.elements, el)} has no free connector of this kind to inherit from.`
       return { label: `${kernel.partLabelOf(view.elements, el)}'s ${near.c.label.toLowerCase()}`, levelId: el.levelId, elevationMm: Math.round(near.w.position.z * 1000) / 1000, element: null }
@@ -4596,7 +4572,8 @@ export class ModelSession {
     const conn = kernel.resolveConnectors(type.definition, el.values).find((c) => c.id === connectorId)
     if (!conn) return 'That connector is no longer on this part.'
     if (el.links?.[conn.id]) return 'That connector is already connected.'
-    const w = kernel.worldConnector(el, conn)
+    const w = kernel.unlessFormulaFails(() => kernel.worldConnector(el, conn))
+    if (!w) return noPlace(kernel.partLabelOf(view.elements, el), conn.label)
     const vertical = isVerticalDirection(w.direction)
     const label = `${kernel.partLabelOf(view.elements, el)}'s ${conn.label.toLowerCase()}`
     const startElevationMm = vertical ? verticalStubElevationMm(w.position.z, w.direction.z, spec.size) : w.position.z
@@ -4725,7 +4702,7 @@ export class ModelSession {
       const candidates = kernel
         .resolveConnectors(type.definition, el.values)
         .filter((c) => c.domain === kernel.connectorDomainOf(spec.domain) && c.systemKind === spec.system.kind && !el.links?.[c.id])
-        .map((c) => ({ c, w: kernel.worldConnector(el, c) }))
+        .flatMap((c) => { const w = kernel.unlessFormulaFails(() => kernel.worldConnector(el, c)); return w ? [{ c, w }] : [] })
       if (candidates.length === 0) return null
       const near = (q: { x: number; y: number }) => (at ? Math.hypot(q.x - at.x, q.y - at.y) : 0)
       const best = candidates.sort((a, b) => near(a.w.position) - near(b.w.position))[0]
@@ -5003,8 +4980,8 @@ export class ModelSession {
       if (type?.kind !== 'part_type') return null
       const conn = kernel.resolveConnectors(type.definition, part.values).find((c) => c.id === ep.connectorId)
       if (!conn) return null
-      const w = kernel.worldConnector(part, conn)
-      if (isVerticalDirection(w.direction)) return null
+      const w = kernel.unlessFormulaFails(() => kernel.worldConnector(part, conn))
+      if (!w || isVerticalDirection(w.direction)) return null
       const len = Math.hypot(w.direction.x, w.direction.y)
       return len > 1e-6 ? { x: w.direction.x / len, y: w.direction.y / len } : null
     }
@@ -6041,7 +6018,7 @@ export class ModelSession {
     if (!view || !kernel || part?.kind !== 'part') return []
     const type = view.elements[part.typeId]
     if (type?.kind !== 'part_type') return []
-    const neck = kernel.partConnector(part, type, connectorId)
+    const neck = kernel.unlessFormulaFails(() => kernel.partConnector(part, type, connectorId))
     if (!neck || neck.connector.domain !== 'duct' || part.links?.[connectorId]) return []
     const neckAbs = (this.levelElevation(part.levelId) ?? 0) + neck.position.z
     const out: Array<{ elementId: string; port: string; label: string; distanceMm: number }> = []

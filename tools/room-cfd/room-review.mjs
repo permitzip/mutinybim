@@ -34,7 +34,14 @@ const binding = z.strictObject({
   epw:z.string().min(1).optional(),
 });
 
+// Host paths and excerpts from malformed JSON can expose private study
+// inputs. Keep them out of errors even for callers outside the CLI.
 export function load(file,limit) {
+  try { return readInput(file,limit); }
+  catch { throw Error("Check the local room input file, size and JSON format."); }
+}
+
+function readInput(file,limit) {
   const fd = openSync(file,constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);

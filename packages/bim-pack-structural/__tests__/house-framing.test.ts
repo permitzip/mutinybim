@@ -130,6 +130,39 @@ it("puts girders under a floor no wall divides, and says what they need", async 
 
 describe("a wall under something not framed yet is never ready as non-bearing", () => {
   const wall = (items: readonly HouseFramingItem[], id: string) => of(items, `wall:${id}`);
+  it.each(["floor", "roof"])("finds a narrow unframed %s crossing between sample points", async (kind) => {
+    const { model } = await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(10) });
+      for (const [id, at] of [["under", 0], ["clear", 18]] as const) {
+        building.wall(ctx, { id, level: "L1", from: { x: ft(0), y: ft(at) }, to: { x: ft(40), y: ft(at) }, thickness: inch(5.5), height: inch(110) });
+      }
+      const points = [{ x: ft(4), y: ft(-2) }, { x: ft(6), y: ft(-2) }, { x: ft(6), y: ft(2) }, { x: ft(4), y: ft(2) }];
+      if (kind === "floor") building.floor(ctx, { id: "FL", level: "L2", thickness: inch(0.75), points });
+      else building.roof(ctx, { level: "L2", form: "gable", slopeRise: 0.5, slopeDirectionDeg: 0, thickness: inch(1), baseOffset: inch(0), points });
+    });
+    const { items } = await propose(model, { walls: WALLS });
+    expect(wall(items, "under-1").action).toBe("manual");
+    expect(wall(items, "under-1").possibleLoads).toHaveLength(1);
+    expect(wall(items, "clear-1").action).toBe("frame");
+  });
+  it("a higher end does not erase a possible seat on the lower part of a wall", async () => {
+    const model = await box(true);
+    const mid = model.elements["mid-1"];
+    if (mid?.kind !== "wall") throw new Error("Missing mid-1");
+    const bodyProfile = [
+      { atMm: 0, baseMm: 0, topMm: mid.height },
+      { atMm: Math.hypot(mid.end.x - mid.start.x, mid.end.y - mid.start.y), baseMm: 0, topMm: mid.height + 500 },
+    ];
+    const { items } = await propose({ ...model, elements: { ...model.elements, [mid.id]: { ...mid, bodyProfile } } }, { walls: WALLS });
+    expect(wall(items, mid.id)).toMatchObject({ action: "manual", possibleLoads: ["FL, whose framing isn't settled yet"] });
+  });
+  it("scopes the two wall proposals without losing the unframed floor above them", async () => {
+    const only = ["mid-1", "closet-1"];
+    const { items } = await propose(await box(true), { only, walls: WALLS });
+    expect(items.map((i) => i.elementIds[0]).sort()).toEqual([...only].sort());
+    for (const id of only) expect(wall(items, id)).toMatchObject({ action: "manual", possibleLoads: ["FL, whose framing isn't settled yet"] });
+  });
   it("walls proposed alone, or with a floor nothing tried can frame", async () => {
     for (const spec of [{ walls: WALLS }, { walls: WALLS, floors: { ...FLOORS, maxSpan: ft(8) } }, { walls: WALLS, floors: FLOORS, levels: ["L1"] }]) {
       const { items } = await propose(await box(true), spec);

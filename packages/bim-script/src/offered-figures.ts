@@ -43,8 +43,11 @@ export async function readOfferedFile({ digest, bytes: size }: Pick<OfferedFigur
 /** Who a host offers to people who walk: their names to choose from, and those for whoever chose nobody. */
 export interface WalkFigures {
   readonly everyday: readonly string[];
-  /** `hands`: what whoever walks as them sees of themselves, known before the figure is read. */
-  readonly figures: readonly { readonly id: string; readonly name: string; readonly hands?: FigureHands }[];
+  /**
+   * `hands`: what whoever walks as them sees of themselves, known before the figure is read.
+   * `lowPoly`: the low-poly worker drawn in their place where they can't be.
+   */
+  readonly figures: readonly { readonly id: string; readonly name: string; readonly hands?: FigureHands; readonly lowPoly?: string }[];
 }
 
 export class OfferedFigures {
@@ -106,7 +109,7 @@ export class OfferedFigures {
     for (let i = 0; i < asked.length; i += ASKED_TOGETHER) {
       await Promise.all(asked.slice(i, i + ASKED_TOGETHER).map(async (digest) => { if (await there(digest)) this.here.add(digest); }));
     }
-    const figures = [...this.byId.values()].flatMap(({ id, name, digest, hands }) => (this.walks.has(id) && this.here.has(digest) ? [{ id, name, ...(hands ? { hands } : {}) }] : []));
+    const figures = [...this.byId.values()].flatMap(({ id, name, digest, hands, lowPoly }) => (this.walks.has(id) && this.here.has(digest) ? [{ id, name, ...(hands ? { hands } : {}), ...(lowPoly ? { lowPoly } : {}) }] : []));
     return { everyday: this.everyday.filter((id) => figures.some((figure) => figure.id === id)), figures };
   }
 
@@ -175,9 +178,9 @@ export class OfferedFigures {
   private async make(figure: OfferedFigure): Promise<PartTypeDefinition | string> {
     const read = await this.read(figure);
     if (typeof read === "string") return read;
-    const { id, name, digest, motions, head, hands } = figure;
+    const { id, name, digest, motions, head, lean, hands } = figure;
     try {
-      const definition = new PartBuilder(name, { type: name, category: "generic" }).skinFigure(skinFileRead(meshFileId(digest), read.info), { motions, ...(head === undefined ? {} : { head }), ...(hands ? { hands } : {}) }).build();
+      const definition = new PartBuilder(name, { type: name, category: "generic" }).skinFigure(skinFileRead(meshFileId(digest), read.info), { motions, ...(head === undefined ? {} : { head }), ...(lean === undefined ? {} : { lean }), ...(hands ? { hands } : {}) }).build();
       this.made.set(id, definition);
       return definition;
     } catch (err) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isLiveElement, livePartType, orderedPartSections, paramValue, resolveConnectors, type ElementId, type ModelState, type PartInstance, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { isLiveElement, livePartType, orderedPartSections, paramValue, resolveConnectors, unlessFormulaFails, type ElementId, type ModelState, type PartInstance, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { cfmOfM3PerS, economizerHighLimit, readHvacProductData, unitSections, type EconomizerHighLimit } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 
@@ -63,8 +63,8 @@ export function unitDescription(elements: ModelState["elements"], unitId: string
   /** The one opening for this air; two would each carry a part of it. */
   const flowAt = (systemKind: string, direction: "in" | "out"): number | undefined => {
     const found = ports.filter((c) => c.systemKind === systemKind && c.flowDirection === direction);
-    const flow = found.length === 1 ? found[0]?.flow : undefined;
-    return flow !== undefined && flow > 0 ? flow : undefined;
+    const flow = found.length === 1 ? unlessFormulaFails(() => found[0]?.flow) : undefined;
+    return flow && flow > 0 ? flow : undefined;
   };
   const data = readHvacProductData({ def, values: part.values, sections });
   const cfm = (m3s: number | undefined) => (m3s === undefined ? undefined : convert(m3s, "m3/s", "cfm"));
