@@ -536,7 +536,8 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     const loadedCatalog = async () => {
       const [{ ctxEntriesJson }, { lookupCatalog }, kit] = await Promise.all([import("./ctx-entries"), import("./addons"), import("@permitzip/bim-script")]);
       const stars = await Promise.all(barrel.stars.map(async spec => {
-        const mod: object = await import(starPath(spec));
+        const mod: unknown = await import(starPath(spec));
+        if (mod === null || typeof mod !== "object") throw new Error(`The script kit module ${spec} has no export namespace.`);
         return [spec, Object.keys(mod)] as const;
       }));
       const exports = kitExportMap(barrel, Object.fromEntries(stars), Object.keys(kit));
