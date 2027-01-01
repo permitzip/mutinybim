@@ -9,7 +9,8 @@ export function branchPatternsText(patterns: readonly string[] = []): string {
 }
 
 export function readBranchPatterns(text: string): ReturnType<typeof normalizeBranchReviewPatterns> {
-  const rows = csvCells(text)
+  // Dropping the opening quote from '"*, phase 1"' must never turn * into its own rule.
+  const rows = csvCells(text, ',', { strictQuotes: true })
   if (!Array.isArray(rows)) return { ok: false, message: 'Check the quotes around each branch name. Double any quote within a name.' }
   return normalizeBranchReviewPatterns(rows.flat().map(entry => entry.trim()).filter(Boolean))
 }

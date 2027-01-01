@@ -37,3 +37,11 @@ it("keeps embedded separators and literal list prefixes without changing ordinar
   expect(csvListItems("json-list:[1]")).toBeNull();
   expect(csvListItems("json-list:[")).toBeNull();
 });
+
+it("can require quotes to enclose a whole cell without changing ordinary CSV imports", () => {
+  expect(csvCells('A,12"')).toEqual([["A", '12"']]);
+  const strict = (text: string) => csvCells(text, ",", { strictQuotes: true });
+  expect(strict('A,12"')).toEqual({ row: 1, why: "has a quote inside an unquoted cell" });
+  expect(strict('A\n*, phase 1"')).toEqual({ row: 2, why: "has a quote inside an unquoted cell" });
+  expect(strict(' "*, phase 1", "Grid ""B"""')).toEqual([["*, phase 1", 'Grid "B"']]);
+});

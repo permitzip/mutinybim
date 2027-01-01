@@ -254,3 +254,21 @@ it('keeps commas and literal quotes inside a single saved rule when more names a
     autoSubmitBranches: [...autoSubmitBranches, 'A-??'],
   }, expect.anything())
 })
+
+it('does not turn a missing opening quote into an unrestricted branch grant', () => {
+  const patterns = ['*, phase 1']
+  const configured = { ...main, settings: { ...main.settings, branchReviewRules: { autoCreateBranches: patterns, autoSubmitBranches: patterns } } }
+  const submit = jest.fn().mockReturnValue(null)
+  render(<BranchApprovalDialog main={configured} pending={false} onClose={jest.fn()} submit={submit} />)
+  const save = screen.getByRole('button', { name: 'Save branch rules' })
+  for (const name of ['Allowed branch names', 'Automatic review submissions and updates']) {
+    const field = screen.getByLabelText(name)
+    expect(field).toHaveValue('"*, phase 1"')
+    fireEvent.change(field, { target: { value: '*, phase 1"' } })
+    expect(save).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the quotes')
+    fireEvent.click(save)
+    fireEvent.change(field, { target: { value: '"*, phase 1"' } })
+  }
+  expect(submit).not.toHaveBeenCalled()
+})
