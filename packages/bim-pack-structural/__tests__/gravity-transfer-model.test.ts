@@ -612,6 +612,21 @@ describe("gravity load transfer from the model", () => {
     expect(held.findings.map(f => f.code)).toContain("hip-brace-uplift");
   });
 
+  it("leaves conflicting hip supports unresolved regardless of entry order", async () => {
+    const model = await hip(false, { y: 120, hips: ["H1"] });
+    const wall = { hip: "H1", on: "wM-1", source: "test" };
+    const other = { hip: "H1", framing: "RFF", on: "gone", source: "test" };
+    for (const braces of [[wall, other], [other, wall]]) {
+      const r = readOf(edit(model, {
+        type: "set_element_values", elementIds: ["GT"],
+        values: { [TRANSFER_KEYS.hipBraces]: JSON.stringify(braces) },
+      }));
+      expect(r.result.missing.map(m => m.why)).toContainEqual(expect.stringMatching(/more than one brace.*H1/i));
+      expect(r.result.walls.find(w => w.id === "wM-1")?.received.dead ?? 0).toBe(0);
+      expect(r.findings.map(f => f.code)).not.toContain("hip-brace-unused");
+    }
+  });
+
   it("reports a hip brace that leans, names no hip, or stands on nothing", async () => {
     const codes = (r: GravityTransferRead) => r.findings.filter((f) => f.code.startsWith("hip-brace")).map((f) => [f.code, f.severity]);
     // The ridge is 5 ft up: 2 ft to the side leans, 7 ft lies flatter than 45 degrees.

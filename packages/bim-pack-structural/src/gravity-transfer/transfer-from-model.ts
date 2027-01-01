@@ -709,11 +709,17 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   type End = { target: Target; via: TransferVia; centre: [Vec2, Vec2] | null; allToA?: boolean; seat?: { at: Vec2; z: number } };
   const braceUnder = (g: Group, at: Vec2): End | null => {
     if (!HIP_ROLES.has(g.role) || !settings.hipBraces.length) return null;
-    const i = settings.hipBraces.findIndex((b) => b.hip === g.label && (b.framing ?? g.setId) === g.setId);
-    const b = settings.hipBraces[i];
+    // A roof-specific entry and an unqualified one can both name this same joint.
+    // Never let their order decide which support receives the reaction.
+    const matches = settings.hipBraces.filter((b, i) => {
+      if (b.hip !== g.label || (b.framing ?? g.setId) !== g.setId) return false;
+      braced.add(i);
+      return true;
+    });
+    const [b] = matches;
     if (!b) return null;
-    braced.add(i);
     const missing = (why: string): End => ({ target: { kind: "missing", why }, via: "post", centre: null });
+    if (matches.length > 1) return missing(`More than one brace is stated under ${g.label} in ${g.setId}. Specify a single support for this joint`);
     if (!b.framing && groups.some(o => o.setId !== g.setId && o.label === g.label && HIP_ROLES.has(o.role))) {
       return missing(`${g.label} occurs in more than one roof. State the framing set for its brace`);
     }
