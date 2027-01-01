@@ -54049,14 +54049,15 @@ Run it: `npm run example -- wood-pieces`, or paste it to an assistant connected 
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -54108,9 +54109,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -56277,6 +56284,7 @@ export default defineScript({
       holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
       chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
       foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      diaphragmShear: r.sections.filter((s) => s.case.endsWith("wind")).map((s) => `${s.id} ${s.case}: ${plf(s.unitShear)} plf at a section ${Math.round((s.depth.value / 0.3048) * 10) / 10} ft deep`),
       equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
       vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
       capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
