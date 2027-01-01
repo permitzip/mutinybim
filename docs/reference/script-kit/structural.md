@@ -52,7 +52,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.gravityTransfers`](#structuralgravitytransfers): Every gravity transfer set in the model, each read as structural.gravityTransferOf reads one.
 - [`structural.reviewGravityTransfer`](#structuralreviewgravitytransfer): Record an engineer's review of a gravity transfer path as the model is now: by, date, source (the calculation package reviewed) and verified, the supports on the path whose bearing they verified (or ["*"], refused while any load reaches no support).
 - [`structural.lateralSystem`](#structurallateralsystem): Lay out a house's lateral system: shear walls, braced wall lines and diaphragms.
-- [`structural.lateralSystemOf`](#structurallateralsystemof): Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state.
+- [`structural.lateralSystemOf`](#structurallateralsystemof): Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; sections (where each diaphragm's shear over its depth is greatest, which a neck, two lines on one gridline or a load from above can put away from the lines); rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state.
 - [`structural.lateralSystems`](#structurallateralsystems): Every lateral system in the model, each read as structural.lateralSystemOf reads one.
 - [`structural.reviewLateralSystem`](#structuralreviewlateralsystem): Record an engineer's review of a lateral system as the model is now: by, date, source and verified (chord ends such as "A-W1-1:start", footing ids, or ["*"], refused while the system has errors).
 - [`structural.connectors`](#structuralconnectors): State a set of wood connectors and hardware: hangers, post bases and caps, hold-downs, straps, ties, roof-to-wall ties. scope names the gravityTransfer, lateralSystem and roofUplift its demands are read from, and duration (the NDS Table 2.3.2 factor of each load). library holds the products by name as the engineer enters them from a source: origin (manufacturer needs maker and revision; engineer for a generic one), model, source, use, basis, capacities by direction (down, up, along, across) with the load each is published for (duration, the load duration factor, for ASD; timeEffect, the time effect factor of NDS Table N3, for LRFD), fasteners, the member sizes it fits, limits on skew, slope and service, and an interaction rule only where the source gives one.
@@ -145,8 +145,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.woodPricesFromCsv`](#structuralwoodpricesfromcsv): Read prices from a CSV with the columns woodPurchaseOf writes, for example a list a supplier filled in.
 - [`structural.woodPurchaseOf`](#structuralwoodpurchaseof): Read a purchase list: a line for each thing to buy with a stable key, what the model measures, what to buy and the allowance in it, its price or why it has none, totals by currency and kind of price, what is missing, and the list as CSV.
 - [`structural.woodPieces`](#structuralwoodpieces): List the pieces to cut for wood framing sets, and draw the ones with sloped or angled cuts.
-- [`structural.woodPiecesOf`](#structuralwoodpiecesof): Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
-- [`structural.issueWoodPieces`](#structuralissuewoodpieces): Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count.
+- [`structural.woodPiecesOf`](#structuralwoodpiecesof): Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
+- [`structural.issueWoodPieces`](#structuralissuewoodpieces): Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count.
 - [`structural.woodSchedulesOf`](#structuralwoodschedulesof): One register for a piece list's framing: members, trusses, connections, anchors, shear walls, braced wall lines, diaphragms, sheathing, fire blocking and services through framing.
 - [`structural.woodHouseStatus`](#structuralwoodhousestatus): Where a wood house stands, stage by stage: framing, member design, gravity load path, wind and seismic, connections, anchors in concrete, fire blocking, services through the framing, lumber order, panel layout, purchase list and piece list.
 - [`structural.woodTakeoff`](#structuralwoodtakeoff): What a wood house is built from, counted from its sets: lumber (its lumber order's own plan, or net lengths when there is none), engineered wood, trusses, wall, floor and roof faces to sheathe, connectors by model, anchors, fire blocks, draftstopping and gypsum board under stairs. missing lists what could not be counted and what would supply it: nothing is written as zero for want of knowing.
@@ -3139,7 +3139,7 @@ export default defineScript({
 
 ## structural.designRafterTies
 
-Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.
+Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. The collar tie pulls at its own height, read from the framing. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.
 
 ```ts
 designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo
@@ -4677,6 +4677,7 @@ export default defineScript({
       holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
       chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
       foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      diaphragmShear: r.sections.filter((s) => s.case.endsWith("wind")).map((s) => `${s.id} ${s.case}: ${plf(s.unitShear)} plf at a section ${Math.round((s.depth.value / 0.3048) * 10) / 10} ft deep`),
       equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
       vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
       capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
@@ -4702,7 +4703,7 @@ export default defineScript({
 
 ## structural.lateralSystemOf
 
-Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift, opening_strap, diaphragm_opening (the unit shear beside a floor opening) and opening_tie. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.
+Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; sections (where each diaphragm's shear over its depth is greatest, which a neck, two lines on one gridline or a load from above can put away from the lines); rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift, opening_strap, diaphragm_opening (the unit shear beside a floor opening) and opening_tie. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.
 
 ```ts
 lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo
@@ -4847,6 +4848,7 @@ export default defineScript({
       holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
       chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
       foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      diaphragmShear: r.sections.filter((s) => s.case.endsWith("wind")).map((s) => `${s.id} ${s.case}: ${plf(s.unitShear)} plf at a section ${Math.round((s.depth.value / 0.3048) * 10) / 10} ft deep`),
       equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
       vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
       capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
@@ -5017,6 +5019,7 @@ export default defineScript({
       holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
       chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
       foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      diaphragmShear: r.sections.filter((s) => s.case.endsWith("wind")).map((s) => `${s.id} ${s.case}: ${plf(s.unitShear)} plf at a section ${Math.round((s.depth.value / 0.3048) * 10) / 10} ft deep`),
       equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
       vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
       capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
@@ -5187,6 +5190,7 @@ export default defineScript({
       holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
       chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
       foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      diaphragmShear: r.sections.filter((s) => s.case.endsWith("wind")).map((s) => `${s.id} ${s.case}: ${plf(s.unitShear)} plf at a section ${Math.round((s.depth.value / 0.3048) * 10) / 10} ft deep`),
       equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
       vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
       capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
@@ -21409,14 +21413,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -21468,9 +21473,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -21485,7 +21496,7 @@ export default defineScript({
 
 ## structural.woodPiecesOf
 
-Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
+Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.
 
 ```ts
 woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo
@@ -21509,14 +21520,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -21568,9 +21580,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -21585,7 +21603,7 @@ export default defineScript({
 
 ## structural.issueWoodPieces
 
-Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count. Later changes to the framing then show as new marks, other counts and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.
+Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count. Later changes to the framing or a service then show as new marks, other counts, changed holes and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.
 
 ```ts
 issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void
@@ -21609,14 +21627,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -21668,9 +21687,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -21709,14 +21734,15 @@ Topics: structural, wood, fabrication, shop drawing, piece mark, cut list, cut a
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -21768,9 +21794,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -23950,13 +23982,13 @@ export default defineScript({
 
 ## structural.checkWoodEngineering
 
-Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
+Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
 
 ```ts
 checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
 ```
 
-Topics: structural, wood, hole, notch, net section, joist, strength, bolt group, eccentric, off centre, fastener group, Hankinson, across the grain, truss, truss analysis, reactions, plates, NDS, ASD, LRFD, struct.wood_cut_section, struct.wood_fastener_group, struct.wood_truss_analysis, residential
+Topics: structural, wood, hole, notch, net section, joist, strength, bolt group, eccentric, off centre, fastener group, splice, lap, built-up beam, ply joint, Hankinson, across the grain, truss, truss analysis, reactions, plates, NDS, ASD, LRFD, struct.wood_cut_section, struct.wood_fastener_group, struct.wood_member_splice, struct.wood_truss_analysis, residential
 
 <details><summary>Example script</summary>
 
@@ -23970,7 +24002,8 @@ Topics: structural, wood, hole, notch, net section, joist, strength, bolt group,
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24050,6 +24083,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24143,7 +24188,8 @@ Topics: structural, wood, engineering check, hole, notch, fastener group, truss 
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24223,6 +24269,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24316,7 +24374,8 @@ Topics: structural, wood, truss, fabrication, cut list, plate schedule, bracing 
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24396,6 +24455,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24489,7 +24560,8 @@ Topics: structural, wood, engineering check, stale, reactions, struct.wood_engin
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24569,6 +24641,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24662,7 +24746,8 @@ Topics: structural, wood, engineering check, list, struct.wood_engineering
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24742,6 +24827,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24835,7 +24932,8 @@ Topics: structural, wood, truss, reactions, load path, gravity, uplift, struct.w
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24915,6 +25013,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -25008,7 +25118,8 @@ Topics: structural, wood, rafter, rafter tie, collar tie, hip, valley, ridge boa
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -25088,6 +25199,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
