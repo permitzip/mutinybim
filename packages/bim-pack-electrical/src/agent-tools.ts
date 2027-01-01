@@ -42,14 +42,17 @@ export const ELECTRICAL_CODE_ARGS = {
   occupancy: z.enum(OCCUPANCIES).default("other").describe("For the general lighting demand table. Default: all other occupancies (100%)."),
 };
 
+/** Strict: a conductor name the tool doesn't have is refused by name, never dropped. */
 export const conductorArgs = z
-  .object({
+  .strictObject({
     sets: z.number().int().min(1).max(20).default(1),
     phase_size: z.string().trim().min(1).max(12).describe('As written on drawings: "12", "1/0", "250".'),
     neutral_size: z.string().trim().min(1).max(12).optional(),
     ground_size: z.string().trim().min(1).max(12).optional(),
+    ground_role: z.enum(["egc", "ssbj"]).optional().describe("What the ground is: egc (equipment ground) or ssbj (supply-side bonding jumper). An edit that leaves it out keeps the saved one."),
     material: z.enum(["cu", "al"]).default("cu"),
   })
+  .refine((c) => !c.ground_role || c.ground_size, { path: ["ground_role"], message: "needs ground_size with it" })
   .describe("Conductors chosen for this circuit or feeder (a voltage-drop upsize, parallel sets), instead of the default for the breaker.");
 
 const memberArgs = z
@@ -352,11 +355,15 @@ export function proposeLinksRead(model: ModelState) {
 }
 
 /** Built once: building a zod object schema costs about a hundred times what parsing with it does. */
-const READ_PANEL_ARGS = z.object(ELECTRICAL_TOOL_ARGS.bim_read_panel);
+const READ_PANEL_ARGS = z.strictObject(ELECTRICAL_TOOL_ARGS.bim_read_panel);
+
+export const electricalInputIssues = (error: z.ZodError) => ({ refused: `Those inputs don't fit: ${error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}` });
 
 /** bim_read_panel: one panel's slots, or the devices on no circuit yet. */
 export function readPanel(model: ModelState, input: unknown) {
-  const args = READ_PANEL_ARGS.parse(input);
+  const parsed = READ_PANEL_ARGS.safeParse(input);
+  if (!parsed.success) return electricalInputIssues(parsed.error);
+  const args = parsed.data;
   const els = model.elements;
   if (!args.panel) {
     const open = Object.values(els).flatMap((el) => (el.kind === "part" && isCircuitableLoad(els, el) && electricalConnections(els, el.id).every((c) => c.circuit === null) ? [{ id: el.id, name: memberName(els, el) }] : []));

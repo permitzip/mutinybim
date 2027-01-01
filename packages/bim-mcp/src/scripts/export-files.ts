@@ -123,6 +123,7 @@ const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
   "image/vnd.dxf": ".dxf",
   "image/png": ".png",
   "application/zip": ".zip",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
 };
 
 function sanitizeFileName(raw: string, fallbackStem: string, mime: string): string {
@@ -293,6 +294,9 @@ function loadedScopeIssue(model: ModelState, requests: readonly ScriptExportRequ
           ? { label: "PNG", scopes: ["sheet", "view"] as const }
           : targets.find((d) => d.id === req.target);
       const asked: ExportScopeKind = req.scope.kind;
+      if (req.target === "ifc" && req.schema === "IFC4" && asked !== "model" && asked !== "level") {
+        return `File request ${JSON.stringify(req.label)} can't be written: IFC4 requires the whole model or one level.`;
+      }
       if (!def) continue;
       if (def.scopes.some((scope) => scope === asked)) {
         if (asked === "elements" && "checkSelection" in def && def.checkSelection) {
@@ -377,6 +381,7 @@ export async function exportScriptRequests(
       ...(req.questions !== undefined ? { questions: req.questions } : {}),
       ...(req.findings !== undefined ? { findings: req.findings } : {}),
       ...(req.metrics !== undefined ? { metrics: req.metrics } : {}),
+      ...(req.metricsSeries !== undefined ? { series: req.metricsSeries } : {}),
       ...(req.metricSections !== undefined ? { sections: req.metricSections } : {}),
     },
   });

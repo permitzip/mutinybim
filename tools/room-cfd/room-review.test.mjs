@@ -36,6 +36,36 @@ test("read the host's current binding again and refuse a changed model or zone",
   assert.throws(() => currentCase(file));
 });
 
+test("the local operator receives the exact approved live node names",t => {
+  const {file,data,save} = fixture(t);
+  data.liveHVAC = {supplyNode:"Supply",returnNode:"Return"};
+  save();
+  assert.deepEqual(currentCase(file).liveHVAC,data.liveHVAC);
+  data.liveHVAC.returnNode = "SUPPLY";
+  save();
+  assert.throws(() => currentCase(file));
+});
+
+test("accept occupied probes only as data on the trusted binding", t => {
+  const {file,data,save} = fixture(t);
+  data.occupied = {columns:1,rows:2,heightsM:[0.1,1.1]};
+  save();
+  assert.deepEqual(currentCase(file).occupied,data.occupied);
+  data.occupied.path = "outside";
+  save();
+  assert.throws(() => currentCase(file));
+});
+
+test("the protected case supplies clothing temperature but cannot inject a method",t => {
+  const {file,data,save} = fixture(t);
+  data.radiation = {clothingSurfaceK:306};
+  save();
+  assert.deepEqual(currentCase(file).radiation,data.radiation);
+  data.radiation.method = "override";
+  save();
+  assert.throws(() => currentCase(file));
+});
+
 test("reject missing, damaged, linked or oversized exports and script approval fields",async t => {
   const {file,plan} = fixture(t);
   await assert.rejects(localStudy(plan,file));
@@ -52,4 +82,25 @@ test("reject missing, damaged, linked or oversized exports and script approval f
 
 test("a pipeline cannot approve a local study",{skip:!!process.stdin.isTTY},async () => {
   await assert.rejects(terminalReview({},new AbortController().signal),/terminal/);
+});
+
+test("only the protected opening schedule can supply pressure and effective area",t=>{
+  const {file,data,save} = fixture(t);
+  data.openings = [{elementId:"east",dischargeCoefficient:0.6,
+    schedule:[{fraction:0.25,temperatureK:293.15,pressurePa:0.5}]}];
+  save();
+  assert.deepEqual(currentCase(file).openings,data.openings);
+  data.openings[0].schedule[0].approved=true;
+  save();
+  assert.throws(()=>currentCase(file));
+});
+
+test("the protected model-terminal binding accepts only approved size and temperature fields",t=>{
+  const {file,data,save}=fixture(t);
+  data.modelTerminals=[{id:"s",clearSizeM:[0.2,0.3],temperatureK:292},{id:"r",clearSizeM:[0.25,0.25]}];
+  save();
+  assert.deepEqual(currentCase(file).modelTerminals,data.modelTerminals);
+  data.modelTerminals[0].patch="zMax";
+  save();
+  assert.throws(()=>currentCase(file));
 });

@@ -24,9 +24,8 @@ export interface Planned<T> {
 }
 
 /** The least outdoor air, m³/s, held whatever the unit is doing: EnergyPlus's outdoor air controller takes one minimum, not one for each mode. */
-export function plannedOutdoorAirflow({ model }: Pick<UnitOperation, "model">): Sourced<number> | undefined {
-  const minimum = model.modes[0]?.outdoorAirflow;
-  return minimum?.value ? { value: minimum.value.value, from: minimum.from } : undefined;
+export function plannedOutdoorAirflow({ ratedOutdoorAirflow: minimum }: Pick<UnitOperation, "ratedOutdoorAirflow">): Sourced<number> | undefined {
+  return minimum.value ? { value: minimum.value.value, from: minimum.from } : undefined;
 }
 
 /**

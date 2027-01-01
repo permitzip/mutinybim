@@ -70,6 +70,19 @@ describe("design metrics in the kit (#2295)", () => {
     expect(JSON.stringify(out)).not.toContain("hardCost");
   });
 
+  it("prices only what the job builds when a floor was there before it", async () => {
+    let m: DesignMetricsRead | undefined;
+    await run((ctx) => {
+      floors(ctx);
+      const old = building.floor(ctx, { level: "L1", points: rect(200, 0, 300, 50), thickness: units.in(10), occupancy: "residential" });
+      ctx.edit({ type: "set_element_phases", ids: [old], phaseCreated: "phase-existing" });
+      m = documents.designMetrics(ctx, { cost: RATES });
+      ctx.report("done", true);
+    });
+    expect([sf(m!.grossArea.total), sf(m!.grossArea.existing.area), m!.grossArea.existing.count]).toEqual([11_000, 5_000, 1]);
+    expect(m!.cost).toMatchObject({ total: usd(1_000_000), byUse: [{ use: "residential" }] });
+  });
+
   it("without a cost basis says so in words; empty uses price nothing and name every use", async () => {
     let plain: DesignMetricsRead | undefined;
     let empty: DesignMetricsRead | undefined;
@@ -143,6 +156,18 @@ describe("design metrics in the kit (#2295)", () => {
     expect(kitDeclarations()).toContain("DesignMetricsCostInput");
     expect(kitDeclarations()).toContain("DesignMetricsCarbon");
     expect(kitDeclarations()).toContain("DesignMetricsEnergy");
+  });
+
+  it("keeps material factors and quantity delta factors distinct in the script declarations", () => {
+    const declarations = kitDeclarations();
+    for (const prefix of ["Carbon", "DeltaCarbon"]) {
+      for (const kind of ["Module", "Factor", "FactorSourceDef"]) {
+        const definition = new RegExp(`(?:type|interface) ${prefix}${kind}\\b`, "g");
+        expect(declarations.match(definition)).toHaveLength(1);
+      }
+    }
+    expect(declarations).toContain("carbon?: CarbonFactorSourceDef");
+    expect(declarations).toContain("source: DeltaCarbonFactorSourceDef");
   });
 
   it("estimates session-only A1-A3 carbon and reports energy freshness without writing factors to the model", async () => {

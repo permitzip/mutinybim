@@ -30,6 +30,7 @@ import { textBlockFor } from "../annotation/text-note";
 import { isUneditedFloorPlan } from "../drawing/level-plans";
 import { parseStructuredBlockTable } from "../drawing/table-blocks";
 import { DEFAULT_BRANCH_APPROVALS, readModelSettings, type BimElement, type Connection, type ConnectorRef, type ElementId, type ModelSettings, type ModelState, type ViewElement } from "../types";
+import { branchReviewRulesOf } from "./review-rules";
 import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName, resolvedJointConflicts } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
@@ -640,6 +641,8 @@ export function findDuplicateOrOverlappingViewport(
   if (candidate.deleted) return null;
   for (const existing of existingViewports) {
     if (existing.id === candidate.id || existing.deleted) continue;
+    // Sections of one split schedule belong together, on one sheet or several.
+    if (existing.viewId === candidate.viewId && candidateView?.viewType === "schedule" && (existing.scheduleSection ?? candidate.scheduleSection)) continue;
     if (existing.viewId === candidate.viewId && (existing.sheetId === candidate.sheetId || !candidateView || !MAY_BE_ON_SEVERAL_SHEETS[candidateView.viewType])) {
       return { viewport: existing, reason: "same_view" };
     }
@@ -1364,6 +1367,7 @@ const MODEL_SETTINGS_KEYS = [
   "strictProvenance",
   "unitSystem",
   "branchApprovals",
+  "branchReviewRules",
 ] as const;
 
 type ModelSettingsKey = (typeof MODEL_SETTINGS_KEYS)[number];
@@ -1375,6 +1379,7 @@ function normalizeSettingValue(settings: ModelSettings, key: ModelSettingsKey): 
   if (key === "unitSystem") return raw ?? "imperial";
   if (key === "strictProvenance") return raw ?? false;
   if (key === "branchApprovals") return raw ?? DEFAULT_BRANCH_APPROVALS;
+  if (key === "branchReviewRules") return branchReviewRulesOf(settings);
   return raw;
 }
 
@@ -1424,9 +1429,9 @@ export function threeWayMergeSettings(
   const conflictFields: MergeFieldConflict[] = [];
 
   for (const key of MODEL_SETTINGS_KEYS) {
-    // The target owns its approval policy. A branch snapshot may predate
-    // revocation on Main and must never carry permission through a merge.
-    if (key === "branchApprovals") continue;
+    // The target owns its approval and review-submission policies. A branch snapshot
+    // may predate revocation on Main and must never carry permission through a merge.
+    if (key === "branchApprovals" || key === "branchReviewRules") continue;
     const bNorm = normalizeSettingValue(base, key);
     const oNorm = normalizeSettingValue(ours, key);
     const tNorm = normalizeSettingValue(theirs, key);

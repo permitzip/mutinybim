@@ -2,6 +2,7 @@
 import { addCalendarDays, isoToDayIndex } from "../construction/gantt-cpm";
 import { isConstructionStage } from "../construction/members";
 import { isPlannedDate } from "../construction/stage-dates";
+import { livePartType } from "../parts";
 import type { BimElement } from "../types";
 import { billOfMaterials, type BillLeadTime, type BillOfMaterialsProblem, type ProductSelectionState } from "./bill-of-materials";
 import { constructionStageIdOf } from "./group";
@@ -17,7 +18,8 @@ import { runSegmentProduct } from "./run-bill-of-materials";
  * calendar weeks. Nothing is guessed: an item whose parts or segments sit in
  * no stage, or only in stages with no planned start, gets no dates and says
  * why. The clock is never read: "late" is only worked out against a status
- * date the caller gives.
+ * date the caller gives. What was there before the job isn't ordered, so it is
+ * in no row and moves no date.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -51,8 +53,8 @@ export function orderByDate(needBy: string, weeks: number): string {
 /** A part's order-by date: its stage's planned start less its type's stored lead time. Null when either is missing. */
 export function partOrderBy(elements: Elements, el: BimElement, trackRead?: (id: string) => void): string | null {
   if (el.kind !== "part") return null;
-  const type = elements[el.typeId];
-  if (type?.kind !== "part_type") return null;
+  const type = livePartType(elements, el);
+  if (!type) return null;
   const { weeks, source } = productValues(type.definition.typeValues);
   if (weeks === null || source === null) return null;
   const need = partStageNeed(elements, el, trackRead);
@@ -128,6 +130,8 @@ export interface LongLeadTimelineOptions {
   readonly families?: readonly string[];
   /** Also include long-lead runs bought by length (`{}` for every run system, or `{ systemKinds }` for only those kinds). Absent: parts only. */
   readonly runs?: { readonly systemKinds?: readonly string[] };
+  /** List what was there before the job as well. */
+  readonly includeExisting?: boolean;
   /** Work out `daysToOrder` and `late` against this date (YYYY-MM-DD). Absent: neither is reported. */
   readonly statusDate?: string;
 }
@@ -163,6 +167,7 @@ export function longLeadTimeline(elements: Elements, options: LongLeadTimelineOp
     longLeadOverWeeks: over,
     ...(options.families ? { families: options.families } : {}),
     ...(options.runs ? { runs: options.runs } : {}),
+    ...(options.includeExisting ? { includeExisting: true } : {}),
   });
   const rows: LongLeadTimelineRow[] = [];
   for (const row of bill.rows) {

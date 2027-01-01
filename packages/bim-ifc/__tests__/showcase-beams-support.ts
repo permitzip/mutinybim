@@ -29,7 +29,9 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(purlins.map((b) => b.id).sort()).toEqual(["m318-purlin-1a", "m318-purlin-1b", "m318-purlin-2a", "m318-purlin-2b"]);
   const deck = level.filter(b => b.groupId === "group-s658-metal-deck");
   expect(deck.map(b => b.id).sort()).toEqual(["s658-b1", "s658-b2", "s658-b3", "s658-b4", "s658-b5", "s658-g1", "s658-g2"]);
-  const studyBeams = [...deck, ...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
+  const shearPlate = level.filter((b) => b.groupId === "group-s545-shear-plate");
+  expect(shearPlate.map((b) => b.id)).toEqual(["s545-beam"]);
+  const studyBeams = [...shearPlate, ...deck, ...secondaryBay, ...annotationBay, ...statedBay, ...tubes, ...purlins];
   for (const beam of studyBeams) expect(beam.classId).toBe("struct.beam_steel");
   // S-602 uses material-tagged rectangular beams without catalogue sections.
   // They must keep their geometry without inflating the classified steel count.
@@ -56,6 +58,8 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   expect(bay.map((beam) => beam.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
   const timber = level.filter((beam) => beam.id.startsWith("s508-"));
   expect(timber.map((beam) => beam.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-  expect(level.length - envelopes.length - clearance.length - studyBeams.length - moved.length - stretched.length - connectivity.length - shell.length - plates.length - joistBeam.length - feedback.length).toBe(84);
-  return { level, edge, envelopes, plates, rafters, steelCount: 74 + studyBeams.length + joistBeam.length, stretched, moved, connectivity, shell, feedback, bay, timber, statedBay };
+  const eave = level.filter((beam) => beam.groupId === "group-s610-roof-framing");
+  expect(eave.map((beam) => beam.id)).toEqual(["s610-eave-beam"]);
+  expect(level.length - eave.length - envelopes.length - clearance.length - studyBeams.length - moved.length - stretched.length - connectivity.length - shell.length - plates.length - joistBeam.length - feedback.length).toBe(84);
+  return { level, edge, eave, envelopes, plates, rafters, steelCount: 74 + studyBeams.length + joistBeam.length, stretched, moved, connectivity, shell, feedback, bay, timber, statedBay };
 }

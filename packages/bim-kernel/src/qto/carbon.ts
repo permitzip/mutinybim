@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { sha384Digest, utf8Bytes } from "@permitzip/bim-authorship";
 import { canonicalJson } from "../canonical";
+import { existingPhaseReader } from "../cost/phase-work";
 import { isCoreElement } from "../elements/feature";
 import { layerSetOf, wallMaterialKey } from "../elements/material-layers";
+import { wallLayerVolumesM3 } from "../hosting/voids";
 import { elementTypeValue } from "../elements/types";
 import { IFC_IMPORT_KIND } from "../import/import-record";
 import { MATERIAL_ID_KEY, materialIn } from "../materials";
@@ -32,6 +34,10 @@ import { elementsToRemeasure, warmReaders } from "./readers";
  * Materials missing a factor, missing density for a per-kg factor, missing a
  * required quantity, or measured physical elements with no assigned material
  * are listed in `notEstimated` and never counted as zero.
+ *
+ * What was there before the job (the Existing phase, or one before it) and
+ * stays is not made for it, so it adds no A1–A3 carbon and needs no factor.
+ * `existingElementCount` says how many elements that is.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -126,6 +132,8 @@ export type DesignMetricsCarbon =
       readonly coverage: "complete" | "partial" | "unestimated";
       readonly estimatedElementCount: number;
       readonly uncoveredElementCount: number;
+      /** Measured physical elements there before the job, which stay: no new carbon, so in no other figure here. */
+      readonly existingElementCount: number;
       readonly byMaterial: readonly DesignMetricsCarbonMaterialLine[];
       readonly notEstimated: readonly DesignMetricsCarbonUncovered[];
       readonly message: string;
@@ -202,6 +210,7 @@ interface MaterialContribution {
   readonly state: "material" | "unassigned";
   /** Material id when `state === "material"`, else element kind when `state === "unassigned"`. */
   readonly key: string;
+  readonly createdRaw: string | null;
   readonly demolishedRaw: string | null;
   readonly hasMass: boolean;
   readonly massG: number;
@@ -209,6 +218,8 @@ interface MaterialContribution {
   readonly areaMm2: number;
   readonly lenMm: number;
   readonly elementCount: number;
+  /** 1 on an element's first contribution, else 0: an element of several materials is one element. */
+  readonly wholeElements: number;
 }
 
 interface ElementMaterialShare {
@@ -224,6 +235,7 @@ interface MaterialLayer {
 interface MaterialBucket {
   readonly state: "material" | "unassigned";
   readonly key: string;
+  readonly createdRaw: string | null;
   readonly demolishedRaw: string | null;
   readonly hasMass: boolean;
   readonly massG: number;
@@ -231,6 +243,7 @@ interface MaterialBucket {
   readonly areaMm2: number;
   readonly lenMm: number;
   readonly elementCount: number;
+  readonly wholeElements: number;
 }
 
 interface MaterialQuantityIndex {
@@ -281,7 +294,7 @@ function posFinite(v: unknown): v is number {
 }
 
 function bucketKey(c: MaterialContribution): string {
-  return [c.state, c.key, c.hasMass ? "1" : "0", c.demolishedRaw ?? ""].join("\u0000");
+  return [c.state, c.key, c.hasMass ? "1" : "0", c.createdRaw ?? "", c.demolishedRaw ?? ""].join("\u0000");
 }
 
 function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet): ElementMaterialShare | null {
@@ -290,6 +303,7 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
   if (!measured) return null;
   work.elementsMeasured++;
 
+  const createdRaw = typeof el.phaseCreated === "string" && el.phaseCreated !== "" ? el.phaseCreated : null;
   const demolishedRaw = typeof el.phaseDemolished === "string" && el.phaseDemolished !== "" ? el.phaseDemolished : null;
   const vals = measured.values;
   const layerSet = layerSetOf(elements, el);
@@ -297,12 +311,24 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
   if (layerSet && layerSet.layers.length > 0) {
     const netAreaM2 = vals["qto.area_net"] ?? vals["qto.area"];
     const hasArea = posFinite(netAreaM2);
+    const grossAreaM2 = posFinite(vals["qto.area_gross"]) ? vals["qto.area_gross"] : hasArea ? netAreaM2 : 0;
+    const lengthMm = posFinite(vals["qto.length"]) ? vals["qto.length"] * 1000 : 0;
+    const wallVols = hasArea && el.kind === "wall"
+      ? wallLayerVolumesM3(elements, el, layerSet.layers, netAreaM2, grossAreaM2, lengthMm)
+      : null;
+    // Fallback ratio only when a recessed wall has asymmetric layers and no exterior side stated.
+    const nominalFullWallVol = hasArea && el.kind === "wall" && posFinite(el.thickness) ? netAreaM2 * (el.thickness / 1000) : 0;
+    const fallbackRatio = wallVols && !wallVols.ok && nominalFullWallVol > 0 && posFinite(vals["qto.volume"])
+      ? Math.min(1, vals["qto.volume"] / nominalFullWallVol)
+      : 1;
     const byMat = new Map<string, { hasMass: boolean; massG: number; volCm3: number; areaMm2: number }>();
     let anySolidLayer = false;
-    for (const layer of layerSet.layers) {
-      if (layer.thicknessMm <= 0 || layer.function === "air_gap") continue;
+    layerSet.layers.forEach((layer, i) => {
+      if (layer.thicknessMm <= 0 || layer.function === "air_gap") return;
       anySolidLayer = true;
-      const volM3 = hasArea ? netAreaM2 * (layer.thicknessMm / 1000) : 0;
+      const volM3 = hasArea
+        ? (wallVols?.ok ? (wallVols.volumesM3[i] ?? 0) : netAreaM2 * (layer.thicknessMm / 1000) * fallbackRatio)
+        : 0;
       const density = materialIn(elements, layer.materialId)?.densityKgPerM3;
       const hasMass = hasArea && posFinite(density);
       const massG = hasMass ? Math.round(volM3 * density * SCALE_MASS_G) : 0;
@@ -317,11 +343,12 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
       } else {
         byMat.set(layer.materialId, { hasMass, massG, volCm3, areaMm2 });
       }
-    }
+    });
     if (anySolidLayer) {
-      const contributions: MaterialContribution[] = [...byMat].map(([materialId, v]) => ({
+      const contributions: MaterialContribution[] = [...byMat].map(([materialId, v], i) => ({
         state: "material",
         key: materialId,
+        createdRaw,
         demolishedRaw,
         hasMass: v.hasMass,
         massG: v.hasMass ? v.massG : 0,
@@ -329,6 +356,7 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
         areaMm2: v.areaMm2,
         lenMm: 0,
         elementCount: 1,
+        wholeElements: i === 0 ? 1 : 0,
       }));
       return { contributions };
     }
@@ -348,6 +376,7 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
         {
           state: "material",
           key: matId,
+          createdRaw,
           demolishedRaw,
           hasMass,
           massG: hasMass ? Math.round(massKg * SCALE_MASS_G) : 0,
@@ -355,6 +384,7 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
           areaMm2: Math.round(areaM2 * SCALE_AREA_MM2),
           lenMm: Math.round(lenM * SCALE_LEN_MM),
           elementCount: 1,
+          wholeElements: 1,
         },
       ],
     };
@@ -365,6 +395,7 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
       {
         state: "unassigned",
         key: el.kind,
+        createdRaw,
         demolishedRaw,
         hasMass: false,
         massG: 0,
@@ -372,6 +403,7 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
         areaMm2: 0,
         lenMm: 0,
         elementCount: 1,
+        wholeElements: 1,
       },
     ],
   };
@@ -389,6 +421,7 @@ function applyShare(buckets: Map<string, MaterialBucket>, share: ElementMaterial
       buckets.set(k, {
         state: c.state,
         key: c.key,
+        createdRaw: c.createdRaw,
         demolishedRaw: c.demolishedRaw,
         hasMass: c.hasMass,
         massG: (prior?.massG ?? 0) + sign * c.massG,
@@ -396,6 +429,7 @@ function applyShare(buckets: Map<string, MaterialBucket>, share: ElementMaterial
         areaMm2: (prior?.areaMm2 ?? 0) + sign * c.areaMm2,
         lenMm: (prior?.lenMm ?? 0) + sign * c.lenMm,
         elementCount,
+        wholeElements: (prior?.wholeElements ?? 0) + sign * c.wholeElements,
       });
     }
   }
@@ -412,13 +446,15 @@ function sharesEqual(a: ElementMaterialShare | null, b: ElementMaterialShare | n
       !y ||
       x.state !== y.state ||
       x.key !== y.key ||
+      x.createdRaw !== y.createdRaw ||
       x.demolishedRaw !== y.demolishedRaw ||
       x.hasMass !== y.hasMass ||
       x.massG !== y.massG ||
       x.volCm3 !== y.volCm3 ||
       x.areaMm2 !== y.areaMm2 ||
       x.lenMm !== y.lenMm ||
-      x.elementCount !== y.elementCount
+      x.elementCount !== y.elementCount ||
+      x.wholeElements !== y.wholeElements
     ) {
       return false;
     }
@@ -536,6 +572,10 @@ export function designMetricsCarbon(
     const demolished = (raw: string | null): boolean =>
       raw !== null && (org ??= organizationOf({ elements: model.elements, connections: model.connections })).phaseIndex.has(raw);
 
+    let existingPhase: ReturnType<typeof existingPhaseReader> | null = null;
+    const isExisting = (raw: string | null): boolean => (existingPhase ??= existingPhaseReader(model.elements))(raw);
+    let existingElementCount = 0;
+
     // Collapse live buckets by (state, key) while preserving missing-mass splits.
     const matAgg = new Map<
       string,
@@ -553,6 +593,10 @@ export function designMetricsCarbon(
 
     for (const b of index.buckets.values()) {
       if (demolished(b.demolishedRaw)) continue;
+      if (isExisting(b.createdRaw)) {
+        existingElementCount += b.wholeElements;
+        continue;
+      }
       if (b.state === "unassigned") {
         unassignedByKind.set(b.key, (unassignedByKind.get(b.key) ?? 0) + b.elementCount);
         continue;
@@ -694,6 +738,13 @@ export function designMetricsCarbon(
     const coverage: "complete" | "partial" | "unestimated" =
       notEstimated.length === 0 ? "complete" : byMaterial.length === 0 ? "unestimated" : "partial";
     const basisKey = factorsBasisKey(source, factors);
+    const n = existingElementCount;
+    const left = n > 0 ? ` ${n.toLocaleString("en-US")} element${n === 1 ? " was" : "s were"} there before the job and ${n === 1 ? "adds" : "add"} no carbon.` : "";
+    const words = coverage !== "complete"
+      ? `${notEstimated.length} ${notEstimated.length === 1 ? "group has" : "groups have"} no carbon estimate in ${source.name}: left out of the total, never counted as zero.`
+      : n > 0 && byMaterial.length === 0
+        ? "The job builds nothing that is measured, so there is no carbon to estimate."
+        : `Every measured physical element ${n > 0 ? "the job builds " : ""}is estimated (A1–A3) with ${source.name}.`;
 
     return {
       state: "estimated",
@@ -711,12 +762,10 @@ export function designMetricsCarbon(
       coverage,
       estimatedElementCount,
       uncoveredElementCount,
+      existingElementCount,
       byMaterial,
       notEstimated,
-      message:
-        coverage === "complete"
-          ? `Every measured physical element is estimated (A1–A3) with ${source.name}.`
-          : `${notEstimated.length} ${notEstimated.length === 1 ? "group has" : "groups have"} no carbon estimate in ${source.name}: left out of the total, never counted as zero.`,
+      message: words + left,
     };
   });
 }
