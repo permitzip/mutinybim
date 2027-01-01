@@ -5627,3 +5627,39 @@ test("the verified company co-owner can approve their own ordinary Main merge th
     ]) } });
   } finally { branch.close(); await client.close(); }
 }, 180_000);
+
+test("a company merge with no determinations resumes once through the approvals page and a fresh MCP client", async () => {
+  const { db, designer, guest, team, model } = await legacyStudio();
+  expect(await db.companyModels.adopt(designer.id, model, team, 10)).toBe(true);
+  const actor = (await db.userByEmail(guest.email))!;
+  const main = await openMain(guest.cookie, model, actor);
+  const made = await main.request({ type: "branch_create", name: "Equipment datum" }).finally(() => main.close());
+  if (made.type !== "branch_saved") throw new Error("Missing branch");
+  const model_id = made.branch.modelId;
+  const branch = await openMain(guest.cookie, model_id, actor);
+  expect(await branch.edit({ type: "create_level", levelId: "equipment", name: "Equipment", elevationMm: 4200 },
+    { idempotencyKey: "equipment" }).finally(() => branch.close())).toMatchObject({ status: "saved" });
+  const access = await signInAssistant(guest.cookie);
+  const client = await connect(access);
+  const script = { source: `import { defineScript, branches } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.approveMerge(ctx); } });` };
+  const before = await app!.models.head(model);
+  const args = await (async () => {
+    const preview = await mergeScriptCall(client, "bim_run_script", { model_id, script });
+    expect(preview.status).toBe("previewed");
+    expect(preview.message).not.toContain("Private notes on new determinations");
+    const request = (preview.apply_with as { args: Body }).args;
+    expect(await mergeScriptCall(client, "bim_apply_output", request)).toMatchObject({ status: "not_approved" });
+    return request;
+  })().finally(() => client.close());
+  const id = await waitingApproval(guest.cookie);
+  await approveOnPage(guest.cookie, id);
+  expect(await app!.models.head(model)).toEqual(before);
+  const fresh = await connect(access);
+  try {
+    const saved = await mergeScriptCall(fresh, "bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", action: "approve_merge", all_landed: true });
+    expect(await app!.models.head(model)).toMatchObject({ revision: before.revision + 1, elements: { equipment: { kind: "level" } } });
+    expect((await db.assistantApprovalsOf(guest.id)).filter(row => row.model_id === model_id).map(row => row.state)).toEqual(["landed"]);
+  } finally { await fresh.close(); }
+}, 180_000);

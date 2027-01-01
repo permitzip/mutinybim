@@ -39,7 +39,9 @@ const proposalId = z.string().uuid();
 // Only the proposal provider handles this extra pin. It cannot be sent to
 // the editor's propose endpoint or obtained by inventing a pull transition.
 const agentPin = pin.extend({ pull: z.object({ id: proposalId, version: z.number().int().nonnegative() }).strict().optional() });
-const agentMergePin = agentPin.extend({ proposalId: proposalId.optional() });
+const agentMergePin = agentPin.extend({
+  proposalId: proposalId.optional(), recordsApproval: z.boolean(), publicDeterminationsOnly: z.boolean(),
+});
 export const mergeRequest = z.object({
   projectId: z.string().regex(/^[a-z0-9-]{8,64}$/),
   request: z.discriminatedUnion("action", [
@@ -700,6 +702,17 @@ export class HostedMerges {
     return { allowed: blockers.length === 0, blockers, recordsApproval, publicDeterminationsOnly: lead !== owner };
   }
 
+  // A company role alone does not change a merge. Match the landing filter
+  // without reading private fields or disclosing whether anyone wrote a note.
+  private async filtersNewDeterminations(preview: Preview, targetId: string | null, restricted: boolean) {
+    if (!restricted) return false;
+    const source = await this.sourceHead(preview);
+    const target = await this.models.headFor(this.modelId, targetId ? branchModelId(this.modelId, targetId) : null);
+    if (!target || target.revision !== preview.mainHead) throw stale();
+    return preview.parts.some(part => part.elementIds.some(id =>
+      source.elements[id]?.kind === "determination" && !target.elements[id]));
+  }
+
   /**
    * Read-only merge plan for `branches.approveMerge` (#850). Verifies actor identity,
    * branch edit access, live comparison & checks, zero conflicts, non-stale proposal,
@@ -748,9 +761,12 @@ export class HostedMerges {
         throw new MergeRefusal(403, policy.blockers.join(" "), existing?.pull?.id);
       }
       const { notDeleted, notDeletedCount, checkCutShort } = await this.leftOpen(preview, true, owner, scope.targetId, scope.targetBaseRevision);
+      const publicDeterminationsOnly = await this.filtersNewDeterminations(preview, scope.targetId, policy.publicDeterminationsOnly);
       return {
         pin: {
           ...previewPin(preview, scope.targetId),
+          recordsApproval: policy.recordsApproval,
+          publicDeterminationsOnly,
           ...(existing ? { proposalId: existing.id } : {}),
           ...(existing?.pull ? { pull: { id: existing.pull.id, version: existing.pull.version } } : {}),
         },
@@ -760,7 +776,7 @@ export class HostedMerges {
         checks,
         left: { ...(notDeleted ? { notDeleted } : {}), ...(notDeletedCount ? { notDeletedCount } : {}), ...(checkCutShort ? { checkCutShort } : {}) },
         recordsApproval: policy.recordsApproval,
-        publicDeterminationsOnly: policy.publicDeterminationsOnly,
+        publicDeterminationsOnly,
       };
     });
   }
@@ -773,7 +789,7 @@ export class HostedMerges {
   async approveAndMergeForAgent(login: AgentMergeLogin, planned: unknown, note?: string, underBranchRule?: true): Promise<AgentMergeOutcome> {
     const parsed = agentMergePin.safeParse(planned);
     if (!parsed.success) throw new MergeRefusal(400, "Invalid merge approval plan.");
-    const { pull, proposalId: expectedProposalId, ...expectedPin } = parsed.data;
+    const { pull, proposalId: expectedProposalId, recordsApproval, publicDeterminationsOnly, ...expectedPin } = parsed.data;
     // Compute/reuse checks outside the model lock so checks never stall other reviews,
     // then re-verify everything atomically inside the serialized branch lock.
     const checked = await this.withChecks(async (turn) => {
@@ -843,6 +859,9 @@ export class HostedMerges {
 
       const policy = await this.evaluateAgentMergePolicy(workingReview, person.id, owner, scope.targetId, scopes, true);
       if (!policy.allowed) throw new MergeRefusal(403, policy.blockers.join(" "));
+
+      if (policy.recordsApproval !== recordsApproval ||
+          await this.filtersNewDeterminations(livePreview, scope.targetId, policy.publicDeterminationsOnly) !== publicDeterminationsOnly) throw stale();
 
       if (policy.recordsApproval) {
         const signoff = ++sequence;
