@@ -7,6 +7,7 @@
  * a partial slice and unknown options are refused in words.
  */
 import { DEFAULT_SETTINGS, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { installSequenceInputFromOptions } from "@permitzip/bim-kernel/calc-sheets";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { defineScript, documents, equipment, kitDeclarations, parts, routes, runScript, schedule, searchReference, sliceModel, units, type InstallSequence, type InstallSequenceProposal, type InstallSheetResult } from "../src";
 
@@ -75,6 +76,32 @@ describe("install sheets in the kit (#2288)", () => {
     const hatched = cmds.filter((c) => c.type === "set_view_properties").map((c) => c.props?.hatchedElementIds ?? []);
     expect(hatched).toEqual([[ids!.curb], [ids!.unit]]);
     expect(cmds.filter((c) => c.type === "place_viewport")).toHaveLength(2);
+  });
+
+  it("keeps 45 generated part ids on a six-step sheet and in its staged views", async () => {
+    const members: string[] = [];
+    const out = await run(ctx => {
+      const type = parts.part("Screen", { type: "Panel", category: "generic" });
+      type.box({ length: units.mm(100), width: units.mm(50), height: units.mm(200) });
+      ctx.edit({ type: "save_part_types", types: [{ typeId: "t.panel", definition: type.build() }] });
+      for (let i = 0; i < 45; i++) members.push(equipment.place(ctx, {
+        level: "L1", type: "t.panel", at: { x: units.mm(i * 150), y: units.mm(0) }, mark: `P-${i + 1}`,
+      }).id);
+      const steps = [0, 20, 25, 30, 35, 40].map((start, i) => ({
+        title: `Group ${i + 1}`, elements: members.slice(start, start + (i === 0 ? 20 : 5)),
+      }));
+      const input = { assembly: "Screens", members, steps };
+      documents.proposeInstallSequence(ctx, { assembly: input.assembly, members });
+      documents.installSheet(ctx, { ...input, number: "A-941" });
+    });
+    const cmds = out.kind === "edits" ? out.batches.flatMap(b => b.commands) : [];
+    const block = cmds.find(c => c.type === "add_field_block");
+    if (block?.type !== "add_field_block") throw new Error("Missing install block");
+    const read = installSequenceInputFromOptions(block.block.calc?.options);
+    if ("refused" in read) throw new Error(read.refused);
+    expect(read.members).toEqual(members);
+    expect(read.steps.flatMap(s => s.elements)).toEqual(members);
+    expect(cmds.flatMap(c => c.type === "set_view_properties" ? [c.props?.hatchedElementIds?.length] : [])).toEqual([20, 5, 5, 5, 5, 5]);
   });
 
   it("makes a second sheet for the same assembly: views are named by sheet number, so they don't collide", async () => {

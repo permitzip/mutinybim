@@ -280,6 +280,7 @@ export interface WoodShearWallSegmentResult {
   readonly unitShearPlf: number | null;
   /** Shear utilization v_i / v_cap_i, or null when aspect ratio fails. */
   readonly shearUtilization: number | null;
+  /** True only for a verified shear pass, including a known mounting face for 10d nails. */
   readonly shearPass: boolean;
   /** Overturning moment M_ot = V_i * h_i + M_top, kip-ft, or null when shearKip is null. */
   readonly overturningMomentKipFt: number | null;
@@ -365,6 +366,13 @@ export interface WoodShearWallResult {
   readonly segments: readonly WoodShearWallSegmentResult[];
 }
 
+/** The unreduced 10d capacity can rule out a pass but cannot confirm one without the hold-down face. */
+export function woodShearStatus(i: WoodShearWallParsed, utilization: number | null): "PASS" | "OPEN" | "FAIL" {
+  if (utilization === null) return "OPEN";
+  if (utilization > 1.0 + 1e-12) return "FAIL";
+  return i.nail_size === "10d_common" && i.hold_down_face === undefined ? "OPEN" : "PASS";
+}
+
 /** Pure ANSI/AWC SDPWS-2021 Chapter 4 wood shear wall solver (US units: ft, in, lb, kip, plf, psi, kips/in). */
 export function woodShearWall(i: WoodShearWallParsed): WoodShearWallResult {
   const sg = gravityFactor(i.specific_gravity.value, "Table 4.3A");
@@ -431,7 +439,7 @@ export function woodShearWall(i: WoodShearWallParsed): WoodShearWallResult {
       if (![shearKip, unitShearPlf, shearUtilization].every((n) => Number.isFinite(n) && n >= 0)) {
         throw new CalcRangeError();
       }
-      shearPass = shearUtilization <= 1.0 + 1e-12;
+      shearPass = woodShearStatus(i, shearUtilization) === "PASS";
     }
 
     let overturningMomentKipFt: number | null = null;
@@ -725,17 +733,18 @@ export function runWoodShearWall(i: WoodShearWallParsed): Output {
         cite: [CITE_ASPECT_LIMIT],
       });
     } else {
+      const shearStatus = woodShearStatus(i, s.shearUtilization);
       const deflDetail =
         s.deflectionTotalIn !== null && s.designDeflectionIn !== null && s.driftRatio !== null
           ? `; Eq. 4.3-1 delta_sw = ${roundTo(s.deflectionBendIn ?? 0, 4)} + ${roundTo(s.deflectionShearIn ?? 0, 4)} + ${roundTo(s.deflectionAnchIn ?? 0, 4)} = ${roundTo(s.deflectionTotalIn, 4)} in${r.driftAmplificationFactor !== 1 ? ` (x ${roundTo(r.driftAmplificationFactor, 3)} = ${roundTo(s.designDeflectionIn, 4)} in)` : ""}; drift = ${roundTo(s.driftRatio, 5)}${s.driftUtilization !== null ? ` (util = ${roundTo(s.driftUtilization, 4)} ${s.driftPass ? "PASS" : "FAIL"})` : ""}`
           : "; deflection not checked";
       steps.push({
         label: `Segment ${s.id} (b = ${s.lengthFt} ft, h = ${s.heightFt} ft, h/b = ${roundTo(s.aspectRatio, 2)})`,
-        detail: `C_ar = ${roundTo(s.aspectFactor ?? 1, 4)}, V = ${roundTo(s.shearKip ?? 0, 3)} kip, v = ${roundTo(s.unitShearPlf ?? 0, 2)} plf vs cap ${roundTo(s.designCapacityPlf ?? 0, 2)} plf (util = ${roundTo(s.shearUtilization ?? 0, 4)} ${s.shearPass ? "PASS" : "FAIL"}); M_ot = ${roundTo(s.overturningMomentKipFt ?? 0, 2)} kip-ft, T_HD = ${roundTo(s.holdDownTensionKip ?? 0, 3)} kip, C_chord = ${roundTo(s.chordCompressionKip ?? 0, 3)} kip${deflDetail}`,
+        detail: `C_ar = ${roundTo(s.aspectFactor ?? 1, 4)}, V = ${roundTo(s.shearKip ?? 0, 3)} kip, v = ${roundTo(s.unitShearPlf ?? 0, 2)} plf vs cap ${roundTo(s.designCapacityPlf ?? 0, 2)} plf (util = ${roundTo(s.shearUtilization ?? 0, 4)} ${shearStatus}); M_ot = ${roundTo(s.overturningMomentKipFt ?? 0, 2)} kip-ft, T_HD = ${roundTo(s.holdDownTensionKip ?? 0, 3)} kip, C_chord = ${roundTo(s.chordCompressionKip ?? 0, 3)} kip${deflDetail}`,
         cite: [...segCapCites, CITE_OVERTURNING, ...deflCites],
       });
 
-      if (!s.shearPass && s.unitShearPlf !== null && s.designCapacityPlf !== null && s.shearUtilization !== null) {
+      if (shearStatus === "FAIL" && s.unitShearPlf !== null && s.designCapacityPlf !== null && s.shearUtilization !== null) {
         issues.push({
           severity: "error",
           message: `Segment "${s.id}" unit shear v = ${roundTo(s.unitShearPlf, 2)} plf exceeds ${r.basis} design capacity ${roundTo(s.designCapacityPlf, 2)} plf (utilization = ${roundTo(s.shearUtilization, 4)}).`,
@@ -803,7 +812,7 @@ export function runWoodShearWall(i: WoodShearWallParsed): Output {
   if (r.nailSize === "10d_common" && i.hold_down_face === undefined) {
     issues.push({
       severity: "warning",
-      message: "10d common nails specified without hold_down_face: SDPWS-2021 Table 4.3A Footnote 10 requires multiplying v_n by 0.92 if hold-downs are mounted on the inside face of end posts. State hold_down_face explicitly.",
+      message: "10d common nails specified without hold_down_face: SDPWS-2021 Table 4.3A Footnote 10 requires multiplying v_n by 0.92 if hold-downs are mounted on the inside face of end posts. The value shown is unreduced. State hold_down_face before the wall can pass.",
       cite: [CITE_TEN_D],
     });
   }

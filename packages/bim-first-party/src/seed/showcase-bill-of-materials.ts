@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { billOfMaterials, billOfMaterialsScheduleDefinition, withLeadTime, type Command, type LeadTimeInput, type ModelState } from "@permitzip/bim-kernel";
+import { PURCHASE_PACKS_SHEET_ID } from "@permitzip/bim-pack-architecture";
+import { SHOWCASE_DOWNLIGHT_6 } from "./showcase-parts";
 import { DC_CRAH_UNIT, DC_SWITCHBOARD_4000A, DC_UPS_1000KVA } from "./showcase-data-hall-parts";
 
 export const BILL_OF_MATERIALS_SHEET = "sheet-e153";
@@ -57,6 +59,13 @@ export function showcaseBillOfMaterials(model: ModelState): readonly Command[] {
     { type: "save_part_types", label: "Lead times for Building B equipment (E-153 demo)", preserveInstanceParams: true, types },
     { type: "create_view", viewId: BILL_OF_MATERIALS_VIEW, name: definition.name, viewType: "schedule", props: { discipline: "electrical", scheduleV2: definition } },
     { type: "create_sheet", sheetId: BILL_OF_MATERIALS_SHEET, number: "E-153", name: "BUILDING B — BILL OF MATERIALS & LONG-LEAD ITEMS", discipline: "electrical", group: "Electrical", sortOrder: 353 },
+    {
+      type: "add_field_block", itemId: "calc-e153-packs", sheetId: BILL_OF_MATERIALS_SHEET, at: { x: 41, y: 335 }, textSize: 2.2,
+      block: {
+        template: "Whole packs for new work", title: "PROJECT DOWNLIGHTS — WHOLE PACKS (DEMO)", subjectId: SHOWCASE_DOWNLIGHT_6.id,
+        calc: { template: PURCHASE_PACKS_SHEET_ID, options: { perPack: 6, source: "Synthetic example only. Confirm pack size and fixture options before purchase.", spares: 2, onHand: 1 } },
+      },
+    },
     { type: "place_viewport", viewportId: "vp-e153-bill-of-materials", sheetId: BILL_OF_MATERIALS_SHEET, viewId: BILL_OF_MATERIALS_VIEW, center: { x: 405, y: 260 } },
     {
       type: "create_text_note",

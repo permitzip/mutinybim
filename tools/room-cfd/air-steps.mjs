@@ -57,17 +57,20 @@ export function timeReview(spec,nominalRate,timestep,fitted=false) {
   const estimate = Number.isInteger(frequency) && frequency>0 && frequency<=60
     ? nominalRate*3600/frequency/spec.substeps : undefined;
   const {ceiling} = cadence(spec.playbackFrames ?? 1,false);
-  // If a fitted design already exceeds the target at the requested
-  // count, reserve the full reviewed resolution from the outset. A late
-  // increase on the fine grid otherwise invalidates the whole coarse run.
-  const initialBaseSteps = fitted && estimate>targetCo ? ceiling : spec.substeps;
+  // The nominal inlet estimate misses impingement in the interior.
+  // Reserve the matched cadence before a late fine-grid peak can
+  // invalidate the entire coarse run. Keep high-flow box checks too.
+  const impingement = fitted && spec.withTurbulence;
+  const highFlow = (fitted || spec.withTurbulence) && estimate>targetCo;
+  const initialBaseSteps = impingement || highFlow ? ceiling : spec.substeps;
   return {
     initialBaseSteps,requested:spec.substeps,targetCo,maxCo,baseLimit:ceiling,refinedLimit:ceiling*2,
     trialsPerInterval:trials,secondsPerInterval:timeoutMs/1000,
     ...(estimate!==undefined && {nominalBoundaryCo:estimate,
       nominalAboveLimit:estimate*spec.substeps>ceiling*maxCo}),
     policy:(spec.withOpenings ? "Estimate uses design terminal flows and all opening schedules at 300 K room air. " : "")+
-      (initialBaseSteps>spec.substeps ? "Start both grids at "+initialBaseSteps+" steps per interval for the estimated flow. " : "")+
+      (impingement ? "Start both grids at "+ceiling+" steps per interval. Boundary estimates omit interior jet impingement. " :
+        initialBaseSteps>spec.substeps ? "Start both grids at "+initialBaseSteps+" steps per interval for the estimated flow. " : "")+
       "Increase air steps only. Recheck operating flows and measured Courant numbers. "+
       "Retries share the trial and time budgets. Match both meshes and double the final count. "+
       "Withhold results if stability or convergence cannot be verified.",

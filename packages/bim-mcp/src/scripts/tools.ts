@@ -2744,7 +2744,8 @@ function approveMergePlanWords(p: BranchMergePlan): string {
   return `“${p.branchName}” at Rev ${p.branchHead} into ${p.targetName} at Rev ${p.targetHead}: ${plural(p.parts.length, "part")} (${parts})` +
     (p.proposalId ? `; proposal ${p.proposalId}` : "") +
     (p.pull ? ` at discussion version ${p.pull.version}` : "") +
-    (p.recordsApproval ? "; records your approval and lands the merge" : "; lands the approved merge");
+    (p.recordsApproval ? "; records your approval and lands the merge" : "; lands the approved merge") +
+    (p.publicDeterminationsOnly ? ". Private notes on new determinations stay on the source branch" : "");
 }
 
 type PlannedBranchMerge = Extract<BranchMergePlanResult, { status: "planned" }>;
