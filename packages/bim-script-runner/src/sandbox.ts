@@ -34,7 +34,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { RUNNER_CONTRACT, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptTurn } from "@permitzip/bim-script";
-import { requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
+import { abandonedRun, requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
 import { SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
 
 /** Where the image keeps the runner's files, root-owned and read-only. */
@@ -154,9 +154,6 @@ export function probeProblem(report: ProbeReport, appUid: number | null): string
   return null;
 }
 
-/** Said to a run that left the line before its turn. */
-const LEFT_THE_LINE = "nobody was waiting for this script any more, so it never started";
-
 interface Run {
   readonly userId: string;
   readonly request: ScriptRunRequest | DiscoveryRequest;
@@ -213,7 +210,7 @@ export class ScriptRunQueue {
         console.warn("A script queue progress listener failed.");
       }
     };
-    if (signal?.aborted) return Promise.resolve({ ok: false, code: "runner_error", message: LEFT_THE_LINE, ms: 0 });
+    if (signal?.aborted) return Promise.resolve(abandonedRun());
     const theirs = this.queue.filter((r) => r.userId === userId).length + (this.busy.get(userId) ?? 0);
     if (theirs >= this.maxWaiting + this.maxEach) {
       return Promise.resolve({ ok: false, code: "runner_error", message: "you already have scripts running and waiting here; wait for them to finish, then run this one", ms: 0 });
@@ -223,7 +220,7 @@ export class ScriptRunQueue {
         const at = this.queue.indexOf(run);
         if (at < 0) return;
         this.queue.splice(at, 1);
-        resolve({ ok: false, code: "runner_error", message: LEFT_THE_LINE, ms: 0 });
+        resolve(abandonedRun());
       };
       let waits = false;
       const run: Run = {
@@ -254,7 +251,10 @@ export class ScriptRunQueue {
       run.started();
       let job: Promise<ScriptRunResult>;
       try {
-        job = run.inCallersContext(() => this.options.runNow(run.request, run.turn));
+        // A synchronous progress listener can cancel when told its wait ended.
+        job = run.turn.signal?.aborted
+          ? Promise.resolve(abandonedRun())
+          : run.inCallersContext(() => this.options.runNow(run.request, run.turn));
       } catch (err) {
         job = Promise.reject(err);
       }

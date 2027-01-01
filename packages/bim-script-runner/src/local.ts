@@ -5,7 +5,7 @@ import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import { RUNNER_CONTRACT, sliceAsModel, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptRunner, type ScriptTurn } from "@permitzip/bim-script";
 import { buildScriptRunner } from "./build";
 import { prepareRun } from "./supervisor";
-import { discoveryLimits, requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
+import { abandonedRun, discoveryLimits, requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
 import { ScriptRunQueue } from "./sandbox";
 import { createRunnerTempDir, removeRunnerTempDir } from "./temp-dir";
 
@@ -201,6 +201,8 @@ export class LocalScriptRunner implements ScriptRunner {
   }
 
   run(request: ScriptRunRequest, turn: ScriptTurn = {}): Promise<ScriptRunResult> {
+    // A rejected turn has nobody to observe a build (or its rejection).
+    if (turn.signal?.aborted) return Promise.resolve(abandonedRun());
     let files: ReturnType<LocalScriptRunner["files"]>;
     try {
       files = this.files();
@@ -230,6 +232,9 @@ export class LocalScriptRunner implements ScriptRunner {
     } catch (err) {
       return notBuilt(err, ms());
     }
+    // The caller can leave after dequeue while the shared build is running.
+    // Listening for future abort events would miss this one.
+    if (signal?.aborted) return abandonedRun(ms());
     // Claim once, before yielding. The next process loads only the bundle,
     // with no input or script deadline until a later run claims it.
     const options = { nodePath: this.options.nodePath ?? process.execPath, childFile, limits: this.limits };

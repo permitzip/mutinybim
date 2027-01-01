@@ -42,6 +42,45 @@ describe("whose turn it is", () => {
     return { started, end: async (name: string) => { ends.get(name)?.(); await tick(); }, send: (name: string, turn = {}, who = "me") => queue.enqueue(who, { ...request, scriptHash: name }, turn) };
   }
 
+  it("starts no build for an abandoned call and hands no work to a child after cancellation during a build", async () => {
+    let ready!: (files: build.BuiltScriptRunner) => void;
+    const pending = new Promise<build.BuiltScriptRunner>((resolve) => { ready = resolve; });
+    const builds = jest.spyOn(build, "buildScriptRunner").mockReturnValue(pending);
+    const starts = jest.spyOn(supervisor, "prepareRun").mockImplementation(() => { throw new Error("unexpected child"); });
+    const runner = new LocalScriptRunner({ repoRoot: REPO_ROOT });
+    try {
+      const gone = new AbortController();
+      gone.abort();
+      const refusal = { ok: false, code: "runner_error", message: expect.stringMatching(/never started/) };
+      expect(await runner.run(asks(1), { signal: gone.signal })).toMatchObject(refusal);
+      expect(builds).not.toHaveBeenCalled();
+      const during = new AbortController();
+      const answer = runner.run(asks(2), { signal: during.signal });
+      expect(builds).toHaveBeenCalledTimes(1);
+      during.abort();
+      ready({ runner: "unused", child: "unused", inventory: "unused", optInAddOns: [] });
+      expect(await answer).toMatchObject(refusal);
+      expect(starts).not.toHaveBeenCalled();
+    } finally {
+      runner.dispose();
+      starts.mockRestore();
+      builds.mockRestore();
+    }
+  });
+
+  it("gives the next caller a turn when the progress listener cancels on dequeue", async () => {
+    const q = held({ maxRunning: 1 });
+    const gone = new AbortController();
+    const first = q.send("a");
+    const second = q.send("b", { signal: gone.signal, waiting(waits: boolean) { if (!waits) gone.abort(); } });
+    const third = q.send("c");
+    await q.end("a");
+    expect(await second).toMatchObject({ ok: false, message: expect.stringMatching(/never started/) });
+    expect(q.started).toEqual(["a", "c"]);
+    await q.end("c");
+    expect((await Promise.all([first, third])).map(wordsOf)).toEqual(["a", "c"]);
+  });
+
   it("keeps a failed progress listener from losing an answer or stranding the next call", async () => {
     const q = held({ maxRunning: 1 });
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
