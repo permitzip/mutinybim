@@ -1481,6 +1481,30 @@ Operator commands run as the app's user:
 
 ### Diagnosing web timeouts
 
+While the event-loop watcher is running, look for `[mutinybim-web] latency`.
+Each active operation gets one JSON line per minute and a partial window at
+shutdown. The build is a 12 or 40 character lowercase Git hash when supplied,
+otherwise null. The lines contain no model, account, session or URL values.
+Each entry in `counts` covers times above the preceding bound and up to and
+including the matching `boundsMs` value. The first bucket includes zero. The
+last counts everything over 30 seconds. `maxMs` rounds up. Add the counts for
+the same build, operation and bounds across windows. For a p95 upper bound,
+find the first bucket whose cumulative count reaches 95% of all observations.
+Report overflow as over 30 seconds. Check sample counts before comparing releases.
+
+- `socket upgrade` measures the server's upgrade handler, including refusals.
+  `model message hello` and `model message command` time handler attempts on
+  model and assistant connections, including unsuccessful attempts. They exclude
+  earlier socket queueing, network transfer and browser rendering. They cannot
+  establish whether an edit was saved.
+- `model read wait` covers file stat, queue and initial heap admission.
+  `model file read` includes decoding and any further memory waits. Encode and
+  install times describe completed stages of local snapshot writes. A file
+  install alone does not prove a durable receipt.
+- Compare these with `GET /healthz`, `GET /m`, and the summary, element query
+  and script tool timings. HTTP timings measure local handling. Tool timings
+  end on response close, including early disconnects. Stages can overlap.
+
 For a slow Approvals page, inspect the `Server-Timing` response header on
 `GET /approvals` in the browser's Network panel. `assistant` measures the
 assistant queue in milliseconds. When configured, `checkpoints` measures the
