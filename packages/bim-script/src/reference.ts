@@ -6178,7 +6178,13 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
-/** Values for host.model-access. On create, supply both organization and grant or neither.
+/** Values for host.model-access. Use status on "new" for company memberships.
+ * When creating without ownership or sharing options, the host uses your sole company, asks for
+ * a choice among several, or uses personal ownership with no memberships. For company ownership
+ * choose an organization (optional with one membership). Company members have edit access.
+ * A personal model can have both organization and grant to share it, or neither for private access.
+ * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
+ * Only the owning organization’s owner and admins can manage a company model.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
  * On "new" use forkRequests for your incoming and outgoing requests. Check forkStatus on the source Main.
  * Use forkRequest.requestId and forkRequest.revision to cancel, approve or decline a pending request.
@@ -6200,7 +6206,11 @@ export type ModelAccessRequest =
   | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
   | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
-  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "companyStatus" }
+  | { action: "adoptCompany"; organization: string }
+  | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
+  | { action: "companyShare"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
 export interface ModelAccessCall {
   readonly model_id: string;
