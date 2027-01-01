@@ -158,6 +158,50 @@ describe("in the model", () => {
     expect([...of(got.sawn!, "CS")]).toEqual([expect.stringMatching(/^permitted: .*outside the middle third/)]);
     expect([...of(got.sawn!, "CP")]).toEqual([expect.stringMatching(/^review: .*past it/)]);
   }, 60_000);
+  it("rows copied from a catalog stop passing a hole once the catalog has a new revision", async () => {
+    const source = { maker: "Example Wood Co.", document: "SAMPLE holes", revision: "Rev A", obtained: { how: "typed_from_document" as const, statement: "Made up for this test." } };
+    const records = { "SAMPLE J": {
+      values: { family: "i_joist" as const, product: "SAMPLE", depth_in: 9.5, flange_width_in: 2.5, moment_ftlb: 3000, shear_lb: 1200, end_reactions: [{ bearing_in: 1.75, web_stiffeners: false, lb: 900 }], ei_lb_in2: 2e8, shear_stiffness_lb: 5e6 },
+      table: "Table 1", verification: { status: "not_compared" as const },
+      holes: { source: "Table 2", measuredFrom: "support_face" as const, measuredTo: "hole_edge" as const, minSpacing: { inches: 8 }, rows: [{ shape: "round" as const, maxHeightIn: 6, minFromSupportIn: 12, maxSpanFt: 12 }] },
+    } };
+    let catalog = "";
+    const passes = await run(house, (ctx) => {
+      catalog = structural.woodProductCatalog(ctx, { level: ids.l1!, source, records });
+      const values = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J" });
+      const rows = structural.catalogHoleRules(ctx, values, { members: [JOIST], depth: inch(9.5), span: ft(12), flange: inch(1.5) });
+      expect(rows.rules[0]).toMatchObject({ maxSpan: { value: expect.closeTo(12 * 0.3048, 6) }, from: { catalog, record: "SAMPLE J" } });
+      structural.holeRules(ctx, ids.ijoist!, rows.rules);
+      pipe(ctx, "H", 2, 46, 98 + 4.75);
+    });
+    // A 12 ft + 1/8 in limit is 3660.775 mm, not the displayed 3660.8 mm.
+    const fractional = await run(passes, (ctx) => {
+      const sample = records["SAMPLE J"];
+      const holes = { ...sample.holes, rows: [{ ...sample.holes.rows[0]!, maxSpanFt: 12 + 1 / 96 }] };
+      structural.woodProductCatalog(ctx, { id: catalog, level: ids.l1!, source, records: { "SAMPLE J": { ...sample, holes } } });
+      const values = structural.woodProductValues(ctx, { catalog, record: "SAMPLE J" });
+      const rows = structural.catalogHoleRules(ctx, values, { members: [JOIST], depth: inch(9.5), span: ft(12), flange: inch(1.5) });
+      structural.holeRules(ctx, ids.ijoist!, rows.rules);
+    });
+    const copied = readHoleRules(fractional.elements[ids.ijoist!]!).rules;
+    expect(copied[0]?.max_span_mm).toBeCloseTo(3660.775, 6);
+    const checkSpan = (span: number) => judgeEngineered(
+      { label: JOIST, product: "i_joist", maker: source.maker, depthMm: 241.3, lengthMm: span + 76.2, bearingMm: [50.8, 101.6] },
+      { shape: "bore", round: true, from: 3, to: 5, alongFrom: 64, alongTo: 66 }, [], copied, String).status;
+    expect(checkSpan(3660.775)).toBe("ok");
+    expect(checkSpan(3660.79)).toBe("over");
+    const classes = (m: ModelState) => new Set(contacts(m, [ids.ijoist!]).contacts.map((c) => c.class));
+    expect(classes(passes)).toEqual(new Set(["permitted"]));
+    expect(framingCutsOf(passes.elements, passes.elements[ids.ijoist!]!)?.dependsOn).toContain(catalog);
+    const revised = await run(passes, (ctx) => { structural.woodProductCatalog(ctx, { id: catalog, level: ids.l1!, source: { ...source, revision: "Rev B" }, records }); });
+    expect(classes(revised)).toEqual(new Set(["insufficient"]));
+    // A catalog is not a physical obstacle. Editing it alone must still wake the framing checks.
+    const e = new LintEngine();
+    e.build(passes, []);
+    const live = lintEdit(e, { before: passes, after: revised, changedIds: [catalog], options: { config: { ...DEFAULT_LINT_CONFIG, scope_radius_ft: 1 } }, budgetMs: 60_000 });
+    expect(live.new.map((f) => f.rule)).toContain(REVIEW);
+    expect(contacts(revised, [ids.ijoist!]).contacts[0]?.why).toMatch(/older record of SAMPLE J: copy them again from SAMPLE holes, Rev B/);
+  }, 60_000);
   it("a permitted hole is no finding; past the limit it is one finding, not two", async () => {
     const good = await run(house, (ctx) => { ids.p = pipe(ctx, "P", 2, 6, MID); });
     expect(new Set(contacts(good, [ids.floor!]).contacts.map((c) => c.class))).toEqual(new Set(["permitted"]));

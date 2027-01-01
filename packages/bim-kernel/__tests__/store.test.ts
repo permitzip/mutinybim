@@ -4,6 +4,7 @@
 import {
   asElementId,
   changesBetween,
+  committedElementChunks,
   draftElements,
   elementEntries,
   elementOrder,
@@ -69,6 +70,21 @@ describe("copy-on-write element records behave exactly like plain records", () =
     expect(elementsById(record, new Set(["constructor"]))).toEqual([]);
     expect(elementsById(record, new Set(["a"]))).toEqual([record.a]);
     expect(elementsById(record, new Set(["a", "b"]))).toEqual([record.b, record.a]);
+  });
+
+  it("exposes only opaque chunk identities for committed records", () => {
+    const plain = { a: element("a", 1) };
+    const base = freezeElements(plain);
+    const draft = draftElements(base);
+    expect(committedElementChunks(plain)).toBeNull();
+    expect(committedElementChunks(draft)).toBeNull();
+    const chunk = committedElementChunks(base)![0]!;
+    expect(Object.isFrozen(chunk.key)).toBe(true);
+    expect(Object.keys(chunk.key)).toEqual([]);
+    expect(committedElementChunks(freezeElements(draft))![0]!.key).toBe(chunk.key);
+    draft["a"] = element("a", 2);
+    expect(committedElementChunks(freezeElements(draft))![0]!.key).not.toBe(chunk.key);
+    expect(chunk.read()).toEqual(plain);
   });
 
   it("reads a small selection without inspecting unrelated ids in a committed revision", () => {

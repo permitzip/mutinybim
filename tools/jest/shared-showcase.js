@@ -53,6 +53,9 @@ export function sharedShowcase(folder, buildInto = build) {
   return sharedBuild(path.join(folder, "showcase"), buildInto);
 }
 
+// A new model after an edit is no longer the shared seed, even if its revision is unchanged.
+globalThis.sharedShowcaseCopies = new WeakSet();
+
 const { testPath } = expect.getState();
 const folder = process.env.MUTINYBIM_JEST_RUN_FOLDER;
 if (folder && !buildsForReal(testPath)) {
@@ -74,6 +77,7 @@ if (folder && !buildsForReal(testPath)) {
         const refused = meshFileBodies.share(digest, Buffer.from(file, "base64"));
         if (refused) throw new Error(`The shared Showcase's mesh file ${digest} wasn't loaded: ${refused}`);
       }
+      globalThis.sharedShowcaseCopies.add(copy);
       return copy;
     };
     return Object.defineProperties({}, {

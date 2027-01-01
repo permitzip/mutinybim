@@ -51,3 +51,31 @@ describe("civil.stormHydraulics", () => {
     expect(solve({ depths }).refused).toMatch(/returnPeriodYr/);
   });
 });
+
+it("checks the storm pipe connections in order before sending the HEC-22 runs to the solver", () => {
+  const calc = jest.fn();
+  const a = { from: "CI-1", to: "SMH-1", diameter: units.in(15), flowCfs: 2.25, length: units.ft(87), invUpper: units.ft(96.8), invLower: units.ft(95.9) };
+  const b = { ...a, from: "SMH-1", to: "SMH-2" };
+  const c = { ...a, from: "SMH-2", to: "OF-1" };
+  const run = (...segments: (typeof a)[]) => civil.hec22Hgl({ ...ctx, calc }, { segments });
+  // A malformed array-like object can hide the broken second connection.
+  const truncated = { 0: a, 1: c, length: 1 };
+  expect(() => civil.hec22Hgl({ ...ctx, calc }, { segments: truncated as unknown as (typeof a)[] })).toThrow(/segments.*list/);
+  // Real arrays must be checked by index even if their iterator skips a pipe.
+  const skipped = Object.assign([a, c], { [Symbol.iterator]: () => [a].values() });
+  expect(() => civil.hec22Hgl({ ...ctx, calc }, { segments: skipped })).toThrow(/1.*SMH-1.*2.*SMH-2/);
+  expect(() => run()).toThrow(/pipe segment/);
+  expect(() => run({ ...a, to: " CI-1 " })).toThrow(/1.*CI-1.*loop/);
+  expect(() => run(a, b, { ...c, to: " SMH-1 " })).toThrow(/3.*SMH-1.*loop/);
+  expect(() => run(a, c, b)).toThrow(/1.*SMH-1.*2.*SMH-2/);
+  expect(() => run(a, b, { ...c, from: "SMH-9" })).toThrow(/2.*SMH-2.*3.*SMH-9/);
+  expect(() => run({ ...a, to: "  " })).toThrow(/1.*to/);
+  expect(() => run({ ...a, from: "" })).toThrow(/1.*from/);
+  expect(calc).not.toHaveBeenCalled();
+  let reads = 0;
+  const middle = { ...b, get from() { return ++reads === 1 ? b.from : "SMH-9"; } };
+  run({ ...a, to: " SMH-1 " }, middle, c);
+  run(c);
+  run({ ...a, from: " CI-1 " }, b, c);
+  expect(calc.mock.calls.map(([request]) => request.inputs.segments.map((s: { struct_id: string }) => s.struct_id))).toEqual([["CI-1", "SMH-1", "SMH-2"], ["SMH-2"], ["CI-1", "SMH-1", "SMH-2"]]);
+});

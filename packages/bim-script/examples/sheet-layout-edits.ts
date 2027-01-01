@@ -73,6 +73,9 @@ export default defineScript({
       text: "SHEET FRAME: PAPER MM FROM THE TOP-LEFT CORNER, X RIGHT, Y DOWN.\nVIEWPORT POINTS ARE CENTRES; NOTE POINTS ARE TOP-LEFT CORNERS.",
     });
 
+    // Compare the current layout with the start of the script. The new sheet and its note count too.
+    const impact = documents.impactedSheets(ctx).find((entry) => entry.sheetId === sheet);
+    ctx.report("Staged sheet changes", { number: impact?.number, reasons: impact?.reasons });
     const info = documents.inspectSheet(ctx, sheet);
     ctx.report(`${info.number}: ${info.titleBlock} (${info.titleBlockSource}), viewport centre ${moved.x}, ${moved.y} mm, ${rows.rows} table rows`, {
       sheet: { number: info.number, titleBlock: info.titleBlock, titleBlockSource: info.titleBlockSource, paperMm: info.paperMm, viewports: info.viewportCount },

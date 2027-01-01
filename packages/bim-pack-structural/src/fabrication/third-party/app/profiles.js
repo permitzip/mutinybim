@@ -125,6 +125,8 @@ export function cleanLibrary(raw) {
 export function getProfile(name, custom = []) {
   if (typeof name !== 'string') return null;
   const key = name.trim().toUpperCase();
+  const given = custom.find((x) => x.source === 'model' && x.name.toUpperCase() === key);   // MutinyBIM change: a section the caller read from its own model or catalogue wins over every size of that name here
+  if (given) return withDerived(given);
   const own = LEGACY.has(key) ? null : custom.find((x) => x.name.toUpperCase() === key);   // a model's own profile of a newer catalog name
   const cat = own ? null : CATALOG.get(key);
   if (cat) return withDerived(cat);
@@ -147,14 +149,14 @@ const derived = new WeakMap();
 function withDerived(p) {
   if (derived.has(p)) return derived.get(p);
   const q = { ...p };
-  q.loops = outline(q);
-  q.area = exactArea(q);
+  q.loops = p.loops ?? outline(q);   // MutinyBIM change: a caller's own contour, area and source are kept
+  q.area = p.area ?? exactArea(q);
   const rho = q.density || STEEL_DENSITY;
   q.mass = q.massPub ?? q.area * 1e-6 * rho;        // kg/m: published where there is one
-  q.massFrom = q.massPub !== undefined ? SOURCES[q.source] : 'Area × ' + rho + ' kg/m³';
+  q.massFrom = p.massFrom ?? (q.massPub !== undefined ? SOURCES[q.source] : 'Area × ' + rho + ' kg/m³');
   const bb = bbox(q.loops[0]);
   q.width = bb.w; q.depth = bb.h;
-  q.perimeter = loopLength(q.loops[0]);
+  q.perimeter = p.perimeter ?? loopLength(q.loops[0]);
   q.label = q.name;
   Object.freeze(q);
   if (Object.isFrozen(p)) derived.set(p, q);

@@ -18,7 +18,6 @@ export {
   MAX_LINKED_FOOTPRINT_POINTS,
   ScriptReadError,
   globMatch,
-  sliceModel,
   sliceAsModel,
   sliceReader,
   type LinkedPointSample,
@@ -43,7 +42,6 @@ export {
   type SliceSavedVersionGuard,
   type SliceSavedVersionGuardReason,
   type SliceBranchProposal,
-  type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
   type IssuedAgainRow,
@@ -57,6 +55,7 @@ export {
   type ScriptRiskTrend,
   type ScriptSavedVersion,
 } from "./slice";
+export { sliceModel, type SliceModelOptions } from "./slice-model";
 export * from "./output";
 export * from "./branch-coordination";
 export * from "./consequences";
@@ -351,7 +350,7 @@ export { disciplinesInUseRead, type DisciplineInUseRow, type DisciplinesInUseRep
 export type { OrphanRunsOptions, OrphanRunsReport, ReachableFromOptions, RunReachability } from "./kit-reachability";
 export type { BlockedResultInput, BlockingInput, BlockingInputsReport } from "@permitzip/bim-kernel";
 export type { DuctBlankRow, DuctCutListReport, DuctCutListSettings, ExportDuctBlanksSpec, SavedDuctCutList } from "./kit-duct-blanks";
-export type { ShearPlateFabricationReport, ShearPlateFabricationSpec } from "./kit-steel-fabrication";
+export type { BasePlateSpecification, ShearPlateFabricationReport, ShearPlateFabricationSpec, SinglePlateSpecification, SteelFrameExport, SteelFrameFabricationReport, SteelFrameIssue, SteelFrameJob, SteelFrameJobRecord } from "./kit-steel-fabrication";
 export type { FabricDuctBodySpec, FabricDuctOutletsResult, FabricDuctOutletsSpec, FabricDuctResult, FabricDuctRowResult, FabricDuctRowSpec, FabricDuctSpec, SourcedValue } from "./kit-fabric-duct";
 export type { DwellingVentilationAdjustment, DwellingVentilationSpec } from "./kit-dwelling-ventilation";
 export type {
@@ -541,6 +540,7 @@ export type {
   DesignOptionSourceKind,
   DesignOptionSourceProvenance,
 } from "./kit-design-options";
+export type { WalkDeck, WalkDeckOptions, WalkSlide } from "@permitzip/bim-kernel";
 export type { DesignValueSpec, PlaceDesignValueSpec, DesignValueCarbon, DesignValueCarbonInput, DesignValueColumn, DesignValueDecisionInput, DesignValueEnergy, DesignValueEnergyCost, DesignValueEnergyPrice, DesignValueFirstCost, DesignValueLedger, DesignValueMaintenanceCost, DesignValueNotCompared, DesignValuePayback, DesignValueRecord, DesignValueRow, DesignValueTotal, EmbodiedCarbonCoverage, EmbodiedCarbonFactor, EmbodiedCarbonFactorRef, EmbodiedCarbonSource, EmbodiedCarbonUnfactored, MaintenanceCostRate, MaintenanceCostSource } from "./kit-design-value";
 export type { CompareMeasuredSpec, DegreeDayUnit, MeasuredEnergyAnnual, MeasuredEnergyComparison, MeasuredEnergyFuel, MeasuredEnergyMeter, MeasuredEnergyMeterBreakdown, MeasuredEnergyMeterMonthBreakdown, MeasuredEnergyMonth, MeasuredEnergyRecord, MeasuredEnergyRecordRef, MeasuredEnergyRevisionEntry, MeasuredEnergySharedMeter, MeasuredEnergySkipped, MeasuredEnergySource, MeasuredEnergySystemBreakdown, MeasuredEnergySystemLinkSource, MeasuredEnergySystemMonthBreakdown, MeasuredEnergySystemRef, MeasuredEnergyUnit, MeasuredEnergyUnlinkedMeter, MeasuredEnergyWeatherNormalization, MeasuredEnergyWithheld, MeasuredReading, MeasuredSeries, PlaceMeasuredEnergySpec, PredictedFuelSeries, PredictedRun, ReadingSource, SaveMeasuredSeriesSpec, SavedMeasuredSeriesResult, WeatherNormalizationFuelConfig, WeatherNormalizationInput, WeatherNormalizationMode, WeatherNormalizationTarget, WeatherNormalizedAnnual, WeatherNormalizedMonth } from "./kit-measured-energy";
 export * from "./kit-schedule";
@@ -580,7 +580,7 @@ export type {
   SignedMetricsReportCheck,
   SignedMetricsVerifyInput,
 } from "./kit-metrics-package";
-export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdge, InstallOrderEdgeReason, InstallPartLine, InstallSequence, InstallSequenceAmbiguity, InstallSequenceInput, InstallSequenceProposal, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepCheckpoint, InstallStepCheckpointInput, InstallStepInput, InstallUnreadable, ProposeInstallSequenceInput, ProposeInstallSequenceSpec, ProposedInstallStep, ProposedInstallStepRole } from "./kit-install-sheet";
+export type { InstallCheckpointProblem, InstallCheckpointStatus, InstallOrderEdge, InstallOrderEdgeReason, InstallPartLine, InstallSequence, InstallSequenceAmbiguity, InstallSequenceInput, InstallSequenceProposal, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStepCorner, InstallStepPage, InstallStepSheetsResult, InstallStepSheetsSpec, InstallStep, InstallStepCheckpoint, InstallStepCheckpointInput, InstallStepInput, InstallUnreadable, ProposeInstallSequenceInput, ProposeInstallSequenceSpec, ProposedInstallStep, ProposedInstallStepRole } from "./kit-install-sheet";
 export {
   ANONYMISED_AREA_BANDS,
   ANONYMISED_BUILDING_TYPES,
@@ -633,8 +633,58 @@ export type {
   DhwRecircSpec,
 } from "./kit-dhw-recirc";
 export * from "./kit-structural";
+export type {
+  EarthFactorOption,
+  EvaluatedLoadCombination,
+  LoadCombinationCategory,
+  LoadCombinationEnvelope,
+  LoadCombinationEnvelopeExtreme,
+  LoadCombinationEnvelopeResult,
+  LoadCombinationEnvelopeSpec,
+  LoadCombinationLoadsSpec,
+  LoadCombinationMethod,
+  LoadCombinationMethodInput,
+  LoadCombinationMethodResult,
+  LoadCombinationSourced,
+  LoadCombinationTerm,
+  LoadCombinationsBlock,
+  LoadCombinationsBlockSpec,
+  LoadEffectCaseKey,
+} from "./kit-load-combinations";
+export type { SteelMomentConnectionCheckResult, SteelMomentConnectionSpec } from "./kit-steel-moment-connection";
+export type {
+  WoodShearWallAspectMethod,
+  WoodShearWallBasis,
+  WoodShearWallBlockOptions,
+  WoodShearWallBlockSpec,
+  WoodShearWallCheckResult,
+  WoodShearWallCheckSpec,
+  WoodShearWallHoldDownFace,
+  WoodShearWallLoadType,
+  WoodShearWallNailSize,
+  WoodShearWallPanelGrade,
+  WoodShearWallResult,
+  WoodShearWallSegmentResult,
+  WoodShearWallSegmentSpec,
+  WoodShearWallSourcedInput,
+} from "./kit-wood-shear-wall";
 export type { StructuralSheetMaterial, StructuralSheetSetResult, StructuralSheetSetSpec } from "./kit-structural-sheet-set";
 export { PAD_DESIGN_KEYS, type PadFootingAssemblyInputSpec, type PadFootingAssemblyDetail, type PadFootingAssemblyResult, type PadFootingFromModelSpec, type PadFootingFromModelResult, type PadFootingApplySpec, type PadFootingApplyResult, type PadFootingStaleResult } from "./kit-pad-footing";
+export type {
+  WindExposure,
+  WindVerticalBlock,
+  WindVerticalBlockSpec,
+  WindVerticalLevelResult,
+  WindVerticalLevelSpec,
+  WindVerticalParapetResult,
+  WindVerticalParapetSpec,
+  WindVerticalResult,
+  WindVerticalScriptResult,
+  WindVerticalSourcedExposure,
+  WindVerticalSourcedNumber,
+  WindVerticalSpec,
+} from "./kit-wind-vertical";
+export type { AciPunchingColumnLocation, AciPunchingShearBlock, AciPunchingShearCheckResult, AciPunchingShearCheckSpec, AciPunchingShearInput, AciPunchingShearResult, AciPunchingVcEquation } from "./kit-aci-punching-shear";
 export type { FrameWallSpec, WallFramingCutRow, WallFramingHeaderInfo, WallBackingSpec, WallBeamPocketSpec, WallFramingInfo, WallFramingMemberInfo, WallFramingOpeningOverride, WallPlateSplices } from "./kit-wall-framing";
 export type { FloorCantileverSpec, FloorFramingInfo, FloorGirderSpec, FloorMemberDesignInfo, FloorMemberDesignSpec, FloorMemberInfo, FrameFloorSpec } from "./kit-floor-framing";
 export type { ApplyHouseFramingOptions, HouseFloorSpec, HouseRoofSpec, HouseWallSpec, ProposeHouseFramingSpec } from "./kit-house-framing";
@@ -748,7 +798,7 @@ export * from "./sheet-values-check";
 export * from "./lint";
 export { sheetNameWarnings, sheetReadsWarnings, type SheetCheckWarning } from "./sheet-check";
 export * from "./preflight";
-export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx";
+export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx-guard";
 export * from "./reference";
 export * from "./discovery";
 export * from "./recipe-catalog";
@@ -855,6 +905,130 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  Asce7SnowLoadsBlockResult,
+  Asce7SnowLoadsCheckResult,
+  Asce7SnowLoadsResult,
+  Asce7SnowLoadsSpec,
+  SnowCapacityStatus,
+  SnowGoverningCase,
+  SnowLoadsSourcedValue,
+  SnowRiskCategory,
+  SnowRoofExposure,
+  SnowRoofGeometry,
+  SnowStepDriftResult,
+  SnowSurfaceType,
+  SnowTerrainCategory,
+  SnowThermalCondition,
+  SnowUnbalancedGableResult,
+} from "./kit-snow-loads";
+export type {
+  RcShearWallBarSize,
+  RcShearWallBlockResult,
+  RcShearWallBoundaryBarsSpec,
+  RcShearWallCategory,
+  RcShearWallCheckResult,
+  RcShearWallCheckSpec,
+  RcShearWallDuctilityClass,
+  RcShearWallOutputItem,
+  RcShearWallResult,
+  RcShearWallSbeMethod,
+  RcShearWallSbeStatus,
+  RcShearWallShearCapMode,
+  RcShearWallSourcedValue,
+  RcShearWallStatus,
+  RcShearWallWebBarsSpec,
+} from "./kit-rc-shear-wall";
+export type {
+  BoltDesignMethod,
+  BoltDiameterIn,
+  BoltGoverningLimitState,
+  BoltGrade,
+  BoltHoleType,
+  EccentricBoltCoordSpec,
+  EccentricBoltForceDetail,
+  EccentricBoltGridSpec,
+  EccentricBoltGroupBlockResult,
+  EccentricBoltGroupCheckResult,
+  EccentricBoltGroupCheckSpec,
+  EccentricBoltGroupOutputItem,
+  EccentricBoltGroupResult,
+  EccentricBoltGroupStatus,
+  EccentricBoltPlateBearingSpec,
+  EccentricBoltSlipCriticalSpec,
+  SlipSurfaceClass,
+} from "./kit-eccentric-bolt-group";
+export type {
+  EccentricWeldBaseMetalResult,
+  EccentricWeldBaseMetalSpec,
+  EccentricWeldBaseMetalState,
+  EccentricWeldDesignMethod,
+  EccentricWeldElectrode,
+  EccentricWeldGroupBlockResult,
+  EccentricWeldGroupCheckResult,
+  EccentricWeldGroupCheckSpec,
+  EccentricWeldGroupResult,
+  EccentricWeldGroupShape,
+  EccentricWeldOutputItem,
+  EccentricWeldPresetShape,
+  EccentricWeldSegmentSpec,
+  EccentricWeldStatus,
+} from "./kit-eccentric-weld-group";
+export type {
+  SteelDeckBareProperties,
+  SteelDeckConcreteType,
+  SteelDeckCustomPropertiesSpec,
+  SteelDeckDesignMethod,
+  SteelDeckFlexureMode,
+  SteelDeckGage,
+  SteelDeckProfile,
+  ModeledSteelDeckSpec,
+  SteelDeckSdiBlockResult,
+  SteelDeckSdiBlockSpec,
+  SteelDeckSdiCheckResult,
+  SteelDeckSdiCheckSpec,
+  SteelDeckSdiResult,
+  SteelDeckSdiStatus,
+  SteelDeckSpanCondition,
+  SteelDeckUnshoredLimit,
+} from "./kit-steel-deck-sdi";
+export type {
+  DeepBeamStmAnchorageMode,
+  DeepBeamStmBarSize,
+  DeepBeamStmBlockResult,
+  DeepBeamStmBlockSpec,
+  DeepBeamStmCheckName,
+  DeepBeamStmCheckResult,
+  DeepBeamStmControllingEnd,
+  DeepBeamStmGoverningEnd,
+  DeepBeamStmLoadConfiguration,
+  DeepBeamStmNodeFaceSummary,
+  DeepBeamStmResult,
+  DeepBeamStmSpec,
+  DeepBeamStmStatus,
+} from "./kit-deep-beam-stm";
+export type {
+  RcCorbelBarSize,
+  RcCorbelBracketBlockResult,
+  RcCorbelBracketBlockSpec,
+  RcCorbelBracketDetail,
+  RcCorbelBracketResult,
+  RcCorbelBracketSpec,
+  RcCorbelConcreteType,
+  RcCorbelGoverningAscCriterion,
+  RcCorbelInterfaceCondition,
+  RcCorbelStatus,
+} from "./kit-rc-corbel-bracket";
+export type {
+  SlabOnGradeComplianceStatus,
+  SlabOnGradeDesignBlockResult,
+  SlabOnGradeDesignBlockSpec,
+  SlabOnGradeDesignDetail,
+  SlabOnGradeDesignResult,
+  SlabOnGradeDesignSpec,
+  SlabOnGradeGoverningCase,
+  SlabOnGradeLoadPosition,
+} from "./kit-slab-on-grade";
 export type {
   BatteryChemistry,
   BatteryDutyPeriodSpec,

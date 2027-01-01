@@ -46,6 +46,8 @@ export interface EvaluatedForm {
   readonly provenance?: Readonly<Partial<Record<number, string>>>;
   /** What the demand figures rest on ("Demand: NEC 2023 Article 220"), or that they are connected loads only. */
   readonly footer: string;
+  /** What a footer that names the model revision is compared as, so that an unrelated edit does not read as a changed sheet. */
+  readonly footerComparedAs?: string;
   /** Why the schedule can't show its element (deleted, no longer a panel), in plain words. */
   readonly problem: string | null;
 }

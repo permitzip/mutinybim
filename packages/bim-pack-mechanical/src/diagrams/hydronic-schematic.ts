@@ -14,7 +14,7 @@ import {
   orderedPartSections,
   paramValue,
   partLabelOf,
-  resolveConnectors,
+  workedOutConnectors,
   runLabel,
   runNeighbours,
   sizeLabel,
@@ -256,8 +256,10 @@ function buildEquipmentLines(elements: Elements, part: PartInstance, liveGpm: nu
   }
 
   let displayGpm = liveGpm;
+  // Any value of a port that has no answer is for the recovery to draw, a voltage or a size as much as a flow.
+  const ports = workedOutConnectors(def, part.values);
   if (displayGpm <= 0) {
-    for (const c of resolveConnectors(def, part.values)) {
+    for (const c of ports) {
       if (c.domain === "pipe" && isSchematicLoopKind(c.systemKind) && c.flow !== undefined && c.flow > displayGpm) {
         displayGpm = c.flow;
       }
@@ -358,7 +360,7 @@ function withoutFailedValues(model: Elements, reached: ReadonlySet<ElementId>): 
     const kept = { ...def, typeParams: def.typeParams.filter((p) => !failed.has(p.name)), instanceParams: def.instanceParams.filter((p) => !failed.has(p.name)) };
     const values = { ...part.values, ...Object.fromEntries([...failed].map((name) => [name, NaN])) };
     // With the failed values in place, so a port that takes a failed rating as it is isn't a second thing to fix. A port with a formula of its own is.
-    const portsWorkOut = worksOut(() => resolveConnectors(kept, values));
+    const portsWorkOut = worksOut(() => workedOutConnectors(kept, values));
     if (failed.size === 0 && portsWorkOut) continue;
     types.set(part.id, part.typeId);
     failures.set(part.id, failed.size + (portsWorkOut ? 0 : 1));

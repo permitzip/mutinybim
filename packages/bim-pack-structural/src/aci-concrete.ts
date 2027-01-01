@@ -27,6 +27,22 @@ export function aci(clause: string, detail: string): Citation {
   return { source: "code", code: ACI_318.code, edition: ACI_318.edition, clause, detail, text: `ACI 318-19 ${clause}, ${detail}` };
 }
 
+/** ACI 318-19 §19.2.2. Use the normalweight expression for ordinary
+ * 135–160 pcf concrete and the unit-weight expression for lighter mixtures. */
+export function concreteElasticModulusPsi(fcPsi: number, unitWeightPcf: number): number {
+  return (unitWeightPcf >= 135 ? 57000 : 33 * unitWeightPcf ** 1.5) * Math.sqrt(fcPsi);
+}
+
+/** ACI 318-19 Table 19.2.4.1(a), using equilibrium density. */
+export function concreteDensityLambda(equilibriumPcf: number): number {
+  return Math.min(1, Math.max(0.75, 0.0075 * equilibriumPcf));
+}
+
+/** ACI 318-19 §19.2.3, estimated modulus of rupture without a test value. */
+export function concreteRupturePsi(fcPsi: number, lambda: number): number {
+  return 7.5 * lambda * Math.sqrt(fcPsi);
+}
+
 export const ASCE7_BASIC_COMBINATIONS: Citation = {
   source: "code",
   code: "ASCE 7",
@@ -166,6 +182,29 @@ export function flexureCapacity(asIn2: number, bIn: number, dIn: number, fcPsi: 
  */
 export const sizeEffect = (dIn: number): number => Math.min(1, Math.sqrt(2 / (1 + dIn / 10)));
 
+/** ACI 318-19 Table 22.6.5.2, without shear reinforcement. The caller
+ * supplies the actual resisting perimeter in inches, not the loaded area. */
+export function twoWayConcreteStrength(section: {
+  readonly d: number; readonly b0: number; readonly beta: number;
+  readonly alphaS: 20 | 30 | 40; readonly fc: number; readonly lambda: number;
+  readonly isolatedFooting?: boolean;
+}) {
+  const { d, b0, beta, alphaS, fc, lambda } = section;
+  const lambdaS = section.isolatedFooting ? 1 : sizeEffect(d);
+  const sqrtFcEffective = rootFcForShear(fc);
+  const base = lambdaS * lambda * sqrtFcEffective;
+  const aspect = 2 + 4 / beta;
+  const geometry = 2 + alphaS * d / b0;
+  const coefficient = Math.min(4, aspect, geometry);
+  return {
+    baseStrength: base, lambdaS, sqrtFcEffective, coefficient,
+    vcEqA: 4 * base, vcEqB: aspect * base, vcEqC: geometry * base,
+    vcPsi: coefficient * base,
+    governingVcEquation: coefficient === 4 ? "a" as const : coefficient === aspect ? "b" as const : "c" as const,
+  };
+}
+
+
 /**
  * One-way shear strength of a member with less than the minimum shear
  * reinforcement (footings have none), Table 22.5.5.1 row (c), no axial load:
@@ -203,6 +242,21 @@ export function developmentLength(size: BarSize, fyPsi: number, fcPsi: number, l
   const confinement = Math.min(cb / db, 2.5);
   const raw = (3 / 40) * (fyPsi / (lambda * Math.min(Math.sqrt(fcPsi), 100))) * ((psiS * psiG) / confinement) * db;
   return { ld: Math.max(raw, 12), psiS, psiG, confinement };
+}
+
+/**
+ * ACI 318-19 §25.4.3.1 and Table 25.4.3.2. Uncoated standard hooks in tension.
+ * No credit for confining reinforcement, column cores or unreported dimensions.
+ * Spacing is center to center, side cover is clear across the plane of the hook.
+ */
+export function standardHookDevelopment(
+  db: number, fyPsi: number, fcPsi: number, lambda: number, spacingIn?: number, sideCoverIn?: number,
+) {
+  const psiR = db <= bar("#11").db && spacingIn !== undefined && spacingIn >= 6 * db ? 1 : 1.6;
+  const psiO = sideCoverIn !== undefined && sideCoverIn >= 6 * db ? 1 : 1.25;
+  const psiC = fcPsi < 6000 ? fcPsi / 15_000 + 0.6 : 1;
+  const raw = ((fyPsi * psiR * psiO * psiC) / (55 * lambda * Math.min(100, Math.sqrt(fcPsi)))) * db ** 1.5;
+  return { ldh: Math.max(raw, 8 * db, 6), psiR, psiO, psiC };
 }
 
 /** Clear spacing a bar layer needs, 25.2.1: the greatest of 1 in, db and 4/3 × the largest aggregate. */

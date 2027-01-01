@@ -1,4 +1,5 @@
 import { partDisplayName } from "../part-display-name";
+import { unlessFormulaFails } from "../part-model/formula";
 import { formatParam, livePartType, paramsOfDims, resolveConnectors, type ParamDef, type PartTypeDefinition, type SystemKind } from "../parts";
 import { DEFAULT_PARTITION, DEFAULT_SETTINGS, asRevision, type BimElement, type ModelSettings, type ModelState, type ParamValue, type RunSegment } from "../types";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
@@ -192,10 +193,12 @@ function partAirflowCfm(def: PartTypeDefinition, values: Readonly<Record<string,
 const typeAirflow = new WeakMap<PartTypeDefinition, number | null>();
 
 function airflowOf(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, order: readonly SystemKind[]): number | null {
-  const ducts = resolveConnectors(def, values).filter((c) => c.domain === "duct" && c.flow !== undefined && c.flow > 0);
+  const ducts = resolveConnectors(def, values).filter((c) => c.domain === "duct");
   for (const kind of order) {
-    const of = ducts.filter((c) => c.systemKind === kind);
-    if (of.length > 0) return of.reduce((sum, c) => sum + (c.flow ?? 0), 0);
+    // A flow with no answer leaves the cell blank: the rest of them isn't the part's total, nor is another service's.
+    const total = unlessFormulaFails(() => ducts.filter((c) => c.systemKind === kind).reduce((sum, { flow }) => (flow !== undefined && flow > 0 ? sum + flow : sum), 0));
+    if (total === null) return null;
+    if (total > 0) return total;
   }
   return null;
 }

@@ -418,6 +418,8 @@ export interface CompileEpJsonSpec {
    * missing is refused, and the message names it. A stage airflow up to 3% outside its table is held at the table's edge and
    * said so; farther out is refused. Design-day runs only. The unit parameter `dehumidification_priority` selects
    * `economizer` (default) or `humidity` (keep outdoor air at its minimum during an eligible drying call).
+   * Outside operating hours the damper closes. Drying requires an explicit `space.unoccupied_humidity_setpoint`
+   * and uses the occupied RH differential. The optional `dehumidification.outdoor_low_limit` applies at all hours.
    */
   readonly stagedUnits?: StagedUnitRunOptions;
   /**
@@ -565,8 +567,9 @@ export interface RoomTerminalsResult {
 // The host independently checks placement, both wall grids and any opening bands.
 function terminalSpacing(dimensions: readonly number[], requested: number,
   faces: readonly RoomTerminalFace[], ports: readonly { id: string; clearSizeM: readonly [number, number] }[], cutsM?: readonly (readonly number[])[],
-  openingCutsM?: RoomMeshResult["openingCutsM"]) {
+  openingCutsM?: RoomMeshResult["openingCutsM"], turbulent = false) {
   const edges: [number[], number[], number[]] = [[], [], []];
+  const plates: [[number, number][], [number, number][], [number, number][]] = [[], [], []];
   for (const d of [0,1,2] as const) edges[d].push(...(openingCutsM?.[d] ?? []));
   for (const face of faces) {
     const port = ports.find(p => p.id === face.id);
@@ -576,10 +579,12 @@ function terminalSpacing(dimensions: readonly number[], requested: number,
       const tangent = axes[axis];
       if (tangent === undefined) return;
       const twice = face.fromM[axis] + face.toM[axis];
-      edges[tangent].push((twice - port.clearSizeM[axis]) / 2, (twice + port.clearSizeM[axis]) / 2);
+      const lo = (twice - port.clearSizeM[axis]) / 2, hi = (twice + port.clearSizeM[axis]) / 2;
+      if (cutsM && turbulent) plates[tangent].push([lo,hi]);
+      else edges[tangent].push(lo,hi);
     }
   }
-  if (cutsM) return { spacing: requested, counts: domainCounts(cutsM, requested, edges) };
+  if (cutsM) return { spacing: requested, counts: domainCounts(cutsM, requested, edges, plates) };
   let spacing = requested;
   for (;;) {
     const counts = dimensions.map(length => Math.max(2, Math.ceil(length / spacing)));
@@ -1206,7 +1211,7 @@ function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boo
         withOutdoorAir = true;
       }
       const fit = terminalSpacing(mesh.dimensionsM, maxCellM, mapping.faces, hvac.modelTerminals, mesh.domain?.cutsM,
-        withOpenings && withAirLoops ? openingCutsM : undefined);
+        withOpenings && withAirLoops ? openingCutsM : undefined, withTurbulence);
       if (!fit) return { refused: "Review terminal edges, opening heights and the refined room cell budget." };
       maxCellM = fit.spacing;
       coreCounts = fit.counts;

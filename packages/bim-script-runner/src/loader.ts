@@ -2,8 +2,8 @@
  * Load only the trusted build artifacts beside this entry point. Never cache a user's script.
  *
  * `.bundle` holds two programs from one build: the one that runs scripts
- * (child.ts) and the one that answers lookups (lookup-child.ts), whose catalog
- * the first one wrote. One file, so a lookup can't answer for another kit.
+ * (child.ts) and the one that answers lookups (lookup-child.ts), with the
+ * catalog of that same kit. One file, so a lookup can't answer for another kit.
  * Its first line is `//<length of the first program>`. `.cache` holds V8's
  * code for each, after a line with its key and length.
  */

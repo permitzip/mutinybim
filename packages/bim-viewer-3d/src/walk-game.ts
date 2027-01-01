@@ -640,6 +640,7 @@ export class WalkGameRun {
   }
 
   dispose(): void {
+    for (const { carries } of this.host.others?.() ?? []) carries(false);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.looked);
     this.round.hide(true, performance.now());
     this.clear();
@@ -832,9 +833,11 @@ export class WalkGameRun {
 
   /** What NPCs and other people hold goes with them. The walker's goes with their hands. */
   private hold(play: WalkGamePlay): void {
-    const holds = ({ position: { x, y, z }, rotation: { y: yaw } }: THREE.Object3D, seat: string) => {
+    const holds = ({ root, carries }: Pick<OtherWalker, "root" | "carries">, seat: string) => {
+      const { position: { x, y, z }, rotation: { y: yaw } } = root;
       const all = play.allCarriedBy(seat);
       const inHand = all.filter(({ hands }) => hands > 0);
+      carries(inHand.length > 0);
       for (const { partId, hands } of all) {
         const thing = this.thing(partId);
         thing.stow(hands === 0);
@@ -849,10 +852,11 @@ export class WalkGameRun {
         thing.put(x - Math.sin(yaw) * ahead + Math.cos(yaw) * side, y + NPC_HOLDS_AT_M + Math.floor(Math.max(0, n) / 2) * 0.3, z - Math.cos(yaw) * ahead - Math.sin(yaw) * side, yaw);
       }
     };
-    for (const [id, { root }] of this.npcs) holds(root, id);
-    for (const { connection, root } of this.host.others?.() ?? []) {
-      const seat = this.round.seatOf(connection);
-      if (seat !== null) holds(root, seat);
+    for (const [id, body] of this.npcs) holds(body, id);
+    for (const other of this.host.others?.() ?? []) {
+      const seat = this.round.seatOf(other.connection);
+      if (seat !== null) holds(other, seat);
+      else other.carries(false);
     }
     this.holding(this.pose);
   }

@@ -20,8 +20,12 @@ memory, 30 s, 2 MB of output) and prints one result. Build and deploy the entire
 `script-child.cjs.bundle` holds a second, much smaller program that answers
 script-reference lookups (`--discovery`). It carries the reference's text and a
 catalog of the kernel's commands and the add-ons' rows, and none of their code,
-so a lookup uses little of its 128 MB. The build asks the first program for the
-catalog and writes both to one file, so a lookup can't describe a different kit.
+so a lookup uses little of its 128 MB. A local runner building its own checkout
+with the default configuration reads the catalog from the kit already loaded
+by the host, unless a bundled file changed after that process started. Other
+builds, including those with opt-in add-ons, ask a separate copy of the bundled
+kit. The build writes both programs to one file, so a lookup can't describe a
+different kit.
 A lookup that names an add-on or version the catalog lacks is refused in the
 same words as a run.
 

@@ -421,6 +421,25 @@ describe("A unit run in whole stages", () => {
         return next.model;
       }, from);
 
+    it("compares each minute with the scheduled humidity limit and refuses invalid night settings", () => {
+      const night = (rh: number, outdoor = 40) => withType(model, (d) => ({
+        ...d, scheduleKey: "unit_hours", typeValues: { ...d.typeValues, unoccupied_dehumidification_setpoint_rh_pct: rh, dehumidification_outdoor_low_limit_f: outdoor },
+      }));
+      const options = { hvacOptions: { scheduleLibrary: SCHEDULE } };
+      const { stagedUnits, jsonText } = compile(night(70), options);
+      expect(stagedUnits!.units[0]).toMatchObject({ humiditySetpointPct: 55, unoccupiedHumiditySetpointPct: 70 });
+      expect(jsonText).toContain("DryAt = 70");
+      expect(jsonText).toContain("DryAt = 65 + 0.000001");
+      expect(jsonText).toContain("OutdoorDry >= 4.44444");
+      const result = readStagedUnitsResult(stagedUnits, nights(stagedUnits!, (day, m) => day === 0 && m > 480 && m <= 1080))!;
+      // 58% for one occupied hour. All fourteen night hours are at 66%, below 70%.
+      for (const room of dayOf(result.units, "SUMMER").rooms) expect(room).toMatchObject({ hoursAboveHumiditySetpoint: 1, occupied: { hoursAboveHumiditySetpoint: 1 } });
+      for (const room of dayOf(result.units, "WINTER").rooms) expect(room.hoursAboveHumiditySetpoint).toBe(0);
+      expect(refusal(night(5), options).join(" ")).toMatch(/release/i);
+      expect(refusal(night(110), options).join(" ")).toMatch(/unoccupied_dehumidification_setpoint/);
+      expect(refusal(night(70, -200), options).join(" ")).toMatch(/dehumidification_outdoor_low_limit/);
+    });
+
     it("counts a unit that is off at night apart from the whole day, on each design day", () => {
       const done = nightOff();
       const { stagedUnits } = done;

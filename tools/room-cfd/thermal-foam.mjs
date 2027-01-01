@@ -96,8 +96,10 @@ const properties = (initialK, centre, rans, angled, {outerLoops,extraPasses}) =>
     }
     PIMPLE { momentumPredictor yes; nOuterCorrectors ${outerLoops}; nCorrectors ${correctors};
       nNonOrthogonalCorrectors ${angled ? extraPasses : 0}; pRefCell ${centre}; pRefValue 0; }`,
+  // Foundation 14 wallHeatFlux writes the integrated log independently.
+  // Avoid a redundant volume field and time directory at every substep.
   "system/functions": header("functions")+`
-    heat { type wallHeatFlux; libs ("libfieldFunctionObjects.so");
+    heat { type wallHeatFlux; libs ("libfieldFunctionObjects.so"); objects ();
       executeControl timeStep; writeControl timeStep; log false; }`,
   ...rans?.files,
 });
@@ -200,7 +202,7 @@ export function fittedGrid(domain,mesh,maxCellM,layers,terminals,fit,mapping,wri
     const {widths} = graded(mesh,dims,layers,openings,terminals,maxCellM,fit,turbulent);
     box = {widths,ports:casePorts(terminals,openings,dims,widths)};
   }
-  return domainGrid(domain,dims,maxCellM,layers,terminals,fit,mapping,write,openings,box);
+  return domainGrid(domain,dims,maxCellM,layers,terminals,fit,mapping,write,openings,box,turbulent);
 }
 
 export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM,fitTerminals,turbulent) {

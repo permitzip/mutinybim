@@ -19,7 +19,7 @@ import {
 import { HVAC_RATING_PARAMS, readHvacProductData, type HvacHeatingType, type HvacProductData, type Sourced } from "./epjson/hvac-product-data";
 import { ECONOMIZER_LIMITS, settleEconomizerLimits } from "./economizer-limits";
 import { economizerLimitText, sectionEconomizer, unitSections, type EconomizerHighLimit, type UnitSections } from "./epjson/unit-sections";
-import { cfmOfM3PerS, controlNumber, controlText, settleControl, stageControlId, unitControlDef, type OwnControlSetting, type SequenceControlSetting, type SettledControl, type UnitControlId } from "./unit-controls";
+import { cfmOfM3PerS, controlNumber, controlProblem, controlText, settleControl, stageControlId, unitControlDef, type OwnControlSetting, type SequenceControlSetting, type SettledControl, type UnitControlId } from "./unit-controls";
 import { sequenceControlSettings } from "./ventilation-control";
 
 /**
@@ -371,6 +371,23 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
       controls[offAt] = { id: off.id, label: off.label, text: null, recordIds: off.recordIds, ...none("not below the humidity that starts it") };
     }
   }
+  // These are optional, including on a unit with reheat. The absence of a
+  // night humidity setting must never start a compressor after hours.
+  const dryingLimit = (id: UnitControlId, from: string): void => {
+    const raw = param(from);
+    let unit: OwnControlSetting = null;
+    if (raw !== undefined && raw !== null && raw !== "") {
+      if (typeof raw !== "number" || !Number.isFinite(raw)) unit = { invalid: `${from} must be a finite number.`, from };
+      else {
+        const value = id === "space.unoccupied_humidity_setpoint" ? measure("ratio", raw, "%") : measure("temperature", raw, "degF");
+        const problem = controlProblem(id, value);
+        unit = problem ? { invalid: `${from} ${problem}.`, from } : { value, from };
+      }
+    }
+    addControl(id, { unit, optional: true });
+  };
+  dryingLimit("space.unoccupied_humidity_setpoint", "unoccupied_dehumidification_setpoint_rh_pct");
+  dryingLimit("dehumidification.outdoor_low_limit", "dehumidification_outdoor_low_limit_f");
   if (economizer.present === true) {
     const closesAt = (sequence: string, unit: string): string => `closes free cooling above ${sequence} in its sequence, and at ${unit} in its EnergyPlus run`;
     addControl("economizer.high_limit", {
