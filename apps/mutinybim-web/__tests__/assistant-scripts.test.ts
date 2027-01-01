@@ -159,6 +159,16 @@ async function waitingApproval(cookie: string, attempts = 60): Promise<string> {
   throw new Error("no approval request appeared");
 }
 
+// Export preparation can outlast the waiting-list poll window. The apply reply
+// identifies the request that must still be waiting for this person.
+async function waitingExportApproval(client: Client, args: Body, cookie: string): Promise<string> {
+  const pending = await call(client, "bim_apply_output", args);
+  expect(pending).toMatchObject({ status: "not_approved", nothing_changed: true });
+  const id = await waitingApproval(cookie);
+  expect(pending.message).toContain(`/approvals/${id}`);
+  return id;
+}
+
 /** #1402: the model owner's branch approval rule, set on Main. */
 const APPROVALS_SCRIPT = (approvals: BranchApprovals) => `import { defineScript, branches } from "@permitzip/bim-script";
   export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.setApprovals(ctx, { approvals: ${JSON.stringify(approvals)} }); } });`;
@@ -455,10 +465,7 @@ test("the hosted files list and downloads stay empty until the exact export-bear
     expect(await listFiles()).toEqual([]);
     const originalArgs = (original.apply_with as { args: Body }).args;
     expect(await call(other, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
-    const request = call(client, "bim_apply_output", originalArgs);
-    void request.catch(() => {});
-    const id = await waitingApproval(owner);
-    expect(await request).toMatchObject({ status: "not_approved" });
+    const id = await waitingExportApproval(client, originalArgs, owner);
     expect(await savedHead()).toEqual(before);
     expect(await listFiles()).toEqual([]);
     expect((await post(`/approvals/${id}`, { decision: "approve" }, unintended)).ok).toBe(false);
@@ -519,10 +526,7 @@ test("revoking a shared editor after approval blocks the exact pending export an
       status: "previewed", export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
     });
     const args = (preview.apply_with as { args: Body }).args;
-    const pending = call(client, "bim_apply_output", args);
-    void pending.catch(() => {});
-    const approvalId = await waitingApproval(editor);
-    expect(await pending).toMatchObject({ status: "not_approved" });
+    const approvalId = await waitingExportApproval(client, args, editor);
     await approveOnPage(editor, approvalId);
     expect(await app!.models.head(modelId)).toEqual(before);
     expect(await app!.db.files.of(modelId)).toEqual([]);
@@ -1091,10 +1095,7 @@ test("exact private copy exports wait for approval and live only under their own
     expect(original.exported_files).toBeUndefined();
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
     const args = (original.apply_with as { args: Body }).args;
-    const asked = call(client, "bim_apply_output", args);
-    void asked.catch(() => {});
-    const approvalId = await waitingApproval(author);
-    expect(await asked).toMatchObject({ status: "not_approved" });
+    const approvalId = await waitingExportApproval(client, args, author);
     expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(before.revision);
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
     const card = await (await fetchFor(`/approvals/${approvalId}`, author)).text();
@@ -5626,4 +5627,40 @@ test("the verified company co-owner can approve their own ordinary Main merge th
       expect.objectContaining({ id: guest.id, state: "approved" }),
     ]) } });
   } finally { branch.close(); await client.close(); }
+}, 180_000);
+
+test("a company merge with no determinations resumes once through the approvals page and a fresh MCP client", async () => {
+  const { db, designer, guest, team, model } = await legacyStudio();
+  expect(await db.companyModels.adopt(designer.id, model, team, 10)).toBe(true);
+  const actor = (await db.userByEmail(guest.email))!;
+  const main = await openMain(guest.cookie, model, actor);
+  const made = await main.request({ type: "branch_create", name: "Equipment datum" }).finally(() => main.close());
+  if (made.type !== "branch_saved") throw new Error("Missing branch");
+  const model_id = made.branch.modelId;
+  const branch = await openMain(guest.cookie, model_id, actor);
+  expect(await branch.edit({ type: "create_level", levelId: "equipment", name: "Equipment", elevationMm: 4200 },
+    { idempotencyKey: "equipment" }).finally(() => branch.close())).toMatchObject({ status: "saved" });
+  const access = await signInAssistant(guest.cookie);
+  const client = await connect(access);
+  const script = { source: `import { defineScript, branches } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.approveMerge(ctx); } });` };
+  const before = await app!.models.head(model);
+  const args = await (async () => {
+    const preview = await mergeScriptCall(client, "bim_run_script", { model_id, script });
+    expect(preview.status).toBe("previewed");
+    expect(preview.message).not.toContain("Private notes on new determinations");
+    const request = (preview.apply_with as { args: Body }).args;
+    expect(await mergeScriptCall(client, "bim_apply_output", request)).toMatchObject({ status: "not_approved" });
+    return request;
+  })().finally(() => client.close());
+  const id = await waitingApproval(guest.cookie);
+  await approveOnPage(guest.cookie, id);
+  expect(await app!.models.head(model)).toEqual(before);
+  const fresh = await connect(access);
+  try {
+    const saved = await mergeScriptCall(fresh, "bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", action: "approve_merge", all_landed: true });
+    expect(await app!.models.head(model)).toMatchObject({ revision: before.revision + 1, elements: { equipment: { kind: "level" } } });
+    expect((await db.assistantApprovalsOf(guest.id)).filter(row => row.model_id === model_id).map(row => row.state)).toEqual(["landed"]);
+  } finally { await fresh.close(); }
 }, 180_000);

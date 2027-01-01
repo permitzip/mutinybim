@@ -90,7 +90,7 @@ export const METRIC_JOB = {
 };
 
 /** Any number of bays with fillers at the given parts of each girder, and the joints that give each position its design. */
-export function gridFrame({ across, up, bayFt, fillers, turnDeg = 0 }: { readonly across: number; readonly up: number; readonly bayFt: readonly [number, number]; readonly fillers: readonly number[]; readonly turnDeg?: number }): { readonly model: ModelState; readonly members: readonly string[]; readonly joints: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[] } {
+export function gridFrame({ across, up, bayFt, fillers, turnDeg = 0, column = "W10X33" }: { readonly across: number; readonly up: number; readonly bayFt: readonly [number, number]; readonly fillers: readonly number[]; readonly turnDeg?: number; readonly column?: string }): { readonly model: ModelState; readonly members: readonly string[]; readonly joints: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[] } {
   const levelId = asElementId("L1"), t = (turnDeg * Math.PI) / 180, at = (i: number, j: number) => { const x = i * bayFt[0] * FT, y = j * bayFt[1] * FT; return { x: x * Math.cos(t) - y * Math.sin(t), y: x * Math.sin(t) + y * Math.cos(t) }; };
   const commands: Command[] = [{ type: "create_level", levelId, name: "Level 1", elevationMm: 0 }], members: string[] = [], joints: { beam: string; end: "start" | "end"; specification: string }[] = [];
   const range = (n: number) => Array.from({ length: n }, (_, i) => i), steel = (id: string, section: string) => { members.push(id); return { "struct.section": section, "struct.grade": "A992", mark: id.toUpperCase() }; };
@@ -98,7 +98,7 @@ export function gridFrame({ across, up, bayFt, fillers, turnDeg = 0 }: { readonl
     commands.push({ type: "create_element", elementId: asElementId(id), levelId, kind: "beam", classId: "struct.beam_steel", material: "steel", placement: { kind: "line", start: at(...from), end: at(...to) }, baseOffsetMm: 12 * FT, values: { ...steel(id, section), ...values } });
     joints.push({ beam: id, end: "start", specification }, { beam: id, end: "end", specification });
   };
-  for (const i of range(across + 1)) for (const j of range(up + 1)) commands.push({ type: "create_element", elementId: asElementId(`c${i}${j}`), levelId, kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(i, j), rotationDeg: turnDeg }, size: { heightMm: 13 * FT }, values: steel(`c${i}${j}`, "W10X33") });
+  for (const i of range(across + 1)) for (const j of range(up + 1)) commands.push({ type: "create_element", elementId: asElementId(`c${i}${j}`), levelId, kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(i, j), rotationDeg: turnDeg }, size: { heightMm: 13 * FT }, values: steel(`c${i}${j}`, column) });
   for (const i of range(across + 1)) for (const j of range(up)) beam(`g${i}${j}`, "W18X35", "flange", [i, j], [i, j + 1]);
   for (const i of range(across)) for (const j of range(up + 1)) beam(`b${i}${j}`, "W12X26", "web", [i, j], [i + 1, j]);
   for (const i of range(across)) for (const j of range(up)) fillers.forEach((f, n) => beam(`f${i}${j}${n}`, "W12X26", "girder", [i, j + f], [i + 1, j + f], { "struct.start_support": `g${i}${j}`, "struct.end_support": `g${i + 1}${j}` }));

@@ -2337,6 +2337,13 @@ export class ModelSession {
     }
   }
 
+  private readonly partPicks = new Set<(partId: string | null) => void>()
+  /** Hear which part worked out from the model each click is on, or null. Returns the unsubscribe. */
+  onPartPick(listener: (partId: string | null) => void): () => void {
+    this.partPicks.add(listener)
+    return () => void this.partPicks.delete(listener)
+  }
+
   private async pickAndSelect(clientX: number, clientY: number): Promise<ViewerPick | null | undefined> {
     this.flushNudge()
     if (!this.viewer) return null
@@ -2377,6 +2384,10 @@ export class ModelSession {
       throw err
     }
     if (stale()) return undefined
+    // A part worked out from an element selects that element. Who drew the part hears which one it was.
+    const partId = rawPick?.source === 'derived' ? rawPick.partId : null
+    for (const heard of this.partPicks) heard(partId)
+    if (rawPick?.source === 'derived') rawPick = { source: 'native', elementId: rawPick.elementId, point: rawPick.point }
     // Only now: a pick that fails leaves the selection as it was.
     this.setGroup(null)
     const selLocks = getSelectionLocks()

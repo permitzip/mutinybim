@@ -119,9 +119,9 @@ export interface BoltAccess {
 
 /** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
 export interface SinglePlateSpecification {
-  /** Only `single_plate` is covered at a beam's end. Any other kind makes its joints `unsupported`. */
+  /** `single_plate`, or one of the other kinds below. Any kind that is not covered makes its joints `unsupported`. */
   readonly kind: "single_plate" | (string & {});
-  readonly support?: "column_flange" | "column_web" | "girder_web";
+  readonly support?: "column_flange" | "column_web" | "column_wall" | "girder_web";
   /** `top` cuts the beam's top corner away at a girder's web and needs the three sizes below. No other cope is covered. */
   readonly cope?: "none" | "top";
   /** In from the beam's own end. */
@@ -163,6 +163,65 @@ export interface SinglePlateSpecification {
   };
 }
 
+/** What every bolted connection beside a single plate states. No size is worked out from a load, and none has a default. */
+export interface BoltedConnectionDesign {
+  /** The document the sizes come from and its revision, never a person. */
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  readonly boltDiameter?: Measure; readonly holeDiameter?: Measure; readonly boltGrade?: string;
+  readonly fastening?: SinglePlateSpecification["fastening"];
+}
+/** A plate welded square across a beam's end in the shop and bolted to a column in the field, two bolts to a row. */
+export interface EndPlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "end_plate"; readonly support?: "column_flange" | "column_web";
+  readonly plateThickness?: Measure; readonly plateWidth?: Measure; readonly plateHeight?: Measure; readonly plateGrade?: string;
+  /** How far the plate stands above the beam's top. It hangs below the bottom by whatever is left of its height. */
+  readonly plateAboveBeam?: Measure;
+  readonly boltLength?: Measure; readonly boltRows?: number; readonly boltPitch?: Measure; readonly boltGauge?: Measure;
+  /** Has to equal the space below the last row, the one arrangement covered. */
+  readonly firstRowBelowPlateTop?: Measure;
+  readonly weldType?: "fillet_all_around"; readonly weldSize?: Measure;
+}
+/** Two angles bolted to a beam's web in the shop, one on each side, and to a support in the field. */
+export interface ClipAngleSpecification extends BoltedConnectionDesign {
+  readonly kind: "clip_angles"; readonly support?: "column_flange" | "column_web" | "girder_web";
+  readonly angle?: { readonly name: string; readonly legOnBeam: Measure; readonly legOnSupport: Measure; readonly thickness: Measure; /** Of the curve between the legs. */ readonly rootRadius: Measure };
+  readonly angleGrade?: string;
+  /** Has to equal its rows, pitch and two vertical edges. */
+  readonly angleLength?: Measure;
+  readonly angleTopBelowBeamTop?: Measure; readonly boltRows?: number; readonly boltPitch?: Measure; readonly boltVerticalEdge?: Measure;
+  /** From the support's face to the bolts in the beam. */
+  readonly beamBoltsFromSupport?: Measure;
+  /** From the beam's web to the bolts in the support. */
+  readonly supportBoltsFromWeb?: Measure;
+  readonly beamBoltLength?: Measure; readonly supportBoltLength?: Measure; readonly beamEndGap?: Measure;
+}
+/** A plate on each flange with a single plate on the web, welded to a column's flange in the shop and bolted to the beam in the field. */
+export interface MomentPlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "moment_plates"; readonly support?: "column_flange";
+  /** The `single_plate` in the same `specifications` that joins the web. */
+  readonly webSpecification?: string;
+  readonly plateThickness?: Measure; readonly plateWidth?: Measure;
+  /** Out from the column's flange. */
+  readonly plateLength?: Measure;
+  readonly plateGrade?: string; readonly boltLength?: Measure;
+  /** Along the beam, in two lines. */
+  readonly boltRows?: number;
+  readonly boltPitch?: Measure; readonly boltGauge?: Measure; readonly firstBoltFromBeamEnd?: Measure; readonly boltEndEdge?: Measure;
+  readonly weldType?: "fillet_both_sides"; readonly weldSize?: Measure;
+}
+/** Two pieces of one section end to end, with a plate on each flange and one on each side of the web, all bolted in the field. It goes in `splices`. */
+export interface SplicePlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "splice_plates";
+  /** Between the two ends. Zero where they bear. */
+  readonly endGap?: Measure;
+  readonly plateGrade?: string;
+  /** Each length has to equal the gap, edges and pitches it is made of. Rows are on each side of the joint. */
+  readonly flangePlateThickness?: Measure; readonly flangePlateWidth?: Measure; readonly flangePlateLength?: Measure;
+  readonly flangeBoltRows?: number; readonly flangeBoltPitch?: Measure; readonly flangeBoltGauge?: Measure; readonly flangeBoltEdge?: Measure; readonly flangeBoltLength?: Measure;
+  readonly webPlateThickness?: Measure; readonly webPlateHeight?: Measure; readonly webPlateLength?: Measure;
+  readonly webBoltRows?: number; readonly webBoltColumns?: number; readonly webBoltPitch?: Measure; readonly webBoltColumnPitch?: Measure; readonly webBoltEdge?: Measure; readonly webBoltLength?: Measure;
+}
+
 /** A base plate under a column, with four rods set in concrete by others. */
 export interface BasePlateSpecification {
   readonly kind: "base_plate";
@@ -202,9 +261,11 @@ export interface SteelFrameJob {
   /** Beams and columns, 250 at most. Their place, section and grade come from the model. */
   readonly members: readonly string[];
   /** The designs somebody supplied, by name. */
-  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | BasePlateSpecification>>;
+  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | EndPlateSpecification | ClipAngleSpecification | MomentPlateSpecification | SplicePlateSpecification | BasePlateSpecification>>;
   /** Which design goes at which beam end. Leave it out and the report lists every joint and what it needs. */
   readonly joints?: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[];
+  /** Which two members a `splice_plates` design joins end to end. */
+  readonly splices?: readonly { readonly members: readonly [string, string]; readonly specification: string }[];
   /** The shop's own preferences and where they come from. They never override a design's size. */
   readonly fabricator?: {
     readonly source?: string;
@@ -295,20 +356,25 @@ export interface SteelFrameFabricationReport {
   readonly files: readonly string[];
 }
 
-const JOB_KEYS = { members: true, specifications: true, joints: true, fabricator: true, shapes: true, plainEnds: true, columnBases: true, bases: true, titleBlock: true, issue: true, previous: true, keepAs: true, beamGrade: true, columnGrade: true } as const;
+const JOB_KEYS = { members: true, specifications: true, joints: true, splices: true, fabricator: true, shapes: true, plainEnds: true, columnBases: true, bases: true, titleBlock: true, issue: true, previous: true, keepAs: true, beamGrade: true, columnGrade: true } as const;
 const FRAME_KEYS = knownOptionKeys<SteelFrameJob>(JOB_KEYS), FRAME_EXPORT_KEYS = knownOptionKeys<SteelFrameExport>({ ...JOB_KEYS, output: true, label: true, fileName: true });
+const { issue: _issue, previous: _previous, keepAs: _keepAs, ...KEPT } = JOB_KEYS;
+const KEPT_KEYS = knownOptionKeys<Omit<SteelFrameJob, "issue" | "previous" | "keepAs">>(KEPT);
 const FRAME_LENGTHS = new Set(["plateThickness", "plateWidth", "plateHeight", "plateTopBelowBeamTop", "boltDiameter", "holeDiameter", "boltLength", "boltPitch", "boltVerticalEdge", "boltLineFromSupport", "firstBoltBelowBeamTop", "weldSize", "beamEndGap", "copeLength", "copeDepth", "copeRadius",
-  "plateLength", "rodDiameter", "rodSpacingAlongDepth", "rodSpacingAcross", "rodProjection", "rodEmbedment", "groutThickness", "washerSize", "washerThickness", "washerHole"]);
+  "plateLength", "rodDiameter", "rodSpacingAlongDepth", "rodSpacingAcross", "rodProjection", "rodEmbedment", "groutThickness", "washerSize", "washerThickness", "washerHole",
+  "plateAboveBeam", "boltGauge", "firstRowBelowPlateTop", "angleLength", "angleTopBelowBeamTop", "beamBoltsFromSupport", "supportBoltsFromWeb", "beamBoltLength", "supportBoltLength", "firstBoltFromBeamEnd", "boltEndEdge",
+  "endGap", "flangePlateThickness", "flangePlateWidth", "flangePlateLength", "flangeBoltPitch", "flangeBoltGauge", "flangeBoltEdge", "flangeBoltLength", "webPlateThickness", "webPlateHeight", "webPlateLength", "webBoltPitch", "webBoltColumnPitch", "webBoltEdge", "webBoltLength"]);
+const ANGLE_LENGTHS = new Set(["legOnBeam", "legOnSupport", "thickness", "rootRadius"]);
 const FRAME_CHECK = "structural.checkSteelFrameFabrication", FRAME_EXPORT = "structural.exportSteelFrameFabrication", FRAME_TARGET = "struct.steel_frame_fabrication";
 
 const isLength = (v: unknown): v is Measure => typeof v === "object" && v !== null && "kind" in v && v.kind === "length";
 const ACCESS_LENGTHS = new Set(["headAcross", "headHeight", "nutAcross", "nutHeight", "washerAcross", "washerThickness", "insertClearance", "diameter", "length", "radialClearance", "axialClearance"]);
-/** A bolt's hardware and tool in millimeters, however deep a size stands. */
-function accessInMm(value: unknown, where: string): unknown {
-  if (Array.isArray(value)) return value.map((v, i) => accessInMm(v, `${where}[${i}]`));
+/** A bolt's hardware and tool, or an angle, in millimeters, however deep a size stands. */
+function inMm(value: unknown, where: string, lengths: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map((v, i) => inMm(v, `${where}[${i}]`, lengths));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([key, v]) => {
-    if (!ACCESS_LENGTHS.has(key)) return [key, accessInMm(v, `${where}.${key}`)];
+    if (!lengths.has(key)) return [key, inMm(v, `${where}.${key}`, lengths)];
     if (!isLength(v)) throw new ScriptRunError(`${where}.${key} is a length, e.g. units.in(1.5).`);
     return [key, Number(measureIn(v, "mm").toFixed(6))];
   }));
@@ -316,14 +382,15 @@ function accessInMm(value: unknown, where: string): unknown {
 /** The job as plain data in millimeters. What was left out stays left out. */
 function frameInput(job: SteelFrameJob, call: string) {
   const specifications = Object.fromEntries(Object.entries(job.specifications ?? {}).map(([name, spec]) => [name, Object.fromEntries(Object.entries<unknown>({ ...spec }).filter(([, v]) => v !== undefined).map(([key, value]) => {
-    if (key === "fastening" && typeof value === "object" && value !== null && "access" in value) return [key, { ...value, access: accessInMm(value.access, `${call}: specifications.${name}.fastening.access`) }];
+    if (key === "fastening" && typeof value === "object" && value !== null && "access" in value) return [key, { ...value, access: inMm(value.access, `${call}: specifications.${name}.fastening.access`, ACCESS_LENGTHS) }];
+    if (key === "angle") return [key, inMm(value, `${call}: specifications.${name}.angle`, ANGLE_LENGTHS)];
     if (!FRAME_LENGTHS.has(key)) return [key, value];
     if (!isLength(value)) throw new ScriptRunError(`${call}: specifications.${name}.${key} is a length, e.g. units.in(3).`);
     return [key, Number(measureIn(value, "mm").toFixed(6))];
   }))]));
   return {
     members: job.members, specifications, joints: job.joints ?? [], fabricator: job.fabricator ?? {},
-    ...(job.shapes === undefined ? {} : { shapes: job.shapes }), ...(job.plainEnds === undefined ? {} : { plainEnds: job.plainEnds }),
+    ...(job.splices === undefined ? {} : { splices: job.splices }), ...(job.shapes === undefined ? {} : { shapes: job.shapes }), ...(job.plainEnds === undefined ? {} : { plainEnds: job.plainEnds }),
     ...(job.columnBases === undefined ? {} : { columnBases: job.columnBases }), ...(job.bases === undefined ? {} : { bases: job.bases }),
     ...(job.titleBlock === undefined ? {} : { titleBlock: job.titleBlock }), ...(job.issue === undefined ? {} : { issue: job.issue }), ...(job.previous === undefined ? {} : { previous: job.previous }), ...(job.keepAs === undefined ? {} : { keepAs: job.keepAs }),
     ...(job.beamGrade === undefined ? {} : { beamGrade: job.beamGrade }), ...(job.columnGrade === undefined ? {} : { columnGrade: job.columnGrade }),
@@ -341,6 +408,21 @@ function inPieces(input: unknown): Record<string, string[]> {
 function readFrame(ctx: ScriptContext, input: unknown): { readonly report: SteelFrameFabricationReport; readonly keep: Command | null } {
   const { keep, ...report } = ctx.read<SteelFrameFabricationReport & { readonly keep: Command | null }>(FRAME_TARGET, input);
   return { report, keep };
+}
+
+/** A job the model keeps for its 3D fabrication view. */
+export interface SteelFrameKeptJob { readonly id: string; readonly name: string; readonly members: readonly string[]; readonly specifications: readonly string[] }
+const FRAME_SAVE = "structural.saveSteelFrameJob", FRAME_JOBS_TARGET = "struct.steel_frame_jobs";
+export function steelFrameJobs(ctx: ScriptContext): readonly SteelFrameKeptJob[] {
+  return ctx.read<{ readonly jobs: readonly SteelFrameKeptJob[] }>(FRAME_JOBS_TARGET, {}).jobs;
+}
+/** One edit that keeps a job in the model under a name, or changes the one of that name. */
+export function saveSteelFrameJob(ctx: ScriptContext, name: string, job: Omit<SteelFrameJob, "issue" | "previous" | "keepAs">): void {
+  assertKnownOptions(job, KEPT_KEYS, FRAME_SAVE);
+  ctx.edit(ctx.read<{ readonly edit: Command }>(FRAME_JOBS_TARGET, { save: { name, request: frameInput(job, FRAME_SAVE) } }).edit);
+}
+export function removeSteelFrameJob(ctx: ScriptContext, name: string): void {
+  ctx.edit(ctx.read<{ readonly edit: Command }>(FRAME_JOBS_TARGET, { remove: name }).edit);
 }
 
 /** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
@@ -376,4 +458,4 @@ export function exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrame
   return report;
 }
 
-export const steelFabrication = { exportShearPlateFabrication, checkSteelFrameFabrication, exportSteelFrameFabrication, steelFrameIssues };
+export const steelFabrication = { exportShearPlateFabrication, checkSteelFrameFabrication, exportSteelFrameFabrication, steelFrameIssues, saveSteelFrameJob, steelFrameJobs, removeSteelFrameJob };
