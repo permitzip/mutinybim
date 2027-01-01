@@ -1,6 +1,7 @@
 import { organizationOf, phasesCoexist } from "./organization/model";
 import { z } from "zod";
 import { withInstallRecord } from "./construction/install-status";
+import { withCommissioningResults } from "./commissioning/results";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderStatus, sliderPlacementAt, straightSliderAttachmentSchema } from "./straight-slider";
 import { MAX_SAVED_OPERATIONS_PER_PART, PARTS_SAVED_OPERATIONS_FEATURE, savedOperationReferencedIds, savedOperationSchema } from "./saved-operations";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
@@ -23,7 +24,7 @@ import { hasOpeningCut, openingHolesOverlap, openingHoleSpan, openingsCombine } 
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { partsStandingOnSlabs, refuseStrandedBodies, translatedSlab } from "./placement/slab-move";
 import type { SurfaceCoverageConfirmation } from "./placement/surface-coverage-types";
-import { draftElements, elementValues, elementsOfKind } from "./store";
+import { draftElements, elementValues, elementsOfKind, isLiveElement } from "./store";
 import type { PlannedPlacement } from "./placement/types";
 import { plannedForSpaces, plannedRoomGone, withPlannedSpace } from "./placement/planned-index";
 import { isAttached, type PlacementAnchor } from "./placement/anchor";
@@ -325,7 +326,7 @@ export interface CommandContext {
    */
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
-  readonly importLanding?: { readonly records: readonly BimElement[] };
+  readonly importLanding?: { readonly records: readonly BimElement[] } | { readonly records?: never; readonly reconciliation: Pick<MergeLanding, "writes" | "add">; readonly revision: number };
   /** The files the deciding server has put beside the model for this edit, by digest (`part-model/brought-files.ts`). A client can't send them. */
   readonly storedFiles?: ReadonlyMap<string, StoredFileInfo>;
   /** Exact determination input read by the host after its human publication approval. */
@@ -474,12 +475,15 @@ function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): 
   return false;
 }
 
-/** Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model. */
-function membersOf(model: ModelState, ids: ReadonlySet<string>): ElementId[] {
+/**
+ * Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model.
+ * `had` is the model that still has them, when `model` is one they were already taken out of.
+ */
+function membersOf(model: ModelState, ids: ReadonlySet<string>, had: ModelState = model): ElementId[] {
   const all = elementValues(model.elements);
   const levelIds = new Set<string>();
   for (const id of ids) {
-    if (model.elements[id]?.kind === "level") levelIds.add(id);
+    if (had.elements[id]?.kind === "level") levelIds.add(id);
   }
   const seen = new Set<ElementId>();
   for (const p of partsReferencing(model, ids)) seen.add(p.id);
@@ -972,8 +976,8 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
   const working = draftElements(model.elements);
   const idMap = new Map<string, ElementId>(ids.map((id, i) => [id, newIds[i] as ElementId]));
   ids.forEach((id, i) => {
-    // Installation and inspection belong to the original physical instance.
-    const src = withInstallRecord(reader.get(id), null);
+    // Installation, inspection and commissioning results belong to the original physical instance.
+    const src = withCommissioningResults(withInstallRecord(reader.get(id), null), null);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || idMap.has(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
     if (src.kind === "beam" || src.kind === "column" || src.kind === "component") {
@@ -1295,15 +1299,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // The same for a view that greys it by id (`halftoneElementIds`).
   const removedFrom = (ids: readonly string[] | undefined) => ids?.some((id) => plan.removed.has(id as ElementId)) === true;
   for (const view of elementsOfKind(model.elements, "view")) {
-    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
+    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.fullInkElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
     const current = working[view.id];
     if (current?.kind !== "view") continue;
     reader.get(view.id);
-    const { hiddenElementIds: hidden, halftoneElementIds: greyed, hatchedElementIds: hatched, ...props } = current.props ?? {};
+    const { hiddenElementIds: hidden, halftoneElementIds: greyed, fullInkElementIds: inked, hatchedElementIds: hatched, ...props } = current.props ?? {};
     const keptHidden = (hidden ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptGreyed = (greyed ?? []).filter((id) => !plan.removed.has(id as ElementId));
+    const keptInked = (inked ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptHatched = (hatched ?? []).filter((id) => !plan.removed.has(id as ElementId));
-    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
+    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptInked.length > 0 ? { fullInkElementIds: keptInked } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
     viewsUnhidden.push(view.id);
   }
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
@@ -1406,6 +1411,7 @@ function compatibleParamDef(def: ParamDef, value: ParamValue): boolean {
 function peerTypeParamDef(elements: ModelState["elements"], category: string, name: string, value: ParamValue): ParamDef | null {
   let fallback: ParamDef | null = null;
   for (const pt of elementsOfKind(elements, "part_type")) {
+    if (!isLiveElement(pt)) continue;
     const found = pt.definition.typeParams.find((p) => p.name === name);
     if (!found || !compatibleParamDef(found, value)) continue;
     const copy: ParamDef = {
@@ -1446,6 +1452,8 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
     if (command.mark !== undefined) refuse("invalid_value", "Mark belongs to each part, not its type; change it on the part");
     if (command.mount !== undefined || command.intakes !== undefined || command.connectorDispositions !== undefined) refuse("invalid_value", "Mount, hoods and connector dispositions are set on each part, not its type; change them with scope instance");
     const type = el.kind === "part" ? requireKind(reader.get(el.typeId), "part_type") : requireKind(el, "part_type");
+    const typeId = type.id;
+    if (!isLiveElement(type)) refuse("element_not_found", `${typeId} is deleted. Restore this part type or assign another type before editing.`, [typeId]);
     const changes: Record<string, ParamValue | null> = { ...rawValues };
     for (const [k, ops] of Object.entries(textReplace)) {
       const paramDef = type.definition.typeParams.find((p) => p.name === k);
@@ -1484,6 +1492,8 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
   switch (el.kind) {
     case "part": {
       const type = requireKind(reader.get(el.typeId), "part_type");
+      const typeId = type.id;
+      if (!isLiveElement(type)) refuse("element_not_found", `${el.mark || el.id}'s part type ${typeId} is deleted. Restore it or assign another type before editing.`, [el.id, typeId]);
       const changes: Record<string, ParamValue | null> = { ...rawValues };
       for (const [k, ops] of Object.entries(textReplace)) {
         const paramDef = type.definition.instanceParams.find((p) => p.name === k);
@@ -1908,15 +1918,16 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   if (holders.size > 0) {
     refuseLostMarkerLevel(model, holders, working);
     // Test the restored model: a part may stop using the type as part of this undo.
-    const users = membersOf({ ...model, elements: working }, holders);
+    const users = membersOf({ ...model, elements: working }, holders, model).filter((id) => isLiveElement(working[id]));
     if (users.length > 0) {
       const parts = users.filter((id) => model.elements[id]?.kind === "part").length;
-      const runs = users.length - parts;
-      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : ""].filter(Boolean).join(" and ");
+      const runs = users.filter((id) => model.elements[id]?.kind.startsWith("run_")).length;
+      const others = users.length - parts - runs;
+      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : "", others > 0 ? plural(others, "other element") : ""].filter(Boolean).join(" and ");
       refuse("undo_refused", `${who} now ${users.length === 1 ? "uses" : "use"} what this change added; undo would leave them without it`, users);
     }
   }
-  const organizationHolders = organizationUsers(model, removed);
+  const organizationHolders = organizationUsers(model, removed, working);
   if (organizationHolders.length > 0) {
     refuse("undo_refused", `${plural(organizationHolders.length, "element or view", "elements or views")} now use${organizationHolders.length === 1 ? "s" : ""} the group, phase or filter this change added; undo would leave them without it`, organizationHolders.slice(0, 50));
   }

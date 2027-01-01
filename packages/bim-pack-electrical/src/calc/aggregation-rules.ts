@@ -1,7 +1,7 @@
 import type { ConductorSet } from "@permitzip/bim-kernel";
 import { INVENTORY_LARGEST_COUNT } from "../connections/inventory";
 import { type AmpacityAnswer, type DemandInput, type DemandAreaBasis, type DemandLine, type DemandResult, type ElectricalRules, type MinimumConductors, NODE_DEMAND_FACTS_KEY, parseNodeDemandFacts } from "../connections/rules";
-import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, DemandProfileError, ampsFromVa, assertDemandProfile, createDemandProfileRegistry, demandFormulaNeedsIndividualLoads, demandUnitOf, necDemandProfile, necDemandProfileId, continuousClassRule, evaluateDemandProfile, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, q, type DemandProfile, type DemandProfileRegistry, type DemandRule, type StoredDemandProfile, type NecEdition, type NecEditionYear, CONDUCTOR_SIZES, parseConductorSize, sizeLabel, type LightingOccupancy } from "@permitzip/bim-calc";
+import { NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, DemandProfileError, ampsFromVa, assertDemandProfile, createDemandProfileRegistry, demandFormulaNeedsIndividualLoads, demandUnitOf, necDemandProfile, necDemandProfileId, continuousClassRule, evaluateDemandProfile, demandProfileUnreadFields, isDerivedDemandProfile, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, q, type DemandProfile, type DemandProfileRegistry, type DemandRule, type StoredDemandProfile, type NecEdition, type NecEditionYear, CONDUCTOR_SIZES, parseConductorSize, sizeLabel, type LightingOccupancy } from "@permitzip/bim-calc";
 import { demandLoad, type DemandInput as CalcDemandInput } from "./demand";
 import { motorFullLoad } from "./motor";
 import { conductorAmpacity, defaultTerminalTemp, egcFromTable, nextStandardRating, protection } from "./nec";
@@ -71,7 +71,22 @@ export function electricalDemandProfiles(edition: NecEdition | NecEditionYear, s
 export function electricalRulesForProfile(edition: NecEdition | NecEditionYear, stored: StoredDemandProfile, options: ProfileRulesOptions & ElectricalProfileSources = {}): ElectricalRules {
   const nec = typeof edition === "string" ? necEdition(edition) : edition;
   const registry = electricalDemandProfiles(nec, { ...(options.firm ? { firm: options.firm } : {}), project: [...(options.project ?? []), stored] });
-  return profileElectricalRules(nec, registry.resolve(stored.id), options);
+  const rules = profileElectricalRules(nec, registry.resolve(stored.id), options);
+  // Saved profiles still open with a field nothing reads. Every answer worked under one names it, a base's fields included.
+  const unread: string[] = [];
+  for (let at: StoredDemandProfile | undefined = stored; at; at = isDerivedDemandProfile(at) ? registry.entry(at.base)?.stored : undefined) {
+    const fields = demandProfileUnreadFields(at);
+    if (fields.length > 0) unread.push(unreadFieldsText(at.id, fields));
+  }
+  return unread.length > 0 ? { ...rules, unread: unread.join(" ") } : rules;
+}
+
+const UNREAD_NAMED = 8;
+
+/** The fields of a profile that no calculation reads, in one sentence. */
+export function unreadFieldsText(id: string, fields: readonly string[]): string {
+  const more = fields.length - UNREAD_NAMED;
+  return `The demand profile ${id} has ${fields.length === 1 ? "a field" : "fields"} the calculation doesn't read: ${fields.slice(0, UNREAD_NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}. Check the spelling, or take ${fields.length === 1 ? "it" : "them"} out.`;
 }
 
 /** The demand methods a caller can ask for by name, beside the standard one. */
@@ -173,10 +188,15 @@ function inventoryLimit(profile: DemandProfile, rule: DemandRule): string | null
 }
 
 export interface ProfileRulesOptions extends NecRulesOptions {
-  /** Facts about the project the profile reads (`floor_area` in m2, `small_appliance_circuits`); absent: the profile's own fallbacks. */
+  /** Facts about the project the profile reads (`floor_area` in m2, `small_appliance_circuits`); absent: the profile's own fallbacks. One the profile doesn't declare is refused. */
   readonly facts?: Readonly<Record<string, number>>;
-  /** Facts saved with the profile's record. The node's own facts (`electrical.demand_facts`) win over these; `facts` wins over both. */
+  /** Facts saved with the profile's record. The node's own facts (`electrical.demand_facts`) win over these; `facts` wins over both. One the profile doesn't declare is noted. */
   readonly savedFacts?: Readonly<Record<string, number>>;
+}
+
+function unreadFacts(profile: DemandProfile, facts: Readonly<Record<string, number>> | undefined): string[] {
+  const declared = new Set((profile.facts ?? []).map((f) => f.name));
+  return Object.keys(facts ?? {}).filter((name) => !declared.has(name));
 }
 
 /**
@@ -193,6 +213,9 @@ export function profileElectricalRules(edition: NecEdition | NecEditionYear, pro
   if (profile.loadUnit.unit !== "VA" || out.unit !== "VA") {
     throw new DemandProfileError(`${profile.label} works in ${profile.loadUnit.unit}${out.unit === profile.loadUnit.unit ? "" : ` and gives ${out.unit}`}. An electrical panel's loads and its calculated load are in VA: choose a profile whose load unit is VA.`);
   }
+  // Left out in silence, a misspelled fact would leave a default or a saved value in its place.
+  const unread = unreadFacts(profile, options.facts);
+  if (unread.length > 0) throw new DemandProfileError(`${profile.label} doesn't read ${unread.join(", ")}. It reads ${(profile.facts ?? []).map((f) => f.name).join(", ") || "no facts"}.`);
   // This limit belongs to the compact panel inventory, which keeps the
   // largest loads of each class and the rest as their average. The evaluator
   // itself applies these rules exactly to individual loads.
@@ -241,7 +264,8 @@ function profileDemand(nec: NecEdition, profile: DemandProfile, input: DemandInp
   // Nearest wins: what the caller gave, then what the node says about itself, then what was saved with the profile.
   const declared = new Set((profile.facts ?? []).map((f) => f.name));
   const own = input.nodeFacts ? parseNodeDemandFacts(input.nodeFacts) : null;
-  const ownNotes: string[] = [];
+  // A note, not a refusal: a model that already holds one keeps its schedules.
+  const ownNotes = unreadFacts(profile, options.savedFacts).map((name) => `${name} is saved with ${profile.label}, which doesn't read it.`);
   const ownFacts: Record<string, number> = {};
   if (own) {
     // A fact the profile reads that can't be read would change the printed
