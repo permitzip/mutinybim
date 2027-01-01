@@ -2253,6 +2253,7 @@ describe("createShowcaseDemoModel", () => {
       "P-165",
       "P-167",
       "P-171",
+      "P-177",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3913,6 +3914,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["PASS", "FAIL", "NOT CHECKED", "D-RENO-B", "RS1", "RS2", "Uniclass 2015"]) expect(printed).toContain(drawingCaps(text));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g944-ids-check")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-177") {
+        // P-177 (#583): two short pipes referred to by their own ids, and their note.
+        expect(scene.primitives.length).toBeGreaterThan(20);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

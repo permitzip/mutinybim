@@ -72,7 +72,7 @@ import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
 import { CalcModelKey } from "./calc-model-key";
 import { applyConsequences, type ApplyConsequences } from "./consequences";
 import type { ScriptDefinition } from "./define";
-import { deterministicId, seededRandom, type RunSeed } from "./determinism";
+import { deterministicId, seededRandom, staleIdHint, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
   MAX_SCRIPT_COORDINATION_ACTIONS,
@@ -569,6 +569,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.seedRevision ?? input.slice.revision };
   const random = seededRandom(seed);
   let counter = 0;
+  /** The generated ids of this run, to tell them from one copied out of another preview. */
+  const madeIds = new Set<string>();
   // A shared-only script never runs on a slice that carries private notes, whichever host built it.
   if (definition.manifest.reads.sharedOnly === true && input.slice.includePrivateNotes === true) {
     throw new ScriptRunError("This script drafts from the shared view only (reads: { sharedOnly: true }), but its model slice included private notes. Nothing was run. Run it again where the host leaves private notes out.");
@@ -685,7 +687,9 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     id(prefix) {
       readsOnly("ctx.id");
-      return deterministicId(seed, counter++, prefix);
+      const id = deterministicId(seed, counter++, prefix);
+      madeIds.add(id);
+      return id;
     },
     random() {
       readsOnly("ctx.random");
@@ -1505,6 +1509,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     // The host renders the final preview, including any edits made after a crop was queued.
     for (const refresh of refreshCrops) refresh();
   } catch (err) {
+    if (err instanceof Error) {
+      const hint = staleIdHint(err.message, madeIds, [...Object.keys(initialModel.elements), ...Object.keys(working.elements)]);
+      if (hint) err.message = `${err.message.replace(/([^.!?])$/, "$1.")}${hint}`;
+    }
     throw withReports(err, reports);
   }
   const hasSubstantiveModelEdit = steps.some((s) => !GRAPH_ONLY_COMMAND_TYPES.has(s.type));

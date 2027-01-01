@@ -194,7 +194,11 @@ export interface RouteSpec {
    * Absent: auto-detected when starting from a pumped discharge or continuing a pumped run.
    */
   readonly pumped?: boolean;
-  /** New element ids start with this; absent: a fresh id from the run's seed (`ctx.id("run")`). */
+  /**
+   * New element ids start with this: pieces are `<id>-s1`, `-s2`, …. Give it when a later script or step refers to
+   * the route: it reads the same in every preview. Absent: an id from the run's seed (`ctx.id("run")`), which changes
+   * when the script, its values or the model's revision change.
+   */
   readonly id?: string;
 }
 

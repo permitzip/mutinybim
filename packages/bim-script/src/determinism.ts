@@ -21,6 +21,19 @@ export function deterministicId(seed: RunSeed, counter: number, prefix = "s"): s
   return `${prefix}-${sha256HexOf(canonicalJson([seed.scriptHash, seed.values, seed.revision, counter])).slice(0, 16)}`;
 }
 
+/** An id as `deterministicId` writes it: a prefix, then 16 hex digits. */
+const GENERATED_ID = /\b[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z_]+)*-[0-9a-f]{16}\b/g;
+
+/**
+ * What to add to a failed run's message when it names a generated id that this run neither made nor read, which is
+ * what an id copied from another preview looks like. "" otherwise.
+ */
+export function staleIdHint(message: string, made: ReadonlySet<string>, ids: readonly string[]): string {
+  const stale = (message.match(GENERATED_ID) ?? []).find((found) => !made.has(found) && !ids.some((id) => id === found || id.startsWith(`${found}-`)));
+  if (!stale) return "";
+  return ` ${stale} is a generated id this run didn't make or read. Generated ids change when the script, its values or the model's revision change, so one copied from another preview is not found. Give the route an id (routes.along with id: "supply" makes supply-s1), or read the saved model's ids.`;
+}
+
 /** A seeded generator (sfc32 over a SHA-256 of the seed): `next()` in [0, 1). */
 export function seededRandom(seed: RunSeed, stream = "random"): () => number {
   const h = sha256(utf8Bytes(canonicalJson([seed.scriptHash, seed.values, seed.revision, stream])));
