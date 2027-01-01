@@ -5481,6 +5481,7 @@ export interface FirePumpNfpa20Result {
   readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
   readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number; readonly pumpBoostAtOverloadPsi: number; readonly curveAnchorsOk: boolean; readonly curveConflicts: readonly string[];
   readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
   readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
   readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
