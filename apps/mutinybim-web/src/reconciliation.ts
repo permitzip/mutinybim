@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { reconciliationSelection } from "@permitzip/bim-script";
 import { agentOnBehalfOf } from "@permitzip/bim-sync";
-import { reconciliationBaselines, planReconciliation, projectModelForAudience, reconciliationImpact, type Actor } from "@permitzip/bim-kernel";
+import { reconciliationBaselines, planReconciliation, projectModelForAudience, reconciliationImpact, reconciliationImpactScope, type Actor } from "@permitzip/bim-kernel";
 import { stageReconciliation } from "@permitzip/bim-sync/import-land";
 import { forkOrigin } from "./fork-permissions";
 import type { Db } from "./db";
@@ -114,12 +114,13 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
       ? "The upstream relationship changed. Compare again." : null;
   };
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
-  const plan = planReconciliation(projectModelForAudience(main), source, request.choices, upstream ?? undefined);
+  const local = projectModelForAudience(main);
+  const plan = planReconciliation(local, source, request.choices, upstream ?? undefined);
   const tracked = upstream?.modelId ?? request.source;
   const revision = upstream?.revision ?? source.revision;
   const marker = (await db.reconciliationReviews.list(reader, destination)).get(tracked);
   const head = !upstream && request.revision === null ? source.revision : await readHead(models, tracked);
-  const sync = syncStatus(head, main.revision, marker, reconciliationBaselines(projectModelForAudience(main), [tracked]).get(tracked));
+  const sync = syncStatus(head, main.revision, marker, reconciliationBaselines(local, [tracked]).get(tracked));
   const markReviewed = async () => {
     if (!request.markReviewed || await recheck() ||
         !await db.reconciliationReviews.save(reader, destination, tracked, revision, main.revision))
@@ -137,19 +138,22 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
 
   const branches: string[] = [];
   const branchImpacts = [];
-  const checkBranches = plan.changes.length > 0 && !plan.missing.length;
-  let branchCheck = checkBranches ? "unavailable" : plan.missing.length ? "missing dependencies" : "no adoption";
+  const scope = reconciliationImpactScope(local, source, plan, request.choices);
+  const branchScope = { kind: scope.kind, objects: scope.objects, maxBranches: 12, sampleLimit: 20 };
+  const checkBranches = scope.objects > 0 && !plan.missing.length;
+  let branchCheck = checkBranches ? "unavailable" : plan.missing.length ? "missing dependencies"
+    : scope.kind === "mapped" ? "no mapped changes" : "no adoption";
   if (checkBranches && models.exportTargets) {
     const targets = await models.exportTargets(destination, reader);
     const open = targets.branches.filter(b => b.state === "open");
-    for (const branch of open.slice(0, 12)) {
+    for (const branch of open.slice(0, branchScope.maxBranches)) {
       const admitted = () => models.copyAdmission(destination, branch.modelId, reader, true);
       if (!await admitted()) continue;
       const other = await models.headFor(destination, branch.modelId);
       if (!other) continue;
       const projected = projectModelForAudience(other);
       const counts = new Map<string, number>();
-      const affected = reconciliationImpact(projected, plan.changes).flatMap(({ id, nearby }) => {
+      const affected = reconciliationImpact(projected, scope.changes).flatMap(({ id, nearby }) => {
         const kind = projected.elements[id]?.kind;
         if (!kind) return [];
         counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -161,14 +165,14 @@ async function prepareReconciliation(models: WebModels, db: Db, actor: Actor, de
       branches.push(branch.name + " · r" + other.revision + " · " + impacts);
       branchImpacts.push({ branchId: branch.branchId, name: branch.name, revision: other.revision,
         total: affected.length, nearby: affected.filter(hit => hit.nearby).length,
-        byKind: Object.fromEntries(counts), sample: affected.slice(0, 20), truncated: affected.length > 20 });
+        byKind: Object.fromEntries(counts), sample: affected.slice(0, branchScope.sampleLimit), truncated: affected.length > branchScope.sampleLimit });
     }
     branchCheck = branchImpacts.length === open.length ? "checked" : "partial";
-    if (open.length > 12) branches.push("Additional branches have not been checked.");
+    if (open.length > branchScope.maxBranches) branches.push("Additional branches have not been checked.");
   }
   if (await recheck()) throw Error("Access or Main changed. Compare again.");
   const review = { sync, upstream, canStage, revision: source.revision, destination: main.revision, rows: plan.rows, problems: plan.problems,
-    missing: plan.missing, removed: plan.removed, branches, branchCheck, branchImpacts, records: plan.writes.map(w => w.record) };
+    missing: plan.missing, removed: plan.removed, branches, branchScope, branchCheck, branchImpacts, records: plan.writes.map(w => w.record) };
   const creates = plan.writes.filter(w => !main.elements[w.elementId]).length;
   return { review, markReviewed, stage, role, connections: plan.add, changes: { creates, edits: plan.writes.length - creates, deletes: 0 } };
 }

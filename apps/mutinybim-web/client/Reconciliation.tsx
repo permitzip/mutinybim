@@ -19,7 +19,13 @@ const row = z.looseObject({
   candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), caution: words.optional(),
 })
 const record = z.custom<BimElement>(v => z.looseObject({ id: words, kind: words, version: z.number() }).safeParse(v).success)
+const impact = z.object({
+  branchId: words, total: z.number(), truncated: z.boolean(),
+  sample: z.array(z.object({ id: words, kind: words, nearby: z.boolean() })),
+})
 const preview = z.looseObject({ sync, upstream: z.object({ modelId: words, revision: z.number() }).nullish(), canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
+  branchScope: z.object({ kind: z.enum(['mapped', 'adopted']), objects: z.number(), maxBranches: z.number(), sampleLimit: z.number() }).optional(),
+  branchCheck: words.optional(), branchImpacts: z.array(impact).optional(),
   problems: z.array(words), removed: z.array(words), branches: z.array(words), records: z.array(record) })
 type Preview = z.infer<typeof preview>
 type Props = { destination: string; onComparison: (session: ReviewComparisonSession | null) => void; close: () => void }
@@ -198,7 +204,23 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
             {!!data.missing.length && <p>Resolve dependencies first · {data.missing.join(', ')}</p>}
             {!!data.removed.length && <p>Missing from this revision. Retained locally for review · {data.removed.join(', ')}</p>}
             {data.problems.map(p => <p key={p}>{p}</p>)}
-            {data.branches.map(b => <p key={b}>Recheck {b}</p>)}
+            {data.branchScope && data.branchScope.objects > 0 && <>
+              <p className="mt-2 font-medium">Engineering review · {data.branchScope.kind === 'mapped'
+                ? 'Previously matched updates, conflicts and removals' : 'Selected adoptions'} ({data.branchScope.objects})</p>
+              <p>Open branches checked · {data.branchImpacts?.length ?? 0} (limit {data.branchScope.maxBranches}).
+                {' '}Showing up to {data.branchScope.sampleLimit} affected IDs per branch.</p>
+              {data.branchCheck !== 'checked' && <p>Branch check incomplete · {data.branchCheck}. Review remaining branches separately.</p>}
+            </>}
+            {data.branches.map((b, i) => {
+              const hit = data.branchImpacts?.[i]
+              if (!hit?.total) return <p key={b}>Recheck {b}</p>
+              return <details key={hit.branchId}>
+                <summary className="cursor-pointer">Recheck {b} · {hit.sample.length} of {hit.total} shown{hit.truncated ? ' (sample)' : ''}</summary>
+                <ul className="pl-4">{hit.sample.map(object => <li key={object.id}>
+                  {object.kind} · {object.id} · {object.nearby ? 'nearby in plan' : 'linked by reference'}
+                </li>)}</ul>
+              </details>
+            })}
           </div>}
           <div className="flex flex-wrap gap-2">{canStage && <Input className="min-w-40 flex-1" aria-label="Branch name" value={name} onChange={e => setName(e.target.value)} />}
             <Button variant="outline" disabled={!valid} onClick={() => compare(data)}>Compare in model</Button>
