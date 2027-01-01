@@ -10,7 +10,8 @@ import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { parseCfsDesignation } from "../cfs/cfs-section";
 import { CUT_EPS_IN, cutClause, cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
-import { iJoistOutline, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
+import { holeRowStale } from "./hole-rules-from-catalog";
+import { holeRuleCatalogs, iJoistOutline, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
 
 /**
  * What the services cut out of a wood framing set: each pipe, duct, conduit,
@@ -385,6 +386,8 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
   // The clauses' own inches, or the model's millimetres.
   const say = units === "imperial" ? undefined : (inches: number) => words(inches * IN);
   const stated = options.holeRules ? { rules: options.holeRules, problems: [] } : readHoleRules(set);
+  const staleRows = new Map<string, string>();
+  for (const r of stated.rules) { const why = r.from && holeRowStale(elements, r.from); if (why) for (const label of r.members) staleRows.set(label, why); }
   const org = organizationOf({ elements, connections: [] });
   type Found = { readonly body: ServiceBody; readonly box: CutBox; readonly hit: NonNullable<ReturnType<typeof cutOf>> };
   const all: Found[] = [];
@@ -441,7 +444,7 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       }
       const shieldPlate = record.ok && box.kind !== "other" && body.pipe && base.edgeMm / IN < SHIELD_EDGE_IN - CUT_EPS_IN;
       if (box.kind === "engineered") {
-        const v = judgeEngineered({ label: box.size, product: box.engineered?.product ?? null, maker: box.engineered?.maker ?? null, depthMm: box.depth, lengthMm: box.length, bearingMm: box.engineered?.bearingMm ?? null, ...(box.span ? { pastSupport: true } : {}) }, cut, others, stated.rules, words, stated.problems);
+        const v = judgeEngineered({ label: box.size, product: box.engineered?.product ?? null, maker: box.engineered?.maker ?? null, depthMm: box.depth, lengthMm: box.length, bearingMm: box.engineered?.bearingMm ?? null, ...(box.span ? { pastSupport: true } : {}) }, cut, others, stated.rules, words, stated.problems, staleRows.get(box.size) ?? null);
         return { ...base, shieldPlate, status: v.status, clause: record.ok ? cutClause("engineered", box.roof) : "", why: v.why, ...(v.missing ? { missing: v.missing } : {}) };
       }
       if (!record.ok) return hit.shape === "severed" && box.kind !== "bottom_plate" && box.kind !== "top_plate"
@@ -472,5 +475,5 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
   }
   groups.sort((a, b) => RANK[b.status] - RANK[a.status] || (a.runId < b.runId ? -1 : 1));
   const kept = new Set(groups.map((g) => g.runId));
-  return { framingId: set.id, record, groups, folded: [...new Set(all.filter((f) => !kept.has(f.body.service.id)).map((f) => f.body.service.id))].sort(), saved, stale, dependsOn: [...dependsOn, ...codeRecordIds(elements, "irc")] };
+  return { framingId: set.id, record, groups, folded: [...new Set(all.filter((f) => !kept.has(f.body.service.id)).map((f) => f.body.service.id))].sort(), saved, stale, dependsOn: [...dependsOn, ...holeRuleCatalogs(stated.rules), ...codeRecordIds(elements, "irc")] };
 }

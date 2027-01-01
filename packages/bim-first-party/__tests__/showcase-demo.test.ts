@@ -1973,6 +1973,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-613",
       "FP-614",
       "FP-615",
+      "FP-616",
       "G-011",
       "G-012",
       "G-019",
@@ -2429,6 +2430,11 @@ describe("createShowcaseDemoModel", () => {
         for (const label of ["AS MODELED", "T606-A-type", "T606-B-type", "ex-fp606", "raises one type by 1 psi", "Study only"])
           expect(plan).toContain(drawingCaps(label));
         expect(plan).not.toContain(drawingCaps("Unknown"));
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-616") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["ex-fp606", "sys-fp602", "sys-fp601", "Solved", "Rows are never added"])
+          expect(plan).toContain(drawingCaps(label));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-607") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");

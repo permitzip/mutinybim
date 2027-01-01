@@ -212,6 +212,7 @@
     "not-fed",
     "open-validation-issue",
     "part-draws-nothing",
+    "part-formula-fails",
     "struct.beam_section_unresolved",
     "system-without-terminals",
     "title-field-not-printing",

@@ -1,4 +1,4 @@
-import { activeServiceRegistry, livePartType, serviceById, FormulaError, linkAdapterId, linkServing, paramValue, resolveConnectors, type ResolvedConnector, type BimElement, type PartInstance, type PartTypeElement, type ServiceLink, connectionTypeOf, partConnectionTypeName, type ConnectionTypeEntry } from "@permitzip/bim-kernel";
+import { activeServiceRegistry, livePartType, serviceById, FormulaError, linkAdapterId, linkServing, paramValue, resolveConnectors, type ResolvedConnector, type BimElement, type PartInstance, type PartTypeElement, type ServiceLink, connectionTypeOf, partConnectionTypeName, unlessFormulaFails, type ConnectionTypeEntry } from "@permitzip/bim-kernel";
 import { DISCONNECT_STOCK, DISCONNECT_VOLTAGES } from "../library/disconnect-stock";
 import { electricalFieldsOf } from "../catalog/connection-fields";
 import { DEFAULT_SUPPLY_STANDARD, supplyStandardOf, type SupplyStandard } from "../catalog/supply-standard";
@@ -558,7 +558,7 @@ export function electricalConnectorOf(elements: Elements, part: PartInstance, co
   if (ct) return { connector: c.id, voltage: electricalFieldsOf(ct).voltage, poles: ct.poles };
   const { volts: listed, phase } = ratingsListed(type, part, c.values?.[RATED_VOLTAGES_KEY]);
   if (phase !== undefined && (phase === 3) !== (c.poles === 3)) return null;
-  const voltage = c.voltage ?? num(type, part, "voltage") ?? (listed.length > 0 ? (listed[listed.length - 1] as number) : null);
+  const voltage = unlessFormulaFails(() => c.voltage ?? num(type, part, "voltage") ?? (listed.length > 0 ? (listed[listed.length - 1] as number) : null));
   if (voltage === null) return null;
   return demandOf(c.id, voltage, c.poles ?? 1, listed);
 }

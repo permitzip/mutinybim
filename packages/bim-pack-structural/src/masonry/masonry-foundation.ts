@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementsOfKind, levelOf, segmentSpansInOutline, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
-import { barSizeSchema as aciBarSchema, developmentLength, PHI_BEARING } from "../aci-concrete";
+import { barSizeSchema as aciBarSchema, developmentLength, PHI_BEARING, standardHookDevelopment } from "../aci-concrete";
 import { drawnFootingThicknessMm, footingPlanOutline, footingTopMm } from "../bodies";
 import { readFootingSteps } from "../footing-outline";
 import { overFooting } from "../stem-walls";
@@ -22,9 +22,7 @@ const cite = (c: MasonryCheck, clause: string): MasonryCheck => ({ ...c, clause:
 /** Development of a standard hook in tension, 25.4.3.1 with the factors of 25.4.3.2: uncoated bars to No. 11, no ties counted. `sideCoverIn`: clear, across the hook's plane. */
 export function hookDevelopmentIn(size: number, fyPsi: number, fcPsi: number, lambda: number, spacingIn: number, sideCoverIn: number): { readonly ldh: number; readonly psiR: number; readonly psiO: number; readonly psiC: number } {
   const db = rebarOf(size)?.diameterIn ?? Infinity;
-  const psiR = spacingIn >= 6 * db - 1e-9 ? 1 : 1.6, psiO = sideCoverIn >= 6 * db - 1e-9 ? 1 : 1.25, psiC = fcPsi < 6000 ? fcPsi / 15_000 + 0.6 : 1;
-  const raw = ((fyPsi * psiR * psiO * psiC) / (55 * lambda * Math.min(100, Math.sqrt(fcPsi)))) * db ** 1.5;
-  return { ldh: Math.max(raw, 8 * db, 6), psiR, psiO, psiC };
+  return standardHookDevelopment(db, fyPsi, fcPsi, lambda, spacingIn, sideCoverIn);
 }
 /** Development in compression, 25.4.9.2, with no confining ties counted. */
 export function compressionDevelopmentIn(size: number, fyPsi: number, fcPsi: number, lambda: number): number {

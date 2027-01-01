@@ -1,5 +1,5 @@
 import { convert, QUANTITY_BINDINGS } from "@permitzip/bim-units";
-import { livePartType, paramValue, partConnectionTypeLoad, resolveConnectors, connectionTypeOfLoadPoint, loadPointLabel, loadPointQuantities, runEndOf, resolveFitting, len3, sub3, isSourceNode, type RunGraphNode, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, type GasKind, type PipeDesign, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree } from "@permitzip/bim-kernel";
+import { livePartType, paramValue, partConnectionTypeLoad, resolveConnectors, unlessFormulaFails, connectionTypeOfLoadPoint, loadPointLabel, loadPointQuantities, runEndOf, resolveFitting, len3, sub3, isSourceNode, type RunGraphNode, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, type GasKind, type PipeDesign, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree } from "@permitzip/bim-kernel";
 import { REGULATOR_PARAMS } from "./families";
 import type { LoadPointElement, BimElement, ElementId, ModelState, PartInstance, MepSystem, PipeMaterial, RunFitting, RunSegment } from "@permitzip/bim-kernel";
 
@@ -205,8 +205,11 @@ export function isRegulatorPart(elements: Elements, part: PartInstance): boolean
 export function gasInputOf(elements: Elements, part: PartInstance, connectorId: string, design: PipeDesign): { mbh: number; found: boolean } {
   const type = livePartType(elements, part);
   if (!type) return { mbh: 0, found: false };
-  const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
-  if (c?.flow !== undefined) return { mbh: c.flow, found: true };
+  const c = resolveConnectors(type.definition, part.values, connectorId)[0];
+  const stated = unlessFormulaFails(() => c?.flow);
+  // The connector states an input that can't be worked out: not found, and nothing below stands in for it.
+  if (stated === null) return { mbh: 0, found: false };
+  if (stated !== undefined) return { mbh: stated, found: true };
   for (const k of ["input_mbh", "gas_input_mbh", "mbh"]) {
     const ownVal = part.values[k];
     if (typeof ownVal === "number" && Number.isFinite(ownVal)) return { mbh: ownVal, found: true };

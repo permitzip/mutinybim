@@ -26,7 +26,7 @@ export function takesIntake(c: Pick<ResolvedConnector, "domain" | "systemKind">)
 }
 
 /** The hood, louver or screen on each connector: the part's own choice, else the type's. */
-export function intakeOf(c: ResolvedConnector, choices: Readonly<Record<string, IntakeChoice>> | undefined): IntakeKind | null {
+export function intakeOf(c: Pick<ResolvedConnector, "id" | "intake">, choices: Readonly<Record<string, IntakeChoice>> | undefined): IntakeKind | null {
   const choice = choices?.[c.id];
   if (choice === "none") return null;
   return choice ?? c.intake ?? null;
