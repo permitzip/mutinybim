@@ -223,10 +223,10 @@ function scanLinkRead(c: ScanCloud): ScanLinkRead {
 
 /** The exact host sample in model mm. Keep a script's changes to its copy out of subsequent fits and cuts. */
 export function scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay {
+  if (spec) assertKnownOptions(spec, OVERLAY_OPTIONS, "building.scanOverlay");
   if (!spec || typeof spec.link !== "string" || !spec.link.trim()) {
     throw new ScriptRunError("building.scanOverlay requires a link id from building.scanLinks.");
   }
-  assertKnownOptions(spec, OVERLAY_OPTIONS, "building.scanOverlay");
   const cloud = cloudOf(ctx, spec.link);
   return { ...scanLinkRead(cloud), pointsMm: cloud.points.slice() };
 }

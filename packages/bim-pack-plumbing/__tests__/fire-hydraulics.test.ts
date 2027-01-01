@@ -174,7 +174,7 @@ describe("plumbing.fire_hydraulics engineering scenarios & edge cases", () => {
 
   it("fails closed on safety_margin_psi even when raw margin is slightly positive", () => {
     const base = runFireHydraulics(FIRE_HYDRAULICS_EXAMPLE).detail;
-    const tightMargin = base.supply.marginPsi + 1.0;
+    const tightMargin = base.supply.marginPsi + 1e-10;
     const res = runFireHydraulics({
       ...FIRE_HYDRAULICS_EXAMPLE,
       water_supply: { ...FIRE_HYDRAULICS_EXAMPLE.water_supply, safety_margin_psi: tightMargin },
@@ -423,6 +423,10 @@ describe("plumbing.fire_hydraulics short head figures", () => {
 describe("plumbing.fire_hydraulics fail-closed validation", () => {
   const runBad = (inputs: unknown) => registry.run({ calc: FIRE_HYDRAULICS_CALC_ID, inputs });
 
+  it("refuses missing water supply", () => {
+    expect(runBad({ ...FIRE_HYDRAULICS_EXAMPLE, water_supply: undefined }).ok).toBe(false);
+  });
+
   it("rejects residual_psi >= static_psi", () => {
     const r = runBad({
       ...FIRE_HYDRAULICS_EXAMPLE,
@@ -517,8 +521,31 @@ describe("plumbing.fire_hydraulics live calc sheet block", () => {
     expect(rendered.text).toContain("Section: Water Supply Margin Summary");
     expect(rendered.text).toContain("Feed Main FM-1");
     expect(rendered.text).toContain("Riser R-1");
+    expect(rendered.text).toContain("Supply Curve Q^1.85 | Tested to 500.0000 gpm (WITHIN TEST)");
     expect(rendered.text).toContain("Hydraulic Status | PASS");
     expect(rendered.text).toContain("NFPA 13 28.2.2.1");
+  });
+
+  it("never certifies a positive extrapolated margin, even just above tested flow", () => {
+    const flow = runFireHydraulics(FIRE_HYDRAULICS_EXAMPLE).detail.supply.totalFlowGpm;
+    const at = (test_flow_gpm: number) => ({
+      ...FIRE_HYDRAULICS_EXAMPLE,
+      water_supply: { static_psi: 80, residual_psi: 79, test_flow_gpm, source: "Synthetic" },
+    });
+    expect(runFireHydraulics(at(flow)).detail.supply).toMatchObject({ extrapolated: false, status: "PASS" });
+    const above = at(flow - 1e-10);
+    const run = runFireHydraulics(above);
+    expect(run.detail.supply.marginPsi).toBeGreaterThan(0);
+    expect(run.values.filter(v => v.key.endsWith("status")).map(v => v.value)).toEqual(["UNVERIFIED", "UNVERIFIED"]);
+    expect(run.steps.at(-2)?.detail).toContain("EXTRAPOLATED");
+    const metric: ModelState = { ...emptyModel(), settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" } };
+    const options = fireHydraulicsSheetOptions(above);
+    const placed = placeCalcSheet(metric, FIRE_HYDRAULICS_SHEET_ID, { options }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in placed) throw Error(placed.refused);
+    const { text } = renderCalcSheet(placed.spec, placed.evaluation);
+    expect(text).toMatch(/Supply Curve Q\^1.85 \| Tested to [0-9.]+ L\/min \(EXTRAPOLATED\)/);
+    expect(text).toContain("Hydraulic Status | UNVERIFIED");
+    expect(text).not.toContain("PASS");
   });
 
   it("refuses unknown options, missing payload, and malformed JSON fail-closed", () => {

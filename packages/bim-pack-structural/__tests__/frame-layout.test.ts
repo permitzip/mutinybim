@@ -20,7 +20,7 @@ const BEAM = pdf(WHOLE, /_beam_b1/);
 describe("the drawings of the small building", () => {
   it("leaves no main view smaller than its sheet and its other views allow", () => {
     const rows = WHOLE.report.drawings;
-    expect(rows).toHaveLength(26);
+    expect(rows).toHaveLength(25);
     expect(rows.filter((r) => r.layout.verdict === "undersized").map((r) => r.number)).toEqual([]);
   });
 

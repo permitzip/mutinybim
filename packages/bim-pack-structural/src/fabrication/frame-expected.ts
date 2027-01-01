@@ -2,6 +2,7 @@
 import type { ExpectedPiece } from "./checks";
 import type { BaseSpecification, FabricatorPreferences, PlateSpecification } from "./frame-request";
 import { footOf, topOf, type FootState, type JobMember, type JointState, type Vec3 } from "./frame-joints";
+import type { ExpectedLink } from "./frame-link";
 import { ringsApart } from "./section-contour";
 
 /**
@@ -46,14 +47,15 @@ const clear = (m: JobMember): number => m.section.flangeThickness + rootOf(m);
 export function expectedJoint(joint: JointState, beam: JobMember, support: JobMember, spec: PlateSpecification, shop: FabricatorPreferences): { readonly expected: ExpectedJoint } | { readonly problems: readonly string[] } {
   const problems: string[] = [], no = (bad: boolean, words: string) => { if (bad) problems.push(words); };
   no(spec.support !== joint.position, `its design is for a ${spec.support}, and this is a ${joint.position ?? "joint"}`);
-  const s = support.section, b = beam.section, web = spec.support !== "column_flange", face = web ? s.webThickness / 2 : s.depth / 2, coped = spec.cope === "top", tip = coped ? face : web ? s.flangeWidth / 2 : s.depth / 2, cutBack = tip + spec.beamEndGap;
+  const s = support.section, b = beam.section, wall = spec.support === "column_wall", web = spec.support !== "column_flange" && !wall, onWide = wall && Math.abs(joint.away[0] * support.axes.u[0] + joint.away[1] * support.axes.u[1]) > 0.5, face = web ? s.webThickness / 2 : onWide ? s.flangeWidth / 2 : s.depth / 2, coped = spec.cope === "top", tip = coped ? face : web ? s.flangeWidth / 2 : face, cutBack = tip + spec.beamEndGap;
   const top = joint.at[2], plateTop = top - spec.plateTopBelowBeamTop, plateFoot = plateTop - spec.plateHeight, bolts = face + spec.boltLineFromSupport;
   no(bolts - cutBack <= spec.holeDiameter / 2, `the bolts are ${web ? "not far enough past the support's flanges" : "too close to the support"}, so the holes run through the beam's end`);
   no(spec.plateTopBelowBeamTop < clear(beam) || spec.plateTopBelowBeamTop + spec.plateHeight > b.depth - clear(beam), `the plate runs into ${beam.id}'s flange, or the curve beside it`);
   no(spec.boltLength <= spec.plateThickness + b.webThickness, "boltLength is no longer than the steel it goes through");
   const reach = b.webThickness / 2 + spec.plateThickness + spec.weldSize;
   if (support.kind === "column") {
-    no(reach > (web ? s.depth / 2 - clear(support) : s.flangeWidth / 2), `the plate and its weld are wider than ${support.id}'s ${web ? "web between its flanges" : "flange"}`);
+    // A tube's wall is flat only between its corners.
+    no(reach > (web ? s.depth / 2 - clear(support) : wall ? (onWide ? s.depth : s.flangeWidth) / 2 - s.sizes.outside : s.flangeWidth / 2), `the plate and its weld are wider than ${support.id}'s ${web ? "web between its flanges" : wall ? "wall between its corners" : "flange"}`);
     no(plateTop > footOf(support)[2] + support.modelLength || plateFoot < footOf(support)[2], `the plate runs past the end of ${support.id}`);
   } else {
     const high = topOf(support), low = high - s.depth;
@@ -105,11 +107,11 @@ export function expectedBase(foot: FootState, column: JobMember, b: BaseSpecific
 }
 
 /** A member as it leaves the shop: cut back at each joint, with that joint's holes. */
-export function expectedMember(m: JobMember, joints: readonly ExpectedJoint[], bases: readonly ExpectedBase[] = []): ExpectedMember {
-  const own = m.kind === "beam" ? joints.filter((j) => j.beam === m.id) : [], cut = (end: string) => own.find((j) => j.key === `${m.id}:${end}`)?.cutBack ?? 0, under = m.kind === "column" ? bases.find((b) => b.column === m.id)?.cutBack ?? 0 : 0, startCut = m.kind === "beam" ? cut("start") : m.axes.x[2] > 0 ? under : 0, lengthMm = m.modelLength - under - cut("start") - cut("end");
-  const holes = own.flatMap((j) => j.beamHoles.map((h) => ({ h, diameter: j.spec.holeDiameter }))).map(({ h, diameter }) => { const d = [h[0] - m.origin[0], h[1] - m.origin[1], h[2] - m.origin[2]] as const, dot = (a: Vec3) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2]; return { x: dot(m.axes.x) - startCut, y: dot(m.axes.v) + m.section.depth / 2, diameter }; });
+export function expectedMember(m: JobMember, joints: readonly ExpectedJoint[], bases: readonly ExpectedBase[] = [], links: readonly ExpectedLink[] = []): ExpectedMember {
+  const own = m.kind === "beam" ? joints.filter((j) => j.beam === m.id) : [], cut = (end: string) => (own.find((j) => j.key === `${m.id}:${end}`)?.cutBack ?? 0) + links.reduce((n, l) => n + l.cutBacks.reduce((k, c) => k + (c.member === m.id && c.end === end ? c.by : 0), 0), 0), under = m.kind === "column" ? bases.find((b) => b.column === m.id)?.cutBack ?? 0 : 0, startCut = cut("start") + (m.axes.x[2] > 0 ? under : 0), lengthMm = m.modelLength - under - cut("start") - cut("end");
+  const holes = [...own.flatMap((j) => j.beamHoles.map((h) => ({ h, diameter: j.spec.holeDiameter, face: "web" as const }))), ...links.flatMap((l) => l.holes.flatMap((h) => (h.member === m.id ? [{ h: h.at, diameter: h.diameter, face: h.face }] : [])))].map(({ h, diameter, face }) => { const d = [h[0] - m.origin[0], h[1] - m.origin[1], h[2] - m.origin[2]] as const, dot = (a: Vec3) => d[0] * a[0] + d[1] * a[1] + d[2] * a[2]; return { x: dot(m.axes.x) - startCut, diameter, ...(face === "web" ? { y: dot(m.axes.v) + m.section.depth / 2 } : { y: dot(m.axes.u) + m.section.flangeWidth / 2, face }) }; });
   const copes = own.flatMap(({ spec: s, key }) => (s.cope === "top" ? [{ end: key.endsWith(":start") ? "start" as const : "end" as const, length: s.copeLength ?? 0, depth: s.copeDepth ?? 0, radius: s.copeRadius ?? 0 }] : []));
   return { member: m, startCut, weightKg: (m.section.massKgPerM * lengthMm) / 1000, piece: {
-    lengthMm, heightMm: m.section.depth, flangeMm: m.section.flangeWidth, flangeThicknessMm: m.section.flangeThickness, thicknessMm: m.section.webThickness, profile: m.section.kind, radiusMm: m.section.kind === "RHS" ? m.section.sizes.outside : rootOf(m), grade: m.grade, quantity: 1, holeMm: own[0]?.spec.holeDiameter ?? 0, holes, ...(copes.length ? { copes } : {}),
+    lengthMm, heightMm: m.section.depth, flangeMm: m.section.flangeWidth, flangeThicknessMm: m.section.flangeThickness, thicknessMm: m.section.webThickness, profile: m.section.kind, radiusMm: m.section.kind === "RHS" ? m.section.sizes.outside : rootOf(m), grade: m.grade, quantity: 1, holeMm: holes[0]?.diameter ?? 0, holes, ...(copes.length ? { copes } : {}),
   } };
 }

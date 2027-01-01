@@ -73,7 +73,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.outage` | What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why |
 | `electrical.planned_row_facts` | A planned part's circuit |
 | `electrical.raceway_cost` | Compare installed raceway costs with conduit takeoff, conductor adjustment and voltage drop |
-| `electrical.raceway_product` | Build a conduit body or sweep part definition from a drawing |
+| `electrical.raceway_product` | Build a conduit body, sweep, coupling or connector part definition from a drawing |
 | `electrical.rebalance_plan` | Phase moves that balance a panel |
 | `electrical.standby` | Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches |
 | `electrical.supply_path` | Positive modeled path from a named distribution source to selected loads; single-path radial connectivity only |
@@ -120,5 +120,6 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `struct.shear_plate_fabrication` | Structural: checks an experimental fabrication package, not for fabrication, for a beam with a single plate at each end |
 | `struct.steel_frame_fabrication` | Structural: lists the joints and column bases of a steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication |
 | `struct.steel_frame_issues` | Structural: lists the issues of a steel frame's fabrication files that the model keeps, with every drawing, member mark and file digest of each |
+| `struct.steel_frame_jobs` | Structural: lists the steel fabrication jobs a model keeps for its 3D fabrication view, and gives the edit that saves or removes one |
 | `structural.load_criteria` | Structural: project-level gravity load criteria by model level, including explicit floor/roof classification, source, unset values, and whether the criteria are applied |
 | `structural.serviceability` | Structural: policy-driven beam serviceability deflection evaluation against firm/project lookup_table (struct.deflection_limits), design_limit, code_of_record.structural, and explicit member criteria. Never ships copyrighted tables and distinguishes unavailable_library, missing_table, and invalid_table. |

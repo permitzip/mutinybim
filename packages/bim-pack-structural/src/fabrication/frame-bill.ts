@@ -3,7 +3,8 @@ import { printedName } from "./section-profile";
 import type { Check } from "./checks";
 import type { FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
-import { baseWeight, plateWeight, washerWeight, type ExpectedMember } from "./frame-expected";
+import type { ExpectedMember } from "./frame-expected";
+import { jobBolts, jobParts } from "./frame-parts";
 import { drawingWords, lettered, printedColumn, type PrintedColumn } from "./frame-page";
 
 /** The bill of materials and the title block of every sheet, read back from the PDFs and counted against the job. */
@@ -26,13 +27,12 @@ export function checkBills(sheets: readonly BilledSheet[], e: ExpectedJob, core:
   const { size, across, inches } = words, problems: string[] = [], weight = (kg: number) => kg * (inches ? 2.2046226218 : 1), markOf = new Map(core.marks.flatMap((m) => m.ids.map((id) => [id, m.mark] as const)));
   const steel = new Map<string, Material>(), add = (id: string, m: Omit<Material, "mark">) => steel.set(id, { mark: markOf.get(id) ?? "", ...m });
   for (const { member: m, piece, weightKg } of e.members) add(m.id, { profile: printedName(m.section), length: size(piece.lengthMm), grade: piece.grade, kg: weightKg });
-  const plate = (id: string, t: number, wide: number, long: number, grade: string, kg: number) => add(id, { profile: `PL${across(t)}x${across(wide)}`, length: across(long), grade, kg });
-  for (const { plateId, spec: s } of e.joints) plate(plateId, s.plateThickness, s.plateWidth, s.plateHeight, s.plateGrade, plateWeight(s));
-  for (const { plateId, washerIds, spec: s } of e.bases) { plate(plateId, s.plateThickness, s.plateWidth, s.plateLength, s.plateGrade, baseWeight(s)); for (const id of washerIds) plate(id, s.washerThickness, s.washerSize, s.washerSize, s.plateGrade, washerWeight(s)); }
-  const all = [...steel.values()], whole = (m: ExpectedMember) => [m.member.id, ...e.joints.filter((j) => j.support === m.member.id).map((j) => j.plateId), ...e.bases.filter((b) => b.column === m.member.id).map((b) => b.plateId)];
+  const parts = jobParts(e), bolts = jobBolts(e);
+  for (const { id, piece: p, section, weightKg: kg } of parts) add(id, section ? { profile: printedName(section), length: size(p.lengthMm), grade: p.grade, kg } : { profile: `PL${across(p.thicknessMm)}x${across(p.heightMm)}`, length: across(p.lengthMm), grade: p.grade, kg });
+  const all = [...steel.values()], whole = (m: ExpectedMember) => [m.member.id, ...parts.filter((p) => p.shipsOn === m.member.id).map((p) => p.id)];
   const madeOf = new Map(e.members.map((m) => [core.assemblies.find((a) => a.ids.includes(m.member.id))?.mark ?? "", whole(m).flatMap((id) => steel.get(id) ?? [])] as const)), kgOf = (list: readonly Material[]) => list.reduce((n, p) => n + p.kg, 0);
   const tally = <T>(list: readonly T[], key: (t: T) => string) => { const m = new Map<string, { readonly one: T; readonly n: number }>(); for (const t of list) m.set(key(t), { one: t, n: (m.get(key(t))?.n ?? 0) + 1 }); return [...m.values()]; };
-  const rods = tally(e.bases.flatMap(({ spec: s, rodLengthMm }) => [0, 1, 2, 3].map(() => ({ d: s.rodDiameter, length: rodLengthMm, grade: s.rodGrade }))), (r) => JSON.stringify(r)), fieldBolts = e.joints.reduce((n, j) => n + j.spec.boltRows, 0);
+  const rods = tally(e.bases.flatMap(({ spec: s, rodLengthMm }) => [0, 1, 2, 3].map(() => ({ d: s.rodDiameter, length: rodLengthMm, grade: s.rodGrade }))), (r) => JSON.stringify(r)), fieldBolts = bolts.filter((b) => !b.shop).length;
   // A rolled shape's own weight is a table figure, so it may be half a percent off. The sums on a sheet may not be.
   const same = (cell: string | undefined, kg: number) => Math.abs(Number(cell) - weight(kg)) < 0.0501 + weight(kg) / 200, seen = { pieces: 0, kg: 0, assemblies: 0, planBolts: 0, fieldBolts: 0 };
 
@@ -55,8 +55,8 @@ export function checkBills(sheets: readonly BilledSheet[], e: ExpectedJob, core:
       for (const { one, n } of tally(made, (m) => m.mark)) material(one, n);
       no(!same(total, kgOf(made)), `does not add up to ${weight(kgOf(made)).toFixed(1)}`);
       no(!c.text.includes(`ONE ASSEMBLY ${sheet.number}, ${times} REQUIRED`), `does not say ${times} are to be made`);
-      const id = core.assemblies.find((a) => a.mark === sheet.number)?.ids[0], through = e.joints.filter((j) => j.support === id);
-      for (const { one: j, n } of tally(through.flatMap((q) => q.beamHoles.map(() => q)), (q) => `${q.spec.boltDiameter}|${q.spec.boltLength}|${q.spec.boltGrade}`)) no(!listed([String(n), `BOLT Ø${size(j.spec.boltDiameter)}`, size(j.spec.boltLength), j.spec.boltGrade]), `does not list ${n} field bolts`);
+      const id = core.assemblies.find((a) => a.mark === sheet.number)?.ids[0], own = new Set(parts.filter((p) => p.shipsOn === id).map((p) => p.joint)), through = bolts.filter((b) => own.has(b.joint));
+      for (const { one: b, n } of tally(through, (q) => `${q.shop}|${q.diameter}|${q.length}|${q.grade}`)) no(!listed([String(n), `BOLT Ø${size(b.diameter)}`, size(b.length), b.grade]), `does not list ${n} ${b.shop ? "shop" : "field"} bolts`);
       for (const b of e.bases.filter((q) => q.column === id)) no(!listed(["4", `ANCHOR ROD Ø${size(b.spec.rodDiameter)}`, size(b.rodLengthMm), b.spec.rodGrade]), "does not list 4 anchor rods");
       seen.assemblies += Number(total) * times;
     } else if (sheet.kind === "plan" || sheet.kind === "elevation") {

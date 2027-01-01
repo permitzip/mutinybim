@@ -1,6 +1,9 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { existsSync } from "node:fs";
+import childProcess from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -197,6 +200,76 @@ describe("cdp-browser-driver: unit tests with mocked CDP transport (#3508)", () 
     expect(driver.getState().openTargetIds).toEqual(["target-main"]);
     expect(await driver.listLivePageTargets()).toHaveLength(1);
     await driver.close();
+  });
+
+  it("waits for the last profile writer after process exit, including on launch failure", async () => {
+    const child = new childProcess.ChildProcess();
+    const spawn = jest.spyOn(childProcess, "spawn").mockReturnValueOnce(child);
+    try {
+      const launch = launchHardenedCdpDriver({ allowedHosts: DEFAULT_ALLOW_LIST, executablePath: __filename });
+      const refusal = expect(launch).rejects.toThrow("Chromium exited before DevTools became ready");
+      const args = spawn.mock.calls[0]?.[1];
+      const flags: readonly string[] = Array.isArray(args) ? args : [];
+      const prefix = "--user-data-dir=";
+      const profile = flags.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
+      if (!profile) throw new Error("Missing temporary profile");
+      Object.defineProperty(child, "exitCode", { value: 1 });
+      child.emit("exit", 1, null);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      // A helper still has an inherited pipe and writes its last file after exit.
+      const presentAtExit = existsSync(profile);
+      if (presentAtExit) writeFileSync(path.join(profile, "Local State"), "{}");
+      child.emit("close", 1, null);
+      await refusal;
+      expect(presentAtExit).toBe(true);
+      expect(existsSync(profile)).toBe(false);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  it("leaves a caller-owned directory alone when close follows exit immediately", async () => {
+    const profile = mkdtempSync(path.join(tmpdir(), "cdp-test-"));
+    const child = new childProcess.ChildProcess();
+    const spawn = jest.spyOn(childProcess, "spawn").mockReturnValueOnce(child);
+    try {
+      const launch = launchHardenedCdpDriver({ allowedHosts: DEFAULT_ALLOW_LIST, executablePath: __filename, userDataDir: profile });
+      Object.defineProperty(child, "exitCode", { value: 1 });
+      child.emit("exit", 1, null);
+      child.emit("close", 1, null);
+      await expect(launch).rejects.toThrow("Chromium exited before DevTools became ready");
+      expect(existsSync(profile)).toBe(true);
+    } finally {
+      spawn.mockRestore();
+      rmSync(profile, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves an initial navigation refusal when profile cleanup also fails", async () => {
+    const transport = new MockCdpTransport();
+    const cleanup = jest.fn().mockRejectedValue(new Error("Profile still busy"));
+    await expect(createCdpBrowserDriver({
+      transport,
+      allowedHosts: DEFAULT_ALLOW_LIST,
+      initialUrl: "https://outside.invalid/",
+      onCloseCleanup: cleanup,
+    })).rejects.toMatchObject({
+      name: "BrowserDriverGuardError",
+      cause: expect.objectContaining({ message: "Browser cleanup failed." }),
+    });
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(transport.closed).toBe(true);
+  });
+
+  it("shares a single cleanup across concurrent and repeated closes", async () => {
+    const transport = new MockCdpTransport();
+    const cleanup = jest.fn().mockRejectedValue(new Error("Profile still busy"));
+    const driver = await createCdpBrowserDriver({ transport, allowedHosts: DEFAULT_ALLOW_LIST, onCloseCleanup: cleanup });
+    await Promise.all([driver.close(), driver.close()].map((p) => expect(p).rejects.toThrow("Browser cleanup failed.")));
+    await expect(driver.close()).rejects.toThrow("Browser cleanup failed.");
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(transport.sent.filter((c) => c.method === "Browser.close")).toHaveLength(1);
+    expect(transport.closed).toBe(true);
   });
 
   it("refuses any launch config weakening sandbox, certs, downloads, or using signed-in profiles", async () => {

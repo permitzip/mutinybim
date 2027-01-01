@@ -13,7 +13,7 @@ import { roundVec } from "../geometry";
 import { ELEMENT_ID_MAX_LENGTH, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import type { TrackedReader } from "../model";
 import { openingNameOf } from "../joins/hosted-openings";
-import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingArrangementProblem, openingHolesOverlap, openingHoleSpan, openingRunsPastTop, openingStationInWall, openingsCombine, openingWallFit, profileCovers, OPENING_VOID_ROW } from "../hosting/rows";
+import { OPENING_SILL_KEY, hostLineOf, openingCutValuesProblem, openingHoleProblem, openingArrangementProblem, openingHolesOverlap, openingHoleSpan, openingRunsPastTop, openingStationInWall, openingsCombine, openingWallFit, profileCovers, OPENING_VOID_ROW } from "../hosting/rows";
 import { voidAboveWallTop } from "../hosting/voids";
 import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
@@ -926,8 +926,7 @@ function createHosted(d: Draft, c: CreateHosted): string {
   // The hole around it, when the values give one: a length of 0 or more on each side, inside the wall.
   const cutWhy = openingCutValuesProblem(what, values);
   if (cutWhy) refuse("invalid_value", cutWhy, [host.id]);
-  const cut = openingCutOf(source, d.working);
-  const hole = { a: s - width / 2 - cut.start, b: s + width / 2 + cut.end, lo: newLo - cut.below, hi: newLo + height + cut.above };
+  const hole = openingHoleSpan({ ...source, width, height, offset: s }, d.working, { sillMm: newLo });
   const holeWhy = openingHoleProblem(what, hole, len, units);
   if (holeWhy) refuse("invalid_value", holeWhy, [host.id]);
   const eid = fresh(d, c.elementId);
