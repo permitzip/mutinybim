@@ -298,8 +298,10 @@ function limitsOf(stored: unknown): Limits | undefined {
 function leastAreaOf(stored: readonly unknown[]): number {
   const limits = limitsOf(stored);
   if (!limits) return 0;
-  // With square corners and more than four sides, it may have been an inside corner. That takes at most a square triangle away.
-  const [a, b] = limits.side, inside = stored.length > 4 ? ((a.x - b.x) ** 2 + (a.y - b.y) ** 2) / 4 : 0;
+  // It may have been an inside corner, which takes a triangle away from what is left, no deeper than that is. A plan of four sides with a square corner opposite is taken for a rectangle.
+  const [a, b] = limits.side, [beyond] = limits.lines;
+  const deepest = Math.max(0, ...limits.left.outline.map((p) => -(beyond?.(p) ?? 0)));
+  const inside = limits.lines.length > 1 ? 0 : (Math.hypot(a.x - b.x, a.y - b.y) * deepest) / 2;
   return Math.max(0, areaOf(limits.left.pieces) - inside - areaNoise(limits.left.outline));
 }
 
@@ -407,6 +409,8 @@ export interface FloorInDoubt {
   readonly maybe: "roof" | "pad" | "floor";
   /** The damaged slabs, rooms and spaces that hide it. */
   readonly because: readonly (Slab | Room | Space)[];
+  /** For a possible pad: the damaged slabs of which it needs one that is large enough. Absent when a sound slab serves as well. */
+  readonly hosts?: readonly Slab[];
 }
 
 export interface BuildingSlabs {
@@ -885,17 +889,17 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     return [...because, ...over.filter((slab) => readOr(() => coveredBy(s, (el) => el === slab), true))];
   };
   /** The damaged records that hide whether `s` is a pad. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
-  const mayPad = (s: Floor): (Slab | Room | Space)[] => {
+  const mayPad = (s: Floor): { readonly of: readonly Slab[]; readonly shownBy: readonly (Room | Space)[] } => {
     const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM, noise = areaNoise(s.outline);
-    return [
-      ...lost.filter((o) => {
+    return {
+      of: lost.filter((o) => {
         const edge = toNeighbour(adjoinable(s.outline, o.slab.outline));
         // The slab is no higher than what shows its use allows, and so no larger than its slope lets it be there.
         return edge && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
           && s.areaMm2 - noise <= (o.top.largestMm2(Math.min(highest, use.toMm)) + noise) * PAD_SHARE);
       }).map((o) => o.slab),
-      ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
-    ];
+      shownBy: slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
+    };
   };
   /** The least area `s` can have had, if it is a floor however large it was: nothing is low enough to make it a roof deck, or large enough to make it a pad. */
   const leastFloor = (s: Floor): number => {
@@ -921,9 +925,14 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     if (!hidden || s.damaged || (used.has(s) && shownBy.length === 0)) continue;
     const isUsed = (o: Floor): boolean => isUsedWithout(o, s);
     const roof = [...(shownBy.length > 0 && readOr(() => isRoof(s, isUsed), false) ? shownBy : []), ...mayRoof(s)];
-    const because = roof.length > 0 || pad ? roof : [...(shownBy.length > 0 && isPad(s, isUsed) ? shownBy : []), ...mayPad(s)];
-    if (because.length > 0) inDoubt.push({ slab: s.slab, maybe: roof.length > 0 ? "roof" : "pad", because: [...new Set([...shownBy, ...because])] });
-    else if (pad) {
+    if (roof.length > 0) inDoubt.push({ slab: s.slab, maybe: "roof", because: [...new Set([...shownBy, ...roof])] });
+    else if (!pad) {
+      // The slabs it would be a pad of if it isn't in use itself, and those it may be a pad of.
+      const now = shownBy.length > 0 ? slabs.filter((o) => isPad(s, (other) => other === o && isUsed(o))) : [], may = mayPad(s);
+      if (now.length + may.of.length + may.shownBy.length === 0) continue;
+      const isServed = may.shownBy.length > 0 || now.some((o) => !o.damaged);
+      inDoubt.push({ slab: s.slab, maybe: "pad", because: [...new Set([...shownBy, ...may.of, ...may.shownBy])], ...(isServed ? {} : { hosts: [...new Set([...may.of, ...now.map((o) => o.slab)])] }) });
+    } else {
       const floor = [...mayBeOn(s), ...mayNotPad(s)];
       if (floor.length > 0) inDoubt.push({ slab: s.slab, maybe: "floor", because: [...new Set(floor)] });
     }

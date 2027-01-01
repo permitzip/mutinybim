@@ -45,8 +45,8 @@ const SQMM_PER_SQFT = MM_PER_FT * MM_PER_FT;
 const SQFT_PER_ACRE = 43_560;
 /** A slab no larger than this isn't counted as a floor. A pad of any size is counted. */
 const MIN_FLOOR_SQFT = 1;
-/** How many slabs in doubt are tried both ways. More would take too long. */
-const MAX_TRIED = 12;
+/** How many ways to sort the slabs in doubt are tried. More would take too long. */
+const MAX_TRIED = 4_096;
 
 // ── Citations ────────────────────────────────────────────────────────────────
 
@@ -366,6 +366,38 @@ interface Movable {
   readonly areaSqFt: number;
   readonly isPad: boolean;
 }
+interface HostedPad {
+  readonly areaSqFt: number;
+  /** How far off that can be from rounding. */
+  readonly noiseSqFt: number;
+  readonly hosts: readonly Slab[];
+}
+/**
+ * The most floor area that goes when pads like these aren't floors. Each needs one of its damaged slabs, which is then a floor
+ * at least four times its size. So they only take area away if they are more than that together, and each slab counts once.
+ */
+function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => number): number {
+  const hosts = [...new Set(pads.flatMap((p) => p.hosts))].map((host) => ({ leastSqFt: leastOf(host), pads: pads.filter((p) => p.hosts.includes(host)) }));
+  /** What goes when a slab of just the size that `largest` needs takes every pad it can, but for those that went before. */
+  const over = ({ leastSqFt, pads: own }: (typeof hosts)[number], largest: HostedPad, gone: ReadonlySet<HostedPad>): { readonly taken: readonly HostedPad[]; readonly sqFt: number } => {
+    const taken = own.filter((p) => p.areaSqFt <= largest.areaSqFt && !gone.has(p));
+    return { taken, sqFt: taken.reduce((sum, p) => sum + p.areaSqFt, 0) - Math.max(0, (largest.areaSqFt - largest.noiseSqFt) / PAD_SHARE - leastSqFt) };
+  };
+  let tries = 0;
+  const search = (at: number, gone: ReadonlySet<HostedPad>): number => {
+    const host = hosts[at];
+    if (!host || ++tries > MAX_TRIED) return 0;
+    const sizes = host.pads.filter((p, i, all) => all.findIndex((q) => q.areaSqFt === p.areaSqFt) === i);
+    return Math.max(search(at + 1, gone), ...sizes.map((largest) => {
+      const { taken, sqFt } = over(host, largest, gone);
+      return sqFt > 0 ? sqFt + search(at + 1, new Set([...gone, ...taken])) : 0;
+    }));
+  };
+  const most = search(0, new Set());
+  // Too many to try: each slab on its own can't take more than this.
+  return tries <= MAX_TRIED ? most : hosts.reduce((sum, host) => sum + Math.max(0, ...host.pads.map((largest) => over(host, largest, new Set()).sqFt)), 0);
+}
+
 interface GroundCover {
   readonly floorSqFt: number;
   readonly padSqFt: number;
@@ -388,19 +420,28 @@ function mostOverSqFt(cover: GroundCover, roofs: readonly Movable[], movable: re
   const buildingOf = (floors: number): number => (isAny(floors) ? floors + cover.leastLostSqFt : roofs.length > 0 ? cover.leastLostSqFt : cover.roomSqFt);
   // A sum just at a half can be rounded either way.
   const rounded = (floors: number, pads: number): number => round(Math.max(0, buildingOf(floors) - 1e-6), 1) + round(Math.max(0, pads - 1e-6), 1);
-  // Too many to try: two roundings, each up to 0.05 either way, and every tiny pad.
-  if (movable.length > MAX_TRIED) {
+  // Slabs of one size are alike, so only how many of them go matters.
+  const sizes = new Map<string, { readonly each: Movable; count: number }>();
+  for (const each of movable) {
+    const key = `${each.isPad} ${each.areaSqFt.toFixed(6)}`, size = sizes.get(key) ?? { each, count: 0 };
+    size.count++;
+    sizes.set(key, size);
+  }
+  const ways = [...sizes.values()].reduce((product, { count }) => product * (count + 1), 1);
+  if (ways > MAX_TRIED) {
+    // The sum stays, but for tiny pads, and each of the two can round down by 0.05.
     const tiny = movable.reduce((sum, m) => (m.isPad && m.areaSqFt <= MIN_FLOOR_SQFT ? sum + m.areaSqFt : sum), 0);
-    return Math.max(0, now - rounded(withoutFloors, withoutPads) + 0.2 + tiny);
+    return Math.max(0, now - Math.min(buildingOf(withoutFloors), Math.max(0, withoutFloors) + cover.leastLostSqFt) - withoutPads + 0.1 + tiny + 1e-6);
   }
   let least = now;
-  for (let chosen = 0; chosen < 2 ** movable.length; chosen++) {
-    let floors = withoutFloors, pads = withoutPads;
-    movable.forEach(({ areaSqFt, isPad }, i) => {
-      if (!((chosen >> i) & 1)) return;
-      floors += !isPad ? -areaSqFt : areaSqFt > MIN_FLOOR_SQFT ? areaSqFt : 0;
-      pads += isPad ? -areaSqFt : areaSqFt;
-    });
+  for (let way = 0; way < ways; way++) {
+    let floors = withoutFloors, pads = withoutPads, rest = way;
+    for (const { each: { areaSqFt, isPad }, count } of sizes.values()) {
+      const gone = (rest % (count + 1)) * areaSqFt;
+      rest = Math.floor(rest / (count + 1));
+      floors += !isPad ? -gone : areaSqFt > MIN_FLOOR_SQFT ? gone : 0;
+      pads += isPad ? -gone : gone;
+    }
     least = Math.min(least, rounded(floors, pads));
   }
   return now - least;
@@ -624,21 +665,13 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const sumOf = (of: readonly FloorInDoubt[]): number => of.reduce((sum, d) => sum + areaOf(d), 0);
   /** A slab that will add its own area once repaired. Any other damaged record adds none. */
   const addsArea = (el: BimElement): el is Slab => el.kind === "slab" && !inMassingStudy(model.elements, el);
-  const isAllGone = ({ maybe, because }: FloorInDoubt): boolean => maybe === "roof" || !because.every(addsArea);
-  const servedBy = doubtful.filter((d) => !isAllGone(d));
-  // A damaged slab counts itself and is at least four times each of its pads, so they only add area if they are more than that together.
-  const padsOver = (cause: Slab): number => {
-    const padsOf = servedBy.filter(({ because }) => because.some((el) => el === cause)), least = leastSqFtOf(cause);
-    return Math.max(0, ...padsOf.map((largest) => {
-      const noise = areaNoise(largest.slab.outline) / SQMM_PER_SQFT / PAD_SHARE;
-      return sumOf(padsOf.filter((pad) => areaOf(pad) <= areaOf(largest))) - Math.max(0, areaOf(largest) / PAD_SHARE - least) + noise;
-    }));
-  };
-  const floorsOverSqFt = sumOf(doubtful.filter(isAllGone)) + [...new Set(servedBy.flatMap(({ because }) => because.filter(addsArea)))].reduce((sum, cause) => sum + padsOver(cause), 0);
+  /** One that can leave the floor area with nothing put in its place. */
+  const isAllGone = ({ maybe, hosts }: FloorInDoubt): boolean => maybe === "roof" || !hosts?.every(addsArea);
+  const floorsOverSqFt = sumOf(doubtful.filter(isAllGone)) + mostPadsOver(doubtful.filter((d) => !isAllGone(d)).map((d) => ({ areaSqFt: areaOf(d), noiseSqFt: areaNoise(d.slab.outline) / SQMM_PER_SQFT, hosts: d.hosts ?? [] })), leastSqFtOf);
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
   // A damaged slab on the ground adds more to the ground cover once repaired than rounding takes away.
   const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)))
-    .map(({ slab, maybe, because }) => ({ slab, maybe, because: because.filter((el) => !addsArea(el) || !readOr(() => isOnGround(el), false)) })).filter(({ because }) => because.length > 0);
+    .map(({ slab, maybe, because, hosts }) => ({ slab, maybe, because: because.filter((el) => !addsArea(el) || !readOr(() => isOnGround(el), false)), hosts })).filter(({ because, hosts }) => because.length > 0 && !hosts?.every((el) => addsArea(el) && readOr(() => isOnGround(el), false)));
   const movable = (of: readonly FloorInDoubt[]): Movable[] => of.map((d) => ({ areaSqFt: areaOf(d), isPad: countedPads.has(d.slab) }));
   const cover: GroundCover = { floorSqFt: groundSlabSqFt, padSqFt, roomSqFt: roomGroundSqFt, leastLostSqFt: leastLostGroundSqFt };
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {

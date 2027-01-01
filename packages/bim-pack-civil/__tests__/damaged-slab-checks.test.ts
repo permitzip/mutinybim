@@ -1264,6 +1264,47 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(found(16.1 / 450)).not.toContain("FAR");
   });
 
+  it("takes each of six pads away once when either of two damaged slabs may have served them", () => {
+    const halves = [slab("low", [0, 0], [2_000, 4_000]), slab("other", [2_000, 0], [4_000, 4_000])];
+    const lot = damagedAs(damagedAs(smallLot(...halves, room("rm", [500, 500], [3_500, 3_500]), ...AROUND), "low", "an empty list"), "other", "an empty list");
+    const found = (maxFar: number) => outcome(withLimits(lot, { [P.maxFar]: maxFar }), false).found;
+    expect(found(15.9 / 450)).toContain("FAR");
+    expect(found(16.1 / 450)).not.toContain("FAR");
+  });
+
+  const plan = (...points: readonly Pt[]): Vec2[] => points.map(([x, y]) => ({ x, y }));
+  const roomAs = (model: ModelState, outline: unknown): ModelState => {
+    const { rm } = model.elements;
+    return { ...model, elements: { ...model.elements, rm: { ...rm, outline } as unknown as NonNullable<typeof rm> } };
+  };
+  it("counts the slab that a landing needs when the room beside it is damaged too", () => {
+    // The 4 m2 landing in the recess is a floor, or it has a slab of at least 16 m2 beside it. The wing is 44 m2.
+    const ell = plan([0, 0], [8_000, 0], [8_000, 4_000], [4_000, 4_000], [4_000, 8_000], [0, 8_000]);
+    const lot = smallLot(slab("low", [0, 0], [8_000, 8_000]), room("rm", [0, 0], [8_000, 8_000]), slab("landing", [4_100, 4_100], [6_100, 6_100]), slab("wing", [12_000, 0], [23_000, 4_000]));
+    const lost = roomAs(bothStoredAs(lot, "low", []), ell.map((p, i) => (i === 3 ? {} : p)));
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe, d.because.length > 1, d.hosts?.length])).toEqual([["landing", "pad", true, 1]]);
+    const found = (maxFar: number) => outcome(withLimits(lost, { [P.maxFar]: maxFar }), false).found;
+    expect(found(47.9 / 450)).toContain("FAR");
+    expect(found(48.1 / 450)).not.toContain("FAR");
+  });
+
+  it("allows for an angled recess in what is left of a damaged slab", () => {
+    const outline = plan([0, 0], [10_000, 0], [10_000, 8_500], [8_000, 9_000], [8_000, 6_000], [6_000, 6_000], [5_000, 2_000], [4_000, 6_000], [0, 6_000]);
+    const sound = bothStoredAs(smallLot(slab("low", [0, 0], [10_000, 9_000], { offsetMm: -1_000 }), slab("deck", [2_500, -1_000], [11_000, 9_000], { offsetMm: 1_000 }), room("rm", [500, 500], [2_000, 5_000])), "low", outline);
+    const lot = withLimits(roomAs(sound, plan([500, 500], [2_000, 500], [2_000, 5_000])), { [P.maxFar]: 0.14, [P.maxImperviousPct]: 17.25, [P.minOpenSpacePct]: 82.75 });
+    expect(outcome(lot, false).found).toBe("");
+    const lost = roomAs(bothStoredAs(lot, "low", outline.map((p, i) => (i === 6 ? {} : p))), [{ x: 500, y: 500 }, { x: 2_000, y: 500 }, {}]);
+    expect(outcome(lost, false).found).not.toMatch(/FAR|impervious|open space/);
+  });
+
+  it("finds no rounding between the building and thirteen pads that are whole square feet", () => {
+    const ft = 304.8, pads = Array.from({ length: 13 }, (_, i) => slab(`pad${i}`, [5 * i * ft, -5 * ft], [(5 * i + 5) * ft, 0]));
+    const lot = withLimits(withBounds(smallLot(slab("low", [0, 0], [65 * ft, 20 * ft]), room("rm", [500, 500], [60 * ft, 18 * ft]), ...pads), "lot", box([-10 * ft, -10 * ft], [89.996 * ft, 40 * ft])), { [P.maxImperviousPct]: 32.5, [P.minOpenSpacePct]: 67.5 });
+    const lost = roomAs(lot, [{ x: 500, y: 500 }, {}, {}, {}]);
+    expect(buildingSlabs(lost).inDoubt).toHaveLength(13);
+    expect(outcome(lost, false).found).toMatch(/impervious, open space/);
+  });
+
   it("keeps the failure of a shed beside six pads that may not be floors", () => {
     const lot = damagedAs(smallLot(slab("low", [0, 0], [4_000, 4_000]), room("rm", [500, 500], [3_500, 3_500]), ...AROUND, slab("shed", [4_200, 4_200], [14_200, 9_200])), "low", "one corner lost");
     expect(outcome(withLimits(lot, { [P.maxFar]: 0.1 }), false).found).toContain("FAR");
@@ -1307,14 +1348,14 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(least(more).leastMm2?.size).toBe(0);
   });
 
-  it("allows for a lost inside corner in the area that is left", () => {
-    const ring = [[0, 0], [10_000, 0], [10_000, 4_000], [4_000, 4_000], [4_000, 9_000], [0, 9_000]].map(([x, y]) => ({ x, y }) as Vec2);
-    const lot = smallLot(slab("low", [0, 0], [10_000, 9_000]), slab("deck", [9_000, 7_000], [15_000, 9_900], { offsetMm: 4_000 }));
-    const lost = bothStoredAs(lot, "low", ring.map((p, i) => (i === 3 ? {} : p)));
-    const least = [...(buildingSlabs(lost).leastMm2?.values() ?? [])];
-    expect(buildingSlabs(lost).inDoubt?.map((d) => d.slab.id)).toEqual(["deck"]);
-    expect(least).toHaveLength(1);
-    expect(least[0]).toBeLessThanOrEqual(60_000_000);
+  it.each<[string, readonly Pt[], number, number]>([
+    ["an L", [[0, 0], [10_000, 0], [10_000, 4_000], [4_000, 4_000], [4_000, 9_000], [0, 9_000]], 3, 60],
+    ["a notch that leaves square corners", [[0, 0], [4_000, 0], [4_000, 8_000], [1_000, 1_000], [0, 8_000]], 3, 18],
+  ])("counts no more than the slab was when it lost the inside corner of %s", (_, points, at, areaM2) => {
+    const lot = smallLot(slab("low", [0, 0], [10_000, 9_000], { offsetMm: -1_000 }), slab("deck", [-500, 7_500], [500, 9_900], { offsetMm: 4_000 }), slab("far", [9_000, 7_000], [15_000, 9_900], { offsetMm: 4_000 }));
+    const lost = bothStoredAs(lot, "low", plan(...points).map((p, i) => (i === at ? {} : p)));
+    expect(buildingSlabs(lost).inDoubt?.length).toBeGreaterThan(0);
+    for (const least of buildingSlabs(lost).leastMm2?.values() ?? []) expect(least).toBeLessThanOrEqual(areaM2 * 1e6);
   });
 
   it.each([0, 500_000_000])("leaves the floor area open when neither the slab below nor its space has a corner left, %i mm east", (x) => {
