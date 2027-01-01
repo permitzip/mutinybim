@@ -45,6 +45,7 @@ test("refuse stale, unpaired, shifted, ambiguous and incomplete comparisons",()=
     f=>f.snapshot.fingerprint="changed", f=>f.data.startMinute++,
     f=>f.result.steps[1].air.start++, f=>f.result.steps[0].envelope.index++,
     f=>f.result.steps[1].air.occupied[0].positionM[2]++,
+    f=>f.result.steps[1].air.occupied.push({...f.result.steps[1].air.occupied[0],airK:305}),
     f=>f.snapshot.occupied.push({id:"near",localM:[1,2,1.0000001]}),
     f=>f.data.probes.push(f.data.probes[0]), f=>f.data.probes[0].localM[1]+=0.01,
     f=>f.data.probes[0].readings.pop(), f=>f.data.probes[0].readings[0].endS=120,
@@ -69,4 +70,10 @@ test("paired errors preserve signed flow, reject missing channels and never repo
   for (const args of [[[],[],1],[[1],[],1],[[1],[null],1],[[1],[0],Infinity],[[1e250],[0],1]]) {
     assert.throws(()=>pairedErrors(...args));
   }
+});
+
+test("instrument bounds include both decimal endpoints without hiding real excursions",()=>{
+  const report = pairedErrors([295.1,294.9,295.100001,294.899999],[295,295,295,295],0.1);
+  assert.equal(report.outside,2);
+  assert.equal(pairedErrors([0.3,0.300000001],[0.2,0.2],0.1).outside,1);
 });

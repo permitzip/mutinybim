@@ -40,7 +40,9 @@ export function pairedErrors(predicted,measured,uncertainty) {
     absolute += Math.abs(error);
     squared += error*error;
     peak = Math.max(peak,Math.abs(error));
-    if (bounded && Math.abs(error)>uncertainty) outside++;
+    // Subtraction in kelvin can put an exact decimal endpoint just outside
+    // the instrument band. Bound roundoff at the scale of the two readings.
+    if (bounded && Math.abs(error)-uncertainty>Number.EPSILON*Math.max(Math.abs(predicted[i]),Math.abs(measured[i]))) outside++;
   }
   if (!Number.isFinite(squared)) throw Error("Check measurement units.");
   return {count,bias:sum/count,mae:absolute/count,rmse:Math.sqrt(squared/count),peak,...(bounded && {uncertainty,outside})};
@@ -79,8 +81,10 @@ export function compareRoomObservations(job,currentSnapshot,data) {
     used.add(point.id);
     const positionM = point.localM.map((v,d)=>v+originM[d]);
     const samples = steps.map(({air})=>{
-      const sample = air.occupied.find(p=>p.id===point.id);
-      if (!sample || !same(positionM,sample.positionM)) throw Error("A reviewed probe moved or is missing.");
+      const matchesAtStep = air.occupied.filter(p=>p.id===point.id);
+      if (matchesAtStep.length!==1) throw Error("A reviewed probe is missing or duplicated.");
+      const [sample] = matchesAtStep;
+      if (!same(positionM,sample.positionM)) throw Error("A reviewed probe moved or is missing.");
       return sample;
     });
     // The cell-centre offset is useful when assessing a steep local gradient.
