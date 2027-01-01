@@ -75,3 +75,7 @@ For an adoption preview use `"includeDependencies":true` with your choices. The 
 ### Compare a retained fork to its original
 
 When the destination is your own verified fork of the source, the host compares its original r0 snapshot with both current models. Inherited matches use the upstream revision on the fork receipt. Explicit decisions on Main take priority. An inherited match can show changes on both sides before anyone has accepted an update. The editor labels those unchanged objects **inherited**. BIM Script returns `forkBase` and marks the rows with `inherited: true`. Deleted or replaced targets require resolution. A missing original snapshot cannot serve as a baseline. An unrelated model with identical IDs never gains that history.
+
+A verified destination fork appears in reconciliation updates while the original editor share stays live. With no personal review, the upstream count starts at the newer of the original pin and the most recent acceptance. The local count starts at r0. Stopping personal tracking leaves the original receipt in **My models** intact.
+
+Connections can change while both endpoint records stay the same. Review rows with a route warning separately. The planner compares endpoint signatures in each model and leaves unsafe disconnections and rerouting for human resolution. When a connection predates recorded signatures, confirm its endpoints manually.

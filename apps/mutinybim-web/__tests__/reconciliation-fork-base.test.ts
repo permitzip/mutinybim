@@ -15,7 +15,7 @@ test("an authorized destination fork compares against its own r0, only while the
   const db = openDb(":memory:");
   const models = new ModelStore(dir, undefined, undefined, db);
   const creator = new ModelCreator(db, dir);
-  const { prepare } = hostedReconciliation(models, db, () => true);
+  const { prepare, updates } = hostedReconciliation(models, db, () => true);
   const actor = { id: "engineer", kind: "human" as const, name: "Engineer" };
   const source = "m-source";
   const edit = async (id: string, command: Command) => {
@@ -43,6 +43,11 @@ test("an authorized destination fork compares against its own r0, only while the
     await edit(source, { type: "update_level", levelId: "roof", elevationMm: 5300 });
     const permission = async () => reconciliationRole((await db.accessTo(actor.id, source))?.access,
       (await db.accessTo(actor.id, destination))?.access);
+    const status = () => updates(actor.id, destination, async id => (await db.accessTo(actor.id, id))?.access ?? null);
+    expect(await status()).toMatchObject({ sources: [{ id: source, sync: { forkRevision: 1, upstreamRevisions: 1,
+      localRevisions: 1, reviewed: null, accepted: null } }] });
+    expect(await db.reconciliationReviews.unlink(actor.id, destination, source)).toBe(true);
+    expect(await status()).toMatchObject({ sources: [] });
     const selection = { source, revision: 2, destination: 1, choices: [] };
     const expectedForkBase = { modelId: source, revision: 1 };
     const direct = await prepare(actor, destination, selection, permission);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, asRevision, DEFAULT_SETTINGS, reconciliationDependencies, planReconciliationSelection, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
+import { asConnectionId, asElementId, asRevision, DEFAULT_SETTINGS, reconciliationDependencies, planReconciliationSelection, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
 
 function item(kind: string, id: string, fields: object): BimElement {
   return { kind, id: asElementId(id), version: 1, authoredRev: {}, ...fields } as BimElement;
@@ -206,4 +206,20 @@ test("expansion respects explicit decisions and leaves ambiguous or updated depe
   const row = (id: string, ...dependencies: string[]) => ({ id, dependencies, state: "new", blocked: false });
   expect(reconciliationDependencies([row("a", "b"), row("b", "a", "c"), row("c", "d"), { ...row("d"), blocked: true }],
     [adopt("a")])).toEqual([adopt("a"), adopt("b"), adopt("c")]);
+});
+
+test("a connection-only change cannot pass as an unchanged accepted run", () => {
+  const segments = ["a", "b"].map(id => item("run_segment", id, { links: {} }));
+  const link = { id: asConnectionId("joint"), a: { elementId: asElementId("a"), end: "end" },
+    b: { elementId: asElementId("b"), end: "start" } };
+  const connected = { ...design("supplier", segments), connections: [link] };
+  const first = planReconciliation(design("design", []), connected, [adopt("a"), adopt("b")]);
+  expect(first.add).toHaveLength(1);
+  const landed = { ...design("design", first.writes.map(w => w.record!)), connections: first.add };
+  const reversed = { ...connected, connections: [{ ...link, a: link.b, b: link.a }] };
+  expect(planReconciliation(landed, reversed, []).rows.map(r => r.state)).toEqual(["accepted", "accepted"]);
+  const detached = design("supplier", segments, 2);
+  expect(planReconciliation(landed, detached, []).rows[0]).toMatchObject({ state: "updated", blocked: true, warning: expect.stringContaining("connections") });
+  expect(planReconciliation({ ...landed, connections: [] }, connected, []).rows[0]).toMatchObject({ state: "local edits" });
+  expect(planReconciliation({ ...landed, connections: [] }, detached, []).rows[0]).toMatchObject({ state: "conflict", blocked: true });
 });

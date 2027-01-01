@@ -165,7 +165,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
         {data && <>
           <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
             <b>{data.sync.head == null ? 'Upstream unavailable' : 'Upstream r' + data.sync.head}</b>
-            {data.forkBase && <span>Forked from r{data.forkBase.revision} · inherited matches use the original snapshot</span>}
+            {data.forkBase && <span>Forked from r{data.forkBase.revision} · inherited matches use the original snapshot{!data.sync.reviewed && data.sync.localRevisions != null && ' · ' + data.sync.localRevisions + ' local revisions since fork'}</span>}
             {data.sync.reviewed && <span>Reviewed r{data.sync.reviewed.revision} against Main r{data.sync.reviewed.destinationRevision} · {data.sync.localRevisions ?? 'Unknown'} local revisions since</span>}
             {data.sync.accepted && <span>{data.sync.accepted.objects} accepted matches on Main · r{data.sync.accepted.earliest}–{data.sync.accepted.latest}</span>}
             {!!data.sync.upstreamRevisions && <Badge>{data.sync.upstreamRevisions} newer upstream</Badge>}
@@ -189,7 +189,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
               return <div key={r.id} className="flex flex-wrap items-start gap-3 py-2">
                 <div className="min-w-48 flex-1 break-words"><b>{r.kind} · {r.label}</b> <Badge variant="outline">{r.inherited && r.state === 'accepted' ? 'inherited' : r.state}</Badge>
                   <p>{r.warning} {r.caution}{r.blocked && ' Reference only. Resolve in the source or defer.'}</p>
-                  <details><summary>{r.differences.length} differences · {r.dependencies.length} dependencies · {r.impacts.length} affected</summary>
+                  <details><summary>{r.differences.length} {r.differences.length === 1 ? 'difference' : 'differences'} · {r.dependencies.length} {r.dependencies.length === 1 ? 'dependency' : 'dependencies'} · {r.impacts.length} affected</summary>
                     {r.differences.map(f => <p key={f.path}>{f.path} · {f.before} → {f.after}</p>)}
                     <p>Source {r.id} {r.baseline !== undefined && (r.inherited ? '· forked at r' : '· last reviewed r') + r.baseline}</p>
                     <p>Requires {r.dependencies.join(', ') || 'none'}</p><p>Check {r.impacts.join(', ') || 'layout and clearances'}</p>
