@@ -13,6 +13,7 @@
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
 import { showcaseOpeningsAtEndsRows } from "../src/seed/showcase-openings-at-ends";
+import { showcaseCombinedOpeningsRows } from "../src/seed/showcase-combined-openings";
 import { VEHICLE_STEER_SHOWCASE } from "../src/seed/showcase-vehicle-steer";
 import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
@@ -2377,6 +2378,7 @@ describe("createShowcaseDemoModel", () => {
       "S-705",
       sweepPrecisionSheet,
       "A-1195",
+      "A-1196",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2888,6 +2890,12 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-1195") {
         // Both walls keep no wall outside either opening, and lose just the two holes.
         expect(showcaseOpeningsAtEndsRows(model)).toEqual([{ start: 0, end: 0, area: 15 }, { start: 0, end: 0, area: 15 }]);
+      } else if (sh.number === "A-1196") {
+        // Raising B changed no opening. LV-C adds its own area less what LV-B already cut.
+        expect(showcaseCombinedOpeningsRows(model)).toEqual([
+          { heightMm: 2800, openings: ["LV-A 800 x 400 at 2300"], cut: 2.241 },
+          { heightMm: 3600, openings: ["LV-B 800 x 400 at 2300", "LV-C 500 x 700 at 2550"], cut: 2.539 },
+        ]);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === sweepPrecisionSheet) {
         // At 1:1 each of the two trims must draw two ends exactly 6.35 mm wide on paper.

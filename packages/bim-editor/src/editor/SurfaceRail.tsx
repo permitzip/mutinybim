@@ -28,6 +28,7 @@ import { Spinner } from '../ui/spinner'
 import { cn } from '../ui/cn'
 import { focusedHubItems, type HubItem } from './layout/focused-layout'
 import { useLayoutPrefs } from './layout/LayoutPrefsProvider'
+import { ScanReference } from './ScanReference'
 import { LayoutSection } from './layout/LayoutSection'
 import { ResizableSideRail } from './layout/ResizableSideRail'
 import { openModelPackSet } from './linked-display/open-model-disciplines'
@@ -88,6 +89,8 @@ export interface AddonRailOpen {
 export type NotPlacedRailPanel = Omit<NotPlacedProps, 'model' | 'error' | 'canEdit' | 'blockedReason'>
 
 export interface SurfaceRailProps {
+  readonly scanViewer?: ComponentProps<typeof ScanReference>['viewer']
+  readonly scanScope?: string
   readonly store: ModelStore
   readonly projectId: string
   readonly userId: ViewsSheetsProps['userId']
@@ -269,6 +272,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 disciplineSet={() => openModelPackSet(props.store)}
               />
             </LayoutSection>
+            <ScanReference key={props.scanScope ?? props.projectId} surface={RAIL_SURFACE} viewer={props.scanViewer ?? null} />
             {page === 'display' && (
               <>
                 <Separator />

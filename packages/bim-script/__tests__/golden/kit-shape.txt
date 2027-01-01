@@ -256,7 +256,7 @@ building.removeOpening :: removeOpening(ctx: ScriptContext, spec: RemoveOpeningS
 building.removeSlabEdge :: removeSlabEdge(ctx: ScriptContext, slabId: string, id: string): void
 building.removeWallRecess :: removeWallRecess(ctx: ScriptContext, wall: string, id: string): void
 building.renameFoundationType :: renameFoundationType(ctx: ScriptContext, typeId: string, mark: string): void
-building.resizeOpening :: resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void
+building.resizeOpening :: resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure; readonly combineWith?: string | readonly string[] }): void
 building.reviewHostedFinish :: reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult
 building.reviewSurveyControl :: reviewSurveyControl(ctx: ScriptContext, spec: SurveyControlSpec): SurveyControlReview
 building.roof :: roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number; readonly above?: Measure }[]; readonly shape?: { form: "gambrel"; directionDeg: number; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "mansard"; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "dutch_hip"; directionDeg: number; rise: number; gabletIn: Measure } | { form: "hip"; rises: (number | null)[] } | { form: "arched"; directionDeg: number; height: Measure; segments: number } }): string
@@ -271,6 +271,7 @@ building.roomProgramComparison :: roomProgramComparison(ctx: ScriptContext, spec
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
+building.scanOverlay :: scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay
 building.scanSlice :: scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice
 building.sectionalDoor :: sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
 building.setBeamBlockouts :: setBeamBlockouts(ctx: ScriptContext, beamId: string, blockouts: readonly BeamBlockout[] | null): void

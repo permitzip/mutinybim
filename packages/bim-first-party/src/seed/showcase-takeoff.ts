@@ -4,6 +4,7 @@ import { OPENINGS_AT_ENDS } from "./showcase-openings-at-ends";
 import { NOZZLE_SIZE_GROUP } from "./showcase-nozzle-size";
 import { NOZZLE_ELEVATION_GROUP } from "./showcase-nozzle-elevation";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
+import { COMBINED_OPENINGS } from "./showcase-combined-openings";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
@@ -251,6 +252,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   OPENINGS_AT_ENDS.groupId,
   NOZZLE_SIZE_GROUP,
   NOZZLE_ELEVATION_GROUP,
+  COMBINED_OPENINGS.groupId,
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);
 const studyGroups = new Set<string>(SHOWCASE_STUDY_GROUPS);

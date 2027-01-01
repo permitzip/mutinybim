@@ -3733,6 +3733,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const receipt = digest(focus + assistantPermissions.read(user.id, focus).version);
       return redirect(res, "/connect?saved=" + receipt + "#" + assistantAnchor(focus));
     }
+    const pdfChoice = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/shared-pdfs$/);
+    if (user && method === "POST" && pdfChoice?.[1] && uploads?.savePdf) {
+      if (!sameOrigin(req) || req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
+      const form = await readForm(req);
+      const model = form.get("model"), previous = form.get("previous"), action = form.get("action");
+      if (!model || !/^[a-z0-9-]+$/.test(model) || !previous || (action !== "allow" && action !== "ask") ||
+          ["model", "previous", "action"].some(key => form.getAll(key).length !== 1)) throw new Refusal(400, "Choose one model on Connect.");
+      const grant = (await db.assistantGrantsOf(user.id)).find(a => a.id === pdfChoice[1] && eligibleAssistant(a));
+      if (!grant || (await db.modelById(model))?.owner_id !== user.id) throw new Refusal(403, "Choose your own model and a current connection.");
+      if (!assistantPermissions.savePdfChoice(user.id, grant.id, model, previous, action === "allow")) {
+        throw new Refusal(409, "This permission changed. Reload Connect before trying again.");
+      }
+      return redirect(res, "/connect#" + assistantAnchor(grant.id));
+    }
     const permissionRoute = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/permissions$/);
     if (user && method === "POST" && permissionRoute?.[1]) {
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
@@ -4978,7 +4992,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),
     ...(uploads?.folders ? { uploadFolders: { uploads, allow: (user: string) => folderChanges.allow(user) } } : {}),
-    ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
+    ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, standing: assistantPermissions.standingPdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc && uploads ? {
       ...(ifc.changeOutcome && ifc.conversionStatus ? {
@@ -5005,6 +5019,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const choices = new Map(assistants.filter(eligibleAssistant).map(a => [a.id, assistantPermissions.read(user.id, a.id)]));
     const savedAssistant = receipt && [...choices].find(([id, choice]) => digest(id + choice.version) === receipt)?.[0];
     return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels, choices,
+      ...(uploads?.savePdf && { pdfChoices: new Map([...choices.keys()].map(id => [id, assistantPermissions.pdfChoices(user.id, id)])) }),
       ...(savedAssistant && { savedAssistant }) }, flash);
   }
 
