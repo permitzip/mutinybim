@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { randomUUID } from "node:crypto";
 import type { ModelAccessRequest } from "@permitzip/bim-script";
 import { isLinkedAlias } from "./linked-alias";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
@@ -68,13 +69,18 @@ export async function accessPanel(db: WebStore, user: UserRow, id: string) {
   ]);
   const manager = binding ? binding.canManage : access === "owner";
   const member = binding && directory.groups.some(g => g.id === binding.team && g.role);
-  const [partners, shares, creator, shared, offers] = await Promise.all([
+  const [partners, shares, creator, shared, offers, recoveryRows] = await Promise.all([
     binding?.canManage ? db.companyModels.partners(user.id, id) : [],
     manager || binding ? db.sharesOf(id) : [],
     member ? db.userById(binding.creatorId) : null,
     !binding && !manager ? db.sharedWith(user.id) : [],
     binding ? db.companyModels.offers(user.id, id) : [],
+    directory.groups.some(g => g.role === "owner") ? db.companyModels.recoveries(user.id, id) : [],
   ]);
+  const recoveries = await Promise.all(recoveryRows.map(async row => ({
+    ...row, requesterName: row.requestedBy ? (await db.userById(row.requestedBy))?.display_name ?? null : null,
+    reviewerName: row.decidedBy ? (await db.userById(row.decidedBy))?.display_name ?? null : null,
+  })));
   const personal = manager ? shares : [];
   const directGrantId = shares.find(s => s.user_id === user.id)?.grant_id ?? null;
   const via = shared.find(m => m.id === id)?.team_names ?? [];
@@ -93,19 +99,25 @@ export async function accessPanel(db: WebStore, user: UserRow, id: string) {
     return { ...g, offered: !!nomination, offeredBy: contact?.email ?? null,
       canOffer: !!binding && !manager && !!directGrantId && g.team !== binding.team && (g.role === "admin" || g.role === "owner") };
   });
-  const [latest, current] = await Promise.all([db.accessTo(user.id, id), db.companyModels.read(user.id, id)]);
+  const [latest, current, visible] = await Promise.all([
+    db.accessTo(user.id, id), db.companyModels.read(user.id, id),
+    recoveryRows.length ? db.companyModels.recoveries(user.id, id) : [],
+  ]);
+  if (recoveryRows.some(row => !visible.some(v => v.organization === row.organization &&
+      v.requestId === row.requestId && v.state === row.state))) throw denied;
   if (!latest || latest.model.owner_id !== model.owner_id || latest.access !== access ||
       current?.team !== binding?.team || current?.canManage !== binding?.canManage) throw denied;
   return { access, modelId: id, name: model.name, owner: binding?.name ?? holder?.display_name ?? "Model owner",
     ownership: binding ? "company" as const : "personal" as const, organization: binding?.team ?? null,
-    via, directGrantId, creator: creator?.display_name, creatorId: creator?.id, canManage: manager, groups, personal, ownerId: model.owner_id };
+    recoveries, via, directGrantId, creator: creator?.display_name, creatorId: creator?.id, canManage: manager, groups, personal, ownerId: model.owner_id };
 }
 
 export type AccessPanel = Awaited<ReturnType<typeof accessPanel>>;
-type Change = Extract<ModelAccessRequest, {action:"companyStatus" | "adoptCompany" | "personalShare" | "companyShare" | "offerCompany"}>;
+type Recovery = Extract<ModelAccessRequest, { action: "requestRecovery" | "decideRecovery" }>;
+type Change = Recovery | Extract<ModelAccessRequest, {action:"recoveryStatus" | "companyStatus" | "adoptCompany" | "personalShare" | "companyShare" | "offerCompany"}>;
 
 export async function companyAction(db: WebStore, user: UserRow, id: string, request: Change, apply: boolean,
-  recheck: () => Promise<void>, limit: Limits, refresh: (id: string) => Promise<void>): Promise<Record<string, unknown>> {
+  recheck: () => Promise<void>, limit: Limits, refresh: (id: string) => Promise<void>, previousRequest: string | null = null): Promise<Record<string, unknown>> {
   const panel = await accessPanel(db, user, id);
   const { modelId, name, ownership, owner, access, canManage } = panel;
   const details = { modelId, name, ownership, owner, access, canManage, owningOrganization: panel.organization, via: panel.via,
@@ -113,6 +125,10 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
   const stale = new ModelAccessRefusal(409, "Access changed. Check companyStatus and preview again.");
   const denied = new ModelAccessRefusal(403, "Only the model owner or its company's owners and admins can change access.");
   await recheck();
+  if (request.action === "recoveryStatus") return { action: request.action, modelId, name, recoveries: panel.recoveries };
+  if (request.action === "requestRecovery" || request.action === "decideRecovery") {
+    return recoverCompany(db, user, panel, request, apply, recheck, limit, refresh, previousRequest);
+  }
   if (request.action === "companyStatus") {
     const organizations = await Promise.all(panel.groups.map(async g => {
       const candidate = ownership === "personal" && canManage && !!g.role && g.grant === "edit";
@@ -123,7 +139,7 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
         canOffer: g.canOffer, offered: g.offered, offeredBy: g.offeredBy };
     }));
     await recheck();
-    return { ...details, action: request.action, directGrantId: panel.directGrantId, organizations, shares: panel.personal.map(s => ({ recipientId: s.user_id, grantId: s.grant_id, name: s.display_name,
+    return { ...details, action: request.action, directGrantId: panel.directGrantId, recoveries: panel.recoveries, organizations, shares: panel.personal.map(s => ({ recipientId: s.user_id, grantId: s.grant_id, name: s.display_name,
       email: s.email, grant: s.role, canChange: s.user_id !== user.id })) };
   }
   if (request.action === "offerCompany") {
@@ -166,4 +182,34 @@ export async function companyAction(db: WebStore, user: UserRow, id: string, req
     await refresh(id);
   }
   return { ...details, ...request, company: group.name, offeredBy: group.offeredBy };
+}
+
+/** An organization owner acts as themselves. The store verifies both signers,
+ * original edit grant and current transfer constraints again under lock. */
+async function recoverCompany(db: WebStore, user: UserRow, panel: AccessPanel, request: Recovery, apply: boolean,
+  recheck: () => Promise<void>, limit: Limits, refresh: (id: string) => Promise<void>, previousRequest: string | null = null) {
+  const stale = new ModelAccessRefusal(409, "Recovery is unavailable or changed. Reopen Share or check recoveryStatus.");
+  const row = panel.recoveries.find(r => r.organization === request.organization && r.modelId === panel.modelId);
+  if (!row || !user.email_confirmed_at || panel.ownership !== "personal" || panel.ownerId !== row.ownerId || panel.access !== "edit") throw stale;
+  const start = request.action === "requestRecovery";
+  if (start ? !row.canRequest || request.ownerId !== row.ownerId
+    : row.state !== "pending" || row.requestId !== request.requestId || !(request.decision === "cancel" ? row.canCancel : row.canDecide)) throw stale;
+  const action = start ? "request" : request.decision;
+  const checkQuota = start || action === "approve";
+  const slots = checkQuota ? reservationLimit(await limit(row.custodianId)) : 0;
+  // The eligibility predicate includes pending reservations against the primary owner's quota.
+  if (checkQuota && await db.companyModels.adoptionBlocked(row.ownerId, row.modelId, row.organization, slots)) {
+    throw new ModelAccessRefusal(409, "Check the company’s available model slots and recovery eligibility.");
+  }
+  await recheck();
+  const details = { ...request, modelId: row.modelId, name: row.name, company: row.company, ownerId: row.ownerId,
+    ownerName: row.ownerName, custodianId: row.custodianId, previousState: row.state,
+    ...(start ? { previousRequest: row.requestId, requestedBy: user.id, requesterName: user.display_name }
+      : { reason: row.reason, requestedBy: row.requestedBy, requesterName: row.requesterName, expiresAt: row.expiresAt }) };
+  if (!apply) return details;
+  const requestId = start ? randomUUID() : request.requestId;
+  if (!await db.companyModels.recover(user.id, row.modelId, row.organization, row.ownerId, requestId,
+    action, start ? request.reason : null, slots, start ? previousRequest : null)) throw stale;
+  if (action === "approve") await refresh(row.modelId);
+  return { ...details, requestId, state: { request: "pending", approve: "recovered", decline: "declined", cancel: "cancelled" }[action] };
 }

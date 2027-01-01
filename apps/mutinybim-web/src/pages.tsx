@@ -1151,8 +1151,9 @@ export function copyAccessPage(config: WebConfig, user: UserRow, model: ModelRow
 }
 
 export function organizationsPage(config: WebConfig, user: UserRow, directory: Directory, mail: boolean,
-  inventory: Awaited<ReturnType<typeof import("./company-access").companyInventory>> = []): string {
-  return page(<Organizations inventory={inventory} directory={directory} actor={user.id} confirmed={!!user.email_confirmed_at} mail={mail} />, {
+  inventory: Awaited<ReturnType<typeof import("./company-access").companyInventory>> = [],
+  recoveries: readonly import("./company-recovery").CompanyRecovery[] = []): string {
+  return page(<Organizations recoveries={recoveries} inventory={inventory} directory={directory} actor={user.id} confirmed={!!user.email_confirmed_at} mail={mail} />, {
     title: "Organizations", user: frameUser(user), quote: config.quote, scripts: ["/static/confirm.js"],
   });
 }
@@ -1265,7 +1266,7 @@ function OwnershipCard({ panel }: { panel: import("./company-access").AccessPane
         ? panel.canManage ? "You manage access for this company. Current and future members can edit." : "Company owners and admins control sharing. Your access comes from a separate invitation or organization membership."
         : panel.canManage ? "You control access. To move this project to a company, share it with that company for editing first."
           : <>You can {panel.access === "edit" ? "edit" : "view"} this model. {panel.via.length > 0 && <>Shared with {panel.via.join(", ")}. </>}
-            Only {panel.owner} can move it into a company from this page or manage existing shares.</>}</CardDescription>
+            {panel.owner} controls sharing while the model is individually owned.</>}</CardDescription>
       {panel.creator && <CardDescription>Created by {panel.creator}</CardDescription>}
     </CardHeader>
     {!company && panel.canManage && targets.length > 0 && <CardContent className="flex flex-col gap-2">
@@ -1277,6 +1278,57 @@ function OwnershipCard({ panel }: { panel: import("./company-access").AccessPane
         <Button type="submit" variant="outline">Move to {g.name}</Button>
       </ConfirmForm>)}
     </CardContent>}
+  </Card>;
+}
+
+function RecoveryCard({ item }: { item: import("./company-access").AccessPanel["recoveries"][number] }) {
+  const route = `/models/${item.modelId}/company-access`;
+  const transfer = `Move “${item.name}” from ${item.ownerName} to ${item.company} without the creator’s signature?`;
+  const decision = (value: "approve" | "decline" | "cancel", label: string) => (
+    <ConfirmForm action={route} question={value === "approve" ? transfer + " Confirm your authority. This cannot be reversed here." : label + "?"}>
+      <input type="hidden" name="action" value="decideRecovery" />
+      <input type="hidden" name="organization" value={item.organization} />
+      <input type="hidden" name="requestId" value={item.requestId ?? ""} />
+      <input type="hidden" name="decision" value={value} />
+      <Button type="submit" variant={value === "approve" ? "default" : "outline"}>{label}</Button>
+    </ConfirmForm>
+  );
+  return <Card id="recovery" className="[overflow-wrap:anywhere]">
+    <CardHeader>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle>Company recovery</CardTitle>
+        <Badge variant="outline">{item.state}</Badge>
+      </div>
+      <CardDescription>{item.company} had edit access when {item.ownerName} created this project.</CardDescription>
+    </CardHeader>
+    <CardContent className="flex flex-col gap-3 text-sm">
+      {item.requestedAt && <div className="flex flex-col gap-1 border-l-2 pl-3">
+        <p>Requested by {item.requesterName ?? item.requestedBy} on {item.requestedAt.slice(0, 10)} (UTC)</p>
+        <p><bdi>{item.reason}</bdi></p>
+        {item.decidedAt && <p>Decision by {item.reviewerName ?? item.decidedBy} on {item.decidedAt.slice(0, 10)} (UTC)</p>}
+        {item.state === "pending" && item.expiresAt && <p>Expires {item.expiresAt.slice(0, 16).replace("T", " ")} UTC</p>}
+      </div>}
+      {(item.canRequest || item.canDecide) && <>
+        <p>Verify that {item.company} owns this work. Two owners, including the primary owner, must confirm within seven days.
+          Approval transfers the model and its history to {item.company}. Existing shares stay in place.
+          The creator loses individual control and keeps access through membership.</p>
+      </>}
+      {item.canRequest && <ConfirmForm action={route} className="flex flex-col items-start gap-3"
+        question={`Confirm you have authority to request recovery for ${item.company}. Another owner must approve the transfer.`}>
+        <input type="hidden" name="action" value="requestRecovery" />
+        <input type="hidden" name="organization" value={item.organization} />
+        <input type="hidden" name="ownerId" value={item.ownerId} />
+        <input type="hidden" name="previousRequest" value={item.requestId ?? ""} />
+        <Field>
+          <Label htmlFor="recovery-reason">Why does this project belong to {item.company}?</Label>
+          <Input id="recovery-reason" name="reason" required minLength={10} maxLength={500} />
+          <FieldHint>Use 10–500 characters. The company’s owners can read this explanation in the recovery record.</FieldHint>
+        </Field>
+        <Button type="submit">Request recovery</Button>
+      </ConfirmForm>}
+      {item.canCancel && <><p>Waiting for another owner to review. Ownership has not changed.</p>{decision("cancel", "Cancel request")}</>}
+      {item.canDecide && <div className="flex flex-wrap gap-2">{decision("approve", "Approve recovery")}{decision("decline", "Decline recovery")}</div>}
+    </CardContent>
   </Card>;
 }
 
@@ -1358,6 +1410,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
     <>
       <PageTitle lede={`${intro} Recipients accept on My models after confirming their email. Anyone with access can invite others up to their own access level. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
       {panel && <OwnershipCard panel={panel} />}
+      {panel?.recoveries.map(item => <RecoveryCard key={item.organization} item={item} />)}
       {company && !panel.canManage && <OfferCompany panel={panel} />}
       {company && panel.canManage && <CompanyAccess panel={panel} user={user} options={options} model={model} />}
       {!owner && options.mayFork !== undefined && (!company || options.directFork || options.mayFork) && <Card>

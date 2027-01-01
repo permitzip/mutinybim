@@ -25,7 +25,8 @@ export function OrganizationInvites({ inbox }: Pick<Directory, "inbox">) {
   ))}</>;
 }
 
-export function Organizations({ directory, actor, confirmed, mail, inventory = [] }: {
+export function Organizations({ directory, actor, confirmed, mail, inventory = [], recoveries = [] }: {
+  recoveries?: readonly import("./company-recovery").CompanyRecovery[];
   inventory?: Awaited<ReturnType<typeof import("./company-access").companyInventory>>;
   directory: Directory; actor: string; confirmed: boolean; mail: boolean;
 }) {
@@ -37,6 +38,7 @@ export function Organizations({ directory, actor, confirmed, mail, inventory = [
     <OrganizationInvites inbox={directory.inbox} />
     {!confirmed && <NoticeRow>Confirm your email in <a className="underline" href="/settings">Settings</a> to create an organization, accept invitations or share models.</NoticeRow>}
     {directory.groups.map((g) => {
+      const recovery = recoveries.filter(r => r.organization === g.id);
       const models = inventory.filter(m => m.organization === g.id);
       const delegated = directory.delegated.filter((d) => d.team === g.id);
       const pending = directory.pending.filter((i) => i.team === g.id);
@@ -55,6 +57,16 @@ export function Organizations({ directory, actor, confirmed, mail, inventory = [
               <Button asChild variant="outline" size="sm"><a href={`/models/${m.modelId}/share`}>{m.canManage ? "Manage access" : "Share"}</a></Button>
             </div>)}
           </section>
+          {recovery.length > 0 && <section className={list}>
+            <h2 className="font-semibold">Company recovery ({recovery.length})</h2>
+            <p className={muted}>For eligible legacy projects shared for editing at creation, two owners can confirm company ownership. One must be the primary owner.</p>
+            {recovery.map(r => <div className={row} key={r.modelId}>
+              <span className="[overflow-wrap:anywhere]">{r.name} · {r.state}</span>
+              <Button asChild variant="outline" size="sm"><a href={`/models/${r.modelId}/share#recovery`}>
+                {r.canDecide ? "Review recovery" : r.canRequest ? "Start recovery" : "View recovery"}
+              </a></Button>
+            </div>)}
+          </section>}
           {can(g, "admin") && <Button asChild variant="outline" size="sm"><a href={`/meet/settings?team=${g.id}`}>Meeting defaults and branding</a></Button>}
           {g.policy !== undefined && <RoleSettings group={g} confirmed={confirmed} hybrid={members.some(legacyPublisher)} />}
           {can(g, "invite") && confirmed && <form method="post" action="/organizations" className={list}>

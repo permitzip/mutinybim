@@ -12,6 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
+import { showcaseOpeningsAtEndsRows } from "../src/seed/showcase-openings-at-ends";
 import { VEHICLE_STEER_SHOWCASE } from "../src/seed/showcase-vehicle-steer";
 import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
@@ -2248,6 +2249,7 @@ describe("createShowcaseDemoModel", () => {
       "P-162",
       "P-163",
       "P-164",
+      "P-165",
       "P-167",
       "P-171",
       "P-501",
@@ -2367,6 +2369,7 @@ describe("createShowcaseDemoModel", () => {
       "S-704",
       "S-705",
       sweepPrecisionSheet,
+      "A-1195",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2575,7 +2578,7 @@ describe("createShowcaseDemoModel", () => {
         expect(proof.findings).toEqual([]);
         expect(proof.counts).toEqual({
           collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0,
-          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, schedule_overflow: 0, note_overhang: 0, faces_unordered: 0,
+          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, schedule_overflow: 0, note_overhang: 0, faces_unordered: 0, moved_label_off_view: 0,
         });
         const arm = model.elements["showcase-skins-arm-up"];
         const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
@@ -2852,6 +2855,10 @@ describe("createShowcaseDemoModel", () => {
         // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("PRINTED 3D VIEWS DRAW FLOORS, ROOFS AND CEILINGS");
+      } else if (sh.number === "A-1195") {
+        // Both walls keep no wall outside either opening, and lose just the two holes.
+        expect(showcaseOpeningsAtEndsRows(model)).toEqual([{ start: 0, end: 0, area: 15 }, { start: 0, end: 0, area: 15 }]);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === sweepPrecisionSheet) {
         // At 1:1 each of the two trims must draw two ends exactly 6.35 mm wide on paper.
         const ends = scene.primitives.filter((p) => p.kind === "line" && p.a.x === p.b.x && Math.round(Math.abs(p.a.y - p.b.y) * 1000) === 6350);
@@ -3301,6 +3308,10 @@ describe("createShowcaseDemoModel", () => {
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-149") {
         expect(sceneToSvg(scene)).toMatch(/Runs into the column/i);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-165") {
+        // Four short pipes on two plans, and one note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p165-labels")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-151") {
         // Four short synthetic drains and one note: a sparse sheet on purpose.

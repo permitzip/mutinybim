@@ -906,6 +906,9 @@ export function openDb(file: string): WebStore {
     }
     // Needs the models and users tables only, so it doesn't take an upgrade number.
     db.exec(SQLITE_INVITATION_SCHEMA);
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_co_owners'").get()) {
+      db.exec("DROP VIEW IF EXISTS organization_roster");
+    }
     db.exec(ORGANIZATION_SCHEMA);
     db.exec(LIBRARY_SCHEMA);
     db.exec(SQLITE_PRIVATE_ESTIMATES);

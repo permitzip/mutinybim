@@ -3412,7 +3412,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -3430,6 +3430,7 @@ export default defineScript({
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
     withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
+    playbackFrames: { type: "number", label: "CFD playback frames per interval (0 disables)", default: 0 },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
@@ -3438,13 +3439,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, playbackFrames, withLiveJets, withRadiation, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
       ctx.report("Input", "Select a rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, ...(playbackFrames !== 0 && { playbackFrames }), withLiveJets, withRadiation, withTerminals,
     }));
   },
 });
@@ -29152,6 +29153,55 @@ export default defineScript({
 });
 ```
 
+## Move pipe codes off their pipes on a crowded plan
+
+Three water pipes 4 in. apart, one of them too short to print a code in its line. On one plan the codes move above and below the pipes, and the short pipe gets one beside it. A second plan of the same pipes keeps the usual codes. The report says whether each moved label prints.
+
+Run it: `npm run example -- pipe-label-off-line`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-label-off-line.ts`](../../packages/bim-script/examples/pipe-label-off-line.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- pipe-label-off-line
+ * Codes ("CW") print in their pipe's line. Where pipes run close together, move one off its line, above or below.
+ * It moves on that plan only, and `documents.resetRunLabel` puts it back.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { off: { type: "number", label: "Off the pipe, mm on paper", default: 5, min: 1, max: 30 } },
+  run(ctx, { off }) {
+    ctx.note({ publicNote: "Draw three close water pipes and move their codes off the lines on one of two plans." });
+    const level = building.level(ctx, { name: "Pipe label study", elevation: ft(470), buildingStory: false });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    const pipe = (id: string, kind: string, y: number, length: number) =>
+      routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: `label-${id}`, kind, name: `${id.toUpperCase()} (label study)` }, height: ft(9), points: [p(0, y), p(length, y)] }).segment(1);
+    const cold = pipe("cw", "domestic_cold_water", 0, 12);
+    const hot = pipe("hw", "domestic_hot_water", 0.33, 12);
+    const back = pipe("hwr", "domestic_hot_water_return", 0.66, 2);
+
+    const crop = { from: p(-2, -4), to: p(14, 5) };
+    const plan = documents.planView(ctx, { level, name: "Labels moved off the pipes", scale: 48, discipline: "plumbing" });
+    const usual = documents.planView(ctx, { level, name: "Labels as they print", scale: 48, discipline: "plumbing" });
+    for (const view of [plan, usual]) documents.setCrop(ctx, view, crop);
+
+    // Below the cold pipe and above the hot one. `code` slides one along its pipe as well.
+    documents.moveRunLabel(ctx, { view: plan, run: cold, aside: mm(-off) });
+    documents.moveRunLabel(ctx, { view: plan, run: hot, aside: mm(off), code: mm(8) });
+    // Too short for a code in its line, so it prints none until one is put beside it.
+    documents.moveRunLabel(ctx, { view: plan, run: back, aside: mm(off) });
+
+    ctx.report("Moved labels", { moved: documents.runLabelMoves(ctx, { view: plan }), usual: documents.runLabelMoves(ctx, { view: usual }).length });
+    ctx.label("Pipe codes beside their pipes");
+  },
+});
+```
+
 ## A roof drain's storm outlet, an overflow scupper and a downspout nozzle
 
 A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.
@@ -29202,6 +29252,56 @@ export default defineScript({
 
     ctx.report("Roof drainage", { drainPorts: ports.connectors, scupper: scupper.id, nozzle: nozzle.id });
     ctx.label("Roof drain outlet and overflow through the parapet");
+  },
+});
+```
+
+## Put openings right at a wall's ends
+
+A wall turned 30 degrees that meets another at a corner. One 3 ft opening starts right at the corner and one is moved right up to the free end. The wall is cut for both, and the wall it meets isn't. What carries the wall above an opening at its end isn't checked.
+
+Run it: `npm run example -- openings-at-wall-ends`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/openings-at-wall-ends.ts`](../../packages/bim-script/examples/openings-at-wall-ends.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Put openings right at a wall's ends.
+ *
+ * Draws a turned wall that meets another at a corner. One opening starts right
+ * at the corner. The other is placed short of the free end, then moved to it.
+ * `along` is to the opening's center, so a jamb lies on the wall's start when
+ * `along` is half the width. A wall's ends are stored rounded, so a jamb that
+ * misses one by up to 0.5 mm is brought onto it. Past that the opening runs
+ * beyond its wall and is refused. The other wall at the corner isn't cut.
+ * Nothing here checks what carries the wall above an opening at its end.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- openings-at-wall-ends`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Two openings right at a turned wall's ends. What carries the wall above them isn't checked." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const [long, wide] = [20, 3];
+    // 30 degrees from east.
+    const way = { x: Math.cos(Math.PI / 6), y: Math.sin(Math.PI / 6) };
+    const from = { x: ft(0), y: ft(0) };
+    const size = { thickness: units.in(8), height: ft(10) };
+    const wall = building.wall(ctx, { level, from, to: { x: ft(long * way.x), y: ft(long * way.y) }, ...size });
+    building.wall(ctx, { level, from, to: { x: ft(0), y: ft(12) }, ...size });
+    const hole = { wall, width: ft(wide), height: ft(3), sill: ft(3) };
+    const start = building.wallOpening(ctx, { ...hole, along: ft(wide / 2) });
+    const end = building.wallOpening(ctx, { ...hole, along: ft(long - wide / 2 - 4) });
+    building.moveOpening(ctx, end, { x: ft(4 * way.x), y: ft(4 * way.y) });
+    ctx.report("Openings at the wall's ends", { start, end });
+    ctx.label("Openings at both ends of a wall");
   },
 });
 ```
@@ -40718,7 +40818,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
+Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, request or decide legacy company recovery, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -40741,6 +40841,15 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
 // Use that grantId, the eligible organization ID and active true to offer it.
 // Use active false to withdraw. Existing access stays until companyShare changes it.
+// For a legacy project shared for editing at creation, check recoveries and
+// moreRecoveries in status on "new", then read recoveryStatus on the project Main.
+// With canRequest, use requestRecovery with organization and ownerId from the
+// row and a one-line reason (10 to 500 characters). If it exceeds the 400-character
+// input limit, put the last characters in reasonContinued. Requesting or approving
+// attests your authority to recover this company work. The audit is permanent.
+// Two distinct confirmed company owners must act, including the primary owner.
+// With canDecide, use decideRecovery with organization and requestId to approve
+// or decline within seven days. The requester can cancel with canCancel.
 // Run forkStatus on the original Main. To ask for an independent copy, set
 // action to requestFork with modelAccess.grantId and the current revision.
 // Use forkRequests with modelId "new" for your incoming and outgoing requests.
@@ -40767,6 +40876,9 @@ export default defineScript({
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
+        { value: "recoveryStatus", label: "Check recovery of an older company project" },
+        { value: "requestRecovery", label: "Request company recovery and attest authority" },
+        { value: "decideRecovery", label: "Approve, decline or cancel a recovery request" },
         { value: "adoptCompany", label: "Move my personal model to a company" },
         { value: "share", label: "Share a personal model with a company" },
         { value: "offerCompany", label: "Offer or withdraw my company as a sharing target" },
@@ -40799,6 +40911,18 @@ export default defineScript({
       type: "choice", label: "Reply to this invitation", default: "choose",
       choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
     },
+    ownerId: { type: "text", label: "Original owner ID from recoveryStatus", default: "", maxLength: 120 },
+    reason: { type: "text", label: "Why the company owns this work (at least 10 characters, one line)", default: "", maxLength: 400 },
+    reasonContinued: { type: "text", label: "Optional continuation after 400 characters", default: "", maxLength: 100 },
+    decision: {
+      type: "choice", label: "Recovery decision", default: "choose",
+      choices: [
+        { value: "choose", label: "Choose a decision" },
+        { value: "approve", label: "Approve and attest authority" },
+        { value: "decline", label: "Decline" },
+        { value: "cancel", label: "Cancel my request" },
+      ],
+    },
     requestId: { type: "text", label: "Pending request UUID, or a fresh UUID for a new copy or model", default: "", maxLength: 36 },
     revision: { type: "number", label: "Main, request or permission revision from forkStatus", default: -1 },
     recipientId: { type: "text", label: "Recipient ID from companyStatus or forkStatus", default: "", maxLength: 120 },
@@ -40815,7 +40939,7 @@ export default defineScript({
       ],
     },
     active: { type: "boolean", label: "Offer my company (turn off to withdraw the offer)", default: true },
-    organization: { type: "text", label: "Company UUID from status or companyStatus", default: "", maxLength: 36 },
+    organization: { type: "text", label: "Company UUID from status, companyStatus or recoveryStatus", default: "", maxLength: 36 },
     previous: {
       type: "choice", label: "Current access from status", default: "none",
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
@@ -40826,7 +40950,7 @@ export default defineScript({
     },
   },
   run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer, ownership, active }) {
+    email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
@@ -40837,6 +40961,11 @@ export default defineScript({
         ...(organization ? { organization } : {}),
         ...(grant === "none" ? {} : { grant }),
       }, modelId));
+    } else if (action === "requestRecovery") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, ownerId, reason: reason + reasonContinued }, modelId));
+    } else if (action === "decideRecovery") {
+      if (decision !== "approve" && decision !== "decline" && decision !== "cancel") throw new Error("Choose approve, decline or cancel.");
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, requestId, decision }, modelId));
     } else if (action === "adoptCompany") {
       ctx.report(label, branches.modelAccess(ctx, { action, organization }, modelId));
     } else if (action === "offerCompany") {
@@ -40855,7 +40984,7 @@ export default defineScript({
     } else if (action === "answerInvite") {
       if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
       ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
-    } else if (action === "companyStatus" || action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
+    } else if (action === "companyStatus" || action === "recoveryStatus" || action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
       ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
     } else if (action === "requestFork") {
       ctx.report(label, branches.modelAccess(ctx, { action, grantId, revision }, modelId));
@@ -53185,7 +53314,8 @@ Run it: `npm run example -- wood-engineering-checks`, or paste it to an assistan
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -53265,6 +53395,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -54254,14 +54396,15 @@ Run it: `npm run example -- wood-pieces`, or paste it to an assistant connected 
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -54313,9 +54456,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -56482,6 +56631,7 @@ export default defineScript({
       holdDowns: r.holdDowns.map((h) => `${h.segment} ${h.end}: ${lbf(h.tension)} lb`),
       chords: [...new Set(r.chords.filter((c) => !c.to.startsWith("footing")).map((c) => `${c.from} -> ${c.to}`))],
       foundations: r.foundations.filter((f) => f.case.endsWith("wind")).map((f) => `${f.id} ${f.case}: Vx ${lbf(f.shearX)}, Vy ${lbf(f.shearY)}, uplift ${lbf(f.uplift)} lb`),
+      diaphragmShear: r.sections.filter((s) => s.case.endsWith("wind")).map((s) => `${s.id} ${s.case}: ${plf(s.unitShear)} plf at a section ${Math.round((s.depth.value / 0.3048) * 10) / 10} ft deep`),
       equilibrium: r.equilibrium.map((e) => `${e.case}: applied ${lbf(e.applied)} = footings ${lbf(e.atFoundations)} + nothing ${lbf(e.unresolved)} (residual ${lbf(e.residual)})`),
       vertical: r.equilibrium.map((e) => `${e.case}: factored dead load ${lbf(e.vertical.dead)} = footings ${lbf(e.vertical.atFoundations.asStated)} as stated, ${lbf(e.vertical.atFoundations.reversed)} reversed`),
       capacity: r.capacity.filter((c) => c.status !== "ok").map((c) => `${c.check} ${c.at} ${c.kind}: ${c.demand} / ${c.capacity ?? "-"} ${c.unit} ${c.status}`),
