@@ -250,6 +250,7 @@ describe("a solid timber beam", () => {
     expect(messages(runWoodMember({ ...beam, repetitive_member: true }))).toContain("repetitive");
     expect(messages(runWoodMember({ ...beam, incised: true }))).toContain("incising");
     expect(messages(runWoodMember({ ...beam, thickness_in: 3.5 }))).toContain("at least 4.5 in.");
+    expect(messages(runWoodMember({ ...beam, thickness_in: 15.5, depth_in: 5.5 }))).toContain("flat use factor");
     expect(messages(runWoodMember({ ...simple, plies: 1, nominal: "6x12" }))).not.toContain("struct.wood_beam");
   });
 });

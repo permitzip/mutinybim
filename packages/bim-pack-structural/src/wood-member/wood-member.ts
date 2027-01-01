@@ -30,7 +30,7 @@ import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serv
  */
 
 export const WOOD_MEMBER_CALC_ID = "struct.wood_member";
-export const WOOD_MEMBER_VERSION = "1.3.0";
+export const WOOD_MEMBER_VERSION = "1.4.0";
 
 type Citation = CalcOutput<unknown>["values"][number]["cite"][number];
 
