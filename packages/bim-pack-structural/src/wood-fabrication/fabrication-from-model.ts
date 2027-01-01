@@ -109,11 +109,13 @@ function holePlace(cut: ServiceContact["cut"]): HolePlace | null {
   const { from, to, alongFrom, alongTo, bore } = cut.inMember;
   return { fromEnd: startOf(cut.axes.along), fromEdge: startOf(cut.axes.across), shape: cut.shape === "bore" ? "hole" : cut.shape === "notch" ? "notch" : "cut_through", alongMm: ((alongFrom + alongTo) / 2) * 25.4, upMm: ((from + to) / 2) * 25.4, lengthMm: (alongTo - alongFrom) * 25.4, heightMm: (to - from) * 25.4, diameterMm: cut.shape === "bore" && bore ? bore.diameterIn * 25.4 : null };
 }
-/** Every hole in every member of a mark, whichever member or service it is: what is drilled, to a sixteenth of an inch. */
+/** Track what the issued list says to drill in each member. A replacement service with the same cut makes no change. */
 const holesDigest = (holes: readonly PieceHole[]): string | null => {
-  const by = new Map<string, string[]>();
-  for (const h of holes) { const k = `${h.set}|${h.member}`, p = h.place; by.set(k, [...(by.get(k) ?? []), p ? [p.shape, r16(p.alongMm), r16(p.upMm), r16(p.lengthMm), r16(p.heightMm)].join(" ") : "not through"]); }
-  return by.size ? inputDigest([...by.values()].map((l) => l.sort().join(";")).sort()) : null;
+  if (!holes.length) return null;
+  const rows = holes.map(({ set, member, place: p }) => JSON.stringify(p
+    ? [set, member, p.shape, p.fromEnd, p.fromEdge, r16(p.alongMm), r16(p.upMm), r16(p.lengthMm), r16(p.heightMm), p.diameterMm === null ? null : r16(p.diameterMm)]
+    : [set, member, "not through"]));
+  return inputDigest(rows.sort());
 };
 
 const RANK: Readonly<Record<PieceDesign, number>> = { fails: 0, stale: 1, open: 2, none: 3, passes: 4 };

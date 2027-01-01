@@ -139,7 +139,19 @@ describe("an issue", () => {
     for (const h of before) expect(h.place!.alongMm / 25.4).toBeCloseTo(38.5, 1);
     expect(list(again).pieces.every((p) => p.revision === "issued" && !p.holesChanged)).toBe(true);
     const lifted = (mm: number): ModelState => ({ ...again, elements: { ...again.elements, [pipe.id]: { ...pipe, start: { ...pipe.start, z: pipe.start.z + mm }, end: { ...pipe.end, z: pipe.end.z + mm } } as BimElement } });
+    // Move the entire run one stud bay along the wall without changing its height or hole pattern.
+    // The saw marks are still good, but the issued list would drill the wrong studs.
+    const bay = 16 * 25.4;
+    const shifted = { ...again, elements: { ...again.elements, [pipe.id]: { ...pipe, start: { ...pipe.start, x: pipe.start.x + bay }, end: { ...pipe.end, x: pipe.end.x + bay } } as BimElement } };
+    expect(holes(shifted).map((h) => h.mark).sort()).toEqual(before.map((h) => h.mark).sort());
+    expect(holes(shifted).map((h) => h.member).sort()).not.toEqual(before.map((h) => h.member).sort());
+    expect(list(shifted).stale).toBe(true);
+    expect(list(shifted).pieces.some((p) => p.revision === "changed_holes")).toBe(true);
+    expect(list(issueNow(shifted, "C")).stale).toBe(false);
+    // The service ID and contact order do not define the cut.
+    const replacement = { ...pipe, id: "same-cut-new-run" as typeof pipe.id };
     const { [pipe.id]: _pipe, ...without } = again.elements;
+    expect(list({ ...again, elements: { ...without, [replacement.id]: replacement } }).stale).toBe(false);
     for (const m of [lifted(152.4), { ...again, elements: without }]) {
       const r = list(m), moved = r.pieces.filter((p) => p.holesChanged);
       expect(moved.map((p) => p.mark)).toEqual([...new Set(before.map((h) => h.mark))]);
