@@ -63,6 +63,28 @@ test("service links supply equipment data and downstream supply conditions take 
   expect(read().sources.find(t => t.id === "s")).toMatchObject({ handlerId: "unit", temperatureSource: "s." + temperature });
 });
 
+test("ignores unit assignments on non-HVAC zones while keeping air zones", () => {
+  const { m, read } = office();
+  m.ok({ type: "create_zone", zoneId: "fire", purpose: "fire_area", name: "Fire", spaceIds: ["room"], servedBy: "unit" });
+  const alone = read();
+  expect(alone.sources.find(row => row.id === "s")?.handlerId).toBeUndefined();
+  expect(alone.sources.find(row => row.id === "r")?.handlerId).toBeUndefined();
+  expect(alone.issues.join(" ")).toMatch(/s needs mechanical\.supply_temperature/);
+
+  m.ok({ type: "create_zone", zoneId: "zone", purpose: "thermal", name: "Serving", spaceIds: ["room"], servedBy: "unit" });
+  expect(read().sources.find(row => row.id === "s")).toMatchObject({ handlerId: "unit", temperatureSource: "unit." + temperature });
+});
+
+test("does not let a fire area make a thermal zone's handler ambiguous", () => {
+  const { m, read } = office();
+  m.place("second", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");
+  m.ok({ type: "create_zone", zoneId: "zone", purpose: "thermal", name: "Serving", spaceIds: ["room"], servedBy: "unit" });
+  m.ok({ type: "create_zone", zoneId: "fire", purpose: "fire_area", name: "Fire", spaceIds: ["room"], servedBy: "second" });
+  const hvac = read();
+  expect(hvac.issues).toEqual([]);
+  expect(hvac.sources.find(row => row.id === "s")?.handlerId).toBe("unit");
+});
+
 test("refuses ambiguous service and missing or conflicting project facts without substituting plate or neck sizes", () => {
   const { m, set, read } = office();
   m.place("second", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");

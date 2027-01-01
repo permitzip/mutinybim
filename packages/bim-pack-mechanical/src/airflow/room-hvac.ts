@@ -129,7 +129,8 @@ function roomHandlers(elements: Elements, spaceId: string, faces: readonly RoomT
       } else add(face.id, link.source.elementId);
     }
   }
-  const zoneIds = new Set(zonesOfSpace(elements, asElementId(spaceId)).filter(z => isLiveElement(z) && !z.phaseDemolished)
+  const zoneIds = new Set(zonesOfSpace(elements, asElementId(spaceId)).filter(z => isLiveElement(z) && !z.phaseDemolished &&
+    (z.purpose === "thermal" || z.purpose === "ventilation"))
     .flatMap(z => z.servedBy ?? []).filter(id => devices.has(id)));
   return (face: RoomTerminalFace): { handler: Device; box?: Device } | undefined => {
     if (face.kind === "exhaust") return undefined;
