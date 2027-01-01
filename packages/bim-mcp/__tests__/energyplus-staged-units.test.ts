@@ -259,6 +259,26 @@ describe("energyplus-staged-units", () => {
       }
     });
 
+    it("uses the low fan setting in the actual outdoor air stream without changing heat or high speed", () => {
+      const ran = simulate(withType(model, (d) => ({ ...d, typeValues: {
+        ...d.typeValues, low_fan_outdoor_cfm: 370, heating_outdoor_cfm: 600, ventilation_control: "fixed", dcv_min_outdoor_low_fan_cfm: 100,
+      } })), {}, watchAll);
+      const n = nodes(ran.doc);
+      const density = 101_325 * (1 - 2.25577e-5 * 160 * 0.3048) ** 5.2559 / (287 * 293.15);
+      const seen = new Map<string, Set<number>>();
+      for (const i of DAYS.flatMap((d) => ran.steps(d))) {
+        const mode = ran.mode(i);
+        const values = seen.get(mode) ?? new Set<number>();
+        values.add(Math.round(ran.at(n.outdoor, M, i) / density / CFM));
+        seen.set(mode, values);
+      }
+      expect(seen.get("fan_only")).toEqual(new Set([370]));
+      expect(seen.get("cooling_stage_1")).toEqual(new Set([370, 1300]));
+      expect(seen.get("cooling_stage_2")).toEqual(new Set([320]));
+      expect(seen.get("heating")).toEqual(new Set([600]));
+      expect(seen.get("free_cooling")).toEqual(new Set([1300]));
+    });
+
     it("follows a linked room sensor's room, and brings in the heating outdoor airflow while heating only", () => {
       const ran = simulate(withRoomSensor(withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: 600 } }))), {}, watchAll);
       const { zone } = controlRoom(ran.doc);
@@ -418,6 +438,28 @@ describe("energyplus-staged-units", () => {
       expect(day(held).freeCoolingHours).toBe(0);
       // A dry day keeps its free cooling.
       expect(dayOf(held.units, "DRY").freeCoolingHours).toBeGreaterThan(1);
+    });
+
+    it("holds minimum outdoor air on an eligible humidity call and resumes free cooling on release", async () => {
+      // All outdoor conditions permit free cooling, including the humid hours.
+      const damp = await example((s) => s
+        .replace("economizerHighLimitF: 65", "economizerHighLimitF: 75")
+        .replace("dryBulb: degF(78), wetBulb: degF(75)", "dryBulb: degF(72), wetBulb: degF(70.6)"));
+      const base = driesAtStage2(withSettings(damp, { "economizer.high_limit_enthalpy": null }));
+      const ordinary = simulate(base, {}, watchAll);
+      const priority = simulate(withType(base, (d) => ({ ...d, typeValues: { ...d.typeValues, dehumidification_priority: "humidity" } })), {}, watchAll);
+      const humidFree = (r: Ran) => {
+        const { zone } = controlRoom(r.doc);
+        return r.steps("HUMID").slice(1).filter((i) => /free/.test(r.mode(i)) && r.at(zone, "Zone Air Relative Humidity", i - 1) >= 55);
+      };
+      expect(humidFree(ordinary).length).toBeGreaterThan(10);
+      expect(humidFree(priority)).toHaveLength(0);
+      const drying = priority.steps("HUMID").filter((i) => priority.mode(i) === "subcooling_stage_2");
+      expect(drying.length).toBeGreaterThan(10);
+      const n = nodes(priority.doc);
+      for (const i of drying) expect(priority.at(n.outdoor, M, i) / priority.at(n.into, M, i)).toBeCloseTo(320 / 1900, 4);
+      expect(dayOf(priority.units, "DRY").freeCoolingHours).toBeGreaterThan(1);
+      expect(dayOf(priority.units, "HUMID").limits.join(" ")).toMatch(/Drying takes priority/);
     });
 
     it("dries a room an ordinary run leaves humid, at about the same temperature", () => {

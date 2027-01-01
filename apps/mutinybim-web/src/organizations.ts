@@ -29,7 +29,7 @@ const directory = z.looseObject({
 });
 export type Directory = z.infer<typeof directory>;
 export type Organization = Directory["groups"][number];
-export type Audience = { organization_id: string; organization_role: ShareRole };
+export type Audience = { organization_id: string; organization_role: ShareRole; company_owned?: boolean };
 export type OrganizationChange =
   | { action: "create"; team: string; name: string }
   | { action: "invite"; team: string; invitations: { id: string; email: string }[] }
@@ -70,9 +70,18 @@ CREATE TABLE IF NOT EXISTS organization_invitations (
   UNIQUE(team_id, email)
 );
 CREATE INDEX IF NOT EXISTS organization_inbox ON organization_invitations(email, expires_at);
+-- Operator-assigned, attached to one continuous membership. The ordinary
+-- member and permission editors cannot add, remove or demote these owners.
+CREATE TABLE IF NOT EXISTS organization_co_owners (
+  team_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  granted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY(team_id,user_id),
+  FOREIGN KEY(team_id,user_id) REFERENCES team_members(team_id,user_id) ON DELETE CASCADE
+);
 CREATE VIEW IF NOT EXISTS organization_roster AS
   SELECT id AS team_id, owner_id AS user_id, 'owner' AS role, created_at FROM teams
-  UNION ALL SELECT team_id, user_id, role, created_at FROM team_members;
+  UNION ALL SELECT m.team_id, m.user_id, CASE WHEN c.user_id IS NULL THEN m.role ELSE 'owner' END, m.created_at
+    FROM team_members m LEFT JOIN organization_co_owners c USING(team_id,user_id);
 CREATE TABLE IF NOT EXISTS organization_permissions (
   team_id TEXT NOT NULL, user_id TEXT NOT NULL,
   permission TEXT NOT NULL CHECK (permission IN ('admin','invite','remove','share')),
@@ -176,7 +185,7 @@ export function sqliteOrganizations(db: DatabaseSync, write: <T>(body: () => T) 
         const mine = position(actor, c.team);
         if ("model" in c) {
           const model = db.prepare("SELECT owner_id FROM models WHERE id = ? AND is_template = 0").get(c.model);
-          if (!model) return false;
+          if (!model || db.prepare("SELECT 1 FROM company_models WHERE model_id=? AND team_id=?").get(c.model, c.team)) return false;
           const current = db.prepare(`SELECT role, d.id FROM team_shares LEFT JOIN organization_delegations d USING(model_id,team_id)
             WHERE model_id = ? AND team_id = ?`).get(c.model, c.team);
           if ((current?.role ?? null) !== c.previous) return false;
@@ -228,6 +237,9 @@ export function sqliteOrganizations(db: DatabaseSync, write: <T>(body: () => T) 
           db.prepare(`DELETE FROM organization_delegations WHERE team_id = ? AND model_id IN
             (SELECT id FROM models WHERE owner_id = ?)`).run(c.team, c.person);
           if (!db.prepare("DELETE FROM team_members WHERE team_id = ? AND user_id = ? AND created_at = ?").run(c.team, c.person, c.since).changes) return false;
+          // A new invitation, even in the same millisecond, is a new membership.
+          db.prepare(`UPDATE model_creations SET state='abandoned' WHERE owner_id=? AND organization_id=?
+            AND company_custodian IS NOT NULL AND state='reserved'`).run(c.person, c.team);
           db.prepare(`DELETE FROM organization_invitations WHERE team_id = ? AND (invited_by = ?
             OR email = (SELECT lower(email) FROM users WHERE id = ?))`).run(c.team, c.person, c.person);
           return true;

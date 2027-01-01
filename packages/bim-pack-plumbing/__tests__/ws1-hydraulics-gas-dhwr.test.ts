@@ -44,6 +44,8 @@ import {
   GAS_SIZING_TEMPLATE_ID,
   IPC_912_3_WET_VENT_TABLE,
   pipeLoadWalk,
+  pipeSizeCommandFrom,
+  sizingBasis,
   pipeSystemReportOf,
   plumbingDiagramGraph,
   PLUMBING_SERVICE_ROWS,
@@ -778,11 +780,22 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "missing_device_loss" }));
   });
 
+  it("names the resize after the recirculation flow it rests on, not the drainage tables", () => {
+    const sizing = runSizeSystem(buildDhwr(12, { designFlowGpm: 4.5, maxVelocityFps: 3 }), "sys-dhwr");
+    expect(sizing).toMatchObject({ service: "dhwr", totalLoad: 4.5 });
+    expect(pipeSizeCommandFrom(sizing, false, "agent-key")).toMatchObject({ ok: true, command: { label: "Sized 1 pipe on DHWR from 4.5 gpm recirculation flow" } });
+    // totalLoad has two decimals, so a flow this small would read as 0 gpm.
+    const small = runSizeSystem(buildDhwr(6, { designFlowGpm: 0.004, maxVelocityFps: 3 }), "sys-dhwr");
+    expect(sizingBasis(small)).toBe("0.004 gpm recirculation flow");
+  });
+
   it("withholds a pump pass when no listed return size can meet the velocity limit", () => {
     const rating = { rated_gpm: 2, rated_head_ft: 30 };
     // At 2 gpm even the largest listed copper bore exceeds 0.001 ft/s.
     const { sizing } = ratedLoop(rating, 0.001);
     expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "no_size_fits", severity: "error" }));
+    const reason = sizing.findings.find((f) => f.code === "no_size_fits")?.message;
+    expect(pipeSizeCommandFrom(sizing, false, "agent-key")).toEqual({ ok: false, message: reason });
     expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
     expect(ratedLoop({ ...rating, rated_gpm: 1 }, 0.001).sizing.dhwr?.pump?.meetsDuty).toBe(false);
     expect(ratedLoop(rating).sizing.dhwr?.pump?.meetsDuty).toBe(true);
@@ -1037,6 +1050,22 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
     if (!calc.ok) return;
     const supplyVal = calc.run.values.find((v) => v.key === "supply_psi")?.value;
     expect(supplyVal).toBeCloseTo(res.availableAtDesignPsi, 1);
+  });
+
+  it("requires the design flow for a hydrant curve and keeps an explicit zero", () => {
+    const curve = { kind: "flow_test", static_psi: 70, residual_psi: 40, test_gpm: 1000 };
+    const available = (supply: typeof curve | { kind: string; psi: number }, design_gpm?: number) => {
+      const result = registry.run({
+        calc: "plumbing.pressure_report",
+        inputs: { supply, highest_fixture_height_ft: 0, critical_fixture_psi: 45, design_gpm },
+        state: "VA",
+      });
+      return result.ok ? result.run.values.find((v) => v.key === "available_psi")?.value : result.reason;
+    };
+    expect(available(curve)).toMatch(/design_gpm/);
+    expect(available({ ...curve, psi: 62 })).toMatch(/design_gpm/);
+    expect(available(curve, 0)).toBe(25);
+    expect(available({ kind: "flow_test", psi: 40 })).toBe(-5);
   });
 
   it("evaluates EnergyPlus #190 Table:Lookup and quadratic pump curves accurately", () => {

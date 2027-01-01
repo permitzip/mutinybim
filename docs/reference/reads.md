@@ -22,6 +22,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `civil.feature_line_exchange` | Which grading feature lines an IFC file carries as 3D curves, with their points, and why any does not |
 | `civil.grading_diagnostics` | Civil feature lines, live grading spot/slope annotations, and ADA/drainage/ponding findings |
 | `civil.grading_surfaces` | Civil LandXML grading TIN surfaces (metadata, bounds, plan area, and what bucket cuts hauled) |
+| `civil.irrigation_plan` | Which heads and drip lines each irrigation valve feeds, what each zone asks for, where the stated throw lands and when the controller runs it |
 | `civil.junction_report` | Read a road junction's corners, paving, quantities and what is wrong with it |
 | `civil.massing_compare` | Compare massing options (groups of slabs) on one parcel: gross area, storeys, height, lot coverage and envelope fit with the worst breach |
 | `civil.massing_fit` | Check one massing option (a group of slabs) against a parcel's zoning envelope: setbacks, height, coverage and FAR |
@@ -95,7 +96,8 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.energy_code` | Energy code |
 | `mechanical.library_use_loads` | Heat per person, lights and equipment for room uses matched by name, linked or unresolved |
 | `mechanical.outdoor_air_delivery` | Hourly room and return outdoor air delivery |
-| `mechanical.room-mesh` | Generate a structured mesh for a rectangular room |
+| `mechanical.room-mesh` | Inspect the room footprint, obstructions and mesh limits |
+| `mechanical.room-terminals` | Review BIM air terminals for room CFD |
 | `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
 | `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |
 | `mechanical.rtu_simulation` | Offline rooftop sequence, alarm events and trend samples |

@@ -200,6 +200,48 @@ describe("an outdoor airflow of its own for heating", () => {
   const outdoor = (m: UnitOperatingModel) => m.modes.map((x) => [x.kind, x.outdoorAirflow.value && Math.round(measureIn(x.outdoorAirflow.value, "cfm")), x.outdoorAirflow.from] as const);
   const compile = (values: Record<string, unknown>) => withSequence([], () => compileModelToEpJson(modelWith(values), { hvacMode: "auto" }));
 
+  it("keeps fan-only and low-stage intake separate from rated, heating and DCV airflow", () => {
+    const values = { low_fan_outdoor_cfm: 280, heating_outdoor_cfm: 310, dcv_min_outdoor_low_fan_cfm: 80 };
+    const modes = operating(modelWith(values)).modes;
+    expect(Object.fromEntries(modes.map((x) => [x.id, x.outdoorAirflow.value && Math.round(measureIn(x.outdoorAirflow.value, "cfm"))]))).toEqual({
+      fan_only: 280, cooling_stage_1: 280, cooling_stage_2: 250, subcooling_stage_1: 280, subcooling_stage_2: 250,
+      hot_gas_reheat_stage_1: 280, hot_gas_reheat_stage_2: 250, heating: 310,
+    });
+    expect(modes[0]?.outdoorAirflow.from).toBe("low_fan_outdoor_cfm");
+    const ordinary = compile(values);
+    expect(JSON.stringify(ordinary.epJson)).toBe(JSON.stringify(compile({}).epJson));
+    expect(ordinary.warnings.join(" ")).toMatch(/low_fan_outdoor_cfm/);
+    expect(compile({ low_fan_outdoor_cfm: 250 }).warnings.join(" ")).not.toMatch(/low_fan_outdoor_cfm/);
+  });
+
+  it("keeps the only cooling stage at its normal intake and honors zero during fan-only operation", () => {
+    const single = operating(modelWith({ low_fan_outdoor_cfm: 0 }, { ...REHEAT, coolingStages: 1 }, false));
+    expect(outdoor(single).slice(0, 2)).toEqual([["fan_only", 0, "low_fan_outdoor_cfm"], ["cooling", 250, "outdoor_cfm"]]);
+  });
+
+  it("does not add a mixed-air path to a recirculating unit when its low-fan intake is zero", () => {
+    const recirculating = (low: number | null) => {
+      const model = modelWith({ outdoor_cfm: null, low_fan_outdoor_cfm: low }, { ...REHEAT, economizer: false });
+      const pt = model.elements.pt;
+      if (pt?.kind !== "part_type") throw new Error("Missing rooftop unit type");
+      const definition = { ...pt.definition, connectors: pt.definition.connectors.filter((c) => c.id !== "oa"), sections: [], sectionLinks: [] };
+      const elements = { ...model.elements, pt: { ...pt, definition } };
+      return withSequence([], () => compileModelToEpJson({ ...model, elements }, { hvacMode: "auto" }));
+    };
+    const result = recirculating(0);
+    const closed = result.epJson as EpJsonObjects;
+    expect(Object.keys(closed["AirLoopHVAC"] ?? {})).toHaveLength(1);
+    expect(Object.keys(closed["Controller:OutdoorAir"] ?? {})).toHaveLength(0);
+    expect(JSON.stringify(closed)).toBe(JSON.stringify(recirculating(null).epJson));
+    expect(result.warnings.join(" ")).not.toMatch(/low_fan_outdoor_cfm/);
+    const intake = recirculating(100);
+    expect(Object.values((intake.epJson as EpJsonObjects)["Controller:OutdoorAir"] ?? {})).toEqual([
+      expect.objectContaining({ economizer_control_type: "NoEconomizer" }),
+    ]);
+    expect(intake.warnings.join(" ")).toMatch(/low_fan_outdoor_cfm/);
+    expect(compile({ low_fan_outdoor_cfm: 0 }).warnings.join(" ")).toMatch(/low_fan_outdoor_cfm/);
+  });
+
   it("holds in the heating modes only", () => {
     const rows = outdoor(operating(modelWith({ heating_outdoor_cfm: 310 })));
     expect(rows.filter(([kind]) => kind === "heating").every(([, cfm, from]) => cfm === 310 && from === "heating_outdoor_cfm")).toBe(true);
