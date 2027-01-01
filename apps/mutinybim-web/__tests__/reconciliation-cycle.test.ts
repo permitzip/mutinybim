@@ -214,6 +214,12 @@ test("review two retained snapshots against independent Main without replacing t
         expect.objectContaining({ id: "screen", target: screen, state: "accepted" }),
       ]),
     });
+    expect(await checked(endpoint, { source, destination: final.revision, unlink: true })).toEqual({ unlinked: true });
+    expect(await updates()).toEqual({ sources: [] });
+    expect(await checked(endpoint, replay)).toMatchObject({ sync: { tracking: "unlinked", accepted: { objects: 3 } }, records: [] });
+    expect(await checked(endpoint, { ...replay, choices: [], markReviewed: true })).toEqual({ reviewed: true });
+    expect(await updates()).toMatchObject({ sources: [{ id: source, sync: { reviewed: { revision: 4 }, accepted: { objects: 3 } } }] });
+    expect(await checked(endpoint, replay)).toMatchObject({ records: [] });
     const host = await app.models.host(destination);
     const before = await host.registry.list(destination);
     expect(before.filter(b => b.state === "merged")).toHaveLength(2);
