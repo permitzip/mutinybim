@@ -53,5 +53,5 @@ export { checkCfsPurlin, type CfsPurlinCheck, type CfsPurlinResult } from "./cfs
 export { cfsPurlinSchema, type CfsPurlinCase, type CfsPurlinInput, type CfsPurlinParsed } from "./cfs-purlin-input";
 export { cfsPurlinPieceId, type PurlinLine } from "./cfs-purlin-layout";
 export { cfsZeeSchema, zeeGross, type CfsZee } from "./cfs-zee";
-export { CFS_PURLIN_SHEET_ID } from "./cfs-purlin-views";
+export { CFS_PURLIN_FIELD_PROVIDER, CFS_PURLIN_SHEET_ID } from "./cfs-purlin-views";
 export { cfsPurlinChoice, compareCfsPurlins, cfsPurlinSearchSchema, type CfsPurlinCandidate, type CfsPurlinComparison, type CfsPurlinSearchInput } from "./cfs-purlin-options";

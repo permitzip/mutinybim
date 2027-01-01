@@ -258,6 +258,7 @@ describe("the catalogue", () => {
       "struct.cfs_header",
       "struct.cfs_member",
       "struct.cfs_prescriptive",
+      "struct.cfs_purlin",
       "struct.cfs_section",
       "struct.cfs_select",
       "struct.cfs_shear_wall",
@@ -342,6 +343,20 @@ describe("the catalogue", () => {
     expect(r.run.runKey).not.toBe(key("2.1.0"));
     expect(r.run.runKey).not.toBe(key("2.0.0"));
     expect(r.run.runKey).not.toBe(key("1"));
+  });
+
+  it("widening the example purlin spacing to 5 ft overloads the outside spans and exceeds the live deflection limit", () => {
+    const calc = "struct.cfs_purlin";
+    const example = registry.get(calc)?.info.example;
+    if (!example || typeof example !== "object") throw new Error("Missing Z purlin example");
+    expect(example).toMatchObject({ spacingFt: 4, spansFt: [25, 25, 25] });
+    const r = registry.run({ calc, inputs: { ...example, spacingFt: 5 } });
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.run.issues.filter((i) => i.severity === "error").map((i) => i.message)).toEqual(expect.arrayContaining([
+      expect.stringMatching(/outer flange, span 1 is at 1\.14/),
+      expect.stringMatching(/outer flange, span 3 is at 1\.14/),
+      expect.stringMatching(/Deflection, Roof live is at 1\.12/),
+    ]));
   });
 
   it.each(list.filter((c) => !c.needsModel).map((c) => [c.id] as const))("%s: its own example runs, with no errors, and every value cites its basis", (id) => {

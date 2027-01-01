@@ -166,7 +166,7 @@ const LAP = {
 const PURLIN_EXAMPLE: CfsPurlinInput = {
   role: "purlin", fyKsi: 55, fuKsi: 70, materialSource: "SAMPLE: ASTM A1011 SS Grade 55", method: "ASD",
   sections: [{ name: "SAMPLE 8 x 2.75 x 0.085 Z", depthIn: 8, topFlangeIn: 2.75, bottomFlangeIn: 2.75, lipIn: 0.95, lipAngleDeg: 50, thicknessIn: 0.085, radiusIn: 0.1875, source: "SAMPLE" }],
-  spansFt: [25, 25, 25], joints: LAP, spacingFt: 5, slopeIn12: 1, loadOffWebIn: 0.9,
+  spansFt: [25, 25, 25], joints: LAP, spacingFt: 4, slopeIn12: 1, loadOffWebIn: 0.9,
   supports: { on: "web", fastened: true, downLb: 6000, upLb: 4000, source: "SAMPLE: web clip", heldBy: "SAMPLE: antiroll clip" },
   loads: { edition: "2022", deadPsf: 3, selfWeight: "added", roofLivePsf: 20, windSuctionPsf: 20, notActing: { S: "SAMPLE: no snow here", W: "SAMPLE: suction only at this slope" }, source: "SAMPLE" },
   restraint: {

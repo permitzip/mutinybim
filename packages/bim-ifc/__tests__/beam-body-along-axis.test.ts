@@ -130,7 +130,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     // and round-trip natively; 4 sloped ramp members export as extruded profiles and stay linked ("it slopes");
     // 2 blocked-out S-603 tees stay closed meshes so their column-joint cuts are preserved.
     const originals = beams(model).filter((b) => b.classId !== "struct.beam_precast");
-    const { edge, level, eave, envelopes, plates, rafters, steelCount, moved, stretched, shell, feedback } = showcaseBeamInventory(originals);
+    const { edge, level, eave, envelopes, plates, rafters, steelRafters, steelCount, moved, stretched, shell, feedback } = showcaseBeamInventory(originals);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const precast = beams(model).filter((b) => b.classId === "struct.beam_precast");
@@ -159,6 +159,20 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     if (ratios?.kind !== "list" || ratios.items[1]?.kind !== "number") throw new Error("Missing fall direction");
     expect(ratios.items[1].value * sweepLength).toBeCloseTo(-305, 2);
     expect(of(edge)).toBeUndefined();
+    for (const beam of steelRafters) {
+      const product = products.get(out.report.globalIds[beam.id] ?? "");
+      if (!product) throw new Error(`${beam.id} was not written`);
+      const solid = extrusionOf(file, product);
+      const profile = file.entities.get(ref(solid, 0));
+      expect(profile?.type).toBe("IFCARBITRARYCLOSEDPROFILEDEF");
+      const axis = file.entities.get(ref(solid, 2))?.args[0];
+      const length = num(solid, 3);
+      if (!length || axis?.kind !== "list" || axis.items[1]?.kind !== "number" || axis.items[2]?.kind !== "number") throw new Error("Missing steel rafter sweep");
+      const run = beam.end.y - beam.start.y;
+      expect(axis.items[2].value * length).toBeCloseTo(run, 3);
+      expect(axis.items[1].value * length).toBeCloseTo(run / 12, 3);
+      expect(of(beam)).toBeUndefined();
+    }
     for (const beam of rafters) {
       const product = products.get(out.report.globalIds[beam.id] ?? "");
       if (!product) throw new Error(`${beam.id} was not written`);
@@ -200,7 +214,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
       expect(bodyItems(file, product).map((item) => item.type)).toEqual(["IFCTRIANGULATEDFACESET"]);
       expect(of(beam)).toBeUndefined();
     }
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steelCount, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steelCount, linked: [{ reason: "it slopes", count: steelRafters.length }] });
     // The 10 level unblocked precast beams plus S-503's 2 RB24/16 tie beams convert; 4 ramp precast members slope; 2 S-603 blocked-out tees stay meshes.
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({
       converted: levelPrecast.length + 2,

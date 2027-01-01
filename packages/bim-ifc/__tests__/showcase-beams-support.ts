@@ -11,7 +11,14 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   const rafters = originals.filter((beam) => beam.id.startsWith("s535-rafter-"));
   expect(plates.map((b) => b.id).sort()).toEqual(["s535-plate-high-lower", "s535-plate-high-upper", "s535-plate-low-lower", "s535-plate-low-upper"]);
   expect(rafters.map((b) => b.id).sort()).toEqual(["s535-rafter-1", "s535-rafter-2"]);
-  const level = originals.filter((beam) => beam !== edge && !rafters.includes(beam));
+  // The six W12x26 frames support S-662's shed and canopy at a 1:12 slope.
+  const steelRafters = originals.filter((beam) => beam.groupId === "group-s662-steel-purlins");
+  expect(steelRafters.map((b) => b.id).sort()).toEqual([
+    "s662-canopy-frame-1", "s662-canopy-frame-2",
+    "s662-roof-frame-1", "s662-roof-frame-2", "s662-roof-frame-3", "s662-roof-frame-4",
+  ]);
+  for (const beam of steelRafters) expect(beam.classId).toBe("struct.beam_steel");
+  const level = originals.filter((beam) => beam !== edge && !rafters.includes(beam) && !steelRafters.includes(beam));
   const clearance = level.filter(b => b.groupId === "group-g464-round-clearance");
   expect(clearance.map(b => [b.id, b.classId])).toEqual([["g464-beam-b1", "struct.beam"]]);
   const secondaryBay = level.filter((b) => b.groupId === "group-s605-secondary-girder");
@@ -59,5 +66,5 @@ export function showcaseBeamInventory(originals: readonly Beam[]) {
   const eave = level.filter((beam) => beam.groupId === "group-s610-roof-framing");
   expect(eave.map((beam) => beam.id)).toEqual(["s610-eave-beam"]);
   expect(level.length - eave.length - envelopes.length - clearance.length - studyBeams.length - moved.length - stretched.length - connectivity.length - shell.length - plates.length - joistBeam.length - feedback.length).toBe(84);
-  return { level, edge, eave, envelopes, plates, rafters, steelCount: 74 + studyBeams.length + joistBeam.length, stretched, moved, connectivity, shell, feedback, bay, timber, statedBay };
+  return { level, edge, eave, envelopes, plates, rafters, steelRafters, steelCount: 74 + studyBeams.length + joistBeam.length, stretched, moved, connectivity, shell, feedback, bay, timber, statedBay };
 }
