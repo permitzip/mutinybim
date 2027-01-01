@@ -20,6 +20,7 @@ import {
   Unlock,
 } from 'lucide-react'
 import {
+  writtenQuestionAnswer,
   constructionStages,
   currentCodesFor,
   divergencesIn,
@@ -548,10 +549,6 @@ function ProjectRecords({
   )
 }
 
-function decisionAnswer(q: Question) {
-  return q.status === 'answered' && typeof q.answer === 'string' ? q.answer.trim() : undefined
-}
-
 function CoordinationHubSection({
   model,
   questions,
@@ -587,7 +584,7 @@ function CoordinationHubSection({
   const [boardMessage, setBoardMessage] = useState<string | null>(null)
 
   const promoteRfiToDecision = (q: Question) => {
-    const value = decisionAnswer(q)
+    const value = writtenQuestionAnswer(q)
     if (!canEdit || !value) return
     const detId = newId('det')
     const anchorEl = q.anchor.elementIds?.[0]
@@ -598,6 +595,8 @@ function CoordinationHubSection({
         subject: anchorEl ? { kind: 'element', id: anchorEl } : { kind: 'model' },
         key: `rfi.${q.number.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
         title: `Decision from ${q.number}`,
+        fromAnswer: { questionId: q.id, version: q.version },
+        inputs: [{ key: 'question.answer', elementId: q.id, value }],
         value,
         reasoning: q.text,
         publicNote: `Promoted from ${q.number}.`,
@@ -848,7 +847,7 @@ function CoordinationHubSection({
             </TableHeader>
             <TableBody>
               {questions.map((q) => {
-                const answer = decisionAnswer(q)
+                const answer = writtenQuestionAnswer(q)
                 const ids = q.anchor.elementIds ?? []
                 const { live, orphaned } = splitIds(ids)
                 const focused = focusRecordId === q.id

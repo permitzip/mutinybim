@@ -124,7 +124,7 @@ test('Project Hub promotes only an answered RFI with text and does not credit th
   Element.prototype.scrollIntoView ??= () => {}
   const host = createLocalEditorHost({ authorityUrl: 'http://localhost:3100', token: 't', displayName: 'Ana Reyes' })
   const id = asElementId('rfi-1')
-  const submit = jest.fn(() => null)
+  const submit = jest.fn((_command: Command) => null)
   const hub = (status: Question['status'], answer?: unknown, canEdit = true) => {
     const question = readQuestionRecord({
       id, kind: 'question', type: 'question', version: 1, authoredRev: {}, number: 'RFI-1', status, ...(answer === undefined ? {} : { answer }),
@@ -158,6 +158,18 @@ test('Project Hub promotes only an answered RFI with text and does not credit th
     type: 'record_determination', value: 'Brushed steel.', decidedBy: 'Not recorded', publicNote: 'Promoted from RFI-1.',
     links: [expect.objectContaining({ relation: 'decided_from', target: { kind: 'question', id } })],
   }), expect.any(String))
+  const command = submit.mock.calls[0][0]
+  const model = modelWith({})
+  const q: Question = {
+    id, kind: 'question', type: 'question', version: 1, authoredRev: {}, number: 'RFI-1', status: 'answered',
+    text: 'Which finish?', askOf: 'Design team', answer: ' Brushed steel. ', anchor: { elementIds: [DECISION] },
+  }
+  const apply = (source: Question) => executeCommand({ ...model, elements: { ...model.elements, [id]: source } }, command)
+  expect(apply(q).ok).toBe(true)
+  for (const change of [{ status: 'open' }, { answer: 'Paint' }, { version: 2 }] as const) {
+    expect(apply({ ...q, ...change }).ok).toBe(false)
+  }
+  expect(executeCommand(model, command).ok).toBe(false)
   unmount()
 })
 
