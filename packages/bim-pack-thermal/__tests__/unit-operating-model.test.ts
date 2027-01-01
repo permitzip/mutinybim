@@ -219,6 +219,25 @@ describe("an outdoor airflow of its own for heating", () => {
     expect(outdoor(single).slice(0, 2)).toEqual([["fan_only", 0, "low_fan_outdoor_cfm"], ["cooling", 250, "outdoor_cfm"]]);
   });
 
+  it("takes heating supply from the unit without changing the published compressor speeds or outdoor air", () => {
+    const values = { heating_supply_cfm: 1900, heating_outdoor_cfm: 310 };
+    const m = operating(modelWith(values));
+    expect(cfm(m, "heating")).toEqual([1900, "unit"]);
+    expect(m.modes.at(-1)?.supplyAirflow.from).toBe("heating_supply_cfm");
+    expect(outdoor(m).at(-1)).toEqual(["heating", 310, "heating_outdoor_cfm"]);
+    expect(m.modes.slice(0, -1)).toEqual(operating(modelWith()).modes.slice(0, -1));
+    const ordinary = compile(values);
+    expect(ordinary.epJson).toEqual(compile({}).epJson);
+    expect(ordinary.warnings.join(" ")).toMatch(/heating_supply_cfm/);
+    expect(compile({ heating_supply_cfm: 2000 }).warnings.join(" ")).not.toMatch(/heating_supply_cfm/);
+  });
+
+  it.each([0, -5, "1800", 2100])("flags an invalid heating supply of %p instead of assuming the full rating", (value) => {
+    const m = operating(modelWith({ heating_supply_cfm: value }));
+    expect(cfm(m, "heating")).toEqual([null, null]);
+    expect(gapIds(m)).toContain("unusable heating.supply_airflow");
+  });
+
   it("does not add a mixed-air path to a recirculating unit when its low-fan intake is zero", () => {
     const recirculating = (low: number | null) => {
       const model = modelWith({ outdoor_cfm: null, low_fan_outdoor_cfm: low }, { ...REHEAT, economizer: false });

@@ -279,6 +279,26 @@ describe("energyplus-staged-units", () => {
       expect(seen.get("free_cooling")).toEqual(new Set([1300]));
     });
 
+    it("delivers 95% supply to the rooms on heat while holding the scheduled outdoor airflow", () => {
+      const ran = simulate(withType(model, (d) => ({ ...d, typeValues: {
+        ...d.typeValues, heating_supply_cfm: 1805, heating_outdoor_cfm: 600, low_fan_outdoor_cfm: 370,
+      } })), {}, watchAll);
+      const n = nodes(ran.doc);
+      const terminals = Object.values(ran.doc["AirTerminal:SingleDuct:ConstantVolume:NoReheat"] ?? {}).map((t) => String(t.air_outlet_node_name));
+      expect(terminals).toHaveLength(2);
+      const density = 101_325 * (1 - 2.25577e-5 * 160 * 0.3048) ** 5.2559 / (287 * 293.15);
+      const cfm = (kgPerS: number): number => Math.round(kgPerS / density / CFM);
+      const steps = DAYS.flatMap((day) => ran.steps(day));
+      for (const [mode, supply, outdoor] of [["heating", 1900 * 0.95, 600], ["fan_only", 1300, 370], ["cooling_stage_2", 1900, 320]] as const) {
+        const calls = steps.filter((i) => ran.mode(i) === mode);
+        expect(calls.length).toBeGreaterThan(0);
+        const delivered = calls.map((i) => terminals.reduce((sum, node) => sum + ran.at(node, M, i), 0));
+        expect(new Set(delivered.map(cfm))).toEqual(new Set([supply]));
+        expect(new Set(calls.map((i) => cfm(ran.at(n.into, M, i))))).toEqual(new Set([supply]));
+        expect(new Set(calls.map((i) => cfm(ran.at(n.outdoor, M, i))))).toEqual(new Set([outdoor]));
+      }
+    });
+
     it("follows a linked room sensor's room, and brings in the heating outdoor airflow while heating only", () => {
       const ran = simulate(withRoomSensor(withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: 600 } }))), {}, watchAll);
       const { zone } = controlRoom(ran.doc);

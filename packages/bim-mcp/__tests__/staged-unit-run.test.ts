@@ -306,6 +306,17 @@ describe("A unit run in whole stages", () => {
     expect(refusal(intake(-1)).join(" ")).toMatch(/low_fan_outdoor_cfm/);
   });
 
+  it("checks heating intake against the heating supply and keeps the unit within its fan rating", () => {
+    const heat = (supply: number, outside = 600) => withType(model, (d) => ({
+      ...d, typeValues: { ...d.typeValues, heating_supply_cfm: supply, heating_outdoor_cfm: outside },
+    }));
+    expect(refusal(heat(1805, 1850)).join(" ")).toMatch(/Heating.*1,850 cfm.*1,805 cfm/);
+    expect(refusal(heat(0)).join(" ")).toMatch(/heating_supply_cfm/);
+    expect(refusal(heat(2000)).join(" ")).toMatch(/heating_supply_cfm/);
+    expect(compile(heat(1805)).warnings.join(" ")).not.toMatch(/heating_supply_cfm/);
+    expect(staged(heat(1805)).limits.join(" ")).not.toMatch(/states no heating airflow/);
+  });
+
   const heatingOutdoor = (cfm: number) => withType(model, (d) => ({ ...d, typeValues: { ...d.typeValues, heating_outdoor_cfm: cfm } }));
 
   it("uses the unit's own outdoor airflow for heating, which an ordinary run says it leaves out", () => {
