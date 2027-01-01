@@ -4,6 +4,7 @@ import { W_COLUMN_STRENGTH_CALC_ID } from "./w-column-id";
 
 const W14X90 = {
   designation: "W14X90",
+  fabrication: "rolled",
   source: "Hand-worked reference case properties for W14x90 (AISC 16th Ed., Table 1-1)",
   a_in2: 26.5,
   d_in: 14.0,
@@ -28,6 +29,7 @@ const W14X90 = {
 
 const W10X49 = {
   designation: "W10X49",
+  fabrication: "rolled",
   source: "Hand-worked reference case properties for W10x49 (AISC 16th Ed., Table 1-1)",
   a_in2: 14.4,
   d_in: 10.0,
@@ -52,6 +54,7 @@ const W10X49 = {
 
 const W14X22 = {
   designation: "W14X22",
+  fabrication: "rolled",
   source: "Hand-worked reference case properties for W14x22 (AISC 16th Ed., Table 1-1)",
   a_in2: 6.49,
   d_in: 13.7,

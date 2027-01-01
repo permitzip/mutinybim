@@ -28,6 +28,7 @@ export const DIAPHRAGM_COLLECTOR_SHEET_ID = DIAPHRAGM_COLLECTOR_CALC_ID;
 export const DIAPHRAGM_COLLECTOR_SOURCED_KEYS = [
   "diaphragm_reaction_kip",
   "omega0",
+  "fpx_collector_kip",
   "collector_capacity_kip",
   "chord_capacity_kip",
 ] as const;
@@ -38,6 +39,8 @@ export const DIAPHRAGM_COLLECTOR_PLAIN_KEYS = [
   "chord_span_ft",
   "diaphragm_depth_ft",
   "load_basis",
+  "sdc",
+  "chord_support",
 ] as const;
 
 const KNOWN = new Set<string>([
@@ -68,6 +71,9 @@ export function diaphragmCollectorSheetOptions(inputs: DiaphragmCollectorInput, 
     line_length_ft: inputs.line_length_ft,
     diaphragm_reaction_kip: inputs.diaphragm_reaction_kip.value,
     diaphragm_reaction_kip_source: inputs.diaphragm_reaction_kip.source,
+    ...(inputs.sdc ? { sdc: inputs.sdc } : {}),
+    ...(inputs.chord_support ? { chord_support: inputs.chord_support } : {}),
+    ...(inputs.fpx_collector_kip ? { fpx_collector_kip: inputs.fpx_collector_kip.value, fpx_collector_kip_source: inputs.fpx_collector_kip.source } : {}),
     ...(inputs.omega0 ? { omega0: inputs.omega0.value, omega0_source: inputs.omega0.source } : {}),
     ...(inputs.load_case !== undefined ? { load_case: inputs.load_case } : {}),
     ...(inputs.collector_capacity_kip
@@ -150,6 +156,7 @@ export function diaphragmCollectorSheetSpec(request: CalcSheetBuildRequest): Cal
     given("v_line", "Diaphragm line reaction V_line", "kip", i.diaphragm_reaction_kip),
     typed("l_w", "Total resisting segment length L_w", "ft", r.totalResistingLengthFt, `Sum of ${r.segments.length} resisting segment(s)`, 3),
     typed("f_base", "Peak base collector axial force F_c,max", "kip", r.peakCollectorForceKip, `From axial force diagram at x = ${fmt(r.peakCollectorStationFt, 2)} ft (+/-)`, 3),
+    ...(i.fpx_collector_kip ? [given("fpx", "Factored collector envelope from Fpx", "kip", i.fpx_collector_kip)] : []),
     ...(i.omega0 ? [given("omega0", "Overstrength factor Omega_0", "1", i.omega0)] : []),
     ...(i.collector_capacity_kip ? [given("c_avail", "Collector axial capacity C_avail", "kip", i.collector_capacity_kip)] : []),
     ...(r.chordChecked && r.chordSpanFt !== null && r.diaphragmDepthFt !== null
@@ -164,17 +171,16 @@ export function diaphragmCollectorSheetSpec(request: CalcSheetBuildRequest): Cal
   const steps: CalcSheetStep[] = [
     { key: "v_d", label: "Diaphragm unit shear v_d = V_line / L_line", formula: "{v_line} / {l_line}", unit: "klf" },
     { key: "v_w", label: "Resisting segment unit shear v_w = V_line / L_w", formula: "{v_line} / {l_w}", unit: "klf" },
-    ...(r.omega0Applied
-      ? [{ key: "f_gov", label: "Overstrength collector force F_c,Omega0 = Omega_0 x F_c,max", formula: "{omega0} * {f_base}", unit: "kip" }]
-      : [{ key: "f_gov", label: "Governing collector force (base, no Omega_0)", formula: "{f_base}", unit: "kip" }]),
-    ...(i.collector_capacity_kip
+    { key: "f_gov", label: `${r.missingCriteria.length ? "Partial" : "Governing"} collector force (${r.governingBasis})`,
+      formula: r.governingBasis === "fpx" ? "{fpx}" : r.omega0Applied ? "{omega0} * {f_base}" : "{f_base}", unit: "kip" },
+    ...(r.collectorUtilization !== null
       ? [{ key: "collector_dc", label: "Collector axial utilization F_c,gov / C_avail", formula: "{f_gov} / {c_avail}", unit: "1" }]
       : []),
     ...(r.chordChecked
       ? [
-          { key: "chord_moment", label: "Diaphragm bending moment M_u = V_line x L / 4", formula: "{v_line} * {chord_span} / 4", unit: "kip.ft" },
+          { key: "chord_moment", label: "Diaphragm bending moment", formula: i.chord_support === "cantilever" ? "{v_line} * {chord_span} / 2" : "{v_line} * {chord_span} / 4", unit: "kip.ft" },
           { key: "chord_force", label: "Diaphragm chord force T_c = C_c = M_u / d", formula: "{chord_moment} / {chord_depth}", unit: "kip" },
-          ...(i.chord_capacity_kip
+          ...(r.chordUtilization !== null
             ? [{ key: "chord_dc", label: "Chord axial utilization T_c / C_chord", formula: "{chord_force} / {c_chord}", unit: "1" }]
             : []),
         ]
@@ -183,7 +189,7 @@ export function diaphragmCollectorSheetSpec(request: CalcSheetBuildRequest): Cal
 
   const utilRows: string[][] = [
     [
-      r.omega0Applied ? "Collector axial force (Omega_0)" : "Collector axial force (base)",
+      `Collector axial force (${r.governingBasis})`,
       `${fmt(r.governingCollectorForceKip, 2)} kip (+/-)`,
       i.collector_capacity_kip ? `${fmt(i.collector_capacity_kip.value, 2)} kip` : "not checked: collector_capacity_kip not given",
       r.collectorUtilization !== null ? `${fmt(r.collectorUtilization, 3)} (${r.collectorPasses ? "PASS" : "FAIL"})` : "not checked",
@@ -257,10 +263,12 @@ export function diaphragmCollectorSheetSpec(request: CalcSheetBuildRequest): Cal
             {
               section: `ASCE/SEI 7 ${text(ASCE7_22_COLLECTOR_REF.chords)}`,
               edition: "7-22",
-              note: `Simple-span diaphragm moment M_u = ${fmt(r.chordMomentKipFt ?? 0, 2)} kip.ft, chord force T_c = C_c = ${fmt(r.chordForceKip ?? 0, 2)} kip (d = ${fmt(r.diaphragmDepthFt ?? 0, 2)} ft)`,
+              note: `${i.chord_support === "cantilever" ? "Cantilever" : "Simple-span"} diaphragm moment M_u = ${fmt(r.chordMomentKipFt ?? 0, 2)} kip.ft, chord force T_c = C_c = ${fmt(r.chordForceKip ?? 0, 2)} kip (d = ${fmt(r.diaphragmDepthFt ?? 0, 2)} ft)`,
             },
           ]
         : []),
+      ...(i.sdc ? [{ section: "Seismic design category", note: i.sdc }] : []),
+      ...(r.missingCriteria.length ? [{ section: "Incomplete comparison", note: `Provide ${r.missingCriteria.join(", ")}` }] : []),
       ...(i.load_basis ? [{ section: "Load basis", note: `${i.load_basis} (no load-factor conversion applied)` }] : []),
       { section: "Load case", note: i.load_case },
       { section: "Basis", note: text(DIAPHRAGM_COLLECTOR_INPUTS_NOTE) },
@@ -269,7 +277,7 @@ export function diaphragmCollectorSheetSpec(request: CalcSheetBuildRequest): Cal
     sections,
     result: {
       key: "f_gov",
-      label: r.omega0Applied ? "Governing collector force F_c,Omega0 (+/-)" : "Peak base collector force F_c,max (+/-)",
+      label: `${r.missingCriteria.length ? "Partial" : "Governing"} force (${r.governingBasis})`,
     },
   };
 }

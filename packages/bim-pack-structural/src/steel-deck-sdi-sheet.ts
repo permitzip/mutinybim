@@ -27,6 +27,7 @@ export const STEEL_DECK_SDI_SHEET_ID = STEEL_DECK_SDI_CALC_ID;
 
 export const STEEL_DECK_SDI_STRING_KEYS = [
   "mark",
+  "deck_source",
   "deck_profile",
   "concrete_type",
   "span_condition",
@@ -111,6 +112,7 @@ export function steelDeckSdiSheetOptions(
     ll_psf: i.ll_psf,
     deflection_limit_ratio: i.deflection_limit_ratio,
   };
+  if (i.deck_source !== undefined) options.deck_source = i.deck_source;
   if (i.mark !== undefined) options.mark = i.mark;
   if (i.unit_weight_pcf !== undefined) options.unit_weight_pcf = i.unit_weight_pcf;
   if (i.custom_deck !== undefined) {
@@ -267,41 +269,42 @@ export function steelDeckSdiSheetSpec(
     ),
   ];
 
+  const withinLimit = r.deckSource ? "PASS" : "UNVERIFIED";
   const stage1Rows: string[][] = [
     [
       "Positive bending (M+)",
       `${fmt(r.stage1PosMomentDemandKipFt, 3)} kip-ft/ft`,
       `${fmt(r.stage1PosMomentCapacityKipFt, 3)} kip-ft/ft`,
       fmt(r.stage1PosMomentUtilization, 3),
-      r.stage1PosMomentOk ? "PASS" : "FAIL",
+      r.stage1PosMomentOk ? withinLimit : "FAIL",
     ],
     [
       "Negative bending (M-)",
       r.spanCondition === "single" ? "n/a (1-span)" : `${fmt(r.stage1NegMomentDemandKipFt, 3)} kip-ft/ft`,
       r.spanCondition === "single" ? "n/a" : `${fmt(r.stage1NegMomentCapacityKipFt, 3)} kip-ft/ft`,
       r.spanCondition === "single" ? "n/a" : fmt(r.stage1NegMomentUtilization, 3),
-      r.stage1NegMomentOk ? "PASS" : "FAIL",
+      r.stage1NegMomentOk ? withinLimit : "FAIL",
     ],
     [
       "Bare deck web shear (V)",
       `${fmt(r.stage1ShearDemandKipFt, 3)} kip/ft`,
       `${fmt(r.stage1ShearCapacityKipFt, 3)} kip/ft`,
       fmt(r.stage1ShearUtilization, 3),
-      r.stage1ShearOk ? "PASS" : "FAIL",
+      r.stage1ShearOk ? withinLimit : "FAIL",
     ],
     [
       "Wet-concrete deflection",
       `${fmt(r.stage1WetDeflectionIn, 3)} in`,
       `${fmt(r.stage1WetDeflectionLimitIn, 3)} in (min L/180, 0.75)`,
       fmt(r.stage1WetDeflectionUtilization, 3),
-      r.stage1WetDeflectionOk ? "PASS" : "FAIL",
+      r.stage1WetDeflectionOk ? withinLimit : "FAIL",
     ],
     [
       "Unshored span limit",
       `L = ${fmt(r.spanFt, 2)} ft`,
       `L_max = ${fmt(r.maxUnshoredSpanFt, 2)} ft (${r.governingUnshoredLimit.replace(/_/g, " ")})`,
-      r.shoringRequired ? "SHORING REQ" : "UNSHORED",
-      r.shoringRequired ? "FAIL" : "PASS",
+      r.shoringRequired ? "SHORING REQ" : r.deckSource ? "UNSHORED" : "VERIFY",
+      r.shoringRequired ? "FAIL" : withinLimit,
     ],
   ];
 
@@ -311,28 +314,28 @@ export function steelDeckSdiSheetSpec(
       `${fmt(r.compositeMomentDemandKipFt, 3)} kip-ft/ft`,
       `${fmt(r.compositeDesignMomentKipFt, 3)} kip-ft/ft (sup. cap ${fmt(r.superimposedCapacityPsf, 0)} psf)`,
       fmt(r.compositeMomentUtilization, 3),
-      r.compositeMomentOk ? "PASS" : "FAIL",
+      r.compositeMomentOk ? withinLimit : "FAIL",
     ],
     [
       "Vertical concrete shear",
       `${fmt(r.compositeShearDemandKipFt, 3)} kip/ft`,
       `${fmt(r.compositeDesignShearKipFt, 3)} kip/ft (Vc = ${fmt(r.compositeVcKipFt, 2)})`,
       fmt(r.compositeShearUtilization, 3),
-      r.compositeShearOk ? "PASS" : "FAIL",
+      r.compositeShearOk ? withinLimit : "FAIL",
     ],
     [
       `Live-load deflection (L/${r.deflectionLimitRatio})`,
       `${fmt(r.liveLoadDeflectionIn, 4)} in`,
       `${fmt(r.liveLoadDeflectionLimitIn, 4)} in (I_d = ${fmt(r.idIn4Ft, 1)} in4/ft)`,
       fmt(r.liveLoadDeflectionUtilization, 3),
-      r.liveLoadDeflectionOk ? "PASS" : "FAIL",
+      r.liveLoadDeflectionOk ? withinLimit : "FAIL",
     ],
     [
       "Min topping (SDI 2.4)",
       `h_c = ${fmt(r.toppingThicknessIn, 2)} in`,
       "2.00 in minimum above flutes",
       r.fcMinOk ? `f'c ${r.fcPsi} psi OK` : `f'c ${r.fcPsi} < 3000`,
-      r.toppingOk && r.fcMinOk ? "PASS" : "FAIL",
+      r.toppingOk && r.fcMinOk ? withinLimit : "FAIL",
     ],
   ];
 
@@ -360,7 +363,7 @@ export function steelDeckSdiSheetSpec(
     citations: [
       { section: "ANSI/SDI C-2017 2.4 & AISI S100", edition: "2017", note: text("Unshored construction bending, web shear, wet-concrete deflection <= min(L/180, 0.75 in), and min 2.0 in topping") },
       { section: "ANSI/SDI C-2017 2.3, App. 1 & ACI 318-19", edition: "2017/2019", note: text("Composite I_d = (I_u + I_cr)/2, flexural strength M_n, vertical shear V_c, live-load deflection, and 0.00075 A_topping WWR") },
-      { section: "Basis", note: text(STEEL_DECK_SDI_INPUTS_NOTE) },
+      { section: "Basis", note: text(r.deckSource ? `Deck properties: ${r.deckSource}` : STEEL_DECK_SDI_INPUTS_NOTE) },
       { section: "Not checked here", note: text(STEEL_DECK_SDI_SCOPE_NOTE) },
     ],
     sections: [

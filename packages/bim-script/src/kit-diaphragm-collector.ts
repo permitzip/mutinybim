@@ -32,6 +32,9 @@ export interface DiaphragmCollectorCheckSpec {
   /** Non-overlapping vertical lateral-force-resisting segments along [0, line_length_ft]. */
   readonly segments: readonly DiaphragmCollectorSegmentSpec[];
   /** Optional system overstrength factor Omega_0 (ASCE 7-22 Table 12.2-1, >= 1.0) for seismic §12.10.2.1. */
+  readonly sdc?: "A" | "B" | "C" | "D" | "E" | "F";
+  readonly fpx_collector_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_support?: "simple_span" | "cantilever";
   readonly omega0?: DiaphragmCollectorSourcedValue;
   /** Lateral load case: "seismic" (default) or "wind". */
   readonly load_case?: "seismic" | "wind";
@@ -66,6 +69,9 @@ const CHECK_KEYS = knownOptionKeys<DiaphragmCollectorCheckSpec>({
   diaphragm_reaction_kip: true,
   segments: true,
   omega0: true,
+  sdc: true,
+  fpx_collector_kip: true,
+  chord_support: true,
   load_case: true,
   collector_capacity_kip: true,
   chord_span_ft: true,
@@ -78,6 +84,9 @@ const BLOCK_KEYS = knownOptionKeys<DiaphragmCollectorBlockSpec>({
   diaphragm_reaction_kip: true,
   segments: true,
   omega0: true,
+  sdc: true,
+  fpx_collector_kip: true,
+  chord_support: true,
   load_case: true,
   collector_capacity_kip: true,
   chord_span_ft: true,
@@ -90,6 +99,9 @@ const BLOCK_KEYS = knownOptionKeys<DiaphragmCollectorBlockSpec>({
 function checkNestedOptions(spec: DiaphragmCollectorCheckSpec, helper: string): void {
   if (spec.diaphragm_reaction_kip && typeof spec.diaphragm_reaction_kip === "object") {
     assertKnownOptions(spec.diaphragm_reaction_kip, SOURCED_KEYS, `${helper}.diaphragm_reaction_kip`);
+  }
+  if (spec.fpx_collector_kip && typeof spec.fpx_collector_kip === "object") {
+    assertKnownOptions(spec.fpx_collector_kip, SOURCED_KEYS, `${helper}.fpx_collector_kip`);
   }
   if (spec.omega0 && typeof spec.omega0 === "object") {
     assertKnownOptions(spec.omega0, SOURCED_KEYS, `${helper}.omega0`);

@@ -21,7 +21,7 @@ import {
 
 export const STEEL_BASE_PLATE_SHEET_ID = STEEL_BASE_PLATE_CALC_ID;
 
-export const STEEL_BASE_PLATE_SOURCED_KEYS = ["plate_fy_ksi", "concrete_fc_ksi"] as const;
+export const STEEL_BASE_PLATE_SOURCED_KEYS = ["plate_fy_ksi", "concrete_fc_ksi", "anchor_group_available_kip"] as const;
 export const STEEL_BASE_PLATE_NUMBER_KEYS = [
   "column_d_in",
   "column_bf_in",
@@ -69,6 +69,10 @@ export function steelBasePlateSheetOptions(
   if (input.column_bf_in !== undefined) out.column_bf_in = input.column_bf_in;
   if (input.support_area_a2_in2 !== undefined) out.support_area_a2_in2 = input.support_area_a2_in2;
   if (input.moment_kip_ft !== undefined) out.moment_kip_ft = input.moment_kip_ft;
+  if (input.anchor_group_available_kip) {
+    out.anchor_group_available_kip = input.anchor_group_available_kip.value;
+    out.anchor_group_available_kip_source = input.anchor_group_available_kip.source;
+  }
   if (input.anchor_edge_distance_in !== undefined) out.anchor_edge_distance_in = input.anchor_edge_distance_in;
   if (mark !== undefined && mark.trim()) out.mark = mark.trim();
   return out;
@@ -141,6 +145,7 @@ export function steelBasePlateSheetSpec(request: CalcSheetBuildRequest): CalcShe
     typed("n_plate", "Base plate length N", "in", r.plateNIn, "Typed on the block", 3),
     typed("b_plate", "Base plate width B", "in", r.plateBIn, "Typed on the block", 3),
     typed("tp", "Supplied plate thickness tp", "in", r.plateThicknessIn, "Typed on the block", 3),
+    ...(i.anchor_group_available_kip ? [given("anchor_group_available", "Available group tension", "kip", i.anchor_group_available_kip)] : []),
     given("fy", "Plate yield strength Fy", "ksi", i.plate_fy_ksi),
     given("fc", "Concrete strength f'c", "ksi", i.concrete_fc_ksi),
     typed("a2", "Concrete support area A2", "in2", r.supportAreaA2In2, r.supportAreaDefaulted ? "Omitted: defaulted conservatively to A2 = A1" : "Typed on the block", 2),
@@ -198,9 +203,9 @@ export function steelBasePlateSheetSpec(request: CalcSheetBuildRequest): CalcShe
     checkRows.push([
       "Anchor rod tension (verify ACI 318 Ch. 17)",
       `${r.basis === "lrfd" ? "Tu" : "Ta"} = ${fmt(r.anchorTensionKip, 2)} kip`,
-      "Separate anchor check required",
-      "not checked",
-      "INFO",
+      i.anchor_group_available_kip ? `${fmt(i.anchor_group_available_kip.value, 2)} kip` : "Separate anchor check required",
+      r.anchorUtilization === null ? "not checked" : fmt(r.anchorUtilization, 3),
+      r.anchorUtilization === null ? "INCOMPLETE" : r.anchorUtilization <= 1 + 1e-9 ? "PASS" : "FAIL",
     ]);
   }
 

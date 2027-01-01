@@ -8,7 +8,7 @@
  * sizing & verification, fail-closed input validation, and live sheet block.
  */
 import { DEFAULT_SETTINGS, asRevision, type ModelState } from "@permitzip/bim-kernel";
-import { evaluateCalcSheet, renderCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
+import { evaluateCalcSheet, optionPieces, renderCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import { PackSet, installedFirstPartyPacks, runPackCalc } from "@permitzip/bim-pack";
 import {
   STEEL_MOMENT_CONNECTION_CALC,
@@ -297,4 +297,35 @@ describe("struct.steel_moment_connection live calculation sheet block", () => {
       expect(line.split(" | ")).toHaveLength(6);
     }
   });
+});
+
+it("includes applied beam flexure on either side in the joint verdict", () => {
+  for (const load of [{ mu_kip_ft: 600 }, { beam_side: "two_sided", column_location: "interior", mu2_kip_ft: 600 }] as const) {
+    const r = run({ ...BASE, column_section: "W14X311", ...load });
+    if (!r.ok) throw new Error(r.reason);
+    const d = r.run.detail as SteelMomentConnectionResult;
+    expect(d.overallStatus).toBe("FAIL");
+    expect(d.governingDcr).toBeGreaterThanOrEqual(600 / 378.75);
+    expect(d.governingLimitState).toContain("Beam flexure");
+  }
+});
+
+it("deducts corner clips, reduces thin doubler credit and refuses a malformed project table", () => {
+  const r = run({ ...BASE, column_section: "W14X61", continuity_plate_thickness_in: 0.5,
+    continuity_clip_in: 1, doubler_plate_thickness_in: 0.1 });
+  if (!r.ok) throw new Error(r.reason);
+  const d = r.run.detail as SteelMomentConnectionResult;
+  expect(d.continuityPlate.contactWidthIn).toBeCloseTo(3.8125);
+  expect(d.continuityPlate.addedCapacityKip).toBeCloseTo(0.9 * 50 * 3.8125);
+  expect(d.doublerPlate.shearBucklingFactor).toBeCloseTo(0.1 * 1.1 * Math.sqrt(5.34 * 29000 / 50) / 11.42);
+  expect(run({ ...BASE, continuity_clip_in: 40 }).ok).toBe(false);
+  expect(run({ ...BASE, catalogue: {} as never }).ok).toBe(false);
+});
+
+it("requires a complete project catalogue even when split across sheet options", () => {
+  const catalogue = { rows: ["a".repeat(890)] };
+  const options = optionPieces("catalogue_", JSON.stringify(catalogue));
+  expect(steelMomentConnectionInputsFromOptions(options)).toEqual({ inputs: { catalogue } });
+  expect(steelMomentConnectionInputsFromOptions({ ...options, catalogue: "{}" })).toHaveProperty("refused");
+  expect(steelMomentConnectionInputsFromOptions({ ...options, catalogue_1: undefined })).toHaveProperty("refused");
 });

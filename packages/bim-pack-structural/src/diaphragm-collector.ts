@@ -54,14 +54,14 @@ export const COLLECTOR_WALL_SHEAR_CITE = method("resisting-segment distribution"
 export const COLLECTOR_DIAGRAM_CITE = asce(ASCE7_22_COLLECTOR_REF.collectors, "piecewise-linear collector axial force F(x) integrating +v_d across drag zones and +(v_d - v_w) across resisting segments, with F(0) = F(L_line) = 0");
 export const COLLECTOR_OVERSTRENGTH_CITE = asce(ASCE7_22_COLLECTOR_REF.overstrength, "collector elements and connections designed for seismic load effects including overstrength factor Omega_0 (E_m = Omega_0 * Q_E) for SDC C-F");
 export const COLLECTOR_CAPACITY_CITE = method("axial utilization", "D/C = F_c,gov / C_avail against caller-supplied collector axial capacity");
-export const DIAPHRAGM_CHORD_MOMENT_CITE = asce(ASCE7_22_COLLECTOR_REF.chords, "simple-span diaphragm bending moment M_u = w * L^2 / 8 = V_line * L / 4 (symmetric two-support line reaction V_line = w * L / 2) and chord force T_c = C_c = M_u / d");
+export const DIAPHRAGM_CHORD_MOMENT_CITE = asce(ASCE7_22_COLLECTOR_REF.chords, "uniform load, simple span M_u = V_line * L / 4 or cantilever M_u = V_line * L / 2. Chord force T_c = C_c = M_u / d");
 export const DIAPHRAGM_CHORD_CAPACITY_CITE = method("chord utilization", "D/C = T_c / C_chord against caller-supplied chord axial capacity");
 
 export const DIAPHRAGM_COLLECTOR_INPUTS_NOTE =
-  "Inputs taken as given: diaphragm_reaction_kip (V_line), optional overstrength factor omega0 (ASCE 7-22 Table 12.2-1) and any collector or chord capacities come from the project's lateral analysis, code tables or member checks with their sources; none are built in. Verify that demands and capacities share the same load basis (ASD or LRFD) and compare with a hand calculation (the calc's reference cases show four).";
+  "Inputs taken as given: diaphragm_reaction_kip (V_line), seismic design category, sourced governing Fpx collector force including applicable amplification and transfer (not raw floor force), overstrength factor omega0 (ASCE 7-22 Table 12.2-1) and any collector or chord capacities come from the project's lateral analysis, code tables or member checks with their sources; none are built in. Verify that demands and capacities share the same load basis (ASD or LRFD) and compare with a hand calculation (the calc's reference cases show four).";
 
 export const DIAPHRAGM_COLLECTOR_SCOPE_NOTE =
-  "Uniform diaphragm unit shear v_d = V_line / L_line along the line and equal-unit-shear distribution v_w = V_line / sum(L_i) across resisting segments (reversible tension/compression +/- F(x)). Outside this check: relative-rigidity (stiffness) wall distribution, rigid-diaphragm torsion, diaphragm openings/re-entrant corners, §12.10.3 alternative diaphragm design forces, §12.10.2.1 exceptions (e.g., light-frame buildings), collector splice/connection detailing, and buckling length effects.";
+  "Chord uses one uniformly loaded span: supply its end reaction for a simple span, or the entire reaction for a cantilever. Do not use a combined interior support reaction. Uniform diaphragm unit shear v_d = V_line / L_line along the line and equal-unit-shear distribution v_w = V_line / sum(L_i) across resisting segments (reversible tension/compression +/- F(x)). Outside this check: relative-rigidity (stiffness) wall distribution, rigid-diaphragm torsion, diaphragm openings/re-entrant corners, §12.10.3 alternative diaphragm design forces, §12.10.2.1 exceptions (e.g., light-frame buildings), collector splice/connection detailing, and buckling length effects.";
 
 export const diaphragmCollectorSegmentSchema = z
   .object({
@@ -83,12 +83,17 @@ export const diaphragmCollectorInputSchema = z
     /** Ordered list of 1..100 vertical lateral-force-resisting segments (shear walls or braced frames) along the collector line. */
     segments: z.array(diaphragmCollectorSegmentSchema).min(1).max(100),
     /** Optional system overstrength factor Omega_0 (ASCE 7-22 Table 12.2-1, >= 1.0) for seismic §12.10.2.1 collector overstrength demands. Omit to leave overstrength unchecked. */
+    sdc: z.enum(["A", "B", "C", "D", "E", "F"]).optional(),
+    /** Maximum collector axial demand from the applicable Fpx cases including
+     * transfer, amplification and load factors. This is not a raw floor force. */
+    fpx_collector_kip: sourced(z.number().finite().nonnegative().max(1e8)).optional(),
+    chord_support: z.enum(["simple_span", "cantilever"]).optional(),
     omega0: sourced(z.number().finite().min(1.0).max(10)).optional(),
     /** Lateral load case: "seismic" (default; §12.10.2.1 overstrength applies to SDC C-F when omega0 is given) or "wind" (no seismic overstrength). */
     load_case: z.enum(["seismic", "wind"]).default("seismic"),
     /** Optional collector axial tension/compression capacity C_avail (matching the load basis), kip. Omit to leave collector utilization unchecked. */
     collector_capacity_kip: sourced(z.number().finite().positive().max(1e8)).optional(),
-    /** Optional simple-span diaphragm span L perpendicular to the collector line, ft. Supply to evaluate diaphragm moment M_u = w*L^2/8 and chord force T_c = C_c = M_u/d. */
+    /** Diaphragm span perpendicular to the collector line, ft. See chord_support for the reaction basis. */
     chord_span_ft: z.number().finite().positive().max(10000).optional(),
     /** Optional diaphragm depth d used for chord force T_c = C_c = M_u/d, ft. Defaults to line_length_ft when chord_span_ft is given and diaphragm_depth_ft is omitted. */
     diaphragm_depth_ft: z.number().finite().positive().max(10000).optional(),
@@ -144,6 +149,12 @@ export const diaphragmCollectorInputSchema = z
       }
     }
 
+    if (i.load_case === "wind" && (i.fpx_collector_kip || i.sdc)) {
+      ctx.addIssue({ code: "custom", path: ["load_case"], message: "SDC and Fpx apply only to seismic loading." });
+    }
+    if (i.chord_support && !i.chord_span_ft) {
+      ctx.addIssue({ code: "custom", path: ["chord_support"], message: "chord_support requires chord_span_ft." });
+    }
     if (i.load_case === "wind" && i.omega0 !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -222,7 +233,8 @@ export interface DiaphragmCollectorResult {
   readonly omega0Value: number | null;
   readonly peakCollectorOmega0Kip: number | null;
   readonly governingCollectorForceKip: number;
-  readonly governingBasis: "overstrength_omega0" | "base";
+  readonly governingBasis: "overstrength_omega0" | "base" | "fpx";
+  readonly missingCriteria: readonly string[];
   readonly collectorCapacityKip: number | null;
   readonly collectorUtilization: number | null;
   readonly collectorPasses: boolean | null;
@@ -345,11 +357,24 @@ export function diaphragmCollector(i: DiaphragmCollectorParsed): DiaphragmCollec
   }
 
   const peakCollectorOmega0Kip = omega0Value !== null ? peakCollectorForceKip * omega0Value : null;
-  const governingCollectorForceKip = peakCollectorOmega0Kip ?? peakCollectorForceKip;
-  const governingBasis: DiaphragmCollectorResult["governingBasis"] = omega0Applied ? "overstrength_omega0" : "base";
+  // Compare the *collector* effects at the same level and basis. Multiplying
+  // an already factored Fpx envelope by omega0 again would double count it.
+  const lineDemand = peakCollectorOmega0Kip ?? peakCollectorForceKip;
+  const fpxDemand = i.fpx_collector_kip?.value ?? 0;
+  const governingCollectorForceKip = Math.max(lineDemand, fpxDemand);
+  const governingBasis = fpxDemand > lineDemand ? "fpx" : omega0Applied ? "overstrength_omega0" : "base";
+  const missingCriteria: string[] = [];
+  if (!i.load_basis) missingCriteria.push("load_basis");
+  if (i.load_case === "seismic") {
+    if (!i.sdc) missingCriteria.push("sdc");
+    if (i.sdc !== "A" && i.sdc !== "B") {
+      if (!i.omega0) missingCriteria.push("omega0");
+      if (!i.fpx_collector_kip) missingCriteria.push("fpx_collector_kip");
+    }
+  }
 
   const collectorCapacityKip = i.collector_capacity_kip?.value ?? null;
-  const collectorUtilization = collectorCapacityKip !== null ? governingCollectorForceKip / collectorCapacityKip : null;
+  const collectorUtilization = collectorCapacityKip !== null && missingCriteria.length === 0 ? governingCollectorForceKip / collectorCapacityKip : null;
   const collectorPasses = collectorUtilization !== null ? collectorUtilization <= 1.0 + 1e-9 : null;
 
   // Optional simple-span diaphragm bending moment and chord force.
@@ -357,11 +382,12 @@ export function diaphragmCollector(i: DiaphragmCollectorParsed): DiaphragmCollec
   const chordSpanFt = i.chord_span_ft ?? null;
   const diaphragmDepthExplicit = i.diaphragm_depth_ft !== undefined;
   const diaphragmDepthFt = chordChecked ? (i.diaphragm_depth_ft ?? L) : null;
-  const equivalentUniformLoadKlf = chordSpanFt !== null ? (2 * V) / chordSpanFt : null;
-  const chordMomentKipFt = equivalentUniformLoadKlf !== null && chordSpanFt !== null ? (equivalentUniformLoadKlf * chordSpanFt * chordSpanFt) / 8 : null;
+  const cantilever = i.chord_support === "cantilever";
+  const equivalentUniformLoadKlf = chordSpanFt !== null ? ((cantilever ? 1 : 2) * V) / chordSpanFt : null;
+  const chordMomentKipFt = equivalentUniformLoadKlf !== null && chordSpanFt !== null ? (equivalentUniformLoadKlf * chordSpanFt * chordSpanFt) / (cantilever ? 2 : 8) : null;
   const chordForceKip = chordMomentKipFt !== null && diaphragmDepthFt !== null ? chordMomentKipFt / diaphragmDepthFt : null;
   const chordCapacityKip = i.chord_capacity_kip?.value ?? null;
-  const chordUtilization = chordForceKip !== null && chordCapacityKip !== null ? chordForceKip / chordCapacityKip : null;
+  const chordUtilization = chordForceKip !== null && chordCapacityKip !== null && i.load_basis ? chordForceKip / chordCapacityKip : null;
   const chordPasses = chordUtilization !== null ? chordUtilization <= 1.0 + 1e-9 : null;
 
   const mustBeFiniteNonNegative = [
@@ -396,6 +422,7 @@ export function diaphragmCollector(i: DiaphragmCollectorParsed): DiaphragmCollec
     peakCollectorOmega0Kip,
     governingCollectorForceKip,
     governingBasis,
+    missingCriteria,
     collectorCapacityKip,
     collectorUtilization,
     collectorPasses,
@@ -421,7 +448,9 @@ export function runDiaphragmCollector(i: DiaphragmCollectorParsed): Output {
   const givenCollectorCap = i.collector_capacity_kip ? givenCite("C_avail", i.collector_capacity_kip, "design_criteria") : null;
   const givenChordCap = i.chord_capacity_kip ? givenCite("C_chord", i.chord_capacity_kip, "design_criteria") : null;
 
+  const fpxCite = i.fpx_collector_kip ? givenCite("Fpx collector envelope", i.fpx_collector_kip, "design_criteria") : null;
   const values: CalcValueRow[] = [
+    { key: "fpx_collector_kip", label: "Collector axial force from Fpx cases", value: i.fpx_collector_kip?.value ?? null, unit: i.fpx_collector_kip ? "kip" : null, cite: [COLLECTOR_OVERSTRENGTH_CITE, ...(fpxCite ? [fpxCite] : [])] },
     { key: "v_d_klf", label: "Diaphragm unit shear along line v_d = V_line / L_line", value: roundTo(r.diaphragmUnitShearKlf, 4), unit: "klf", cite: [COLLECTOR_UNIT_SHEAR_CITE, givenV] },
     { key: "resisting_length_ft", label: "Total resisting segment length L_w", value: roundTo(r.totalResistingLengthFt, 3), unit: "ft", cite: [COLLECTOR_WALL_SHEAR_CITE] },
     { key: "v_w_klf", label: "Resisting segment unit shear v_w = V_line / L_w", value: roundTo(r.wallUnitShearKlf, 4), unit: "klf", cite: [COLLECTOR_WALL_SHEAR_CITE, givenV] },
@@ -437,7 +466,7 @@ export function runDiaphragmCollector(i: DiaphragmCollectorParsed): Output {
     },
     {
       key: "governing_collector_force_kip",
-      label: r.omega0Applied ? "Governing collector axial force (with Omega_0)" : "Governing collector axial force (base, no Omega_0)",
+      label: `${r.missingCriteria.length ? "Partial" : "Governing"} collector axial force (${r.governingBasis})`,
       value: roundTo(r.governingCollectorForceKip, 3),
       unit: "kip",
       cite: givenOmega0 ? [COLLECTOR_OVERSTRENGTH_CITE, COLLECTOR_DIAGRAM_CITE, givenV, givenOmega0] : [COLLECTOR_DIAGRAM_CITE, givenV],
@@ -568,7 +597,7 @@ export function runDiaphragmCollector(i: DiaphragmCollectorParsed): Output {
   if (r.chordChecked && r.equivalentUniformLoadKlf !== null && r.chordMomentKipFt !== null && r.chordForceKip !== null && r.chordSpanFt !== null && r.diaphragmDepthFt !== null) {
     steps.push({
       label: "Diaphragm bending moment & chord force (§12.10.1)",
-      detail: `Symmetric simple-span w = 2*V_line / L = ${roundTo(r.equivalentUniformLoadKlf, 4)} klf over L = ${roundTo(r.chordSpanFt, 2)} ft => M_u = w*L^2/8 = ${roundTo(r.chordMomentKipFt, 3)} kip.ft; T_c = C_c = M_u / d = ${roundTo(r.chordMomentKipFt, 3)} / ${roundTo(r.diaphragmDepthFt, 2)} = ${roundTo(r.chordForceKip, 3)} kip`,
+      detail: `${i.chord_support === "cantilever" ? "Cantilever w = V_line / L" : "Simple span w = 2*V_line / L"} = ${roundTo(r.equivalentUniformLoadKlf, 4)} klf over L = ${roundTo(r.chordSpanFt, 2)} ft => M_u = w*L^2/${i.chord_support === "cantilever" ? 2 : 8} = ${roundTo(r.chordMomentKipFt, 3)} kip.ft; T_c = C_c = M_u / d = ${roundTo(r.chordMomentKipFt, 3)} / ${roundTo(r.diaphragmDepthFt, 2)} = ${roundTo(r.chordForceKip, 3)} kip`,
       cite: [DIAPHRAGM_CHORD_MOMENT_CITE, givenV],
     });
     if (r.chordUtilization !== null && r.chordCapacityKip !== null && givenChordCap) {
@@ -581,7 +610,10 @@ export function runDiaphragmCollector(i: DiaphragmCollectorParsed): Output {
   }
 
   const issues: CalcIssueRow[] = [];
-  if (!r.omega0Applied) {
+  if (r.missingCriteria.length && i.collector_capacity_kip) {
+    issues.push(notChecked(`Collector comparison needs ${r.missingCriteria.join(", ")}. Give the governing collector axial demand from all applicable Fpx cases on the same basis as capacity.`));
+  }
+  if (!r.omega0Applied && i.sdc !== "A" && i.sdc !== "B") {
     issues.push(
       notChecked(
         r.loadCase === "wind"
@@ -590,13 +622,13 @@ export function runDiaphragmCollector(i: DiaphragmCollectorParsed): Output {
       ),
     );
   }
-  if (r.collectorUtilization === null) {
+  if (r.collectorUtilization === null && !i.collector_capacity_kip) {
     issues.push(
       notChecked(
         "collector_capacity_kip was not given, so collector axial utilization is not checked. Give collector_capacity_kip with its source on the same load basis as the demand.",
       ),
     );
-  } else if (r.collectorPasses === false && r.collectorCapacityKip !== null) {
+  } else if (r.collectorPasses === false && r.collectorCapacityKip !== null && r.collectorUtilization !== null) {
     issues.push({
       severity: "error",
       message: `Collector axial demand (${roundTo(r.governingCollectorForceKip, 3)} kip) exceeds supplied collector_capacity_kip (${roundTo(r.collectorCapacityKip, 3)} kip); D/C = ${roundTo(r.collectorUtilization, 3)}.`,
@@ -606,7 +638,7 @@ export function runDiaphragmCollector(i: DiaphragmCollectorParsed): Output {
   if (r.chordChecked && r.chordUtilization === null) {
     issues.push(
       notChecked(
-        "chord_capacity_kip was not given, so diaphragm chord axial utilization is not checked. Give chord_capacity_kip with its source on the same load basis as the demand.",
+        "chord_capacity_kip or load_basis was not given, so diaphragm chord axial utilization is not checked. Give chord_capacity_kip with its source on the same load basis as the demand.",
       ),
     );
   } else if (r.chordPasses === false && r.chordForceKip !== null && r.chordCapacityKip !== null && r.chordUtilization !== null) {
@@ -646,6 +678,8 @@ export const DIAPHRAGM_COLLECTOR_EXAMPLE: DiaphragmCollectorInput = {
   ],
   omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1, system overstrength factor Omega_0 (example value)" },
   load_case: "seismic",
+  sdc: "D",
+  fpx_collector_kip: { value: 60, source: `${EX_SRC}: governing collector force from factored Fpx cases` },
   collector_capacity_kip: { value: 75, source: `${EX_SRC}: collector axial capacity` },
   chord_span_ft: 100,
   diaphragm_depth_ft: 80,
@@ -659,7 +693,7 @@ export const DIAPHRAGM_COLLECTOR_CALC = defineCalc({
   domain: "struct",
   title: "Diaphragm collector (drag strut) and chord forces (ASCE 7-22 §12.10.1, §12.10.2)",
   summary:
-    "ASCE 7-22 §12.10.2 piecewise-linear diaphragm collector (drag strut) axial force diagram across 1..N discontinuous vertical resisting segments (v_d = V_line / L_line, v_w = V_line / L_w, exact end-of-line equilibrium F(L_line) = 0), optional §12.10.2.1 seismic overstrength demand F_c,Omega0 = Omega_0 * |F_c|_max, optional §12.10.1 simple-span diaphragm bending moment M_u = w*L^2/8 and chord force T_c = C_c = M_u/d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity carries its explicit { value, source }; omitted optional values return null with a Not checked warning.",
+    "ASCE 7-22 §12.10.2 piecewise-linear diaphragm collector (drag strut) axial force diagram across 1..N discontinuous vertical resisting segments (v_d = V_line / L_line, v_w = V_line / L_w, exact end-of-line equilibrium F(L_line) = 0), optional §12.10.2.1 seismic overstrength demand F_c,Omega0 = Omega_0 * |F_c|_max, optional §12.10.1 simple-span or cantilever diaphragm bending moment and chord force T_c = C_c = M_u/d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity carries its explicit { value, source }; omitted optional values return null with a Not checked warning.",
   codeFamily: null,
   needsModel: false,
   input: diaphragmCollectorInputSchema,

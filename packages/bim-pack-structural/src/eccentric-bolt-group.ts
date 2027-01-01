@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { bearingFactors, solveIcr2D } from "./bolt-group-mechanics";
+export { ICR_DELTA_MAX_IN, ICR_MU, ICR_LAMBDA } from "./bolt-group-mechanics";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import {
@@ -31,8 +33,8 @@ import { ECCENTRIC_BOLT_GROUP_REFERENCES } from "./eccentric-bolt-group-referenc
  *   and maximum elastic resultant bolt force.
  * - Single-bolt available strength per AISC 360-22 LRFD or ASD across:
  *   - Bolt shear (§J3.7, Table J3.2: A325-N/X, A490-N/X, 1 or 2 shear planes),
- *   - Optional plate bearing & tearout (§J3.10),
- *   - Optional slip-critical resistance (§J3.8, Table J3.1 Tb, Class A/B,
+ *   - Optional plate bearing & tearout (§J3.11),
+ *   - Optional slip-critical resistance (§J3.9, Table J3.1 Tb, Class A/B,
  *     STD/OVS/SSLT/LSLT holes).
  */
 
@@ -42,7 +44,7 @@ export const ECCENTRIC_BOLT_GROUP_INPUTS_NOTE =
   "Bolt pattern geometry, fastener size/grade, shear planes, optional slip-critical or plate bearing parameters, load magnitude/angle, and eccentricities are supplied by the engineer. Four hand-worked synthetic AISC Part 7 reference cases are pinned to v1.0.0.";
 
 export const ECCENTRIC_BOLT_GROUP_SCOPE_NOTE =
-  "In-plane eccentric shear on a single rigid bolt group with equal-size fasteners (AISC 16th Ed. Manual Part 7 & AISC 360-22 §J3.7, §J3.8, §J3.10). Outside this check: out-of-plane prying or bolt tension (combined shear-tension §J3.8/§J3.7), block shear rupture (§J4.3), plate flexural/shear yielding, bolt spacing/edge distance detailing limits (§J3.3–§J3.5), and group-length reduction for connections longer than 38 in.";
+  "In-plane eccentric shear on a single rigid bolt group with equal-size fasteners (AISC 16th Ed. Manual Part 7 & AISC 360-22 §J3.7, §J3.9, §J3.11). Outside this check: out-of-plane prying or bolt tension (combined shear-tension §J3.9/§J3.7), block shear rupture (§J4.3), plate flexural/shear yielding, bolt spacing/edge distance detailing limits (§J3.3–§J3.5), and group-length reduction for connections longer than 38 in.";
 
 export const BOLT_DIAMETERS_IN = [0.625, 0.75, 0.875, 1.0, 1.125, 1.25] as const;
 export type BoltDiameterIn = (typeof BOLT_DIAMETERS_IN)[number];
@@ -93,32 +95,27 @@ export const BOLT_PRETENSION_TB_KIPS: Readonly<Record<"A325" | "A490", Readonly<
   },
 };
 
-/** AISC 360-22 §J3.8 mean slip coefficient μ by faying surface class. */
+/** AISC 360-22 §J3.9 mean slip coefficient μ by faying surface class. */
 export const SLIP_MU_BY_CLASS: Readonly<Record<SlipSurfaceClass, number>> = {
   A: 0.3,
   B: 0.5,
 };
 
 /**
- * AISC 360-22 §J3.8 slip-critical resistance/safety factors by hole type.
+ * AISC 360-22 §J3.9 slip-critical resistance/safety factors by hole type.
  * For eccentrically loaded bolt groups, bolt force directions vary around the
- * IC, so SSLT conservatively uses §J3.8(b) (φ = 0.85, Ω = 1.76) rather than
+ * IC, so SSLT conservatively uses §J3.9(b) (φ = 0.85, Ω = 1.76) rather than
  * assuming all forces are perpendicular to the slots.
  */
 export const SLIP_FACTORS_BY_HOLE: Readonly<Record<BoltHoleType, { readonly phi: number; readonly omega: number; readonly clause: string }>> = {
-  STD: { phi: 1.0, omega: 1.5, clause: "J3.8(a)" },
-  OVS: { phi: 0.85, omega: 1.76, clause: "J3.8(b)" },
-  SSLT: { phi: 0.85, omega: 1.76, clause: "J3.8(b)" },
-  LSLT: { phi: 0.7, omega: 2.14, clause: "J3.8(c)" },
+  STD: { phi: 1.0, omega: 1.5, clause: "J3.9(a)" },
+  OVS: { phi: 0.85, omega: 1.76, clause: "J3.9(b)" },
+  SSLT: { phi: 0.85, omega: 1.76, clause: "J3.9(b)" },
+  LSLT: { phi: 0.7, omega: 2.14, clause: "J3.9(c)" },
 };
 
 export const PHI_BOLT_SHEAR_BEARING = 0.75;
 export const OMEGA_BOLT_SHEAR_BEARING = 2.0;
-
-/** Crawford & Kulak (1971) / AISC Manual Part 7 nonlinear load-deformation constants. */
-export const ICR_DELTA_MAX_IN = 0.34;
-export const ICR_MU = 10;
-export const ICR_LAMBDA = 0.55;
 
 const boltDiameterSchema = z.union([
   z.literal(0.625),
@@ -201,9 +198,9 @@ export const eccentricBoltGroupInputSchema = z
     bolt_grade: z.enum(BOLT_GRADES),
     /** Number of shear/slip planes per bolt (1 = single shear, 2 = double shear; default 1). */
     shear_planes: z.union([z.literal(1), z.literal(2)]).default(1),
-    /** Optional slip-critical check per AISC 360-22 §J3.8 and Table J3.1. */
+    /** Optional slip-critical check per AISC 360-22 §J3.9 and Table J3.1. */
     slip_critical: slipCriticalSchema.optional(),
-    /** Optional plate bearing and tearout check per AISC 360-22 §J3.10. */
+    /** Optional plate bearing and tearout check per AISC 360-22 §J3.11. */
     plate_bearing: plateBearingSchema.optional(),
     /** Applied factored (LRFD) or service (ASD) load magnitude, kips. */
     pu_kips: z.number().finite().positive().max(1_000_000),
@@ -365,8 +362,8 @@ const CITE_ICR = aiscManual(
 );
 const CITE_ELASTIC = aiscManual("Part 7 (Elastic Method)", "Elastic vector method using polar moment of inertia Jp = sum(x_i^2 + y_i^2)");
 const CITE_BOLT_SHEAR = aisc360("J3.7, Table J3.2", "Nominal bolt shear strength rn = Fnv·Ab·ns (φ = 0.75 LRFD, Ω = 2.00 ASD)");
-const CITE_BEARING = aisc360("J3.10", "Bearing and tearout strength at bolt holes (φ = 0.75 LRFD, Ω = 2.00 ASD)");
-const CITE_SLIP = aisc360("J3.8, Table J3.1, Eq. J3-4", "Slip-critical available strength rn = μ·Du·hf·Tb·ns with hole-type φ/Ω");
+const CITE_BEARING = aisc360("J3.11", "Bearing and tearout strength at bolt holes (φ = 0.75 LRFD, Ω = 2.00 ASD)");
+const CITE_SLIP = aisc360("J3.9, Table J3.1, Eq. J3-4", "Slip-critical available strength rn = μ·Du·hf·Tb·ns with hole-type φ/Ω");
 const CITE_GIVEN_INPUTS: CalcCitation = {
   source: "design_criteria",
   code: "Calc inputs",
@@ -407,159 +404,6 @@ function resolveRawBolts(i: EccentricBoltGroupParsed): {
     rawBolts: bolts,
     patternKind: "custom",
     patternLabel: `Custom ${bolts.length}-bolt pattern`,
-  };
-}
-
-interface IcrSolution {
-  readonly cIcr: number;
-  readonly r0In: number | null;
-  readonly icrCoordsRelCgIn: { readonly x_in: number; readonly y_in: number } | null;
-  readonly equilibriumResidual: number;
-  readonly converged: boolean;
-  readonly boltDistances: readonly (number | null)[];
-  readonly boltDeformations: readonly number[];
-  readonly boltForceRatios: readonly number[];
-}
-
-/**
- * Solve exact 3-DOF static equilibrium for the Instantaneous Center of Rotation
- * in the load-aligned coordinate system (u, v) where the load acts downward
- * (-v) along u = e >= 0.
- *
- * For any fixed u_ic, horizontal equilibrium F_u(u_ic, v_ic) = 0 is strictly
- * increasing in v_ic across [min(v_i), max(v_i)], guaranteeing a unique inner
- * root v_ic*(u_ic). Outer bisection on u_ic in (-inf, e] solves
- * M_ic(u_ic, v_ic*) - F_v(u_ic, v_ic*) * (e - u_ic) = 0 to < 1e-10.
- */
-function solveIcr2D(
-  relBolts: readonly { readonly x: number; readonly y: number }[],
-  ex: number,
-  ey: number,
-  angleDeg: number,
-): IcrSolution {
-  const n = relBolts.length;
-  const theta = (angleDeg * Math.PI) / 180;
-  const cosT = Math.cos(theta);
-  const sinT = Math.sin(theta);
-
-  // Load direction u_load = (sinT, -cosT).
-  // Right-handed load-aligned axes: e1 = (cosT, sinT), e2 = (-sinT, cosT), so load is -e2.
-  const ePerpSigned = ex * cosT + ey * sinT;
-  const flip = ePerpSigned < 0 ? -1 : 1;
-  const e = Math.abs(ePerpSigned);
-
-  if (e < 1e-9) {
-    // Pure concentric shear: no rotation (r0 -> infinity), every bolt shares load equally.
-    return {
-      cIcr: n,
-      r0In: null,
-      icrCoordsRelCgIn: null,
-      equilibriumResidual: 0,
-      converged: true,
-      boltDistances: relBolts.map(() => null),
-      boltDeformations: relBolts.map(() => ICR_DELTA_MAX_IN),
-      boltForceRatios: relBolts.map(() => 1),
-    };
-  }
-
-  const uv = relBolts.map((b) => ({
-    u: flip * (b.x * cosT + b.y * sinT),
-    v: -b.x * sinT + b.y * cosT,
-  }));
-
-  let vMin = Infinity;
-  let vMax = -Infinity;
-  let uMin = Infinity;
-  for (const p of uv) {
-    if (p.v < vMin) vMin = p.v;
-    if (p.v > vMax) vMax = p.v;
-    if (p.u < uMin) uMin = p.u;
-  }
-
-  const evalAt = (uic: number, vic: number) => {
-    let dMax = 0;
-    const ds = new Array<number>(n);
-    for (let k = 0; k < n; k++) {
-      const p = uv[k];
-      const d = p ? Math.hypot(p.u - uic, p.v - vic) : 0;
-      ds[k] = d;
-      if (d > dMax) dMax = d;
-    }
-    let fu = 0;
-    let fv = 0;
-    let mic = 0;
-    const deltas = new Array<number>(n);
-    const ratios = new Array<number>(n);
-    for (let k = 0; k < n; k++) {
-      const p = uv[k];
-      const d = ds[k] ?? 0;
-      if (!p || d < 1e-12 || dMax < 1e-12) {
-        deltas[k] = 0;
-        ratios[k] = 0;
-        continue;
-      }
-      const delta = ICR_DELTA_MAX_IN * (d / dMax);
-      const r = Math.pow(1 - Math.exp(-ICR_MU * delta), ICR_LAMBDA);
-      deltas[k] = delta;
-      ratios[k] = r;
-      fu += (-(p.v - vic) / d) * r;
-      fv += ((p.u - uic) / d) * r;
-      mic += d * r;
-    }
-    const eqM = mic - fv * (e - uic);
-    return { fu, fv, mic, eqM, ds, deltas, ratios };
-  };
-
-  const solveVic = (uic: number) => {
-    if (vMax - vMin < 1e-12) {
-      const res = evalAt(uic, vMin);
-      return { vic: vMin, ...res };
-    }
-    let lo = vMin;
-    let hi = vMax;
-    for (let iter = 0; iter < 60; iter++) {
-      const mid = 0.5 * (lo + hi);
-      if (evalAt(uic, mid).fu < 0) lo = mid;
-      else hi = mid;
-    }
-    const vic = 0.5 * (lo + hi);
-    return { vic, ...evalAt(uic, vic) };
-  };
-
-  const scale = Math.max(1, vMax - vMin, Math.abs(uMin), e);
-  let hi = e;
-  let lo = Math.min(uMin, 0) - scale;
-  while (solveVic(lo).eqM >= 0 && lo > -1e9) {
-    lo *= 4;
-  }
-
-  for (let iter = 0; iter < 70; iter++) {
-    const mid = 0.5 * (lo + hi);
-    if (solveVic(mid).eqM < 0) lo = mid;
-    else hi = mid;
-  }
-  const uic = 0.5 * (lo + hi);
-  const sol = solveVic(uic);
-
-  // Transform IC back to CG-relative (x, y) coordinates:
-  // u = flip * (x cosT + y sinT), v = -x sinT + y cosT
-  // Let uUnflipped = flip * uic => x = uUnflipped * cosT - vic * sinT, y = uUnflipped * sinT + vic * cosT
-  const uUnflipped = flip * uic;
-  const xIc = uUnflipped * cosT - sol.vic * sinT;
-  const yIc = uUnflipped * sinT + sol.vic * cosT;
-  const r0In = Math.hypot(xIc, yIc);
-  const momentScale = Math.max(1, sol.mic);
-  const residual = Math.max(Math.abs(sol.fu), Math.abs(sol.eqM) / momentScale);
-
-  return {
-    cIcr: sol.fv,
-    r0In,
-    icrCoordsRelCgIn: { x_in: xIc, y_in: yIc },
-    equilibriumResidual: residual,
-    converged: residual < 1e-6 && sol.fv > 0,
-    boltDistances: sol.ds,
-    boltDeformations: sol.deltas,
-    boltForceRatios: sol.ratios,
   };
 }
 
@@ -643,8 +487,8 @@ export function eccentricBoltGroup(i: EccentricBoltGroupParsed): EccentricBoltGr
 
   if (i.plate_bearing) {
     const pb = i.plate_bearing;
-    const brgCoeff = pb.deformation_considered ? 2.4 : 3.0;
-    const tearCoeff = pb.deformation_considered ? 1.2 : 1.5;
+    const { bearing: brgCoeff, tearout: tearCoeff } =
+      bearingFactors(pb.deformation_considered, i.slip_critical?.hole_type === "LSLT");
     rnBearingKips = brgCoeff * db * pb.t_in * pb.fu_ksi;
     const lcs = [pb.lc_edge_in, pb.lc_spacing_in].filter((v): v is number => v !== undefined);
     if (lcs.length > 0) {
@@ -700,7 +544,7 @@ export function eccentricBoltGroup(i: EccentricBoltGroupParsed): EccentricBoltGr
   const groupAvailElasticKips = cElastic * singleBoltAvailKips;
   const utilizationIcr = i.pu_kips / groupAvailIcrKips;
   const utilizationElastic = i.pu_kips / groupAvailElasticKips;
-  const passesIcr = i.pu_kips <= groupAvailIcrKips + 1e-9;
+  const passesIcr = icr.converged && i.pu_kips <= groupAvailIcrKips + 1e-9;
   const passesElastic = i.pu_kips <= groupAvailElasticKips + 1e-9;
   const status: EccentricBoltGroupStatus = passesIcr ? "PASS" : "FAIL";
 
@@ -936,14 +780,14 @@ export function runEccentricBoltGroup(i: EccentricBoltGroupParsed): Output {
   ];
 
   const bearingDetail = i.plate_bearing
-    ? `Plate bearing (§J3.10, t = ${i.plate_bearing.t_in} in, Fu = ${i.plate_bearing.fu_ksi} ksi, deformation ${i.plate_bearing.deformation_considered ? "considered" : "not considered"}): rn,brg = ${roundTo(r.rnBearingKips ?? 0, 2)} kip${
+    ? `Plate bearing (§J3.11, ${i.slip_critical?.hole_type === "LSLT" ? "long slot, 2.0d / 1.0lc, " : ""}t = ${i.plate_bearing.t_in} in, Fu = ${i.plate_bearing.fu_ksi} ksi, deformation ${i.plate_bearing.deformation_considered ? "considered" : "not considered"}): rn,brg = ${roundTo(r.rnBearingKips ?? 0, 2)} kip${
         r.rnTearoutKips !== null ? `, rn,tear = ${roundTo(r.rnTearoutKips, 2)} kip` : " (tearout not checked: no lc provided)"
       } → ${singleSym},brg = ${roundTo(r.availBearingKips ?? 0, 3)} kip (${r.bearingLimitMode})`
-    : "Plate bearing/tearout (§J3.10): not requested";
+    : "Plate bearing/tearout (§J3.11): not requested";
 
   const slipDetail = i.slip_critical
-    ? `Slip-critical (§J3.8, Class ${i.slip_critical.mu_class} μ = ${r.muSlip}, ${i.slip_critical.hole_type} hole, Du = ${r.duSlip}, hf = ${r.hfSlip}, Table J3.1 Tb = ${r.tbKips} kip, ns = ${r.shearPlanes}): rn,slip = ${roundTo(r.rnSlipKips ?? 0, 2)} kip → ${singleSym},slip = ${roundTo(r.availSlipKips ?? 0, 3)} kip`
-    : "Slip-critical (§J3.8): not requested";
+    ? `Slip-critical (§J3.9, Class ${i.slip_critical.mu_class} μ = ${r.muSlip}, ${i.slip_critical.hole_type} hole, Du = ${r.duSlip}, hf = ${r.hfSlip}, Table J3.1 Tb = ${r.tbKips} kip, ns = ${r.shearPlanes}): rn,slip = ${roundTo(r.rnSlipKips ?? 0, 2)} kip → ${singleSym},slip = ${roundTo(r.availSlipKips ?? 0, 3)} kip`
+    : "Slip-critical (§J3.9): not requested";
 
   const steps: CalcStepRow[] = [
     {
@@ -1000,14 +844,14 @@ export function runEccentricBoltGroup(i: EccentricBoltGroupParsed): Output {
   if (i.plate_bearing && !r.tearoutChecked) {
     issues.push({
       severity: "warning",
-      message: "Plate bearing was evaluated, but tearout (§J3.10(b)) was not checked because neither lc_edge_in nor lc_spacing_in was provided.",
+      message: "Plate bearing was evaluated, but tearout (§J3.11(b)) was not checked because neither lc_edge_in nor lc_spacing_in was provided.",
       cite: [CITE_BEARING],
     });
   }
   if (i.slip_critical?.hole_type === "SSLT") {
     issues.push({
       severity: "info",
-      message: "Short-slotted holes (SSLT) in an eccentrically loaded bolt group conservatively use §J3.8(b) factors (φ = 0.85, Ω = 1.76) because individual bolt force vectors are not all perpendicular to the slots.",
+      message: "Short-slotted holes (SSLT) in an eccentrically loaded bolt group conservatively use §J3.9(b) factors (φ = 0.85, Ω = 1.76) because individual bolt force vectors are not all perpendicular to the slots.",
       cite: [CITE_SLIP],
     });
   }
@@ -1036,7 +880,7 @@ export const ECCENTRIC_BOLT_GROUP_CALC = defineCalc({
   domain: "struct",
   title: "AISC 360-22 eccentric bolt group analysis (ICR & elastic vector)",
   summary:
-    "Eccentrically loaded bolt group shear analysis per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J: exact 2D Instantaneous Center of Rotation (Crawford & Kulak nonlinear load-deformation law) and Elastic Vector Method side-by-side, with single-bolt shear (§J3.7), optional plate bearing/tearout (§J3.10), and optional slip-critical (§J3.8, Table J3.1) checks in LRFD or ASD.",
+    "Eccentrically loaded bolt group shear analysis per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J: exact 2D Instantaneous Center of Rotation (Crawford & Kulak nonlinear load-deformation law) and Elastic Vector Method side-by-side, with single-bolt shear (§J3.7), optional plate bearing/tearout (§J3.11), and optional slip-critical (§J3.9, Table J3.1) checks in LRFD or ASD.",
   codeFamily: null,
   needsModel: false,
   input: eccentricBoltGroupInputSchema,

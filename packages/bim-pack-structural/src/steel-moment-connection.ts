@@ -4,7 +4,9 @@ import { z } from "zod";
 import { CalcRangeError, roundTo, type CalcCitation, type CalcIssueRow, type CalcStepRow, type CalcValueRow } from "./calc-inputs";
 import { STEEL_MOMENT_CONNECTION_CALC_ID, STEEL_MOMENT_CONNECTION_CALC_VERSION } from "./steel-moment-connection-id";
 import { STEEL_MOMENT_CONNECTION_REFERENCES } from "./steel-moment-connection-references";
-import { lookupSteelWShape, type SteelWShape } from "./steel-w-shapes";
+import { lookupTableSchema } from "@permitzip/bim-kernel/policy";
+import { steelCatalogueFromLookupTable } from "./steel-catalogue/lookup-table";
+import { lookupSteelWShape, verifiedConnectionShape, type SteelWShape } from "./steel-w-shapes";
 
 /**
  * `struct.steel_moment_connection`: AISC 360-22 Chapter J10 (LRFD) welded-flange
@@ -60,12 +62,31 @@ export const AISC_J10_CITES = Object.freeze({
 });
 
 export const STEEL_MOMENT_CONNECTION_SCOPE_NOTE =
-  "Checks AISC 360-22 J10.1, J10.2, J10.3, J10.5, J10.6 and J10.8 plate proportions (LRFD). Check beam web shear connection, continuity plate weld sizing, doubler plate weld/plug-weld spacing, beam-to-column weak-axis framing, and full AISC 341/358 seismic detailing separately.";
+  "Checks AISC 360-22 J10.1, J10.2, J10.3, J10.5, J10.6 and J10.8 plate proportions (LRFD). J10.5 reinforcement must extend the full web depth. Verify the shop clip and bearing contact. Check beam flange plates and welds, beam web shear connection, continuity plate weld sizing, doubler plate weld/plug-weld spacing, beam-to-column weak-axis framing, and full AISC 341/358 seismic detailing separately.";
+
+function sections(i: { beam_section: string; column_section: string; catalogue?: z.output<typeof lookupTableSchema> }) {
+  if (i.catalogue === undefined) {
+    return { beam: lookupSteelWShape(i.beam_section), column: lookupSteelWShape(i.column_section) };
+  }
+  try {
+    const catalogue = steelCatalogueFromLookupTable(i.catalogue);
+    return {
+      beam: verifiedConnectionShape(catalogue, i.beam_section),
+      column: verifiedConnectionShape(catalogue, i.column_section),
+    };
+  } catch {
+    return { beam: null, column: null };
+  }
+}
 
 export const steelMomentConnectionInputSchema = z
   .object({
     /** Optional connection mark or grid label (e.g. "MC-1", "Grid B-2"). */
     mark: z.string().trim().min(1).max(80).optional(),
+    /** Explicit project SteelCatalogue, requiring property-level verification on both rows. */
+    catalogue: lookupTableSchema.optional(),
+    /** Clip at each web/flange corner, measured along flange. Must clear the root. */
+    continuity_clip_in: z.number().finite().positive().max(20).optional(),
     /** Rolled W-shape beam designation (e.g. "W18X50", "W24X76"). */
     beam_section: z.string().trim().min(2, "Give a rolled W-shape beam section (e.g. W18X50)").max(40),
     /** Rolled W-shape column designation (e.g. "W14X132", "W14X61"). */
@@ -106,17 +127,26 @@ export const steelMomentConnectionInputSchema = z
     continuity_plate_thickness_in: z.number().finite().positive().max(6).optional(),
     /** Optional continuity plate yield stress Fyst, ksi (defaults to fy_column_ksi). */
     continuity_plate_fy_ksi: z.number().finite().positive().max(120).optional(),
-    /** Optional caller-supplied total web doubler plate thickness, in. */
+    /** Thickness of one full-depth web doubler plate (do not sum independent plates), in. */
     doubler_plate_thickness_in: z.number().finite().positive().max(6).optional(),
     /** Optional web doubler plate yield stress Fydp, ksi (defaults to fy_column_ksi). */
     doubler_plate_fy_ksi: z.number().finite().positive().max(120).optional(),
   })
   .strict()
   .superRefine((i, ctx) => {
-    if (!lookupSteelWShape(i.beam_section)) {
+    const { beam, column } = sections(i);
+    if (i.catalogue && (!beam || !column)) {
+      ctx.addIssue({ code: "custom", path: ["catalogue"], message: "Give verified rolled W properties for both members, including kdes. The project table cannot fall back to stock shapes." });
+      return;
+    }
+    if (column && i.continuity_clip_in !== undefined &&
+        (i.continuity_clip_in < column.kdes - column.tf - 1e-9 || i.continuity_clip_in >= (column.bf - column.tw) / 2)) {
+      ctx.addIssue({ code: "custom", path: ["continuity_clip_in"], message: "Clip must clear the column root and leave positive bearing width." });
+    }
+    if (!beam) {
       ctx.addIssue({ code: "custom", path: ["beam_section"], message: `Unknown rolled W-shape beam_section "${i.beam_section}". Use a standard AISC W-shape (e.g. W18X50, W21X62, W24X76).` });
     }
-    if (!lookupSteelWShape(i.column_section)) {
+    if (!column) {
       ctx.addIssue({ code: "custom", path: ["column_section"], message: `Unknown rolled W-shape column_section "${i.column_section}". Use a standard AISC W-shape (e.g. W14X61, W14X90, W14X132).` });
     }
     if (i.beam_side === "two_sided" && i.column_location === "exterior") {
@@ -169,6 +199,7 @@ export interface ContinuityPlateSummary {
   readonly governingDeficitKip: number;
   readonly fyKsi: number;
   readonly widthPerSideIn: number;
+  readonly contactWidthIn: number;
   readonly requiredAreaIn2: number;
   readonly slendernessLimit: number;
   readonly minThicknessIn: number;
@@ -185,6 +216,7 @@ export interface DoublerPlateSummary {
   readonly deficitKip: number;
   readonly fyKsi: number;
   readonly axialFactor: number;
+  readonly shearBucklingFactor: number;
   readonly minThicknessIn: number;
   readonly providedThicknessIn: number | null;
   readonly addedCapacityKip: number;
@@ -234,8 +266,7 @@ export interface SteelMomentConnectionResult {
 
 /** Core AISC 360-22 Chapter J10 (LRFD) calculation on validated inputs. */
 export function steelMomentConnection(i: ParsedInput): SteelMomentConnectionResult {
-  const beam = lookupSteelWShape(i.beam_section);
-  const column = lookupSteelWShape(i.column_section);
+  const { beam, column } = sections(i);
   if (!beam || !column) throw new CalcRangeError();
 
   const E = i.e_ksi;
@@ -370,14 +401,18 @@ export function steelMomentConnection(i: ParsedInput): SteelMomentConnectionResu
   const fyst = i.continuity_plate_fy_ksi ?? Fyc;
   const bs = (column.bf - column.tw) / 2;
   if (!(bs > 0)) throw new CalcRangeError();
+  // Deduct the corner cutout from flange contact, not the projecting
+  // width used to check local buckling. Verify the actual shop clip.
+  const contactWidthIn = bs - (i.continuity_clip_in ?? (column.kdes - column.tf));
+  if (!(contactWidthIn > 0)) throw new CalcRangeError();
   const slendernessLimit = 0.56 * Math.sqrt(E / fyst);
   const requiredStiffArea = continuityRequired ? governingStiffDeficit / (0.9 * fyst) : 0;
   const minContinuityThickness = continuityRequired
-    ? Math.max(beam.tf / 2, bs / 16, bs / slendernessLimit, requiredStiffArea / (2 * bs))
+    ? Math.max(beam.tf / 2, bs / 16, bs / slendernessLimit, requiredStiffArea / (2 * contactWidthIn))
     : 0;
 
   const providedCpT = i.continuity_plate_thickness_in ?? null;
-  const cpAddedCap = providedCpT !== null ? 0.9 * fyst * (2 * bs * providedCpT) : 0;
+  const cpAddedCap = providedCpT !== null ? 0.9 * fyst * (2 * contactWidthIn * providedCpT) : 0;
   const cpWidthToThickness = providedCpT !== null ? bs / providedCpT : null;
   const cpSlendernessOk = cpWidthToThickness !== null ? cpWidthToThickness <= slendernessLimit : null;
   const cpMinThickOk = providedCpT !== null ? providedCpT >= minContinuityThickness - 1e-9 : null;
@@ -395,11 +430,16 @@ export function steelMomentConnection(i: ParsedInput): SteelMomentConnectionResu
   const doublerDeficit = Math.max(0, panelZoneShearKip - j10_6PhiRn);
   const fydp = i.doubler_plate_fy_ksi ?? Fyc;
   const doublerRate = 0.9 * 0.6 * fydp * column.d * axialFactor;
-  const minDoublerThickness = doublerRequired
-    ? (doublerRate > 0 ? doublerDeficit / doublerRate : Number.POSITIVE_INFINITY)
-    : 0;
+  // G2.1, unstiffened plate shear buckling, kv = 5.34. No credit
+  // for transverse restraint from the backing web or tension field action.
+  // Cv1 = min(1, t/t0). Invert the reduced capacity when t < t0.
+  const t0 = hc / (1.10 * Math.sqrt(5.34 * E / fydp));
+  const yieldThickness = doublerRequired
+    ? (doublerRate > 0 ? doublerDeficit / doublerRate : Number.POSITIVE_INFINITY) : 0;
+  const minDoublerThickness = Math.max(yieldThickness, Math.sqrt(t0 * yieldThickness));
   const providedDpT = i.doubler_plate_thickness_in ?? null;
-  const dpAddedCap = providedDpT !== null ? doublerRate * providedDpT : 0;
+  const shearBucklingFactor = providedDpT === null ? 0 : Math.min(1, providedDpT / t0);
+  const dpAddedCap = providedDpT !== null ? doublerRate * providedDpT * shearBucklingFactor : 0;
   let dpStatus: DoublerPlateSummary["status"];
   if (!doublerRequired && providedDpT === null) {
     dpStatus = "NOT_REQUIRED";
@@ -556,7 +596,10 @@ export function steelMomentConnection(i: ParsedInput): SteelMomentConnectionResu
     (cpStatus === "NOT_REQUIRED" || cpStatus === "PASS") &&
     (dpStatus === "NOT_REQUIRED" || dpStatus === "PASS");
   const allChecksPass = applicableChecks.every((c) => c.effectivePass);
-  const overallStatus: "PASS" | "FAIL" = allChecksPass && platesOk ? "PASS" : "FAIL";
+  // Capacity-design Mp or 1.1RyMp sizes the connection. It is not
+  // an applied beam demand. Any explicit opposite-side Mu still is.
+  const appliedDcr = Math.max(i.mu_kip_ft ?? 0, i.mu2_kip_ft ?? 0) / beamPhiMpKipFt;
+  const overallStatus: "PASS" | "FAIL" = allChecksPass && platesOk && appliedDcr <= 1 + 1e-9 ? "PASS" : "FAIL";
 
   const finiteValues = [
     flangeForceKip,
@@ -606,6 +649,7 @@ export function steelMomentConnection(i: ParsedInput): SteelMomentConnectionResu
       governingDeficitKip: governingStiffDeficit,
       fyKsi: fyst,
       widthPerSideIn: bs,
+      contactWidthIn,
       requiredAreaIn2: requiredStiffArea,
       slendernessLimit,
       minThicknessIn: minContinuityThickness,
@@ -621,13 +665,14 @@ export function steelMomentConnection(i: ParsedInput): SteelMomentConnectionResu
       deficitKip: doublerDeficit,
       fyKsi: fydp,
       axialFactor,
+      shearBucklingFactor,
       minThicknessIn: minDoublerThickness,
       providedThicknessIn: providedDpT,
       addedCapacityKip: dpAddedCap,
       status: dpStatus,
     },
-    governingDcr: governing.effectiveDcr,
-    governingLimitState: `${governing.name} (${governing.clause})`,
+    governingDcr: Math.max(appliedDcr, governing.effectiveDcr),
+    governingLimitState: appliedDcr > governing.effectiveDcr ? "Beam flexure (F)" : `${governing.name} (${governing.clause})`,
     overallStatus,
   };
 }
@@ -704,12 +749,17 @@ export function runSteelMomentConnection(i: ParsedInput): CalcOutput<SteelMoment
     },
     {
       label: "J10.8 Continuity plate and web doubler plate summary",
-      detail: `Continuity plates: ${r.continuityPlate.required ? `REQUIRED (deficit ${roundTo(r.continuityPlate.governingDeficitKip, 2)} kip, min t = ${roundTo(r.continuityPlate.minThicknessIn, 3)} in, bs = ${roundTo(r.continuityPlate.widthPerSideIn, 3)} in, bs/ts limit = ${roundTo(r.continuityPlate.slendernessLimit, 2)})` : "not required"}${r.continuityPlate.providedThicknessIn !== null ? `; provided t = ${r.continuityPlate.providedThicknessIn} in (${r.continuityPlate.status})` : ""}. Doubler plate: ${r.doublerPlate.required ? `REQUIRED (deficit ${roundTo(r.doublerPlate.deficitKip, 2)} kip, min t = ${r3(r.doublerPlate.minThicknessIn) ?? "inf"} in)` : "not required"}${r.doublerPlate.providedThicknessIn !== null ? `; provided t = ${r.doublerPlate.providedThicknessIn} in (${r.doublerPlate.status})` : ""}.`,
+      detail: `Net flange contact ${roundTo(r.continuityPlate.contactWidthIn, 4)} in per side. Doubler G2.1 Cv1 = ${r.doublerPlate.providedThicknessIn ? roundTo(r.doublerPlate.shearBucklingFactor, 3) : "N/A"}. Continuity plates: ${r.continuityPlate.required ? `REQUIRED (deficit ${roundTo(r.continuityPlate.governingDeficitKip, 2)} kip, min t = ${roundTo(r.continuityPlate.minThicknessIn, 3)} in, bs = ${roundTo(r.continuityPlate.widthPerSideIn, 3)} in, bs/ts limit = ${roundTo(r.continuityPlate.slendernessLimit, 2)})` : "not required"}${r.continuityPlate.providedThicknessIn !== null ? `; provided t = ${r.continuityPlate.providedThicknessIn} in (${r.continuityPlate.status})` : ""}. Doubler plate: ${r.doublerPlate.required ? `REQUIRED (deficit ${roundTo(r.doublerPlate.deficitKip, 2)} kip, min t = ${r3(r.doublerPlate.minThicknessIn) ?? "inf"} in)` : "not required"}${r.doublerPlate.providedThicknessIn !== null ? `; provided t = ${r.doublerPlate.providedThicknessIn} in (${r.doublerPlate.status})` : ""}.`,
       cite: [c.j10_8],
     },
   ];
 
   const issues: CalcIssueRow[] = [];
+  if (!i.catalogue) issues.push({
+    severity: "warning",
+    message: "Stock W dimensions have no project verification. Supply catalogue to require verified beam and column properties.",
+    cite: [],
+  });
   if (r.continuityPlate.status === "REQUIRED_NOT_PROVIDED") {
     issues.push({
       severity: "warning",
@@ -743,9 +793,9 @@ export function runSteelMomentConnection(i: ParsedInput): CalcOutput<SteelMoment
       cite: [c.j10_6],
     });
   }
-  if (r.beamFlexuralDcr > 1.0 && !i.use_beam_plastic_moment) {
+  if (Math.max(i.mu_kip_ft ?? 0, i.mu2_kip_ft ?? 0) > r.beamPhiMpKipFt * (1 + 1e-9)) {
     issues.push({
-      severity: "warning",
+      severity: "error",
       message: `Factored beam moment exceeds phi_b*Mp (DCR = ${roundTo(r.beamFlexuralDcr, 3)}); verify beam flexural strength per AISC 360-22 Chapter F.`,
       cite: [c.beamFlexure],
     });

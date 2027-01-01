@@ -45,7 +45,7 @@ export type SteelDeckSpanCondition = (typeof STEEL_DECK_SPAN_CONDITIONS)[number]
 export const STEEL_DECK_DESIGN_METHODS = ["LRFD", "ASD"] as const;
 export type SteelDeckDesignMethod = (typeof STEEL_DECK_DESIGN_METHODS)[number];
 
-export type SteelDeckSdiStatus = "PASS" | "FAIL";
+export type SteelDeckSdiStatus = "PASS" | "FAIL" | "UNVERIFIED";
 export type SteelDeckUnshoredLimit = "positive_bending" | "negative_bending" | "web_shear" | "wet_deflection";
 export type SteelDeckFlexureMode = "under_reinforced" | "over_reinforced";
 
@@ -73,7 +73,7 @@ export interface SteelDeckBareProperties {
 }
 
 /**
- * Generic ANSI/SDI C-2017 bare composite deck section properties per foot of
+ * Illustrative bare composite deck properties, not SDI tables or manufacturer data, per foot of
  * width (12 in strip) for standard 1.5", 2", and 3" composite profiles in
  * 22, 20, 18, and 16 gage. Engineers may override any value via `custom_deck`.
  */
@@ -204,7 +204,7 @@ export const ACI_CITE_EC = aciCite("§19.2.2.1", "Concrete modulus of elasticity
 export const ACI_CITE_SHEAR = aciCite("§22.5.5.1 & §22.5.3.1", "Vertical concrete one-way shear V_c = 2 x lambda x min(sqrt(f'c), 100) x A_cv (phi_v = 0.75 LRFD, Omega_v = 2.00 ASD)");
 
 export const STEEL_DECK_SDI_INPUTS_NOTE =
-  "Bare deck section properties use generic ANSI/SDI C-2017 composite deck profiles unless overridden via custom_deck. Verify project-specific deck profile properties, embossment shear-bond capacity, and bearing seat widths against project specifications.";
+  "The built-in profiles illustrate calculations only. Supply all ten custom_deck properties and deck_source for a project check. Verify project-specific deck profile properties, embossment shear-bond capacity, and bearing seat widths against project specifications.";
 
 export const STEEL_DECK_SDI_SCOPE_NOTE =
   "Checks unshored wet-concrete construction bending, web shear, wet-concrete ponding deflection, maximum unshored span, composite positive flexural strength, vertical concrete shear, composite live-load deflection, minimum topping, and shrinkage/temperature steel. Outside this check: web crippling at supports, horizontal shear-bond embossment testing, concentrated superimposed loads, diaphragm shear, negative continuous slab reinforcement, fire-resistance ratings, and composite beam shear studs.";
@@ -264,6 +264,7 @@ export const steelDeckSdiInputSchema = z
     deflection_limit_ratio: z.number().finite().min(120).max(1000).default(360),
     /** Optional custom bare-deck section property overrides. */
     custom_deck: customDeckPropertiesSchema.optional(),
+    deck_source: z.string().trim().min(1).max(160).optional(),
   })
   .strict()
   .superRefine((i, ctx) => {
@@ -295,6 +296,8 @@ export interface SteelDeckSdiResult {
   readonly deckProfile: SteelDeckProfile;
   readonly gage: SteelDeckGage;
   readonly hasCustomDeck: boolean;
+  /** Non-null only when every section value comes from the stated table. */
+  readonly deckSource: string | null;
   readonly designMethod: SteelDeckDesignMethod;
   readonly spanCondition: SteelDeckSpanCondition;
   readonly spanFt: number;
@@ -452,8 +455,10 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
 
   // Design load factors
   const fDOnly = isLrfd ? 1.4 : 1.0;
-  const fD = isLrfd ? 1.2 : 1.0;
-  const fL = isLrfd ? 1.6 : 1.0;
+  // Weight the two distributed loads separately during construction only.
+  // The analytical span solver below uses precisely the same combination.
+  const fD = isLrfd ? (1.2 * deck.w_deck_psf + 1.6 * wetConcretePsf) / wD : 1;
+  const fL = isLrfd ? 1.4 : 1;
 
   const mPosDeadOnly = fDOnly * mDPos;
   const mPosUnif = fD * mDPos + fL * mLUnifPos;
@@ -686,7 +691,9 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
   if (!compositeShearOk) failedChecks.push("Stage 2 vertical concrete shear");
   if (!liveLoadDeflectionOk) failedChecks.push(`Stage 2 composite live-load deflection (L/${i.deflection_limit_ratio})`);
 
-  const status: SteelDeckSdiStatus = failedChecks.length === 0 ? "PASS" : "FAIL";
+  const deckSource = i.deck_source && Object.keys(deck).every(key => i.custom_deck?.[key as keyof SteelDeckBareProperties] !== undefined)
+    ? i.deck_source : null;
+  const status: SteelDeckSdiStatus = failedChecks.length ? "FAIL" : deckSource ? "PASS" : "UNVERIFIED";
   const governingUtilization = Math.max(
     stage1PosMomentUtilization,
     stage1NegMomentUtilization,
@@ -723,6 +730,7 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
     deckProfile: i.deck_profile,
     gage: i.gage,
     hasCustomDeck: i.custom_deck !== undefined,
+    deckSource,
     designMethod: i.design_method,
     spanCondition: i.span_condition,
     spanFt: L,
@@ -859,7 +867,7 @@ export function runSteelDeckSdi(i: SteelDeckSdiParsed): Output {
     },
     {
       label: "Stage 1 unshored construction strength",
-      detail: `${r.spanCondition}-span L = ${r.spanFt} ft (${basisLabel}): M+ = ${roundTo(r.stage1PosMomentDemandKipFt, 3)} vs ${roundTo(r.stage1PosMomentCapacityKipFt, 3)} kip·ft/ft (D/C = ${roundTo(r.stage1PosMomentUtilization, 3)}, governed by ${r.stage1PosGoverningLoad.replace(/_/g, " ")}); ${r.spanCondition === "single" ? "M- = 0 (single span)" : `M- = ${roundTo(r.stage1NegMomentDemandKipFt, 3)} vs ${roundTo(r.stage1NegMomentCapacityKipFt, 3)} kip·ft/ft (D/C = ${roundTo(r.stage1NegMomentUtilization, 3)})`}; V = ${roundTo(r.stage1ShearDemandKipFt, 3)} vs ${roundTo(r.stage1ShearCapacityKipFt, 3)} kip/ft (D/C = ${roundTo(r.stage1ShearUtilization, 3)}).`,
+      detail: `${r.designMethod === "LRFD" ? "1.2 deck + 1.6 wet + 1.4 construction" : "Service loads"}. ${r.spanCondition}-span L = ${r.spanFt} ft (${basisLabel}): M+ = ${roundTo(r.stage1PosMomentDemandKipFt, 3)} vs ${roundTo(r.stage1PosMomentCapacityKipFt, 3)} kip·ft/ft (D/C = ${roundTo(r.stage1PosMomentUtilization, 3)}, governed by ${r.stage1PosGoverningLoad.replace(/_/g, " ")}); ${r.spanCondition === "single" ? "M- = 0 (single span)" : `M- = ${roundTo(r.stage1NegMomentDemandKipFt, 3)} vs ${roundTo(r.stage1NegMomentCapacityKipFt, 3)} kip·ft/ft (D/C = ${roundTo(r.stage1NegMomentUtilization, 3)})`}; V = ${roundTo(r.stage1ShearDemandKipFt, 3)} vs ${roundTo(r.stage1ShearCapacityKipFt, 3)} kip/ft (D/C = ${roundTo(r.stage1ShearUtilization, 3)}).`,
       cite: [SDI_CITE_CONSTRUCTION, AISI_CITE_BARE_DECK],
     },
     {
@@ -928,7 +936,7 @@ export function runSteelDeckSdi(i: SteelDeckSdiParsed): Output {
     });
   }
   issues.push({ severity: "info", message: STEEL_DECK_SDI_SCOPE_NOTE, cite: [SDI_CITE_CONSTRUCTION, SDI_CITE_COMPOSITE_FLEXURE] });
-  issues.push({ severity: "info", message: STEEL_DECK_SDI_INPUTS_NOTE, cite: [] });
+  issues.push({ severity: r.deckSource ? "info" : "warning", message: r.deckSource ? `Deck properties: ${r.deckSource}` : STEEL_DECK_SDI_INPUTS_NOTE, cite: [] });
 
   return { values, steps, issues, detail: r };
 }

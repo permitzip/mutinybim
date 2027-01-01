@@ -56,11 +56,11 @@ describe("struct.steel_deck_sdi reference cases & calc contract", () => {
     for (const row of out.values) {
       expect(row.cite.length).toBeGreaterThan(0);
     }
-    expect(out.detail.status).toBe("PASS");
+    expect(out.detail.status).toBe("UNVERIFIED");
     expect(out.detail.shoringRequired).toBe(false);
   });
 
-  it("populates generic SDI bare deck section properties across all 3 profiles x 4 gages", () => {
+  it("populates illustrative bare deck section properties across all 3 profiles x 4 gages", () => {
     for (const profile of STEEL_DECK_SDI_PROFILES) {
       for (const gage of STEEL_DECK_SDI_GAGES) {
         const props = STEEL_DECK_SDI_CATALOG[profile][gage];
@@ -76,6 +76,22 @@ describe("struct.steel_deck_sdi reference cases & calc contract", () => {
 });
 
 describe("struct.steel_deck_sdi engineering physics", () => {
+  it("uses construction-only factors for wet concrete, bare deck and construction load", () => {
+    const bare = STEEL_DECK_SDI_CATALOG["2VL"][20];
+    const project = { ...STEEL_DECK_SDI_EXAMPLE, deck_source: "Project table 4, test values", custom_deck: bare };
+    const r = parseAndRun(project).detail;
+    const factored = 1.2 * 2 + 1.6 * 110 * 4.25 / 12;
+    expect(r.status).toBe("PASS");
+    expect(r.stage1PosMomentDemandKipFt).toBeCloseTo((0.08 * factored * 81 + 1.4 * 0.2 * 150 * 9) / 1000, 8);
+    expect(r.stage1NegMomentDemandKipFt).toBeCloseTo((0.1 * factored + 1.4 * 0.117 * 20) * 81 / 1000, 8);
+    expect(r.stage1ShearDemandKipFt).toBeCloseTo((0.6 * factored * 9 + 1.4 * 150) / 1000, 8);
+    expect(r.maxUnshoredSpanFt).toBeCloseTo(10.597895, 5);
+    expect(parseAndRun({ ...project, custom_deck: { t_in: bare.t_in } }).detail.status).toBe("UNVERIFIED");
+    expect(parseAndRun({ ...STEEL_DECK_SDI_EXAMPLE, custom_deck: bare }).detail.status).toBe("UNVERIFIED");
+    const opts = steelDeckSdiSheetOptions(project);
+    expect("options" in opts && opts.options.deck_source).toBe(project.deck_source);
+  });
+
   it("matches analytical max_unshored_span_ft boundary to shoring_required flip", () => {
     const base: SteelDeckSdiInput = {
       deck_profile: "2VL",
@@ -117,7 +133,7 @@ describe("struct.steel_deck_sdi engineering physics", () => {
     expect(out.detail.deckProperties.ip_in4_ft).toBe(0.45);
     expect(out.detail.deckProperties.sp_in3_ft).toBe(0.4);
     expect(out.detail.deckProperties.sn_in3_ft).toBe(0.42);
-    expect(out.detail.status).toBe("PASS");
+    expect(out.detail.status).toBe("UNVERIFIED");
   });
 
   it("flags fc_psi < 3000 psi as FAIL per SDI C-2017 §2.4", () => {

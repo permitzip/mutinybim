@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readOptionPieces } from "@permitzip/bim-kernel/calc-sheets";
 import type { CalcSheetBuildRequest, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { CalcRangeError, roundTo } from "./calc-inputs";
 import { printableCalcText } from "./calc-words";
@@ -37,6 +38,8 @@ export const STEEL_MOMENT_CONNECTION_OPTION_KEYS = [
   "weld_leg_in",
   "bearing_length_in",
   "panel_zone_inelastic",
+  "catalogue",
+  "continuity_clip_in",
   "continuity_plate_thickness_in",
   "continuity_plate_fy_ksi",
   "doubler_plate_thickness_in",
@@ -65,16 +68,23 @@ export function steelMomentConnectionInputsFromOptions(
 ): { readonly inputs: Record<string, unknown> } | { readonly refused: string } {
   const opts = options ?? {};
   const unknown = Object.keys(opts)
-    .filter((k) => !KNOWN.has(k))
+    .filter((k) => !KNOWN.has(k) && !/^catalogue_\d+$/.test(k))
     .sort();
   if (unknown.length > 0) {
     return {
       refused: `The steel moment connection block doesn't take ${unknown.join(", ")}. Allowed options: ${STEEL_MOMENT_CONNECTION_OPTION_KEYS.join(", ")}.`,
     };
   }
+  const pieces = readOptionPieces(opts, "catalogue_");
+  if (pieces !== null && typeof pieces !== "string") return pieces;
+  if (pieces !== null && opts.catalogue !== undefined) return { refused: "Give only one steel catalogue." };
+  const catalogue = pieces ?? opts.catalogue;
   const inputs: Record<string, unknown> = {};
   for (const key of STEEL_MOMENT_CONNECTION_OPTION_KEYS) {
-    if (opts[key] !== undefined) inputs[key] = opts[key];
+    if (key === "catalogue" && typeof catalogue === "string") {
+      try { inputs.catalogue = JSON.parse(catalogue); }
+      catch { return { refused: "Invalid serialized project steel catalogue." }; }
+    } else if (opts[key] !== undefined) inputs[key] = opts[key];
   }
   return { inputs };
 }
@@ -152,7 +162,7 @@ export function steelMomentConnectionSheetSpec(request: CalcSheetBuildRequest): 
   const dp = r.doublerPlate;
   const plateRows: string[][] = [
     [
-      "Continuity plates (pair)",
+      `Continuity plates (pair) ${fmt(cp.contactWidthIn, 3)} in contact per side`,
       cp.required ? "YES" : "NO",
       cp.required ? fmt(cp.minThicknessIn, 3) : "--",
       cp.providedThicknessIn !== null ? fmt(cp.providedThicknessIn, 3) : "none",
@@ -166,7 +176,7 @@ export function steelMomentConnectionSheetSpec(request: CalcSheetBuildRequest): 
       dp.required ? "YES" : "NO",
       dp.required ? fmt(dp.minThicknessIn, 3) : "--",
       dp.providedThicknessIn !== null ? fmt(dp.providedThicknessIn, 3) : "none",
-      `f_ax = ${fmt(dp.axialFactor, 3)}`,
+      `f_ax = ${fmt(dp.axialFactor, 3)}, Cv1 = ${dp.providedThicknessIn ? fmt(dp.shearBucklingFactor, 3) : "--"}`,
       dp.status.replace(/_/g, " "),
     ],
   ];
@@ -183,6 +193,8 @@ export function steelMomentConnectionSheetSpec(request: CalcSheetBuildRequest): 
       { section: "AISC 360-22 J10.1 to J10.6", edition: "2022", note: "Flange local bending, web local yielding, web crippling, web compression buckling, and panel-zone shear (LRFD)" },
       { section: "AISC 360-22 J10.8 and Table B4.1a", edition: "2022", note: "Continuity plate width-to-thickness bs/ts <= 0.56*sqrt(E/Fyst), minimum thickness, and web doubler plate sizing" },
       { section: "AISC Manual Table 1-1", edition: "16th", note: cleanText(`Rolled W-shapes: ${r.beam.id} beam, ${r.column.id} column; lb = ${fmt(r.bearingLengthIn, 3)} in, hc = ${fmt(r.clearWebHeightHcIn, 2)} in`) },
+      { section: "Sections", note: i.catalogue ? "Property-verified project W sections" : "Stock W dimensions. Verify before use." },
+      { section: "Detailing", note: "J10.5 reinforcement must extend the full web depth. Verify shop clips, flange plates, welds and web connection." },
       { section: "Overall Status", note: cleanText(`${r.overallStatus} (governing: ${r.governingLimitState}, DCR = ${fmt(r.governingDcr, 3)}; beam flexure DCR = ${fmt(r.beamFlexuralDcr, 3)})`) },
       { section: "Scope", note: cleanText(STEEL_MOMENT_CONNECTION_SCOPE_NOTE) },
     ],

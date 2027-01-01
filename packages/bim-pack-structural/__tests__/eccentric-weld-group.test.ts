@@ -343,3 +343,11 @@ describe("struct.eccentric_weld_group fail-closed validation & live sheet block"
     expect("refused" in bad).toBe(true);
   });
 });
+
+it("checks even the shortest return against four weld leg sizes", () => {
+  const solve = (length: number) => eccentricWeldGroup(eccentricWeldGroupInputSchema.parse({
+    ...BASE_C_SHAPE, pu_kips: 1, kl_in: length, weld_size_sixteenths: 5,
+  }));
+  expect(solve(1.249).failedChecks).toContain("min_length_j2_2b");
+  expect(solve(1.25).failedChecks).not.toContain("min_length_j2_2b");
+});

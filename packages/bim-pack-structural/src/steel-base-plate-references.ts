@@ -179,7 +179,7 @@ export const STEEL_BASE_PLATE_REFERENCES: readonly CalcReferenceCase[] = [
       required_thickness: { value: 2.814, unit: "in", tol: 0.002 },
       plate_utilization: { value: 0.88, unit: "ratio", tol: 0.003 },
       regime: { value: "large_moment" },
-      status: { value: "pass" },
+      status: { value: "incomplete" },
     },
     source: {
       kind: "hand",
@@ -189,7 +189,7 @@ export const STEEL_BASE_PLATE_REFERENCES: readonly CalcReferenceCase[] = [
         "f = 24/2 - 1.5 = 10.500 in; (f + N/2) = 22.5 in; discriminant = 22.5^2 - 2 x 250 x (12 + 10.5) / 79.56 = 364.847 > 0",
         "Y = 22.5 - sqrt(364.847) = 3.399 in; Tu = 79.56 x 3.3990 - 250 = 20.426 kip",
         "Bearing side (Y = 3.399 < m = 5.9675): Mpl = 4.42 x 3.3990 x (5.9675 - 3.3990/2) = 64.121 kip-in/in -> t_req,bearing = sqrt(4 x 64.121 / (0.90 x 36)) = 2.814 in",
-        "Tension side (x = f - 0.95d/2 = 4.4675 in): Mpl,t = 20.426 x 4.4675 / 18 = 5.070 kip-in/in -> t_req,tension = 0.791 in -> governing t_req = 2.814 in <= 3.0 in (pass)",
+        "Tension side (x = f - 0.95d/2 = 4.4675 in): Mpl,t = 20.426 x 4.4675 / 18 = 5.070 kip-in/in -> t_req,tension = 0.791 in -> governing t_req = 2.814 in <= 3.0 in (plate passes, anchor capacity missing)",
       ],
     },
   },

@@ -72,10 +72,12 @@ export const W_COLUMN_SECOND_ORDER_NOTE =
   "Required strengths Pr, Mrx and Mry are caller-supplied second-order demands (or first-order demands amplified externally per AISC 360-22 Chapter C / Appendix 8). This calculation does not compute B1/B2 amplification factors, direct analysis stiffness reductions, or load combinations.";
 
 export const W_COLUMN_SCOPE_NOTE =
-  "Doubly-symmetric rolled or built-up I-sections (Table B4.1a Cases 1 and 5) under axial compression and optional biaxial flexure. Shear (Chapter G), web crippling/local concentrated forces (J10), base plates/splices, and composite columns (Chapter I) are not checked.";
+  "Doubly-symmetric rolled or built-up I-sections (Table B4.1a Cases 1, 2 and 5) under axial compression and optional biaxial flexure. Shear (Chapter G), web crippling/local concentrated forces (J10), base plates/splices, and composite columns (Chapter I) are not checked.";
 
 export const wColumnSectionInputSchema = z
   .object({
+    /** Fabrication route. Use built_up for welded plate sections even if their label resembles a rolled shape. */
+    fabrication: z.enum(["rolled", "built_up"]).optional(),
     /** Section designation label (e.g. "W14X90", "Custom I-14x14.5"). */
     designation: z.string().trim().min(1).max(120),
     /** Where the section properties came from (e.g. "AISC Steel Construction Manual, 16th Ed., Table 1-1"). */
@@ -205,6 +207,7 @@ export type CompressionElementClass = "nonslender" | "slender";
 export type FlexureElementClass = "compact" | "noncompact" | "slender";
 
 export interface ResolvedWColumnSection {
+  readonly fabrication: "rolled" | "built_up" | "unspecified";
   readonly designation: string;
   readonly source: string;
   readonly a_in2: number;
@@ -376,6 +379,7 @@ function resolveSectionFromCatalogue(
     return {
       ok: true,
       section: {
+        fabrication: "rolled",
         designation: shape.id,
         source: `${catalogue.source.publication} ${catalogue.source.release}`,
         a_in2, d_in, bf_in, tf_in, tw_in, h_in, kdes_in, bf_2tf, h_tw,
@@ -435,6 +439,11 @@ function resolveSectionFromInput(input: ParsedInput): { readonly ok: true; reado
   const h_tw = s.h_tw ?? h_in / s.tw_in;
   const rx_in = s.rx_in ?? Math.sqrt(s.ix_in4 / s.a_in2);
   const ry_in = s.ry_in ?? Math.sqrt(s.iy_in4 / s.a_in2);
+  // Permit the rounding of tabulated radii, never a different section.
+  if (Math.abs(rx_in / Math.sqrt(s.ix_in4 / s.a_in2) - 1) > 0.01 ||
+      Math.abs(ry_in / Math.sqrt(s.iy_in4 / s.a_in2) - 1) > 0.01) {
+    return { ok: false, message: `${s.designation}: rx_in and ry_in must agree with sqrt(I/A) to within 1% or be omitted.` };
+  }
   const ho_in = s.ho_in ?? s.d_in - s.tf_in;
   const sx_in3 = s.sx_in3 ?? null;
   const sy_in3 = s.sy_in3 ?? null;
@@ -459,6 +468,7 @@ function resolveSectionFromInput(input: ParsedInput): { readonly ok: true; reado
   return {
     ok: true,
     section: {
+      fabrication: s.fabrication ?? "unspecified",
       designation: s.designation,
       source,
       a_in2: s.a_in2, d_in: s.d_in, bf_in: s.bf_in, tf_in: s.tf_in, tw_in: s.tw_in,
@@ -478,6 +488,16 @@ function resolveSectionFromInput(input: ParsedInput): { readonly ok: true; reado
   };
 }
 
+/** Table B4.1. If fabrication is unknown use the more restrictive
+ * limit, never infer the fabrication route from a user-editable label. */
+function flangeLimit(sec: ResolvedWColumnSection, rootEFy: number, bending: boolean): number {
+  const kc = Math.max(0.35, Math.min(0.76, 4 / Math.sqrt(sec.h_tw)));
+  const rolled = (bending ? 1 : 0.56) * rootEFy;
+  // Doubly symmetric I sections: FL = 0.70 Fy.
+  const builtUp = (bending ? 0.95 * Math.sqrt(kc / 0.70) : 0.64 * Math.sqrt(kc)) * rootEFy;
+  return sec.fabrication === "rolled" ? rolled : sec.fabrication === "built_up" ? builtUp : Math.min(rolled, builtUp);
+}
+
 /** Major-axis flexural strength per AISC 360-22 F2, F3, or F4, reusing `f2Ltb` / `f4Ltb` from `w-beam-strength.ts`. */
 function computeMajorAxisFlexure(
   sec: ResolvedWColumnSection,
@@ -495,7 +515,7 @@ function computeMajorAxisFlexure(
   const Zx = sec.zx_in3;
   const rootEFy = Math.sqrt(E / Fy);
   const lambdaPf = 0.38 * rootEFy;
-  const lambdaRf = 1.0 * rootEFy;
+  const lambdaRf = flangeLimit(sec, rootEFy, true);
   const lambdaPw = 3.76 * rootEFy;
   const lambdaRw = 5.70 * rootEFy;
 
@@ -607,7 +627,7 @@ function computeMinorAxisFlexure(
       clause = "F6.2(a), F6-2";
     }
   } else if (flangeClass === "slender") {
-    const fcr = (0.69 * E) / sec.bf_2tf ** 2;
+    const fcr = (0.70 * E) / sec.bf_2tf ** 2;
     const flb = fcr * Sy;
     if (flb < nominalKipIn) {
       nominalKipIn = flb;
@@ -640,9 +660,9 @@ export function wColumnStrength(input: ParsedInput): { readonly section: Resolve
   const Fy = input.fy_ksi;
   const G = input.g_ksi ?? (E === DEFAULT_STEEL_E_KSI ? DEFAULT_STEEL_G_KSI : E / 2.6);
 
-  // 1. Local stability limits for uniform compression (Table B4.1a, Cases 1 & 5)
+  // 1. Local stability limits for uniform compression (Table B4.1a, Cases 1, 2 & 5)
   const rootEFy = Math.sqrt(E / Fy);
-  const lambdaRf = 0.56 * rootEFy;
+  const lambdaRf = flangeLimit(sec, rootEFy, false);
   const lambdaRw = 1.49 * rootEFy;
   const flangeClass: CompressionElementClass = sec.bf_2tf <= lambdaRf ? "nonslender" : "slender";
   const webClass: CompressionElementClass = sec.h_tw <= lambdaRw ? "nonslender" : "slender";
@@ -839,7 +859,7 @@ export function runWColumnStrength(input: ParsedInput): Output {
   const steps: CalcStepRow[] = [
     {
       label: "Local stability (Table B4.1a)",
-      detail: `Flange bf/(2tf) = ${roundTo(ls.lambdaF, 2)} vs lambda_rf = ${roundTo(ls.lambdaRf, 2)} (${ls.flangeClass}); web h/tw = ${roundTo(ls.lambdaW, 2)} (${section.hBasis}) vs lambda_rw = ${roundTo(ls.lambdaRw, 2)} (${ls.webClass}).`,
+      detail: `Fabrication: ${section.fabrication === "unspecified" ? "more restrictive of rolled and built-up" : section.fabrication}. Flange bf/(2tf) = ${roundTo(ls.lambdaF, 2)} vs lambda_rf = ${roundTo(ls.lambdaRf, 2)} (${ls.flangeClass}); web h/tw = ${roundTo(ls.lambdaW, 2)} (${section.hBasis}) vs lambda_rw = ${roundTo(ls.lambdaRw, 2)} (${ls.webClass}).`,
       cite: [CITE_B4, ...secCites],
     },
     {
@@ -910,6 +930,7 @@ export const W_COLUMN_EXAMPLE: WColumnStrengthInput = {
   design_basis: "LRFD",
   section: {
     designation: "W14X90",
+    fabrication: "rolled",
     source: "Example W14x90 section properties (verify against AISC Manual 16th Ed., Table 1-1)",
     a_in2: 26.5,
     d_in: 14.0,

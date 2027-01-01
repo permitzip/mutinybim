@@ -100,8 +100,8 @@ describe("structural.steelShearTabCheck and structural.steelShearTabBlock", () =
       calc: "struct.steel_shear_tab",
       basis: "lrfd",
       governing: "bolt_shear",
-      available: 53.68,
-      utilization: 0.7452,
+      available: 44.39,
+      utilization: 0.9010,
       passes: true,
       ductilityOk: true,
     });
@@ -119,8 +119,8 @@ describe("structural.steelShearTabCheck and structural.steelShearTabBlock", () =
       if ("refused" in spec) throw new Error(spec.refused);
       const evaluated = evaluateCalcSheet(after, spec, { tables: { table: () => null }, limits: {} });
       if ("refused" in evaluated) throw new Error(evaluated.refused);
-      expect(evaluated.values.governing_available).toBeCloseTo(53.68, 1);
-      expect(evaluated.values.utilization).toBeCloseTo(0.7452, 3);
+      expect(evaluated.values.governing_available).toBeCloseTo(44.39, 1);
+      expect(evaluated.values.utilization).toBeCloseTo(0.9010, 3);
     } else {
       throw new Error("Placed calc block was not a field_block with calc payload");
     }
@@ -139,7 +139,7 @@ describe("structural.steelShearTabCheck and structural.steelShearTabBlock", () =
 
     expect(() =>
       structural.steelShearTabBlock({ ...VALID_SPEC, bolt_spacing_in: 1.5 }),
-    ).toThrow(/§J3\.3 minimum/);
+    ).toThrow(/§J3\.4 minimum/);
   });
 
   it("is discoverable via searchReference and preserves existing PDF underlay discovery", () => {

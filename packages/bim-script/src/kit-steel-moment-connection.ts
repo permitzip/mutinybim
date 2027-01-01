@@ -5,6 +5,7 @@ import {
   type SteelMomentConnectionInput,
   type SteelMomentConnectionResult,
 } from "@permitzip/bim-pack-structural";
+import { optionPieces } from "@permitzip/bim-kernel/calc-sheets";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
@@ -31,6 +32,8 @@ export interface SteelMomentConnectionCheckResult {
 
 const SPEC_KEYS = knownOptionKeys<SteelMomentConnectionSpec>({
   mark: true,
+  catalogue: true,
+  continuity_clip_in: true,
   beam_section: true,
   column_section: true,
   fy_beam_ksi: true,
@@ -89,7 +92,8 @@ function steelMomentConnectionSheetOptions(spec: SteelMomentConnectionSpec): Rec
   const out: Record<string, string | number | boolean> = {};
   for (const key of STEEL_MOMENT_CONNECTION_OPTION_KEYS) {
     const val = spec[key];
-    if (val !== undefined) out[key] = val;
+    if (typeof val === "object") Object.assign(out, optionPieces("catalogue_", JSON.stringify(val)));
+    else if (val !== undefined) out[key] = val;
   }
   return out;
 }

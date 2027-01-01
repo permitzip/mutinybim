@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { PROTOCOL_FEATURES, serverProtocol } from "@permitzip/bim-sync";
 import {
+  building,
   checkScriptOutput,
   defineScript,
   documents,
@@ -89,11 +90,46 @@ describe("structural.steelDeckSdiCheck and structural.steelDeckSdiBlock", () => 
     expect(check.ok).toBe(true);
     const report = out.report?.find((r) => r.label === "Deck checks")?.value as Record<string, unknown>;
     expect(report).toEqual({
-      officeStatus: "PASS",
+      officeStatus: "UNVERIFIED",
       officeShoring: false,
       officeWwr: "6x6-W2.1xW2.1",
       overspanStatus: "FAIL",
       overspanShoring: true,
+    });
+  });
+
+  it("reads beam spacing and deck values on the working model and refuses mismatched or missing inputs", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { all: true },
+      parameters: {},
+      run(ctx) {
+        const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+        const level = building.level(ctx, { name: "Floor", elevation: units.ft(0) });
+        const deck = building.metalDeck(ctx, {
+          level, points: [p(0, 0), p(18, 0), p(18, 20), p(0, 20)], spanDirectionDeg: 0,
+          profile: "2VL", gauge: "20", depth: units.in(2), superimposedDeadPsf: 15,
+        });
+        const spec = { slab_total_depth_in: 5.25, ll_psf: 50, concrete_type: "light_weight" } as const;
+        expect(() => structural.steelDeckSdiFromModel(ctx, deck, spec)).toThrow(/support/);
+        for (const x of [0, 9, 18]) building.beam(ctx, { level, from: p(x, 0), to: p(x, 20), section: "W10X33" });
+        expect(() => structural.steelDeckSdiFromModel(ctx, deck, spec)).toThrow(/continuity/);
+        const continuous = { ...spec, span_condition: "double" } as const;
+        expect(() => structural.steelDeckSdiFromModel(ctx, deck, { ...continuous, sdl_psf: 14 })).toThrow(/loads differ/);
+        expect(() => structural.steelDeckSdiFromModel(ctx, deck, { ...continuous, span_ft: 1 } as never)).toThrow(/Omit span/);
+        const result = structural.steelDeckSdiFromModel(ctx, deck, continuous);
+        ctx.report("Modeled composite", { profile: result.detail.deckProfile, gauge: result.detail.gage, span: result.detail.spanFt });
+        building.annotateDeck(ctx, deck, { profile: "1.5B" });
+        expect(() => structural.steelDeckSdiFromModel(ctx, deck, continuous)).toThrow(/struct.deck_profile/);
+      },
+    });
+    const out = await runScript(script, {
+      slice: sliceModel(EMPTY_MODEL, script.manifest.reads, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:steel-deck-sdi-from-model",
+    });
+    expect(out.report?.find(r => r.label === "Modeled composite")?.value).toEqual({
+      profile: "2VL", gauge: 20, span: expect.closeTo(9, 4),
     });
   });
 

@@ -79,7 +79,7 @@ describe("structural.steelBasePlateCheck & structural.steelBasePlateBlock", () =
     expect(out.report?.[0]?.value).toEqual({
       concentric: { status: "pass", regime: "concentric", tReq: 1.683 },
       asd: { status: "pass", regime: "concentric", tReq: 1.152 },
-      largeMoment: { status: "pass", regime: "large_moment", tension: 20.426 },
+      largeMoment: { status: "incomplete", regime: "large_moment", tension: 20.426 },
     });
   });
 

@@ -282,3 +282,28 @@ describe("live calculation sheet block (W_COLUMN_SHEET)", () => {
     if ("refused" in bad) expect(bad.refused).toContain("bogusOption");
   });
 });
+
+it("uses the built-up flange limit for a deep welded column and refuses inconsistent radii", () => {
+  const section = { designation: "I-41", a_in2: 23, d_in: 41, h_in: 40,
+    bf_in: 13, tf_in: 0.5, tw_in: 0.25, ix_in4: 6664.42, iy_in4: 183.135,
+    j_in4: 1.292, cw_in6: 75075 };
+  const inputs = { design_basis: "LRFD", fy_ksi: 50, lx_ft: 6, ly_ft: 6, pr_kip: 600 };
+  const welded = mustRun({ ...inputs, section: { ...section, fabrication: "built_up" } }).detail;
+  expect(welded.localStability.lambdaRf).toBeCloseTo(0.64 * Math.sqrt(0.35 * 29000 / 50));
+  expect(welded.localStability.flangeClass).toBe("slender");
+  expect(welded.pcKip).toBeCloseTo(579, -1);
+  expect(mustRun({ ...inputs, section }).detail.pcKip).toBeCloseTo(welded.pcKip);
+  expect(mustRun({ ...inputs, section: { ...section, fabrication: "rolled" } }).detail.pcKip).toBeGreaterThan(welded.pcKip);
+  expect(runCalc({ ...inputs, section: { ...section, ry_in: 30 } }).ok).toBe(false);
+});
+
+it("uses the same verified project catalogue in the moment joint calculation", () => {
+  const props = { A: 26.5, d: 14, bf: 14.5, tw: 0.44, tf: 0.71, kdes: 1.31,
+    Ix: 999, Sx: 143, Zx: 157 };
+  const input = { beam_section: "W14X90", column_section: "W14X90", story_height_ft: 14, mu_kip_ft: 100 };
+  const check = (kdes: boolean) => runPackCalc(SET, { calc: "struct.steel_moment_connection", inputs: {
+    ...input, catalogue: makeCatalogueTable("W14X90", kdes ? props : { A: 26.5, d: 14 }),
+  }});
+  expect(check(true).ok).toBe(true);
+  expect(check(false).ok).toBe(false);
+});

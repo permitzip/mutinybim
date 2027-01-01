@@ -6,7 +6,7 @@ import { ECCENTRIC_BOLT_GROUP_CALC_ID, ECCENTRIC_BOLT_GROUP_CALC_VERSION } from 
  * `struct.eccentric_bolt_group`, verified against AISC Steel Construction Manual
  * (16th Ed.) Part 7 Tables 7-6 and 7-7 (Crawford & Kulak 1971 ICR formulation),
  * the elastic vector method, and AISC 360-22 Chapter J single-bolt strength
- * provisions (§J3.7, §J3.8, §J3.10). All inputs are synthetic benchmark cases.
+ * provisions (§J3.7, §J3.9, §J3.11). All inputs are synthetic benchmark cases.
  */
 export const ECCENTRIC_BOLT_GROUP_REFERENCES: readonly CalcReferenceCase[] = [
   {
@@ -140,7 +140,7 @@ export const ECCENTRIC_BOLT_GROUP_REFERENCES: readonly CalcReferenceCase[] = [
         "Load inclined 30° from vertical through (ex = 12, ey = 0) → perpendicular eccentricity e_perp = 12·cos(30°) = 10.3923 in.",
         "2D ICR solver finds IC at (u_ic, v_ic) = (-1.9062, -0.3801) in in load-aligned axes, r0 = 1.9438 in, C_icr = 3.3350 (vs C_elastic = 2.5411, ICR/elastic = 1.312).",
         "7/8 in A325-X double shear: φrn,shear = 0.75 × 68 × 0.60132 × 2 = 61.335 kip.",
-        "3/8 in A36 plate bearing (§J3.10, deformation considered): rn,brg = 2.4·d·t·Fu = 2.4×0.875×0.375×58 = 45.675 kip (φrn = 34.256 kip); tearout with lc = min(2.0, 2.0625) = 2.0 in gives rn,tear = 1.2×2.0×0.375×58 = 52.20 kip (φrn = 39.15 kip). Plate bearing governs at 34.256 kip/bolt.",
+        "3/8 in A36 plate bearing (§J3.11, deformation considered): rn,brg = 2.4·d·t·Fu = 2.4×0.875×0.375×58 = 45.675 kip (φrn = 34.256 kip); tearout with lc = min(2.0, 2.0625) = 2.0 in gives rn,tear = 1.2×2.0×0.375×58 = 52.20 kip (φrn = 39.15 kip). Plate bearing governs at 34.256 kip/bolt.",
         "φRn,icr = 3.3350 × 34.256 = 114.24 kip ≥ Pu = 95 kip (utilization = 0.832) → PASS (whereas elastic φRn,elastic = 87.05 kip < 95 kip).",
       ],
     },

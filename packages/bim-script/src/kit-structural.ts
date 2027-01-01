@@ -220,6 +220,7 @@ export type {
   SteelDeckFlexureMode,
   SteelDeckGage,
   SteelDeckProfile,
+  ModeledSteelDeckSpec,
   SteelDeckSdiBlockResult,
   SteelDeckSdiBlockSpec,
   SteelDeckSdiCheckResult,
@@ -754,6 +755,8 @@ export interface SteelShearTabCheckSpec {
 
 export interface SteelShearTabCheckResult {
   readonly calc: "struct.steel_shear_tab";
+  readonly boltCoefficient: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE" | "OUTSIDE LIMITS";
   readonly basis: SteelShearTabBasis;
   readonly demandKip: number;
   readonly governingLimitState: SteelShearTabLimitState;
@@ -849,6 +852,8 @@ function steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): S
     governingAvailableKip: detail.governingAvailableKip,
     utilization: detail.utilization,
     passes: detail.passes,
+    status: detail.status,
+    boltCoefficient: detail.boltCoefficient,
     holeDiameterIn: detail.holeDiameterIn,
     plateDuctilityLimitIn: detail.plateDuctilityLimitIn,
     plateDuctilityOk: detail.plateDuctilityOk,
@@ -1084,6 +1089,7 @@ export interface SteelColumnCheckResult {
 }
 
 const STEEL_COLUMN_SECTION_KEYS = knownOptionKeys<SteelColumnSectionSpec>({
+  fabrication: true,
   designation: true, source: true, a_in2: true, d_in: true, bf_in: true, tf_in: true, tw_in: true,
   h_in: true, kdes_in: true, bf_2tf: true, h_tw: true, ix_in4: true, iy_in4: true, rx_in: true, ry_in: true,
   sx_in3: true, sy_in3: true, zx_in3: true, zy_in3: true, j_in4: true, cw_in6: true, rts_in: true, ho_in: true,
@@ -1120,7 +1126,7 @@ function steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): Steel
 
 export interface SteelBasePlateCheckResult {
   readonly calc: "struct.steel_base_plate";
-  readonly status: "pass" | "fail";
+  readonly status: SteelBasePlateResult["status"];
   readonly regime: SteelBasePlateRegime;
   readonly detail: SteelBasePlateResult;
   readonly calculation: ReturnType<ScriptContext["calc"]>;
@@ -1151,6 +1157,7 @@ const STEEL_BASE_PLATE_CHECK_KEYS = knownOptionKeys<SteelBasePlateInput>({
   axial_kip: true,
   moment_kip_ft: true,
   anchor_edge_distance_in: true,
+  anchor_group_available_kip: true,
 });
 const STEEL_BASE_PLATE_BLOCK_KEYS = knownOptionKeys<SteelBasePlateBlockSpec>({
   basis: true,
@@ -1166,10 +1173,14 @@ const STEEL_BASE_PLATE_BLOCK_KEYS = knownOptionKeys<SteelBasePlateBlockSpec>({
   axial_kip: true,
   moment_kip_ft: true,
   anchor_edge_distance_in: true,
+  anchor_group_available_kip: true,
   mark: true,
 });
 
 function assertBasePlateNested(spec: SteelBasePlateInput, helper: string): void {
+  if (spec.anchor_group_available_kip && typeof spec.anchor_group_available_kip === "object") {
+    assertKnownOptions(spec.anchor_group_available_kip, SOURCED_KEYS, `${helper} anchor_group_available_kip`);
+  }
   if (spec.plate_fy_ksi && typeof spec.plate_fy_ksi === "object") {
     assertKnownOptions(spec.plate_fy_ksi, SOURCED_KEYS, `${helper} plate_fy_ksi`);
   }

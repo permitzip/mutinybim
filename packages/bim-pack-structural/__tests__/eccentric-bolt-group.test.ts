@@ -155,7 +155,7 @@ describe("struct.eccentric_bolt_group: AISC Manual Part 7 ICR & Elastic Vector a
     expect(conc.icrCoordsRelCgIn).toBeNull();
   });
 
-  it("evaluates plate bearing, tearout, and deformation_considered toggle per AISC 360-22 J3.10", () => {
+  it("evaluates plate bearing, tearout, and deformation_considered toggle per AISC 360-22 J3.11", () => {
     // Tearout governs when lc_edge_in is small (1.0 in < 2*db = 1.75 in).
     const tearout = solve({
       grid: { rows: 3, cols: 2, pitch_in: 3, gage_in: 3 },
@@ -350,4 +350,15 @@ describe("struct.eccentric_bolt_group: AISC Manual Part 7 ICR & Elastic Vector a
     expect("refused" in refused).toBe(true);
     if ("refused" in refused) expect(refused.refused).toContain("unknown_option");
   });
+});
+
+it("limits both long-slot bearing and tearout even when deformation is not considered", () => {
+  const r = solve({
+    grid: { rows: 3, cols: 1, pitch_in: 3 }, bolt_diameter_in: 0.75,
+    bolt_grade: "A325-N", pu_kips: 10, eccentricity_x_in: 1.5,
+    slip_critical: { mu_class: "B", hole_type: "LSLT" },
+    plate_bearing: { t_in: 0.5, fu_ksi: 60, lc_edge_in: 1, deformation_considered: false },
+  });
+  expect(r.rnBearingKips).toBe(45);
+  expect(r.rnTearoutKips).toBe(30);
 });

@@ -182,7 +182,7 @@ export function steelShearTabSheetSpec(request: CalcSheetBuildRequest): CalcShee
     (r.basis === "lrfd" ? c.phi : c.omega).toFixed(2),
     fmt(c.availableKip, 2),
     fmt(c.utilization, 3),
-    c.limitState === r.governingLimitState ? (c.passes ? "GOVERNS (PASS)" : "GOVERNS (FAIL)") : c.passes ? "OK" : "FAIL",
+    c.limitState === r.governingLimitState ? (`GOVERNS (${r.status})`) : c.passes ? "OK" : "FAIL",
   ];
 
   const limitRows: (readonly string[])[] = [
@@ -196,10 +196,11 @@ export function steelShearTabSheetSpec(request: CalcSheetBuildRequest): CalcShee
       : ["Double-sided fillet weld shear", `J2.4, Eq. ${EQ.filletWeld}`, "--", "--", "NOT CHECKED", "--", "weld omitted"],
     r.beamWebBearing
       ? checkRow(r.beamWebBearing)
-      : ["Beam web bolt bearing and tearout", r.deformationConsidered ? `J3.10(a)(1), Eq. ${EQ.bearingDeform}` : `J3.10(a)(2), Eq. ${EQ.bearingNoDeform}`, "--", "--", "NOT CHECKED", "--", "beam web omitted"],
+      : ["Beam web bolt bearing and tearout", r.deformationConsidered ? `J3.11a(1), Eq. ${EQ.bearingDeform}` : `J3.11a(1), Eq. ${EQ.bearingNoDeform}`, "--", "--", "NOT CHECKED", "--", "beam web omitted"],
   ];
 
   const noteRows: (readonly string[])[] = [
+    ["IC bolt group C at e = a/2", r.boltCoefficient === null ? "Concentric upper bound" : fmt(r.boltCoefficient, 5), r.status],
     ["Plate ductility (tp <= db/2 + 1/16)", `${fmt(i.plate_thickness_in, 4)} in vs ${fmt(r.plateDuctilityLimitIn, 4)} in`, r.plateDuctilityOk ? "OK" : "EXCEEDS LIMIT"],
     ["Conventional eccentricity (a <= 3.5 in)", i.eccentricity_in !== undefined ? `${fmt(i.eccentricity_in, 3)} in vs 3.500 in` : "not given", r.conventionalEccentricityOk === null ? "NOT CHECKED" : r.conventionalEccentricityOk ? "OK" : "EXTENDED REQ'D"],
     ["Conventional bolt count (2 <= n <= 12)", `${r.boltCount} bolts`, r.conventionalBoltCountOk ? "OK" : "EXTENDED REQ'D"],
@@ -221,7 +222,7 @@ export function steelShearTabSheetSpec(request: CalcSheetBuildRequest): CalcShee
     ],
     checks: [],
     citations: [
-      { section: `AISC 360-22 J3.6 (Eq. ${EQ.boltShear}), J3.10 (Eq. ${r.deformationConsidered ? EQ.bearingDeform : EQ.bearingNoDeform})`, edition: "360-22", note: "Bolt shear and bolt bearing/tearout" },
+      { section: `AISC 360-22 J3.7 (Eq. ${EQ.boltShear}), J3.11 (Eq. ${r.deformationConsidered ? EQ.bearingDeform : EQ.bearingNoDeform})`, edition: "360-22", note: "Bolt shear and bolt bearing/tearout" },
       { section: `AISC 360-22 J4.2 (Eq. ${EQ.plateShearYield}, ${EQ.plateShearRupture}), J4.3 (Eq. ${EQ.plateBlockShear}), B4.3b`, edition: "360-22", note: "Plate shear yielding, shear rupture, and block shear rupture" },
       { section: `AISC 360-22 J2.4 (Eq. ${EQ.filletWeld}) and AISC Manual Part 10`, edition: "360-22", note: "Double-sided fillet weld shear and conventional shear tab ductility/configuration limits" },
       { section: "Scope", note: text(STEEL_SHEAR_TAB_SCOPE_NOTE) },

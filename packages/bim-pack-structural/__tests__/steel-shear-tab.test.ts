@@ -64,7 +64,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
   it("Case 1: 3-bolt 3/4 in A325-N conventional shear tab in LRFD (bolt shear governs)", () => {
     const r = run(BASE_LRFD);
     expect([val(r, "hole_diameter"), unit(r, "hole_diameter")]).toEqual([0.8125, "in"]);
-    expect([val(r, "bolt_shear_available"), unit(r, "bolt_shear_available")]).toEqual([53.68, "kip"]);
+    expect([val(r, "bolt_shear_available"), unit(r, "bolt_shear_available")]).toEqual([44.39, "kip"]);
     expect(val(r, "plate_bearing_available")).toBeCloseTo(80.14, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(72.9);
     expect(val(r, "plate_shear_rupture_available")).toBeCloseTo(62.4, 2);
@@ -72,8 +72,8 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     expect(val(r, "weld_shear_available")).toBeCloseTo(100.22, 2);
     expect(val(r, "beam_web_bearing_available")).toBeNull();
     expect(val(r, "governing_limit_state")).toBe("bolt_shear");
-    expect(val(r, "governing_available")).toBeCloseTo(53.68, 2);
-    expect(val(r, "utilization")).toBeCloseTo(0.7452, 4);
+    expect(val(r, "governing_available")).toBeCloseTo(44.39, 2);
+    expect(val(r, "utilization")).toBeCloseTo(0.9010, 4);
     expect(val(r, "status")).toBe("PASS");
     expect(r.issues.some((i) => i.severity === "warning" && i.message.startsWith("Not checked: Supported beam web"))).toBe(true);
     expect(r.issues.some((i) => i.severity === "info" && i.message === STEEL_SHEAR_TAB_INPUTS_NOTE)).toBe(true);
@@ -93,7 +93,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
       weld_size_in: 0.1875,
     });
     expect(val(r, "hole_diameter")).toBe(0.9375);
-    expect(val(r, "bolt_shear_available")).toBeCloseTo(122.67, 2);
+    expect(val(r, "bolt_shear_available")).toBeCloseTo(109.06, 2);
     expect(val(r, "plate_bearing_available")).toBeCloseTo(81.97, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(64.8);
     expect(val(r, "plate_shear_rupture_available")).toBe(52.2);
@@ -107,20 +107,21 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
   it("Case 3: 3-bolt connection in ASD applies exact Omega factors", () => {
     const r = run({ ...BASE_LRFD, basis: "asd", shear_kip: 30 });
     expect(val(r, "basis")).toBe("ASD");
-    expect(val(r, "bolt_shear_available")).toBeCloseTo(35.78, 2);
+    expect(val(r, "bolt_shear_available")).toBeCloseTo(29.60, 2);
     expect(val(r, "plate_bearing_available")).toBeCloseTo(53.42, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(48.6);
     expect(val(r, "plate_shear_rupture_available")).toBeCloseTo(41.6, 2);
     expect(val(r, "plate_block_shear_available")).toBeCloseTo(41.93, 2);
     expect(val(r, "weld_shear_available")).toBeCloseTo(66.81, 2);
     expect(val(r, "governing_limit_state")).toBe("bolt_shear");
-    expect(val(r, "utilization")).toBeCloseTo(0.8383, 4);
-    expect(val(r, "status")).toBe("PASS");
+    expect(val(r, "utilization")).toBeCloseTo(1.0136, 4);
+    expect(val(r, "status")).toBe("FAIL");
   });
 
   it("Case 4: omitting weld, beam web and eccentricity returns null with explicit Not checked warnings", () => {
     const { weld_size_in: _w, weld_fexx_ksi: _f, eccentricity_in: _e, ...plateOnly } = BASE_LRFD;
     const r = run(plateOnly);
+    expect(val(r, "status")).toBe("INCOMPLETE");
     expect(val(r, "weld_shear_available")).toBeNull();
     expect(unit(r, "weld_shear_available")).toBeNull();
     expect(val(r, "beam_web_bearing_available")).toBeNull();
@@ -232,7 +233,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
 
   it("warns on plate ductility (tp > db/2 + 1/16), eccentricity (a > 3.5 in), bolt count > 12, and uses db + 1/8 hole for db > 1 in", () => {
     expect(defaultStandardHoleDiameterIn(0.75)).toBe(0.8125);
-    expect(defaultStandardHoleDiameterIn(1.0)).toBe(1.0625);
+    expect(defaultStandardHoleDiameterIn(1.0)).toBe(1.125);
     expect(defaultStandardHoleDiameterIn(1.125)).toBe(1.25);
     expect(minEdgeDistanceIn(0.75)).toBe(1.0);
     expect(minEdgeDistanceIn(0.875)).toBe(1.125);
@@ -243,6 +244,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
       plate_thickness_in: 0.5, // > 0.75/2 + 1/16 = 0.4375 in
       eccentricity_in: 4.5, // > 3.5 in
     });
+    expect(val(rThick, "status")).not.toBe("PASS");
     const warnings = rThick.issues.filter((i) => i.severity === "warning").map((i) => i.message);
     expect(warnings.some((m) => m.includes("ductility limit"))).toBe(true);
     expect(warnings.some((m) => m.includes("conventional configuration limit of 3.5 in"))).toBe(true);
@@ -257,6 +259,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
       plate_thickness_in: 0.5,
       plate_length_in: 45.0,
     });
+    expect(val(rLargeBolt, "status")).not.toBe("PASS");
     expect(val(rLargeBolt, "hole_diameter")).toBe(1.25);
     expect(rLargeBolt.issues.some((i) => i.severity === "warning" && i.message.includes("2 <= n <= 12"))).toBe(true);
   });
@@ -268,7 +271,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     // Fu < Fy
     expect(refused({ ...BASE_LRFD, plate_fy_ksi: s(60), plate_fu_ksi: s(58) })).toContain("cannot be less than plate Fy");
     // Spacing < 2-2/3 db (for 3/4 in bolt, min is 2.0 in)
-    expect(refused({ ...BASE_LRFD, bolt_spacing_in: 1.9 })).toContain("§J3.3 minimum");
+    expect(refused({ ...BASE_LRFD, bolt_spacing_in: 1.9 })).toContain("§J3.4 minimum");
     // Edge distances below Table J3.4 min (1.0 in for 3/4 in bolt)
     expect(refused({ ...BASE_LRFD, edge_vertical_in: 0.875 })).toContain("Table J3.4 minimum");
     expect(refused({ ...BASE_LRFD, edge_horizontal_in: 0.75 })).toContain("Table J3.4 minimum");
@@ -312,8 +315,8 @@ describe("the live calculation sheet block", () => {
 
     const evaluated = evaluateCalcSheet({ elements: {} }, spec, { tables: { table: () => null }, limits: {} });
     if ("refused" in evaluated) throw new Error(evaluated.refused);
-    expect(evaluated.values.governing_available).toBeCloseTo(53.68, 1);
-    expect(evaluated.values.utilization).toBeCloseTo(0.7452, 3);
+    expect(evaluated.values.governing_available).toBeCloseTo(44.39, 1);
+    expect(evaluated.values.utilization).toBeCloseTo(0.9010, 3);
     const rendered = renderCalcSheet(spec, evaluated);
     expect(rendered.text).toContain("Bolt shear");
     expect(rendered.text).toContain("NOT CHECKED");
@@ -326,4 +329,13 @@ describe("the live calculation sheet block", () => {
     const missingSrc = steelShearTabSheetSpec({ options: noSource });
     expect("refused" in missingSrc && missingSrc.refused).toContain("bolt_fnv_ksi");
   });
+});
+
+it("checks eccentric bolt shear and conventional limits independently of shear capacity", () => {
+  const r = run({ ...BASE_LRFD, shear_kip: 50, plate_fy_ksi: s(50), plate_fu_ksi: s(65) });
+  expect(val(r, "bolt_coefficient")).toBeCloseTo(2.48119, 5);
+  expect(val(r, "status")).toBe("FAIL");
+  for (const changed of [{ eccentricity_in: 4 }, { plate_thickness_in: 0.5 }, { weld_size_in: 0.125 }]) {
+    expect(val(run({ ...BASE_LRFD, shear_kip: 1, ...changed }), "status")).toBe("OUTSIDE LIMITS");
+  }
 });

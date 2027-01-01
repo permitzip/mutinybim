@@ -8,6 +8,8 @@
  * shapes from `sections.ts` plus common moment-frame column and beam shapes.
  */
 
+import type { SteelCatalogue } from "./steel-catalogue/catalogue";
+
 export interface SteelWShape {
   /** Canonical designation ("W14X132"). */
   readonly id: string;
@@ -153,4 +155,27 @@ export function normalizeSteelWShapeName(name: string): string {
 /** Look up a rolled W-shape in the AISC Table 1-1 table; returns null if not listed. */
 export function lookupSteelWShape(name: string): SteelWShape | null {
   return BY_ID.get(normalizeSteelWShapeName(name)) ?? null;
+}
+
+/** An explicit project table is authoritative. Missing or unverified properties
+ * must never be silently filled from a stock row of the same designation. */
+export function verifiedConnectionShape(catalogue: SteelCatalogue, designation: string): SteelWShape | null {
+  const found = catalogue.find(normalizeSteelWShapeName(designation));
+  if (!found.ok || found.shape.family !== "W") return null;
+  const s = found.shape;
+  const req = catalogue.require(s.id, ["d", "bf", "tw", "tf", "kdes", "A", "Ix", "Sx", "Zx"], { verified: true });
+  if (!req.ok) return null;
+  const d = catalogue.valueIn(s, "d", "in");
+  const bf = catalogue.valueIn(s, "bf", "in");
+  const tw = catalogue.valueIn(s, "tw", "in");
+  const tf = catalogue.valueIn(s, "tf", "in");
+  const kdes = catalogue.valueIn(s, "kdes", "in");
+  const A = catalogue.valueIn(s, "A", "in2");
+  const Ix = catalogue.valueIn(s, "Ix", "in4");
+  const Sx = catalogue.valueIn(s, "Sx", "in3");
+  const Zx = catalogue.valueIn(s, "Zx", "in3");
+  if (!d || !bf || !tw || !tf || !kdes || !A || !Ix || !Sx || !Zx ||
+      d <= 2 * kdes || bf <= tw || kdes <= tf || Zx < Sx ||
+      ![d, bf, tw, tf, kdes, A, Ix, Sx, Zx].every((x) => x > 0 && Number.isFinite(x))) return null;
+  return w(s.id, d, bf, tw, tf, kdes, A, Ix, Sx, Zx);
 }

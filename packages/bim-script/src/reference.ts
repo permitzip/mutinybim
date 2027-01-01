@@ -158,7 +158,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelBasePlateCheck",
-    summary: "Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor rod steel/ACI 318 Ch. 17 breakout is flagged for separate verification. Read only.",
+    summary: "Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor tension requires sourced anchor_group_available_kip covering both steel and anchorage on the same design basis, or status is incomplete. Read only.",
     topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "DG1", "AISC 360-22", "J8", "concrete bearing", "plate thickness", "concentric", "eccentric", "small moment", "large moment", "anchor tension", "anchor rods", "LRFD", "ASD", "struct.steel_base_plate", "steelBasePlateCheck", "read only"],
     signature: "steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult",
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelBasePlateCheck(ctx, {\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      moment_kip_ft: 80,\n    });\n    ctx.report("Steel base plate check", { status: check.status, regime: check.regime, tReqIn: check.detail.requiredThicknessIn, anchorTensionKip: check.detail.anchorTensionKip });\n  },\n});\n`,
@@ -3733,6 +3733,9 @@ export interface DiaphragmCollectorCheckSpec {
   readonly line_length_ft: number;
   readonly diaphragm_reaction_kip: DiaphragmCollectorSourcedValue;
   readonly segments: readonly DiaphragmCollectorSegmentSpec[];
+  readonly sdc?: "A" | "B" | "C" | "D" | "E" | "F";
+  readonly fpx_collector_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_support?: "simple_span" | "cantilever";
   readonly omega0?: DiaphragmCollectorSourcedValue;
   readonly load_case?: "seismic" | "wind";
   readonly collector_capacity_kip?: DiaphragmCollectorSourcedValue;
@@ -3868,6 +3871,8 @@ export interface SteelShearTabCheckSpec {
 }
 export interface SteelShearTabCheckResult {
   readonly calc: "struct.steel_shear_tab";
+  readonly boltCoefficient: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE" | "OUTSIDE LIMITS";
   readonly basis: SteelShearTabBasis;
   readonly demandKip: number;
   readonly governingLimitState: SteelShearTabLimitState;
@@ -4601,11 +4606,12 @@ export interface SteelBasePlateInput {
   readonly axial_kip: number;
   readonly moment_kip_ft?: number;
   readonly anchor_edge_distance_in?: number;
+  readonly anchor_group_available_kip?: SteelBasePlateSourced;
 }
 export interface SteelBasePlateResult {
   readonly basis: SteelBasePlateBasis;
   readonly regime: SteelBasePlateRegime;
-  readonly status: "pass" | "fail";
+  readonly status: "pass" | "fail" | "incomplete";
   readonly columnSection: string | null;
   readonly columnSource: "catalog" | "explicit";
   readonly columnDIn: number;
@@ -4646,12 +4652,13 @@ export interface SteelBasePlateResult {
   readonly requiredThicknessIn: number;
   readonly plateThicknessUtilization: number;
   readonly plateThicknessPasses: boolean;
-  readonly governingCheck: "concrete_bearing" | "plate_thickness";
+  readonly anchorUtilization: number | null;
+  readonly governingCheck: "concrete_bearing" | "plate_thickness" | "anchor_group";
   readonly governingUtilization: number;
 }
 export interface SteelBasePlateCheckResult {
   readonly calc: "struct.steel_base_plate";
-  readonly status: "pass" | "fail";
+  readonly status: "pass" | "fail" | "incomplete";
   readonly regime: SteelBasePlateRegime;
   readonly detail: SteelBasePlateResult;
   readonly calculation: RunResult;
@@ -4858,6 +4865,7 @@ export interface SteelMomentConnectionWShape {
   readonly id: string; readonly d: number; readonly bf: number; readonly tw: number; readonly tf: number; readonly kdes: number; readonly A: number; readonly Ix: number; readonly Sx: number; readonly Zx: number;
 }
 export interface SteelMomentConnectionSpec {
+  readonly catalogue?: unknown; readonly continuity_clip_in?: number;
   readonly mark?: string; readonly beam_section: string; readonly column_section: string;
   readonly fy_beam_ksi?: number; readonly fy_column_ksi?: number; readonly e_ksi?: number;
   readonly column_location?: "interior" | "exterior"; readonly beam_side?: "one_sided" | "two_sided";
@@ -4876,6 +4884,7 @@ export interface MomentConnectionLimitCheck {
   readonly status: "PASS" | "FAIL" | "N/A"; readonly note: string;
 }
 export interface ContinuityPlateSummary {
+  readonly contactWidthIn: number;
   readonly required: boolean; readonly tensionRequired: boolean; readonly compressionRequired: boolean;
   readonly governingDeficitKip: number; readonly fyKsi: number; readonly widthPerSideIn: number; readonly requiredAreaIn2: number;
   readonly slendernessLimit: number; readonly minThicknessIn: number; readonly providedThicknessIn: number | null;
@@ -4883,6 +4892,7 @@ export interface ContinuityPlateSummary {
   readonly addedCapacityKip: number; readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
 }
 export interface DoublerPlateSummary {
+  readonly shearBucklingFactor: number;
   readonly required: boolean; readonly deficitKip: number; readonly fyKsi: number; readonly axialFactor: number;
   readonly minThicknessIn: number; readonly providedThicknessIn: number | null; readonly addedCapacityKip: number;
   readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
@@ -5108,7 +5118,7 @@ export type SteelDeckGage = 22 | 20 | 18 | 16;
 export type SteelDeckConcreteType = "normal_weight" | "light_weight";
 export type SteelDeckSpanCondition = "single" | "double" | "triple";
 export type SteelDeckDesignMethod = "LRFD" | "ASD";
-export type SteelDeckSdiStatus = "PASS" | "FAIL";
+export type SteelDeckSdiStatus = "PASS" | "FAIL" | "UNVERIFIED";
 export type SteelDeckUnshoredLimit = "positive_bending" | "negative_bending" | "web_shear" | "wet_deflection";
 export type SteelDeckFlexureMode = "under_reinforced" | "over_reinforced";
 export interface SteelDeckBareProperties {
@@ -5128,11 +5138,12 @@ export interface SteelDeckSdiCheckSpec {
   readonly span_ft: number; readonly span_condition?: SteelDeckSpanCondition; readonly design_method?: SteelDeckDesignMethod;
   readonly construction_uniform_psf?: number; readonly construction_line_plf?: number;
   readonly sdl_psf?: number; readonly ll_psf?: number; readonly deflection_limit_ratio?: number;
-  readonly custom_deck?: SteelDeckCustomPropertiesSpec;
+  readonly custom_deck?: SteelDeckCustomPropertiesSpec; readonly deck_source?: string;
 }
+export type ModeledSteelDeckSpec = Omit<SteelDeckSdiCheckSpec, "deck_profile" | "gage" | "span_ft">;
 export interface SteelDeckSdiResult {
   readonly status: SteelDeckSdiStatus; readonly failedChecks: readonly string[]; readonly deckProfile: SteelDeckProfile;
-  readonly gage: SteelDeckGage; readonly hasCustomDeck: boolean; readonly designMethod: SteelDeckDesignMethod;
+  readonly gage: SteelDeckGage; readonly hasCustomDeck: boolean; readonly deckSource: string | null; readonly designMethod: SteelDeckDesignMethod;
   readonly spanCondition: SteelDeckSpanCondition; readonly spanFt: number; readonly fyKsi: number; readonly esKsi: number;
   readonly deckProperties: SteelDeckBareProperties;
   readonly slabTotalDepthIn: number; readonly toppingThicknessIn: number; readonly toppingOk: boolean;
@@ -9156,6 +9167,7 @@ export interface SteelJoistSpec {
   readonly id?: string;
 }
 export interface SteelColumnSectionSpec {
+  readonly fabrication?: "rolled" | "built_up";
   readonly designation: string;
   readonly source?: string;
   readonly a_in2: number;

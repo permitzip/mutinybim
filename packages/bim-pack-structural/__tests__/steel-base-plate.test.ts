@@ -177,7 +177,7 @@ describe("struct.steel_base_plate: hand-worked AISC DG1 reference cases", () => 
     expect(small.detail.requiredThicknessIn).toBeCloseTo(1.4545, 3);
     expect(small.detail.status).toBe("pass");
 
-    const large = runParsed({
+    const anchorCase = {
       basis: "lrfd",
       section: "W12X96",
       column_d_in: 12.7,
@@ -191,7 +191,14 @@ describe("struct.steel_base_plate: hand-worked AISC DG1 reference cases", () => 
       axial_kip: 250,
       moment_kip_ft: 250,
       anchor_edge_distance_in: 1.5,
+    } as const;
+    const large = runParsed(anchorCase);
+    const withCapacity = (value: number) => runParsed({ ...anchorCase,
+      anchor_group_available_kip: { value, source: "Group steel and concrete, LRFD" },
     });
+    expect(withCapacity(20).detail.status).toBe("fail");
+    expect(withCapacity(20).detail.governingCheck).toBe("anchor_group");
+    expect(withCapacity(21).detail.status).toBe("pass");
     expect(large.detail.regime).toBe("large_moment");
     expect(large.detail.eccentricityIn).toBeCloseTo(12.0, 6);
     expect(large.detail.eccentricityIn).toBeGreaterThan(large.detail.criticalEccentricityIn);
@@ -201,7 +208,7 @@ describe("struct.steel_base_plate: hand-worked AISC DG1 reference cases", () => 
     expect(large.detail.requiredThicknessBearingIn).toBeCloseTo(2.814, 3);
     expect(large.detail.requiredThicknessTensionIn).toBeCloseTo(0.791, 3);
     expect(large.detail.requiredThicknessIn).toBeCloseTo(2.814, 3);
-    expect(large.detail.status).toBe("pass");
+    expect(large.detail.status).toBe("incomplete");
     expect(large.issues.some((x) => x.severity === "warning" && x.message.includes("ACI 318"))).toBe(true);
 
     // Large moment in ASD also works and satisfies equilibrium.

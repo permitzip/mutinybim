@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { bearingFactors, solveIcr2D } from "./bolt-group-mechanics";
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { CalcRangeError, givenCite, notChecked, roundTo, sourced, type CalcCitation, type CalcIssueRow, type CalcStepRow, type CalcValueRow } from "./calc-inputs";
@@ -9,12 +10,12 @@ import { STEEL_SHEAR_TAB_REFERENCES } from "./steel-shear-tab-references";
  * `struct.steel_shear_tab`: AISC 360-22 Chapter J single-plate bolted shear
  * connection (conventional shear tab) check in LRFD or ASD.
  *
- * Evaluates the five core connection limit states — bolt shear (§J3.6, Eq. J3-1),
- * bolt bearing and tearout on the plate (§J3.10, Eq. J3-6a/b), plate shear
+ * Evaluates the five core connection limit states — bolt shear (§J3.7, Eq. J3-1),
+ * bolt bearing and tearout on the plate (§J3.11, Eq. J3-6a/b), plate shear
  * yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with
  * §B4.3b effective hole diameter dh + 1/16 in), and plate block shear rupture
  * (§J4.3, Eq. J4-5) — plus optional double-sided fillet weld shear (§J2.4,
- * Eq. J2-4) and optional beam web bearing/tearout (§J3.10).
+ * Eq. J2-4) and optional beam web bearing/tearout (§J3.11).
  *
  * Material and fastener stresses (Fnv, Fy, Fu, FEXX) are caller inputs with
  * `{ value, source }` provenance; none are silently assumed. Omitted optional
@@ -44,8 +45,8 @@ const aiscManual = (clause: string, detail: string): CalcCitation => ({
 /** Equation numbers cited by `struct.steel_shear_tab`, in one table. */
 export const AISC360_22_SHEAR_TAB_EQ = {
   boltShear: "J3-1",
-  bearingDeform: "J3-6a",
-  bearingNoDeform: "J3-6b",
+  bearingDeform: "J3-6a, J3-6c",
+  bearingNoDeform: "J3-6b, J3-6d",
   plateShearYield: "J4-3",
   plateShearRupture: "J4-4",
   plateBlockShear: "J4-5",
@@ -57,15 +58,15 @@ export const STEEL_SHEAR_TAB_INPUTS_NOTE =
   "Inputs taken as given: bolt nominal shear stress (Fnv), plate and beam material strengths (Fy, Fu), and weld electrode strength (FEXX) are caller-supplied values with their sources; none are built in. Verify each against its specification table and compare results with a hand check (four hand-worked reference cases are attached to this calc).";
 
 export const STEEL_SHEAR_TAB_SCOPE_NOTE =
-  "Conventional single-plate shear connection (single vertical bolt line, concentric shear). Eccentric bolt-group instantaneous center (IC) analysis, extended-configuration plate flexural yielding/rupture/buckling, coped beam web shear/flexural rupture, support web/flange local checks, and slip-critical serviceability are not evaluated here.";
+  "Conventional single-plate shear connection (single vertical bolt line, bolt group IC at e = a/2). Combined axial force and shear, supporting member shear rupture, extended-configuration plate flexural yielding/rupture/buckling, coped beam web shear/flexural rupture, support web/flange local checks, and slip-critical serviceability are not evaluated here.";
 
 const CITE_BASIS = aisc("§B3.1, §B3.2", "LRFD (phi Rn) and ASD (Rn / Omega) design basis");
 const CITE_HOLE = aisc("Table J3.3", "nominal standard bolt hole dimensions");
 const CITE_NET_HOLE = aisc("§B4.3b", "effective hole width dh + 1/16 in for net area calculations");
-const CITE_SPACING = aisc("§J3.3", "minimum bolt spacing 2-2/3 d (3 d preferred)");
-const CITE_BOLT_SHEAR = aisc(`§J3.6, Eq. ${EQ.boltShear}`, "bolt shear nominal strength Rn = n Fnv Ab (phi = 0.75, Omega = 2.00)");
-const CITE_BEARING_DEFORM = aisc(`§J3.10(a)(1), Eq. ${EQ.bearingDeform}`, "bolt bearing and tearout with deformation considered (1.2 lc t Fu <= 2.4 d t Fu; phi = 0.75, Omega = 2.00)");
-const CITE_BEARING_NO_DEFORM = aisc(`§J3.10(a)(2), Eq. ${EQ.bearingNoDeform}`, "bolt bearing and tearout with deformation not considered (1.5 lc t Fu <= 3.0 d t Fu; phi = 0.75, Omega = 2.00)");
+const CITE_SPACING = aisc("§J3.4", "minimum bolt spacing 2-2/3 d (3 d preferred)");
+const CITE_BOLT_SHEAR = aisc(`§J3.7, Eq. ${EQ.boltShear}`, "bolt shear nominal strength Rn = C Fnv Ab (phi = 0.75, Omega = 2.00)");
+const CITE_BEARING_DEFORM = aisc(`§J3.11a(1), Eq. ${EQ.bearingDeform}`, "bolt bearing and tearout with deformation considered (1.2 lc t Fu <= 2.4 d t Fu; phi = 0.75, Omega = 2.00)");
+const CITE_BEARING_NO_DEFORM = aisc(`§J3.11a(1), Eq. ${EQ.bearingNoDeform}`, "bolt bearing and tearout with deformation not considered (1.5 lc t Fu <= 3.0 d t Fu; phi = 0.75, Omega = 2.00)");
 const CITE_PLATE_YIELD = aisc(`§J4.2(a), Eq. ${EQ.plateShearYield}`, "plate shear yielding Rn = 0.60 Fy Agv (phi = 1.00, Omega = 1.50)");
 const CITE_PLATE_RUPTURE = aisc(`§J4.2(b), Eq. ${EQ.plateShearRupture}`, "plate shear rupture Rn = 0.60 Fu Anv (phi = 0.75, Omega = 2.00)");
 const CITE_BLOCK_SHEAR = aisc(`§J4.3, Eq. ${EQ.plateBlockShear}`, "plate block shear rupture Rn = min(0.60 Fu Anv + Ubs Fu Ant, 0.60 Fy Agv + Ubs Fu Ant) with Ubs = 1.0 (phi = 0.75, Omega = 2.00)");
@@ -75,9 +76,9 @@ const CITE_MANUAL_P10 = aiscManual("Part 10", "conventional single-plate shear c
 const EFFECTIVE_HOLE_ADD_IN = 1 / 16; // 0.0625 in per AISC 360-22 §B4.3b
 const EPS = 1e-9;
 
-/** Default standard hole diameter per AISC 360-22 Table J3.3 convention: db + 1/16 in for db <= 1 in, db + 1/8 in for db > 1 in. */
+/** Default standard hole diameter per AISC 360-22 Table J3.3 convention: db + 1/16 in for db < 1 in, db + 1/8 in for db >= 1 in. */
 export function defaultStandardHoleDiameterIn(boltDiameterIn: number): number {
-  return boltDiameterIn <= 1.0 + EPS ? boltDiameterIn + 1 / 16 : boltDiameterIn + 1 / 8;
+  return boltDiameterIn < 1 ? boltDiameterIn + 1 / 16 : boltDiameterIn + 1 / 8;
 }
 
 /** Minimum edge distance from center of standard hole to edge of connected part per AISC 360-22 Table J3.4 (in). */
@@ -115,9 +116,9 @@ export const steelShearTabInputSchema = z
     bolt_diameter_in: z.number().finite().positive().max(3),
     /** Nominal shear stress Fnv from AISC 360-22 Table J3.2, ksi, with source. */
     bolt_fnv_ksi: sourced(z.number().finite().positive().max(200)),
-    /** Nominal bolt hole diameter dh, in. Defaults to standard hole (db + 1/16 in for db <= 1 in, db + 1/8 in for db > 1 in). */
+    /** Nominal bolt hole diameter dh, in. Defaults to standard hole (db + 1/16 in for db < 1 in, db + 1/8 in for db >= 1 in). */
     hole_diameter_in: z.number().finite().positive().max(4).optional(),
-    /** Vertical center-to-center bolt spacing s, in (must be >= 2-2/3 db per §J3.3). */
+    /** Vertical center-to-center bolt spacing s, in (must be >= 2-2/3 db per §J3.4). */
     bolt_spacing_in: z.number().finite().positive().max(36),
     /** Vertical edge distance lev from outer bolt center to top/bottom plate edge, in. */
     edge_vertical_in: z.number().finite().positive().max(24),
@@ -133,7 +134,7 @@ export const steelShearTabInputSchema = z
     plate_fy_ksi: sourced(z.number().finite().positive().max(200)),
     /** Plate tensile strength Fu, ksi, with source. */
     plate_fu_ksi: sourced(z.number().finite().positive().max(250)),
-    /** Whether bolt-hole deformation at service load is a design consideration (§J3.10(a)(1) when true, §J3.10(a)(2) when false). Defaults to true. */
+    /** Whether bolt-hole deformation at service load is a design consideration (§J3.11a(1) when true, §J3.11a(1) when false). Defaults to true. */
     deformation_considered: z.boolean().default(true),
     /** Optional double-sided fillet weld leg size w (D/16), in, along plate length Lp. Give with weld_fexx_ksi. */
     weld_size_in: z.number().finite().positive().max(3).optional(),
@@ -174,7 +175,7 @@ export const steelShearTabInputSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["bolt_spacing_in"],
-        message: `Bolt spacing s = ${i.bolt_spacing_in} in is below AISC 360-22 §J3.3 minimum 2-2/3 db = ${roundTo(minSpacing, 4)} in (3 db = ${roundTo(3 * i.bolt_diameter_in, 4)} in preferred)`,
+        message: `Bolt spacing s = ${i.bolt_spacing_in} in is below AISC 360-22 §J3.4 minimum 2-2/3 db = ${roundTo(minSpacing, 4)} in (3 db = ${roundTo(3 * i.bolt_diameter_in, 4)} in preferred)`,
       });
     }
     if (i.edge_vertical_in < minEdge - EPS) {
@@ -329,6 +330,8 @@ export interface SteelShearTabResult {
   readonly shearKip: number;
   readonly boltCount: number;
   readonly boltDiameterIn: number;
+  readonly boltCoefficient: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE" | "OUTSIDE LIMITS";
   readonly boltAreaIn2: number;
   readonly holeDiameterIn: number;
   readonly holeDiameterDefaulted: boolean;
@@ -415,13 +418,22 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
   const fu = i.plate_fu_ksi.value;
   const fnv = i.bolt_fnv_ksi.value;
 
-  // 1. Bolt Shear (§J3.6, Eq. J3-1)
+  // 1. Bolt Shear (§J3.7, Eq. J3-1)
   const boltAreaIn2 = (Math.PI * db * db) / 4;
-  const rnBoltShear = n * fnv * boltAreaIn2;
+  // AISC Manual Part 10 conventional connection. This is the design
+  // eccentricity, not the entire physical weld-to-bolt dimension.
+  const icr = i.eccentricity_in === undefined ? null : solveIcr2D(
+    Array.from({ length: n }, (_, k) => ({ x: 0, y: (k - (n - 1) / 2) * i.bolt_spacing_in })),
+    i.eccentricity_in / 2, 0, 0,
+  );
+  if (icr && !icr.converged) throw new CalcRangeError();
+  const boltCoefficient = icr?.cIcr ?? null;
+  // Only a concentric upper bound when a is missing, never a pass.
+  const rnBoltShear = (boltCoefficient ?? n) * fnv * boltAreaIn2;
   const boltShear = makeCheck(
     "bolt_shear",
     "Bolt shear",
-    `§J3.6, Eq. ${EQ.boltShear}`,
+    `§J3.7, Eq. ${EQ.boltShear}`,
     rnBoltShear,
     0.75,
     2.0,
@@ -429,11 +441,10 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
     i.shear_kip,
   );
 
-  // 2. Bolt Bearing & Tearout on Plate (§J3.10, Eq. J3-6a/b)
-  const cTear = i.deformation_considered ? 1.2 : 1.5;
-  const cBear = i.deformation_considered ? 2.4 : 3.0;
+  // 2. Bolt Bearing & Tearout on Plate (§J3.11, Eq. J3-6a/b)
+  const { tearout: cTear, bearing: cBear } = bearingFactors(i.deformation_considered);
   const bearingEq = i.deformation_considered ? EQ.bearingDeform : EQ.bearingNoDeform;
-  const bearingClause = i.deformation_considered ? `§J3.10(a)(1), Eq. ${bearingEq}` : `§J3.10(a)(2), Eq. ${bearingEq}`;
+  const bearingClause = i.deformation_considered ? `§J3.11a(1), Eq. ${bearingEq}` : `§J3.11a(1), Eq. ${bearingEq}`;
   const lcEdge = i.edge_vertical_in - dh / 2;
   const lcInt = i.bolt_spacing_in - dh;
   const edgeBoltNominalKip = Math.min(cTear * lcEdge * tp * fu, cBear * db * tp * fu);
@@ -506,7 +517,7 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
     };
   }
 
-  // 7. Optional Beam Web Bearing & Tearout (§J3.10, Eq. J3-6a/b)
+  // 7. Optional Beam Web Bearing & Tearout (§J3.11, Eq. J3-6a/b)
   let beamWebBearing: SteelShearTabBeamWebResult | null = null;
   if (i.beam_web_thickness_in !== undefined && i.beam_fu_ksi !== undefined) {
     const tw = i.beam_web_thickness_in;
@@ -549,6 +560,10 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
   const plateDuctilityOk = tp <= plateDuctilityLimitIn + EPS;
   const conventionalEccentricityOk = i.eccentricity_in === undefined ? null : i.eccentricity_in <= 3.5 + EPS;
   const conventionalBoltCountOk = n <= 12;
+  const status = i.shear_kip > governing.availableKip + EPS ? "FAIL"
+    : !plateDuctilityOk || conventionalEccentricityOk === false || !conventionalBoltCountOk ||
+      (weldShear && !weldShear.weldExceedsPlateShearYield) ? "OUTSIDE LIMITS"
+    : conventionalEccentricityOk === null ? "INCOMPLETE" : "PASS";
 
   return {
     basis,
@@ -576,7 +591,9 @@ export function steelShearTab(i: SteelShearTabParsed): SteelShearTabResult {
     governingLimitStateLabel: governing.label,
     governingAvailableKip: governing.availableKip,
     utilization: i.shear_kip / governing.availableKip,
-    passes: i.shear_kip <= governing.availableKip + EPS,
+    passes: status === "PASS",
+    status,
+    boltCoefficient,
   };
 }
 
@@ -611,6 +628,7 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
     { key: "basis", label: "Design basis", value: basisTag, unit: null, cite: [CITE_BASIS] },
     { key: "shear_demand", label: r.basis === "lrfd" ? "Required shear Vu" : "Required shear Va", value: roundTo(r.shearKip, 2), unit: "kip", cite: [CITE_BASIS] },
     { key: "hole_diameter", label: r.holeDiameterDefaulted ? "Standard hole diameter dh (default)" : "Bolt hole diameter dh", value: roundTo(r.holeDiameterIn, 4), unit: "in", cite: [CITE_HOLE] },
+    { key: "bolt_coefficient", label: "Bolt group C at e = a/2", value: r.boltCoefficient === null ? null : roundTo(r.boltCoefficient, 5), unit: null, cite: [CITE_MANUAL_P10] },
     { key: "bolt_shear_available", label: `Bolt shear ${capSym}`, value: roundTo(r.boltShear.availableKip, 2), unit: "kip", cite: [CITE_BOLT_SHEAR, given.fnv] },
     { key: "plate_bearing_available", label: `Plate bearing/tearout ${capSym}`, value: roundTo(r.plateBearing.availableKip, 2), unit: "kip", cite: [bearingCite, CITE_HOLE, given.fu] },
     { key: "plate_shear_yielding_available", label: `Plate shear yielding ${capSym}`, value: roundTo(r.plateShearYielding.availableKip, 2), unit: "kip", cite: [CITE_PLATE_YIELD, given.fy] },
@@ -640,7 +658,7 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
     { key: "governing_available", label: `Governing available shear ${capSym}`, value: roundTo(r.governingAvailableKip, 2), unit: "kip", cite: [govCite] },
     { key: "governing_limit_state", label: "Governing limit state", value: r.governingLimitState, unit: null, cite: [govCite] },
     { key: "utilization", label: "Demand / capacity ratio", value: roundTo(r.utilization, 4), unit: "ratio", cite: [govCite, CITE_BASIS] },
-    { key: "status", label: "Connection status", value: r.passes ? "PASS" : "FAIL", unit: null, cite: [govCite, CITE_BASIS] },
+    { key: "status", label: "Connection status", value: r.status, unit: null, cite: [govCite, CITE_BASIS] },
   ];
 
   const factorText = (c: SteelShearTabLimitCheck) => (r.basis === "lrfd" ? `phi = ${c.phi.toFixed(2)}` : `Omega = ${c.omega.toFixed(2)}`);
@@ -652,7 +670,7 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
     },
     {
       label: "Bolt shear",
-      detail: `Eq. ${EQ.boltShear}: Rn = ${r.boltCount} × ${i.bolt_fnv_ksi.value} × ${roundTo(r.boltAreaIn2, 4)} = ${roundTo(r.boltShear.nominalKip, 2)} kip; ${capSym} = ${roundTo(r.boltShear.availableKip, 2)} kip (${factorText(r.boltShear)})`,
+      detail: `Eq. ${EQ.boltShear}: Rn = ${r.boltCoefficient === null ? "concentric upper bound n = " + r.boltCount : "C(e = a/2) = " + roundTo(r.boltCoefficient, 5)} × ${i.bolt_fnv_ksi.value} × ${roundTo(r.boltAreaIn2, 4)} = ${roundTo(r.boltShear.nominalKip, 2)} kip; ${capSym} = ${roundTo(r.boltShear.availableKip, 2)} kip (${factorText(r.boltShear)})`,
       cite: [CITE_BOLT_SHEAR, given.fnv],
     },
     {
@@ -691,13 +709,13 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
       : []),
     {
       label: "Governing shear capacity",
-      detail: `${r.governingLimitStateLabel} governs at ${capSym} = ${roundTo(r.governingAvailableKip, 2)} kip vs required ${r.shearKip} kip (${basisTag}); utilization = ${roundTo(r.utilization, 4)} (${r.passes ? "PASS" : "FAIL"}).`,
+      detail: `${r.governingLimitStateLabel} governs at ${capSym} = ${roundTo(r.governingAvailableKip, 2)} kip vs required ${r.shearKip} kip (${basisTag}); utilization = ${roundTo(r.utilization, 4)} (${r.status}).`,
       cite: [govCite, CITE_BASIS],
     },
   ];
 
   const issues: CalcIssueRow[] = [];
-  if (!r.passes) {
+  if (r.status === "FAIL") {
     issues.push({
       severity: "error",
       message: `Required shear (${roundTo(r.shearKip, 2)} kip, ${basisTag}) exceeds governing available strength (${roundTo(r.governingAvailableKip, 2)} kip by ${r.governingLimitStateLabel}; utilization ${roundTo(r.utilization, 3)}).`,
@@ -739,11 +757,11 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
     });
   }
   if (r.conventionalEccentricityOk === null) {
-    issues.push(notChecked("Weld-to-bolt eccentricity (eccentricity_in, a) was not given, so the AISC Manual Part 10 conventional configuration limit (a <= 3.5 in) was not verified."));
+    issues.push(notChecked("Weld-to-bolt eccentricity (eccentricity_in, a) was not given. Bolt shear is only a concentric upper bound, so the AISC Manual Part 10 conventional configuration limit (a <= 3.5 in) was not verified."));
   } else if (!r.conventionalEccentricityOk) {
     issues.push({
       severity: "warning",
-      message: `Eccentricity a = ${i.eccentricity_in} in exceeds the AISC Manual Part 10 conventional configuration limit of 3.5 in. Extended configuration checks (eccentric bolt-group IC factor C, plate flexure and plate buckling) are required and not evaluated here.`,
+      message: `Eccentricity a = ${i.eccentricity_in} in exceeds the AISC Manual Part 10 conventional configuration limit of 3.5 in. Extended configuration checks (plate flexure, stability and revised bolt-group eccentricity) are required and not evaluated here.`,
       cite: [CITE_MANUAL_P10],
     });
   }
@@ -757,7 +775,7 @@ export function runSteelShearTab(i: SteelShearTabParsed): Output {
   if (i.bolt_spacing_in < 3 * r.boltDiameterIn - EPS) {
     issues.push({
       severity: "info",
-      message: `Bolt spacing s = ${i.bolt_spacing_in} in meets the AISC 360-22 §J3.3 minimum (2-2/3 db = ${roundTo((8 / 3) * r.boltDiameterIn, 4)} in) but is below the preferred spacing of 3 db = ${roundTo(3 * r.boltDiameterIn, 4)} in.`,
+      message: `Bolt spacing s = ${i.bolt_spacing_in} in meets the AISC 360-22 §J3.4 minimum (2-2/3 db = ${roundTo((8 / 3) * r.boltDiameterIn, 4)} in) but is below the preferred spacing of 3 db = ${roundTo(3 * r.boltDiameterIn, 4)} in.`,
       cite: [CITE_SPACING],
     });
   }
@@ -794,7 +812,7 @@ export const STEEL_SHEAR_TAB_CALC = defineCalc({
   domain: "struct",
   title: "Steel single-plate bolted shear connection / shear tab (AISC 360-22 Chapter J)",
   summary:
-    "Checks a conventional single-plate bolted shear connection (shear tab) in LRFD or ASD per AISC 360-22 Chapter J: bolt shear (§J3.6), plate bolt bearing and tearout (§J3.10), plate shear yielding (§J4.2(a)), plate shear rupture (§J4.2(b), §B4.3b), plate block shear rupture (§J4.3), optional double-sided fillet weld shear (§J2.4), and optional beam web bearing/tearout (§J3.10), plus AISC Manual Part 10 ductility and conventional geometry checks.",
+    "Checks a conventional single-plate bolted shear connection (shear tab) in LRFD or ASD per AISC 360-22 Chapter J: bolt shear (§J3.7), plate bolt bearing and tearout (§J3.11), plate shear yielding (§J4.2(a)), plate shear rupture (§J4.2(b), §B4.3b), plate block shear rupture (§J4.3), optional double-sided fillet weld shear (§J2.4), and optional beam web bearing/tearout (§J3.11), plus AISC Manual Part 10 ductility and conventional geometry checks.",
   codeFamily: null,
   needsModel: false,
   input: steelShearTabInputSchema,

@@ -833,6 +833,7 @@ export type {
   SteelDeckFlexureMode,
   SteelDeckGage,
   SteelDeckProfile,
+  ModeledSteelDeckSpec,
   SteelDeckSdiBlockResult,
   SteelDeckSdiBlockSpec,
   SteelDeckSdiCheckResult,

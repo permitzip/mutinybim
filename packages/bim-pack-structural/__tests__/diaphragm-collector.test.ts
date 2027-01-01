@@ -168,6 +168,7 @@ describe("struct.asce7_diaphragm_collector (ASCE 7-22 §12.10.1, §12.10.2)", ()
       segments: [{ id: "SW-FULL", start_ft: 0, end_ft: 60 }],
       omega0: s(2.5),
       load_case: "seismic",
+      sdc: "C", fpx_collector_kip: s(0), load_basis: "LRFD",
       collector_capacity_kip: s(50),
     });
     expect(value(r, "v_d_klf")).toBe(1.5);
@@ -186,6 +187,7 @@ describe("struct.asce7_diaphragm_collector (ASCE 7-22 §12.10.1, §12.10.2)", ()
       diaphragm_reaction_kip: s(60),
       segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],
       omega0: s(2.5),
+      sdc: "C", fpx_collector_kip: s(42),
       collector_capacity_kip: s(62.5),
       chord_span_ft: 80,
       chord_capacity_kip: s(25),
@@ -207,6 +209,7 @@ describe("struct.asce7_diaphragm_collector (ASCE 7-22 §12.10.1, §12.10.2)", ()
       diaphragm_reaction_kip: s(60),
       segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],
       omega0: s(2.5),
+      sdc: "D", fpx_collector_kip: s(45), load_basis: "LRFD",
       collector_capacity_kip: s(40),
       chord_span_ft: 80,
       diaphragm_depth_ft: 40,
@@ -293,7 +296,7 @@ describe("live calculation sheet block agrees with ctx.calc and refuses bad opti
       { id: "SW-2", start_ft: 45, end_ft: 65 },
     ],
     omega0: s(2.5),
-    load_case: "seismic" as const,
+    load_case: "seismic" as const, sdc: "D" as const, fpx_collector_kip: s(45),
     collector_capacity_kip: s(75),
     chord_span_ft: 100,
     diaphragm_depth_ft: 80,
@@ -381,4 +384,23 @@ describe("live calculation sheet block agrees with ctx.calc and refuses bad opti
       }),
     ).toEqual({ refused: expect.stringContaining("overlaps") });
   });
+});
+
+it("uses the governing collector envelope and withholds incomplete seismic and basis comparisons", () => {
+  const spec = {
+    line_length_ft: 60, diaphragm_reaction_kip: s(60), load_basis: "LRFD",
+    segments: [{ id: "SW", start_ft: 20, end_ft: 40 }], collector_capacity_kip: s(80),
+    chord_span_ft: 80, chord_support: "cantilever", chord_capacity_kip: s(35),
+  };
+  const check = (input: Record<string, unknown>) => run(DIAPHRAGM_COLLECTOR_CALC_ID, { ...spec, ...input });
+  const high = { sdc: "C", omega0: s(2.5), fpx_collector_kip: s(100) };
+  const r = check(high);
+  expect(value(r, "governing_collector_force_kip")).toBe(100);
+  expect(value(r, "collector_passes")).toBe(false);
+  expect(value(r, "chord_force_kip")).toBe(40);
+  expect(value(r, "chord_passes")).toBe(false);
+  for (const missing of ["sdc", "omega0", "fpx_collector_kip", "load_basis"]) {
+    expect(value(check({ ...high, [missing]: undefined }), "collector_passes")).toBeNull();
+  }
+  expect(value(check({ sdc: "B" }), "collector_passes")).toBe(true);
 });

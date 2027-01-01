@@ -20,7 +20,7 @@ import { STEEL_BASE_PLATE_REFERENCES } from "./steel-base-plate-references";
  *   Pc = phi_c · Pp (LRFD, phi_c = 0.65) or Pp / Omega_c (ASD, Omega_c = 2.31)
  *   fp_max = Pc / A1,   q_max = fp_max · B
  *
- * Concentric compression (M = 0, AISC DG1 §3.1):
+ * Concentric compression (M = 0, AISC DG1, concentric):
  *   m = (N - 0.95·d) / 2,   n = (B - 0.80·bf) / 2,   n' = sqrt(d·bf) / 4
  *   X = [4·d·bf / (d + bf)^2] · (Pr / Pc)  (clamped to [0, 1] when overstressed)
  *   lambda = min(2·sqrt(X) / (1 + sqrt(1 - X)), 1.0)
@@ -63,12 +63,12 @@ const dg1 = (clause: string, detail: string): CalcCitation => ({
 });
 
 export const STEEL_BASE_PLATE_J8_CITE = aisc360("§J8 (Eq. J8-1, J8-2)", "Concrete bearing strength Pp = 0.85·f'c·A1·min(sqrt(A2/A1), 2.0) with phi_c = 0.65 (LRFD) or Omega_c = 2.31 (ASD)");
-export const STEEL_BASE_PLATE_CONCENTRIC_CITE = dg1("§3.1", "Concentric axial base plate cantilevers m, n, lambda·n' and required thickness t_req");
-export const STEEL_BASE_PLATE_SMALL_MOMENT_CITE = dg1("§3.3.1", "Small-moment eccentric base plate (e <= e_crit): bearing length Y = N - 2e, zero anchor tension, plate bending at m and n");
-export const STEEL_BASE_PLATE_LARGE_MOMENT_CITE = dg1("§3.3.2", "Large-moment eccentric base plate (e > e_crit): bearing length Y from equilibrium, anchor tension Tr = q_max·Y - Pr, bearing-side and tension-side plate bending");
+export const STEEL_BASE_PLATE_CONCENTRIC_CITE = dg1("Axial compression", "Concentric axial base plate cantilevers m, n, lambda·n' and required thickness t_req");
+export const STEEL_BASE_PLATE_SMALL_MOMENT_CITE = dg1("Small moment", "Small-moment eccentric base plate (e <= e_crit): bearing length Y = N - 2e, zero anchor tension, plate bending at m and n");
+export const STEEL_BASE_PLATE_LARGE_MOMENT_CITE = dg1("Large moment", "Large-moment eccentric base plate (e > e_crit): bearing length Y from equilibrium, anchor tension Tr = q_max·Y - Pr, bearing-side and tension-side plate bending");
 
 export const STEEL_BASE_PLATE_INPUTS_NOTE =
-  "Inputs taken as given: column geometry (from the Structural W-shape catalogue or explicit d and bf), plate dimensions, sourced steel Fy and concrete f'c, support area A2, and factored (LRFD) or service (ASD) demands are supplied by the engineer; no load combinations are generated here.";
+  "Inputs taken as given: column geometry (from the Structural W-shape catalogue or explicit d and bf), plate dimensions, sourced steel Fy and concrete f'c, support area A2 (verify that this area is geometrically similar to and concentric with the plate), and factored (LRFD) or service (ASD) demands are supplied by the engineer; no load combinations are generated here.";
 
 export const STEEL_BASE_PLATE_SCOPE_NOTE =
   "Covers AISC 360-22 §J8 concrete bearing and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding under concentric axial compression or strong-axis axial + moment (LRFD or ASD). Outside this check: anchor rod steel tension and ACI 318 Chapter 17 concrete breakout, pullout, and side-face blowout (verify separately with struct.pad_footing_assembly / aci-anchors), column-to-base-plate welds, base shear transfer, uplift-only axial loads, and biaxial bending.";
@@ -170,6 +170,9 @@ export const steelBasePlateInputSchema = z
     /** Optional required strong-axis base moment (Mu for LRFD or Ma for ASD), kip·ft (0 = concentric compression). */
     moment_kip_ft: z.number().finite().nonnegative().max(1e7).default(0),
     /** Distance from plate edge to tension anchor rod centerline (d_edge, giving f = N/2 - d_edge), in. Required when large-moment eccentricity e > e_crit triggers anchor tension. */
+    /** Governing available group tension at this load combination and basis,
+     * including rod steel and anchorage with concurrent shear. */
+    anchor_group_available_kip: sourced(z.number().finite().positive().max(1e7)).optional(),
     anchor_edge_distance_in: z.number().finite().positive().max(300).optional(),
   })
   .strict()
@@ -279,7 +282,8 @@ export type SteelBasePlateRegime = "concentric" | "small_moment" | "large_moment
 export interface SteelBasePlateResult {
   readonly basis: SteelBasePlateBasis;
   readonly regime: SteelBasePlateRegime;
-  readonly status: "pass" | "fail";
+  readonly status: "pass" | "fail" | "incomplete";
+  readonly anchorUtilization: number | null;
   readonly columnSection: string | null;
   readonly columnSource: "catalog" | "explicit";
   readonly columnDIn: number;
@@ -320,7 +324,7 @@ export interface SteelBasePlateResult {
   readonly requiredThicknessIn: number;
   readonly plateThicknessUtilization: number;
   readonly plateThicknessPasses: boolean;
-  readonly governingCheck: "concrete_bearing" | "plate_thickness";
+  readonly governingCheck: "concrete_bearing" | "plate_thickness" | "anchor_group";
   readonly governingUtilization: number;
 }
 
@@ -447,10 +451,13 @@ export function steelBasePlate(i: SteelBasePlateParsed): SteelBasePlateResult {
   const plateThicknessUtilization = (requiredThicknessIn / tp) * (requiredThicknessIn / tp);
   const bearingPasses = bearingUtilization <= 1 + 1e-9;
   const plateThicknessPasses = requiredThicknessIn <= tp + 1e-9;
-  const status: "pass" | "fail" = bearingPasses && plateThicknessPasses ? "pass" : "fail";
-  const governingCheck: "concrete_bearing" | "plate_thickness" =
-    plateThicknessUtilization >= bearingUtilization ? "plate_thickness" : "concrete_bearing";
-  const governingUtilization = Math.max(bearingUtilization, plateThicknessUtilization);
+  const anchorUtilization = regime === "large_moment" && i.anchor_group_available_kip
+    ? anchorTensionKip / i.anchor_group_available_kip.value : null;
+  const status = !bearingPasses || !plateThicknessPasses || (anchorUtilization ?? 0) > 1 + 1e-9
+    ? "fail" : regime === "large_moment" && anchorUtilization === null ? "incomplete" : "pass";
+  const governingUtilization = Math.max(bearingUtilization, plateThicknessUtilization, anchorUtilization ?? 0);
+  const governingCheck = governingUtilization === anchorUtilization ? "anchor_group"
+    : plateThicknessUtilization >= bearingUtilization ? "plate_thickness" : "concrete_bearing";
 
   const finiteChecks = [
     a1, a2, confinementFactor, nominalBearingKip, availableBearingKip, maxBearingStressKsi,
@@ -500,6 +507,7 @@ export function steelBasePlate(i: SteelBasePlateParsed): SteelBasePlateResult {
     anchorCenterlineDistanceFIn,
     anchorCantileverXIn,
     anchorTensionKip,
+    anchorUtilization,
     requiredThicknessBearingIn,
     requiredThicknessTensionIn,
     requiredThicknessIn,
@@ -535,6 +543,10 @@ export function runSteelBasePlate(i: SteelBasePlateParsed): Output {
     { key: "eccentricity", label: "Load eccentricity e = 12·Mr / Pr", value: roundTo(r.eccentricityIn, 3), unit: "in", cite: [regimeCite] },
     { key: "critical_eccentricity", label: "Critical eccentricity e_crit = N/2 - Pr/(2·q_max)", value: roundTo(r.criticalEccentricityIn, 3), unit: "in", cite: [regimeCite] },
     { key: "bearing_length_y", label: "Concrete bearing length Y", value: roundTo(r.bearingLengthYIn, 3), unit: "in", cite: [regimeCite] },
+    { key: "anchor_group_utilization", label: "Anchor group demand / available tension",
+      value: r.anchorUtilization === null ? null : roundTo(r.anchorUtilization, 4),
+      unit: r.anchorUtilization === null ? null : "ratio",
+      cite: [regimeCite, ...(i.anchor_group_available_kip ? [givenCite("Group tension resistance", i.anchor_group_available_kip, "design_criteria")] : [])] },
     { key: "anchor_tension", label: `Required anchor rod tension force (${r.basis === "lrfd" ? "Tu" : "Ta"})`, value: roundTo(r.anchorTensionKip, 3), unit: "kip", cite: [regimeCite] },
     { key: "cantilever_m", label: "Cantilever m = (N - 0.95·d) / 2", value: roundTo(r.cantileverMIn, 4), unit: "in", cite: [regimeCite] },
     { key: "cantilever_n", label: "Cantilever n = (B - 0.80·bf) / 2", value: roundTo(r.cantileverNIn, 4), unit: "in", cite: [regimeCite] },
@@ -569,7 +581,7 @@ export function runSteelBasePlate(i: SteelBasePlateParsed): Output {
 
   if (r.regime === "concentric") {
     steps.push({
-      label: "Concentric cantilevers and lambda (DG1 §3.1)",
+      label: "Concentric cantilevers and lambda (DG1, concentric)",
       detail: `m = ${roundTo(r.cantileverMIn, 4)} in, n = ${roundTo(r.cantileverNIn, 4)} in, n' = ${roundTo(r.cantileverNPrimeIn ?? 0, 4)} in, X = ${roundTo(r.xFactor ?? 0, 4)}, lambda = ${roundTo(r.lambda ?? 0, 4)}, lambda·n' = ${roundTo(r.lambdaNPrimeIn ?? 0, 4)} in -> governing l = ${roundTo(r.governingCantileverLIn ?? 0, 4)} in`,
       cite: [STEEL_BASE_PLATE_CONCENTRIC_CITE],
     });
@@ -580,7 +592,7 @@ export function runSteelBasePlate(i: SteelBasePlateParsed): Output {
     });
   } else if (r.regime === "small_moment") {
     steps.push({
-      label: "Small-moment bearing (DG1 §3.3.1)",
+      label: "Small-moment bearing (DG1, small moment)",
       detail: `e = 12 × ${r.momentKipFt} / ${r.axialKip} = ${roundTo(r.eccentricityIn, 3)} in <= e_crit = ${roundTo(r.criticalEccentricityIn, 3)} in -> no anchor tension (Tr = 0); Y = N - 2e = ${roundTo(r.bearingLengthYIn, 3)} in; fp = ${roundTo(r.actualBearingStressKsi, 3)} ksi <= fp,max = ${roundTo(r.maxBearingStressKsi, 3)} ksi (utilization = ${roundTo(r.bearingUtilization, 3)})`,
       cite: [STEEL_BASE_PLATE_SMALL_MOMENT_CITE],
     });
@@ -591,7 +603,7 @@ export function runSteelBasePlate(i: SteelBasePlateParsed): Output {
     });
   } else {
     steps.push({
-      label: "Large-moment equilibrium & anchor tension (DG1 §3.3.2)",
+      label: "Large-moment equilibrium & anchor tension (DG1, large moment)",
       detail: `e = ${roundTo(r.eccentricityIn, 3)} in > e_crit = ${roundTo(r.criticalEccentricityIn, 3)} in; d_edge = ${r.anchorEdgeDistanceIn} in -> f = ${roundTo(r.anchorCenterlineDistanceFIn ?? 0, 3)} in, x = f - 0.95d/2 = ${roundTo(r.anchorCantileverXIn ?? 0, 4)} in; bearing length Y = ${roundTo(r.bearingLengthYIn, 3)} in at fp,max = ${roundTo(r.maxBearingStressKsi, 3)} ksi; anchor tension Tr = q_max·Y - Pr = ${roundTo(r.anchorTensionKip, 3)} kip`,
       cite: [STEEL_BASE_PLATE_LARGE_MOMENT_CITE],
     });
@@ -624,10 +636,20 @@ export function runSteelBasePlate(i: SteelBasePlateParsed): Output {
       cite: [STEEL_BASE_PLATE_J8_CITE],
     });
   }
+  if (r.anchorUtilization !== null && r.anchorUtilization > 1 + 1e-9) {
+    issues.push({ severity: "error",
+      message: `Anchor group tension demand exceeds the supplied available resistance (D/C ${roundTo(r.anchorUtilization, 4)}).`,
+      cite: [regimeCite] });
+  }
   if (r.regime === "large_moment") {
+    issues.push({ severity: "info",
+      message: "Bearing utilization is 1.0 by equilibrium at the maximum permitted bearing stress. It is not the available moment reserve.",
+      cite: [regimeCite] });
+  }
+  if (r.regime === "large_moment" && r.anchorUtilization === null) {
     issues.push({
       severity: "warning",
-      message: `Large-moment regime develops anchor rod tension ${r.basis === "lrfd" ? "Tu" : "Ta"} = ${roundTo(r.anchorTensionKip, 3)} kip. Verify anchor rod steel tensile capacity and ACI 318 Chapter 17 concrete breakout, pullout, and side-face blowout separately (see struct.pad_footing_assembly / aci-anchors).`,
+      message: `Large-moment regime develops anchor rod tension ${r.basis === "lrfd" ? "Tu" : "Ta"} = ${roundTo(r.anchorTensionKip, 3)} kip. Supply anchor_group_available_kip including anchor rod steel tensile capacity and ACI 318 Chapter 17 concrete breakout, pullout, and side-face blowout separately (see struct.pad_footing_assembly / aci-anchors).`,
       cite: [STEEL_BASE_PLATE_LARGE_MOMENT_CITE],
     });
   }

@@ -709,11 +709,13 @@ export function eccentricWeldGroup(i: EccentricWeldGroupParsed): EccentricWeldGr
   const availMult = designMethod === "LRFD" ? PHI_FILLET_WELD : 1 / OMEGA_FILLET_WELD;
 
   // Exact analytical CG, total length, and polar moment of inertia Ip
+  let shortestIn = Infinity;
   let lTotalIn = 0;
   let sumLx = 0;
   let sumLy = 0;
   for (const s of segments) {
     const len = Math.hypot(s.x2_in - s.x1_in, s.y2_in - s.y1_in);
+    shortestIn = Math.min(shortestIn, len);
     lTotalIn += len;
     sumLx += len * 0.5 * (s.x1_in + s.x2_in);
     sumLy += len * 0.5 * (s.y1_in + s.y2_in);
@@ -898,6 +900,7 @@ export function eccentricWeldGroup(i: EccentricWeldGroupParsed): EccentricWeldGr
   }
 
   const failedChecks: string[] = [];
+  if (shortestIn < 4 * weldSizeIn - 1e-9) failedChecks.push("min_length_j2_2b");
   if (!weldCapacityOk) failedChecks.push("weld_capacity");
   if (baseMetal && !baseMetal.minWeldSizeOk) failedChecks.push("min_weld_size_table_j2_4");
   if (baseMetal && !baseMetal.maxWeldSizeOk) failedChecks.push("max_weld_size_j2_2b");
@@ -1122,6 +1125,13 @@ export function runEccentricWeldGroup(i: EccentricWeldGroupParsed): Output {
   }
 
   const issues: CalcIssueRow[] = [];
+  if (r.failedChecks.includes("min_length_j2_2b")) {
+    issues.push({
+      severity: "error",
+      message: `A fillet weld segment is shorter than four leg sizes (${4 * r.weldSizeIn} in). Lengthen it or reduce its effective size to one quarter of the segment length and recheck.`,
+      cite: [CITE_J2_2B],
+    });
+  }
   if (!r.weldCapacityOk) {
     issues.push({
       severity: "error",

@@ -255,7 +255,7 @@ export function eccentricBoltGroupSheetSpec(request: CalcSheetBuildRequest): Cal
       r.governingLimitState === "bolt_shear" ? "GOVERNS" : "checked",
     ],
     [
-      "Plate bearing / tearout (J3.10)",
+      "Plate bearing / tearout (J3.11)",
       r.rnBearingGoverningKips !== null ? `${fmt(r.rnBearingGoverningKips, 2)} kip` : "not requested",
       r.availBearingKips !== null ? `${fmt(r.availBearingKips, 3)} kip` : "n/a",
       r.governingLimitState === "plate_bearing" || r.governingLimitState === "plate_tearout"
@@ -265,7 +265,7 @@ export function eccentricBoltGroupSheetSpec(request: CalcSheetBuildRequest): Cal
           : "n/a",
     ],
     [
-      "Slip-critical (J3.8, T.J3.1)",
+      "Slip-critical (J3.9, T.J3.1)",
       r.rnSlipKips !== null ? `${fmt(r.rnSlipKips, 2)} kip` : "not requested",
       r.availSlipKips !== null ? `${fmt(r.availSlipKips, 3)} kip` : "n/a",
       r.governingLimitState === "slip_critical" ? "GOVERNS" : r.availSlipKips !== null ? "checked" : "n/a",
@@ -313,7 +313,7 @@ export function eccentricBoltGroupSheetSpec(request: CalcSheetBuildRequest): Cal
     checks: [],
     citations: [
       { section: "AISC Manual 16th Ed. Part 7 (Tables 7-6 to 7-13)", edition: "16th Ed.", note: text("Instantaneous Center of Rotation (Crawford & Kulak 1971) and Elastic Vector Method") },
-      { section: "ANSI/AISC 360-22 J3.7, J3.8, J3.10, Tables J3.1 & J3.2", edition: "2022", note: text("Single-bolt shear, slip-critical pretension, and plate bearing/tearout strengths") },
+      { section: "ANSI/AISC 360-22 J3.7, J3.9, J3.11, Tables J3.1 & J3.2", edition: "2022", note: text("Single-bolt shear, slip-critical pretension, and plate bearing/tearout strengths") },
       { section: "Basis", note: text(ECCENTRIC_BOLT_GROUP_INPUTS_NOTE) },
       { section: "Not checked here", note: text(ECCENTRIC_BOLT_GROUP_SCOPE_NOTE) },
     ],
