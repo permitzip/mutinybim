@@ -1554,6 +1554,21 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(broken, false).found).toMatch(/unread/);
   });
 
+  it.each([["on one level", "L1", 4_000], ["with the third wall on a level half a metre up", "M", 350]])("counts a slab inside the crossing of two thick walls as enclosed, %s", (_, third, end) => {
+    const thick = (id: string, from: Pt, to: Pt): Command => ({ type: "create_element", elementId: id, levelId: "L1", kind: "wall", placement: { kind: "line", start: { x: from[0], y: from[1] }, end: { x: to[0], y: to[1] } }, size: { heightMm: 3_500, thicknessMm: 400 } }) as Command;
+    const post = { ...wall("w2", { x: -3_000, y: -4_000 }, { x: -3_000, y: -2_000 }, 3_000), levelId: third } as Command;
+    const lot = smallLot(level("M", 500), thick("w0", [0, -4_000], [0, end]), thick("w1", [-4_000, 0], [end, 0]), post, slab("block", [0, 0], [350, 350]), slab("deck", [0, 0], [6_000, 5_000], { levelId: "L2" }), slab("wing", [15_000, 0], [17_000, 2_000]), ...bay(1, [18_000, 0], [21_048, 6_096]));
+    const sound = withLimits(lot, { [P.maxFar]: 0.05, [P.parkingRatioPer1000Sf]: 3 });
+    for (const model of [sound, bothStoredAs(sound, "block", box([0, 0], [350, 350]).with(2, {} as Vec2))]) expect(outcome(model, false).found).not.toMatch(/FAR|parking/);
+  });
+
+  it("counts nothing for a damaged space that can be too small to count", () => {
+    const space = (spaceId: string, levelId: string, min: Pt, max: Pt): Command => ({ type: "create_space", spaces: [{ spaceId: asElementId(spaceId), number: spaceId, name: spaceId, levelId: asElementId(levelId), outline: box(min, max) }] });
+    const lot = smallLot(level("B", -3_000), slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), space("low", "B", [3_500, 3_500], [4_500, 4_500]), space("shop", "L1", [6_000, 0], [11_620, 4_000]), space("sp", "L1", [13_000, 0], [13_300, 300]));
+    const sound = withLimits(lot, coverOf(5)), noPit = bothStoredAs(sound, "pit", box([0, 0], [5_000, 5_000]).with(2, {} as Vec2));
+    for (const model of [sound, noPit, withBounds(noPit, "sp", box([13_000, 0], [13_300, 300]).with(2, {} as Vec2))]) expect(outcome(model, false).found).not.toMatch(/impervious|open space/);
+  });
+
   it("keeps a failure whatever happened to a curb nearby", () => {
     const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
     const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));

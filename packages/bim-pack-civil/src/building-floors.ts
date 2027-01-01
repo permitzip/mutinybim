@@ -665,7 +665,7 @@ const MITRE = 10;
 interface Stretch {
   readonly a: Vec2;
   readonly b: Vec2;
-  /** Halfway along it, on its centreline and on either side. */
+  /** Halfway along it, on its centreline and on either side, and beside the centreline at each end where another wall meets it. */
   readonly middles: readonly Vec2[];
   /** Another wall meets it at both ends. */
   readonly isJoined: boolean;
@@ -690,8 +690,9 @@ function stretchesOf(elements: Elements, wall: StoreyWall, others: readonly Stor
   return cuts.flatMap((to, i) => {
     const from = cuts[i - 1];
     if (from === undefined || to - from <= 1) return [];
+    const inside = Math.min(half, to - from) / 2;
     const start = from - half * (from > 0 ? 1 : MITRE), end = to + half * (to < length ? 1 : MITRE);
-    return [{ a: at(from, 0), b: at(to, 0), isJoined: isMet(from) && isMet(to), middles: [0, -half / 2, half / 2].map((side) => at((from + to) / 2, side)), body: [at(start, -half), at(end, -half), at(end, half), at(start, half)] }];
+    return [{ a: at(from, 0), b: at(to, 0), isJoined: isMet(from) && isMet(to), middles: [[(from + to) / 2, 0], ...[(from + to) / 2, ...(isMet(from) ? [from + inside] : []), ...(isMet(to) ? [to - inside] : [])].flatMap((t) => [[t, -half / 2], [t, half / 2]])].map(([t = 0, side = 0]) => at(t, side)), body: [at(start, -half), at(end, -half), at(end, half), at(start, half)] }];
   });
 }
 
@@ -782,12 +783,12 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[]): Use[] {
     if (!levelId) continue;
     const onLevel = walls.filter((w) => w.levelId === levelId);
     const traced = new Map<string, Enclosure[]>();
-    // Which walls stand near a floor changes only at these heights.
-    const changes = [...new Set(onLevel.flatMap((w) => [w.baseMm - FLOOR_STEP_MM, w.baseMm + FLOOR_STEP_MM]))].sort((a, b) => a - b);
+    // Which walls stand near a floor changes only at these heights. Walls of other levels count towards the three it takes, as in `walledIn`.
+    const changes = [...new Set(walls.flatMap((w) => [w.baseMm - FLOOR_STEP_MM, w.baseMm + FLOOR_STEP_MM]))].sort((a, b) => a - b);
     // At such a height itself, the walls a step above and a step below both stand near.
     for (const [fromMm, toMm] of changes.flatMap((at, i) => [[changes[i - 1] ?? at, at], [at, at]] as const)) {
-      const near = new Set<string>(onLevel.filter((w) => Math.abs(w.baseMm - (fromMm + toMm) / 2) <= FLOOR_STEP_MM).map((w) => w.id));
-      if (near.size < 3) continue;
+      const standing = walls.filter((w) => Math.abs(w.baseMm - (fromMm + toMm) / 2) <= FLOOR_STEP_MM), near = new Set<string>(standing.filter((w) => w.levelId === levelId).map((w) => w.id));
+      if (standing.length < 3 || near.size === 0) continue;
       // Only these walls bound a space here, as in `walledIn`. The same walls stand near more than one range of heights.
       const key = [...near].join();
       const places = traced.get(key) ?? enclosuresOf(elements, levelId, onLevel.filter((w) => near.has(w.id)));

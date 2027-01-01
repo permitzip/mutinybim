@@ -360,6 +360,9 @@ export function groundLevelOf(elements: ModelState["elements"]) {
   return siteLevelOf([...elementsOfKind(elements, "level")]);
 }
 
+/** A room or space no larger than this isn't counted. */
+const MIN_ROOM_SQFT = 1;
+
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
   readonly floorsWithinParcel: boolean;
   readonly footprintWithinParcel: boolean;
@@ -503,7 +506,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       }
       continue;
     }
-    if (sf > 1) {
+    if (sf > MIN_ROOM_SQFT) {
       roomAllSqFt += sf;
       if ((!allSlabSqFt || (onGround && !groundSlabSqFt)) && parcel &&
           (sp.bounds.kind !== "outline" || !containsOutline(parcel, sp.bounds.outline))) {
@@ -543,7 +546,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       if (isGround) footprintWithinParcel = false;
       continue;
     }
-    if (sf > 1) {
+    if (sf > MIN_ROOM_SQFT) {
       // Nor does a room with a space of its own that lies inside a drawn space on that level.
       // The box around the space rules out nearly all of them before the exact test.
       const spaceLevel = levelOfLinkedRoom.get(rm.id), corner = rm.outline?.[0];
@@ -626,7 +629,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       const tried = roomsWithout(new Set([...damaged].filter((other) => other !== el)), new Map([[el.id, whole]])), sound = soundRooms();
       // A room's stored area counts whatever its outline is.
       const ownSqFt = el.kind === "room" && typeof el.areaSqM === "number" && el.areaSqM > 0 ? el.areaSqM * 10.763910416709722 : undefined;
-      return (leastMm2: number): RoomSums => ({ gfaSqFt: tried.gfaSqFt > sound.gfaSqFt ? ownSqFt ?? leastMm2 / SQMM_PER_SQFT : 0, groundSqFt: tried.groundSqFt > sound.groundSqFt ? ownSqFt ?? leastMm2 / SQMM_PER_SQFT : 0 });
+      return (leastMm2: number): RoomSums => {
+        const sqFt = ownSqFt ?? leastMm2 / SQMM_PER_SQFT, leastSqFt = sqFt > MIN_ROOM_SQFT ? sqFt : 0;
+        return { gfaSqFt: tried.gfaSqFt > sound.gfaSqFt ? leastSqFt : 0, groundSqFt: tried.groundSqFt > sound.groundSqFt ? leastSqFt : 0 };
+      };
     })();
     added.set(el, known);
     return known(areaMm2);
