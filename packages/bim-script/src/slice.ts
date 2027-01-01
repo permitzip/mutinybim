@@ -1573,7 +1573,8 @@ function sliceNow(
     ...(calcs.length > 0 ? { calcs: calcs.map((c) => c.id) } : {}),
     ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),
     ...(removedFloorPlans.length > 0 ? { removedFloorPlans } : {}),
-    ...(options.areaOnly ? { areaOnly: true as const } : {}),
+    // `complete` compares with the model given, which may itself be one area of a larger one.
+    ...(options.areaOnly || model.partialRead ? { areaOnly: true as const } : {}),
     ...(includePrivateNotes ? { includePrivateNotes: true } : {}),
     ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
