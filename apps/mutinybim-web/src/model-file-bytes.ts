@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { FileHandle } from "node:fs/promises";
-import { timedWork, type Changeset, type ModelState } from "@permitzip/bim-kernel";
+import { committedElementChunks, timedWork, type Changeset } from "@permitzip/bim-kernel";
 import type { InMemoryHostSnapshot } from "@permitzip/bim-sync";
 
 const COMMA = Buffer.from(",");
@@ -57,28 +57,28 @@ const allModels = new KeptBytes();
  */
 export class ModelFileBytes {
   /** What the last save wrote, by the record it is of. */
-  private kept: ReadonlyMap<Changeset | ModelState, Buffer> = new Map();
+  private kept: ReadonlyMap<object, Buffer> = new Map();
   /** Bytes kept, never more than the limit all models share. */
   keptBytes = 0;
-  /** Changesets and heads encoded so far, for tests and measurements. */
+  /** Records and element chunks encoded so far, for tests and measurements. */
   encodedCount = 0;
 
   constructor(private readonly shared = allModels) {}
 
-  private bytesOf(record: Changeset | ModelState): Buffer {
+  private bytesOf(record: object, encode: () => string): Buffer {
     const kept = this.kept.get(record);
     if (kept) return kept;
     this.encodedCount += 1;
     // A short Buffer.from(string) can pin a whole slab for one small edit.
     // Keep exactly the bytes charged to the shared limit, including UTF-8.
-    const text = timedWork("write a model to its file", undefined, () => JSON.stringify(record));
+    const text = timedWork("write a model to its file", undefined, encode);
     const bytes = Buffer.alloc(Buffer.byteLength(text));
     bytes.write(text);
     return bytes;
   }
 
-  private keep(written: ReadonlyMap<Changeset | ModelState, Buffer>): void {
-    const kept = new Map<Changeset | ModelState, Buffer>();
+  private keep(written: ReadonlyMap<object, Buffer>): void {
+    const kept = new Map<object, Buffer>();
     let size = 0;
     for (const [record, bytes] of written) {
       if (size + bytes.length > this.shared.limit) continue;
@@ -103,9 +103,9 @@ export class ModelFileBytes {
    */
   async encode(format: string, host: InMemoryHostSnapshot, rest: Readonly<Record<string, unknown>>): Promise<readonly Buffer[]> {
     const parts: Buffer[] = [];
-    const written = new Map<Changeset | ModelState, Buffer>();
-    const add = (record: Changeset | ModelState) => {
-      const bytes = this.bytesOf(record);
+    const written = new Map<object, Buffer>();
+    const add = (record: object) => {
+      const bytes = this.bytesOf(record, () => JSON.stringify(record));
       written.set(record, bytes);
       parts.push(bytes);
     };
@@ -126,7 +126,39 @@ export class ModelFileBytes {
       text("]");
     };
     text(`{"format":${JSON.stringify(format)},"host":{"main":{"head":`);
-    add(host.main.head);
+    const head = host.main.head;
+    const chunks = committedElementChunks(head.elements);
+    if (!chunks || chunks.length < 2) {
+      add(head);
+    } else {
+      // Keep the head's property order, including fields from a newer writer.
+      // Only the outer braces of each group are omitted. A deleted group can be empty.
+      text("{");
+      let first = true;
+      for (const [name, value] of Object.entries<unknown>({ ...head })) {
+        if (value === undefined) continue;
+        text(`${first ? "" : ","}${JSON.stringify(name)}:`);
+        first = false;
+        if (name === "elements") {
+          text("{");
+          let comma = false;
+          for (const chunk of chunks) {
+            const bytes = this.bytesOf(chunk.key, () => JSON.stringify(chunk.read()).slice(1, -1));
+            if (!bytes.length) continue;
+            written.set(chunk.key, bytes);
+            if (comma) parts.push(COMMA);
+            parts.push(bytes);
+            comma = true;
+          }
+          text("}");
+        } else if (name === "connections") {
+          add(head.connections);
+        } else {
+          text(JSON.stringify(value));
+        }
+      }
+      text("}");
+    }
     text(`,"history":`);
     await list(host.main.history);
     text(`},"registry":${registry},"copies":{`);

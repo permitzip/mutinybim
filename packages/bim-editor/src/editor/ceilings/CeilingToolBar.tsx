@@ -51,7 +51,7 @@ export function CeilingToolBar({ settings, parsed, onChange, last, onStop }: Pro
         </Field>
         <Field className="w-28">
           <FieldLabel htmlFor="bm-ceiling-height">{slopes ? 'Height at first corner' : 'Height above floor'}</FieldLabel>
-          <Input id="bm-ceiling-height" inputMode="decimal" value={settings.height} onChange={(e) => set({ height: e.target.value })} aria-invalid={!parsed.ok} placeholder={`9'6"`} />
+          <Input id="bm-ceiling-height" inputMode={settings.units === 'metric' ? 'text' : 'decimal'} value={settings.height} onChange={(e) => set({ height: e.target.value, heightEdited: true })} aria-invalid={!parsed.ok} placeholder={settings.units === 'metric' ? '2900' : `9'6"`} />
         </Field>
         {slopes ? (
           <Field className="w-52">
@@ -80,7 +80,10 @@ export function CeilingToolBar({ settings, parsed, onChange, last, onStop }: Pro
           {last.message}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">{settings.how === 'outline' ? 'Click corners on the plan; Enter closes the outline, Esc stops.' : 'Click a space on the plan to fill it; Esc stops.'}</p>
+        <p className="text-xs text-muted-foreground">
+          {settings.units === 'metric' && <span role="status">{parsed.heightMm} mm. For metres type 2.7 m. </span>}
+          {settings.how === 'outline' ? 'Click corners on the plan; Enter closes the outline, Esc stops.' : 'Click a space on the plan to fill it; Esc stops.'}
+        </p>
       )}
     </div>
   )

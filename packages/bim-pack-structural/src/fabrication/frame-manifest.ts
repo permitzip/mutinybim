@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+import { sha384Digest, utf8Bytes } from "@permitzip/bim-kernel";
+import { z } from "zod";
+import { csvRows, readNc1, type Check } from "./checks";
+import type { FrameCoreResult } from "./core.js";
+import type { ExpectedJob } from "./frame-checks";
+import { plateWeight } from "./frame-expected";
+import type { JointState, MemberState, Vec3 } from "./frame-joints";
+import type { FrameJob } from "./frame-request";
+
+/**
+ * The job's own record, `job-manifest.json`: every joint, piece, hole, bolt, weld, assembly and file, and what is still
+ * missing. Version 0 and experimental, so its form can change. It names things by the model's IDs and the joint they
+ * belong to. Marks are provisional and only point at them.
+ */
+export const MANIFEST_VERSION = 0;
+export const MANIFEST_NAME = "NOT-FOR-FABRICATION_job-manifest.json";
+export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "machine_file" | "lists"; readonly of: readonly string[]; readonly data: Uint8Array | string }
+
+const text = z.string(), place = z.tuple([z.number(), z.number(), z.number()]), readiness = z.enum(["ready", "missing_input", "unsupported"]);
+const MANIFEST = z.looseObject({
+  status: z.literal("NOT FOR FABRICATION"), manifestVersion: z.literal(MANIFEST_VERSION),
+  job: z.looseObject({ complete: z.boolean(), output: text }),
+  joints: z.array(z.looseObject({ id: text, beam: text, support: text.nullable(), geometry: readiness, reasons: z.array(text) })),
+  pieces: z.array(z.looseObject({ id: text, state: z.enum(["included", "withheld"]), provisionalMark: text.nullable(), assembly: text.nullable() })),
+  holes: z.array(z.looseObject({ id: text, joint: text, piece: text, at: place })),
+  bolts: z.array(z.looseObject({ id: text, joint: text, pieces: z.array(text), holes: z.array(text) })),
+  welds: z.array(z.looseObject({ id: text, joint: text, pieces: z.array(text) })),
+  assemblies: z.array(z.looseObject({ provisionalMark: text, quantity: z.number(), each: z.array(z.looseObject({ main: text, attached: z.array(text) })) })),
+  files: z.array(z.looseObject({ name: text, shows: text, of: z.array(text), sha384: text })),
+});
+
+const round = (v: number): number => Number(v.toFixed(3)) + 0, spot = (p: Vec3): Vec3 => [round(p[0]), round(p[1]), round(p[2])], way = (p: Vec3): Vec3 => [Number(p[0].toFixed(6)) + 0, Number(p[1].toFixed(6)) + 0, Number(p[2].toFixed(6)) + 0];
+const bytesOf = (data: Uint8Array | string): Uint8Array => (typeof data === "string" ? utf8Bytes(data) : data);
+
+export interface ManifestInput {
+  readonly job: FrameJob; readonly request: unknown; readonly revision: number; readonly complete: boolean; readonly timeStamp: string | null;
+  readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly expected: ExpectedJob; readonly core: FrameCoreResult;
+  readonly files: readonly JobFile[]; readonly checks: readonly string[]; readonly gaps: readonly string[]; readonly notCovered: readonly string[]; readonly note: string;
+}
+
+export function jobManifest(m: ManifestInput): string {
+  const mark = new Map(m.core.marks.flatMap((q) => q.ids.map((id) => [id, q.mark] as const))), included = new Map(m.expected.members.map((x) => [x.member.id, x]));
+  const assembly = new Map(m.core.assemblies.flatMap((q) => q.ids.map((id) => [id, q.mark] as const)));
+  const axes = (a: { readonly along: Vec3; readonly across: Vec3; readonly through: Vec3 }) => ({ along: way(a.along), across: way(a.across), through: way(a.through) });
+  const holes = m.expected.joints.flatMap((j) => ([["beam", j.beam, j.beamHoles], ["plate", j.plateId, j.plateHoles]] as const).flatMap(([role, piece, at]) => at.map((p, i) => ({ id: `${j.key}/${role}/hole-${i + 1}`, joint: j.key, piece, diameterMm: j.spec.holeDiameter, at: spot(p), axis: way(j.axes.through) }))));
+  const record = {
+    status: "NOT FOR FABRICATION", note: m.note, manifestVersion: MANIFEST_VERSION, units: { length: "mm", weight: "kg", places: "model coordinates, x east, y north, z up" },
+    job: { complete: m.complete, output: m.job.output ?? "ready_pieces", modelRevision: m.revision, madeAt: m.timeStamp, columnBases: "not in this job: every column's base detail is missing", request: m.request },
+    statements: { geometry: "ready, missing_input or unsupported at each joint, decided here", engineering: "each design as stated by its document and revision, not checked here", release: "not_released" },
+    joints: m.joints.map((j) => { const spec = j.specification === null ? undefined : m.job.specifications.get(j.specification); return {
+      id: j.key, beam: j.beam, end: j.end, support: j.support, position: j.position, specification: j.specification, geometry: j.status, reasons: j.reasons,
+      engineering: spec?.status === "ready" ? { ...spec.value.design, state: "as stated, not checked here" } : null, release: "not_released", at: spot(j.at), awayFromSupport: way(j.away),
+    }; }),
+    pieces: [
+      ...m.members.map((s) => { const e = included.get(s.id); return { id: s.id, from: { member: s.id }, name: s.name, kind: s.member?.kind ?? "member", state: e ? "included" : "withheld", reasons: s.reasons, provisionalMark: mark.get(s.id) ?? null, assembly: assembly.get(s.id) ?? null,
+        ...(e ? { section: e.member.section.name, grade: e.piece.grade, lengthMm: round(e.piece.lengthMm), weightKg: round(e.weightKg), start: spot([0, 1, 2].map((i) => (e.member.origin[i] ?? 0) + (e.member.axes.x[i] ?? 0) * e.startCut) as [number, number, number]), axes: axes({ along: e.member.axes.x, across: e.member.axes.u, through: e.member.axes.v }) } : {}) }; }),
+      ...m.expected.joints.map((j) => ({ id: j.plateId, from: { joint: j.key }, name: `plate at ${j.key}`, kind: "plate", state: "included", reasons: [], provisionalMark: mark.get(j.plateId) ?? null, assembly: assembly.get(j.support) ?? null,
+        thicknessMm: j.spec.plateThickness, widthMm: j.spec.plateWidth, lengthMm: j.spec.plateHeight, grade: j.spec.plateGrade, weightKg: round(plateWeight(j.spec)), middle: spot(j.plateAt), axes: axes({ along: j.axes.up, across: j.axes.out, through: j.axes.through }) })),
+    ],
+    holes,
+    bolts: m.expected.joints.flatMap((j) => j.beamHoles.map((_, i) => ({ id: `${j.key}/bolt-${i + 1}`, joint: j.key, placed: "field", pieces: [j.beam, j.plateId], holes: [`${j.key}/beam/hole-${i + 1}`, `${j.key}/plate/hole-${i + 1}`], diameterMm: j.spec.boltDiameter, lengthMm: j.spec.boltLength, gripMm: round(j.gripMm), grade: j.spec.boltGrade }))),
+    welds: m.expected.joints.map((j) => ({ id: `${j.key}/weld`, joint: j.key, placed: "shop", pieces: [j.support, j.plateId], type: j.spec.weldType, sizeMm: j.spec.weldSize, lengthMm: round(j.weldLengthMm) })),
+    assemblies: m.core.assemblies.map((a) => ({ provisionalMark: a.mark, quantity: a.count, weightKg: round(a.weightKg), each: a.ids.map((id) => ({ main: id, attached: m.expected.joints.filter((j) => j.support === id).map((j) => j.plateId) })) })),
+    files: m.files.map((f) => ({ name: f.name, shows: f.shows, of: f.of, sha384: sha384Digest(bytesOf(f.data)) })),
+    checks: m.checks.map((check) => ({ check, passed: true })), gaps: m.gaps, notCovered: m.notCovered,
+  };
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+/** Opens the finished files as a stranger would and holds each against the manifest: digests, quantities and every reference. */
+export function checkJobFiles(files: readonly { readonly name: string; readonly data: Uint8Array | string }[]): Check {
+  const check = "The manifest agrees with every file: digests, quantities, and every joint, piece, hole, bolt, weld and assembly it names";
+  const own = files.find((f) => f.name === MANIFEST_NAME);
+  let stored: unknown = null;
+  try { stored = JSON.parse(typeof own?.data === "string" ? own.data : ""); } catch { /* the schema says so below */ }
+  const parsed = MANIFEST.safeParse(stored);
+  if (!parsed.success) return { check, problems: [`the manifest is missing or damaged at ${parsed.error.issues[0]?.path.join(".") || "its start"}`] };
+  const m = parsed.data, problems: string[] = [], no = (bad: boolean, words: string) => { if (bad) problems.push(words); };
+  const others = files.filter((f) => f.name !== MANIFEST_NAME), named = new Map(m.files.map((f) => [f.name, f]));
+  no(named.size !== m.files.length || others.length !== named.size || others.some((f) => !named.has(f.name)), "the manifest does not name every file once");
+  for (const f of others) no(named.get(f.name)?.sha384 !== sha384Digest(bytesOf(f.data)), `${f.name} is not the file the manifest was made with`);
+  const joints = new Set(m.joints.map((j) => j.id)), pieces = new Map(m.pieces.map((p) => [p.id, p])), holes = new Map(m.holes.map((h) => [h.id, h]));
+  for (const [what, list] of [["joint", m.joints], ["piece", m.pieces], ["hole", m.holes], ["bolt", m.bolts], ["weld", m.welds]] as const) no(new Set(list.map((x) => x.id)).size !== list.length, `two ${what}s have one ID`);
+  for (const x of [...m.holes, ...m.bolts, ...m.welds]) no(!joints.has(x.joint), `${x.id} is at ${x.joint}, which is not a joint`);
+  for (const h of m.holes) no(!pieces.has(h.piece), `${h.id} is in ${h.piece}, which is not a piece`);
+  for (const x of [...m.bolts, ...m.welds]) no(x.pieces.length !== 2 || x.pieces.some((p) => !pieces.has(p)), `${x.id} does not join two pieces`);
+  const used = m.bolts.flatMap((b) => b.holes);
+  no(used.length !== holes.size || new Set(used).size !== used.length || m.bolts.some((b) => b.holes.some((h) => !b.pieces.includes(holes.get(h)?.piece ?? "") || holes.get(h)?.joint !== b.joint)), "the bolts and holes do not pair up");
+  const included = m.pieces.filter((p) => p.state === "included"), marks = new Map<string, number>();
+  for (const p of included) marks.set(p.provisionalMark ?? "", (marks.get(p.provisionalMark ?? "") ?? 0) + 1);
+  no(m.pieces.some((p) => (p.state === "included") !== (p.provisionalMark !== null)), "a piece is included without a mark, or withheld with one");
+  no(m.job.complete !== (included.length === m.pieces.length && m.joints.every((j) => j.geometry === "ready")), "the manifest calls the job complete when it is not, or the other way round");
+  const nc1 = new Map(others.filter((f) => f.name.endsWith(".nc1")).map((f) => { const r = readNc1(typeof f.data === "string" ? f.data : ""); return [r.mark, r.quantity] as const; }));
+  no(nc1.size !== marks.size || [...marks].some(([k, n]) => nc1.get(k) !== n), "the machine files do not make each included piece once");
+  for (const a of m.assemblies) {
+    no(a.quantity !== a.each.length, `${a.provisionalMark} has the wrong quantity`);
+    no(new Set(a.each.map((x) => [pieces.get(x.main)?.provisionalMark, ...x.attached.map((p) => pieces.get(p)?.provisionalMark).sort()].join())).size !== 1, `${a.provisionalMark} holds different pieces from one to the next`);
+  }
+  const mains = m.assemblies.flatMap((a) => a.each.map((x) => x.main)), attached = m.assemblies.flatMap((a) => a.each.flatMap((x) => x.attached));
+  no([...mains, ...attached].some((id) => pieces.get(id)?.state !== "included") || new Set([...mains, ...attached]).size !== mains.length + attached.length, "an assembly holds a piece that is withheld, unknown or in two places");
+  no(included.some((p) => !mains.includes(p.id) && !attached.includes(p.id) && p.assembly !== null), "a piece names an assembly that does not hold it");
+  const lists = others.filter((f) => f.name.endsWith(".csv")).flatMap((f) => csvRows(typeof f.data === "string" ? f.data : "")), bolts = lists.filter((r) => r[0] === "Bolt").reduce((n, r) => n + Number(r[4]), 0);
+  no(bolts !== m.bolts.length, `the lists have ${bolts} bolts and the manifest ${m.bolts.length}`);
+  return { check, problems };
+}
