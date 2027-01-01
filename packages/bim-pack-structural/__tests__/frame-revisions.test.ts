@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
+import { asElementId } from "@permitzip/bim-kernel";
 import { framePackage, type FramePackage } from "../src/fabrication/frame-package";
 import { RECORD_NAME, type JobRecord } from "../src/fabrication/frame-record";
 import { KIND_DESIGNS, KINDS_JOB, kindsFrame } from "./connection-kinds-kit";
 import { catalogue } from "./mixed-profiles-kit";
+import { run } from "./shear-plate-kit";
+import { BUILDING_JOB, steelFrame } from "./steel-frame-kit";
 
 /**
  * A second issue after one change of each kind, on a frame with every kind of connection. What may change is written down
@@ -58,4 +61,12 @@ it("takes the old name off steel that is gone, and gives the new steel a new one
   const p = second({}, { members: KINDS_JOB.members.filter((m) => m !== "kf0"), joints: KINDS_JOB.joints.filter((j) => j.beam !== "kf0") });
   expect(p.report.changes?.members.find((m) => m.id === "kf0")).toMatchObject({ change: "removed" });
   expect(p.report.pieces.map((x) => x.provisionalMark)).not.toContain(markOf(p, "kf0"));
+});
+
+it("finds a clear place for the revision triangle where the steel's own lines run close to the cloud", () => {
+  const whole = (model: Parameters<typeof framePackage>[0], job: object): FramePackage => { const p = framePackage(model, { ...BUILDING_JOB, ...job }, { timeStamp: "2026-12-31T00:00:00Z" }); if ("problems" in p) throw new Error(p.problems.join("\n")); return p; };
+  const a = whole(steelFrame(), { issue: issue("A", "First issue") }), before: unknown = JSON.parse(String(a.files.find((f) => f.name.endsWith(RECORD_NAME))?.data));
+  // A deeper girder moves its plate on a column whose top view is full of hidden lines. The whole set is made only if nothing is printed over.
+  const b = whole(run(steelFrame(), { type: "set_element_values", elementIds: [asElementId("g1")], values: { "struct.section": "W21X44" } }), { previous: before, issue: issue("B", "Girder g1 to W21X44") });
+  expect(b.report.complete).toBe(true); expect(b.report.changes?.members.find((m) => m.id === "g1")?.change).toBe("changed");
 });

@@ -8460,6 +8460,22 @@ export default defineScript({
     topics: ["structural", "steel", "fabrication", "issue", "revision", "history", "drawing register", "record"],
   },
   {
+    name: "structural.traceSteelFrame",
+    summary: "Experimental. Follows one thing of a steel frame's fabrication files both ways: a beam or column to its assembly and all in it, its connections with their plates, bolts and welds, and its drawings, or a plate, bolt, hole or weld back to the members of the model it comes from. `about` is its Mutiny ID, its GlobalId in the fabrication IFC file, or a member's GlobalId in the design model's own IFC file. IDs are the same in the model's Fabrication view, the manifest, the identity map and the IFC file, and stay from one issue to the next. Marks and drawing numbers can change. Makes and checks the whole package each time, so follow several things with `structural.steelFrameIdentity`. Nothing in it says a design is strong enough.",
+    signature: "traceSteelFrame(ctx: ScriptContext, job: SteelFrameJob, about: string): SteelFrameTrace",
+    example: kitExampleSource("steel-frame-fabrication"),
+    searchPhrases: ["which assembly is this beam in", "which plates and bolts belong to this beam", "which drawing shows this connection", "which model element is this IFC GlobalId", "trace a fabrication piece back to the model"],
+    topics: ["structural", "steel", "fabrication", "traceability", "GlobalId", "GUID", "IFC", "assembly", "piece mark", "identity"],
+  },
+  {
+    name: "structural.steelFrameIdentity",
+    summary: "Experimental. The identity map of a steel frame's fabrication files: every member, plate, angle, hole, cope, bolt, rod, weld and assembly once under its Mutiny ID, with its model elements, IFC entity and GlobalId, assembly, connection, mark, drawings, machine files and digests of its shape, material and place, and every relation between them. `open` lists the relations no file can have yet, with what each lacks, and `loose` what ships in no assembly. Withheld members are in it as `withheld`. The same map is in the exported ZIP as `identity-map.json`. For one piece use `structural.traceSteelFrame`, whose answer is short.",
+    signature: "steelFrameIdentity(ctx: ScriptContext, job: SteelFrameJob): SteelFrameIdentityMap",
+    example: kitExampleSource("steel-frame-fabrication"),
+    searchPhrases: ["map steel model elements to IFC GlobalIds", "list every piece with its source beam", "steel fabrication identity map"],
+    topics: ["structural", "steel", "fabrication", "traceability", "GlobalId", "GUID", "IFC", "assembly", "identity", "map"],
+  },
+  {
     name: "structural.saveSteelFrameJob",
     summary: "Experimental, NOT FOR FABRICATION. One edit that keeps a steel fabrication job in the model under a name, or changes the one of that name. The Structural tab's Fabrication view then shows its steel in 3D as it is made: cut lengths, copes, holes, plates, angles, bolts, rods and welds, in place of the design steel or over it. The model keeps only the members' ids and the stated designs. Every solid is worked out from the members each time, so a changed beam never shows its old steel. Files given out under the same name (`keepAs`) are marked out of date in that view once their steel changes. The job takes the same options as `structural.checkSteelFrameFabrication`, without `issue`, `previous` and `keepAs`, and may be incomplete: members at a joint that is not ready are listed there with the reason. The members have to be in the model already, so save the steel first.",
     signature: "saveSteelFrameJob(ctx: ScriptContext, name: string, job: Omit<SteelFrameJob, \"issue\" | \"previous\" | \"keepAs\">): void",

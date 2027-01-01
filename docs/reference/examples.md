@@ -5297,6 +5297,10 @@ export default defineScript({
     const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, ...(again ? { issue, keepAs: "Frame example" } : {}), output: "complete_job" });
     if (again) ctx.report("Issues kept before this one", structural.steelFrameIssues(ctx, "Frame example").map((i) => `${i.revision}, ${i.date}: ${i.note}`));
     ctx.report("Changes", report.changes?.members.filter((m) => m.change !== "unchanged") ?? "None to compare");
+    // Any piece, bolt or weld can be followed back to its member, and a member to all that is made for it, by one ID.
+    const trace = structural.traceSteelFrame(ctx, { ...job, joints }, girders[0] ?? "");
+    ctx.report("All that belongs to the first girder", { assembly: trace.assembly?.mark ?? trace.thing.mark, connections: trace.connections.map((c) => `${c.id}: ${[...c.parts, ...c.fasteners, ...c.welds].join(", ")}`), drawings: trace.drawings.map((d) => d.number) });
+    ctx.report("In the 3D model file", [...(report.modelFile?.entities ?? []), ...(report.modelFile?.relations ?? [])].map((c) => `${c.what}: ${c.correct} of ${c.expected} right`));
     ctx.report("Status", `${report.status}. ${report.note}`);
     ctx.report("Pieces", report.pieces);
     ctx.report("Assemblies", report.assemblies);

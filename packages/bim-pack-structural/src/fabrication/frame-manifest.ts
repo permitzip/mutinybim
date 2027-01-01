@@ -18,7 +18,7 @@ import type { MemberSectionMm } from "./section-profile";
  */
 export const MANIFEST_VERSION = 0;
 export const MANIFEST_NAME = "NOT-FOR-FABRICATION_job-manifest.json";
-export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "elevation" | "field" | "anchor" | "machine_file" | "cutting_file" | "lists" | "register" | "model" | "record"; readonly of: readonly string[]; readonly data: Uint8Array | string; readonly sheet?: string }
+export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "elevation" | "field" | "anchor" | "machine_file" | "cutting_file" | "lists" | "register" | "model" | "record" | "identity" | "requirements"; readonly of: readonly string[]; readonly data: Uint8Array | string; readonly sheet?: string }
 
 const text = z.string(), place = z.tuple([z.number(), z.number(), z.number()]), readiness = z.enum(["ready", "missing_input", "unsupported", "blocked"]);
 const MANIFEST = z.looseObject({
@@ -42,7 +42,7 @@ const bytesOf = (data: Uint8Array | string): Uint8Array => (typeof data === "str
 export interface ManifestInput {
   readonly job: FrameJob; readonly request: unknown; readonly revision: number; readonly complete: boolean; readonly timeStamp: string | null;
   readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly feet: readonly FootState[]; readonly expected: ExpectedJob; readonly clearance: readonly JointClearance[]; readonly core: FrameCoreResult;
-  readonly files: readonly JobFile[]; /** Marks no machine file is made for, and why. */ readonly refusedNc1: ReadonlyMap<string, string>; readonly checks: readonly string[]; readonly gaps: readonly string[]; readonly notCovered: readonly string[]; readonly note: string;
+  readonly files: readonly JobFile[]; /** Marks no machine file is made for, and why. */ readonly refusedNc1: ReadonlyMap<string, string>; readonly checks: readonly string[]; readonly gaps: readonly string[]; readonly notCovered: readonly string[]; /** What the 3D model file holds against what the job calls for. */ readonly modelFile: unknown; readonly note: string;
 }
 
 /** Where a section's geometry is from, for one Mutiny's own catalog does not have. */
@@ -91,7 +91,7 @@ export function jobManifest(m: ManifestInput): string {
     assemblies: m.core.assemblies.map((a) => ({ provisionalMark: a.mark, quantity: a.count, weightKg: round(a.weightKg), each: a.ids.map((id) => ({ main: id, attached: parts.filter((p) => p.shipsOn === id).map((p) => p.id) })) })),
     withoutMachineFile: [...m.refusedNc1].map(([provisionalMark, reason]) => ({ provisionalMark, reason })),
     files: m.files.map((f) => ({ name: f.name, shows: f.shows, of: f.of, sha384: sha384Digest(bytesOf(f.data)) })),
-    checks: m.checks.map((check) => ({ check, passed: true })), gaps: m.gaps, notCovered: m.notCovered,
+    checks: m.checks.map((check) => ({ check, passed: true })), modelFile: m.modelFile, gaps: m.gaps, notCovered: m.notCovered,
   };
   return `${JSON.stringify(record, null, 2)}\n`;
 }

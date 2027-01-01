@@ -5,6 +5,7 @@ import { storedZip } from "@permitzip/bim-kernel/stored-zip";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
 import { FABRICATION_ISSUE, fabricationIssues } from "./issue-record";
+import { readIdentityMap, traceIdentity } from "./frame-identity-map";
 import { DELETE_FABRICATION_JOB, FABRICATION_JOB, fabricationJobId, fabricationJobs, saveFabricationJob } from "./job-record";
 import { framePackage, type FramePackage } from "./frame-package";
 import { FABRICATION_TEXT } from "./request";
@@ -88,6 +89,29 @@ export const FRAME_ISSUES_READ: PackReadDef = {
       const { revision, date, note, modelRevision } = record.revisions.at(-1) ?? { revision: "", date: "", note: "", modelRevision: 0 }, drawings = new Map(record.sheets.map((s) => [s.sheet, { number: s.number, revision: s.rev, date: s.date }]));
       return { id, revision, date, note, modelRevision, drawings: [...drawings.values()], members: record.members.map((m) => ({ id: m.id, mark: m.mark, assembly: m.assembly })), files: record.files.map((f) => ({ name: f.name, revision: f.rev, sha384: f.sha384 })) };
     }) };
+  },
+};
+
+/**
+ * What one piece, bolt, weld, hole, assembly or connection of a job is from and with: its model element, its assembly and
+ * all in it, its connections, its drawings and its issue. Without `about` it gives the whole identity map.
+ */
+export const FRAME_IDENTITY_READ: PackReadDef = {
+  id: "struct.steel_frame_identity",
+  label: "Structural: follows one piece, bolt, weld or GlobalId of a steel frame's fabrication files to its model element, assembly, connections and drawings, or lists them all",
+  run(model, input, scope) {
+    const asked = z.looseObject({ about: z.string().min(1).optional() }).safeParse(input);
+    if (!asked.success) return { refused: "Give about as the ID or GlobalId of one thing, or leave it out." };
+    if (!scope) return { refused: "The host must confirm which kinds of element the script holds before this can look for other members that meet the job's." };
+    const { about, ...job } = asked.data, made = framePackage(model, job, { scope });
+    if ("problems" in made) return { refused: said(made.problems) };
+    const own = made.files.find((f) => f.name.endsWith("_identity-map.json"))?.data;
+    if (typeof own !== "string") return { refused: "Nothing of this job is ready, so it has no files to follow anything in. Read it with structural.checkSteelFrameFabrication." };
+    const map = readIdentityMap(own);
+    if ("problems" in map) return { refused: said(map.problems) };
+    if (about === undefined) return { map };
+    const trace = traceIdentity(map, about);
+    return trace ? { trace } : { refused: `Nothing in this job's files has the ID or GlobalId "${about}".` };
   },
 };
 
