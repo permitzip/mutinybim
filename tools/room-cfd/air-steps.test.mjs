@@ -122,6 +122,13 @@ test("reserve the reviewed cadence on fitted grids for high design rates without
   assert.equal(high.nominalAboveLimit,false);
   assert.equal(timeReview(requested,4,timing,true).initialBaseSteps,600);
   assert.equal(timeReview(requested,5,timing).initialBaseSteps,600);
+  const turbulent = {...requested,withTurbulence:true};
+  const fitted = timeReview(turbulent,3,timing,true);
+  assert.equal(fitted.initialBaseSteps,996);
+  assert.equal(fitted.nominalBoundaryCo,0.3);
+  assert.match(fitted.policy,/interior jet impingement/);
+  assert.equal(timeReview(turbulent,3,timing).initialBaseSteps,600);
+  assert.equal(timeReview(turbulent,5,timing).initialBaseSteps,996);
   assert.equal(timeReview(requested,10,timing,true).nominalAboveLimit,true);
   for (const n of [0,599,997,998,1000,1002,Infinity]) {
     assert.throws(()=>airSchedule(requested,undefined,false,n),/starting/);

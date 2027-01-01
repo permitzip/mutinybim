@@ -595,6 +595,7 @@ cost.price :: price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, o
 cost.priceDelta :: priceDelta(ctx: ScriptContext, deltas: readonly QuantityDelta[], sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedDelta
 cost.proForma :: proForma(ctx: ScriptContext, input: ProFormaInput): ProFormaReport
 cost.procurementPlanDigest :: procurementPlanDigest(plan: ProcurementPlan): string
+cost.purchasePacks :: purchasePacks(ctx: ScriptContext, spec: PurchasePacksSpec): PurchasePackTakeoff
 cost.quantityChange :: quantityChange(ctx: ScriptContext, spec: QuantityChangeSpec): QuantityChangeRead
 cost.quantityChangeBlock :: quantityChangeBlock(spec: QuantityChangeBlockSpec): QuantityChangeBlock
 cost.reconcile :: reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: CostReconcileOptions): CostReconciliation | CheckedCostReconciliation
@@ -763,6 +764,7 @@ documents.inspectSheet :: inspectSheet(ctx: ScriptContext, sheetRef: string): Sh
 documents.inspectSheetLayout :: inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection
 documents.installSequence :: installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence
 documents.installSheet :: installSheet(ctx: ScriptContext, spec: InstallSheetSpec): InstallSheetResult
+documents.installStepSheets :: installStepSheets(ctx: ScriptContext, spec: InstallStepSheetsSpec): InstallStepSheetsResult
 documents.issueVariantPlan :: issueVariantPlan(ctx: ScriptContext, selection: IssueVariantSelection): IssueVariantPlan
 documents.issuedAgain :: issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null
 documents.issuedDeliverableReceipt :: issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt
@@ -959,6 +961,7 @@ documents.view3d :: view3d(ctx: ScriptContext, spec: View3dSpec): string
 documents.viewSettings :: viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport
 documents.viewTemplate :: viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string
 documents.viewTemplates :: viewTemplates(ctx: ScriptContext): readonly ViewTemplateSummary[]
+documents.walkDeck :: walkDeck(ctx: ScriptContext, options?: WalkDeckOptions): WalkDeck
 drafting.alignNotes :: alignNotes(ctx: ScriptContext, spec: DraftAlignNotesSpec): void
 drafting.anchorState :: anchorState(ctx: ScriptContext, view: string, target: string, anchor?: string, index?: number): ReferenceResolution
 drafting.annotationConflicts :: annotationConflicts(ctx: ScriptContext, view: string, options?: AnnotationConflictOptions): AnnotationConflictReport

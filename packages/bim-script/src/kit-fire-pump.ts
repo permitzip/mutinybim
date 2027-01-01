@@ -97,6 +97,10 @@ export interface FirePumpNfpa20Result {
   readonly overloadRatio: number;
   readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number;
+  readonly pumpBoostAtOverloadPsi: number;
+  readonly curveAnchorsOk: boolean;
+  readonly curveConflicts: readonly string[];
   readonly pumpBoostAtDemandPsi: number;
   readonly dischargePressureAtDemandPsi: number;
   readonly demandPressureMarginPsi: number;

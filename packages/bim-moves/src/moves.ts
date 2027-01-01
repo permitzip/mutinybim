@@ -22,7 +22,8 @@ import type { RigidMove } from "./rigid-move";
 export interface StraightMove {
   partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
   /** Ids of what the part stands on. One is excused from a level slide only when all of it lies at or below the part's
-   * lowest point, so touching it is standing on it. Any other stays in the way. This doesn't check that it holds the part up. */
+   * lowest point, so touching it is standing on it. A slide that comes down on to one, and touches it at the very end only,
+   * is "seated". Any other stays in the way. This doesn't check that it holds the part up. */
   restsOn?: readonly string[];
 }
 /** Why a move that starts away from the parked pose isn't proven: the part may meet this obstacle on the way there. */
@@ -46,7 +47,11 @@ export interface MovePrefix {
   readonly limits: readonly { readonly kind: "witness" | "uncertainty"; readonly obstacleId: string }[];
 }
 export interface MoveAnswer {
-  state: "clear" | "blocked" | "not-proven";
+  /** "seated": clear all the way, and at the very end it touches what `restsOn` names, and nothing else. A turn is never seated. */
+  state: "clear" | "seated" | "blocked" | "not-proven";
+  /** Only when seated: the supports it is proven to touch there, by id. One it was named but isn't here was not. */
+  seatedOn?: readonly string[];
+  /** Where it surely touches. Nothing here blocks a seated move, or one that isn't proven. */
   contacts: { obstacleId: string; enterMm: number; exitMm: number }[];
   unresolved: string[];
   unresolvedEvidence: readonly MoveUncertainty[];
@@ -376,14 +381,16 @@ function unbroken(spans: readonly (readonly [number, number])[]): [number, numbe
  * `order` holds parts that earlier moves left somewhere else, this one too: then 0 is where it was left. */
 export function checkStraightMove(model: ModelState, request: StraightMove, links: readonly MoveLink[], order?: OrderScene): MoveAnswer {
   const result = motionSnapshot(model, request, "slide");
-  if (result.spec === null) return {
-    ...result.answer, firstContactMm: null, clearBeforeMm: 0,
-    unresolvedEvidence: [{ ...result.evidence, earliestPossibleMm: 0, possibleSpanMm: null }],
-    prefix: { ...result.prefix, distanceMm: 0 },
-  };
+  if (result.spec === null) return refusedSlide(result);
   const { spec } = result;
   return checkTravel(model, spec, links, model.elements[spec.partId], order);
 }
+
+export const refusedSlide = ({ answer, evidence, prefix }: ReturnType<typeof refusal>): MoveAnswer => ({
+  ...answer, firstContactMm: null, clearBeforeMm: 0,
+  unresolvedEvidence: evidence.map(e => ({ ...e, earliestPossibleMm: 0, possibleSpanMm: null })),
+  prefix: { ...prefix, distanceMm: 0 },
+});
 
 /** How one record of this model reads as a solid, as the mover or as something in its way. */
 export function bodyReader(model: ModelState, native: readonly BimElement[]): (e: BimElement, obstacle: boolean) => Body {
@@ -455,8 +462,12 @@ export interface OrderScene {
   readonly read: ReturnType<typeof bodyReader>;
   /** Everything where the model has it. */
   readonly bodies: readonly [string, Body][];
+  /** Linked models, and the row that stands for not knowing which there are. */
+  readonly linkIds: ReadonlySet<string>;
   readonly savedKey: string;
   readonly moved: Map<string, RigidMove>;
+  /** What earlier steps, or this one, count as taken away. */
+  readonly gone: Set<string>;
   /** Where the step being asked about leaves its part. */
   next: RigidMove | null;
 }
@@ -464,7 +475,20 @@ export function openOrder(model: ModelState, links: readonly MoveLink[]): OrderS
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   const all = !links.length && modelNamesLink(model, native) ? linkedMoveBounds([]) : links;
   const read = bodyReader(model, native), bodies = bodiesOf(model, native, all, read);
-  return { native, read, bodies, savedKey: moveKey([bodies, all]), moved: new Map(), next: null };
+  return { native, read, bodies, linkIds: new Set(all.map(l => l.id)), savedKey: moveKey([bodies, all]), moved: new Map(), gone: new Set(), next: null };
+}
+
+/** An answer that asks nothing of the geometry, and names what it couldn't use. */
+export function refusal(model: ModelState, kind: "slide" | "turn", ids: readonly string[], reason: string) {
+  const basis: MoveAnswer["basis"] = { modelId: model.modelId, revision: Number(model.revision), contact: "closed",
+    toleranceMm: 0, moveKey: moveKey(["unreadable", kind, ...ids, reason]), geometryKey: moveKey(null) };
+  return {
+    spec: null,
+    answer: { state: "not-proven" as const, basis, contacts: [], unresolved: [...ids],
+      coverage: ids.map(id => ({ id, grade: "unknown" as const, reason })) },
+    prefix: { includesLimit: false, limits: ids.map(obstacleId => ({ kind: "uncertainty" as const, obstacleId })) },
+    evidence: ids.map(obstacleId => ({ obstacleId, reason })),
+  };
 }
 
 /** Read the whole request before looking up the mover. A changing axis or
@@ -490,15 +514,7 @@ export function motionSnapshot<T extends { partId: string; restsOn?: readonly st
     }, undefined, "restsOn");
     if (typeof spec === "object" && spec !== null && !Array.isArray(spec) && typeof spec.partId === "string") return { spec };
   } catch { /* Unreadable input cannot certify a path. */ }
-  const basis: MoveAnswer["basis"] = { modelId: model.modelId, revision: Number(model.revision), contact: "closed",
-    toleranceMm: 0, moveKey: moveKey(["unreadable", kind, obstacleId, reason]), geometryKey: moveKey(null) };
-  return {
-    spec: null,
-    answer: { state: "not-proven" as const, basis, contacts: [], unresolved: [obstacleId],
-      coverage: [{ id: obstacleId, grade: "unknown" as const, reason }] },
-    prefix: { includesLimit: false, limits: [{ kind: "uncertainty" as const, obstacleId }] },
-    evidence: { obstacleId, reason },
-  };
+  return refusal(model, kind, [obstacleId], reason);
 }
 
 /** Whether `mm` is within `allowedMm` when it may be `offMm` wrong: null when that is too close to say. Doubt never excuses anything. */
@@ -526,11 +542,11 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
   if (!order && !links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
   const read = order?.read ?? bodyReader(model, native);
   const moving = movedBody(movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part"), order?.moved.get(spec.partId), order?.next);
-  const obstacleBodies = order ? order.bodies.filter(([id]) => id !== spec.partId).map(([id, b]): [string, Body] => [id, movedBody(b, order.moved.get(id))])
+  const obstacleBodies = order ? order.bodies.filter(([id]) => id !== spec.partId && !order.gone.has(id)).map(([id, b]): [string, Body] => [id, movedBody(b, order.moved.get(id))])
     : bodiesOf(model, native, links, read, spec.partId);
   const standsOn = Array.isArray(restsOn) && restsOn.every(id => typeof id === "string" && id.trim()) ? new Set<string>(restsOn) : null;
   const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:moveKey(spec),
-    geometryKey:moveKey(order ? [order.savedKey,moving,obstacleBodies.filter(([id])=>order.moved.has(id))] : [moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
+    geometryKey:moveKey(order ? [order.savedKey,moving,obstacleBodies.filter(([id])=>order.moved.has(id)),...(order.gone.size ? [[...order.gone].sort(byCodePoint)] : [])] : [moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
   // Receipt notes for what is drawn but never swept. Coverage only: they are not geometry, so
   // they stay out of geometryKey (a render asset must not expire a travel answer).
   const note=(id:string,reason:string)=>{
@@ -553,6 +569,9 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
 
 export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
 export const ROUNDING_OF_MOVES = "closer-than-rounding-in-earlier-moves";
+
+/** However shallow the slope a part comes down, it may touch its support only over this last bit of the way. */
+const SEAT_MM = 1e-3;
 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined, order?: OrderScene): MoveAnswer {
   const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn, order);
@@ -583,7 +602,8 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   if (!standsOn) return fail("invalid-rests-on");
   const isLevel = within(Math.abs(delta.z)*reachMm, slack, (moving.tiltOff ?? 0)*reachMm);
   const isUnderfoot = underfoot(moving, spec.fromMm*dir.z, slack, reachMm);
-  const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
+  const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[], seatedOn:string[]=[];
+  const isUnderfootAtEnd = underfoot(moving, spec.toMm*dir.z, slack, reachMm);
   const unresolvedEvidence:MoveUncertainty[]=[];
   for (const id of unresolvedSupports) {
     unresolved.push(id);
@@ -603,7 +623,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     }
     // Only an exact piece meeting an exact obstacle is a contact. Any other meeting is a doubt.
     const spans:[number,number][]=[], doubts:[number,number][]=[];
-    let onTheWay=false, justOff=false;
+    let onTheWay=false, justOff=false, nearMm=0;
     // Earlier moves can have left either body this far from its true place. A gap that small isn't one, and isn't a contact.
     const offMm=(moving.offMm ?? 0)+(o.offMm ?? 0);
     const needsWitness = moving.inexactTurn || o.inexactTurn;
@@ -613,6 +633,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
       const near = Math.max(slack, slideRoundoff([b], reachMm)) + offMm;
       if (!aabbOverlap(growAabb(box, near), swept)) continue;
       rounding = Math.max(rounding, near);
+      nearMm = Math.max(nearMm, near);
       for (const a of start) {
         const exact = o.grade==="exact" && a.exact;
         if (needsWitness) {
@@ -645,6 +666,15 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
       }
     }
     const touching=unbroken(spans);
+    // Two convex solids that end up pressed together by some depth have overlapped for at least that much of the travel. So a
+    // first touch no more than rounding before the end leaves nothing deeper than rounding, and needs no other measure of depth.
+    const met=Math.min(...spans.map(([enter])=>enter),...doubts.map(([enter])=>enter)), leftMm=length-met;
+    if(named && !onTheWay && (spans.length || justOff) && met>0 && leftMm<=SEAT_MM && leftMm*Math.abs(delta.z)<=2*nearMm &&
+      !moving.inexactTurn && !o.inexactTurn && isUnderfootAtEnd(o)!==false) {
+      seatedOn.push(id);
+      contacts.push({obstacleId:id,enterMm:Math.min(met,length),exitMm:length});
+      continue;
+    }
     for(const [enterMm,exitMm] of touching) contacts.push({obstacleId:id,enterMm,exitMm});
     // A doubt inside a contact changes nothing. Any other is reported, even after a contact.
     const open=unbroken(doubts.filter(([lo,hi])=>!touching.some(([enter,exit])=>enter-rounding<=lo && hi<=exit+rounding)));
@@ -653,6 +683,8 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     for(const span of open) unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:justOff?ROUNDING_OF_MOVES:"moving-body-is-outer",
       earliestPossibleMm:span[0],possibleSpanMm:span});
   }
+  // Landing on its support blocks nothing. With something unread nearby it isn't proven either.
+  const stopped=contacts.length>seatedOn.length, seated=seatedOn.length>0 && !stopped && !unresolved.length;
   contacts.sort((a,b)=>a.enterMm-b.enterMm || byCodePoint(a.obstacleId,b.obstacleId));
   const first=contacts[0]?.enterMm;
   unresolvedEvidence.sort((a,b)=>a.earliestPossibleMm-b.earliestPossibleMm || byCodePoint(a.obstacleId,b.obstacleId));
@@ -664,7 +696,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     ...witnessIds.map(obstacleId=>({kind:"witness" as const,obstacleId})),
     ...uncertaintyIds.map(obstacleId=>({kind:"uncertainty" as const,obstacleId})),
   ];
-  return {state:first!==undefined?"blocked":unresolved.length?"not-proven":"clear",contacts,unresolved,unresolvedEvidence,
+  return {state:seated?"seated":stopped?"blocked":unresolved.length?"not-proven":"clear",...(seated?{seatedOn}:{}),contacts,unresolved,unresolvedEvidence,
     prefix:{distanceMm,includesLimit:limits.length===0,limits},
     firstContactMm:first!==undefined && first-uncertainty<=rounding?first:null,clearBeforeMm:distanceMm,coverage:[...coverage,...context],basis};
 }

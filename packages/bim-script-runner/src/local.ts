@@ -110,7 +110,7 @@ export class LocalScriptRunner implements ScriptRunner {
         return join(tempRoot, "lib");
       })();
       const { tsconfig, optInAddOns } = this.options;
-      const pending = buildScriptRunner(out, this.options.repoRoot, { ...(tsconfig === undefined ? {} : { tsconfig }), ...(optInAddOns === undefined ? {} : { optInAddOns }) }).catch((err: unknown) => {
+      const pending = buildScriptRunner(out, this.options.repoRoot, { local: true, ...(tsconfig === undefined ? {} : { tsconfig }), ...(optInAddOns === undefined ? {} : { optInAddOns }) }).catch((err: unknown) => {
         // A disposed build can reject after a new generation has started.
         if (this.built === pending) this.built = null;
         if (tempRoot) {
