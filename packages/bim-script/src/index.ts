@@ -163,6 +163,7 @@ export type {
   ScanDeviationReport,
   ScanDeviationSpec,
   ScanLinkRead,
+  ScanOverlay,
   ScanProgressClassification,
   ScanProgressCounts,
   ScanProgressProposedStatus,

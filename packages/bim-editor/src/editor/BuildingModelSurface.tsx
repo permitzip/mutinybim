@@ -4730,6 +4730,8 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     else setPartEditor({ definition: entry.definition })
   }
   const rail = useStableHandlers<SurfaceRailProps>({
+    scanViewer: live3dOpen && !gameWalking && !scheduleGridOpen ? viewer : null,
+    scanScope: JSON.stringify([userId, projectId, authorityModelId, pageBranch]),
     store: modelStore,
     onOpenChecklist: () => setCoordinationOpen(true),
     projectId,

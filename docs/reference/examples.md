@@ -1835,6 +1835,8 @@ export default defineScript({
       status: electric.status,
       ratedFlowGpm: electric.detail.ratedFlowGpm,
       ratedPressurePsi: electric.detail.ratedPressurePsi,
+      dischargePressureAtRatedPsi: electric.detail.dischargePressureAtRatedPsi,
+      dischargePressureAtOverloadPsi: electric.detail.dischargePressureAtOverloadPsi,
       maxSystemPressurePsi: electric.detail.maxSystemPressurePsi,
       driverHp: electric.detail.selectedDriverHp,
       flaA: Math.round((electric.detail.fullLoadAmps ?? 0) * 10) / 10,
@@ -1850,6 +1852,8 @@ export default defineScript({
       status: diesel.status,
       ratedFlowGpm: diesel.detail.ratedFlowGpm,
       ratedPressurePsi: diesel.detail.ratedPressurePsi,
+      dischargePressureAtRatedPsi: diesel.detail.dischargePressureAtRatedPsi,
+      dischargePressureAtOverloadPsi: diesel.detail.dischargePressureAtOverloadPsi,
       maxSystemPressurePsi: diesel.detail.maxSystemPressurePsi,
       totalDeratePct: diesel.detail.totalDeratePct,
       driverHp: diesel.detail.selectedDriverHp,
@@ -23434,6 +23438,71 @@ export default defineScript({
 });
 ```
 
+## Work out how hard each wheel of a vehicle presses
+
+Reads the wheels of the two site dumpers on G-480 and gives each wheel and axle its lowest and highest load: level, with a pivoting rear axle, up and down a grade, towing, and with the skip raised until it tips. Weight, center of mass and limits are samples typed in the script. Changes nothing.
+
+Run it: `npm run example -- check-wheel-loads --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-wheel-loads.ts`](../../packages/bim-script/examples/check-wheel-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How hard each wheel of the two site dumpers on Showcase sheet G-480 presses on the ground.
+ *
+ * The wheels' places and sizes are read from the modeled dumper. The weights, centers of mass, pull and limits are
+ * samples typed here, no maker's: weigh the real machine and replace them. Loads are in kN, each the lowest and the
+ * highest it can be, rounded outward. Zero means that wheel may carry nothing. It changes nothing.
+ *
+ * Run it: `npm run example -- check-wheel-loads`.
+ */
+import { checks, defineScript, units, type WheelLoadSpec } from "@permitzip/bim-script";
+
+const meters = (low: number, high: number) => [units.m(low), units.m(high)] as const;
+const kN = (value: number) => units.of("force", value, "kN");
+const percent = (value: number) => units.of("slope", value, "%");
+
+const loaded: Omit<WheelLoadSpec, "part"> = {
+  axles: [
+    { id: "front", wheels: ["front_wheel_left", "front_wheel_right"] },
+    { id: "rear", wheels: ["rear_wheel_left", "rear_wheel_right"] },
+  ],
+  weight: [units.of("mass", 4200, "kg"), units.of("mass", 4600, "kg")],
+  // From the part's own middle: x to the right, y ahead, z up from the ground.
+  center: { x: meters(-0.05, 0.05), y: meters(0.2, 0.35), z: meters(0.85, 1) },
+  ground: "level",
+  // The most the front axle should carry, and the least the rear one should, since it steadies the machine.
+  limits: [{ axle: "front", max: kN(34) }, { axle: "rear", min: kN(9) }],
+};
+const cases: readonly { readonly label: string; readonly mark: string; readonly more: Partial<WheelLoadSpec> }[] = [
+  { label: "Level, loaded", mark: "WHEELS-1", more: {} },
+  { label: "Level, rear axle pivots at its middle", mark: "WHEELS-1", more: { balanced: [["rear_wheel_left", "rear_wheel_right"]] } },
+  { label: "Up 15%, left side high by 5%", mark: "WHEELS-1", more: { ground: { grade: percent(15), crossSlope: percent(5) } } },
+  { label: "Down 15%", mark: "WHEELS-1", more: { ground: { grade: percent(-15), crossSlope: percent(0) } } },
+  { label: "Level, towing 6 to 8 kN", mark: "WHEELS-1", more: { drawbar: { pull: [kN(6), kN(8)], down: [kN(0), kN(0.5)], at: { x: meters(0, 0), y: meters(-1.6, -1.5), z: meters(0.45, 0.55) } } } },
+  { label: "Skip raised, load still in it", mark: "WHEELS-2", more: { center: { x: meters(-0.05, 0.05), y: meters(0.95, 1.1), z: meters(1.2, 1.5) } } },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Worked out how hard each wheel of two dumpers presses." },
+  reads: { kinds: ["part"] },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    for (const { label, mark, more } of cases) {
+      const part = parts.find((p) => p.mark === mark);
+      if (!part) {
+        ctx.report("Open Showcase", "Use the dumpers on G-480 for this check.");
+        return;
+      }
+      const { verdict, tips, sharing, wheels, axles, reasons } = await checks.wheelLoads(ctx, { ...loaded, ...more, part });
+      const loads = [...axles, ...wheels].map(({ id, load }) => [id, load && [Math.floor(units.in_(load[0], "kN") * 10) / 10, Math.ceil(units.in_(load[1], "kN") * 10) / 10]] as const);
+      ctx.report(label, { verdict, tips, sharing, kN: Object.fromEntries(loads), reasons });
+    }
+  },
+});
+```
+
 ## Check how far a trailer folds when it backs up
 
 Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.
@@ -35091,9 +35160,9 @@ export default defineScript({
 });
 ```
 
-## Conduit body and manufactured sweep
+## Conduit body, sweep, coupling and connector
 
-Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.
+Saves synthetic LL conduit body, 90 degree sweep, inline coupling and box/enclosure connector types for 3/4 inch EMT from dimensioned records. See the fittings on Showcase E-207.
 
 Run it: `npm run example -- raceway-product`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/raceway-product.ts`](../../packages/bim-script/examples/raceway-product.ts).
 
@@ -35108,7 +35177,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const bodyId = "example.raceway-ll", sweepId = "example.raceway-sweep";
-    if (ctx.model.find(bodyId) || ctx.model.find(sweepId)) throw new Error("The sample types already exist. Use a fresh model.");
+    const couplingId = "example.raceway-coupling", connectorId = "example.raceway-connector";
+    if (ctx.model.find(bodyId) || ctx.model.find(sweepId) || ctx.model.find(couplingId) || ctx.model.find(connectorId)) {
+      throw new Error("The sample types already exist. Use a fresh model.");
+    }
     const section = {
       maker: "Synthetic", source: "Example drawing A, page 1", conduitType: "emt",
       tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
@@ -35124,9 +35196,30 @@ export default defineScript({
       ...section, catalog: "SW-1", kind: "sweep", angleDeg: 90, radiusMm: 157,
       inletStraightMm: 30, outletStraightMm: 50,
     });
-    ctx.report("Type dimensions in mm and mm²", { body: body.typeValues, sweep: sweep.typeValues });
-    ctx.edit({ type: "save_part_types", types: [{ typeId: bodyId, definition: body }, { typeId: sweepId, definition: sweep }] });
-    ctx.note({ publicNote: "Add two synthetic EMT fitting types for the drawing example." });
+    const coupling = electrical.racewayProduct(ctx, {
+      ...section, catalog: "CP-1", kind: "coupling", lengthMm: 52, outerDiameterMm: 28,
+      insertionDepthMm: 22, couplingStyle: "set_screw",
+    });
+    const connector = electrical.racewayProduct(ctx, {
+      ...section, catalog: "CN-1", kind: "connector", bodyLengthMm: 34, bodyDiameterMm: 30,
+      threadLengthMm: 14, threadDiameterMm: 26.6, insertionDepthMm: 22, connectorStyle: "insulated_throat",
+    });
+    ctx.report("Type dimensions in mm and mm²", {
+      body: body.typeValues,
+      sweep: sweep.typeValues,
+      coupling: coupling.typeValues,
+      connector: connector.typeValues,
+    });
+    ctx.edit({
+      type: "save_part_types",
+      types: [
+        { typeId: bodyId, definition: body },
+        { typeId: sweepId, definition: sweep },
+        { typeId: couplingId, definition: coupling },
+        { typeId: connectorId, definition: connector },
+      ],
+    });
+    ctx.note({ publicNote: "Add synthetic EMT body, sweep, coupling and connector fitting types for the drawing example." });
   },
 });
 ```
@@ -75830,6 +75923,71 @@ export default defineScript({
 });
 ```
 
+## Raise a wall and run a new opening into one already there
+
+A 20 ft wall with a door and a louver opening, raised from 8 to 12 ft. A duct opening that starts inside the louver opening is refused, then lands with `combineWith`; the louver opening is then widened into a third the same way. Each keeps its own record, and the report gives what is cut from the wall before and after.
+
+Run it: `npm run example -- combine-openings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/combine-openings.ts`](../../packages/bim-script/examples/combine-openings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Raise a wall, then run a new opening into one that is already there (#492).
+ *
+ * The wall is 20 ft long and 8 ft high, with a 24 x 12 in. louver opening L-1 near its head
+ * and a door. Raised to 12 ft, it has room above for a 12 x 36 in. duct opening that starts
+ * inside L-1. Raising the wall leaves both openings as they were, so the new one is refused
+ * until the script says which opening it may run into: `combineWith`.
+ *
+ * Each opening keeps its own id, size and mark, and the wall is cut once: 2 + 3 sq ft, less
+ * the 0.5 sq ft they share. Then L-1 is widened over a third opening the same way.
+ * Overlapping holes near a wall's head still need a look at what carries the wall above.
+ *
+ * Run it: `npm run example -- combine-openings`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (xFt: number, yFt: number) => ({ x: ft(3300 + xFt), y: ft(1700 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "After a wall is raised, run a new opening into one already there, or widen one into another." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(8), values: { mark: "W-1" } });
+    building.door(ctx, { wall, along: ft(4), width: inch(36), height: inch(84), mark: "D-1" });
+    const louver = building.wallOpening(ctx, { wall, along: ft(12), width: inch(24), height: inch(12), sill: ft(6.5), mark: "L-1" });
+
+    building.setWallTop(ctx, wall, { level, offset: ft(12) });
+
+    const attempt = (cut: () => void): string => {
+      try {
+        cut();
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    const net = () => Math.round((240 - 21 - units.in_(building.wallRecesses(ctx, wall).volume, "ft3") * 1.5) * 100) / 100;
+    const before = net();
+    // Starts 6 in. below the top of L-1.
+    const duct = { wall, along: ft(12), width: inch(12), height: inch(36), sill: ft(7), mark: "D-2" } as const;
+    const refused = attempt(() => building.wallOpening(ctx, duct));
+    const second = building.wallOpening(ctx, { ...duct, combineWith: louver });
+    const combined = net();
+
+    const third = building.wallOpening(ctx, { wall, along: ft(14), width: inch(12), height: inch(12), sill: ft(6.5), mark: "SL-3" });
+    building.resizeOpening(ctx, louver, { width: inch(40), combineWith: third });
+
+    ctx.report("Openings run together after the wall was raised", { refused, cutSqFt: [before, combined, net()], openings: [louver, second, third] });
+    ctx.label("Raise a wall and combine openings in it");
+  },
+});
+```
+
 ## Ducts through wall openings
 
 A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.
@@ -83410,6 +83568,38 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Check a 3D scan overlay
+
+Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.
+
+Run it: `npm run example -- scan-overlay`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scan-overlay.ts`](../../packages/bim-script/examples/scan-overlay.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check the synthetic room scan against the model coordinates on G-928.
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { pointClouds: ["showcase-scan"] },
+  parameters: {},
+  run(ctx) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("3D scan overlay", "The synthetic showcase-scan link is unavailable for this run.");
+      return;
+    }
+    const overlay = building.scanOverlay(ctx, { link: scan.link });
+    // The host applied the placement. Report a small check instead of printing the full sample.
+    ctx.report("3D scan overlay", {
+      link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
+      sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
+      boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+    });
   },
 });
 ```

@@ -5482,6 +5482,10 @@ export interface FirePumpNfpa20Result {
   readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
   readonly pumpBoostAtRatedPsi: number; readonly pumpBoostAtOverloadPsi: number; readonly curveAnchorsOk: boolean; readonly curveConflicts: readonly string[];
+  /** Total discharge at the rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtRatedPsi: number | null;
+  /** Total discharge at 150% rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtOverloadPsi: number | null;
   readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
   readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
   readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
@@ -8373,6 +8377,10 @@ export interface ScanLinkRead {
   readonly samplePoints: number;
   readonly sampleSpacing: Measure;
   readonly boundsMm: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+}
+/** The linked sample after placement. Each x, y, z triple is in model millimetres. */
+export interface ScanOverlay extends ScanLinkRead {
+  readonly pointsMm: readonly number[];
 }
 /** A horizontal cut through a linked point cloud. Pass it to building.fitWalls. */
 export interface ScanSlice {
@@ -12355,6 +12363,20 @@ export type RacewayProductSpec = {
   readonly radiusMm: number;
   readonly inletStraightMm: number;
   readonly outletStraightMm: number;
+} | {
+  readonly kind: "coupling";
+  readonly lengthMm: number;
+  readonly outerDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly couplingStyle?: "set_screw" | "compression" | "threaded" | "solvent_weld";
+} | {
+  readonly kind: "connector";
+  readonly bodyLengthMm: number;
+  readonly bodyDiameterMm: number;
+  readonly threadLengthMm: number;
+  readonly threadDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly connectorStyle?: "set_screw" | "compression" | "threaded" | "insulated_throat";
 });
 
 export interface LuminaireSourceEvidenceSpec {
@@ -16022,6 +16044,53 @@ export interface LoadHandoverInput {
 export type LoadedHandoverCheck =
   | { readonly accepted: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: string | null }
   | { readonly accepted: false; readonly reason: string | null };
+/** The lowest and the highest it can be. */
+export type MeasureRange = readonly [low: Measure, high: Measure];
+/** A place in the part's own frame, each way a range. z is above the part's own origin. */
+export interface PlaceRange { x: MeasureRange; y: MeasureRange; z: MeasureRange }
+export interface WheelLoadSpec {
+  /** A placed part with wheels that turn, or its id. */
+  part: string | { readonly id: string };
+  /** Every wheel that stands on the ground, by the id of its piece in the part's model. */
+  axles: readonly { id: string; wheels: readonly string[] }[];
+  /** All of it, load and driver included: a mass (kg, lb) or a force (kN, lbf). */
+  weight: MeasureRange;
+  /** Its center of mass, load included. */
+  center: PlaceRange;
+  /** Flat ground the wheels stand on. grade rises ahead and crossSlope rises to the left, both rise over run in plan. */
+  ground: "level" | { grade: Measure; crossSlope: Measure };
+  /**
+   * Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle.
+   * Only on level ground with no pull. On a slope or under a pull the tires push along the ground below the pivot, and
+   * that loads one wheel more than the other, so this is refused. Leave it out there and the loads still hold. tips then
+   * covers the whole vehicle going over its outside wheels, not the body leaning over on a pivot.
+   */
+  balanced?: readonly (readonly string[])[];
+  /** A steady pull straight back along the ground at this place, and a push down square to it. A negative pull shoves from behind. */
+  drawbar?: { pull: MeasureRange; down: MeasureRange; at: PlaceRange };
+  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. It takes the frame as stiff: one that twists shares differently. */
+  springs?: { rates: Readonly<Record<string, MeasureRange>>; offFlat: Measure };
+  /** The most, or the least, an axle or a wheel should carry. */
+  limits?: readonly ({ axle: string; max?: Measure; min?: Measure } | { wheel: string; max?: Measure; min?: Measure })[];
+}
+/** load is null when it tips in every case, or no case was found where it stands. When it only may tip, load covers the cases where it stands. */
+export interface WheelLoadInfo { id: string; load: MeasureRange | null; mayLift: boolean }
+export interface WheelLoadReport {
+  partId: string;
+  /** met: it never tips and every limit holds in every case. short: in every case it tips or breaks a limit. */
+  verdict: "met" | "short" | "not_proven";
+  /** What settled each wheel's share: balance alone, balance and spring rates, or nothing, so each wheel has a range. */
+  sharing: "statics" | "springs" | "range";
+  tips: "no" | "maybe" | "yes";
+  tipping: readonly { readonly over: readonly string[]; readonly lifts: readonly string[]; readonly sure: boolean }[];
+  limits: readonly { readonly on: "axle" | "wheel"; readonly id: string; readonly verdict: "met" | "short" | "not_proven" }[];
+  reasons: readonly string[];
+  /** Which way is ahead in the part's own frame, counterclockwise from +x. */
+  forwardDeg: number;
+  wheels: readonly (WheelLoadInfo & { axle: string; at: { x: Measure; y: Measure }; radius: Measure })[];
+  axles: readonly WheelLoadInfo[];
+  total: MeasureRange;
+}
 export interface TrailerHitchInput {
   readonly trailerAxleDistanceM: number;
   readonly initialAngleRad: readonly [number, number];

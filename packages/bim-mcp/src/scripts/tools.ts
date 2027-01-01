@@ -2727,6 +2727,8 @@ async function carriedBranchNames(session: { request: AgentSession["request"]; b
 function approveMergePreviewHash(outputHash: string, plan: BranchMergePlan): string {
   return hashApprovalPreview({
     outputHash,
+    recordsApproval: plan.recordsApproval === true,
+    publicDeterminationsOnly: plan.publicDeterminationsOnly === true,
     branchId: plan.branchId,
     targetId: plan.targetId ?? null,
     baseRevision: plan.baseRevision,
@@ -2749,6 +2751,18 @@ function approveMergePlanWords(p: BranchMergePlan): string {
 }
 
 type PlannedBranchMerge = Extract<BranchMergePlanResult, { status: "planned" }>;
+
+// The output hash already pins both heads, the review, changed parts and policy.
+// Keep the structured checks and names, without binding a retry to display copy.
+function mergeApprovalEvidence({ plan, checkResults: checks }: PlannedBranchMerge) {
+  return {
+    branchName: plan.branchName, targetName: plan.targetName,
+    checks: checks ? {
+      complete: checks.complete, checked: checks.checked, removed: checks.removed,
+      counts: checks.counts, checks: checks.checks,
+    } : null,
+  };
+}
 
 function approveMergePlanFields({ plan: p, checkResults, left }: PlannedBranchMerge) {
   return {
@@ -5627,7 +5641,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           let approvedReversal: Extract<AgentBranchResult, { status: "reverse_merge" }>["result"] | null = null;
           let approvalExtra: string | undefined;
           let approvedProposal: BranchProposalPlan | null = null;
-          let approvedMergePlan: BranchMergePlan | null = null;
+          let mergeReview: PlannedBranchMerge | undefined;
           if (branchAction.action === "merge_into") {
             const act = branchAction;
             const previewed = await helpers.withModel(extra, sessionArgs, async (session) =>
@@ -5728,7 +5742,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 next: RERUN_PREVIEW,
               });
             }
-            approvedMergePlan = planned.plan;
+            mergeReview = planned;
             approvalExtra = approveMergePlanWords(planned.plan);
           } else if (branchAction.action === "propose_merge") {
             const carried = await helpers.withModel(extra, sessionArgs, async (session) => carriedBranchNames(session));
@@ -5749,7 +5763,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             action: branchAction,
             branch: normArgs.branch ?? null,
             ...(approvedProposal ? { proposal: approvedProposal } : {}),
-            ...(approvedMergePlan ? { mergePlan: approvedMergePlan } : {}),
+            ...(mergeReview ? { mergePlan: mergeApprovalEvidence(mergeReview) } : {}),
           });
           // #4417: independent rule on Main allowing matching open development branches to submit or update reviews without a separate confirmation.
           const reviewTargetId = branchAction.action === "propose_merge"
@@ -5758,6 +5772,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const creation = !args.ask_first && creationFor(normArgs.project_id, branchAction, run);
           const explicitConfirm = Boolean(args.ask_first || (branchAction.action === "create" && got.change.tier.tier === "ask_every_time") ||
             (branchAction.action === "propose_merge" && branchAction.confirm));
+          const approvedMergePlan = mergeReview?.plan ?? null;
           const mainAction = plannedMainAction(branchAction, run.head.modelId, approvedProposal, approvedMergePlan);
           const branchRule = !explicitConfirm && (mainAction || eligibleBranchAction(branchAction, run))
             ? await branchRuleFor(helpers, extra, normArgs.project_id, run.head.modelId, approvedMerge, mainAction)

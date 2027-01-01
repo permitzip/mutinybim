@@ -73,7 +73,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.outage` | What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why |
 | `electrical.planned_row_facts` | A planned part's circuit |
 | `electrical.raceway_cost` | Compare installed raceway costs with conduit takeoff, conductor adjustment and voltage drop |
-| `electrical.raceway_product` | Build a conduit body or sweep part definition from a drawing |
+| `electrical.raceway_product` | Build a conduit body, sweep, coupling or connector part definition from a drawing |
 | `electrical.rebalance_plan` | Phase moves that balance a panel |
 | `electrical.standby` | Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches |
 | `electrical.supply_path` | Positive modeled path from a named distribution source to selected loads; single-path radial connectivity only |

@@ -25,6 +25,7 @@ export * from "./scalar-heatmap";
 export { DERIVED_KINDS, type DerivedKind, type DerivedPart } from "./derived-layer";
 export type { RoundScalarCell } from "./round-scalar-cells";
 export type { ScalarFieldFrame } from "./scalar-field";
+export type { ScanOverlay } from "./scan-overlay";
 export type { VectorSymbol } from "./vector-field";
 export type { ElementTint } from "./element-tints";
 export * from "./scene-lighting";
