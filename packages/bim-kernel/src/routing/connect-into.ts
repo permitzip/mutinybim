@@ -5,6 +5,7 @@ import { refuse, refuseMissing, type ExecuteResult } from "../command-core";
 import { KernelError } from "../model";
 import { peerReads } from "../elements/feature";
 import type { ConnectFace, SourceCandidate, SourceEndRef, SourcesForFace } from "../connections/faces";
+import { missingConnectorReason } from "../part-model/missing-connector";
 import { livePartType, type SystemKind } from "../parts";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { workAxes, workingAngleOf } from "../work-frame";
@@ -195,7 +196,8 @@ interface Missing {
   readonly words: string;
 }
 
-function sourceEnd(elements: Elements, source: ConnectIntoSource): SourceEnd | Missing | string {
+/** `carries`: the connector domain of the run named to join, when there is one, so a part with no such port says so. */
+function sourceEnd(elements: Elements, source: ConnectIntoSource, carries: string | null = null): SourceEnd | Missing | string {
   const el = elements[source.elementId];
   if (!el) return { missing: source.elementId, words: `There is no ${source.elementId} in the model` };
   if (el.kind === "part") {
@@ -203,7 +205,7 @@ function sourceEnd(elements: Elements, source: ConnectIntoSource): SourceEnd | M
     const type = livePartType(elements, el);
     if (!type) return `${name} has no part type to read its connectors from`;
     const w = partConnector(el, type, source.port);
-    if (!w) return `${name} has no connector ${source.port}`;
+    if (!w) return missingConnectorReason(name, el, type.definition, source.port, carries);
     const label = `${name}'s ${w.connector.label.toLowerCase()}`;
     if (el.links?.[source.port]) return `${label} is already connected`;
     const conn = w.connector;
@@ -769,7 +771,8 @@ function planWith(model: ModelState, request: ConnectInto, exec: Execute): { rea
   const steps: Command[] = [];
   request.from.forEach((source, i) => {
     const prefix = `${request.idPrefix}-${i + 1}`;
-    const end = sourceEnd(chain.current.elements, source);
+    const named = request.into === "nearest" ? undefined : chain.current.elements[request.into];
+    const end = sourceEnd(chain.current.elements, source, named?.kind === "run_segment" ? connectorDomainOf(named.domain) : null);
     if (typeof end === "string") {
       sources.push({ source, refused: end });
       return;

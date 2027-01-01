@@ -17,6 +17,7 @@ export * from "./commands";
 export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSpec, type TypeChangeInstance, type TypeChangeValue } from "./type-change-impact";
 export * from "./types-table";
+export { missingConnectorReason } from "./missing-connector";
 export { connectorOffBodyReason, connectorPlacementWarnings, partConnectorWarnings, placedConnectorProblems, type PlacedConnectorFrame, type PlacedConnectorProblem, type PlacementBox } from "./connector-placement";
 export { exampleFloorDrain, exampleFoldingLeaves, exampleRooftopUnit, rectangleOnPlanes } from "./examples";
 export { PART_VIEWS, partViewEdges, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";

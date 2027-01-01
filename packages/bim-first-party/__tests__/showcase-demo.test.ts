@@ -2155,6 +2155,7 @@ describe("createShowcaseDemoModel", () => {
       "M-221",
       "M-223",
       "M-224",
+      "M-228",
       "M-301",
       "M-302",
       "M-303",
@@ -3890,6 +3891,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["PASS", "FAIL", "NOT CHECKED", "D-RENO-B", "RS1", "RS2", "Uniclass 2015"]) expect(printed).toContain(drawingCaps(text));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g944-ids-check")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "M-228") {
+        // Two small boxes and eight short pipes.
+        expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

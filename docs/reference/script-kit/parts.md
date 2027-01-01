@@ -31,7 +31,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.previewParameterDefinitions`](#partspreviewparameterdefinitions): Preview the parameter definitions in one portable parts/<id>.json library item (up to 262144 text characters) against an existing project part type with the exact same key.
 - [`parts.systemKinds`](#partssystemkinds): Lists the exact registered `systemKind` IDs accepted by connectors, routes, and part validation (`"supply_air"`, `"domestic_cold_water"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"other"`, …), optionally filtered by connector domain (`"duct"`, `"pipe"`, `"electrical"`).
 - [`parts.starterTypes`](#partsstartertypes): Check the reference legend, schedule and plan before selecting a symbol.
-- [`parts.addConnectors`](#partsaddconnectors): Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power.
+- [`parts.addConnectors`](#partsaddconnectors): Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power, a VRF branch selector box with no refrigerant ports (example `vrf-branch-box-ports`).
 - [`parts.refreshBuiltins`](#partsrefreshbuiltins): Upgrades stale built-in part types already pinned in an existing model to the latest library symbols and missing wall hosting (`mode: "symbols"`, default) or full definitions (`mode: "full"`) as one atomic edit, leaving placed parts and custom types untouched.
 - [`parts.connectorAt`](#partsconnectorat): Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size` (and, for a rectangular opening, the unit `widthAxis` its width lies along as placed), `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level).
 - [`parts.connectorFit`](#partsconnectorfit): Checks that one named connector on a placed part lands on another connector or a run end and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are.
@@ -1378,13 +1378,13 @@ export default defineScript({
 
 ## parts.addConnectors
 
-Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power. Name the type by id, family and type name, or a placed part's id or mark. Its geometry, values and existing ports stay as they are, and each part already placed gets the new ports where it stands, turned with it, so a route can start or end on them. Positions and facing are in the part's own frame, as `PartBuilder.connectorAt` takes them; take them from the manufacturer's drawing. Refused: a port id the type already has, two alike in one call, or a port the model can't store. For a library type an old model holds without its ports, use `parts.refreshBuiltins(ctx, { mode: "full" })`.
+Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power, a VRF branch selector box with no refrigerant ports (example `vrf-branch-box-ports`). Name the type by id, family and type name, or a placed part's id or mark. Its geometry, values and existing ports stay as they are, and each part already placed gets the new ports where it stands, turned with it, so a route can start or end on them. Positions and facing are in the part's own frame, as `PartBuilder.connectorAt` takes them; take them from the manufacturer's drawing. Refused: a port id the type already has, two alike in one call, or a port the model can't store. For a library type an old model holds without its ports, use `parts.refreshBuiltins(ctx, { mode: "full" })`.
 
 ```ts
 addConnectors(ctx: ScriptContext, partTypeRef: string, connectors: readonly ConnectorAtSpec[]): { readonly typeId: string; readonly connectors: readonly string[] }
 ```
 
-Topics: add connector, missing connector, port, roof drain, storm outlet, water heater, hot water outlet, cold water inlet, only power, connector
+Topics: add connector, missing connector, port, roof drain, storm outlet, water heater, hot water outlet, cold water inlet, only power, connector, has no connector, VRF, branch selector, branch selector box, BS box, heat recovery box, refrigerant port, refrigerant connection
 
 <details><summary>Example script</summary>
 

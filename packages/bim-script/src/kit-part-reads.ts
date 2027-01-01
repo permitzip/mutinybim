@@ -215,7 +215,9 @@ export function partConnectorAt(ctx: ScriptContext, partId: string, connectorId:
     const w = partConnector(part, type, connectorId);
     if (!w) {
       const ids = type.definition.connectors.map((c) => c.id);
-      throw new ScriptRunError(`parts.connectorAt: ${part.mark || partId} has no connector "${connectorId}"; its connectors are ${ids.length > 0 ? ids.map((id) => `"${id}"`).join(", ") : "none"}.`);
+      const gap = type.definition.connectors.some((c) => c.domain === "pipe" || c.domain === "duct") ? ""
+        : ` Its part type, ${`${type.definition.familyName} ${type.definition.typeName}`.trim()} (${type.id}), has no pipe or duct connector at all: add the ones its maker's drawing shows with parts.addConnectors, and every one already placed gets them.`;
+      throw new ScriptRunError(`parts.connectorAt: ${part.mark || partId} has no connector "${connectorId}"; its connectors are ${ids.length > 0 ? ids.map((id) => `"${id}"`).join(", ") : "none"}.${gap}`);
     }
     const level = levelElevationOf(model.elements, part.levelId);
     const c = w.connector;

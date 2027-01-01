@@ -7675,10 +7675,10 @@ export default defineScript({
   },
   {
     name: "parts.addConnectors",
-    summary: "Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power. Name the type by id, family and type name, or a placed part's id or mark. Its geometry, values and existing ports stay as they are, and each part already placed gets the new ports where it stands, turned with it, so a route can start or end on them. Positions and facing are in the part's own frame, as `PartBuilder.connectorAt` takes them; take them from the manufacturer's drawing. Refused: a port id the type already has, two alike in one call, or a port the model can't store. For a library type an old model holds without its ports, use `parts.refreshBuiltins(ctx, { mode: \"full\" })`.",
+    summary: "Adds the ports a part type lacks: a roof drain with no storm outlet, a water heater with only power, a VRF branch selector box with no refrigerant ports (example `vrf-branch-box-ports`). Name the type by id, family and type name, or a placed part's id or mark. Its geometry, values and existing ports stay as they are, and each part already placed gets the new ports where it stands, turned with it, so a route can start or end on them. Positions and facing are in the part's own frame, as `PartBuilder.connectorAt` takes them; take them from the manufacturer's drawing. Refused: a port id the type already has, two alike in one call, or a port the model can't store. For a library type an old model holds without its ports, use `parts.refreshBuiltins(ctx, { mode: \"full\" })`.",
     signature: "addConnectors(ctx: ScriptContext, partTypeRef: string, connectors: readonly ConnectorAtSpec[]): { readonly typeId: string; readonly connectors: readonly string[] }",
     example: kitExampleSource("roof-drain-and-scupper"),
-    topics: ["add connector", "missing connector", "port", "roof drain", "storm outlet", "water heater", "hot water outlet", "cold water inlet", "only power", "connector"],
+    topics: ["add connector", "missing connector", "port", "roof drain", "storm outlet", "water heater", "hot water outlet", "cold water inlet", "only power", "connector", "has no connector", "VRF", "branch selector", "branch selector box", "BS box", "heat recovery box", "refrigerant port", "refrigerant connection"],
   },
   {
     name: "parts.refreshBuiltins",

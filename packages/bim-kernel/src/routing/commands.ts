@@ -1,6 +1,7 @@
 import { canonicalJson } from "../canonical";
 import { z } from "zod";
 import { connectorOffBodyReason } from "../part-model/connector-placement";
+import { missingConnectorReason } from "../part-model/missing-connector";
 import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { finish, guard, refuse, registerEditHook, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { KernelError, TrackedReader, requireKind, requireLivePartType } from "../model";
@@ -317,7 +318,7 @@ class RouteBuilder {
         const name = partLabelOf(this.working, part);
         const type = requireLivePartType(this.reader.get(part.typeId), `routing from ${name}`);
         const w = this.inFrame(partConnector(part, type, ep.connectorId), part.levelId, level);
-        if (!w) refuse("element_not_found", `${name} has no connector ${ep.connectorId}`, [part.id]);
+        if (!w) refuse("element_not_found", missingConnectorReason(name, part, type.definition, ep.connectorId, connectorDomainOf(this.cmd.domain)), [part.id]);
         const conn = w.connector;
         const cname = `${name}'s ${conn.label.toLowerCase()}`;
         if (part.links?.[ep.connectorId]) refuse("already_exists", `${cname} is already connected`, [part.id]);

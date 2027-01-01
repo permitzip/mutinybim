@@ -1,16 +1,21 @@
 import { lengthText, unitSystemOf } from "../display-units";
 import { refuse } from "../command-core";
 import { KernelError } from "../model";
+import { missingConnectorReason } from "../part-model/missing-connector";
+import { livePartType } from "../parts";
 import { asElementId, type ModelState, type Vec2 } from "../types";
 import { branchStation, straightVerticalJoin } from "./route-alignment";
 import { hostHalfHeight, hostedPoints, isVertical, segmentAxis, type PortInfo } from "./geometry";
 import { portInfoIn, runOnLevel } from "./levels-across";
-import type { PortRef } from "./types";
+import { connectorDomainOf } from "./rules";
+import type { PortRef, RunDomain } from "./types";
 import type { RouteEndpoint } from "./commands";
-import { runLabel } from "./validate";
+import { partLabelOf, runLabel } from "./validate";
 
 /** What `withRouteHeight` reads off a route: its height (maybe absent), its ends and its plan points. */
 export interface RouteHeightInput {
+  /** What it carries, for the words of a refusal. */
+  readonly domain?: RunDomain | undefined;
   readonly elevationMm?: number | undefined;
   readonly turnAtStart?: boolean | undefined;
   readonly from?: RouteEndpoint | undefined;
@@ -64,7 +69,12 @@ export function inheritedRouteHeight(model: ModelState, cmd: RouteHeightInput): 
   const ref = portRefOf(ep);
   // A connector on another floor: its height from the route's floor.
   const info = portInfoIn(model.elements, ref, cmd.levelId ?? null);
-  if (!info) refuse("element_not_found", `There is no connector ${ref.port} on ${ref.elementId} to route from`, [ref.elementId]);
+  if (!info) {
+    const el = model.elements[asElementId(ref.elementId)];
+    const type = el?.kind === "part" ? livePartType(model.elements, el) : undefined;
+    if (el?.kind === "part" && type) refuse("element_not_found", missingConnectorReason(partLabelOf(model.elements, el), el, type.definition, ref.port, cmd.domain ? connectorDomainOf(cmd.domain) : null), [el.id]);
+    refuse("element_not_found", `There is no connector ${ref.port} on ${ref.elementId} to route from`, [ref.elementId]);
+  }
   if (isVertical(info.direction)) {
     // An elbow at this open end inherits its height, as does a plumb join to the facing end.
     if (allowsTurnAtStart(model, cmd) || facesStraightAcross(model, cmd, info)) return Math.round(info.position.z * 1000) / 1000;

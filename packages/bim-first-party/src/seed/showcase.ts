@@ -575,6 +575,7 @@ import { showcaseDrainOutfallRuns, showcaseDrainOutfallSheet } from "./showcase-
 import { showcaseSplitSchedule, showcaseSplitScheduleNotes } from "./showcase-split-schedule";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
+import { showcaseBranchBoxRuns, showcaseBranchBoxSheet } from "./showcase-vrf-branch-ports";
 import { showcaseHorizontalBranchRuns, showcaseHorizontalBranchSheet } from "./showcase-horizontal-branches";
 import { EQUIPMENT_CONNECTORS_SYSTEM, showcaseEquipmentConnectorRuns, showcaseEquipmentConnectorSheet } from "./showcase-equipment-connectors";
 import { showcaseStackTieInRuns, showcaseStackTieInSheet, STACK_TIE_INS_SYSTEM } from "./showcase-stack-tie-ins";
@@ -10327,6 +10328,9 @@ function buildShowcase(modelId: string): ModelState {
   // P-159 (#405): three branches tied into one stack, from its centre, its face and a pipe drawn to its centre.
   m = runCmds(m, showcaseStackTieInRuns());
   m = runCmds(m, showcaseStackTieInSheet(m));
+  // M-228 (#575): refrigerant ports added to a stored branch box type, on boxes already placed.
+  m = runCmds(m, showcaseBranchBoxRuns());
+  m = runCmds(m, showcaseBranchBoxSheet(m));
   // P-157 (#403): one room on two plumbing plans, one with its walls hidden.
   m = runCmds(m, showcaseHideCategories());
   // P-164 (#414): two drains filed on Level 2 joined to a trunk filed on Level 1, at one true height.
