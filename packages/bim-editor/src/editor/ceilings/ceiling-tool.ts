@@ -1,7 +1,7 @@
 import LampCeiling from 'lucide-react/icons/lamp-ceiling'
-import { containsPoint, planeHeightAt, spaceAt, spaceLabel, spaceOutlines, type CeilingSlope, type Command, type ElementId, type ModelState, type Vec2 } from '@permitzip/bim-kernel'
-import { feetInches } from '../placement'
-import { parseFeet } from '../parse-feet'
+import { containsPoint, planeHeightAt, spaceAt, spaceLabel, spaceOutlines, type CeilingSlope, type Command, type ElementId, type ModelState, type UnitSystem, type Vec2 } from '@permitzip/bim-kernel'
+import { feetInches, MM_PER_FT } from '../placement'
+import { parseLengthMm } from '../parse-feet'
 import type { RibbonCommand } from '../ribbon/types'
 
 /**
@@ -10,8 +10,6 @@ import type { RibbonCommand } from '../ribbon/types'
  * makes; and why the tool is off. Every write goes through the model's one
  * undoable edit path (`create_ceiling`, `make_ceiling_from_space_height`).
  */
-
-const MM_PER_FT = 304.8
 
 export const CEILING_TOOL_FORMS = [
   { id: 'flat', label: 'Flat' },
@@ -30,15 +28,42 @@ export type CeilingToolHow = 'outline' | 'space'
 export interface CeilingToolSettings {
   readonly how: CeilingToolHow
   readonly form: CeilingToolForm
-  /** Height above the floor, feet as typed (`9`, `9'6"`). */
+  /** The units the height was typed in: a bare number is feet, or millimetres in a metric model. */
+  readonly units: UnitSystem
+  /** Height above the floor, as typed (`9`, `9'6"`; `2700`, `2.7 m` in a metric model). */
   readonly height: string
+  /** An explicit height can equal the tool's starting value. */
+  readonly heightEdited?: true
   /** Rise in inches per 12 of run, for a sloped or tilted ceiling. */
   readonly rise: string
   /** Direction it rises toward, degrees counter-clockwise from east (0 east, 90 north). */
   readonly towardDeg: string
 }
 
-export const DEFAULT_CEILING_SETTINGS: CeilingToolSettings = { how: 'outline', form: 'flat', height: '9', rise: '3', towardDeg: '90' }
+const START_HEIGHT: Record<UnitSystem, string> = { imperial: '9', metric: '2700' }
+
+/** What the tool starts with, its height in the model's units. */
+export function startingCeilingSettings(units: UnitSystem): CeilingToolSettings {
+  return { how: 'outline', form: 'flat', units, height: START_HEIGHT[units], rise: '3', towardDeg: '90' }
+}
+
+/** The same rounding rule for placement and a mid-edit change of display units. */
+function placedHeight(s: CeilingToolSettings): number | null {
+  const mm = parseLengthMm(s.height, s.units)
+  if (mm === null || !Number.isFinite(mm) || mm <= 0) return null
+  // Converting metres to mm can put a half millimetre just below the rounding threshold.
+  const rounded = Math.round(mm + Math.min(2 * mm * Number.EPSILON, 1e-7))
+  return rounded > 0 ? rounded : null
+}
+
+/** Untouched defaults follow the model. A typed height keeps the same elevation, and an incomplete edit must still block placement. */
+export function ceilingSettingsIn(s: CeilingToolSettings, units: UnitSystem): CeilingToolSettings {
+  if (s.units === units) return s
+  if (!s.heightEdited && s.height.trim() === START_HEIGHT[s.units]) return { ...s, units, height: START_HEIGHT[units] }
+  const mm = placedHeight(s)
+  if (mm === null) return { ...s, units, height: '' }
+  return { ...s, units, height: String(units === 'metric' ? mm : Math.round((mm / MM_PER_FT) * 1e4) / 1e4), heightEdited: true }
+}
 
 /** Forms whose plane may slope (the kernel refuses a slope on the others). */
 export function formSlopes(form: CeilingToolForm): boolean {
@@ -56,9 +81,10 @@ export type ParsedCeilingSettings =
 
 /** The typed values as a height and a slope, or what to fix in words. A cloud slopes only when a rise is typed; a sloped ceiling must have one. */
 export function parseCeilingSettings(s: CeilingToolSettings): ParsedCeilingSettings {
-  const ft = parseFeet(s.height)
-  if (ft === null || ft <= 0) return { ok: false, message: "Type the ceiling height above the floor in feet, like 9 or 9'6\"." }
-  const heightMm = Math.round(ft * MM_PER_FT)
+  const heightMm = placedHeight(s)
+  if (heightMm === null) {
+    return { ok: false, message: s.units === 'metric' ? 'Type the ceiling height above the floor in millimetres or metres, like 2700 or 2.7 m.' : "Type the ceiling height above the floor in feet, like 9 or 9'6\"." }
+  }
   if (!formSlopes(s.form)) return { ok: true, heightMm, slope: null }
   const riseText = s.rise.trim()
   if (riseText === '' && s.form === 'cloud') return { ok: true, heightMm, slope: null }
@@ -71,10 +97,10 @@ export function parseCeilingSettings(s: CeilingToolSettings): ParsedCeilingSetti
   return { ok: true, heightMm, slope: { directionDeg: toward, pitch: rise / 12 } }
 }
 
-/** The height at the cursor while drawing, in words (`9'-6"`): the first corner is where the typed height is. */
-export function heightAtCursorText(parsed: ParsedCeilingSettings, firstCorner: Vec2 | undefined, cursor: Vec2): string | null {
+/** The height at the cursor while drawing, in words (`9'-6"`, or `2 900 mm` in a metric model): the first corner is where the typed height is. */
+export function heightAtCursorText(parsed: ParsedCeilingSettings, firstCorner: Vec2 | undefined, cursor: Vec2, units: UnitSystem): string | null {
   if (!parsed.ok) return null
-  return feetInches(planeHeightAt(parsed.heightMm, firstCorner ?? cursor, parsed.slope, cursor))
+  return feetInches(planeHeightAt(parsed.heightMm, firstCorner ?? cursor, parsed.slope, cursor), units)
 }
 
 /** Why the Ceiling tool is off, in words; null when it can be used. */

@@ -597,6 +597,18 @@ Run an engineering calculation from a script and act on the answer.
 
 Uses: `ctx.calcs`, `ctx.calc`, `ctx.label`
 
+## Composite steel beam with headed stud anchors (AISC 360-22 Ch. I)
+
+Task: composite steel beam
+
+Evaluate a simply supported LRFD composite steel W-shape girder with steel headed stud anchors per AISC 360-22 Chapter I using `struct.composite_steel_beam`: effective slab width b_eff (§I3.1a), concrete modulus E_c = w_c^1.5*sqrt(f'c) (§I2.1a), headed stud capacity Q_n with R_g and R_p (§I8.2a Eq. I8-1), full/partial composite plastic stress distribution across all 3 PNA regimes (§I3.2a, phi_b = 0.90), bare-steel unshored construction strength (§F2.1), web shear (§I4/§G2.1), and serviceability stiffness via I_tr, I_eff, and lower-bound I_LB (Commentary §I3.2).
+
+1. ctx.calc({ calc: "struct.composite_steel_beam", inputs }) with section (e.g. "W16X26") or custom section_props, span_ft, beam_spacing_ft (or left/right spacing & edge distances), fc_ksi, slab_depth_in, optional deck_orientation (solid_slab/perpendicular/parallel) with deck_depth_in and deck_rib_width_in, studs_per_half_span (or stud_spacing_in + studs_per_rib), and service loads (dead_construction_plf, superimposed_dead_plf, live_plf) or factored mu_kip_ft/vu_kip.
+2. Read run.values by key: b_eff, q_n, sum_q_n, composite_action_pct, pna_location, phi_m_n, flexure_utilization, phi_v_n, shear_utilization, i_tr, i_eff, i_lb, delta_const, delta_live, passes, governing_check.
+3. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.composite_steel_beam", at, { title, options }) with the same flat inputs.
+
+Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
 ## Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)
 
 Task: seismic vertical distribution
@@ -644,6 +656,102 @@ Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe
 3. On a sheet: const block = structural.seismicDriftBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
 
 Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Wind vertical distribution to diaphragms, story shear & overturning (ASCE 7-22 Ch. 27 MWFRS)
+
+Task: wind vertical distribution
+
+Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically across horizontal diaphragms with `structural.windVertical` / `struct.wind_vertical`: Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1), optional roof parapet load p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4), per-diaphragm line load w_i (plf) and force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped widths, and the §27.1.5 16 psf minimum wall-load check. Place a live calculation block with `structural.windVerticalBlock` and `documents.placeCalcBlock`.
+
+1. Run structural.windVertical(ctx, { vMph, exposure, kd, kzt, ke?, g, cpWindward, cpLeeward, widthFt, minPressurePsf?, levels, parapet? }) where every wind parameter carries { value, source } and levels are strictly ascending above z = 0.
+2. Read res.detail: levels[].lineLoadPlf, levels[].forceKip, levels[].storyShearKip, levels[].overturningMomentKipFt, parapet, calculatedBaseShearKip, minimumWallShearKip, governsMinimum, baseShearKip, and baseOverturningMomentKipFt.
+3. On a sheet: const block = structural.windVerticalBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title, options: block.options }).
+
+Uses: `structural.windVertical`, `structural.windVerticalBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## ASCE 7-22 LRFD & ASD load combinations envelope (§2.3.1, §2.3.6, §2.4.1, §2.4.5)
+
+Task: load combinations envelope
+
+Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and ASD (§2.4.1 basic, §2.4.5 seismic) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) in any consistent unit with `structural.loadCombinationEnvelope` (`struct.load_combinations`). Computes controlling max/min envelopes, ±W and ±Eh uplift/reversal, vertical seismic Ev = 0.2·S_DS·D (§12.4.2.2), redundancy rho (§12.3.4), companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Place live on a sheet with `structural.loadCombinationsBlock` + `documents.placeCalcBlock`.
+
+1. structural.loadCombinationEnvelope(ctx, { method: "both", unit: "kip", loads: { D, L, S, W, Eh, ... }, sds, rho, omega0, liveFactorInCompanion, snowFactorInSeismic }) with every load case and seismic parameter carrying { value, source }. Supply sds with Eh.
+2. Read lrfd.envelope.governingMax / governingMin / hasReversal, asd.envelope, lrfd.overstrengthEnvelope / asd.overstrengthEnvelope (when omega0 is given), and warnings for omitted rho or omega0. A seismic case without sds is refused.
+3. On a sheet: const block = structural.loadCombinationsBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title, options: block.options }).
+
+Uses: `structural.loadCombinationEnvelope`, `structural.loadCombinationsBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Diaphragm collector (drag strut) & chord forces (ASCE 7-22 §12.10.1, §12.10.2)
+
+Task: diaphragm collector
+
+Compute piecewise-linear diaphragm collector (drag strut) axial forces along a shear-wall or braced-frame line with `structural.diaphragmCollectorCheck` (`struct.asce7_diaphragm_collector`) per ASCE/SEI 7-22 §12.10.2, optional §12.10.2.1 seismic overstrength demands F_c,Omega0 = Omega_0 * |F_c|_max (Table 12.2-1), optional §12.10.1 simple-span diaphragm moment M_u = w*L^2/8 and chord force T_c = C_c = M_u/d, and optional collector/chord axial utilizations. Place the live calculation sheet block via `structural.diaphragmCollectorBlock` + `documents.placeCalcBlock`.
+
+1. structural.diaphragmCollectorCheck(ctx, spec) with line_length_ft, diaphragm_reaction_kip: { value, source }, non-overlapping segments: [{ id, start_ft, end_ft }], and optional omega0, load_case ('seismic' | 'wind'), collector_capacity_kip, chord_span_ft, diaphragm_depth_ft and chord_capacity_kip.
+2. Read run.values by key: v_d_klf, resisting_length_ft, v_w_klf, peak_collector_force_kip, peak_collector_station_ft, peak_collector_omega0_kip, governing_collector_force_kip, collector_utilization, equilibrium_residual_kip, station_<i>_x_ft, station_<i>_force_kip, segment_<i>_reaction_kip, segment_<i>_peak_drag_kip, chord_moment_kip_ft and chord_force_kip.
+3. On a sheet: const block = structural.diaphragmCollectorBlock({ ...spec, mark: 'Grid Line A' }); documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options });
+
+Uses: `structural.diaphragmCollectorCheck`, `structural.diaphragmCollectorBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Steel beam-to-column moment connection (AISC 360-22 J10)
+
+Task: steel moment connection
+
+Check a welded-flange rolled W-shape beam-to-column moment connection per AISC 360-22 Chapter J10 (LRFD) using `structural.steelMomentConnection` (or `ctx.calc` with `struct.steel_moment_connection`), evaluating flange local bending (J10.1), web local yielding (J10.2), web local crippling (J10.3), two-sided web compression buckling (J10.5), and elastic/inelastic panel-zone shear (J10.6 with Pr/Pc axial reduction), plus J10.8 continuity plate and web doubler plate sizing and live calculation sheet blocks.
+
+1. Run structural.steelMomentConnection(ctx, spec) with beam_section, column_section, story_height_ft, mu_kip_ft (or use_beam_plastic_moment: true with optional ry), column_location, beam_side, at_column_top, pu_column_kip, panel_zone_inelastic, and optional continuity_plate_thickness_in / doubler_plate_thickness_in.
+2. Inspect status ('PASS' | 'FAIL'), governingLimitState, governingDcr, continuityPlateRequired, minContinuityPlateThicknessIn, doublerPlateRequired, minDoublerPlateThicknessIn, and detail.checks (j10_1..j10_6).
+3. Place a live calculation block on a sheet via documents.placeCalcBlock(ctx, sheet, 'struct.steel_moment_connection', at, { title, options: structural.steelMomentConnectionSheetOptions(spec) }).
+
+Uses: `structural.steelMomentConnection`, `structural.steelMomentConnectionSheetOptions`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Cantilever concrete retaining wall stability & design (ACI 318-19 / ASCE 7-22)
+
+Task: cantilever retaining wall
+
+Check a cantilever reinforced concrete retaining wall per 1 ft strip with `struct.retaining_wall_cantilever`: exact Rankine active earth pressure K_a (level or sloped backfill 0 <= beta < phi, or caller-supplied `{ value, source }` K_a / equivalent fluid pressure), IBC §1807.2.3 service overturning and sliding (with explicit opt-in passive resistance and shear key), middle-third eccentricity and trapezoidal or cracked-base triangular soil bearing, plus ACI 318-19 / ASCE 7-22 LRFD flexure (strain-based phi) and one-way shear (size-effect lambda_s) for stem base, heel slab and toe slab.
+
+1. ctx.calc({ calc: "struct.retaining_wall_cantilever", inputs }) with geometry (stem_height_ft, stem_top_thickness_in, stem_bottom_thickness_in, footing_thickness_in, toe_length_ft, heel_length_ft, optional toe_soil_depth_ft, shear_key_depth_in, shear_key_width_in, backfill_slope_deg), soil (soil_unit_weight_pcf, soil_friction_deg, base_friction_coeff, allowable_bearing_psf, optional surcharge_psf, include_passive_resistance, ka_override or equivalent_fluid_pressure_pcf), concrete (fc_psi, fy_psi) and optional bar sizes/spacings (stem_bar_size/spacing_in, heel_bar_size/spacing_in, toe_bar_size/spacing_in).
+2. Read run.values by key: ka, fs_overturning, fs_sliding, eccentricity_ft, bearing_distribution, q_toe_psf, q_heel_psf, q_max_psf, stem_mu_kip_ft, stem_vu_klf, stem_as_req_in2, stem_phi_mn_kip_ft, heel_*, toe_*, governing, max_utilisation, and passes.
+3. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.retaining_wall_cantilever", at, { options }) passing the same flat inputs (and <key>_source if ka_override or equivalent_fluid_pressure_pcf is used).
+
+Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Steel tension brace & gusset plate (AISC 360-22 Ch. D & J, LRFD)
+
+Task: steel tension brace and gusset plate design
+
+Check bolted or welded steel tension braces and gusset plates per AISC 360-22 Chapters D, E & J and AISC Manual Part 9 (LRFD) via `structural.steelTensionGussetCheck` (`struct.steel_tension_gusset`): optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U & §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3).
+
+1. structural.steelTensionGussetCheck(ctx, spec) (or ctx.calc({ calc: "struct.steel_tension_gusset", inputs })) with connection_type: "bolted" | "welded", brace properties (ag_in2, t_brace_in, x_bar_in, fy_brace_ksi, fu_brace_ksi, tu_kip), gusset properties (t_gusset_in, fy_gusset_ksi, fu_gusset_ksi), fastener/weld layout, and optional pu_comp_kip + sourced nominal brace_pn_kip + k_gusset + Thornton lengths.
+2. Inspect passes, governingLimitState, governingDcr, detail.checks, detail.whitmoreWidthIn, detail.shearLagU, and detail.gussetCompPhiPnKip.
+3. On a sheet: const block = structural.steelTensionGussetBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.steelTensionGussetCheck`, `structural.steelTensionGussetBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Concrete anchor bolt tension, shear & interaction (ACI 318-19 Chapter 17)
+
+Task: concrete anchor bolt design
+
+Check cast-in-place headed anchor bolts and rectangular nx×ny anchor groups per ACI 318-19 Chapter 17: tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep embedment), pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2), pryout (§17.7.3), seismic 0.75 concrete factor (§17.10.5.4), and combined interaction (§17.8 trilinear + 5/3 power-law) via `structural.aciAnchorBoltCheck` (`struct.anchor_bolt_aci318`).
+
+1. structural.aciAnchorBoltCheck(ctx, spec) (or ctx.calc({ calc: "struct.anchor_bolt_aci318", inputs })) with d_a_in, steel_grade (F1554-36/55/105, A307, A193-B7) or explicit f_uta_ksi/f_ya_ksi, fc_psi, h_ef_in, h_a_in, c_a1_in, c_a2_in, optional nx/ny/sx_in/sy_in, condition ('A'|'B'), cracked, grout_pad, seismic, n_ua_kip and v_ua_kip.
+2. Inspect detail.phiNNKip, detail.governingTensionMode, detail.phiVNKip, detail.governingShearMode, detail.trilinearSum, detail.power53Value, detail.peakTensionKip, detail.overallUtilization and detail.status.
+3. On a sheet: const block = structural.aciAnchorBoltBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.aciAnchorBoltCheck`, `structural.aciAnchorBoltBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Wood structural panel shear wall design (AWC SDPWS-2021 Ch. 4)
+
+Task: wood shear wall design
+
+Design single- or multi-segment wood structural panel shear walls per ANSI/AWC SDPWS-2021 Chapter 4 via `structural.woodShearWallCheck` (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal v_n, specific gravity C_G, double-sided sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 / §4.3.5.5.1 aspect ratio reductions, overturning/hold-down tension, compression chord, sill anchor bolts, and §4.3.2 Eq. 4.3-1 three-term deflection.
+
+1. structural.woodShearWallCheck(ctx, spec) (or ctx.calc({ calc: "struct.wood_shear_wall", inputs })) with basis, load_type, panel_grade, panel_thickness_in, nail_size, edge_nail_spacing_in, blocked, sheathing_sides, sourced specific_gravity and nominal_unit_shear_plf (plus optional apparent_shear_stiffness_kips_in, hold_down_capacity_kip, anchor_bolt_capacity_kip, chord_area_in2, chord_e_psi, delta_a_in, cd, ie, allowable_drift_ratio), v_demand_kip, and segments. Supply sourced sds for earthquake loads on dead weight and strength-level drift_shear_kip for ASD seismic drift amplification.
+2. Inspect detail.baseDesignCapacityPlf, detail.segments (aspectRatio, aspectFactor, unitShearPlf, designCapacityPlf, shearUtilization, holdDownTensionKip, chordCompressionKip, requiredAnchorSpacingIn, deflectionTotalIn, designDeflectionIn, driftUtilization), and detail.passes.
+3. On a sheet: const block = structural.woodShearWallBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.woodShearWallCheck`, `structural.woodShearWallBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
 ## Standby and emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)
 

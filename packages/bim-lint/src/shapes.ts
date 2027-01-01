@@ -62,6 +62,7 @@ import {
   partThroughRings,
   partLabelOf,
   partToWorld,
+  missingIntakes,
   placedIntakePrimitives,
   resolveGeometry,
   runLabel,
@@ -703,6 +704,9 @@ export function partPrimitives(type: PartTypeElement, part: PartInstance, onUnre
     const prims = mountedGeometry(resolveGeometry(type.definition, part.values, onUnread), part.mount);
     // Connector accessories follow their mounted connector. Resolve them once,
     // including instance overrides, for the spatial index and every narrow phase.
+    // A hood with no size is left off the drawing, but a clash check must not call the space it takes clear.
+    const [missing] = missingIntakes(type, part);
+    if (missing) return { error: `connector "${missing.label}": ${missing.reason}` };
     const extras = part.intakes || type.definition.connectors.some(c => c.intake) ? placedIntakePrimitives(type, part) : [];
     return { prims, extras };
   } catch (err) {

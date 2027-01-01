@@ -1,9 +1,10 @@
 import { localBounds, paramValue, paramsOfDims, partToWorld, referencedParams, type Dim, type ResolvedSymbol } from "../parts";
-import { placedGeometry, placedSymbol } from "../part-placed";
+import { missingIntakes, placedGeometry, placedSymbol } from "../part-placed";
 import { elementLook, elementSymbolId } from "../categories/element";
 import { resolveViewElement } from "../documents";
 import { symbolById } from "../categories/symbol-registry";
 import { planDisplayFor } from "../categories/symbols";
+import { FormulaError } from "../part-model/formula";
 import { DETAIL_LEVELS, type DetailLevel } from "../part-model/schema";
 import { isSolidProgramModel } from "../part-model/schema-3";
 import { partSymbolLines } from "../part-model/symbols";
@@ -234,11 +235,20 @@ function planLines(model: Pick<ModelState, "elements">, part: PartInstance, type
       ? directSymbol.length > 0
         ? [...levelSymbol, ...directSymbol]
         : levelSymbol
-      : null;
-  const rawSymbols = placedSymbol(symbolSource ? { ...type, definition: { ...type.definition, symbol: symbolSource } } : type, part);
+      : directSymbol;
+  // A broken fine-only dimension must not replace a working coarse or medium symbol with the body.
+  const visible = symbolSource.every((s) => symbolAtDetail(s, detail)) ? symbolSource : symbolSource.filter((s) => symbolAtDetail(s, detail));
+  let rawSymbols: readonly ResolvedSymbol[];
+  try {
+    rawSymbols = placedSymbol(visible === directSymbol ? type : { ...type, definition: { ...type.definition, symbol: visible } }, part);
+  } catch (err) {
+    // One size with no answer: never a guess, and never part of a symbol. The plan draws the part's own body and says so.
+    if (!(err instanceof FormulaError)) throw err;
+    return { filteredSymbols: [], typeDisplay: "model" as const, formulaFails: true };
+  }
   const filteredSymbols = rawSymbols.filter((s) => symbolAtDetail(s, detail));
   const typeDisplay = solidProgram && !classSymbol && levelSymbol === null && directSymbol.length === 0 ? "model" : type.definition.model?.planDisplay;
-  return { filteredSymbols, typeDisplay };
+  return { filteredSymbols, typeDisplay, formulaFails: missingIntakes(type, part).length > 0 };
 }
 
 /** A dimension can collapse when instance parameters resolve. A blank label
@@ -323,11 +333,11 @@ export function resolvePartPlan(
   detail: DetailLevel,
   viewScale: number,
   symbolScale = 1,
-): { readonly symbols: readonly ResolvedSymbol[]; readonly planDisplay: "symbol" | "model" | "both"; readonly bodyOutline: PlanOutline[]; readonly bodyBounds: PartLabelBox | null } | null {
+): { readonly symbols: readonly ResolvedSymbol[]; readonly planDisplay: "symbol" | "model" | "both"; readonly bodyOutline: PlanOutline[]; readonly bodyBounds: PartLabelBox | null; /** Its symbol, or a hood's opening, has a formula with no answer: that is left off, and the plan says so. */ readonly formulaFails: boolean } | null {
   if (part.planned !== undefined) return null;
   const type = model.elements[part.typeId];
   if (type?.kind !== "part_type") return null;
-  const { filteredSymbols, typeDisplay } = planLines(model, part, type, detail);
+  const { filteredSymbols, typeDisplay, formulaFails } = planLines(model, part, type, detail);
   const ownSymbols = scaleLocalSymbols(filteredSymbols, viewScale, symbolScale);
   const planDisplay = planDisplayFor(planSymbol, { typeDisplay, hasSymbol: ownSymbols.length > 0, hasBody: type.definition.model !== undefined });
   const symbols = planDisplay === "model" ? [] : ownSymbols;
@@ -375,7 +385,7 @@ export function resolvePartPlan(
       if (Number.isFinite(bb.minX)) bodyBounds = { min: { x: bb.minX, y: bb.minY }, max: { x: bb.maxX, y: bb.maxY } };
     }
   }
-  return { symbols, planDisplay, bodyOutline, bodyBounds };
+  return { symbols, planDisplay, bodyOutline, bodyBounds, formulaFails };
 }
 
 /**

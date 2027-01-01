@@ -5,7 +5,7 @@ import {
   paramNamed,
   paramValue,
   parameterUnitForKind,
-  resolveConnectors,
+  workedOutConnectors,
   type BimElement,
   type ElementId,
   type PartConnector,
@@ -255,9 +255,9 @@ function ductFlows(def: PartTypeDefinition, part: PartInstance, ducts: readonly 
 
   // Resolve in definition order. Retry separately only if a broken expression
   // would otherwise hide valid siblings, including on a different service.
-  let resolved: ReturnType<typeof resolveConnectors> | undefined;
+  let resolved: ReturnType<typeof workedOutConnectors> | undefined;
   try {
-    resolved = resolveConnectors(def, part.values).filter((c) => c.domain === "duct");
+    resolved = workedOutConnectors(def, part.values).filter((c) => c.domain === "duct");
   } catch {
     // The per-connector retry below attributes failures to their own IDs.
   }
@@ -273,7 +273,7 @@ function ductFlows(def: PartTypeDefinition, part: PartInstance, ducts: readonly 
           return connector(c, invalid("connector", `Check the value of "${c.flow.param}".`));
         }
       }
-      const evaluated = resolved ? resolved[index] : resolveConnectors({ ...def, connectors: [c] }, part.values)[0];
+      const evaluated = resolved ? resolved[index] : workedOutConnectors({ ...def, connectors: [c] }, part.values)[0];
       return connector(c, readFlow(evaluated?.flow, "connector"));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

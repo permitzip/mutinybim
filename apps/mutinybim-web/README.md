@@ -1036,6 +1036,11 @@ PDF markups live on the current branch. In a model script, use
 by upload ID. Use `markups.addPdf`, `markups.updatePdf` and `markups.removePdf`
 to edit them. Match the content digest and page before overlaying a region.
 
+Choose a tool above the page or press its key: **M** highlight, **R** box,
+**C** revision cloud, **A** arrow, **N** leader and **H** pan. Pull a leader
+from what it points at to a clear spot and type the note, which is printed
+there. Shift-click adds another arrowhead to it.
+
 To organize uploaded files, call `bim_script_reference({topic:"upload-folders"})`.
 The hosted script lists the same uploads and folders as **Files**. Run it
 on Main, since the result applies to all branches.
@@ -1388,6 +1393,14 @@ handles, so the app flushes the file again through its final name before
 marking the model ready. A failed flush leaves the reservation pending for
 retry. The Windows path does not guarantee directory metadata survives a
 power loss. Use a persistent Linux volume for the hosted server.
+
+Every later save does the same before anybody is told it is saved: it flushes
+the new file, renames it over the old one, then flushes the folder. If only
+the folder's flush fails, the save is tried again until it lands. Where the
+app can't flush that folder at all, an existing model still saves, without that
+last protection. On a slow disk an edit takes longer to show as saved, and an
+assistant's request to confirm an exact revision is refused more often, because
+somebody else's edit is likelier to land first.
 
 An editor tab left open across a deploy keeps running the page it loaded. When
 it reconnects it reads `/dist/build.json`, a digest of the served editor files,

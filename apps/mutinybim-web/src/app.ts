@@ -10,6 +10,7 @@ import { forkUpdates, type ForkUpdate } from "./fork-permissions";
 import { mainDrawing } from "./model-file-store";
 import { renderCover } from "./showcase-render";
 import { drawing, Showcases } from "./showcases";
+import { publishingCompany } from "./showcase-authority";
 import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
 import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { Bookings, BookingError } from "./bookings";
@@ -1298,7 +1299,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}, access?: ModelAccess): Promise<string> {
     const panel = model.is_template ? undefined : await accessPanel(db, user, model.id);
     if (model.owner_id !== user.id) {
-      const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
+      const companyReleases = !model.is_template && access === "edit" && !!await publishingCompany(db, user.id, model.id, access);
+      const companyCovers = !companyReleases && (await releaseActions.companyPage(user, model.id)).length > 0;
       const permissions = await listForks(user.id);
       const pin = permissions?.find(item => item.recipientId === user.id && item.modelId === model.id);
       const requests = permissions && !model.is_template ? await forkRequestsFor(db, user.id) : null;
@@ -1309,7 +1311,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const current = await reachableModel(user, model.id);
       if (panel?.canManage && !(await db.companyModels.read(user.id, model.id))?.canManage) throw new Refusal(404, NOT_YOURS);
       if (current.model.owner_id !== model.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
-      return sharePage(config, user, model, [], { ...options, access, panel, invitations, forkOptions: managed, companyCovers,
+      return sharePage(config, user, model, [], { ...options, access, panel, invitations, forkOptions: managed, companyCovers, companyReleases,
         ...(direct && { directFork: { ...direct, revision } }),
         mayFork: permissions ? !!pin && pin.revision === revision : undefined, mail: mailer !== null });
     }
@@ -3127,7 +3129,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       proposals?.stopForModel(model.id);
       guestLinks.modelGone(model.id);
       bookings.forget(model.id,user.id);
-      showcases.forget(model.id, user.id);
+      showcases.forgetModel(model.id);
       // Before the model's own file is set aside: this never throws, so the files go even if that fails.
       await fileStore.removeStored(model.id, stored);
       await freeContent(model.id);
@@ -3260,13 +3262,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const modelId = releaseRoute[1];
       if (method === "GET") {
         const access = await db.accessTo(user.id, modelId);
-        if (access && access.access !== "owner") {
+        if (access && access.access !== "owner" && !await publishingCompany(db, user.id, modelId, access.access)) {
           const listings = await releaseActions.companyPage(user, modelId);
           if (!listings.length) throw new Refusal(403, "No public company covers available to manage on this model.");
           return html(res, 200, companyCoversPage(config, user, access.model, listings));
         }
-        const { model, revision, files, groups, items, covers } = await releaseActions.options(user, modelId);
-        return html(res, 200, releasesPage(config, user, model, revision, files, groups, items, covers));
+        const { model, revision, files, groups, items, covers, companyCovers } = await releaseActions.options(user, modelId);
+        return html(res, 200, releasesPage(config, user, model, revision, files, groups, items, covers, companyCovers));
       }
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open releases in this app.");
       const form = await readForm(req);
@@ -3274,8 +3276,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const id = form.get("id");
       const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
       if (action === "discard") {
-        await releaseActions.owner(user, modelId);
-        const item = showcases.mine(modelId, user.id).find(r => r.id === id);
+        const { mine } = await releaseActions.authority(user, modelId);
+        const item = mine().find(r => r.id === id);
         if (!item || !showcases.discard(item)) throw stale;
       } else {
         const request = showcaseRequestSchema.safeParse(action === "save" ? {

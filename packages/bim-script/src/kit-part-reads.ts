@@ -1,4 +1,4 @@
-import { connectorFit, levelElevationOf, partConnector, partHosting, planHeadingDeg, resolvedPartSolids, worldConnector, type ConnectorFacing, type ModelState, type PartHosting, type PartHostingMode, type PartInstance, type PartTypeElement, type RouteEndpoint } from "@permitzip/bim-kernel";
+import { connectorFit, levelElevationOf, partConnector, partHosting, planHeadingDeg, resolvedPartSolids, worldDirection, type ConnectorFacing, type ModelState, type PartHosting, type PartHostingMode, type PartInstance, type PartTypeElement, type RouteEndpoint } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -229,7 +229,7 @@ export function partConnectorAt(ctx: ScriptContext, partId: string, connectorId:
         : c.shape === "rect" && c.width !== undefined && c.height !== undefined ? { shape: "rect", width: mmOf(c.width), height: mmOf(c.height) }
           : { shape: "none" };
     const declared = c.shape === "rect" ? type.definition.connectors.find((d) => d.id === connectorId)?.widthAxis : undefined;
-    const across = declared ? worldConnector(part, { ...c, direction: declared }).direction : null;
+    const across = declared ? worldDirection(part, declared) : null;
     const link = part.links?.[connectorId];
     const at = { x: w.position.x, y: w.position.y };
     return {

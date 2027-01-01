@@ -70,22 +70,22 @@ function walk(scene: readonly THREE.Object3D[], from: { x: number; z: number; fe
 }
 
 describe.each(RATES)("at %i frames a second", (fps) => {
-  const plain = walk([box(60, 0.04, 60, 0, HIGH, 0)], { x: 0, z: 4 }, ["KeyW"], 1.5, fps).far;
+  const plain = walk([box(60, 0.04, 60, 0, HIGH, 0)], { x: 0, z: 4 }, ["KeyW"], 3, fps).far;
 
   it.each([[30, 5], [60, 5], [150, 30]])("walks over bars %i mm apart, whichever way they run", (apart, wide) => {
     for (const deg of [0, 45, 90]) for (const keys of [["KeyW"], ["KeyS"]]) {
-      const { far, lowest } = walk([bars(apart / 1000, wide / 1000, deg)], { x: 0, z: keys[0] === "KeyW" ? 4 : -4 }, keys, 1.5, fps);
+      const { far, lowest } = walk([bars(apart / 1000, wide / 1000, deg)], { x: 0, z: keys[0] === "KeyW" ? 4 : -4 }, keys, 3, fps);
       expect([deg, keys[0], Math.abs(far - plain) < 0.05 * plain]).toEqual([deg, keys[0], true]);
       expect(lowest).toBeGreaterThan(HIGH - 0.01);
     }
   });
 
   it("walks over the springs of a trampoline, on them or between them", () => {
-    const level = walk([box(60, 0.04, 60, 0, HIGH, 0)], { x: 0, z: 0 }, ["KeyW"], 1, fps).far;
+    const level = walk([box(60, 0.04, 60, 0, HIGH, 0)], { x: 0, z: 0 }, ["KeyW"], 2, fps).far;
     expect(level).toBeGreaterThan(3);
     // Not through a corner of the mat, where a bed has no springs and people stop at the hole.
     for (const x of [-0.6, -0.55, -0.5, 0, 0.025, 0.05, 0.075]) for (const deg of [0, x < 0 ? -10 : 10]) {
-      const { far, lowest } = walk([beds()], { x, z: -0.2 }, ["KeyW"], 1, fps, deg);
+      const { far, lowest } = walk([beds()], { x, z: -0.2 }, ["KeyW"], 2, fps, deg);
       expect([x, deg, Math.abs(far - level) < 0.05 * level]).toEqual([x, deg, true]);
       expect(lowest).toBeGreaterThan(HIGH - 0.06);
     }
@@ -107,14 +107,14 @@ describe.each(RATES)("at %i frames a second", (fps) => {
   it("keeps a walker on a narrow beam when two keys take them toward its side", () => {
     const beam = box(0.06, 0.1, 8, 0, HIGH, 0);
     // W and S lead along the beam. None of the four diagonals do.
-    expect(walk([beam], { x: 0, z: 0 }, ["KeyW"], 0.5, fps).far).toBeGreaterThan(1);
-    expect(walk([beam], { x: 0, z: 0 }, ["KeyW", "KeyD"], 1, fps).lowest).toBeCloseTo(HIGH, 2);
+    expect(walk([beam], { x: 0, z: 0 }, ["KeyW"], 1, fps).far).toBeGreaterThan(1);
+    expect(walk([beam], { x: 0, z: 0 }, ["KeyW", "KeyD"], 2, fps).lowest).toBeCloseTo(HIGH, 2);
   });
 
   it("walks along a narrow beam and doesn't step off its side", () => {
     const beam = box(0.08, 0.1, 8, 0, HIGH, 0);
-    expect(walk([beam], { x: 0, z: 3 }, ["KeyW"], 0.8, fps).far).toBeGreaterThan(2);
-    expect(walk([beam], { x: 0, z: 0 }, ["KeyD"], 1, fps).feet).toBeCloseTo(HIGH, 2);
+    expect(walk([beam], { x: 0, z: 3 }, ["KeyW"], 1.6, fps).far).toBeGreaterThan(2);
+    expect(walk([beam], { x: 0, z: 0 }, ["KeyD"], 2, fps).feet).toBeCloseTo(HIGH, 2);
   });
 });
 

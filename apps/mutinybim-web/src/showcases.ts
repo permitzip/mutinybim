@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { WebStore } from "./db";
 import type { ModelFile } from "./model-files";
 import { namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
+import { publishingCompany } from "./showcase-authority";
 import { can } from "./organization-permissions";
 import type { Organization } from "./organizations";
 import { showcasePoster } from "./showcase-poster";
@@ -26,6 +27,9 @@ export const draftFields = z.object({
   file: z.string().max(200),
 });
 const metadata = draftFields.extend({
+  // Personal snapshots made before a transfer must never become visible again
+  // just because their publisher is now a co-owner of the company.
+  companyRelease: z.literal(true).optional(),
   requestId: z.uuid().optional(), hasPoster: z.literal(true).optional(),
   coverVersion: z.uuid().optional(), customCover: z.boolean().optional(),
   company: z.string().max(100), fileName: z.string(), fileHash: z.string(),
@@ -200,6 +204,10 @@ export class Showcases {
   discard(item: Release) {
     return this.db.prepare("DELETE FROM releases WHERE id=? AND link IS NULL").run(item.id).changes === 1;
   }
+  // Deletion removes every publisher's snapshots. Transfers stay scoped to the sender.
+  forgetModel(model: string) {
+    this.db.prepare("DELETE FROM releases WHERE model=?").run(model);
+  }
   forget(model: string, owner: string) {
     this.db.prepare("DELETE FROM releases WHERE model=? AND owner=?").run(model, owner);
   }
@@ -228,7 +236,12 @@ export class Showcases {
   async authorized(item: Release) {
     const { owner, model, organization } = item;
     const found = await this.records.accessTo(owner, model);
-    if (found?.access !== "owner" || found.model.is_template || !(await this.records.userById(owner))?.email_confirmed_at) return false;
+    if (!found || found.model.id !== model || found.model.is_template || !(await this.records.userById(owner))?.email_confirmed_at) return false;
+    if (item.companyRelease) {
+      const group = await publishingCompany(this.records, owner, model, found.access);
+      return !!group && group.id === organization && group.name === item.company;
+    }
+    if (found.access !== "owner") return false;
     if (!organization) return true;
     return (await this.records.organizations.read(owner, model)).groups.some((g) =>
       g.id === organization && g.name === item.company && canRepresent(g));

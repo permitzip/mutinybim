@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { connectorFieldUnitBinding, type Kind, type UnitBinding, type UnitCode } from "@permitzip/bim-units";
+import { FormulaError } from "./formula";
 import { unitSystemOf } from "../display-units";
 import { checkParamValue, paramValue, partTypeIssues, parameterOfParamDef, resolveConnectors, type ParamDef, type PartTypeDefinition } from "../parts";
 import { systemRules } from "../routing/rules";
@@ -57,19 +58,30 @@ function connectorUnit(field: string, systemKind: string): UnitBinding | undefin
   return connectorFieldUnitBinding(field, systemRules(systemKind).flowUnit);
 }
 
+/** Only an input still waiting for a value can be compared as blank. A broken formula must still stop the preview. */
+function previewValue<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (err) {
+    if (err instanceof FormulaError && err.unset) return null;
+    throw err;
+  }
+}
+
 /** What one placed part reads: every parameter, and every number on its resolved connectors. */
 function reads(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): Map<string, Read> {
   const out = new Map<string, Read>();
   for (const p of [...def.typeParams, ...def.instanceParams]) {
     if (out.has(p.name)) continue;
-    const v = paramValue(def, values, p.name);
+    const v = previewValue(() => paramValue(def, values, p.name));
     const unit = typeof v === "number" ? paramUnit(p) : undefined;
     out.set(p.name, { label: p.label, value: v ?? null, ...(unit ? { unit } : {}) });
   }
-  // A failed formula cannot establish that the affected connectors stayed unchanged.
+  // Read each getter separately. Object.entries would force every pending load before we could compare it.
   for (const c of resolveConnectors(def, values)) {
-    for (const [field, v] of Object.entries(c)) {
-      if (typeof v !== "number") continue;
+    for (const field of Object.keys(c) as (keyof typeof c)[]) {
+      const v = previewValue(() => c[field]);
+      if (typeof v !== "number" && v !== null) continue;
       // Compared and returned unrounded: a change smaller than any rounding is still a change.
       const unit = connectorUnit(field, c.systemKind);
       out.set(`connector:${c.id}.${field}`, { label: `${c.label} ${field}`, value: v, ...(unit ? { unit } : {}) });

@@ -12,7 +12,7 @@ import {
   paramValue,
   registeredPressureTargets,
   registeredVentilationReader,
-  resolveConnectors,
+  workedOutConnectors,
   spaceLabel,
   spaceOf,
   spacesOfZone,
@@ -181,7 +181,7 @@ function declares(def: PartTypeDefinition, name: string): boolean {
 
 function connectorsOf(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): readonly ResolvedConnector[] {
   try {
-    return resolveConnectors(def, values);
+    return workedOutConnectors(def, values);
   } catch (err) {
     console.error("[balance/pressurization] connectors could not be resolved; reading the part's values only", err);
     return [];
@@ -269,39 +269,42 @@ function collarStream(connectors: readonly ResolvedConnector[], role: "exhaust" 
 }
 
 /** The air a part takes out of the building: its stated exhaust, else an exhaust fan's own airflow or a mixed unit's rated exhaust collar. */
-function exhaustStream(part: PartInstance, def: PartTypeDefinition, connectors: readonly ResolvedConnector[]): PartAir | null {
+function exhaustStream(part: PartInstance, def: PartTypeDefinition, ratings: () => readonly ResolvedConnector[]): PartAir | null {
   const mark = markOf(part, def);
   const stated = firstStated(def, part, EXHAUST_CFM_PARAMS);
   if (stated) return { role: "exhaust", cfm: stated.value, via: stated.name, missing: stated.value === null ? noValue(mark, "exhaust airflow", stated.name) : null, ...NO_TEMPERING };
   if (!isExhaustFanType(def)) {
-    return hasExchangePorts(def) ? collarStream(connectors, "exhaust", mark) : null;
+    return hasExchangePorts(def) ? collarStream(ratings(), "exhaust", mark) : null;
   }
-  const duct = connectors.find((c) => c.domain === "duct" && c.flow !== undefined && Number.isFinite(c.flow));
+  const duct = ratings().find((c) => c.domain === "duct" && c.flow !== undefined && Number.isFinite(c.flow));
   const cfm = duct?.flow ?? readNumber(def, part.values, "airflow");
   return { role: "exhaust", cfm, via: "exhaust fan airflow", missing: cfm === null ? noValue(mark, "airflow", "airflow") : null, ...NO_TEMPERING };
 }
 
 /** The air a part brings into the building: its makeup air, else its outdoor air. */
-function incomingStream(part: PartInstance, def: PartTypeDefinition, exchanges: boolean, connectors: readonly ResolvedConnector[]): PartAir | null {
+function incomingStream(part: PartInstance, def: PartTypeDefinition, exchanges: boolean, ratings: () => readonly ResolvedConnector[]): PartAir | null {
   const mark = markOf(part, def);
   const makeup = firstStated(def, part, MAKEUP_AIR_CFM_PARAMS);
   if (makeup) return { role: "makeup_air", cfm: makeup.value, via: makeup.name, missing: makeup.value === null ? noValue(mark, "makeup airflow", makeup.name) : null, ...tempering(def, part) };
   const outdoor = firstStated(def, part, OUTDOOR_AIR_CFM_PARAMS);
-  if (!outdoor) return hasExchangePorts(def) ? collarStream(connectors, "outdoor_air", mark) : null;
-  const hasReturn = connectors.some((c) => c.systemKind === "return_air");
-  const intake = connectors.some((c) => c.systemKind === "outside_air" && c.intake !== undefined);
+  if (!outdoor) return hasExchangePorts(def) ? collarStream(ratings(), "outdoor_air", mark) : null;
+  const hasReturn = def.connectors.some((c) => c.systemKind === "return_air");
+  const intake = def.connectors.some((c) => c.systemKind === "outside_air" && c.intake !== undefined);
   // A part that also exhausts exchanges air with the outdoors, whichever of its ducts are drawn.
-  const role: AirRole | null = exchanges || hasReturn || !connectors.some((c) => c.domain === "duct") ? "outdoor_air" : intake ? "makeup_air" : null;
+  const role: AirRole | null = exchanges || hasReturn || !def.connectors.some((c) => c.domain === "duct") ? "outdoor_air" : intake ? "makeup_air" : null;
   if (role === null) return null;
   return { role, cfm: outdoor.value, via: outdoor.name, missing: outdoor.value === null ? noValue(mark, "outdoor airflow", outdoor.name) : null, ...(role === "makeup_air" ? tempering(def, part) : NO_TEMPERING) };
 }
 
 function classify(part: PartInstance, def: PartTypeDefinition): readonly PartAir[] {
-  const connectors = connectorsOf(def, part.values);
-  const exhaust = exhaustStream(part, def, connectors);
+  // Stated airflows take precedence, even when blank. Only a collar or fan fallback
+  // needs computed connector values. The air paths themselves are part of the type.
+  let resolved: readonly ResolvedConnector[] | undefined;
+  const ratings = () => (resolved ??= connectorsOf(def, part.values));
+  const exhaust = exhaustStream(part, def, ratings);
   // An exhaust of 0 says the part doesn't exhaust. Only outdoor ducts of its own then bring outdoor air in.
-  const exchanges = exhaust !== null && (exhaust.cfm !== 0 || connectors.some((c) => c.systemKind === "outside_air" || c.systemKind === "exhaust_air"));
-  const incoming = incomingStream(part, def, exchanges, connectors);
+  const exchanges = exhaust !== null && (exhaust.cfm !== 0 || def.connectors.some((c) => c.systemKind === "outside_air" || c.systemKind === "exhaust_air"));
+  const incoming = incomingStream(part, def, exchanges, ratings);
   return [incoming, exhaust].filter((s) => s !== null);
 }
 
