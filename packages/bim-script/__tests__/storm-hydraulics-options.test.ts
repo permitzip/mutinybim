@@ -51,3 +51,21 @@ describe("civil.stormHydraulics", () => {
     expect(solve({ depths }).refused).toMatch(/returnPeriodYr/);
   });
 });
+
+it("checks the storm pipe connections in order before sending the HEC-22 runs to the solver", () => {
+  const calc = jest.fn();
+  const a = { from: "CI-1", to: "SMH-1", diameter: units.in(15), flowCfs: 2.25, length: units.ft(87), invUpper: units.ft(96.8), invLower: units.ft(95.9) };
+  const b = { ...a, from: "SMH-1", to: "SMH-2" };
+  const c = { ...a, from: "SMH-2", to: "OF-1" };
+  const run = (...segments: (typeof a)[]) => civil.hec22Hgl({ ...ctx, calc }, { segments });
+  expect(() => run(a, c, b)).toThrow(/1.*SMH-1.*2.*SMH-2/);
+  expect(() => run(a, b, { ...c, from: "SMH-9" })).toThrow(/2.*SMH-2.*3.*SMH-9/);
+  expect(() => run({ ...a, to: "  " })).toThrow(/1.*to/);
+  expect(() => run({ ...a, from: "" })).toThrow(/1.*from/);
+  expect(calc).not.toHaveBeenCalled();
+  let reads = 0;
+  const middle = { ...b, get from() { return ++reads === 1 ? b.from : "SMH-9"; } };
+  run({ ...a, to: " SMH-1 " }, middle, c);
+  run(c);
+  expect(calc.mock.calls.map(([request]) => request.inputs.segments.map((s: { struct_id: string }) => s.struct_id))).toEqual([["CI-1", "SMH-1", "SMH-2"], ["SMH-2"]]);
+});

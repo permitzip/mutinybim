@@ -10774,7 +10774,7 @@ export default defineScript({
   },
   {
     name: "civil.hec22Hgl",
-    summary: "Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`).",
+    summary: "Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace.",
     signature: "hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult",
     example: layout(`    const hgl = civil.hec22Hgl(ctx, { segments: [{ from: "CI-1", to: "OF-1", diameter: units.in(15), flowCfs: 3.2, length: units.ft(100), invUpper: units.ft(96.0), invLower: units.ft(95.0), rimElev: units.ft(100.0) }] });\n    ctx.report("HEC-22 HGL", hgl);`, "{ levels: true }"),
     topics: ["civil", "hec-22", "hgl", "egl", "backwater", "energy loss", "freeboard", "surcharge"],

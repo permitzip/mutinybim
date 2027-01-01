@@ -2424,23 +2424,40 @@ export const civil = {
     });
   },
 
-  /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`). */
+  /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. */
   hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult {
+    const pipes = spec.segments;
+    const count = pipes.length;
+    const segments = [];
+    let previousEnd: string | undefined;
+    for (let i = 0; i < count; i++) {
+      const s = pipes[i];
+      const id = s?.from;
+      const from = typeof id === "string" ? id.trim() : "";
+      if (!s || !from) throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} needs a nonblank structure ID in 'from'.`);
+      if (previousEnd !== undefined && previousEnd !== from) {
+        throw new ScriptRunError(`civil.hec22Hgl: segment ${i} ends at "${previousEnd}", but segment ${i + 1} starts at "${from}". List connected pipes toward the outfall.`);
+      }
+      const to = s.to;
+      previousEnd = typeof to === "string" ? to.trim() : "";
+      if (!previousEnd) throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} needs a nonblank structure ID in 'to'.`);
+      segments.push({
+        struct_id: id,
+        diameter_in: lengthIn(s.diameter, `Segment ${i + 1} diameter`),
+        flow_cfs: s.flowCfs,
+        length_ft: lengthFt(s.length, `Segment ${i + 1} length`),
+        inv_upper_ft: lengthFt(s.invUpper, `Segment ${i + 1} upper invert`),
+        inv_lower_ft: lengthFt(s.invLower, `Segment ${i + 1} lower invert`),
+        ...(s.manningN !== undefined ? { manning_n: s.manningN } : {}),
+        ...(s.rimElev !== undefined ? { rim_elev_ft: lengthFt(s.rimElev, `Segment ${i + 1} rim elevation`) } : {}),
+        ...(s.deflectionDeg !== undefined ? { deflection_deg: s.deflectionDeg } : {}),
+        ...(s.accessHoleDiam !== undefined ? { access_hole_diam_ft: lengthFt(s.accessHoleDiam, `Segment ${i + 1} access hole diameter`) } : {}),
+      });
+    }
     return ctx.calc({
       calc: "civil.hec22_hgl",
       inputs: {
-        segments: spec.segments.map((s, i) => ({
-          struct_id: s.from,
-          diameter_in: lengthIn(s.diameter, `Segment ${i + 1} diameter`),
-          flow_cfs: s.flowCfs,
-          length_ft: lengthFt(s.length, `Segment ${i + 1} length`),
-          inv_upper_ft: lengthFt(s.invUpper, `Segment ${i + 1} upper invert`),
-          inv_lower_ft: lengthFt(s.invLower, `Segment ${i + 1} lower invert`),
-          ...(s.manningN !== undefined ? { manning_n: s.manningN } : {}),
-          ...(s.rimElev !== undefined ? { rim_elev_ft: lengthFt(s.rimElev, `Segment ${i + 1} rim elevation`) } : {}),
-          ...(s.deflectionDeg !== undefined ? { deflection_deg: s.deflectionDeg } : {}),
-          ...(s.accessHoleDiam !== undefined ? { access_hole_diam_ft: lengthFt(s.accessHoleDiam, `Segment ${i + 1} access hole diameter`) } : {}),
-        })),
+        segments,
         ...(spec.tailwaterElev !== undefined ? { tailwater_elev_ft: lengthFt(spec.tailwaterElev, "Tailwater elevation") } : {}),
         ...(spec.benching !== undefined ? { benching: spec.benching } : {}),
         ...(spec.minFreeboard !== undefined ? { min_freeboard_ft: lengthFt(spec.minFreeboard, "Minimum freeboard") } : {}),
