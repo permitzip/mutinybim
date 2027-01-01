@@ -369,7 +369,8 @@ function leastAreaOf(stored: readonly unknown[]): number {
 }
 
 /** How far off a measured area can be from rounding: products of large coordinates lose their last digits. */
-export const areaNoise = (outline: readonly Vec2[]): number => 8 * Number.EPSILON * Math.max(0, ...outline.map((p) => (Math.abs(p.x) + Math.abs(p.y)) ** 2));
+const areaNoise = (outline: readonly Vec2[]): number =>
+  (outline.length + 1) * Number.EPSILON * Math.max(0, ...outline.map((p) => Math.abs(p.x))) * Math.max(0, ...outline.map((p) => Math.abs(p.y)));
 
 /** Further than any site reaches from one of its corners, mm. */
 const FAR_MM = 1e8;

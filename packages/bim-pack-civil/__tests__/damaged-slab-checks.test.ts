@@ -1900,3 +1900,16 @@ describe("rooms that give the area when no ground slab counts", () => {
     expect(outcome(outlineLost(used, "top"), false).found).not.toMatch(/impervious|open space/);
   });
 });
+
+it.each<[string, Pt]>([["at the origin", [0, 0]], ["in survey coordinates", [500_000_000, 4_000_000_000]]])("keeps failures that the pads of one damaged slab can't undo, %s", (_, [x, y]) => {
+  const P = SITE_LAYOUT_PARAM, at = (px: number, py: number): Pt => [x + px, y + py];
+  const pads = [at(0, -2_000), at(2_000, -2_000), at(4_000, 0), at(4_000, 2_000)].map((p, i) => slab(`pad${i}`, p, [p[0] + 2_000, p[1] + 2_000]));
+  const lot = withBounds(build(
+    { type: "set_element_values", elementIds: [asElementId("lot")], values: { [P.maxFar]: 0.1, [P.maxImperviousPct]: 90, [P.minOpenSpacePct]: 10, [P.parkingRatioPer1000Sf]: 4, [P.requiredLoadingSpaces]: 0 } },
+    slab("house", at(0, 0), at(4_000, 4_000)), room("living", at(500, 500), at(3_500, 3_500)), slab("wing", at(10_000, 0), at(19_400, 3_250)), room("hall", at(10_500, 500), at(19_000, 2_500)), ...pads,
+    zone("bay", SITE_LAYOUT_CLASS.parkingBay, at(10_000, 4_000), at(16_000, 9_500)),
+    { type: "set_element_values", elementIds: [asElementId("bay")], values: { [P.stallCount]: 2, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 } },
+  ), "lot", box(at(-5_000, -5_000), at(26_000, 10_000)));
+  const lost = box(at(0, 0), at(4_000, 4_000)).with(3, {} as Vec2);
+  expect(outcome(bothStoredAs(lot, "house", lost), false).found).toMatch(/^FAR, parking/);
+});

@@ -1,5 +1,5 @@
 import type { Slab } from "@permitzip/bim-kernel";
-import { areaNoise, PAD_SHARE, type SlabLink } from "./building-floors";
+import { PAD_SHARE, type SlabLink } from "./building-floors";
 
 // The least area a building can have while damaged records hide which of its slabs are floors, pads or roof decks.
 
@@ -15,7 +15,6 @@ const NO_SLABS: Sum = [0, 0, false, 0, 0n, false];
 const SAME_SQFT = 1e-7;
 type Sums = ReadonlyMap<string, Sum>;
 const NOTHING: Sizes = [0, 0];
-const SQMM_PER_SQFT = 304.8 ** 2;
 
 /** A slab no larger than this isn't counted as a floor. A pad of any size is counted. */
 export const MIN_FLOOR_SQFT = 1;
@@ -28,13 +27,11 @@ const MAX_HOST_TRIES = 4_096;
 
 interface HostedPad {
   readonly areaSqFt: number;
-  /** How far off that can be from rounding. */
-  readonly noiseSqFt: number;
   readonly hosts: readonly Slab[];
 }
 /**
  * The most floor area that goes when pads like these aren't floors. Each needs one of its damaged slabs, which is then a floor
- * at least four times its size. So they only take area away if they are more than that together, and each slab counts once.
+ * at least four times its size, as both are measured. So they only take area away if they are more than that together, and each slab counts once.
  */
 function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => number): number {
   const all = [...new Set(pads.flatMap((p) => p.hosts))].map((host) => ({ leastSqFt: leastOf(host), pads: pads.filter((p) => p.hosts.includes(host)) }));
@@ -42,8 +39,9 @@ function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => numbe
   const hosts = all.filter((a, i) => !all.some((b, j) => i !== j && b.leastSqFt >= a.leastSqFt && a.pads.every((p) => b.pads.includes(p)) && (j < i || b.leastSqFt > a.leastSqFt || b.pads.length > a.pads.length)));
   /** What goes when a slab of just the size that `largest` needs takes every pad it can, but for those that went before. */
   const over = ({ leastSqFt, pads: own }: (typeof hosts)[number], largest: HostedPad, gone: ReadonlySet<HostedPad>): { readonly taken: readonly HostedPad[]; readonly sqFt: number } => {
+    // Four pads of exactly a quarter each take away what they add, so then the order of the sum decides.
     const taken = own.filter((p) => p.areaSqFt <= largest.areaSqFt && !gone.has(p));
-    return { taken, sqFt: taken.reduce((sum, p) => sum + p.areaSqFt, 0) - Math.max(0, (largest.areaSqFt - largest.noiseSqFt) / PAD_SHARE - leastSqFt) };
+    return { taken, sqFt: taken.reduce((sum, p) => sum + p.areaSqFt, 0) - Math.max(0, largest.areaSqFt / PAD_SHARE - SAME_SQFT - leastSqFt) };
   };
   let tries = 0;
   const search = (at: number, gone: ReadonlySet<HostedPad>): number => {
@@ -133,7 +131,7 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
     let sums: Sums = new Map([["", NO_SLABS]]);
     for (const link of group) {
       const { slab, roof, pad } = link, { now: current, asFloor, asPad } = sizesOf(slab), state = stateOf(slab, chosen), ways: Sizes[] = [];
-      const noiseSqFt = areaNoise(slab.outline) / SQMM_PER_SQFT, areaSqFt = Math.max(asFloor[0], asPad[1]);
+      const areaSqFt = Math.max(asFloor[0], asPad[1]);
       if (state !== false) ways.push(asFloor);
       if (state !== true) {
         if (isRoofFor(link, chosen)) ways.push(NOTHING);
@@ -142,10 +140,10 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
           if (isAnyUsed(pad.needs, chosen)) ways.push(asPad);
           else {
             ways.push(asFloor);
-            if (pad.hosts.length > 0 && (pad.isNow || pad.hosts.some((h) => { const least = leastOf(h); return least === undefined || least * PAD_SHARE >= areaSqFt - noiseSqFt; }))) ways.push(asPad);
+            if (pad.hosts.length > 0 && (pad.isNow || pad.hosts.some((h) => { const least = leastOf(h); return least === undefined || least * PAD_SHARE >= areaSqFt - SAME_SQFT; }))) ways.push(asPad);
             // Only a damaged slab that has to be larger than is known can serve it. Where pads count too, that adds more than it takes away.
             else if (pad.hosts.length > 0 && asPad[0] + asPad[1] === 0 && !ways.includes(NOTHING)) {
-              hosted.push({ areaSqFt: asFloor[0], noiseSqFt, hosts: pad.hosts });
+              hosted.push({ areaSqFt: asFloor[0], hosts: pad.hosts });
               continue;
             }
           }
