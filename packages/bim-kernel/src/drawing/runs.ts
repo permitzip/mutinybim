@@ -14,6 +14,7 @@ import { resolveSegmentFlowDirection } from "../routing/flow-direction";
 import { pipeBranchStyle, type PipeBranchStyle } from "../routing/pipe/families";
 import { drawnWidth, hostedHalfLength } from "../routing/pipe/geometry";
 import { sizeLabel, sizeWidth } from "../routing/rules";
+import { partLabelOf } from "../routing/validate";
 import type { ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
 import type { RunLabelMove } from "../documents";
 import type { Pen } from "./sheet";
@@ -2205,6 +2206,14 @@ export function drawPartSymbol(
         rejectedByCrop: attempt.rejectedByCrop,
       });
     }
+  }
+  if (resolved.formulaFails) {
+    const { minX, maxX, minY } = extent.onPage;
+    const middle = Number.isFinite(minX) ? { x: (minX + maxX) / 2, y: minY } : page.to(part.position);
+    const at = { x: middle.x, y: middle.y - 1.5 * MARK_SIZE_MM * viewScale };
+    const note = `${partLabelOf(model.elements, part)}: FIX FORMULA`;
+    text(page.from(at), note, MARK_SIZE_MM, "middle", { mask: true });
+    addLabelBox(opts.takenBoxes, asWords(worldTextBox(at, note, MARK_SIZE_MM, viewScale, "middle", 0)));
   }
   if (!opts.skipClearances) drawPartClearances(model, part, line, text, viewScale, opts.takenBoxes);
 }

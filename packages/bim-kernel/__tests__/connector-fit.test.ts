@@ -142,7 +142,8 @@ function sized(plug: Record<string, number>, home: Record<string, number>): Mode
   };
   for (const [partId, values] of [["plug", plug], ["home", home]] as const) {
     run({ type: "place_part", partId, typeId: "sized", ...(partId === "plug" ? { partType } : {}), levelId: "L2", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: partId.toUpperCase() });
-    if (Object.keys(values).length) run({ type: "set_parameters", scope: "instance", id: partId, values });
+    // A saved model can hold a value its connectors can't be worked out from; an edit that sets one is refused.
+    if (Object.keys(values).length) m = change(m, partId, { values });
   }
   return m;
 }

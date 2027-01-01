@@ -1,5 +1,5 @@
 import { spaceOf } from "@permitzip/bim-kernel/spaces";
-import { isLiveElement, livePartType, roomOf, paramValue, resolveConnectors, elementsOfKind, type BimElement, type ModelState, type PartInstance, type PartTypeElement, type PartTypeDefinition, type ResolvedConnector, linkServing, linksFedFrom, occupiedPositions, serviceLinkName, type ServiceLink, type ServiceRole, typicalMultiplier, organizationOf, phaseCreatedOf } from "@permitzip/bim-kernel";
+import { isLiveElement, livePartType, roomOf, paramValue, resolveConnectors, elementsOfKind, type BimElement, type ModelState, type PartInstance, type PartTypeElement, type PartTypeDefinition, type ResolvedConnector, linkServing, linksFedFrom, occupiedPositions, serviceLinkName, type ServiceLink, type ServiceRole, typicalMultiplier, organizationOf, phaseCreatedOf, unlessFormulaFails } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { deviceSupplyLink } from "./host-supply";
@@ -105,8 +105,9 @@ export function connectorLoadVa(elements: Elements, part: PartInstance, connecto
 
 /** A missing parameter resolves geometrically to zero, but supplies no electrical rating. */
 export function recordedConnectorVa(def: PartTypeDefinition, part: PartInstance, c: ResolvedConnector): number | null {
-  if (typeof c.flow !== "number" || !Number.isFinite(c.flow) || c.flow < 0) return null;
-  if (c.flow > 0) return c.flow;
+  const stated = unlessFormulaFails(() => c.flow);
+  if (typeof stated !== "number" || !Number.isFinite(stated) || stated < 0) return null;
+  if (stated > 0) return stated;
   // An unfilled load parameter can also resolve to zero. Only count a zero recorded for this connector.
   const flow = def.connectors.find((x) => x.id === c.id)?.flow;
   return typeof flow === "object" && "param" in flow && (part.values[flow.param] ?? def.typeValues[flow.param]) === 0 ? 0 : null;

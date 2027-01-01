@@ -23,6 +23,7 @@ import {
   partToWorld,
   pushTo,
   resolveConnectors,
+  unlessFormulaFails,
   resolveTextStyle,
   resolveViewElement,
   serviceLinkName,
@@ -599,7 +600,8 @@ export function connectionPoint(model: ModelState, part: PartInstance, connector
   const type = livePartType(model.elements, part);
   if (!type) return part.position;
   const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connector);
-  return c ? partToWorld(part, { x: c.position[0], y: c.position[1] }) : part.position;
+  const at = unlessFormulaFails(() => c?.position);
+  return at ? partToWorld(part, { x: at[0], y: at[1] }) : part.position;
 }
 
 /** Where a line from `from` toward `to` leaves the symbol: the last crossing of its outline before `to`, else `from`. */

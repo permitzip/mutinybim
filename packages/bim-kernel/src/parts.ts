@@ -29,6 +29,7 @@ import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "./text-limits";
 import { clearanceZoneIssues, clearanceZonesSchema, partPositionIssues, partPositionsSchema } from "./part-model/clearance";
 import { INTAKE_KINDS, type IntakeKind } from "./part-model/intake-hood";
 import { mountedGeometry } from "./part-mount";
+import { connectorFormulaFailures, withConnectorFailures } from "./part-connector-failures";
 import { lyingCorners } from "./part-lying";
 import { signedPolygonArea } from "./placement/area-pieces";
 import { MIN_AREA_MM2, outlineProblem, unionRegion } from "./placement/outline-union";
@@ -455,6 +456,27 @@ export const connectorSchema = z.object({
 });
 export type PartConnector = z.infer<typeof connectorSchema>;
 
+type ConnectorDimField = { [K in keyof PartConnector]-?: Dim extends NonNullable<PartConnector[K]> ? K : never }[keyof PartConnector];
+
+/** The connector fields that hold one dimension each, in the schema's order, so a reader of all of them needs no list of its own. */
+const CONNECTOR_DIM_FIELDS = Object.entries(connectorSchema.shape).flatMap(([field, schema]) => (schema instanceof z.ZodOptional && schema.unwrap() === dimSchema ? [field as ConnectorDimField] : []));
+const CONNECTOR_SIZE_FIELDS: ReadonlySet<ConnectorDimField> = new Set<ConnectorDimField>(["width", "height", "diameter"]);
+
+/** The dimensions a connector gives besides its place. A `rating` is any that isn't a size: what passes through it. */
+function connectorDims(c: PartConnector): { readonly field: ConnectorDimField; readonly dim: Dim; readonly rating: boolean }[] {
+  return CONNECTOR_DIM_FIELDS.flatMap((field) => {
+    const dim = c[field];
+    return dim === undefined ? [] : [{ field, dim, rating: !CONNECTOR_SIZE_FIELDS.has(field) }];
+  });
+}
+
+/** The connector without its ratings, for a reader of its opening only. */
+export function connectorOpening(c: PartConnector): PartConnector {
+  const out = { ...c };
+  for (const { field, rating } of connectorDims(c)) if (rating) delete out[field];
+  return out;
+}
+
 /** A checked class mapping keeps the occurrence and type classifications separate, including an unset occurrence. */
 const partExportClassSchema = z.object({
   occurrence: z.string().min(1).max(80).nullable(),
@@ -742,6 +764,14 @@ function dimParams(d: Dim, out: Set<string>): void {
   }
 }
 
+function symbolDimensions(s: SymbolPrimitive): readonly Dim[] {
+  if (s.kind === "rect") return [...s.center, ...s.size];
+  if (s.kind === "circle" || s.kind === "arc") return [...s.center, s.radius];
+  if (s.kind === "line") return [...s.from, ...s.to];
+  if (s.kind === "polyline") return s.points.flat();
+  return s.at;
+}
+
 function drawingDimensions(def: PartTypeDefinition): Dim[] {
   const out: Dim[] = [];
   const each = (dims: readonly Dim[]) => out.push(...dims);
@@ -750,13 +780,7 @@ function drawingDimensions(def: PartTypeDefinition): Dim[] {
     else if (p.kind === "cylinder") each([...p.center, p.radius, p.height]);
     else each([...p.profile.flat(), p.z, p.height]);
   }
-  for (const s of def.symbol) {
-    if (s.kind === "rect") each([...s.center, ...s.size]);
-    else if (s.kind === "circle" || s.kind === "arc") each([...s.center, s.radius]);
-    else if (s.kind === "line") each([...s.from, ...s.to]);
-    else if (s.kind === "polyline") each(s.points.flat());
-    else each(s.at);
-  }
+  for (const s of def.symbol) each(symbolDimensions(s));
   return out;
 }
 
@@ -1394,7 +1418,7 @@ function primitiveGeometryIssue(def: PartTypeDefinition, values: Readonly<Record
   return null;
 }
 
-/** Validate parametric geometry, standing pose and travels at the values being written. */
+/** Validate parametric geometry, standing pose and travels at the values being written. The plan symbol and connectors are `partFormulaFailures`. */
 export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, units?: UnitSystem): string | null {
   // A formula can express a clearance between features whose individual solids are still valid.
   // Its declared bounds apply to the computed value, never to a caller-supplied override.
@@ -1692,13 +1716,18 @@ function numericParam(def: PartTypeDefinition, values: Readonly<Record<string, P
   if (typeof v === "number") return v;
   if (typeof v === "boolean") return v ? 1 : 0;
   const known = [...def.typeParams, ...def.instanceParams].some((p) => p.name === name);
-  throw new FormulaError(known ? (v === undefined ? `${name} has no value` : `${name} is text, not a number`) : `${name} is not a parameter`);
+  throw new FormulaError(known ? (v === undefined ? `${name} has no value` : `${name} is text, not a number`) : `${name} is not a parameter`, known && v === undefined);
 }
 
 export function resolveDim(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, d: Dim): number {
+  return dimensionValue(def, values, d, false);
+}
+
+/** Drawing dimensions retain their default. A connector rating needs a supplied number even for a plain parameter link. */
+function dimensionValue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, d: Dim, rating: boolean): number {
   if (typeof d === "number") return d;
   if ("formula" in d) return evaluateFormula(parseFormula(d.formula), (n) => numericParam(def, values, n));
-  const v = paramValue(def, values, d.param);
+  const v = rating ? numericParam(def, values, d.param) : paramValue(def, values, d.param);
   const n = typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : 0;
   return n * (d.scale ?? 1) + (d.add ?? 0);
 }
@@ -2332,33 +2361,157 @@ export function resolveSymbol(def: PartTypeDefinition, values: Readonly<Record<s
   return out;
 }
 
+/** The answer, or the formula's reason that there is none. */
+function formulaReason(work: () => unknown): FormulaError | null {
+  try {
+    work();
+    return null;
+  } catch (err) {
+    if (err instanceof FormulaError) return err;
+    throw err;
+  }
+}
+
+/**
+ * Each value of a connector that can't be worked out, its place and size first. A rating that
+ * only waits for a value nobody has given yet isn't one: equipment is placed before its loads are known.
+ */
+function failedConnectorValues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, connector: PartConnector): { readonly value: string; readonly reason: string }[] {
+  const [x, y, z] = connector.position;
+  const place = Object.entries({ x, y, z }).map(([field, dim]) => ({ field, dim, rating: false }));
+  return [...place, ...connectorDims(connector)].flatMap(({ field, dim, rating }) => {
+    const err = formulaReason(() => dimensionValue(def, values, dim, rating));
+    return err && !(err.unset && rating) ? [{ value: field, reason: err.message }] : [];
+  });
+}
+
+/** Each connector that can't be worked out at these values, and why. */
+export function partConnectorIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): { readonly connector: PartConnector; readonly reason: string }[] {
+  return def.connectors.flatMap((connector) => {
+    const [first] = failedConnectorValues(def, values, connector);
+    return first ? [{ connector, reason: first.reason }] : [];
+  });
+}
+
+export const connectorFormulaWords = (label: string, reason: string): string => `its connector "${label}" can't be worked out: ${reason}`;
+
+/** A refusal's words for a formula with no answer, naming the part and the connector when its reader said whose it is. */
+export function formulaRefusal({ part, connector, message }: FormulaError): string {
+  const what = connector === undefined ? `a formula can't be worked out: ${message}` : connectorFormulaWords(connector, message);
+  return part ? `${part.name}: with these values ${what}` : connector === undefined ? `A part's formula can't be worked out: ${message}` : `A part can't be used here: ${what}`;
+}
+
+/** One thing of a part that can't be worked out: `key` is the same for the same thing failing for the same reason, whatever its label says. */
+export interface PartFormulaFailure {
+  readonly key: string;
+  readonly words: string;
+}
+
+/** Each value of a part's plan symbol and connectors that can't be worked out at these values. */
+export function partFormulaFailures(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): PartFormulaFailure[] {
+  if (!symbolOrConnectorReadsFormula(def)) return [];
+  // A saved failure in one dimension must not excuse a new failure in another, even if both divide by zero.
+  const symbol: PartFormulaFailure[] = [];
+  for (const [line, s] of def.symbol.entries()) {
+    if (!symbolConditionMatches(s.when, def, values)) continue;
+    for (const [index, d] of symbolDimensions(s).entries()) {
+      if (typeof d === "number") continue;
+      const err = formulaReason(() => resolveDim(def, values, d));
+      if (err) symbol.push({ key: JSON.stringify(["symbol", line, index, err.message]), words: 'its plan symbol can\'t be worked out: ' + err.message });
+    }
+  }
+  return [
+    ...symbol,
+    ...def.connectors.flatMap((c) => failedConnectorValues(def, values, c).map(({ value, reason }) => ({ key: JSON.stringify([c.id, value, reason]), words: connectorFormulaWords(c.label, reason) }))),
+  ];
+}
+
+/** What of a part's plan symbol and connectors can't be worked out at these values, in plain words. */
+export function partFormulaIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): string[] {
+  return [...new Set(partFormulaFailures(def, values).map((f) => f.words))];
+}
+
+const formulaDims = new WeakMap<PartTypeDefinition, boolean>();
+
+/** Whether a type's plan symbol or a connector reads a formula, its own or a parameter's: only then can some values leave it with no answer. */
+export function symbolOrConnectorReadsFormula(def: PartTypeDefinition): boolean {
+  let reads = formulaDims.get(def);
+  if (reads === undefined) {
+    const dims = [...drawingDimensions({ ...def, geometry: [] }), ...def.connectors.flatMap((c) => [...c.position, ...connectorDims(c).map(({ dim }) => dim)])];
+    reads = dims.some((d) => typeof d !== "number" && ("formula" in d || paramNamed(def, d.param)?.formula !== undefined));
+    formulaDims.set(def, reads);
+  }
+  return reads;
+}
+
 /** Every connector with its sizes worked out, or the one named `only`, so another's formula with no value can't stop it. */
 export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, only?: string): ResolvedConnector[] {
-  const r = (d: Dim | undefined) => (d === undefined ? undefined : resolveDim(def, values, d));
-  return (only === undefined ? def.connectors : def.connectors.filter((c) => c.id === only)).map((c) => ({
+  return (only === undefined ? def.connectors : def.connectors.filter((c) => c.id === only)).map((c) => resolveConnector(def, values, c));
+}
+
+/** `resolveConnectors` for a reader that has no use for some of them: throws the first `FormulaError` of any of their values. */
+export function workedOutConnectors(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedConnector[] {
+  const all = resolveConnectors(def, values);
+  const failed = all.flatMap((c) => connectorFormulaFailures(c))[0];
+  if (failed) throw failed;
+  return all;
+}
+
+/**
+ * One of the type's connectors with its sizes worked out. A value whose formula has no answer throws its `FormulaError`
+ * when it is read, and not before: its service, its place and its size each stand without the others, and a flow nobody
+ * can work out yet is never read as zero.
+ */
+export function resolveConnector(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, c: PartConnector): ResolvedConnector {
+  try {
+    return connectorWith(c, (d, rating = false) => dimensionValue(def, values, d, rating));
+  } catch (err) {
+    if (!(err instanceof FormulaError)) throw err;
+  }
+  const out: ResolvedConnector = connectorWith(c, () => NaN);
+  const failed: FormulaError[] = [];
+  for (const { field, dim, rating } of [{ field: "position", dim: c.position, rating: false }, ...connectorDims(c)]) {
+    const found: PropertyDescriptor = { enumerable: true, configurable: true };
+    try {
+      found.value = Array.isArray(dim) ? dim.map((d) => resolveDim(def, values, d)) : dimensionValue(def, values, dim, rating);
+    } catch (err) {
+      if (!(err instanceof FormulaError)) throw err;
+      err.connector = c.label;
+      failed.push(err);
+      found.get = () => {
+        throw err;
+      };
+    }
+    Object.defineProperty(out, field, found);
+  }
+  return withConnectorFailures(out, failed);
+}
+
+function connectorWith(c: PartConnector, r: (d: Dim, rating?: boolean) => number): ResolvedConnector {
+  const dims: Partial<Record<ConnectorDimField, number>> = {};
+  for (const field of CONNECTOR_DIM_FIELDS) {
+    const d = c[field];
+    if (d !== undefined) dims[field] = r(d, !CONNECTOR_SIZE_FIELDS.has(field));
+  }
+  return {
     id: c.id,
     label: c.label,
     domain: c.domain,
     systemKind: c.systemKind,
-    position: [resolveDim(def, values, c.position[0]), resolveDim(def, values, c.position[1]), resolveDim(def, values, c.position[2])],
+    position: [r(c.position[0]), r(c.position[1]), r(c.position[2])],
     direction: c.direction,
     shape: c.shape,
-    ...(c.width !== undefined ? { width: r(c.width) } : {}),
-    ...(c.height !== undefined ? { height: r(c.height) } : {}),
-    ...(c.diameter !== undefined ? { diameter: r(c.diameter) } : {}),
-    ...(c.flow !== undefined ? { flow: r(c.flow) } : {}),
+    ...dims,
     ...(c.flowDirection !== undefined ? { flowDirection: c.flowDirection } : {}),
-    ...(c.voltage !== undefined ? { voltage: r(c.voltage) } : {}),
     ...(c.poles !== undefined ? { poles: c.poles } : {}),
     ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
     ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
-    ...(c.motorHp !== undefined ? { motorHp: r(c.motorHp) } : {}),
     ...(c.role !== undefined ? { role: c.role } : {}),
     ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),
     ...(c.intake !== undefined ? { intake: c.intake } : {}),
     ...(c.values !== undefined ? { values: c.values } : {}),
     ...(c.endType !== undefined ? { endType: c.endType } : {}),
-  }));
+  };
 }
 
 export interface LocalBox {
