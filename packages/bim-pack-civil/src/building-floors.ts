@@ -630,8 +630,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
   const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
   if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? { reach: toCarry(w), at: [w.a, w.b], fits: (stored) => mayCarry(w, stored) } : {}));
-  // A level floor can carry any wall round it, so only a slope needs these.
-  if (lost.some(({ top }) => top.mayRise)) uses.push(...readOr(() => enclosedUses(elements, walls), []));
+  // Walls round a floor show a use though none of them runs over it.
+  if (lost.length > 0) uses.push(...readOr(() => enclosedUses(elements, walls), []));
   /** True when a damaged slab can be in use by `use`, reach something else, and have its top from `fromMm` to where `fits` ends. */
   const canStand = ({ slab, top }: { readonly slab: Slab; readonly top: DamagedTop }, use: Use, reach: Reach, fromMm: number, fits: (topMm: number) => boolean): boolean => {
     if (use.fits?.(slab.outline) === false) return false;

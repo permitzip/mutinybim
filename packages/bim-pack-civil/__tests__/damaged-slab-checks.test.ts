@@ -735,6 +735,20 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot, false).found).toBe("FAR");
     expect(outcome(store(lot, "topping", (el) => ({ outline: el.outline.map((p, i) => (i === 2 ? {} : p)) })), false).found).toMatch(/^FAR, (totals, )?unread$/);
   });
+  it("counts no deck or landing as proof beside a slab that only the walls round it show in use, when it lost a corner", () => {
+    const bay = [[0, 0], [5_000, 0], [5_000, 5_000], [2_700, 5_000], [2_700, 6_000], [2_300, 6_000], [2_300, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const walls = box([0, 0], [5_000, 5_000]).map((p, i, ring) => wall(`w-${i}`, p, ring[(i + 1) % 4] ?? p, 3_500));
+    const lot = (...more: Command[]) => bothStoredAs(roomy(smallLot(LOW, ...more), 0.1), "low", bay);
+    const without = (model: ModelState) => bothStoredAs(model, "low", bay.map((p, i) => (i === 4 ? {} : p)));
+    const deck = [slab("deck", [0, 5_500], [10_000, 9_500], { levelId: "L2" }), slab("wing", [15_000, 0], [19_000, 4_000])];
+    const landing = [slab("landing", [3_500, 6_200], [5_500, 8_200]), zone("ease", SITE_LAYOUT_CLASS.easement, [4_000, 7_500], [5_000, 8_000])];
+    for (const more of [deck, landing]) {
+      expect(outcome(lot(...walls, ...more)).found).toBe("");
+      expect(outcome(without(lot(...walls, ...more))).found).toBe("totals, unread");
+      // With no walls nothing is in use, so each is a building of its own.
+      expect(outcome(without(lot(...more))).found).toMatch(more === deck ? /^FAR/ : /^easement/);
+    }
+  });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });
