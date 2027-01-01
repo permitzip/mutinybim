@@ -294,8 +294,17 @@ function limitsOf(stored: unknown): Limits | undefined {
   return { left, side: [before, after], lines: corners.length === 4 && square && hasCoordinates(across) ? [beyond, line(across, before), line(after, across)] : [beyond] };
 }
 
+/** The least area a slab that lost one corner can have had, mm². Zero when that isn't known. */
+function leastAreaOf(stored: readonly unknown[]): number {
+  const limits = limitsOf(stored);
+  if (!limits) return 0;
+  // With square corners and more than four sides, it may have been an inside corner. That takes at most a square triangle away.
+  const [a, b] = limits.side, inside = stored.length > 4 ? ((a.x - b.x) ** 2 + (a.y - b.y) ** 2) / 4 : 0;
+  return Math.max(0, areaOf(limits.left.pieces) - inside - areaNoise(limits.left.outline));
+}
+
 /** How far off a measured area can be from rounding: products of large coordinates lose their last digits. */
-const areaNoise = (outline: readonly Vec2[]): number => 8 * Number.EPSILON * Math.max(0, ...outline.map((p) => (Math.abs(p.x) + Math.abs(p.y)) ** 2));
+export const areaNoise = (outline: readonly Vec2[]): number => 8 * Number.EPSILON * Math.max(0, ...outline.map((p) => (Math.abs(p.x) + Math.abs(p.y)) ** 2));
 
 /** Further than any site reaches from one of its corners, mm. */
 const FAR_MM = 1e8;
@@ -407,6 +416,8 @@ export interface BuildingSlabs {
   readonly pads: readonly Slab[];
   /** Slabs in `floors` that may be a roof deck or a pad, and pads that may be a roof deck or a floor, because of a damaged record near them. */
   readonly inDoubt?: readonly FloorInDoubt[];
+  /** Damaged slabs that are floors wherever their lost corner was, and the least area each can have had, mm². */
+  readonly leastMm2?: ReadonlyMap<Slab, number>;
 }
 
 /** What `read` gives, or `otherwise` when a damaged record can't be read at all. */
@@ -884,6 +895,13 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
       ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
     ];
   };
+  /** The least area `s` can have had, if it is a floor however large it was: nothing is low enough to make it a roof deck, or large enough to make it a pad. */
+  const leastFloor = (s: Floor): number => {
+    const areaMm2 = s.damaged && !slopeOf(s.slab) ? leastAreaOf(s.slab.outline) : 0;
+    const others = slabs.filter((o) => o !== s);
+    return shapeless.length > 0 || others.some((o) => o.topMm < s.topMm - FLOOR_STEP_MM + SAME_HEIGHT_MM || (o.damaged && slopeOf(o.slab))
+      || (Math.abs(o.topMm - s.topMm) <= FLOOR_STEP_MM + SAME_HEIGHT_MM && (o.damaged || areaMm2 <= o.areaMm2 * PAD_SHARE + areaNoise(o.outline)))) ? 0 : areaMm2;
+  };
   const hidden = lost.length > 0 || overhead.length > 0 || uses.some((use) => use.damaged);
 
   const floors: Slab[] = [];
@@ -908,5 +926,6 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
       if (floor.length > 0) inDoubt.push({ slab: s.slab, maybe: "floor", because: [...new Set(floor)] });
     }
   }
-  return { floors, pads, inDoubt };
+  const leastMm2 = new Map(inDoubt.length > 0 ? slabs.flatMap((s) => { const areaMm2 = leastFloor(s); return areaMm2 > 0 ? [[s.slab, areaMm2] as const] : []; }) : []);
+  return { floors, pads, inDoubt, leastMm2 };
 }
