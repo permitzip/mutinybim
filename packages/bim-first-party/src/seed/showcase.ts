@@ -448,7 +448,7 @@ import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
 import { showcaseFullInkElement } from "./showcase-full-ink-element";
 import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
-import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
+import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetCasesSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -540,6 +540,7 @@ import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcas
 import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
+import { showcaseShearPlateMembers, showcaseShearPlateSheet } from "./showcase-shear-plate-fabrication";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
@@ -5143,7 +5144,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, check companyStatus for voluntary transfers. Use recoveryStatus for older models shared for editing at creation. A second owner must approve recovery within seven days. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, use ownerSettings for primary contact and recovery policy. Check recoveryStatus on legacy projects. With canRecover, recoverCompany moves the model on approval. For two owners use requestRecovery. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -10126,6 +10127,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamEndStretchMembers());
   m = runCmds(m, showcaseBeamEndStretch(m));
   m = runCmds(m, showcaseBeamEndStretchSheet(m));
+  // S-545: the steel a shear plate fabrication export reads (structural.exportShearPlateFabrication). Its files are not drawn here.
+  m = runCmds(m, showcaseShearPlateMembers());
+  m = runCmds(m, showcaseShearPlateSheet(m));
   // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
   m = runCmds(m, showcaseMemberMoveCopy());
   m = runCmds(m, showcaseMemberMoveCopySheet());
@@ -11569,6 +11573,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseReviewerMarkers(m, "tee")]);
   m = runCmds(m, [showcaseReviewerMarkers(m, "supply")]);
   m = runCmds(m, showcaseReviewerSheet(m));
+  m = runCmds(m, showcaseWetCasesSheet());
   m = runCmds(m, showcaseWetNetwork("fp607"));
   m = runCmds(m, showcaseWetSheet(m, "fp607"));
   m = runCmds(m, showcaseWetNetwork("fp609"));

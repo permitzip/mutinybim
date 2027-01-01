@@ -6109,7 +6109,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             </div>
           )}
           </RoutePinProvider>
-          {phase && !loadError && !showDrawing && !scheduleGridOpen && open.kind !== 'hub' && open.kind !== 'pdf' && !(model !== null && loadingReferenceIds.size > 0) && (
+          {phase && !loadError && canvasVisible && !(model !== null && loadingReferenceIds.size > 0) && (
             <div
               className={
                 presentation === 'standalone'
@@ -6140,7 +6140,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               </Alert>
             </div>
           )}
-          {!loadError && viewerError && !showDrawing && !scheduleGridOpen && (
+          {!loadError && viewerError && canvasVisible && (
             <div className="absolute inset-x-4 top-4 z-10 max-w-lg" data-testid="viewer-webgl-unavailable">
               <Alert>
                 <AlertTitle>3D view temporarily unavailable (WebGL)</AlertTitle>

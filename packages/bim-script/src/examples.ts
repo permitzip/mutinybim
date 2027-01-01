@@ -379,6 +379,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "duct-flat-patterns", title: "Duct flat patterns for the sheet metal shop: cut list and DXF",
     builds: "Draws a 24x12 supply duct that drops to 16x12, with a tap on it. Lays it flat with mechanical.ductCutList from the shop's own gauge, joint length, seam and connector sizes: a blank for each full joint, the short joint and the sides of the transition, with bend lines, area and weight. Reports the joint with the tap's opening and the tap itself, which it doesn't lay out. Keeps the list with mechanical.saveDuctCutList, puts it on a sheet, and exports a ZIP with a true-size DXF for each mark and the cut list with mechanical.exportDuctBlanks.",
     topics: ["fabrication", "sheet metal", "flat pattern", "unfold", "duct blank", "cut list", "DXF", "plasma", "nesting", "MAJ", "CAMduct", "shop drawing", "LOD 400", "gauge", "weight", "transition", "seam", "Pittsburgh", "TDC", "mechanical.ductCutList", "mechanical.saveDuctCutList", "mechanical.exportDuctBlanks", "M-407"] },
+  { name: "shear-plate-fabrication", title: "Steel beam with shear plates: drawings, NC1 files and lists, not for fabrication",
+    builds: "Models a W18X35 beam between two W10X33 columns, then writes experimental shop files for the beam and its two single plates with structural.exportShearPlateFabrication: a PDF and an NC1 file each, material and bolt lists and a validation report in one ZIP. The connection sizes are made up for the example and were not designed. Marks are provisional.",
+    topics: ["steel", "fabrication", "shop drawing", "shear tab", "shear plate", "single plate", "simple connection", "NC1", "DSTV", "CNC", "beam line", "bolt list", "material list", "structural.exportShearPlateFabrication"] },
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
@@ -1992,8 +1995,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, request or decide legacy company recovery, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "company ownership", "legacy company recovery", "request recovery", "approve recovery", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
+    builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "company ownership", "legacy company recovery", "owner settings", "primary owner", "direct company recovery", "request recovery", "approve recovery", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -3344,6 +3347,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Live wet-study schedules",
     builds: "Places three live sprinkler schedules on synthetic FP-606. Change an outlet rating and compare the outlet, minimum and fitting rows. Rerun plumbing.wetTree for the saved model receipt.",
     topics: ["fp_balanced_study", "fp_loss_detail", "fp_minimum_demand", "wet study forms", "FP-606"],
+  },
+  {
+    name: "fp-compare-cases",
+    title: "What a higher sprinkler minimum does to a wet tree",
+    builds: "Solves a synthetic wet tree with other minimum pressures on unsaved copies, reports the change in entry pressure, flow and supply margin, and places the live one-psi-higher schedule on FP-615.",
+    topics: ["plumbing.compareWetCases", "compare cases", "scenario", "sensitivity", "FP-615", "wet sprinkler"],
   },
   {
     name: "fp-supply-study",
@@ -4822,8 +4831,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "unit-operating-model",
     title: "How a two-stage rooftop unit runs, with what is missing and what disagrees",
-    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
-    topics: ["operating model", "operating modes", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
+    builds: "A synthetic two-stage rooftop unit with subcooling, hot gas reheat, an economizer and electric heat, its published capacity table and a sequence of operation. It supplies 1,800 cfm in heating and 1,900 cfm in high cooling. Reads its operating model (thermal.unitOperatingModel): each mode with airflows and capacity, and each control setting with where it came from. One time is left out and one humidity setpoint disagrees on purpose; both are reported, then set right by a script edit. Sheet BA-107 prints the modes and settings live.",
+    topics: ["operating model", "operating modes", "heating supply airflow", "heating fan speed", "rooftop unit", "two-stage", "stage-up delay", "minimum run time", "thermostat differential", "humidity setpoint", "hot gas reheat", "subcooling", "economizer high limit", "night setpoint", "sequence of operation", "EnergyPlus", "unitOperatingModel", "BA-107", "BA-206"],
   },
   {
     name: "published-cooling-tables",

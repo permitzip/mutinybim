@@ -131,7 +131,8 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
          sqlite.prepare("SELECT 1 FROM model_creations WHERE company_custodian IS NOT NULL LIMIT 1").get())) {
       throw new Error("This importer cannot preserve company ownership. Nothing has been copied.");
     }
-    if (["organization_co_owners", "company_model_recoveries"].some(table =>
+    if (["organization_co_owners", "company_model_recoveries", "organization_owner_settings",
+      "organization_owner_events", "organization_owner_recovery_access", "company_owner_recoveries"].some(table =>
       sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table) &&
       sqlite.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) {
       throw new Error("This importer cannot preserve company co-owners or recovery history. Nothing has been copied.");
