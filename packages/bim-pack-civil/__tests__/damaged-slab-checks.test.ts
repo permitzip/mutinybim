@@ -478,8 +478,23 @@ it.each<[string, () => ModelState]>([
   ["a wall stands on the upper slab", () => damagedAs(smallLot(FLOOR, slab("above", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), wall("w", { x: 1_000, y: 2_000 }, { x: 9_000, y: 2_000 }, 3_000, 4_000)), "floor", "two corners")],
   ["the room below isn't at the damaged slab's height", () => damagedAs(smallLot(slab("low", [0, 0], [5_000, 5_000], { offsetMm: -4_000 }), ABOVE, slab("wing", [12_000, 0], [22_000, 5_000]), room("rm", [13_000, 1_000], [21_000, 4_000])), "low", "one corner lost")],
   ["only a slab too small to count may be a roof", () => damagedAs(smallLot(LOW, slab("wing", [12_000, 0], [22_000, 5_000]), slab("bit", [2_000, 1_000], [2_250, 1_250], { offsetMm: 4_000 })), "low", "one corner lost")],
+  ["the raised slab is too small to ever be a roof", () => damagedAs(smallLot(FLOOR, slab("bit", [2_000, 1_000], [2_310, 1_310], { offsetMm: 4_000 }), slab("wing", [12_000, 0], [22_000, 5_000])), "floor", "an empty list")],
+  ["the damaged slab's level is gone and nothing shows a use", () => store(damagedAs(smallLot(FLOOR, slab("other", [12_000, 0], [22_000, 5_000])), "other", "an empty list"), "other", (el) => ({ partition: undefined, placement: { ...el.placement, levelId: "gone" } }))],
+  ["a space can't be read and the damaged slab is at the same height", () => withBounds(damagedAs(smallLot(FLOOR, slab("other", [12_000, 0], [22_000, 5_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([12_000, 0], [15_000, 3_000]) }] } as Command), "other", "an empty list"), "sp", null as never)],
 ])("keeps what the floors break when %s", (_, make) => {
   expect(outcome(make(), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
+});
+
+it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no floor area limit when the slab below slopes, is in use and has %s", (how) => {
+  const sound = store(smallLot(slab("low", [0, 0], [5_000, 5_000], { offsetMm: -1_100 }), room("rm", [500, 500], [4_500, 4_500]), slab("deck", [4_000, 4_000], [14_000, 9_000], { levelId: "L2" }), slab("wing", [15_000, 0], [16_000, 1_000])), "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise: 0.1 } } }));
+  const { lot: parcel } = sound.elements;
+  if (parcel?.kind !== "zone") throw new Error("Missing parcel");
+  const roomy: ModelState = { ...sound, elements: { ...sound.elements, lot: { ...parcel, values: { ...parcel.values, [SITE_LAYOUT_PARAM.maxFar]: 0.07 } } } };
+  expect(areas(roomy).floor).toBe(26);
+  expect(outcome(roomy, false).found).not.toContain("FAR");
+  const damaged = how === "one corner lost" ? bothStoredAs(roomy, "low", box([0, 0], [5_000, 5_000]).map((p, i) => (i === 2 ? null : p))) : damagedAs(roomy, "low", how);
+  expect(areas(damaged).floor).toBe(51);
+  expect(outcome(damaged, false).found).not.toContain("FAR");
 });
 
 it("keeps the footprint failures when only an upper slab may be a roof", () => {
