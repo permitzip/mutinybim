@@ -41,7 +41,7 @@ const WALL_STEP_MM = 300;
 /** A pad lies within this of the floor it serves, mm. */
 const PAD_REACH_MM = 1000;
 /** A pad is at most this share of the floor it serves. A bigger slab could be a wing with no walls yet. */
-const PAD_SHARE = 0.25;
+export const PAD_SHARE = 0.25;
 /** A wall's centreline this close to a slab's edge is on the edge, mm. */
 const EDGE_MM = 25;
 
@@ -120,6 +120,13 @@ function overlaps(a: Shape, b: Shape): boolean {
     if (shared > MIN_OVERLAP_MM2) return true;
   }
   return false;
+}
+
+/** True when a room over `inner` is over `outer` too. */
+function isInside(inner: Shape, outer: Shape): boolean {
+  let shared = 0;
+  for (const p of inner.pieces) for (const q of outer.pieces) shared += Math.abs(convexIntersectionArea(p, q));
+  return shared >= inner.areaMm2 - MIN_OVERLAP_MM2;
 }
 
 /** Where a wall's centreline is checked against a slab. */
@@ -428,7 +435,9 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     // With fewer than three sound corners there is no middle to look from.
     if (s.outline.length < 3) continue;
     const inUse = rooms.filter((r) => near(r.floorMm, s.topMm) && overlaps(s, r));
-    if (inUse.some((r) => !r.damaged) || standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing)) used.add(s);
+    const walled = (): boolean => standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing);
+    // Beside a damaged room, a wall that can't be read shows no use. It mustn't stop the calculation.
+    if (inUse.some((r) => !r.damaged) || (inUse.length > 0 ? readOr(walled, false) : walled())) used.add(s);
     else if (inUse.length > 0) {
       used.add(s);
       maybeUsed.set(s, inUse.flatMap((r) => r.damaged ?? []));
@@ -446,9 +455,11 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const topMm = Math.max(lowestMm, use.fromMm, fromMm);
     return fits(topMm) && topMm <= use.toMm && (top.mayRise || topMm === lowestMm);
   };
-  /** The damaged rooms and spaces that may show a use of a slab nothing else shows in use. */
-  const mayUse = (o: Floor): (Room | Space)[] => o.damaged || used.has(o) ? []
-    : uses.flatMap((use) => (use.damaged && o.topMm >= use.fromMm && o.topMm <= use.toMm ? [use.damaged] : []));
+  /** True when every height `use` can have is near this top. */
+  const isNearAll = (use: Use, topMm: number): boolean => topMm >= use.fromMm && topMm <= use.toMm && use.toMm - use.fromMm <= 2 * FLOOR_STEP_MM;
+  /** The damaged rooms and spaces that may show a use of a slab nothing else shows in use, and not of `over`, a slab covering all of it. */
+  const mayUse = (o: Floor, over?: Floor): (Room | Space)[] => o.damaged || used.has(o) ? []
+    : uses.flatMap((use) => (use.damaged && o.topMm >= use.fromMm && o.topMm <= use.toMm && !(over && isNearAll(use, over.topMm)) ? [use.damaged] : []));
   const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt(model, middleOf(s), s.topMm, accept) !== null;
   /** A roof deck, if nothing shows that `s` itself is in use. */
   const isRoof = (s: Floor): boolean => {
@@ -465,7 +476,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const below = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
     const because = [
       ...lost.filter(({ top }) => raised ? below(top.lowestMm(deck)) : uses.some((use) => canStand(top, use, deck, -Infinity, below))).map((o) => o.slab),
-      ...slabs.filter((o) => below(o.topMm) && overlaps(s, o)).flatMap(mayUse),
+      ...slabs.filter((o) => below(o.topMm) && overlaps(s, o)).flatMap((o) => mayUse(o, isInside(o, s) ? s : undefined)),
     ];
     if (raised || !readOr(() => coveredBy(s, isLiveElement), false)) return because;
     // A damaged slab above it may not have covered it.
@@ -478,7 +489,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const edge = toNeighbour(s.outline);
     return [
       ...lost.filter(({ slab, top }) => uses.some((use) => (besideBox(s.outline, withSoundCorners(slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(top, use, edge, s.topMm - FLOOR_STEP_MM, (topMm) => topMm <= s.topMm + FLOOR_STEP_MM))).map((o) => o.slab),
-      ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap(mayUse),
+      ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o)),
     ];
   };
   const hidden = lost.length > 0 || uses.some((use) => use.damaged);

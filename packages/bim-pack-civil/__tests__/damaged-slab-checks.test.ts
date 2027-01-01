@@ -649,6 +649,28 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound, false).found).toBe("");
     expect(outcome(bothStoredAs(sound, "canopy", ell.map((p, i) => (i === 3 ? {} : p))), false).found).not.toContain("FAR");
   });
+  it("counts no ring of door pads as proof when together they outweigh the slab they serve, and still fails on fewer", () => {
+    const pads = ([[0, -2_200], [2_000, -2_200], [4_200, 0], [4_200, 2_000], [0, 4_200], [2_000, 4_200]] as const).map(([x, y], i) => slab(`pad-${i}`, [x, y], [x + 2_000, y + 2_000]));
+    const lot = (count: number, maxFar: number) => roomy(smallLot(slab("low", [0, 0], [4_000, 4_000]), room("rm", [500, 500], [3_500, 3_500]), ...pads.slice(0, count)), maxFar);
+    expect(outcome(lot(6, 0.05)).found).toBe("");
+    for (const how of every) {
+      expect(outcome(damagedAs(lot(6, 0.05), "low", how)).found).toBe("totals, unread");
+      // Four pads are no larger than the slab, so the whole building breaks this limit too.
+      expect(outcome(damagedAs(lot(4, 0.03), "low", how)).found).toMatch(/^FAR, (totals, )?unread$/);
+    }
+  });
+  it("still fails when a damaged room can't be over the slab below without being over the one above", () => {
+    const lot = (shift: number) => roomy(smallLot(slab("pit", [0, 0], [4_000, 4_000], { offsetMm: -800 }), slab("platform", [shift, 0], [5_000 + shift, 5_000], { offsetMm: 800 }), room("rm", [500, 500], [3_500, 3_500])), 0.05);
+    const damaged = (shift: number) => outcome(roomStored(lot(shift), "rm", { outline: box([500, 500], [3_500, 3_500]).slice(0, 2) }), false).found;
+    expect(damaged(0)).toBe("FAR");
+    expect(damaged(2_000)).toBe("totals");
+  });
+  it("doesn't stop at a wall with no start beside a damaged room", () => {
+    const lot = roomy(smallLot(slab("low", [0, 0], [4_000, 4_000]), slab("deck", [0, 0], [5_000, 5_000], { levelId: "L2" }), room("rm", [500, 500], [3_500, 3_500]), wall("w", { x: 0, y: 0 }, { x: 4_000, y: 0 }, 3_500)));
+    const damaged = roomStored(roomStored(lot, "rm", { outline: box([500, 500], [3_500, 3_500]).map((p, i) => (i === 3 ? null : p)) }), "w", { start: null });
+    expect(areas(damaged)).toMatchObject({ floor: 16, pass: true });
+    expect(floorLabel(damaged)).toBe("172 SF GFA");
+  });
   it("still fails over a damaged slab when the only room was never drawn", () => {
     const model = roomStored(roomy(smallLot(LOW, ABOVE, slab("wing", [12_000, 0], [13_000, 1_000]), room("rm", [0, 0], [1_000, 1_000])), 0.06), "rm", { outline: [], areaSqM: 0 });
     expect(outcome(damagedAs(model, "low", "two corners"), false).found).toBe("FAR, unread");

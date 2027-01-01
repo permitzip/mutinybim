@@ -17,7 +17,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline } from "./building-floors";
+import { buildingSlabs, hasCoordinates, isSiteSlab, isWholeOutline, PAD_SHARE } from "./building-floors";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
@@ -554,9 +554,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const totalGfaSqFt = allSlabSqFt > 0 ? allSlabSqFt : roomAllSqFt;
 
   const doubtful = inDoubt.filter(({ slab }) => counted.has(slab));
-  // A damaged slab is at least four times its pad and would count itself, unless it belongs to a massing study.
+  const padAreas = (cause: BimElement): number[] => doubtful.flatMap(({ slab, maybe, because }) => (maybe === "pad" && because.some((el) => el === cause) ? [measuredAreaSqFt(slab.outline) ?? 0] : []));
+  // A damaged slab counts itself and is at least four times each of its pads, so they only add area if they are more than that together.
+  const padsOutweigh = (cause: BimElement): boolean => padAreas(cause).some((largest, _, all) => all.reduce((sum, area) => (area <= largest ? sum + area : sum), 0) > largest / PAD_SHARE);
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
-  const mayDropArea = doubtful.some(({ maybe, because }) => maybe === "roof" || because.some((el) => el.kind !== "slab" || inMassingStudy(model.elements, el)));
+  const mayDropArea = doubtful.some(({ maybe, because }) => maybe === "roof" || because.some((el) => el.kind !== "slab" || inMassingStudy(model.elements, el) || padsOutweigh(el)));
   return {
     floorsWithinParcel: floorsWithinParcel && !missingFloor,
     footprintWithinParcel: footprintWithinParcel && !missingFootprint,
