@@ -80,7 +80,7 @@ const DATA: Readonly<Record<string, PartSection["params"]>> = { cooling_coil: { 
 const RECT = { width: 24 * IN, height: 8 * IN };
 const port = (id: string, label: string, systemKind: Connector["systemKind"], x: number, flowDirection: "in" | "out"): Connector => ({ ...below(id, label, systemKind, x, flowDirection), shape: "rect", ...RECT, widthAxis: [1, 0, 0] });
 
-const ROOFTOP_BODY = definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], { supply_cfm: ["Supply airflow", 1600], outdoor_cfm: ["Outdoor airflow", 500] }, [], [
+const ROOFTOP_BODY = definition("Electric heat, hot gas reheat", "Rooftop unit", [96, 60, 42], { supply_cfm: ["Supply airflow", 1600], outdoor_cfm: ["Outdoor airflow", 500], low_fan_outdoor_cfm: ["Outdoor airflow, low fan", 500] }, [], [
   port("return", "Return", "return_air", -24, "in"), port("supply", "Supply", "supply_air", 24, "out"),
   { ...signal("bas", "Room sensor and network", [-48 * IN, 0, 24 * IN], [-1, 0, 0]), role: "load", flowDirection: "in" },
 ]);
@@ -93,6 +93,7 @@ const HIGH_LIMIT_CONTROL = { name: ENERGY_CODE_PARAMS.economizerHighLimit, label
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...ROOFTOP_BODY,
   curves: CAPACITY.curves,
+  instanceParams: [...ROOFTOP_BODY.instanceParams, { name: "dehumidification_priority", label: "First call served", kind: "choice", choices: ["economizer", "humidity"], default: "economizer" }],
   typeParams: [...ROOFTOP_BODY.typeParams, ...CAPACITY.params, { name: DEHUMIDIFICATION_SETPOINT_PARAM, label: "Dehumidification setpoint, room RH", kind: "number", unit: "%", min: 1, max: 99 }, HIGH_LIMIT_CONTROL],
   typeValues: { ...ROOFTOP_BODY.typeValues, ...CAPACITY.values, [DEHUMIDIFICATION_SETPOINT_PARAM]: HUMIDITY_SETPOINT_PCT, [HIGH_LIMIT_CONTROL.name]: "fixed_enthalpy_fixed_dry_bulb" },
   sectionLinks: AIR_LINKS,

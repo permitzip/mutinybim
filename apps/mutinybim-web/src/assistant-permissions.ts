@@ -41,6 +41,11 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
     case "status":
     case "inbox":
     case "outgoing":
+    case "companyStatus":
+    case "adoptCompany":
+    case "personalShare":
+    case "offerCompany":
+    case "companyShare":
     case "forkRequests":
     case "forkStatus":
     case "invite":
@@ -60,7 +65,10 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
       if (request.portfolio) required.push("portfolio");
       return required;
     }
-    case "create": return request.grant ? ["create", request.grant] : ["create"];
+    case "create":
+      // Standing private creation never confers a company ownership transfer.
+      if (request.ownership === "company" || (!request.ownership && !request.organization)) return [];
+      return request.grant ? ["create", request.grant] : ["create"];
     case "share":
       if (request.grant === "none") return [request.previous === "edit" ? "removeEdit" : "unshare"];
       return request.previous === "edit" && request.grant === "view" ? ["removeEdit", "view"] : [request.grant];

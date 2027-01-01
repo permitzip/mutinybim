@@ -3,6 +3,19 @@
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
+// Run status on "new" to see the first 100 modelAccess.companyModels.
+// Before creating, check the default. With no options the host chooses your
+// only company, asks you to choose among several, or uses personal if none.
+// Use ownership "company" and the company UUID to choose a company explicitly.
+// A personal model can be shared by setting organization and grant together.
+// Read companyStatus on Main before adopting a personal model into an eligible
+// company or changing access. Only the owning organization’s owner and admins
+// manage company models. Use companyShare for a partner company and
+// personalShare with recipientId and grantId for an existing direct share.
+// After accepting a direct share, a partner owner or admin can use offerCompany.
+// Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
+// Use that grantId, the eligible organization ID and active true to offer it.
+// Use active false to withdraw. Existing access stays until companyShare changes it.
 // Run forkStatus on the original Main. To ask for an independent copy, set
 // action to requestFork with modelAccess.grantId and the current revision.
 // Use forkRequests with modelId "new" for your incoming and outgoing requests.
@@ -28,7 +41,12 @@ export default defineScript({
       choices: [
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
-        { value: "share", label: "Change or remove company access" },
+        { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
+        { value: "adoptCompany", label: "Move my personal model to a company" },
+        { value: "share", label: "Share a personal model with a company" },
+        { value: "offerCompany", label: "Offer or withdraw my company as a sharing target" },
+        { value: "companyShare", label: "Manage access for a partner company" },
+        { value: "personalShare", label: "Change or remove an existing direct share" },
         { value: "invite", label: "Invite one person to this model" },
         { value: "outgoing", label: "Check invitations sent for this model" },
         { value: "cancelInvite", label: "Cancel a pending invitation" },
@@ -58,12 +76,21 @@ export default defineScript({
     },
     requestId: { type: "text", label: "Pending request UUID, or a fresh UUID for a new copy or model", default: "", maxLength: 36 },
     revision: { type: "number", label: "Main, request or permission revision from forkStatus", default: -1 },
-    recipientId: { type: "text", label: "Recipient ID from forkStatus", default: "", maxLength: 120 },
-    grantId: { type: "text", label: "Direct share ID from forkStatus", default: "", maxLength: 120 },
+    recipientId: { type: "text", label: "Recipient ID from companyStatus or forkStatus", default: "", maxLength: 120 },
+    grantId: { type: "text", label: "Direct share ID from companyStatus or forkStatus", default: "", maxLength: 120 },
     permissionId: { type: "text", label: "Fork permission UUID for a recipient copy or stop", default: "", maxLength: 36 },
     name: { type: "text", label: "New model name", default: "Sample building", maxLength: 120 },
     sample: { type: "boolean", label: "Start with a sample building", default: false },
-    organization: { type: "text", label: "Company UUID from status", default: "", maxLength: 36 },
+    ownership: {
+      type: "choice", label: "New model owner", default: "automatic",
+      choices: [
+        { value: "automatic", label: "Use account default" },
+        { value: "personal", label: "Personal" },
+        { value: "company", label: "Company" },
+      ],
+    },
+    active: { type: "boolean", label: "Offer my company (turn off to withdraw the offer)", default: true },
+    organization: { type: "text", label: "Company UUID from status or companyStatus", default: "", maxLength: 36 },
     previous: {
       type: "choice", label: "Current access from status", default: "none",
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
@@ -74,16 +101,25 @@ export default defineScript({
     },
   },
   run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer }) {
+    email, role, invitationId, answer, ownership, active }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
-      if (organization && grant === "none") throw new Error("Choose view or edit to share with this company.");
+      if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
-        ...(grant === "none" ? {} : { organization, grant }),
+        ...(ownership === "automatic" ? {} : { ownership }),
+        ...(organization ? { organization } : {}),
+        ...(grant === "none" ? {} : { grant }),
       }, modelId));
-    } else if (action === "share") {
+    } else if (action === "adoptCompany") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization }, modelId));
+    } else if (action === "offerCompany") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, grantId, active }, modelId));
+    } else if (action === "personalShare") {
+      if (previous !== "view" && previous !== "edit") throw new Error("Check current direct access.");
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, previous, grant }, modelId));
+    } else if (action === "share" || action === "companyShare") {
       if (previous !== "none" && previous !== "view" && previous !== "edit") throw new Error("Check current access.");
       ctx.report(label, branches.modelAccess(ctx, { action, organization, previous, grant }, modelId));
     } else if (action === "invite") {
@@ -94,7 +130,7 @@ export default defineScript({
     } else if (action === "answerInvite") {
       if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
       ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
-    } else if (action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
+    } else if (action === "companyStatus" || action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
       ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
     } else if (action === "requestFork") {
       ctx.report(label, branches.modelAccess(ctx, { action, grantId, revision }, modelId));
