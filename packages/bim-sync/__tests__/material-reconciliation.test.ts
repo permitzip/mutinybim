@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
-  layerSetIn, materialIn, planReconciliation, projectLayerSets, projectMaterials,
+  layerSetIn, materialIn, planReconciliation, planReconciliationSelection, projectLayerSets, projectMaterials,
   type MergeApprovalRecord, type ReconcileChoice,
 } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -37,6 +37,7 @@ test("a native material, layer set and hosted opening survive a reviewed branch 
   design.ok({ type: "save_catalog_entry", entry: assembly });
   const main = design.head;
   const plan = planReconciliation(main, source.head, choices);
+  expect(planReconciliationSelection(main, source.head, { choices: [{ id: "door", action: "adopt" }], includeDependencies: true })).toEqual(plan);
   expect(plan.missing).toEqual([]);
   expect(plan.problems).toEqual([]);
   expect(plan.rows.find(row => row.id === "w-1")?.dependencies).toContain("etype:layer_set:PROJECT.CORE");
