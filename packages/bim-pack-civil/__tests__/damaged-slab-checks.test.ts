@@ -1822,3 +1822,32 @@ it("updates an open easement schedule when a roof is added over a slab in doubt"
   live.apply({ model: after, revision: after.revision, changedIds: ["roof"], removedIds: [] });
   expect(status(live)).toEqual(["CONFLICT (1)"]);
 }));
+
+/** The slab "low" slopes up to the north-east. */
+const sloping = (model: ModelState, rise: number): ModelState => store(model, "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 45, rise: Math.SQRT2 * rise } } }));
+const withoutNorthEast = (model: ModelState): ModelState => store(model, "low", (el) => {
+  const outline = el.outline.map((p, i) => (i === 2 ? {} : p));
+  return { outline, placement: { ...el.placement, outline } };
+});
+const ringOfWalls = (min: Pt, max: Pt): Command[] => box(min, max).map((p, i, ring) => wall(`wall${i}`, p, ring[(i + 1) % 4] ?? p, 3_200));
+
+it("keeps real failures when a parapet stops the walls round a damaged slab from closing", () => {
+  const plan = smallLot(...ringOfWalls([-1_000, -1_000], [7_000, 7_000]), wall("parapet", { x: -1_000, y: -1_000 }, { x: 0, y: 0 }, 1_100), slab("low", [0, 0], [2_000, 2_000], { offsetMm: 956 }), slab("deck", [1_500, 1_500], [11_500, 6_500], { levelId: "L2" }), slab("wing", [20_000, 0], [22_000, 2_000]));
+  const sound = sloping(plan, 0.02);
+  expect(outcome(sound, false).found).toMatch(/^FAR/);
+  expect(outcome(withoutNorthEast(sound), false).found).toMatch(/^FAR/);
+  // Without the parapet they close, and the slab may be a floor in use.
+  const { parapet: _, ...others } = sound.elements;
+  expect(outcome(withoutNorthEast({ ...sound, elements: others }), false).found).not.toMatch(/FAR/);
+});
+
+it("still sees the walls round a damaged slab when a wall on another level has no end", () => {
+  const upstairs = [0, 1, 2].map((i) => ({ ...wall(`up${i}`, { x: 0, y: i * 3_000 }, { x: 4_000, y: i * 3_000 }, 3_000), levelId: "L3" }) as Command);
+  const P = SITE_LAYOUT_PARAM;
+  const plan = build({ type: "set_element_values", elementIds: [asElementId("lot")], values: { [P.maxFar]: 0.01, [P.maxImperviousPct]: 1, [P.minOpenSpacePct]: 99, [P.parkingRatioPer1000Sf]: 0, [P.requiredLoadingSpaces]: 0 } }, { type: "create_level", levelId: "L3", name: "Level 3", elevationMm: 8_000 }, ...ringOfWalls([-1_000, -1_000], [47_000, 47_000]), ...upstairs, slab("low", [0, 0], [4_000, 4_000], { offsetMm: -1_300 }), slab("deck", [3_000, 3_000], [13_000, 8_000], { levelId: "L2" }), slab("wing", [40_000, 40_000], [41_000, 41_000], { offsetMm: -1_300 }));
+  const sound = sloping(withBounds(plan, "lot", box([-2_000, -2_000], [48_000, 48_000])), 0.1);
+  expect(outcome(sound, false).found).toBe("");
+  const lost = withoutNorthEast(sound), noEnd = { ...lost, elements: { ...lost.elements, up0: { ...lost.elements["up0"], end: null } } } as unknown as ModelState;
+  expect(outcome(lost, false).found).not.toMatch(/FAR/);
+  expect(outcome(noEnd, false).found).not.toMatch(/FAR/);
+});

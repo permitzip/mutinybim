@@ -723,12 +723,24 @@ interface Enclosure {
   /** The part of it that a slab stored with this damaged outline could have covered. */
   readonly within: (stored: unknown) => Pieces;
 }
+/** Places just inside each side of an outline. */
+function besideSides(outline: readonly Vec2[]): Vec2[] {
+  return outline.flatMap((a, i) => {
+    const b = outline[(i + 1) % outline.length] ?? a, length = Math.hypot(b.x - a.x, b.y - a.y);
+    return length > 0 ? [1, -1].map((side) => ({ x: (a.x + b.x) / 2 - (side * 5 * (b.y - a.y)) / length, y: (a.y + b.y) / 2 + (side * 5 * (b.x - a.x)) / length })).filter((p) => pointInOutline(p, outline)) : [];
+  });
+}
 /** The places these walls of one level enclose. They are rooms, halls round a core, and places inside the walls themselves. */
 function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly StoreyWall[]): Enclosure[] {
-  const bounding = new Set<string>();
-  const roomsOf = (group: readonly StoreyWall[]): { readonly outline: readonly Vec2[]; readonly centre: Vec2 }[] => {
-    const ids = new Set<string>(group.map((w) => w.id));
-    const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? ids.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
+  type Found = { readonly outline: readonly Vec2[]; readonly centre: Vec2 };
+  const bounding = new Set<string>(), ids = new Set<string>(walls.map((w) => w.id));
+  const loopFrom = (p: Vec2): readonly Vec2[] | undefined => {
+    const loop = previewRoomFromWalls(elements, levelId, p, (id) => ids.has(id));
+    return loop.ok ? loop.outline : undefined;
+  };
+  const roomsOf = (group?: readonly StoreyWall[]): Found[] => {
+    const grouped = group && new Set<string>(group.map((w) => w.id));
+    const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space" && (!grouped || (el.kind === "wall" ? grouped.has(el.id) : !boundingElementRow(el.kind)))));
     const rooms = detectRoomsFromWalls(only, levelId);
     for (const { elementId } of rooms.flatMap((r) => r.boundary)) bounding.add(elementId);
     return rooms;
@@ -738,19 +750,27 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
     return { group, west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
   });
   // The room finder leaves out a hall round a core. Without the walls that stand free inside it, it finds the hall too.
-  const rooms = [...roomsOf(walls), ...groups.flatMap((g) => {
+  const found = [...roomsOf(walls), ...groups.flatMap((g) => {
     const inside = new Set(groups.flatMap((o) => (o.west > g.west && o.east < g.east && o.south > g.south && o.north < g.north ? o.group : [])));
     return inside.size === 0 ? [] : roomsOf(walls.filter((w) => !inside.has(w))).filter(({ outline }) => [...inside].some((w) => pointInOutline(w.a, outline)));
   })];
+  // A wall that isn't one of these (a parapet) still changes how they are joined, and then their faces may not meet. So with one on the level, a room
+  // counts only as the tracer finds it with every wall there. From the middle of a hall it finds the core, so it also looks from beside each side.
+  const isMixed = Object.values(elements).some((el) => el && !ids.has(el.id) && readOr(() => (boundingElementRow(el.kind)?.segments(el, elements, levelId).length ?? 0) > 0, true));
+  const rooms: Found[] = isMixed ? [] : found;
+  if (isMixed) for (const { outline, centre } of [...found, ...roomsOf()]) for (const p of [centre, ...besideSides(outline)]) {
+    if (rooms.some((room) => pointInOutline(p, room.outline))) continue;
+    const loop = loopFrom(p);
+    if (loop) rooms.push({ outline: loop, centre: p });
+  }
   // It also leaves out the walls' own thickness, and a shaft too small for a room. There, ask from inside the wall, and only where a slab could have been: each answer takes a while.
   const loops: (readonly Vec2[])[] = [];
-  const ids = new Set<string>(walls.map((w) => w.id));
   const loopAt = (p: Vec2): readonly Vec2[] | undefined => {
     const known = loops.find((outline) => pointInOutline(p, outline));
     if (known) return known;
-    const loop = previewRoomFromWalls(elements, levelId, p, (id) => ids.has(id));
-    if (loop.ok) loops.push(loop.outline);
-    return loop.ok ? loop.outline : undefined;
+    const loop = loopFrom(p);
+    if (loop) loops.push(loop);
+    return loop;
   };
   const inWalls = groups.flatMap(({ group }) => group.flatMap((w) => stretchesOf(elements, w, group).map(({ a, b, isJoined, middles, body }): Enclosure => {
     let asked: Pieces | undefined;
@@ -781,7 +801,7 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[]): Use[] {
   const elements: Elements = Object.fromEntries(Object.entries(all).filter(([, el]) => el?.kind !== "wall" || (hasCoordinates(el.start) && hasCoordinates(el.end))));
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
-    const onLevel = walls.filter((w) => w.levelId === levelId);
+    const onLevel = walls.filter((w) => w.levelId === levelId && hasCoordinates(w.a) && hasCoordinates(w.b));
     const traced = new Map<string, Enclosure[]>();
     // Which walls stand near a floor changes only at these heights. Walls of other levels count towards the three it takes, as in `walledIn`.
     const changes = [...new Set(walls.flatMap((w) => [w.baseMm - FLOOR_STEP_MM, w.baseMm + FLOOR_STEP_MM]))].sort((a, b) => a - b);
@@ -791,7 +811,7 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[]): Use[] {
       if (standing.length < 3 || near.size === 0) continue;
       // Only these walls bound a space here, as in `walledIn`. The same walls stand near more than one range of heights.
       const key = [...near].join();
-      const places = traced.get(key) ?? enclosuresOf(elements, levelId, onLevel.filter((w) => near.has(w.id)));
+      const places = traced.get(key) ?? readOr(() => enclosuresOf(elements, levelId, onLevel.filter((w) => near.has(w.id))), []);
       traced.set(key, places);
       for (const { at, within } of places) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: (stored) => { const inside = within(stored); return areaOf(inside) > 1 && toEnter(holding(inside, middlesOf(stored))); }, at });
     }
