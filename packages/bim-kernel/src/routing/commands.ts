@@ -878,7 +878,7 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
   const leg = Math.hypot(E.x - before.x, E.y - before.y);
   const dz = E.z - S.z;
   // Each refusal keeps what the route as drawn was refused for, then says why changing height on the last leg didn't work either.
-  const asked = `${asDrawn.error.message}. `;
+  const asked = `${asDrawn.error.message.replace(/\.$/, "")}. `;
   const where = `The route starts at ${lengthText(S.z, units)} and ends at ${lengthText(E.z, units)}, so it has to ${dz > 0 ? "rise" : "drop"} ${lengthText(Math.abs(dz), units)}`;
   const pumped = (given.from !== undefined && isPumpedEndpoint(model.elements, given.from)) || (given.to?.kind === "part" && isPumpedEndpoint(model.elements, given.to));
   const downstreamIsEnd = given.flow !== "against_points";
@@ -903,7 +903,7 @@ function routeRun(model: ModelState, drawn: RouteRunCommand): ExecuteResult {
     if (tried.ok) return tried;
     why = tried.error;
   }
-  refuse(stepCode(why.code), `${asked}${where}. That doesn't fit on the last leg, which is ${lengthText(leg, units)} long${why.message === asDrawn.error.message ? "" : `. ${why.message}`}`, why.elementIds);
+  refuse(stepCode(why.code), `${asked}${where}. That doesn't fit on the last leg, which is ${lengthText(leg, units)} long${asDrawn.error.message.startsWith(why.message) ? "" : `. ${why.message}`}`, why.elementIds);
 }
 
 function routeRunAsDrawn(model: ModelState, given: RouteRunCommand): ExecuteResult {
