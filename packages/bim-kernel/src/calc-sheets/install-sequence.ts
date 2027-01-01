@@ -611,9 +611,10 @@ export function installSequenceCheckRows(seq: InstallSequence, labelOf: (id: str
 }
 
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
-export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: InstallSequenceInput): CalcSheetSpec {
+export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: InstallSequenceInput, pageStep?: number): CalcSheetSpec {
   const seq = installSequenceOf(model, input);
-  const sections: CalcSheetTableSection[] = seq.steps.map((s) => {
+  // Focus only the instructions. Every page still checks and watches the whole assembly.
+  const sections: CalcSheetTableSection[] = seq.steps.filter((s) => pageStep === undefined || s.number === pageStep).map((s) => {
     const cp = s.checkpoint;
     const cpRow: string[][] = cp
       ? [[
@@ -642,11 +643,14 @@ export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "s
   sections.push({ title: "CHECK", headers: ["Finding", "Element", "Where"], rows: installSequenceCheckRows(seq, labelOf) });
   const findings = seq.unknown.length + seq.unassigned.length + seq.repeated.length + seq.missing.length + seq.unreadable.length + seq.checkpointProblems.length;
   const n = normalized(input);
+  const basis = pageStep === undefined
+    ? `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is the person's, read from the block`
+    : "Hatched parts go in now. Grey parts are already in place";
   return {
     template: INSTALL_SEQUENCE_SHEET_ID,
     title: `Install sequence for ${seq.assembly}`,
     inputs: [
-      { key: "steps", label: "Steps", unit: "1", bind: { from: "typed", value: seq.steps.length }, basis: `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is the person's, read from the block${seq.on ? `; checkpoints as of ${seq.on}` : ""}` },
+      { key: "steps", label: "Steps", unit: "1", bind: { from: "typed", value: seq.steps.length }, basis: seq.on ? `${basis}; checkpoints as of ${seq.on}` : basis },
       { key: "findings", label: "Findings", unit: "1", bind: { from: "typed", value: findings }, basis: findings === 0 ? "every member is in exactly one step" : "listed under CHECK" },
     ],
     lookups: [],
@@ -666,9 +670,13 @@ export const INSTALL_SEQUENCE_SHEET: CalcSheetTemplateRow = {
   // No additionalReads: the block watches the project, so a unit-system change or a retyped part redraws it too. Reading
   // it costs one pass over the named ids.
   build(model: ModelState, request: CalcSheetBuildRequest) {
-    const input = installSequenceInputFromOptions(request.options);
+    const { pageStep, ...options } = request.options ?? {};
+    const input = installSequenceInputFromOptions(options);
     if ("refused" in input) return input;
-    return installSequenceSheetSpec(model, input);
+    if (pageStep !== undefined && (typeof pageStep !== "number" || !Number.isInteger(pageStep) || pageStep < 1 || pageStep > input.steps.length)) {
+      return { refused: `Install sequence: pageStep must be a whole number from 1 to ${input.steps.length}.` };
+    }
+    return installSequenceSheetSpec(model, input, pageStep);
   },
 };
 

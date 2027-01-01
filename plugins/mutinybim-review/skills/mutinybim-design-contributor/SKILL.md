@@ -12,4 +12,6 @@ that SHA separately from the version under test. If unavailable, disclose the
 gap, continue authorized design work and keep findings private.
 
 Follow existing model approvals. Delegate a synthetic reproduction for a
-draft PR only when the user authorizes both delegation and PRs.
+PR only when the user authorizes both delegation and PRs. Honor the requested
+PR state. For a PR ready for review, complete Feature QC first. Use the
+issue for progress updates when authorized.

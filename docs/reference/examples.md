@@ -23492,7 +23492,7 @@ export default defineScript({
 
 ## Open a door, roll a trolley through, shut the door
 
-On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door. Reports each step and any gaps in model coverage. Changes nothing.
+On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door, goes with the door taken away, and ARM-A comes down on to the floor. Reports each step and any gaps in model coverage. Changes nothing.
 
 Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-moves-in-order.ts`](../../packages/bim-script/examples/check-moves-in-order.ts).
 
@@ -23503,11 +23503,13 @@ Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an 
  *
  * DOOR-A opens 50 degrees, TROLLEY-A rolls 2,100 mm through and DOOR-A shuts
  * behind it. Each step sees the parts moved before it where they were left.
- * Then the trolley goes first, and meets the shut door after 760 mm.
+ * Then the trolley goes first, and meets the shut door after 760 mm. With
+ * DOOR-A taken away it meets nothing. Last, ARM-A is lowered 720 mm and
+ * touches the floor it is said to stand on, at the very end of the way.
  *
  * It changes nothing. The Showcase holds things a check can't read yet, so
  * the good order reads "not-proven" there with no contact found. In a model
- * it can read all of, it reads "clear".
+ * it can read all of, it reads "clear", and the lowered arm "seated".
  *
  * Run it: `npm run example -- check-moves-in-order`.
  */
@@ -23523,9 +23525,9 @@ export default defineScript({
   parameters: {},
   async run(ctx) {
     const parts = ctx.model.ofKind("part");
-    const [door, trolley] = ["DOOR-A", "TROLLEY-A"].map((mark) => parts.find((part) => part.mark === mark));
-    if (!door || !trolley) {
-      ctx.report("Open Showcase", "Use the door and the trolley on G-451 for this check.");
+    const [door, trolley, arm] = ["DOOR-A", "TROLLEY-A", "ARM-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!door || !trolley || !arm) {
+      ctx.report("Open Showcase", "Use the door, the trolley and the arm on G-451 for this check.");
       return;
     }
     const restsOn = ["showcase-moves-floor"];
@@ -23534,6 +23536,8 @@ export default defineScript({
     const orders: readonly (readonly [string, readonly MoveStepSpec[]])[] = [
       ["Open the door, roll through, shut the door", [swing(50), roll, swing(-50)]],
       ["Roll first", [roll, swing(50)]],
+      ["Take the door away, then roll", [{ ...roll, gone: [door.id] }]],
+      ["Lower the arm to the floor", [{ kind: "slide", partId: arm.id, localAxis: [0, 0, -1], by: units.mm(720), restsOn }]],
     ];
     for (const [name, steps] of orders) {
       const answer = await checks.move(ctx, { kind: "sequence", steps });
@@ -30743,6 +30747,9 @@ export default defineScript({
       text: "SHEET FRAME: PAPER MM FROM THE TOP-LEFT CORNER, X RIGHT, Y DOWN.\nVIEWPORT POINTS ARE CENTRES; NOTE POINTS ARE TOP-LEFT CORNERS.",
     });
 
+    // Compare the current layout with the start of the script. The new sheet and its note count too.
+    const impact = documents.impactedSheets(ctx).find((entry) => entry.sheetId === sheet);
+    ctx.report("Staged sheet changes", { number: impact?.number, reasons: impact?.reasons });
     const info = documents.inspectSheet(ctx, sheet);
     ctx.report(`${info.number}: ${info.titleBlock} (${info.titleBlockSource}), viewport centre ${moved.x}, ${moved.y} mm, ${rows.rows} table rows`, {
       sheet: { number: info.number, titleBlock: info.titleBlock, titleBlockSource: info.titleBlockSource, paperMm: info.paperMm, viewports: info.viewportCount },
@@ -33274,6 +33281,58 @@ export default defineScript({
 });
 ```
 
+## One installation sheet per step
+
+Creates three numbered sheets for a small equipment stand with documents.installStepSheets. Each shows the current instruction and live parts with a large, isolated 3D view of the assembly.
+
+Run it: `npm run example -- step-pages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/step-pages.ts`](../../packages/bim-script/examples/step-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- step-pages. Three full-page views of a display stand. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example of one sheet per installation step, with a different viewing corner on the last page." },
+  run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const panel = (name: string, length: number, height: number) => {
+      const p = parts.part(name, { category: "generic", type: "Display stand" });
+      p.box({ length: mm(length), width: mm(600), height: mm(height) });
+      return p.build();
+    };
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.stand.shelf", definition: panel("Shelf", 1800, 50) },
+      { typeId: "example.stand.upright", definition: panel("Upright", 50, 900) },
+    ] });
+    const put = (type: string, x: number, z: number, mark: string) => equipment.place(ctx, {
+      level, type: "example.stand." + type, at: { x: mm(750000 + x), y: mm(600000) }, height: mm(z), mark,
+    }).id;
+    const base = put("shelf", 0, 0, "B1");
+    const pair = [put("upright", -875, 50, "U1"), put("upright", 875, 50, "U2")];
+    const top = put("shelf", 0, 950, "T1");
+    const guide = documents.installStepSheets(ctx, {
+      assembly: "Display stand",
+      members: [base, ...pair, top],
+      titleBlock: "ansi_b_mutinybim",
+      numbers: ["G-861", "G-862", "G-863"],
+      lookFrom: ["south_east", "south_east", "north_east"],
+      steps: [
+        { title: "Set the base", elements: [base], note: "Place B1 with the slots facing up." },
+        { title: "Seat the uprights", elements: pair, note: "Fit U1 at the left and U2 at the right. Check both ends are flush.", checkpoint: { label: "Both uprights seated" } },
+        { title: "Fit the top", elements: [top], note: "Lower T1 over the two uprights. Check the rear edge from the opposite side." },
+      ],
+    });
+    ctx.report("Pages", guide.pages);
+    ctx.label("Display stand guide G-861 to G-863");
+  },
+});
+```
+
 ## Earned value (PV, EV, SV, SPI) from priced installed quantity
 
 Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.
@@ -33643,6 +33702,46 @@ export default defineScript({
 
     // A live schedule: it reads the model each time it prints, and never shows cost.
     documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+## Whole packs of counted parts
+
+Counts clips for new work, reserves two spares, uses stock on hand and prints the number of whole boxes to buy on a live sheet.
+
+Run it: `npm run example -- purchase-packs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/purchase-packs.ts`](../../packages/bim-script/examples/purchase-packs.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A synthetic count exercise. The clip and pack size are examples only. */
+import { building, cost, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "Q-401", maxLength: 20 } },
+  run(ctx, params) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const typeId = ctx.id("clip");
+    const clip = parts.part("Fixing clip", { category: "generic", type: "Example clip" });
+    clip.box({ length: units.mm(40), width: units.mm(20), height: units.mm(4) });
+    clip.param("manufacturer", { label: "Manufacturer", value: "Example Hardware" });
+    clip.param("model_number", { label: "Model", value: "C-01" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: clip.build() }] });
+    for (let i = 0; i < 9; i++) {
+      equipment.place(ctx, { level, type: typeId, at: { x: units.mm(i * 100), y: units.mm(0) }, mark: "C-" + (i + 1) });
+    }
+
+    // Nine clips plus two spares less one in stock leaves ten to buy. Three boxes of four leave two extra.
+    const options = { perPack: 4, source: "Example carton C-01", spares: 2, onHand: 1 };
+    const order = cost.purchasePacks(ctx, { products: [{ typeId, ...options }] });
+    ctx.report("Clips", order.rows);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CLIP QUANTITIES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: typeId, title: "CLIPS FOR NEW WORK", options,
+    });
+    ctx.label("Whole packs for new work");
   },
 });
 ```
@@ -43440,6 +43539,33 @@ export default defineScript({
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
     ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost, ${triple?.carbon ? `+${triple.carbon.deltaKgCo2e} kgCO2e` : "carbon not compared"}, ${triple?.maintenance?.annualCost ? `${usd(triple.maintenance.annualCost.deltaMinorPerYr)}/yr` : "maintenance not compared"}; special window: cost not compared`);
+  },
+});
+```
+
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
   },
 });
 ```
@@ -54378,6 +54504,9 @@ Run it: `npm run example -- residential-sloped-members`, or paste it to an assis
  *    when wind lifts the roof.
  * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
  *
+ * 3. The same hip roof on a ridge board. Nothing holds the hips' tops up, and the gravity path says what each would
+ *    need. Then the bearing partition under the ridge is stated as their brace, and takes it.
+ *
  * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
  * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
  *
@@ -54450,7 +54579,21 @@ export default defineScript({
       structural.saveWoodDesign(ctx, d, { revision: "A" });
       ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
     }
-    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    // 3. The hip roof again, on a ridge board over a partition. The hips lean until the brace under each is stated.
+    const outer = [wall([720, 2.75], [1008, 2.75]), wall([720, 189.25], [1008, 189.25]), wall([722.75, 5.5], [722.75, 186.5]), wall([1005.25, 5.5], [1005.25, 186.5])];
+    const partition = wall([725.5, 96], [1002.5, 96]);
+    const onBoard = structural.frameRoof(ctx, { roof: roof("hip", 720, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: outer, hipSize: "2-2x10", ridge: { kind: "board", size: "2x10" } });
+    const spec = { framing: [onBoard], roofLoads: { dead: { psf: 15, source: SAMPLE }, snow: { psf: 25, source: SAMPLE } } };
+    const transfer = structural.gravityTransfer(ctx, spec);
+    const tops = () => {
+      const g = structural.gravityTransferOf(ctx, transfer);
+      const lb = (f: { readonly dead: { readonly value: number }; readonly snow: { readonly value: number } }) => Math.round((f.dead.value + f.snow.value) / 4.4482216);
+      return { hips: g.members.filter((m) => m.role === "hip_rafter").map((m) => `${m.label}: low end ${lb(m.reactions[0])} lb, top ${lb(m.reactions[1])} lb`), says: g.findings.filter((f) => f.code.startsWith("hip")).map((f) => f.message) };
+    };
+    ctx.report("3a. On a ridge board", tops());
+    structural.gravityTransfer(ctx, { ...spec, id: transfer, hipBraces: structural.roofFraming(ctx, onBoard).members.filter((m) => m.role === "hip_rafter" && /^H\d+$/.test(m.key)).map((m) => ({ hip: m.key, on: partition, source: "SAMPLE detail: 2-2x4 brace from the ridge" })) });
+    ctx.report("3b. With a brace under each hip's top", tops());
+    ctx.report("4. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
     ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
   },
 });

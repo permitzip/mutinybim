@@ -38,6 +38,24 @@ async function room() {
 }
 const offer: MeetingAct = { kind: "signal", to: "b", data: { type: "offer", sdp: "v=0" } };
 
+it("only the host drives Deck and a handoff clears it for future arrivals", async () => {
+  const { a, b, c } = await room();
+  await a.say({ kind: "join", start: true });
+  await b.say({ kind: "join", start: false });
+  const slide = { title: "Entry", text: "Public", source: "Note", number: 1, total: 1, revision: 1 };
+  await b.say({ kind: "deck", slide });
+  expect(b.last("refused")?.act).toBe("deck");
+  expect(a.last("deck")).toBeUndefined();
+  await a.say({ kind: "deck", slide });
+  expect(b.last("deck")?.slide).toEqual(slide);
+  await a.say({ kind: "leave" });
+  await c.say({ kind: "join", start: false });
+  expect(c.last("deck")).toBeUndefined();
+  await b.say({ kind: "deck", slide });
+  await b.say({ kind: "deck", slide: null });
+  expect(c.last("deck")?.slide).toBeNull();
+});
+
 it("starts from any project page, tells everyone with the model open, and gives a late arrival all of it at once", async () => {
   const { host, hub, a, b, c } = await room();
   const before = (await host.main.store.head()).revision;

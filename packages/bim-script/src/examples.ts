@@ -902,7 +902,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-trailer-hitch", title: "Check how far a trailer folds when it backs up", builds: "Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.", topics: ["trailer", "hitch angle", "jackknife", "reversing", "checks.trailerHitch", "G-477"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
-  { name: "check-moves-in-order", title: "Open a door, roll a trolley through, shut the door", fixture: "showcase", builds: "On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door. Reports each step and any gaps in model coverage. Changes nothing.", topics: ["sequence", "order of moves", "door swing", "trolley", "cart", "wrong order", "one after another", "checks.move", "G-451"] },
+  { name: "check-moves-in-order", title: "Open a door, roll a trolley through, shut the door", fixture: "showcase", builds: "On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door, goes with the door taken away, and ARM-A comes down on to the floor. Reports each step and any gaps in model coverage. Changes nothing.", topics: ["sequence", "order of moves", "door swing", "trolley", "cart", "wrong order", "one after another", "checks.move", "G-451"] },
   { name: "check-placed-part-fit", title: "Check an existing elevated part at a candidate placement", builds: "Creates a synthetic elevated box and two low obstructions. Checks that a proposed position can be clear while the path there is blocked, and refuses an unverified height change. Does not move the box.", topics: ["static fit", "placed part", "height", "furniture", "clear endpoint", "checks.placedPartFit"] },
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
   { name: "check-turn-supports", title: "Turn a stand on supports at two heights", fixture: "showcase", builds: "On G-451, check which supports STAND-A can turn on at 40 and 60 degrees and when it meets POST-A. Reports contacts without changing the model.", topics: ["turn a part", "rails at two heights", "restsOn", "rotation", "checks.move", "G-451"] },
@@ -1444,6 +1444,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["installed", "install status", "view filter", "colour by status", "color by status", "printed hatch", "monochrome hatch", "late", "4d", "site", "legend"],
   },
   {
+    name: "step-pages",
+    title: "One installation sheet per step",
+    builds: "Creates three numbered sheets for a small equipment stand with documents.installStepSheets. Each shows the current instruction and live parts with a large, isolated 3D view of the assembly.",
+    topics: ["one sheet per step", "installation guide", "step pages", "assembly instructions", "large isometric", "staged assembly"],
+  },
+  {
     name: "earned-value",
     title: "Earned value (PV, EV, SV, SPI) from priced installed quantity",
     builds: "Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.",
@@ -1460,6 +1466,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Live design metrics: area and cost before and after an edit",
     builds: "Draws three tagged floors and one with no use on two levels, reads the design metrics (gross area by use and level, counts) priced with placeholder rates per area, grows one floor, reads them again and prints the change, then makes a live design metrics schedule.",
     topics: ["design metrics", "gross area", "area by use", "area by level", "live cost", "cost per area", "change", "massing", "feasibility", "schedule"],
+  },
+  {
+    name: "purchase-packs",
+    title: "Whole packs of counted parts",
+    builds: "Counts clips for new work, reserves two spares, uses stock on hand and prints the number of whole boxes to buy on a live sheet.",
+    topics: ["whole packs", "hardware order", "stock on hand", "spares", "whole boxes", "fasteners", "pack size", "procurement"],
   },
   {
     name: "bill-of-materials",
@@ -2195,6 +2207,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Design options side by side",
     builds: "One office unit as it stands (double glazing) against triple glazing and a window type the price book has no rate for: energy, quantity changes and first cost from one model revision, \"not compared\" with a reason where a metric can't run, and the same comparison on a sheet as a live block.",
     topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
+  },
+  {
+    name: "walk-deck",
+    title: "Walk presentation deck",
+    builds: "Record public design intent in Storybook and read the slide in Walk.",
+    topics: ["walk deck", "meeting slides", "walkthrough presentation"],
   },
   {
     name: "design-value-report",
