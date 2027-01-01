@@ -9,7 +9,7 @@ import {
   type CalcStepRow,
   type CalcValueRow,
 } from "./calc-inputs";
-import { aci, concreteDensityLambda, concreteElasticModulusPsi, concreteRupturePsi } from "./aci-concrete";
+import { aci, concreteDensityLambda, concreteElasticModulusPsi, concreteRupturePsi, PHI_SHEAR, twoWayConcreteStrength } from "./aci-concrete";
 import { SLAB_ON_GRADE_DESIGN_CALC_ID, SLAB_ON_GRADE_DESIGN_CALC_VERSION } from "./slab-on-grade-design-id";
 import { SLAB_ON_GRADE_DESIGN_REFERENCES } from "./slab-on-grade-design-references";
 
