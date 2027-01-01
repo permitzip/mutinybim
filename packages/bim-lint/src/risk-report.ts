@@ -302,7 +302,7 @@ const riskSpatialIndexCache = new WeakMap<ModelState["elements"], RiskSpatialInd
  * and floor-area index for `model`. Reused by `evaluateRiskReport`,
  * `riskSpatialSnapshotOf`, `constructabilityReview`, and the editor overlay
  * so room/level placement and floor-area denominators never diverge, while
- * keeping point-in-room and level-name lookups O(1) at 250k–1M elements.
+ * avoiding repeated full scans of rooms and levels.
  */
 export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): RiskSpatialIndex {
   const elements = model.elements;
@@ -320,11 +320,13 @@ export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): Ris
     if (!key) return;
     const list = levelsByLowerKey.get(key);
     if (!list) levelsByLowerKey.set(key, [lvl]);
-    else if (!list.includes(lvl)) list.push(lvl);
+    else list.push(lvl);
   };
   for (const l of elementsOfKind(elements, "level")) {
-    addLevelKey(l.id.toLowerCase(), l);
-    addLevelKey(l.name.trim().toLowerCase(), l);
+    const id = l.id.toLowerCase();
+    const name = l.name.trim().toLowerCase();
+    addLevelKey(id, l);
+    if (name !== id) addLevelKey(name, l);
   }
   const levelsNamedIndexed = (name: string): readonly Level[] => {
     const exact = elements[name];

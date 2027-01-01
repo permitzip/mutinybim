@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { buildPlanOutlineGrid, pointInOutline, type PlanOutlineGridEntry, type Vec2 } from "../src";
+import { cellKey } from "../src/plan-outline-grid";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [
   { x: x0, y: y0 },
@@ -14,6 +15,16 @@ function linearFind<T>(entries: readonly PlanOutlineGridEntry<T>[], p: Vec2): T 
 }
 
 describe("PlanOutlineGrid", () => {
+  it("keeps adjacent grid cells distinct near the origin and at both packing limits", () => {
+    const limit = 2 ** 26;
+    const coords = [-limit, -limit + 1, -1, 0, 1, limit - 2, limit - 1];
+    const keys = coords.flatMap((x) => coords.map((y) => cellKey(x, y)));
+    expect(keys).not.toContain(null);
+    expect(new Set(keys).size).toBe(coords.length ** 2);
+    expect(cellKey(limit, 0)).toBeNull();
+    expect(cellKey(0, -limit - 1)).toBeNull();
+  });
+
   it("matches linear pointInOutline on small floors (< 8 outlines) and large floors (200+ outlines)", () => {
     for (const count of [4, 240]) {
       const entries: PlanOutlineGridEntry<string>[] = [];

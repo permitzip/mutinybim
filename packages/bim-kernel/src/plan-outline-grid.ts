@@ -7,7 +7,7 @@ import type { Vec2 } from "./types";
  * `findFirst(point)` returns the earliest entry in input order whose outline
  * contains `point` — bit-for-bit identical to a linear `.find()` over
  * `pointInOutline`, including tie-breaking when outlines overlap, while
- * reducing point-in-room lookup on large floors from O(R) to O(1) amortized.
+ * checking only the local bucket and oversized outlines on indexed floors.
  */
 
 export interface PlanOutlineGridEntry<T> {
@@ -38,11 +38,14 @@ const COORD_OFFSET = 0x4000000; // 67,108,864 cells (~200,000 km at 3 m cells)
 const COORD_STRIDE = 0x8000000;
 const AABB_PAD = 1e-9;
 
-function cellKey(cx: number, cy: number): number | null {
+/** @internal Pack integer grid coordinates without rounding neighboring cells together. */
+export function cellKey(cx: number, cy: number): number | null {
   const ox = cx + COORD_OFFSET;
   const oy = cy + COORD_OFFSET;
   if (ox < 0 || ox >= COORD_STRIDE || oy < 0 || oy >= COORD_STRIDE) return null;
-  return ox * COORD_STRIDE + oy;
+  // Keep the high coordinate signed. Offsetting both would need 54 bits.
+  // The signed range [-2^53, 2^53 - 1] is exactly representable.
+  return cx * COORD_STRIDE + oy;
 }
 
 function outlineBounds(outline: readonly Vec2[]): { minX: number; minY: number; maxX: number; maxY: number } | null {
