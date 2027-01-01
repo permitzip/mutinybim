@@ -53,9 +53,9 @@ describe("a small steel frame", () => {
     expect(nc1("c1")).toMatchObject({ quantity: 6, holes: [], order: "NOT FOR FABRICATION" });
   });
 
-  it("writes 15 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 6 registers and the manifest, all labeled", () => {
+  it("writes 14 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 6 registers and the manifest, all labeled", () => {
     const names = whole.files.map((f) => f.name);
-    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([15, 7, 3, 1, 7, 1]);
+    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([14, 7, 3, 1, 7, 1]);
     for (const f of whole.files) {
       expect(f.name).toMatch(/^NOT-FOR-FABRICATION_/);
       expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(f.name.endsWith(".nc1") || f.name.endsWith(".ifc") ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/i);
@@ -152,6 +152,20 @@ describe("what a frame still needs", () => {
     expect(joint(p, "f0:start")).toMatchObject({ geometry });
     expect(joint(p, "f0:start")?.reasons.join()).toMatch(why);
     expect(p.report.members.filter((m) => m.state === "withheld").map((m) => m.id)).toEqual(["g0", "g1", "g2", "f0", "f1"]);
+  });
+
+  it.each<[string, (place: { readonly start: object; readonly end: { readonly x: number; readonly y: number } }) => object, RegExp]>([
+    ["a sloping beam", (p) => ({ ...p, startOffsetMm: 0, endOffsetMm: 100 }), /f1 slopes\. Only a level beam is covered/],
+    ["a skewed beam", (p) => ({ ...p, end: { ...p.end, y: p.end.y + 600 } }), /f1 does not meet g\d squarely\. Only a square connection is covered/],
+    ["a beam laid on its side", (p) => ({ ...p, rollDeg: 90 }), /f1 is rolled 90 degrees\. Only an upright beam is covered/],
+  ])("leaves out %s and what holds it, by name, and draws the rest", (_name, edit, why) => {
+    const plain = steelFrame(), f1 = plain.elements["f1"], place = f1?.kind === "beam" ? f1.placement : undefined;
+    if (f1?.kind !== "beam" || place?.kind !== "line") throw new Error("no f1");
+    const moved = edit(place) as typeof place, p = made(JOB, { ...plain, elements: { ...plain.elements, f1: { ...f1, placement: moved, start: moved.start, end: moved.end } } });
+    expect(p.report.complete).toBe(false);
+    expect(JSON.stringify([p.report.members, p.report.joints])).toMatch(why);
+    expect(p.report.members.filter((m) => m.state === "withheld").map((m) => m.id)).toEqual(["g1", "g2", "f1"]);
+    for (const f of p.files.filter((q) => q.name !== MANIFEST_NAME)) expect(f.name).toContain("_PARTIAL_");
   });
 
   it("reports a member with no grade and takes the one the request gives", () => {
@@ -254,7 +268,7 @@ describe("the export", () => {
   const partial = { ...JOB, joints: without("b00", "start") };
 
   it("writes one ZIP for a complete job", () => {
-    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 15 drawings and 7 NC1 files", counts: { drawings: 15, nc1: 7, withheld: 0 } });
+    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 14 drawings and 7 NC1 files", counts: { drawings: 14, nc1: 7, withheld: 0 } });
   });
   it("writes a partial job only when asked to, and says so", () => {
     expect(() => write(pieces({ ...partial, output: "complete_job" }))).toThrow(/not complete\. b00:start \(missing_input\).*Nothing was written/);

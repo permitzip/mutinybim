@@ -24,6 +24,7 @@ import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type BranchChecks, type MergeRecords } from "./hosted-merges";
 import { ModelFileBytes, writeParts } from "./model-file-bytes";
+import { elapsedWebTime } from "./web-latency";
 import { largeModelFile, type LargeModelFile } from "./model-file-size";
 import { FILE_FORMAT, isModelFile, isModelState, readModelFile, type ModelFile } from "./model-file-read";
 import { fileStamp, ModelRecords, sameStamp, summarize, type ModelSummary, type SummaryOfFile } from "./model-summary";
@@ -427,7 +428,10 @@ export class ModelStore {
       // The guess alone would refuse the largest files for good, though records that share what didn't change take far less.
       const { largestShare, readPerFileByte } = this.limits;
       if (line === "large") await this.roomToRead(Math.min(size * readPerFileByte, this.limits.heap().limit * largestShare), size, askedAt);
-      return this.readSaved(modelId, line);
+      elapsedWebTime("model read wait", askedAt);
+      const reading = performance.now();
+      try { return await this.readSaved(modelId, line); }
+      finally { elapsedWebTime("model file read", reading); }
     });
     // Keeps the order only: what was read belongs to whoever asked for it.
     this.reading[line] = turn.then(() => undefined, () => undefined);
@@ -490,9 +494,12 @@ export class ModelStore {
     const revision = host.main.head.revision;
     if (requiredRevision !== undefined && revision !== requiredRevision) return false;
     const target = this.file(modelId);
+    const encoding = performance.now();
     const body = await opened.bytes.encode(FILE_FORMAT, host, {
       ...(records.reviews.length || records.protection ? { mergeRecords: records } : {}),
       ...(copyShares.length > 0 ? { privateCopyShares: copyShares } : {}) } satisfies Omit<ModelFile, "format" | "host">);
+    elapsedWebTime("model file encode", encoding);
+    const installing = performance.now();
     opened.written = null;
     opened.stamp = null;
     opened.fileBytes = body.reduce((sum, part) => sum + part.length, 0);
@@ -516,6 +523,7 @@ export class ModelStore {
       opened.stamp = stamp;
       if (stamp) this.records.later(modelId, fileStamp(stamp), host.main.head);
     }
+    elapsedWebTime("model file install", installing);
     if (recordActivity) this.onSaved(modelId);
     return requiredRevision === undefined || (!opened.unflushed && (await main.head()).revision === requiredRevision);
   }

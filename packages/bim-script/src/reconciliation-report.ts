@@ -49,7 +49,10 @@ export function reconciliationReport(all: readonly Row[], options: Options) {
   // Source IDs are unique. Order by code units, independent of locale and snapshot insertion order.
   matches.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const counts = summarize(all);
+  // A filtered page may omit a selected host. Keep its warning visible before staging.
+  const warnings = all.filter(row => row.action !== "defer" && row.warning);
   return { total: all.length, filteredTotal: matches.length, counts,
+    ...(warnings.length && { warningCount: warnings.length, warnings: warnings.slice(0, 10).map(({ id, warning }) => ({ id, warning })) }),
     filteredCounts: matches.length === all.length ? counts : summarize(matches), offset,
     rows: matches.slice(offset, offset + limit).map(row => ({ ...row, hints: hints(row) })),
     ...(offset + limit < matches.length && { next_offset: offset + limit }) };
