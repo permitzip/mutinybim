@@ -313,14 +313,14 @@ const mayCover = (pieces: Pieces, stored: unknown): boolean => areaOf(coverable(
 /** Everything a site can reach from a corner of it. Measured from there, since a site can lie far from the origin. */
 const siteAround = ({ x, y }: Vec2): readonly Vec2[] => [{ x: x - FAR_MM, y: y - FAR_MM }, { x: x + FAR_MM, y: y - FAR_MM }, { x: x + FAR_MM, y: y + FAR_MM }, { x: x - FAR_MM, y: y + FAR_MM }];
 
-/** All that two damaged outlines could have shared. */
-function shareable(a: readonly Vec2[], b: unknown): Pieces {
-  const corner = [...a, ...(Array.isArray(b) ? Array.from<unknown>(b) : [])].find(hasCoordinates) ?? { x: 0, y: 0 };
-  return coverable(coverable([siteAround(corner)], a), b);
+/** All that two damaged outlines could have shared. Undefined when neither has a corner left to say where that is. */
+function shareable(a: readonly Vec2[], b: unknown): Pieces | undefined {
+  const corner = [...a, ...(Array.isArray(b) ? Array.from<unknown>(b) : [])].find(hasCoordinates);
+  return corner && coverable(coverable([siteAround(corner)], a), b);
 }
 
 /** True when, to within rounding, all of an area is in `shape`. */
-const isWithin = (area: Pieces, shape: Shape): boolean => areaOf(area.flatMap((ring) => shape.pieces.map((q) => clipTo(ring, q)))) >= areaOf(area) - 1;
+const isWithin = (area: Pieces | undefined, shape: Shape): boolean => area !== undefined && areaOf(area.flatMap((ring) => shape.pieces.map((q) => clipTo(ring, q)))) >= areaOf(area) - 1;
 
 /** Where a wall could have run over a damaged slab, by `runsOver`. Along a side the slab still has, it never did. */
 function carryable(wall: StoreyWall, stored: unknown): Vec2[] {
@@ -474,11 +474,11 @@ const toNeighbour = (points: readonly Vec2[]): Reach | false => points.length > 
   return { to: Math.min(...heights) - reach, from: Math.max(...heights) + reach, span: 0 };
 });
 
-/** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. `reach` takes a damaged slab's stored outline, and gives false when that could not. Without it, where the use is can't be read. */
+/** Something that shows a floor is in use, if its top is from `fromMm` to `toMm` and it reaches it. `reach` takes a damaged slab's stored outline, and gives false when that could not. Undefined, or without it, where the use is can't be read. */
 interface Use {
   readonly fromMm: number;
   readonly toMm: number;
-  readonly reach?: (stored: unknown) => Reach | false;
+  readonly reach?: (stored: unknown) => Reach | false | undefined;
   /** Its corners or ends, when they can be read. */
   readonly at?: readonly Vec2[];
   /** The room or space, when its outline is damaged, and what is stored of that outline. */
@@ -744,7 +744,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const shape = shapeOf(stored);
     const whole = isWholeOutline(stored);
     rooms.push({ ...shape, floorMm, ...(whole ? {} : { damaged: { el, stored } }) });
-    if (!whole) uses.push(useAt(floorMm, { damaged: el, stored, at: shape.outline, reach: (slab) => toOverlap(shareable(stored, slab)) }));
+    if (!whole) uses.push(useAt(floorMm, { damaged: el, stored, at: shape.outline, reach: (slab) => { const shared = shareable(stored, slab); return shared && toOverlap(shared); } }));
     else if (areaOf(shape.pieces) > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, { reach: (slab) => toOverlap(coverable(shape.pieces, slab)), at: shape.outline }));
   };
   for (const room of elementsOfKind(elements, "room")) {

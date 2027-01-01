@@ -40,10 +40,12 @@ export interface SiteSummaryZoningRead {
     readonly parkingWithinParcel: boolean;
     readonly floorsWithinParcel: boolean;
     readonly incompleteFloorArea?: true;
-    /** The floor area may count a roof deck, so it can't show that a limit is broken. */
+    /** The floor area may count a roof deck, so it can be too large. */
     readonly floorsInDoubt?: true;
-    /** The building footprint may count one too. */
-    readonly footprintInDoubt?: true;
+    /** Without every slab in doubt, a limit that looks broken would be met. */
+    readonly farInDoubt?: true;
+    readonly parkingInDoubt?: true;
+    readonly imperviousInDoubt?: true;
     readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
@@ -77,7 +79,7 @@ export interface SiteSummaryZoningRead {
     readonly adaAtParkingTarget?: { readonly ada: number; readonly van: number };
     readonly passAda: boolean;
   };
-  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly { readonly inDoubt?: true }[]; readonly passSetbacks: boolean };
+  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly passSetbacks: boolean };
   readonly easements: readonly unknown[];
   readonly passEasements: boolean;
 }
@@ -483,7 +485,7 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   // One that may be a roof deck or a pad isn't shown to cross.
-  const crossing = sb.encroachments.filter((e) => !e.inDoubt).length;
+  const crossing = sb.encroachments.filter((e) => !(typeof e === "object" && e !== null && "inDoubt" in e)).length;
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
@@ -500,8 +502,8 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
       !basis.easementsChecked ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
       basis.easementsChecked ? read.passEasements : null, sources, outside),
   ];
-  // The measured floors may be too large to show a failure. Open space, setbacks and easements have their own flags for that.
-  const doubtful = [...(basis.floorsInDoubt ? ["far", "parking"] : []), ...(basis.footprintInDoubt ? ["impervious"] : [])];
+  // The measured areas may be too large to show a failure. Open space, setbacks and easements have their own flags for that.
+  const doubtful = [basis.farInDoubt && "far", basis.parkingInDoubt && "parking", basis.imperviousInDoubt && "impervious"];
   for (const [index, row] of rows.entries()) {
     const failed = row.result === "does_not_meet";
     // ADA reads the parking inventory independently. Keep violations that

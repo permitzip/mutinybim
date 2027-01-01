@@ -363,6 +363,12 @@ function outcome(model: ModelState, checks = true): { readonly found: string; re
 }
 /** How a damaged file stored a slab's outline. */
 const DAMAGE = { "one corner lost": (ring: readonly Vec2[]) => [...ring.slice(0, 3), {}], "two corners": (ring: readonly Vec2[]) => ring.slice(0, 2), "an empty list": () => [] };
+/** Everything the site calculation says, in one text. */
+const said = (model: ModelState): string => {
+  const done = runPackCalc(SET, { calc: "civil.site_statistics", inputs: {}, model });
+  if (!done.ok) throw new Error(done.reason);
+  return done.run.issues.map((i) => i.message).join("\n");
+};
 const damagedAs = (model: ModelState, id: string, how: keyof typeof DAMAGE, slope?: object) => store(model, id, (el) => {
   const outline = DAMAGE[how](el.outline);
   return { outline, placement: { ...el.placement, outline, ...(slope ? { slope } : {}) } };
@@ -470,7 +476,8 @@ it("still fails a limit when nothing is in use at the height of a slab with no c
 
 it("still reports missing loading spaces when a counted floor may be a roof", () => {
   const lot = smallLot(slab("sound", [12_000, 0], [16_000, 5_000]), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }));
-  expect(outcome(damagedAs(lot, "floor", "an empty list"), false).found).toBe("loading, totals, unread");
+  // The sound floor alone needs more stalls than there are.
+  expect(outcome(damagedAs(lot, "floor", "an empty list"), false).found).toBe("parking, loading, totals, unread");
 });
 
 // Each lot breaks five limits with every slab whole, and the damage can't make a counted floor a roof.
@@ -1137,9 +1144,9 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
   });
 });
 
-it("keeps the footprint failures when only an upper slab may be a roof", () => {
+it("keeps the failures of the ground floor when only an upper slab may be a roof", () => {
   const lot = smallLot(FLOOR, room("rm", [500, 500], [4_500, 4_500]), slab("low", [12_000, 0], [17_000, 5_000]), slab("above", [12_000, 0], [17_000, 5_000], { levelId: "L2" }));
-  expect(outcome(damagedAs(lot, "low", "an empty list"), false).found).toBe("impervious, open space, loading, totals, unread");
+  expect(outcome(damagedAs(lot, "low", "an empty list"), false).found).toBe("FAR, impervious, open space, parking, loading, unread");
 });
 
 it.each(["one corner lost", "an empty list"] as const)("fails no limit for an upper slab when the slab below is in use and has %s", (how) => {
@@ -1178,4 +1185,81 @@ it("reads two sound floors under a slab with no corners and an unreadable level"
 it("does not infer site failures from a sound building outside the parcel", () => {
   const model = smallLot(slab("other", [35_000, 0], [45_000, 5_000]), FLOOR);
   expect(outcome(bothStoredAs(model, "floor", holed(0)), false).found).toBe("totals, unread");
+});
+
+describe("a failure that a slab in doubt can't undo", () => {
+  const P = SITE_LAYOUT_PARAM;
+  const LAX = { [P.maxFar]: 9, [P.maxImperviousPct]: 99, [P.minOpenSpacePct]: 1, [P.parkingRatioPer1000Sf]: 0, [P.requiredLoadingSpaces]: 0 };
+  const set = (id: string, values: object) => ({ type: "set_element_values", elementIds: [id], values }) as Command;
+  const withLimits = (model: ModelState, more: object): ModelState => {
+    const { lot } = model.elements;
+    if (lot?.kind !== "zone") throw new Error("Missing parcel");
+    return { ...model, elements: { ...model.elements, lot: { ...lot, values: { ...lot.values, ...LAX, ...more } } } };
+  };
+  const bay = (stalls: number, min: Pt, max: Pt): Command[] => [zone("bay", SITE_LAYOUT_CLASS.parkingBay, min, max), set("bay", { [P.stallCount]: stalls, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 })];
+  const basis = (model: ModelState) => withPackSet(SET, () => evaluateSiteStatistics(model)).controlBasis;
+
+  // On 450 m2, the sound wing is 20 m2 (215 sq ft) and the deck that may be a roof is 50 m2 more.
+  const sound = smallLot(slab("wing", [12_000, 0], [16_000, 5_000]), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }));
+  const parked = smallLot(slab("wing", [12_000, 0], [16_000, 5_000]), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), ...bay(1, [18_000, 0], [21_000, 5_000]));
+  it.each<[string, ModelState, object, object]>([
+    ["FAR", sound, { [P.maxFar]: 0.044 }, { [P.maxFar]: 0.045 }],
+    ["impervious", sound, { [P.maxImperviousPct]: 4.4 }, { [P.maxImperviousPct]: 4.5 }],
+    ["open space", sound, { [P.minOpenSpacePct]: 95.6 }, { [P.minOpenSpacePct]: 95.5 }],
+    ["parking", parked, { [P.parkingRatioPer1000Sf]: 4.7 }, { [P.parkingRatioPer1000Sf]: 4.6 }],
+  ])("keeps the %s failure when the sound floor alone breaks the limit, and leaves it open when it doesn't", (name, lot, broken, met) => {
+    const lost = damagedAs(lot, "floor", "an empty list");
+    const found = (limits: object) => outcome(withLimits(lost, limits), false).found.split(", ");
+    expect(found(broken)).toContain(name);
+    expect(found(met)).not.toContain(name);
+  });
+
+  it("shows no pass when a slab with no corners left may have been under one that counts", () => {
+    const lot = withLimits(smallLot(FLOOR, slab("low", [12_000, 0], [16_000, 5_000]), slab("deck", [12_000, 0], [16_000, 5_000], { offsetMm: 4_000 })), {});
+    const scope = (model: ModelState) => withPackSet(SET, () => evaluateSiteStatistics(model)).scope;
+    const checked = (is: boolean) => ({ far: is, impervious: is, openSpace: is, parking: is });
+    expect(scope(lot)).toMatchObject(checked(true));
+    const lost = bothStoredAs(lot, "low", []);
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe])).toEqual([["deck", "roof"]]);
+    expect(scope(lost)).toMatchObject(checked(false));
+  });
+
+  it("says that an area can be too large, whether or not the check is left open", () => {
+    const lot = smallLot(LOW, ABOVE, slab("wing", [12_000, 0], [16_000, 5_000]), room("rm", [0, 0], [4_000, 4_000]));
+    const { rm } = lot.elements;
+    const lost: ModelState = { ...lot, elements: { ...lot.elements, rm: { ...rm, outline: [{ x: 0, y: 0 }, {}, {}, {}] } as unknown as NonNullable<typeof rm> } };
+    const text = (maxFar: number) => said(withLimits(lost, { [P.maxFar]: maxFar }));
+    const warning = /because the outline of room "rm" is damaged\. The areas here can be too large\. A check is left open when that could change its result/;
+    expect(text(0.05)).toMatch(warning);
+    expect(text(0.05)).toMatch(/Provided FAR/);
+    expect(text(0.15)).toMatch(warning);
+    expect(text(0.15)).not.toMatch(/Provided FAR/);
+  });
+
+  it("plans no accessible stalls from a required count that isn't certain", () => {
+    const lost = withLimits(damagedAs(parked, "floor", "an empty list"), { [P.parkingRatioPer1000Sf]: 5 });
+    expect(said(lost)).toMatch(/Provided parking/);
+    expect(said(lost)).not.toMatch(/At the zoning target/);
+    expect(basis(lost)).toMatchObject({ floorsInDoubt: true });
+    expect(basis(lost)).not.toHaveProperty("parkingInDoubt");
+  });
+
+  it("leaves the stalls open when four pads are a quarter of their slab each, so that only rounding differs", () => {
+    const p = 8.25 * 304.8;
+    const pads = ([[p, -p, 2 * p, 0], [-p, p, 0, 2 * p], [0, -p, p, 0], [-p, 0, 0, p]] as const).map(([x, y, toX, toY], i) => slab(`pad${i}`, [x, y], [toX, toY]));
+    const lot = withLimits(withBounds(smallLot(slab("wing", [0, 9_000], [7 * 304.8, 9_000 + 37.3 * 304.8]), slab("low", [0, 0], [2 * p, 2 * p]), room("rm", [100, 100], [2 * p - 100, 2 * p - 100]), ...pads, ...bay(2, [9_000, 0], [15_000, 5_000])),
+      "lot", box([-3_500, -3_500], [16_500, 21_275])), { [P.parkingRatioPer1000Sf]: 3.75 });
+    expect(outcome(lot).found).toBe("");
+    const lost = bothStoredAs(lot, "low", [{ x: 0, y: 0 }, { x: 2 * p, y: 2 * p }]);
+    expect(outcome(lost).found).not.toMatch(/parking|check: total/);
+    expect(basis(lost)).toMatchObject({ parkingInDoubt: true });
+  });
+
+  it.each([0, 500_000_000])("leaves the floor area open when neither the slab below nor its space has a corner left, %i mm east", (x) => {
+    const lot = withLimits(withBounds(smallLot(slab("low", [x, 0], [x + 4_000, 4_000]), slab("deck", [x, 0], [x + 10_000, 5_000], { levelId: "L2" }), spaceOn([x + 100, 100], [x + 3_900, 3_900]), slab("wing", [x + 15_000, 0], [x + 17_000, 2_000]),
+      ...bay(1, [x + 11_000, 1_000], [x + 14_000, 6_000])), "lot", box([x - 5_000, -5_000], [x + 25_000, 10_000])), { [P.maxFar]: 0.05, [P.parkingRatioPer1000Sf]: 3 });
+    const sloped = store(lot, "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise: 0.05 } } }));
+    expect(outcome(sloped).found).toBe("");
+    expect(outcome(withBounds(bothStoredAs(sloped, "low", []), "sp", []), false).found).not.toMatch(/FAR|parking/);
+  });
 });
