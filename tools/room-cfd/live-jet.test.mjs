@@ -97,6 +97,21 @@ test("interpolate each observation and inlet condition without extrapolating",()
   }
 });
 
+test("reference density round-trip preserves a measured endpoint without extrapolation",() => {
+  const widths = dimensionsM.map(d => Array(d*2).fill(0.5));
+  const nominal = compilePorts(terminals,dimensionsM,widths);
+  const table = structuredClone(jets);
+  table[0].profile.maxM3s = 0.11;
+  table[0].outlets[0].operatingPoints[1].flowM3s = 0.11;
+  const {operate} = prepareJets(table,nominal,widths,293);
+  // 0.132 / 1.2 gives 0.11000000000000001 m³/s in binary64.
+  const report = {...nodes,massFlowKgS:0.132,temperatureK:290,returnK:293,sensibleW:-90,systemSteps:1};
+  const last = operate(report);
+  assert.equal(last.ports[0].turbulenceIntensity,0.16);
+  assert.equal(last.ports[0].flowM3s,last.ports[1].flowM3s);
+  assert.throws(() => operate({...report,massFlowKgS:0.132000000001}),/outside/);
+});
+
 test("oblique retries use the current temperature and replace both turbulence conditions",() => {
   const widths = dimensionsM.map(d => Array(d*2).fill(0.5));
   const nominal = compilePorts(terminals,dimensionsM,widths);

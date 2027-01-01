@@ -76,6 +76,21 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   story weight carries `{ value, source }`; omitted `sds_g`/`ie` returns
   `f_px_kip: null` with a "Not checked" warning. Three hand-worked reference
   cases ship with it.
+- **Seismic story drift and P-Delta stability**
+  (`struct.asce7_seismic_drift`): ASCE 7-22 §12.8.6 amplified deflections
+  $\delta_x = C_d \delta_{xe} / I_e$ (Eq. 12.8-15), story drifts $\Delta_x$
+  and drift ratios $\Delta_x / h_{sx}$ checked against Table 12.12-1 allowable
+  drift $\Delta_a$, plus §12.8.7 P-Delta stability coefficient
+  $\theta_x = P_x \Delta_x I_e / (V_x h_{sx} C_d)$ (Eq. 12.8-16), upper limit
+  $\theta_{\max} = \min(0.5 / (\beta C_d), 0.25)$ (Eq. 12.8-17), regime
+  classification (`not_required` / `amplify` / `potentially_unstable` /
+  `not_checked`), and amplified drift check $a_d = 1 / (1 - \theta_x)$. Runs
+  standalone with `ctx.calc` / `structural.seismicDriftCheck` and as a live
+  calculation sheet block (`CALC_SHEET_POINT` / `structural.seismicDriftBlock`).
+  Every code coefficient carries `{ value, source }`; omitted
+  `allowable_drift_ratio` or per-story $P_x/V_x$ returns `null` /
+  `"not_checked"` with explicit "Not checked" warnings. Four hand-worked
+  reference cases ship with it.
 - **Wind MWFRS directional pressures** (`struct.asce7_wind_mwfrs_directional`):
   ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures `qz` / `qh`
   (Eq. 26.10-1) and net design wind pressures `p = Kd·[q·G·Cp - qh·(±GCpi)]`
@@ -516,8 +531,11 @@ and criteria records.
   `Live incomplete`: part of the live load is unknown, so the total covers only
   the known loads and there is no live value. `Live unavailable` and `Total
   unavailable`: that one couldn't be calculated. `Unavailable`: neither could,
-  or no load was counted. `Modeled` does not mean the loads are complete: deck
-  self-weight is never counted.
+  or no load was counted. `Modeled` does not mean the loads are complete:
+  one-way deck self-weight and superimposed dead load count where stated
+  (`struct.metal_deck` warns when either is left unstated; unstated dead weights
+  on other one-way decks are omitted without warning), and foundation weights are
+  omitted.
 - A beam end bears on a column whose top, with its offsets, comes up to the
   beam's underside or within 50 mm below it, or a column that runs on past it.
   Only a beam that states no depth is given more: 600 mm below its height.
@@ -555,7 +573,8 @@ and criteria records.
   plate, ends the path. Each must also be one structure with the beam and the
   members between: no two different `struct.separation_group` names, and phases
   that stand at the same time. The load path and the bearing checks share this
-  test. It stops at the first column: what that column stands on isn't tested.
+  test, and columns carry their compatible loads down to footings, pedestals,
+  lower columns or transfer beams.
 - The column's base also has to be at least 100 mm
   below the beam end's height (exactly 100 mm counts), so a post standing on the
   beam doesn't carry it. The 100 mm is a modelling guard, not a code requirement,
@@ -563,14 +582,20 @@ and criteria records.
   is not a bearing: the end is reported in `unsupportedBeamEnds` and no load
   passes down.
 - One-way rectangular decks; beams square to the span; simple spans only.
-- Footing and deck self-weight are not counted.
-- A post standing on a beam: the load path carries none of its load into the
-  beam. `struct.column_on_beam` warns and names the beam when the post's
-  centre is on it in plan (within 50 mm, never past the post's edge) and its
-  base is at the beam's top: up to `struct.bearing_length`'s seat gap above
-  (1 in by default), up to the clash tolerance below (1/2 in by default). The
-  warning is about position, not strength. A post on a slab over a beam, or
-  set deeper into one, still gets the `struct.footing_unsupported` error.
+- Footing and pedestal self-weight are not counted; one-way deck self-weight and
+  superimposed dead load are counted where stated on the deck or its type
+  (`struct.metal_deck` warns when either is left unstated).
+- A post standing on a beam: when a column's base meets a single measured beam's
+  top face (centre within 50 mm and never past the post's edge, outlines
+  overlapping in plan, base within 1 in. above or 1/2 in. below the beam top),
+  the gravity load path transfers the post's counted loads into that beam as
+  point loads at its plan station before solving the beam. When multiple beams
+  with resolved dimensions cross under the post, transfer is withheld and
+  reported in `problems` (an unmeasured crossing beam without stated dimensions
+  is noted and ignored in favour of a measured carrier). `struct.column_on_beam`
+  still warns and names the beam(s): the warning is about position and transfer
+  review, not strength. A post on a slab over a beam, or set deeper into one,
+  still gets the `struct.footing_unsupported` error.
 - `struct.prestressed_member`: gross (uncracked) sections; a lump-sum
   long-term loss with elastic shortening computed; one depression point at
   midspan or straight strands; normalweight concrete; no Vci / Vcw, stirrup

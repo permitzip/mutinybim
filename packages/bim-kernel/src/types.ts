@@ -2,6 +2,7 @@ import type { StraightSliderAttachment } from "./straight-slider";
 import type { SavedOperation } from "./saved-operations";
 import type { DrawingItem, SheetProps, ViewProps, ViewTemplateElement, ViewType, Viewport } from "./documents";
 import { readStoredPackPins, storedPackPin } from "./packs/pin";
+import { readBranchReviewRules, type BranchReviewRules } from "./branches/review-rules";
 
 /**
  * MutinyBIM domain model. All lengths are millimetres in plan coordinates
@@ -101,6 +102,9 @@ export interface Partition {
 export type NetworkService = "air" | "water" | "sprinkler" | "power" | (string & {});
 
 export interface ModelElementBase {
+  /** Accepted independent design comparisons, carried with the reviewed object through undo and partial merges. */
+  readonly reconciliation?: readonly { readonly source: string; readonly object: string; readonly revision: number; readonly incoming: string; readonly local: string;
+    readonly incomingLinks?: string; readonly localLinks?: string }[];
   /** Attribution and usage notice supplied by the source of an imported element. */
   readonly sourceNotice?: string;
   readonly id: ElementId;
@@ -262,6 +266,8 @@ export interface ImportProvenance {
   readonly ifcSetsOf?: string;
   /** A run's derived flow when its joined records landed. Older imports have no baseline. */
   readonly ifcFlowAtImport?: number;
+  /** The slope, in/ft, of a drain that came in flatter than its system asks for: it may stay that flat, and no flatter (`import/flat-drains.ts`). */
+  readonly ifcSlopeAtImport?: number;
   /** What the person chose at import where the file was unclear; absent when nothing was. */
   readonly importChoices?: readonly ImportDecision[];
 }
@@ -382,10 +388,11 @@ export interface ElementCore extends ClassifiedCore {
   readonly installStatus?: InstallStatusRecord;
 }
 
-/** One step of an element's installed status: the day (YYYY-MM-DD) and, when given, who recorded it. */
+/** One step of an element's installed status: the day (YYYY-MM-DD), optional recorder, and optional concise provenance note. */
 export interface InstallStepRecord {
   readonly on: string;
   readonly by?: string;
+  readonly note?: string;
 }
 
 /** An element's installed status: each step keeps its own day, so recording the inspection never erases the install. No record: not started. */
@@ -815,6 +822,28 @@ export interface ElementTypeElement extends ModelElementBase, ValuedCore {
   readonly size?: ElementTypeSize;
 }
 
+/** Recorded field test status for one commissioning checklist step (#2287). */
+export type CommissioningResultStatus = "pass" | "fail" | "not_tested";
+
+/** Allowed deviation from a design target: percentage of target magnitude, or absolute value (with optional unit). */
+export type CommissioningTolerance =
+  | { readonly percent: number }
+  | { readonly absolute: number; readonly unit?: string };
+
+/** Recorded commissioning test result for a single template step on a part (#2287). */
+export interface CommissioningStepResultRecord {
+  readonly status: CommissioningResultStatus;
+  readonly measured?: number;
+  readonly unit?: string;
+  readonly tolerance?: CommissioningTolerance;
+  readonly recordedBy?: string;
+  readonly recordedOn?: string;
+  readonly note?: string;
+}
+
+/** Recorded commissioning test results on a part, keyed by template id then step key (#2287). */
+export type CommissioningResultsRecord = Readonly<Record<string, Readonly<Record<string, CommissioningStepResultRecord>>>>;
+
 /** A placed instance of a part type, hosted to a level. */
 export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly kind: "part";
@@ -822,6 +851,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly straightSlider?: StraightSliderAttachment;
   /** Optional ordered 3D straight-line move sequences stored on this part. */
   readonly savedOperations?: readonly SavedOperation[];
+  /** Recorded commissioning test results per template and step (#2287). Not design values. Written only to peers advertising `commissioning:results`. */
+  readonly commissioningResults?: CommissioningResultsRecord;
   readonly typeId: ElementId;
   readonly levelId: ElementId;
   /** Insertion point in plan. Authored. */
@@ -939,6 +970,8 @@ export interface ModelState {
    * saved or sent. Absent: the copy holds the whole model.
    */
   readonly storedFlows?: ReadonlySet<string>;
+  /** Working copy only. The host did not supply every element and connection, even if run flow inputs are complete. */
+  readonly partialRead?: true;
 }
 
 export interface ModelSettings {
@@ -979,9 +1012,16 @@ export interface ModelSettings {
    * Whether an agent's script results on this model's branches wait for a
    * person's approval at each step (`branchApprovalsOf`). Read from Main
    * only, set on Main by a model manager (its owner) with
-   * `set_branch_approvals`; Main itself always asks. Absent: "each_step".
+   * `set_branch_approvals`. Direct Main edits always ask. Absent: "each_step".
    */
   readonly branchApprovals?: BranchApprovals;
+  /**
+   * Independent rule on Main for which open development branches may submit
+   * and update merge reviews automatically by branch name or pattern
+   * (`branchReviewRulesOf`, #4417). Set on Main by a model manager with
+   * `set_branch_review_rules`. Absent: no automatic submissions by name.
+   */
+  readonly branchReviewRules?: BranchReviewRules;
   /**
    * Project-level cross-branch coordination permissions (#2793). Read from Main
    * only, set on Main by a model manager (its owner) with `set_coordination_policy`.
@@ -1041,13 +1081,17 @@ export function coordinationPolicyWords(policy: CoordinationPolicy): string {
 }
 
 /**
- * The branch approval rule (#1402): "none" lets an agent's ordinary model
- * edits on a verified development branch land without a per-step approval, for anyone who may edit
- * that branch; "each_step" asks a person for every result, as on Main.
- * Sign-offs and locks, writes outside the model, file exports, proposing a
- * merge to Main and closing a branch always ask.
+ * "none" lets authorized agents work unattended on verified development
+ * branches. "none_including_merges" also permits explicit merge proposals
+ * and approvals from those branches into Main, subject to merge protections.
+ * Direct edits to Main and changes to this rule always require confirmation.
  */
-export type BranchApprovals = "each_step" | "none";
+export const BRANCH_APPROVALS = ["each_step", "none", "none_including_merges"] as const;
+export type BranchApprovals = (typeof BRANCH_APPROVALS)[number];
+
+export function isBranchApprovals(value: unknown): value is BranchApprovals {
+  return BRANCH_APPROVALS.some((rule) => rule === value);
+}
 
 /** Existing and new models require approval until the owner opts in on Main. */
 export const DEFAULT_BRANCH_APPROVALS: BranchApprovals = "each_step";
@@ -1091,12 +1135,13 @@ export function readModelSettings(raw: unknown): ModelSettings {
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0) throw new Error(`Model setting ${key} must be a number of mm, got ${JSON.stringify(v)}`);
     out[key] = v;
   }
-  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, coordinationPolicy: rawCoordinationPolicy, ...others } = value as Record<string, unknown>;
+  const { packs: rawPacks, requirementsSources: rawRequirementsSources, strictProvenance: rawStrictProvenance, unitSystem: rawUnitSystem, branchApprovals: rawBranchApprovals, branchReviewRules: rawBranchReviewRules, coordinationPolicy: rawCoordinationPolicy, ...others } = value as Record<string, unknown>;
   const packs = readPackPins(rawPacks);
   const requirementsSources = readRequirementsSourcePins(rawRequirementsSources);
   const strictProvenance = typeof rawStrictProvenance === "boolean" ? rawStrictProvenance : undefined;
   const unitSystem = rawUnitSystem === "imperial" || rawUnitSystem === "metric" ? rawUnitSystem : undefined;
-  const branchApprovals = rawBranchApprovals === "each_step" || rawBranchApprovals === "none" ? rawBranchApprovals : undefined;
+  const branchApprovals = isBranchApprovals(rawBranchApprovals) ? rawBranchApprovals : undefined;
+  const branchReviewRules = readBranchReviewRules(rawBranchReviewRules);
   const coordinationPolicy = readCoordinationPolicy(rawCoordinationPolicy);
   return {
     ...others,
@@ -1106,6 +1151,7 @@ export function readModelSettings(raw: unknown): ModelSettings {
     ...(strictProvenance !== undefined ? { strictProvenance } : {}),
     ...(unitSystem !== undefined ? { unitSystem } : {}),
     ...(branchApprovals !== undefined ? { branchApprovals } : {}),
+    ...(branchReviewRules !== undefined ? { branchReviewRules } : {}),
     ...(coordinationPolicy !== undefined ? { coordinationPolicy } : {}),
   };
 }

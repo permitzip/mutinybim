@@ -311,6 +311,9 @@ export const VIEW_FLOOR_UNDERLAY_FEATURE = "views:floor_underlay";
 /** Peers that store and draw a floor plan's own equipment below its bottom (`ViewProps.equipmentBelowBottom`). */
 export const VIEW_EQUIPMENT_BELOW_FEATURE = "views:equipment_below_bottom";
 
+/** Peers that store and draw which other disciplines' members keep their automatic labels (`ViewProps.referenceLabels`). */
+export const VIEW_REFERENCE_LABELS_FEATURE = "views:reference_labels";
+
 /** Peers that store and draw a plan's site aerial/ortho imagery underlay (`ViewProps.siteImagery`). */
 export const VIEW_SITE_IMAGERY_FEATURE = "views:site_imagery";
 
@@ -325,6 +328,11 @@ export const VIEW_CUT_FILL_FEATURE = "views:cut_fill";
 
 /** Peers that store a plan's part mark filter and leave the other parts unmarked (`ViewProps.partMarkFilter`). */
 export const VIEW_PART_MARK_FILTER_FEATURE = "views:part_mark_filter";
+/** How a plan prints a room's or space's own label: the number under the name, both on one line, or one of the two. */
+export const ROOM_LABEL_FORMATS = ["two_lines", "one_line", "name_only", "number_only"] as const;
+export type RoomLabelFormat = (typeof ROOM_LABEL_FORMATS)[number];
+/** Peers that store how a plan prints its rooms' and spaces' names and numbers (`ViewProps.roomLabelFormat`). */
+export const VIEW_ROOM_LABEL_FORMAT_FEATURE = "views:room_label_format";
 /** Peers that store whether a plan prints a type mark on a part with no mark of its own (`ViewProps.typeMarkFallback`). */
 export const VIEW_TYPE_MARK_FALLBACK_FEATURE = "views:type_mark_fallback";
 /** Peers that store whether a plan hides section and elevation marks of views not placed on any sheet (`ViewProps.hideUnplacedMarks`). */
@@ -383,8 +391,8 @@ export interface PartMarkFilter {
  * - `category_overrides`: `categoryOverrides`, `hiddenCategories`, `hiddenDraftingCategories`, `lineWeights`
  * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`, `cutFill`, `embeddedBeyond`, `graphicStyleSetId`, `graphicsProfile`
  * - `visual_style`: `visualStyle`, `surfaceColors`, `showHiddenLines`, `hiddenLineCategories`, `atmosphere`, `siteImagery`
- * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`
- * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `hideUnplacedMarks`, `showClearanceOutlines`, `showClearanceLabels`
+ * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`, `referenceLabels`
+ * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `roomLabelFormat`, `hideUnplacedMarks`, `showClearanceOutlines`, `showClearanceLabels`
  * - `pack_props`: any add-on `ViewGraphicsHints` records stored on the template
  */
 export const VIEW_TEMPLATE_LOCK_KEYS = [
@@ -404,8 +412,8 @@ export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey,
   category_overrides: ["categoryOverrides", "hiddenCategories", "hiddenDraftingCategories", "lineWeights"],
   detail_level: ["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern", "cutFill", "embeddedBeyond", "graphicStyleSetId", "graphicsProfile"],
   visual_style: ["visualStyle", "surfaceColors", "showHiddenLines", "hiddenLineCategories", "atmosphere", "siteImagery"],
-  discipline: ["discipline", "browserGroup", "showReferenceDisciplines"],
-  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "hideUnplacedMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
+  discipline: ["discipline", "browserGroup", "showReferenceDisciplines", "referenceLabels"],
+  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "roomLabelFormat", "hideUnplacedMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
   pack_props: [],
 };
 
@@ -479,6 +487,7 @@ const KERNEL_VIEW_KEYS = [
   "hideDeviceMarks",
   "partMarkFilter",
   "typeMarkFallback",
+  "roomLabelFormat",
   "hideUnplacedMarks",
   "gridHeads",
   "hiddenDraftingCategories",
@@ -493,6 +502,7 @@ const KERNEL_VIEW_KEYS = [
   "stackedRunSpacingMm",
   "stackedRunCallout",
   "showReferenceDisciplines",
+  "referenceLabels",
   "gridHeadOffsetsMm",
   "runLabelMoves",
   "symbolScale",
@@ -788,6 +798,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly partMarkFilter?: PartMarkFilter;
   /** Plans: false leaves a part with no mark of its own unmarked. Absent or true: it prints its type mark. Marks of its own and placed tags print either way. */
   readonly typeMarkFallback?: boolean;
+  /** Plans: how rooms and spaces print the name and number they label themselves with. Placed tags keep their own format. Absent: two lines. */
+  readonly roomLabelFormat?: RoomLabelFormat;
   /**
    * Plans: how grid heads (the bubbles) print in this view. The grid lines never move: heads that would overlap are jogged
    * sideways on their own (`auto` is enabled on new plans only), and `manual` keeps a head where a person put it, in paper mm from its line.
@@ -818,11 +830,16 @@ export interface ViewProps extends ViewGraphicsHints {
   /**
    * Plans: limit which section/elevation view disciplines show reference marks on this plan, a parent covering its children
    * (absent or `"all"`: all allowed by each vertical view; empty: none).
-   * In a plan drawn for one discipline, also the other disciplines whose members (beams, columns, walls, slabs, footings) print their
-   * automatic labels here (`"all"`: every one); absent, another discipline's members print as reference without their labels.
+   * In a plan drawn for one discipline, a discipline named here also prints its members' automatic labels (beams, columns, walls,
+   * slabs, footings) unless `referenceLabels` says otherwise; `"all"` brings in the reference and no labels.
    * A floor plan also shows a listed discipline's framing above its cut, which it otherwise leaves out (`planCutLeavesOut`).
    */
   readonly showReferenceDisciplines?: readonly string[];
+  /**
+   * Plans drawn for one discipline: the other disciplines whose members print their automatic labels, a parent covering its children
+   * (`"all"`: every one; empty: none). It changes labels only, never what shows. Absent: those named in `showReferenceDisciplines`.
+   */
+  readonly referenceLabels?: readonly string[];
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Absent: false (show all eligible marks). */
   readonly hideUnplacedMarks?: boolean;
   /** Per-plan paper offsets keyed by grid ID. Positive is right looking from start to end. */
@@ -1058,7 +1075,35 @@ export interface SheetProps {
   readonly sortOrder?: number;
 }
 
-/** A view placed on a sheet at a scale: at most once on a sheet, and on one sheet unless its type says otherwise (`MAY_BE_ON_SEVERAL_SHEETS`). */
+/** Peers that keep one schedule's linked sections (`Viewport.scheduleSection`). An older one would print the whole schedule in every section. */
+export const SCHEDULE_SECTIONS_FEATURE = "documents:schedule_sections";
+
+/** The least height a schedule's section may be given, paper mm (1 in). */
+export const SCHEDULE_SECTION_MIN_HEIGHT_MM = 25.4;
+export const SCHEDULE_SECTION_MAX_HEIGHT_MM = 3000;
+
+/**
+ * One part of a schedule split across columns or sheets. It holds only where this part comes and how tall it may
+ * be. Which rows it prints is worked out from the live schedule each time it is drawn (`schedules/sections.ts`),
+ * so adding a row never edits a viewport.
+ */
+export interface ScheduleSectionPlacement {
+  /** Its place in the reading order: lowest first. Any numbers, not necessarily whole or in a run. */
+  readonly order: number;
+  /** The tallest it may print, paper mm. Absent: down to the bottom of the sheet's drawing area. */
+  readonly maxHeightMm?: number;
+}
+
+/** A schedule's viewports in reading order. One placed before the schedule was split has no order of its own and comes first. */
+export function inSectionOrder<T extends Pick<Viewport, "id" | "scheduleSection">>(placements: readonly T[]): readonly T[] {
+  if (placements.length < 2) return placements;
+  return [...placements].sort((a, b) => (a.scheduleSection?.order ?? 0) - (b.scheduleSection?.order ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * A view placed on a sheet at a scale: at most once on a sheet, and on one sheet unless its type says otherwise
+ * (`MAY_BE_ON_SEVERAL_SHEETS`). A split schedule has one viewport for each of its sections, on any sheets.
+ */
 export interface Viewport {
   readonly id: ElementId;
   readonly version: number;
@@ -1087,6 +1132,8 @@ export interface Viewport {
   readonly titleRuleMm?: number;
   /** Which title prints under this view. Absent: `with_line`. `none` prints no title. */
   readonly title?: ViewportTitle;
+  /** One section of a split schedule. Absent: the viewport shows the whole view. */
+  readonly scheduleSection?: ScheduleSectionPlacement;
   /** Removed (kept so undo can bring it back). */
   readonly deleted?: boolean;
 }
