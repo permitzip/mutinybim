@@ -127,6 +127,9 @@ describe("services through fireblocked framing", () => {
       { type: "set_element_type", elementIds: [ids.south!], typeId: "wt-1h" } as Command,
     ]);
     expect(plate(typed)).toEqual(["1 hour"]);
+    expect(plate(own({ "arch.fire_resistance": "old entry", "arch.fire_rating": "2 hours" }))).toEqual(["2 hours"]);
+    const override = apply(typed, [{ type: "set_element_values", elementIds: [ids.south!], values: { "arch.fire_rating": "45 min" } } as Command]);
+    expect(plate(override)).toEqual(["1 hour"]);
   });
 });
 

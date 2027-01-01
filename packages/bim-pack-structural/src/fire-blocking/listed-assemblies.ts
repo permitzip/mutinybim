@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fineLengthText } from "@permitzip/bim-kernel";
-import { readDurationText } from "@permitzip/bim-units";
+import { durationRatingHours } from "@permitzip/bim-kernel/rated-routes";
 import { z } from "zod";
 import { inputDigest } from "../json-parts";
 
@@ -89,14 +89,16 @@ export function stampComparisons(next: readonly ListedAssembly[], had: readonly 
   });
 }
 
-/** The first time written in longer text ("1 hour shaft"). */
-const TIME_IN_TEXT = /(?<![\d./])(?:\d+(?:\.\d+)?(?:[\s-]+\d+\/\d+)?|\d+\/\d+)\s*-?\s*(?:min|mins|minutes?|h|hr|hrs|hours?)\b/i;
-/** Hours from a rating as people write it ("1 HR", "1-1/2 hour", "45 min"), or null. A number with no unit is hours up to 4, as architecture reads it. */
+/** Accept one explicit time with a construction label. Keep ranges, negations
+ * and competing durations open for review. A bare number only stands alone. */
 export function ratingHours(text: string): number | null {
-  const whole = readDurationText(text);
-  const read = whole.s === "unreadable" ? readDurationText(TIME_IN_TEXT.exec(text)?.[0]) : whole;
-  if (read.s === "no_unit") return read.number <= 4 ? read.number : null;
-  return read.s === "minutes" ? read.minutes / 60 : null;
+  const exact = durationRatingHours(text, 4);
+  if (exact !== null) return exact > 0 ? exact : null;
+  const labelled = text.trim()
+    .replace(/^(?:shaft|wall|floor|ceiling|assembly|fire rating|rated)\s*:?\s+/i, "")
+    .replace(/\s+(?:rated\s+)?(?:shaft|wall|floor|ceiling|assembly|barrier|partition|rated)$/i, "");
+  const hours = durationRatingHours(labelled, null);
+  return hours !== null && hours > 0 ? hours : null;
 }
 /** What a listing covers: a place or an element, or an element where it goes through one host, as `<element>@<host>`. */
 export const coveredId = (cover: string): string => cover.split("@")[0] ?? cover;

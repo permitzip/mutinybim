@@ -56,6 +56,8 @@ describe("the geometry", () => {
   const again = (a: ListedAssembly): ListedAssembly => stampComparisons([{ ...a, matched: { text: "compared again", source: "test" } }])[0]!;
   it("reads hours only as they are written, and takes a listing only where it fits", () => {
     expect(["1 HR", "2-hour", "0.5 h", "rated"].map(ratingHours)).toEqual([1, 2, 0.5, null]);
+    expect(["wall: 1-1/2 hour", "wall 2", "not 2 hr", "-1 hour", "1 h partition"].map(ratingHours)).toEqual([1.5, null, null, null, 1]);
+    expect(["1h or 2h", "0 hours", "1-2 hours", "45 min rated floor"].map(ratingHours)).toEqual([null, null, null, 0.75]);
     expect(["1/2 HR", "1-1/2 hour", "45 min", "2", "90", "1 hour shaft", "NR"].map(ratingHours)).toEqual([0.5, 1.5, 0.75, 2, null, 1, null]);
     const shaft = { kind: "shaft", host: "floor", rating: "1 hour", sizeIn: null } as const;
     expect(assemblyProblems(listed, shaft)).toEqual([]);
