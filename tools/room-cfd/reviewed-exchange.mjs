@@ -9,7 +9,7 @@ import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid, roomPlaybackBudget } from "
 import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
 import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
-import { bindOpenings, apertureDifference } from "./dynamic-openings.mjs";
+import { bindOpenings, apertureDifference, apertureHeatDifference } from "./dynamic-openings.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { occupiedPoints } from "./occupied-sampling.mjs";
@@ -115,7 +115,8 @@ export function sensitivity(first,second) {
     const ventilation = b.air.ventilation;
     if (!!a.air.ventilation !== !!ventilation) throw Error("Terminal configuration changed.");
     const relative = (x,y)=>Math.abs(x-y)/Math.max(0.05*b.durationS,Math.abs(y));
-    const terminalFraction = ventilation ? Math.max(relative(a.air.ventilation.netJ,ventilation.netJ),
+    const stripFraction = apertureHeatDifference(a.air,b.air,relative);
+    const terminalFraction = ventilation ? Math.max(stripFraction,relative(a.air.ventilation.netJ,ventilation.netJ),
       relative(a.air.ventilation.openingJ ?? 0,ventilation.openingJ ?? 0)) : 0;
     if (!!a.envelope.hvac !== !!b.envelope.hvac) throw Error("HVAC configuration changed.");
     const outdoor = outdoorSensitivity(a.envelope.hvac?.outdoorAir,b.envelope.hvac?.outdoorAir);

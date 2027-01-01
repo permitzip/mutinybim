@@ -12,9 +12,11 @@ import {
   AGENT_TOOL_POINT,
   BLOCK_TABLE_POINT,
   CALC_POINT,
+  CALC_SHEET_POINT,
   COMMAND_POINT,
   FIELD_PROVIDER_POINT,
   LINT_RULE_POINT,
+  METRIC_READ_POINT,
   NETWORK_ADAPTER_POINT,
   OCCUPANT_DENSITY_SOURCE_POINT,
   OUTDOOR_AIR_READER_POINT,
@@ -56,6 +58,22 @@ describe("the Mechanical add-on", () => {
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
     expect(count(OCCUPANT_DENSITY_SOURCE_POINT)).toBe(1);
     expect(count(CALC_POINT)).toBeGreaterThanOrEqual(4);
+    const calcs = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_POINT.id).flatMap((c) => c.items);
+    const calcIds = calcs.map((item) => (typeof item === "object" && item !== null && "info" in item ? (item.info as { id?: string }).id : null));
+    const calcSheets = MECHANICAL_PACK.contributions.filter((c) => c.pointId === CALC_SHEET_POINT.id).flatMap((c) => c.items);
+    const calcSheetIds = calcSheets.map((item) => (typeof item === "object" && item !== null && "id" in item ? (item as { id?: string }).id : null));
+    expect(calcIds).toContain("mech.ashrae621_vrp");
+    expect(calcSheetIds).toContain("mech.ashrae621_vrp");
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.hydronic_pump_head", discipline: "mechanical" }));
+    expect(calcIds).toContain("mech.ashrae901_fan_power");
+    expect(calcSheetIds).toContain("mech.ashrae901_fan_power");
+    expect(calcs).toContainEqual(expect.objectContaining({ info: expect.objectContaining({ id: "mech.steam_pipe_sizing", version: "1.0.0" }) }));
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.steam_pipe_sizing", discipline: "mechanical" }));
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.chiller_plant", discipline: "mechanical" }));
+    expect(calcs).toContainEqual(expect.objectContaining({ info: expect.objectContaining({ id: "mech.boiler_sizing", version: "1.0.0" }) }));
+    expect(calcSheets).toContainEqual(expect.objectContaining({ id: "mech.boiler_sizing", discipline: "mechanical" }));
+    expect(calcIds).toContain("mech.erv_psychrometric_sizing");
+    expect(calcSheetIds).toContain("mech.erv_psychrometric_sizing");
     // Round 14 M14: the rated-crossing and ceiling-clearance route checks join the four balance rules.
     // #1247: the opposed-takeoff advice on a level duct.
     const lint = MECHANICAL_PACK.contributions.filter((c) => c.pointId === LINT_RULE_POINT.id).flatMap((c) => c.items);
@@ -87,6 +105,13 @@ describe("the Mechanical add-on", () => {
     }
     // Declared by lane T: none yet (the duct and airflow tools are generic host tools).
     expect(count(AGENT_TOOL_POINT)).toBe(0);
+    // Performance metrics package reads (#2298): design value, embodied carbon, and measured energy.
+    const metricReads = MECHANICAL_PACK.contributions.filter((c) => c.pointId === METRIC_READ_POINT.id).flatMap((c) => c.items);
+    expect(metricReads.map((r) => (typeof r === "object" && r !== null && "id" in r ? r.id : null))).toEqual([
+      "mech.design_value",
+      "carbon.embodied",
+      "mech.measured_energy",
+    ]);
     // Mechanical airflow clearance purpose (`mechanical.airflow`).
     expect(count(CLEARANCE_PURPOSE_POINT)).toBe(1);
     const reads = MECHANICAL_PACK.contributions.filter((c) => c.pointId === PACK_READ_POINT.id).flatMap((c) => c.items);

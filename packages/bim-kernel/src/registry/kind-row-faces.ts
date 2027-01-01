@@ -142,13 +142,12 @@ export interface SectionGraphic {
   readonly depthMm?: number;
 }
 
-export interface SectionGraphicsContext {
+/** Shared by every element during one pass over a section or elevation. */
+export interface SectionGraphicsFrame {
   readonly elements: Elements;
   /** The view's scale denominator (48 for 1/4" = 1'-0"). */
   readonly scale: number;
   readonly detail: "coarse" | "medium" | "fine";
-  /** The view's baseline floor elevation in mm. */
-  readonly floorMm: number;
   /** Origin of the section cut line on plan (model mm). */
   readonly cutStart: Vec2;
   /** Unit vector along the section cut line (`u` axis). */
@@ -157,8 +156,21 @@ export interface SectionGraphicsContext {
   readonly look: Vec2;
   /** Far clip depth beyond the cut plane in model mm. */
   readonly depthMm: number;
+  /** How far the cut runs from `cutStart` along `axis`, in model mm. Contract 1.48.0. */
+  readonly cutLengthMm?: number;
+  /** Whether this view shows an element, so one it hides doesn't decide how another is drawn. Contract 1.48.0. */
+  readonly shows?: (el: BimElement) => boolean;
   /** The model's display units, for any lengths printed. */
   readonly unitSystem?: UnitSystem;
+}
+
+export interface SectionGraphicsContext extends SectionGraphicsFrame {
+  /** The current element's floor elevation in mm. */
+  readonly floorMm: number;
+  /** Compute a shared read once per frame, by function identity. Use a stable
+   * function of the frame alone, not a closure over the element or its floor.
+   * Older hosts can call that same function directly. Contract 1.48.0. */
+  readonly oncePerFrame?: <T>(prepare: (frame: SectionGraphicsFrame) => T) => T;
 }
 
 /** Section/elevation graphics for one record in `(u, z)` coordinates, or null to fall back to projected 3D solid geometry. */
@@ -336,6 +348,12 @@ export interface KindCreateFace {
   readonly values?: Readonly<Record<string, KindCreateValueDef>>;
   make(input: KindCreateInput, elements: Elements, trackRead?: TrackKindRead): BimElement | { readonly refused: string };
   /**
+   * Optional: the value keys that say where a saved record is, over the place its own fields keep (a railing's typed
+   * path). A move then counts as a change to them too, so a value sent by someone who hadn't seen the move conflicts
+   * with it instead of putting the record back.
+   */
+  readonly placeValues?: readonly string[];
+  /**
    * Optional: how `set_element_placement` moves a saved record on its own level. It gets the record as stored and
    * the new plan placement, and returns the record moved and checked by the kind's own rules against what that record
    * keeps (an imported riser count, a path drawn through several points), or a refusal in words. The command keeps the
@@ -381,6 +399,8 @@ function createFaceProblems(kind: string, face: unknown): string[] {
   if (typeof (face as { make?: unknown }).make !== "function") out.push(`element kind ${kind}: create.make must be a function`);
   const relocate: unknown = (face as { relocate?: unknown }).relocate;
   if (relocate !== undefined && typeof relocate !== "function") out.push(`element kind ${kind}: create.relocate must be a function`);
+  const placeValues: unknown = (face as { placeValues?: unknown }).placeValues;
+  if (placeValues !== undefined && !(Array.isArray(placeValues) && placeValues.every((key) => typeof key === "string" && key !== ""))) out.push(`element kind ${kind}: create.placeValues must list value keys`);
   out.push(...createValuesProblems(kind, (face as { values?: unknown }).values));
   return out;
 }

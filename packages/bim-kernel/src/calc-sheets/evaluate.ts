@@ -220,10 +220,11 @@ export function evaluateSheet(model: Pick<ModelState, "elements">, spec: CalcShe
     const out = evaluateRow(c.formula, { field: (p) => fromCanonical("dimensionless", values.get(p) as number), related: () => [] });
     const n = out.type === "quantity" ? (out.value as number) : out.type === "boolean" ? (out.value ? 1 : 0) : null;
     if (out.type === "text") missing.push(`${step.label}: it gives words, not a number`);
-    values.set(step.key, n !== null && Number.isFinite(n) ? Number(n.toPrecision(12)) : null);
+    const value = n !== null && Number.isFinite(n) ? n : null;
+    values.set(step.key, value === null || spec.retainStepPrecision ? value : Number(value.toPrecision(12)));
   }
 
-  const checks: CalcCheckResult[] = spec.checks.map((c) => {
+  const measured: CalcCheckResult[] = spec.checks.map((c) => {
     const v = values.get(c.value);
     const label = labels.get(c.value) ?? c.label;
     if (v === null || v === undefined) return { key: c.key, pass: null, message: `${c.label}: can't check until ${label.toLowerCase()} is worked out` };
@@ -238,6 +239,14 @@ export function evaluateSheet(model: Pick<ModelState, "elements">, spec: CalcShe
     }
     const r = checkDesignLimit(label, v, units.get(c.value) ?? "1", c.limit, ctx.stage, ctx.limits);
     return { key: c.key, pass: r.pass, ...(r.limit ? { limitId: r.limit.limit.id } : {}), message: r.words };
+  });
+  // A template that can't stand behind the value compared keeps a failure and gives no pass; a step may already have listed the same reason.
+  const checks = measured.map((result, i): CalcCheckResult => {
+    const c = spec.checks[i];
+    const why = c?.withheld;
+    if (!c || !why || result.pass !== true) return result;
+    if (!missing.some((m) => m.includes(why))) missing.push(`${c.label}: ${why}`);
+    return { ...result, pass: null, message: `${c.label}: can't pass until the sheet has what it needs` };
   });
 
   // What the template measured directly (a set of elements, not one subject), here or not, so an undo redraws too.
