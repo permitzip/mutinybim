@@ -2680,6 +2680,7 @@ function ShowcaseCover({ item, url, covers }: { item: CoverInfo; url: string; co
 export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, revision: number,
   files: readonly ModelFile[], groups: Directory["groups"], items: readonly Release[], covers: readonly ModelFile[] = []): string {
   const url = `/models/${model.id}/releases`;
+  const requiredCompany = model.owner_id !== user.id ? groups[0]?.id : undefined;
   return page(<>
     <PageTitle lede="Later edits stay private. Withdraw a link to stop new visits. Anyone with a public link can keep a copy.">
       Releases for {model.name}
@@ -2697,8 +2698,8 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
           <Field><Label htmlFor="description">About this project and company</Label>
             <Textarea id="description" name="description" maxLength={400} /></Field>
           <Field><Label htmlFor="organization">Company credit</Label>
-            <NativeSelect id="organization" name="organization" defaultValue="">
-              <option value="">No company</option>
+            <NativeSelect id="organization" name="organization" defaultValue={requiredCompany ?? ""}>
+              {!requiredCompany && <option value="">No company</option>}
               {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
             </NativeSelect>
             <FieldHint>Only organizations you manage that already have access to this model appear here.</FieldHint>

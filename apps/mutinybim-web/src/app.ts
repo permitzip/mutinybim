@@ -10,6 +10,7 @@ import { forkUpdates, type ForkUpdate } from "./fork-permissions";
 import { mainDrawing } from "./model-file-store";
 import { renderCover } from "./showcase-render";
 import { drawing, Showcases } from "./showcases";
+import { publishingCompany } from "./showcase-authority";
 import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
 import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { Bookings, BookingError } from "./bookings";
@@ -3320,7 +3321,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const modelId = releaseRoute[1];
       if (method === "GET") {
         const access = await db.accessTo(user.id, modelId);
-        if (access && access.access !== "owner") {
+        if (access && access.access !== "owner" && !await publishingCompany(db, user.id, modelId, access.access)) {
           const listings = await releaseActions.companyPage(user, modelId);
           if (!listings.length) throw new Refusal(403, "No public company covers available to manage on this model.");
           return html(res, 200, companyCoversPage(config, user, access.model, listings));
@@ -3334,8 +3335,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const id = form.get("id");
       const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
       if (action === "discard") {
-        await releaseActions.owner(user, modelId);
-        const item = showcases.mine(modelId, user.id).find(r => r.id === id);
+        const { mine } = await releaseActions.authority(user, modelId);
+        const item = mine().find(r => r.id === id);
         if (!item || !showcases.discard(item)) throw stale;
       } else {
         const request = showcaseRequestSchema.safeParse(action === "save" ? {
