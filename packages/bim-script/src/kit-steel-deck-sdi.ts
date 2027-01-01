@@ -196,7 +196,7 @@ export type ModeledSteelDeckSpec = Omit<SteelDeckSdiCheckSpec, "deck_profile" | 
  * sheet may end on a beam, so the caller must confirm continuity. */
 function steelDeckSdiFromModel(ctx: ScriptContext, deckId: string, spec: ModeledSteelDeckSpec): SteelDeckSdiCheckResult {
   const model = onCompleteWorking(ctx, "structural.steelDeckSdiFromModel", state => compositeDeckBasis(state, deckId));
-  if ("refused" in model) throw new ScriptRunError(model.refused);
+  if (model.refused !== undefined) throw new ScriptRunError(model.refused);
   if ("span_ft" in spec || "deck_profile" in spec || "gage" in spec) {
     throw new ScriptRunError("Omit span_ft, deck_profile and gage. The model supplies them.");
   }

@@ -107,6 +107,10 @@ interface SpanCoefficients {
   readonly cMlPos: number;
   /** Concentrated midspan construction line-load positive moment coefficient C_P+. */
   readonly cMpPos: number;
+  /** Support moment under a single midspan line load on an end span.
+   *  Three-moment equation, magnitudes: 4 M_B = 3 PL/8 for two spans.
+   *  For three spans, 4 M_B + M_C = 3 PL/8 and M_B + 4 M_C = 0. */
+  readonly cMpNeg: number;
   /** Uniform dead-load negative moment coefficient C_D-. */
   readonly cMdNeg: number;
   /** Pattern-loaded uniform live-load negative moment coefficient C_L-. */
@@ -124,6 +128,7 @@ const SPAN_COEFFICIENTS: Readonly<Record<SteelDeckSpanCondition, SpanCoefficient
     cMdPos: 0.125,
     cMlPos: 0.125,
     cMpPos: 0.25,
+    cMpNeg: 0,
     cMdNeg: 0,
     cMlNeg: 0,
     cVd: 0.5,
@@ -134,6 +139,7 @@ const SPAN_COEFFICIENTS: Readonly<Record<SteelDeckSpanCondition, SpanCoefficient
     cMdPos: 9 / 128,
     cMlPos: 0.0957,
     cMpPos: 13 / 64,
+    cMpNeg: 3 / 32,
     cMdNeg: 0.125,
     cMlNeg: 0.125,
     cVd: 0.625,
@@ -144,6 +150,7 @@ const SPAN_COEFFICIENTS: Readonly<Record<SteelDeckSpanCondition, SpanCoefficient
     cMdPos: 0.08,
     cMlPos: 0.094,
     cMpPos: 0.2,
+    cMpNeg: 1 / 10,
     cMdNeg: 0.1,
     cMlNeg: 0.117,
     cVd: 0.6,
@@ -446,13 +453,6 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
   const wLc = i.construction_uniform_psf;
   const pC = i.construction_line_plf;
 
-  const mDPos = (coeff.cMdPos * wD * L * L) / 1000;
-  const mLUnifPos = (coeff.cMlPos * wLc * L * L) / 1000;
-  const mLConcPos = (coeff.cMpPos * pC * L) / 1000;
-
-  const mDNeg = (coeff.cMdNeg * wD * L * L) / 1000;
-  const mLUnifNeg = (coeff.cMlNeg * wLc * L * L) / 1000;
-
   const vD = (coeff.cVd * wD * L) / 1000;
   const vLUnif = (coeff.cVl * wLc * L) / 1000;
   const vLConc = pC / 1000;
@@ -463,20 +463,6 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
   // The analytical span solver below uses precisely the same combination.
   const fD = isLrfd ? (1.2 * deck.w_deck_psf + 1.6 * wetConcretePsf) / wD : 1;
   const fL = isLrfd ? 1.4 : 1;
-
-  const mPosDeadOnly = fDOnly * mDPos;
-  const mPosUnif = fD * mDPos + fL * mLUnifPos;
-  const mPosConc = fD * mDPos + fL * mLConcPos;
-  const stage1PosMomentDemandKipFt = Math.max(mPosDeadOnly, mPosUnif, mPosConc);
-  const stage1PosGoverningLoad: SteelDeckSdiResult["stage1PosGoverningLoad"] =
-    stage1PosMomentDemandKipFt === mPosConc && mPosConc > mPosUnif && mPosConc > mPosDeadOnly
-      ? "concentrated_construction"
-      : stage1PosMomentDemandKipFt === mPosUnif && mPosUnif > mPosDeadOnly
-        ? "uniform_construction"
-        : "dead_only";
-
-  const stage1NegMomentDemandKipFt =
-    coeff.cMdNeg > 0 ? Math.max(fDOnly * mDNeg, fD * mDNeg + fL * mLUnifNeg) : 0;
 
   const stage1ShearDemandKipFt = Math.max(
     fDOnly * vD,
@@ -497,6 +483,30 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
   const stage1NegMomentCapacityKipFt = isLrfd ? phiBareB * mnnKipFt : mnnKipFt / omegaBareB;
   const stage1ShearCapacityKipFt = isLrfd ? phiBareV * deck.vn_kip_ft : deck.vn_kip_ft / omegaBareV;
 
+  // Both the end-span and interior-support checks see the same three
+  // load cases. Invert these polynomials for the allowable span too.
+  function bendingEnvelope(md: number, ml: number, mp: number, capacity: number) {
+    const dead = fDOnly * md * wD / 1000;
+    const uniform = (fD * md * wD + fL * ml * wLc) / 1000;
+    const distributed = fD * md * wD / 1000;
+    const concentrated = fL * mp * pC / 1000;
+    const deadMoment = dead * L ** 2;
+    const uniformMoment = uniform * L ** 2;
+    const pointMoment = distributed * L ** 2 + concentrated * L;
+    const demand = Math.max(deadMoment, uniformMoment, pointMoment);
+    const load: SteelDeckSdiResult["stage1PosGoverningLoad"] =
+      pointMoment > Math.max(deadMoment, uniformMoment) ? "concentrated_construction"
+      : uniformMoment > deadMoment ? "uniform_construction" : "dead_only";
+    const limit = md > 0 ? Math.min(
+      Math.sqrt(capacity / Math.max(dead, uniform)),
+      solvePositiveQuadratic(distributed, concentrated, capacity),
+    ) : Infinity;
+    return { demand, load, limit };
+  }
+  const positive = bendingEnvelope(coeff.cMdPos, coeff.cMlPos, coeff.cMpPos, stage1PosMomentCapacityKipFt);
+  const negative = bendingEnvelope(coeff.cMdNeg, coeff.cMlNeg, coeff.cMpNeg, stage1NegMomentCapacityKipFt);
+  const { demand: stage1PosMomentDemandKipFt, load: stage1PosGoverningLoad, limit: lMaxPos } = positive;
+  const { demand: stage1NegMomentDemandKipFt, limit: lMaxNeg } = negative;
   const stage1PosMomentUtilization = stage1PosMomentDemandKipFt / stage1PosMomentCapacityKipFt;
   const stage1NegMomentUtilization =
     coeff.cMdNeg > 0 ? stage1NegMomentDemandKipFt / stage1NegMomentCapacityKipFt : 0;
@@ -517,25 +527,6 @@ export function steelDeckSdi(i: SteelDeckSdiParsed): SteelDeckSdiResult {
   const shoringRequired = !stage1Ok;
 
   // Analytical maximum unshored span across all 4 Stage 1 criteria
-  const lMaxPosDeadOnly = Math.sqrt((1000 * stage1PosMomentCapacityKipFt) / (fDOnly * coeff.cMdPos * wD));
-  const lMaxPosUnif = Math.sqrt(
-    (1000 * stage1PosMomentCapacityKipFt) / (fD * coeff.cMdPos * wD + fL * coeff.cMlPos * wLc),
-  );
-  const lMaxPosConc = solvePositiveQuadratic(
-    (fD * coeff.cMdPos * wD) / 1000,
-    (fL * coeff.cMpPos * pC) / 1000,
-    stage1PosMomentCapacityKipFt,
-  );
-  const lMaxPos = Math.min(lMaxPosDeadOnly, lMaxPosUnif, lMaxPosConc);
-
-  const lMaxNeg =
-    coeff.cMdNeg > 0
-      ? Math.sqrt(
-          (1000 * stage1NegMomentCapacityKipFt) /
-            Math.max(fDOnly * coeff.cMdNeg * wD, fD * coeff.cMdNeg * wD + fL * coeff.cMlNeg * wLc),
-        )
-      : Infinity;
-
   const lMaxShearUnif =
     (1000 * stage1ShearCapacityKipFt) /
     Math.max(fDOnly * coeff.cVd * wD, fD * coeff.cVd * wD + fL * coeff.cVl * wLc);

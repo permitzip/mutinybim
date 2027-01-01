@@ -3908,7 +3908,8 @@ export default defineScript({
           fs_overturning: 2.089,
           fs_sliding: 1.549,
           bearing_distribution: "triangular_cracked",
-          q_max_psf: 3521.3,
+          // Heel surcharge adds 500 lb/ft at 4.5 ft. Triangular pressure = 2 V² / (3 M_net).
+          q_max_psf: 3491.1,
           passes: false,
           warnings: expect.arrayContaining([expect.stringContaining("outside the middle third")]),
         },

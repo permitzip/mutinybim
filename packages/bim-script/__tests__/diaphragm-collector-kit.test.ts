@@ -41,7 +41,7 @@ describe("structural.diaphragmCollectorCheck & structural.diaphragmCollectorBloc
           ],
           omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (test)" },
           load_case: "seismic" as const,
-          sdc: "C", fpx_collector_kip: { value: 60, source: SRC }, load_basis: "LRFD",
+          sdc: "C" as const, fpx_collector_kip: { value: 60, source: SRC }, load_basis: "LRFD" as const,
           collector_capacity_kip: { value: 75, source: SRC },
           chord_span_ft: 100,
           diaphragm_depth_ft: 80,

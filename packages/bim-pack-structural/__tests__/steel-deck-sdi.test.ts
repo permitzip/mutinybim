@@ -95,6 +95,26 @@ describe("struct.steel_deck_sdi engineering physics", () => {
     expect("options" in opts && opts.options.deck_source).toBe(project.deck_source);
   });
 
+  it("checks the interior support under one concentrated midspan construction line", () => {
+    for (const [span_condition, dead, point] of [["double", 1 / 8, 3 / 32], ["triple", 1 / 10, 1 / 10]] as const) {
+      const inputs = {
+        ...STEEL_DECK_SDI_EXAMPLE, span_condition, span_ft: 6, construction_line_plf: 500,
+        custom_deck: { ...STEEL_DECK_SDI_CATALOG["2VL"][20], sn_in3_ft: 0.2 },
+        deck_source: "Test section with weaker negative bending",
+      };
+      const r = parseAndRun(inputs).detail;
+      const factored = 1.2 * 2 + 1.6 * 110 * 4.25 / 12;
+      expect(r.stage1NegMomentDemandKipFt).toBeCloseTo((dead * factored * 36 + point * 1.4 * 500 * 6) / 1000, 8);
+      expect(r.stage1PosMomentOk).toBe(true);
+      expect(r.stage1NegMomentOk).toBe(false);
+      expect(r.status).toBe("FAIL");
+      expect(r.governingUnshoredLimit).toBe("negative_bending");
+      const limit = parseAndRun({ ...inputs, span_ft: r.maxUnshoredSpanFt }).detail;
+      expect(limit.stage1NegMomentUtilization).toBeCloseTo(1, 8);
+      expect(limit.shoringRequired).toBe(false);
+    }
+  });
+
   it("matches analytical max_unshored_span_ft boundary to shoring_required flip", () => {
     const base: SteelDeckSdiInput = {
       deck_profile: "2VL",
