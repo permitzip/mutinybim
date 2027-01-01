@@ -13,7 +13,7 @@
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Actor, Command } from "@permitzip/bim-kernel";
+import { asRevision, type Actor, type Command } from "@permitzip/bim-kernel";
 import { SyncClient, type CommitOutcome, type ServerMessage, type SyncHub } from "@permitzip/bim-sync";
 import { ModelStore } from "../src/models";
 import { openDb } from "../src/db";
@@ -446,3 +446,154 @@ test("the first saved parent revision already includes the review receipt and br
     await db.close();
   }
 }, 30_000);
+
+/** Records each flush and rename of one model's file, and can make the folder's flush fail. */
+function watchDisk(modelId: string) {
+  const fs = jest.requireActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const { open, rename: move } = fs;
+  const target = path.join(dir, `${modelId}.json`);
+  const state = { events: [] as string[], folderFailures: [] as string[] };
+  // Windows flushes the file by its final name instead of its folder.
+  const folder = process.platform === "win32" ? target : dir;
+  const opening = jest.spyOn(fs, "open").mockImplementation(async (file, flags, mode) => {
+    const handle = await open(file, flags, mode);
+    const what = file === folder ? "folder" : String(file).startsWith(`${target}.`) ? "file" : null;
+    if (what) {
+      const sync = handle.sync.bind(handle);
+      handle.sync = async () => {
+        const code = what === "folder" ? state.folderFailures.shift() : undefined;
+        state.events.push(code ? `${what} ${code}` : what);
+        if (code) throw Object.assign(new Error(`${code}: fsync`), { code });
+        await sync();
+      };
+    }
+    return handle;
+  });
+  const moving = jest.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    await move(from, to);
+    if (to === target) state.events.push("rename");
+  });
+  return { state, restore: () => { opening.mockRestore(); moving.mockRestore(); } };
+}
+
+test("a power cut can't undo a saved edit: the file, then its name, reach the disk before the author is answered", async () => {
+  const modelId = "m-durable-power";
+  const store = new ModelStore(dir);
+  await store.create(modelId, "blank");
+  const hub = (await store.hubFor(modelId, null))!;
+  const a = page(hub, modelId);
+  await settle();
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  const disk = watchDisk(modelId);
+  try {
+    a.client.submit(level("level-2", 3000));
+    await a.drain();
+    expect(a.outcomes.map((o) => o.status)).toEqual(["committed"]);
+    expect(disk.state.events).toEqual(["file", "rename", "folder"]);
+
+    // In place but not flushed: the author isn't told it is saved until a write gets all the way.
+    disk.state.events.length = 0;
+    disk.state.folderFailures.push("EIO");
+    a.client.submit(level("level-3", 6000));
+    while (disk.state.events.length < 3) await settle();
+    await settle();
+    expect(a.outcomes).toHaveLength(1);
+    await a.drain();
+    expect(a.outcomes.map((o) => o.status)).toEqual(["committed", "committed"]);
+    expect(disk.state.events).toEqual(["file", "rename", "folder EIO", "file", "rename", "folder"]);
+
+    // Where folders can't be flushed at all, edits are still saved, and written once.
+    for (const [n, code] of ["EINVAL", "ENOTSUP", "EACCES", "EPERM"].entries()) {
+      disk.state.events.length = 0;
+      disk.state.folderFailures.push(code);
+      a.client.submit(level(`level-${n + 4}`, 9000 + n * 3000));
+      await a.drain();
+      expect(a.outcomes).toHaveLength(n + 3);
+      expect(disk.state.events).toEqual(["file", "rename", `folder ${code}`]);
+    }
+  } finally {
+    disk.restore();
+    logged.mockRestore();
+    await store.flush();
+  }
+});
+
+/** A model with a private copy, and each save that isn't an edit's own. */
+async function otherSaves(modelId: string) {
+  const db = openDb(path.join(dir, `${modelId}.sqlite`));
+  const login = { userId: sam.id, tokenHash: "test-session" };
+  await db.createUser({ id: sam.id, displayName: sam.name, email: "sam@example.test", passwordHash: null });
+  await db.createSession(login.tokenHash, sam.id, new Date(Date.now() + 60_000), "password");
+  await db.createModel({ id: modelId, ownerId: sam.id, name: "Saves" });
+  const store = new ModelStore(dir, undefined, undefined, db);
+  await store.create(modelId, "blank");
+  const { registry } = await store.host(modelId);
+  const main = (await registry.rows(modelId))[0]!.lineage;
+  const { lineage: copy } = await registry.createCopy({
+    baseModelId: modelId, editScope: "named",
+    lineage: { ...main, name: "Study", role: "private_option", createdBy: { kind: "person", provider: "test", subject: sam.id }, parent: { lineageId: main.id, revision: asRevision(0) } },
+  });
+  const rule = { reviewerIds: [], minimumApprovals: 0, requireResolved: true, blockDirectEdits: false, requireChecks: false };
+  const book = (await store.mergesFor(modelId))!;
+  return {
+    store,
+    share: () => store.changeCopyShare(modelId, { copyId: copy.id, creatorId: sam.id, userId: "kim", capability: "edit" }),
+    shares: async (from: ModelStore) => (await from.copySharing(modelId, sam.id)).map(({ shares }) => shares),
+    protect: () => book.handle(login, { action: "pullRules", rules: { version: 0, defaults: rule, branches: { main: rule } } }),
+    keepCopy: () => store.keepExactCopyRevision(modelId, `${modelId}~${copy.id}`, 0),
+    saveNow: () => store.saveNow(modelId),
+  };
+}
+
+test.each(["share", "protect", "keepCopy", "saveNow"] as const)("%s answers only once its file's name is on disk too", async (kind) => {
+  const saves = await otherSaves("m-durable-other");
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  const disk = watchDisk("m-durable-other");
+  disk.state.folderFailures.push("EIO");
+  try {
+    const answer = await saves[kind]();
+    expect(disk.state.events).toEqual(["file", "rename", "folder EIO", "file", "rename", "folder"]);
+    if (kind === "share" || kind === "keepCopy") expect(answer).toBe(true);
+    const restarted = new ModelStore(dir);
+    expect(await saves.shares(restarted)).toEqual(await saves.shares(saves.store));
+  } finally {
+    disk.restore();
+    logged.mockRestore();
+    await saves.store.flush();
+  }
+});
+
+test("while the app stops, a change a restart will show isn't called failed, and one that must be on disk isn't called saved", async () => {
+  const saves = await otherSaves("m-durable-stop");
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  const disk = watchDisk("m-durable-stop");
+  disk.state.folderFailures.push(...Array<string>(50).fill("EIO"));
+  try {
+    saves.store.beginShutdown();
+    await settle();
+    await expect(saves.share()).resolves.toBe(true);
+    expect(await saves.shares(new ModelStore(dir))).toEqual([[{ userId: "kim", capability: "edit" }]]);
+    await expect(saves.keepCopy()).resolves.toBe(false);
+    await expect(saves.saveNow()).rejects.toThrow("not flushed");
+    // The file in place has this revision, but its name may not outlive a power cut.
+    expect(await saves.store.confirmSavedRevision("m-durable-stop", 0)).toBe(false);
+    disk.state.folderFailures.length = 0;
+    expect(await saves.store.confirmSavedRevision("m-durable-stop", 0)).toBe(true);
+  } finally {
+    disk.restore();
+    logged.mockRestore();
+    await saves.store.flush();
+  }
+});
+
+test("opening a model flushes its folder, in case the process that saved it died first", async () => {
+  const modelId = "m-durable-open";
+  await new ModelStore(dir).create(modelId, "blank");
+  const disk = watchDisk(modelId);
+  try {
+    await new ModelStore(dir).host(modelId);
+    expect(disk.state.events).toEqual(["folder"]);
+  } finally {
+    disk.restore();
+  }
+});
