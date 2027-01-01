@@ -35,6 +35,7 @@ export const TRANSFER_KEYS = {
   roofLoads: "struct.gravity_transfer_roof_loads",
   added: "struct.gravity_transfer_added_loads",
   added2: "struct.gravity_transfer_added_loads_2",
+  hipBraces: "struct.gravity_transfer_hip_braces",
   review: "struct.gravity_transfer_review",
   verified: "struct.gravity_transfer_verified_supports",
 } as const;
@@ -55,6 +56,7 @@ export function gravityTransferParameters(): PackParameterSet["parameters"] {
     text(TRANSFER_KEYS.roofLoads, "Roof loads", "The area loads on the listed roof framing, JSON: dead, roof_live, snow, wind_down and wind_up, each { psf, source }, on the horizontal projection. wind_up is the size of the lift. An unset case carries nothing. Trusses carry their supplier's reactions instead.", "RoofLoads"),
     text(TRANSFER_KEYS.added, "Added loads", "Loads on walls that no framing set gives, JSON list: a wall's own weight, a rim, a chimney. Each: id, on (wall id), case, plf from the wall's start or between from_mm and to_mm, or lb at at_mm, and source. On a framing set instead of a wall: lb at x_mm and y_mm in plan.", "AddedLoads"),
     text(TRANSFER_KEYS.added2, "Added loads (2)", "More added loads, as in the first added loads field.", "AddedLoads2"),
+    text(TRANSFER_KEYS.hipBraces, "Hip and valley braces", "Where a brace holds the top of a hip or valley that meets a ridge board, JSON list. Each: hip (its key in the roof framing, H1), framing (the set, where there is more than one), on (the wall, beam or column the brace stands on) and source. Left out, the hip leans on the ridge board and its whole load goes to its low end.", "HipBraces"),
     text(TRANSFER_KEYS.review, "Engineer's review", "Written when an engineer reviews the path, JSON: by, date, source, and the digests of the geometry, loads and supports reviewed. A change to any of them makes the review stale.", "Review"),
     text(TRANSFER_KEYS.verified, "Verified bearings", "The supports (walls, posts, footings, members) whose bearing the engineer verified in the review, as a JSON list of element ids, or [\"*\"] for every bearing on the path.", "VerifiedBearings"),
   ];
@@ -84,6 +86,10 @@ const addedLoad = z.strictObject({
   if (v.not_own_weight && (v.case !== "dead" || v.plf === undefined)) bad("not_own_weight is for a dead line load along a wall");
   if (v.from_mm !== undefined && v.to_mm !== undefined && v.to_mm <= v.from_mm) bad("to_mm is past from_mm");
 });
+const hipBrace = z.strictObject({ hip: z.string().trim().min(1).max(40), framing: z.string().trim().min(1).max(200).optional(), on: z.string().trim().min(1).max(200), source: z.string().trim().min(3).max(LOAD_SOURCE_MAX) });
+const hipBraces = z.array(hipBrace).max(8);
+/** A brace under the top of a hip or valley, from the ridge down to a wall, beam or column. */
+export type StatedHipBrace = z.infer<typeof hipBrace>;
 export type StatedAddedLoad = z.infer<typeof addedLoad>;
 export type FloorLoads = z.infer<typeof floorLoads>;
 export type RoofLoads = z.infer<typeof roofLoads>;
@@ -104,6 +110,7 @@ export interface GravityTransferSettings {
   readonly roofLoads: RoofLoads;
   /** Loads on walls that no framing set gives. */
   readonly added: readonly StatedAddedLoad[];
+  readonly hipBraces: readonly StatedHipBrace[];
   readonly review: TransferReview | null;
   readonly verified: readonly string[];
 }
@@ -147,6 +154,7 @@ export function readTransferSettings(el: BimElement): ReadTransferSettings {
       floorLoads: parsed(el, TRANSFER_KEYS.floorLoads, floorLoads, "Floor loads", problems) ?? {},
       roofLoads: parsed(el, TRANSFER_KEYS.roofLoads, roofLoads, "Roof loads", problems) ?? {},
       added,
+      hipBraces: parsed(el, TRANSFER_KEYS.hipBraces, hipBraces, "Hip and valley braces", problems) ?? [],
       review: parsed(el, TRANSFER_KEYS.review, review, "Engineer's review", problems) ?? null,
       verified: parsed(el, TRANSFER_KEYS.verified, ids, "Verified bearings", problems) ?? [],
     },
@@ -155,7 +163,7 @@ export function readTransferSettings(el: BimElement): ReadTransferSettings {
 }
 
 /** The values to store for a set, each within the text limit, or why not. */
-export function transferSettingValues(s: { readonly framing: readonly string[]; readonly floorLoads?: FloorLoads; readonly roofLoads?: RoofLoads; readonly added?: readonly StatedAddedLoad[] }): { readonly values: Readonly<Record<string, string | null>> } | { readonly refused: string } {
+export function transferSettingValues(s: { readonly framing: readonly string[]; readonly floorLoads?: FloorLoads; readonly roofLoads?: RoofLoads; readonly added?: readonly StatedAddedLoad[]; readonly hipBraces?: readonly StatedHipBrace[] }): { readonly values: Readonly<Record<string, string | null>> } | { readonly refused: string } {
   const out: Record<string, string | null> = {
     [TRANSFER_KEYS.framing]: JSON.stringify(s.framing),
     [TRANSFER_KEYS.floorLoads]: s.floorLoads && Object.keys(s.floorLoads).length ? JSON.stringify(floorLoads.parse(s.floorLoads)) : null,
@@ -174,7 +182,8 @@ export function transferSettingValues(s: { readonly framing: readonly string[]; 
     out[TRANSFER_KEYS.added] = chunks[0] ?? null;
     out[TRANSFER_KEYS.added2] = chunks[1] ?? null;
   }
-  for (const [k, v] of Object.entries(out)) if (v && v.length > TRANSFER_TEXT_MAX) return { refused: `${k} would be ${v.length} characters; at most ${TRANSFER_TEXT_MAX}. Shorten the sources or carry fewer framing sets in one transfer.` };
+  if (s.hipBraces) out[TRANSFER_KEYS.hipBraces] = s.hipBraces.length ? JSON.stringify(hipBraces.parse(s.hipBraces)) : null;
+  for (const [k, v] of Object.entries(out)) if (v && v.length > TRANSFER_TEXT_MAX) return { refused: `${k} would be ${v.length} characters; at most ${TRANSFER_TEXT_MAX}. Shorten the sources, or carry fewer framing sets or braces in one transfer.` };
   return { values: out };
 }
 

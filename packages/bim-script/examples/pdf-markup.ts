@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -24,7 +24,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).

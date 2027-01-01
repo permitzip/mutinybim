@@ -16,7 +16,8 @@ import { resolve } from "node:path";
 import { KIT_EXAMPLE_SOURCES, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { runExample } from "../src/examples";
-import { cpuStarvedWords, renderPresentation } from "../src/render/job";
+import { renderPresentation } from "../src/render/job";
+import { cpuStarvedWords } from "../src/render/thread-frames";
 import { buildTraceScene, traceFrame, type TraceCamera, type TraceLighting, type TraceMesh } from "../src/render/path-tracer";
 import { withSuiteRunner } from "../testing/local-runner";
 

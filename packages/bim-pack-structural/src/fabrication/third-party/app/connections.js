@@ -55,7 +55,7 @@ export const ENDPLATE_DEFAULTS = Object.freeze({
 });
 export const SHEARTAB_DEFAULTS = Object.freeze({
   tp: 10, width: 115, boltD: 20, hole: 22, grade: 'A325', rows: 3, pitch: 75, edge: 38, ev: 0, gap: 13, eh: 65, allowance: 30,
-  weld: 6, plateGrade: 'A36', girder: 0, full: 0, lift: 0, flip: 0, boltL: 0, slot: 0, slotUp: 0,   // slotUp 1: the slots run up and down; lift: the plate's bolted part set higher (or lower, under 0) than the middle of its bolts; flip 1: on the other side of the beam's web; boltL: the bolts' length, 0 = from the grip
+  weld: 6, plateGrade: 'A36', girder: 0, full: 0, lift: 0, flip: 0, boltL: 0, slot: 0, slotUp: 0, copeL: 0, copeD: 0, copeR: 0,   // copeL, copeD, copeR: MutinyBIM change, a top cope's stated length, depth and corner radius; 0 = worked out here. slotUp 1: the slots run up and down; lift: the plate's bolted part set higher (or lower, under 0) than the middle of its bolts; flip 1: on the other side of the beam's web; boltL: the bolts' length, 0 = from the grip
   // at a girder's web: girder 0 the plate reaches past the flange, 1 the beam is coped; full 1 the plate fills the girder between its flanges
 });
 export const CLIPANGLE_DEFAULTS = Object.freeze({
@@ -747,7 +747,7 @@ function copesAt(conn, B, S, dir, stop, gap) {
   const bp = B.profile, g = S.girder, h = bp.depth / 2, cosA = dot(dir, S.n), edge = Math.max(...[-1, 1].map((sg) => (g.half + gap - dot(mul(B.frame.u, sg * bp.width / 2), S.n)) / cosA));
   let lo = -h + bp.tf + (bp.r || 0), hi = h - bp.tf - (bp.r || 0);
   const cuts = [], length = ceil5(edge - stop);
-  if (g.hitTop) { const depth = ceil5(h - g.hi); cuts.push({ kind: 'cope', end: conn.end, side: 'top', length, depth }); hi = h - depth; }
+  if (g.hitTop) { const own = conn.params.copeD > 0, depth = own ? conn.params.copeD : ceil5(h - g.hi); cuts.push({ kind: 'cope', end: conn.end, side: 'top', length: own ? conn.params.copeL : length, depth, ...(own ? { r: conn.params.copeR } : {}) }); hi = h - depth; }   // MutinyBIM change: a stated cope is cut as stated, never rounded
   if (g.hitBottom) { const depth = ceil5(g.lo + h); cuts.push({ kind: 'cope', end: conn.end, side: 'bottom', length, depth }); lo = -h + depth; }
   return { cuts, lo, hi };
 }
@@ -1137,7 +1137,7 @@ export function buildBasePlate(conn, ctx) {
   const zc = Bn[2] + p.tp / 2;
   const s = add(add(Bn, mul(cv, -p.length / 2)), [0, 0, p.tp / 2]), e = add(add(Bn, mul(cv, p.length / 2)), [0, 0, p.tp / 2]);
   // plate x runs along the column depth; its u must be the column's u (or −u): rotation 0 gives u = Z × x
-  const plate = { key: conn.id + '.plate', role: t('conn.role.baseplate'), profileName: 'PL' + num(p.tp) + 'x' + num(p.width), material: p.plateGrade || 'A36',
+  const plate = { key: conn.id + '.plate', role: t('conn.role.baseplate'), profileName: plateName(p.tp, p.width), material: p.plateGrade || 'A36',   // MutinyBIM change: plate sizes to 0.01 mm; upstream rounds a base's plates to 0.1 mm, which moves 3/4 in by 0.05 mm
     start: [s[0], s[1], zc], end: [e[0], e[1], zc], rotation: 0, position: 'middle', attachTo: conn.column };
   const holes = [], bolts = [];
   const grout = p.grout || 0;
@@ -1161,7 +1161,7 @@ export function buildBasePlate(conn, ctx) {
     runs.forEach(([dir, from, to], i) => {
       if (to - from < 20) { problems.push(t('conn.warn.stiff-room')); return; }
       const a = add(Bn, mul(dir, from)), b = add(Bn, mul(dir, to)), z = top + p.stiffH / 2;
-      const st = { key: conn.id + '.st' + (i + 1), role: t('conn.role.stiffener'), profileName: 'PL' + num(p.stiffT) + 'x' + num(p.stiffH), material: p.plateGrade || 'A36',
+      const st = { key: conn.id + '.st' + (i + 1), role: t('conn.role.stiffener'), profileName: plateName(p.stiffT, p.stiffH), material: p.plateGrade || 'A36',
         start: [a[0], a[1], z], end: [b[0], b[1], z], rotation: 90, position: 'middle', attachTo: conn.column };
       plates.push(st);
       welds.push({ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, st.key], length: 2 * (p.stiffH + (to - from)), where: t('conn.weld.stiffener') });
@@ -1170,7 +1170,7 @@ export function buildBasePlate(conn, ctx) {
   // shear lug: a vertical plate under the base plate, in line with the column depth
   if (p.lugD > 0) {
     const a = add(Bn, mul(cv, -p.lugW / 2)), b = add(Bn, mul(cv, p.lugW / 2)), z = Bn[2] - p.lugD / 2;
-    const lug = { key: conn.id + '.lug', role: t('conn.role.lug'), profileName: 'PL' + num(p.lugT) + 'x' + num(p.lugD), material: p.plateGrade || 'A36',
+    const lug = { key: conn.id + '.lug', role: t('conn.role.lug'), profileName: plateName(p.lugT, p.lugD), material: p.plateGrade || 'A36',
       start: [a[0], a[1], z], end: [b[0], b[1], z], rotation: 90, position: 'middle', attachTo: conn.column };
     plates.push(lug);
     welds.push({ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, lug.key], length: 2 * (p.lugW + p.lugT), where: t('conn.weld.lug'), allRound: true });
@@ -1185,8 +1185,8 @@ export function buildBasePlate(conn, ctx) {
     else {
       bolts.forEach((bt, i) => {
         const c0 = [bt.head[0], bt.head[1]], z = top + wt / 2;
-        const w = { key: conn.id + '.w' + (i + 1), role: t('conn.role.washer'), profileName: 'PL' + num(wt) + 'x' + num(ws), material: p.plateGrade || 'A36',
-          start: [c0[0] - cv[0] * ws / 2, c0[1] - cv[1] * ws / 2, z], end: [c0[0] + cv[0] * ws / 2, c0[1] + cv[1] * ws / 2, z], rotation: 0, position: 'middle', attachTo: conn.column, loose: true };
+        const w = { key: conn.id + '.w' + (i + 1), role: t('conn.role.washer'), profileName: plateName(wt, ws), material: p.plateGrade || 'A36',
+          start: [c0[0] - cv[0] * ws / 2, c0[1] - cv[1] * ws / 2, z], end: [c0[0] + cv[0] * ws / 2, c0[1] + cv[1] * ws / 2, z], rotation: 0, position: 'middle', loose: true };   // MutinyBIM change: attached to nothing, so a loose washer is a shipping piece of its own
         plates.push(w);
         holes.push({ target: w.key, world: [c0[0], c0[1], z], face: 'plate', d: p.rodD + 25.4 / 16 });
       });

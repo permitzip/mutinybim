@@ -87,3 +87,42 @@ test("bounded Aitken relaxation settles a stiff wall without relaxing either tes
   const blocked = await examineExchange({...request,adaptiveRelaxation:true},{...adapters,converged:()=>false});
   assert.equal(blocked.mode,"one-way");
 });
+
+test("hold a settled wall during a damper cycle and remeasure both sides",async ()=>{
+  // A millikelvin surface discontinuity is inside the wall tolerance,
+  // but the resulting valve movement is outside its own tolerance.
+  const options = {...spec,iterations:4,adaptiveRelaxation:true,relaxation:0.8,
+    toleranceK:0.005,toleranceW:0.05,surfaces:[{id:"wall",areaM2:2,temperatureK:300}]};
+  async function solve(holdSettledWalls,disturb=false) {
+    let applied = 0, measured = 0;
+    const temperatures = [], heat = [];
+    const run = await examineExchange({...options,holdSettledWalls},{
+      async trialAir({stepId,surfaces}) {
+        applied = measured;
+        const t = surfaces[0].temperatureK;
+        temperatures.push(t);
+        return {stepId,advanced:false,surfaces:[{id:"wall",faces:[{areaM2:2,toAirWm2:5+2.5*(t-300)}]}]};
+      },
+      async trialEnvelope({stepId,replaceConvection}) {
+        const q = -replaceConvection[0].toSolidW;
+        heat.push(q);
+        measured = 0.4+0.02*(q-10);
+        const temperatureK = disturb && heat.length>=3 ? 300.1 : 300+(q>=10 ? -0.001 : 0.001);
+        return {stepId,advanced:false,surfaces:[{id:"wall",temperatureK,replaced:true,appliedToSolidW:-q}]};
+      },
+      converged:()=>Math.abs(measured-applied)<=1e-5,
+    });
+    return {run,temperatures,heat};
+  }
+  assert.equal((await solve(false)).run.failureCode,"trial-limit");
+  const {run,temperatures,heat} = await solve(true);
+  assert.equal(run.mode,"interface-test");
+  assert.equal(run.qualified,false);
+  assert.equal(heat.length,3);
+  assert.equal(temperatures[1],temperatures[2]);
+  assert.equal(run.surfaces[0].toAirW,heat[2]);
+  assert.ok(run.history[2].deltaK>0 && run.history[2].deltaK<options.toleranceK);
+  const changed = await solve(true,true);
+  assert.notEqual(changed.temperatures[2],changed.temperatures[3]);
+  assert.equal(changed.run.failureCode,"trial-limit");
+});

@@ -18,9 +18,11 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { RenderJobError } from "@permitzip/bim-mcp";
+import { renderPresentation } from "../../../packages/bim-mcp/src/render/job";
 import { renderServiceRenderer, startRenderService, type StartedRenderService } from "@permitzip/bim-mcp/render-service";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import { createApp, renderMachineFor, type App } from "../src/app";
+import { createApp, type App, type AppOptions } from "../src/app";
+import { renderMachineFor } from "../src/compute-providers";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
 import { parseRender, type WebConfig } from "../src/config";
 import { localScripts } from "../src/script-sandbox";
@@ -138,6 +140,10 @@ describe("a script's render on the hosted app's render machine", () => {
 
   beforeEach(async () => {
     dataDir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-web-render-machine-"));
+  });
+
+  /** The app, with the render machine in its settings and whatever else a host passes. */
+  async function open(options: Pick<AppOptions, "renderer"> = {}): Promise<void> {
     const config = (port: number): WebConfig => ({
       port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false,
       render: { url: machine.url, secret: SECRET, fallback: "refuse" },
@@ -147,10 +153,10 @@ describe("a script's render on the hosted app's render machine", () => {
     const address = probe.server.address();
     if (!address || typeof address === "string") throw new Error("no port");
     await probe.close();
-    app = createApp(config(address.port), { editor: false, scripts });
+    app = createApp(config(address.port), { editor: false, scripts, ...options });
     await app.listen();
     base = `http://127.0.0.1:${address.port}`;
-  });
+  }
 
   afterEach(async () => {
     await app?.close();
@@ -188,34 +194,63 @@ export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx
   rendering.renderStill(ctx, { width: 64, height: 36, samples: 1, bounces: 1, lighting: "noon", fileName: "overview.png" });
 } });`;
 
-  it("is made there and saved here as the Render file the signed-in browser downloads", async () => {
+  type Row = { target: string; mime: string; file_name: string; sha256: string; download_url: string; metadata?: { render?: { quality_tier?: string; threads?: number; trace_ms?: number } } };
+
+  /** A new model's render script, run as an assistant runs it: its answer, and the owner's session. */
+  async function runRender(): Promise<{ readonly owner: string; readonly body: { status?: string; exported_files?: Row[] }; readonly text: string }> {
     const owner = await signUp("render-machine-owner@example.test", "Render Owner");
     const made = await post("/models", { name: "Example Pavilion", start: "sample" }, owner);
     const modelId = made.headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1];
     if (!modelId) throw new Error("no model id");
     const client = new Client({ name: "test-assistant", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", base), { requestInit: { headers: { authorization: `Bearer ${await token(owner)}` } } }));
-    type Row = { target: string; mime: string; file_name: string; sha256: string; download_url: string; metadata?: { render?: { quality_tier?: string; threads?: number; trace_ms?: number } } };
-    let rows: Row[] = [];
     try {
-      const before = renders;
-      let body: { status: string; exported_files?: Row[] } = { status: "pending" };
+      let text = "";
+      let body: { status?: string; exported_files?: Row[] } = { status: "pending" };
       for (let i = 0; i < 60 && body.status === "pending"; i++) {
         const result = await client.callTool({ name: "bim_run_script", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: RENDER, reads: {} } } }, undefined, { timeout: 180_000 });
-        body = JSON.parse(((result as { content?: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n")) as typeof body;
+        text = ((result as { content?: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
+        body = text.startsWith("{") ? JSON.parse(text) as typeof body : {};
       }
-      expect(body.status).toBe("reported");
-      rows = body.exported_files ?? [];
-      expect(renders - before).toBe(1);
+      return { owner, body, text };
     } finally {
       await client.close();
     }
-    const [still] = rows;
+  }
+
+  it("is made there and saved here as the Render file the signed-in browser downloads", async () => {
+    await open();
+    const before = renders;
+    const { owner, body } = await runRender();
+    expect(body.status).toBe("reported");
+    expect(renders - before).toBe(1);
+    const [still] = body.exported_files ?? [];
     expect(still).toMatchObject({ target: "still", mime: "image/png", file_name: "overview.png", metadata: { render: { quality_tier: "cpu_path_traced", threads: 2, trace_ms: expect.any(Number) } } });
     const png = await fetch(still!.download_url, { headers: { cookie: owner } });
     expect([png.status, png.headers.get("content-type")]).toEqual([200, "image/png"]);
     const bytes = Buffer.from(await png.arrayBuffer());
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(still!.sha256);
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([64, 36]);
+  }, 180_000);
+
+  it("is made by the host's own renderer instead when it passed one", async () => {
+    const asked: string[] = [];
+    await open({ renderer: async (model, request, options) => {
+      asked.push(request.render?.kind ?? "none");
+      return renderPresentation(model, request, { ...options, threads: 1 });
+    } });
+    expect(app?.compute?.renders).toBe("the host's own renderer");
+    const before = renders;
+    const { body } = await runRender();
+    expect(body.status).toBe("reported");
+    expect(body.exported_files?.[0]).toMatchObject({ target: "still", file_name: "overview.png", metadata: { render: { threads: 1 } } });
+    expect(asked).toEqual(["still"]);
+    expect(renders).toBe(before);
+  }, 180_000);
+
+  it("is refused in the words of the host's own renderer", async () => {
+    // An adapter bundles its own code, so its errors are not this app's RenderJobError.
+    await open({ renderer: async () => { throw new Error("The studio's render farm is closed tonight. Nothing was rendered."); } });
+    expect((await runRender()).text).toContain("The studio's render farm is closed tonight. Nothing was rendered.");
   }, 180_000);
 });

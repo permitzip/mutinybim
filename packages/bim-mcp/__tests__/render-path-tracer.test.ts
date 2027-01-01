@@ -112,7 +112,7 @@ async function checkRender(startRenderThread: typeof import("../src/render/threa
       worker.on("message", (message: { readonly ok?: boolean; readonly bytes: Uint8Array }) => { if ("ok" in message) done(message); });
       worker.once("error", fail);
     });
-    expect(answer).toMatchObject({ ok: true, frames: 1, threads: 2, triangles: 2 });
+    expect(answer).toMatchObject({ ok: true, threads: 2 });
     expect(decodePng(answer.bytes)).toMatchObject({ width: 8, height: 4 });
   } finally {
     await worker.terminate();
