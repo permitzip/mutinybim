@@ -104,7 +104,7 @@ export function showcaseDuctRiserCapSheet(model: ModelState): readonly Command[]
       name: "Outside air risers and taps",
       viewType: "floor_plan",
       crop: { min: pt(X0 - 3 * FT, Y0 - 4 * FT), max: pt(X0 + 29 * FT, Y0 + 4 * FT) },
-      props: { level: "Level 1", discipline: "mechanical", scale: 24, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+      props: { level: "Level 1", discipline: "mechanical", scale: 24, viewBottomMm: 2.5 * FT, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
     { type: "create_sheet", sheetId: RISER_CAP_SHEET, number: "M-206", name: "DUCT RISER OPEN ENDS CAPPED", discipline: "mechanical", group: "Mechanical", sortOrder: 408 },
     { type: "place_viewport", viewportId: "vp-m206-riser-cap-elev", sheetId: RISER_CAP_SHEET, viewId: RISER_CAP_ELEVATION, center: { x: 330, y: 270 }, scale: 24 },
@@ -117,7 +117,7 @@ export function showcaseDuctRiserCapSheet(model: ModelState): readonly Command[]
       width: 520,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: DUCT RISER OPEN ENDS CAPPED (ELEVATION AND PLAN BELOW)", bold: true }] },
-        { runs: [{ text: "Three 8\"x8\" outside air risers on Level 1. Each feeds a branch east through a straight 8\"x3\" tap 3 ft up. As found, each ran on below its tap to an open foot at 1 ft, left open when its branches were rerouted, and the open-end check listed it." }] },
+        { runs: [{ text: "Three 8\"x8\" outside air risers on Level 1. Each feeds a branch east through a straight 8\"x3\" tap 3 ft up. The plan starts at 2 ft 6 in, above the caps. The elevation shows all three caps. As found, each ran on below its tap to an open foot at 1 ft, left open when its branches were rerouted, and the open-end check listed it." }] },
         { runs: [{ text: "Left (A): capped where it is (routes.capEnd). The riser keeps its length and its tap. Middle (B): trimmed back to the tap and capped at the tap's end clearance, 0'-11 13/16\" below it (routes.trimExtend, mode \"axis\", toFitting, closeWith \"cap\"). Right (C): trimmed to 2 ft and capped in the same step (toHeight with cap: true)." }] },
         { runs: [{ text: "Each is one edit and one undo step. None of the three feet is an open end now. A height inside the tap's clearance is refused, and the refusal says how far to stop. The cap-open-duct-riser script demonstrates the edits." }] },
       ],

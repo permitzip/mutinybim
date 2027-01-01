@@ -39,7 +39,7 @@ const wood = z.strictObject({
   property_source: source("where the member's specific gravity or dowel bearing strength comes from"),
   /** Between the load and the member's grain. */
   load_to_grain_deg: z.number(needed("the angle between the load and this member's grain, 0 to 90")).finite().min(0).max(90),
-  /** For the group action factor. */
+  /** For the group action factor. The area is this one member's: two side members are added up. */
   e_psi: opt(31_000_000),
   gross_area_in2: opt(5_000),
 });
@@ -62,6 +62,8 @@ export const woodConnectionInputSchema = z.strictObject({
   }),
   main: wood,
   side: wood,
+  /** Bolts in double shear whose two side members aren't alike: the one on the far side. Absent: the same as `side`. */
+  other_side: wood.optional(),
   shear: z.enum(["single", "double"], needed("single or double shear")),
   installation: z.enum(["face", "end_grain", "toe_nail"], needed("how the fasteners go into the main member: face, end_grain or toe_nail")),
   rows: z.number(needed("the number of rows of fasteners")).int().min(1).max(20),
@@ -102,8 +104,13 @@ export const woodConnectionInputSchema = z.strictObject({
   if (f.type === "nail" && f.diameter_in >= SMALL_DOWEL_IN + 0.02) bad(["fastener", "diameter_in"], "This is larger than a nail the NDS tabulates");
   if (f.type === "bolt" && v.withdrawal_lb > 0) bad(["withdrawal_lb"], "A bolt is not a withdrawal fastener: check it in tension with its washer's bearing (struct.wood_bearing)");
   if (v.main.material === "steel") bad(["main", "material"], "The main member holds the fastener's point and is wood: put the steel plate as the side member");
-  for (const who of ["main", "side"] as const) {
+  const other = v.other_side;
+  if (other && (v.shear !== "double" || f.type !== "bolt")) bad(["other_side"], "A second side member is for bolts in double shear");
+  if (other && (other.material === "steel") !== (v.side.material === "steel")) bad(["other_side", "material"], "One steel side member and one of wood isn't covered: check each face as single shear");
+  const members = ["main", "side", ...(other ? ["other_side" as const] : [])] as const;
+  for (const who of members) {
     const m = v[who];
+    if (!m) continue;
     if (m.material === "sawn_or_glulam" && m.specific_gravity === undefined) bad([who, "specific_gravity"], "State the specific gravity (Table 12.3.3A) and its source");
     if (m.material !== "sawn_or_glulam" && m.dowel_bearing_psi === undefined) bad([who, "dowel_bearing_psi"], m.material === "steel" ? "State the steel's dowel bearing strength and its source" : "Composite lumber takes its maker's dowel bearing strength (12.3.3.3): state it with its source");
     if (m.material === "sawn_or_glulam" && m.dowel_bearing_psi !== undefined) bad([who, "dowel_bearing_psi"], "Leave this out for sawn lumber and glulam: it is worked out from the specific gravity");
@@ -118,7 +125,7 @@ export const woodConnectionInputSchema = z.strictObject({
       if (v.per_row > 1 && v.layout.spacing_in_row_in === undefined) bad(["layout", "spacing_in_row_in"], "State the spacing between fasteners in a row");
       if (v.rows > 1 && v.layout.row_spacing_in === undefined) bad(["layout", "row_spacing_in"], "State the spacing between rows");
     }
-    if (v.per_row > 1) for (const who of ["main", "side"] as const) if (v[who].e_psi === undefined || v[who].gross_area_in2 === undefined) bad([who, "e_psi"], "More than one fastener in a row shares load by the members' stiffness (11.3.6): state E and the gross area");
+    if (v.per_row > 1) for (const who of members) if (v[who]?.e_psi === undefined || v[who]?.gross_area_in2 === undefined) bad([who, "e_psi"], "More than one fastener in a row shares load by the members' stiffness (11.3.6): state E and the gross area");
   } else if (v.splitting_prevented !== true) bad(["splitting_prevented"], "Under 1/4 in. the NDS sets no spacing table: confirm the edge, end and spacing distances keep the wood from splitting (12.1.5.7, 12.1.6.5)");
   if (v.service === "other" && (v.wet_factor_lateral === undefined || v.wet_factor_withdrawal === undefined)) bad(["wet_factor_lateral"], "State both wet service factors from Table 11.3.3");
   if (v.service === "dry" && (v.wet_factor_lateral !== undefined || v.wet_factor_withdrawal !== undefined)) bad(["service"], "Set service to other to use wet service factors");
@@ -144,6 +151,17 @@ export interface WoodConnectionResult {
 }
 export type WoodConnectionOutcome = { readonly ok: true; readonly result: WoodConnectionResult } | { readonly ok: false; readonly refusals: readonly { readonly message: string; readonly clause: string }[] };
 
+export interface FastenerLayout {
+  readonly layout?: WoodConnectionParsed["layout"];
+  readonly diameterIn: number;
+  readonly rows: number;
+  readonly per_row: number;
+  /** Every member the fastener goes through, steel too. */
+  readonly members: readonly Pick<WoodConnectionParsed["main"], "material" | "load_to_grain_deg">[];
+  /** The fastener's length in the wood that l/D is read from: the lesser of the main and the side members' total. */
+  readonly bearingIn: number;
+}
+
 /** Group geometry is measured in each wood member’s axes before solving. */
 export interface MeasuredLayout {
   readonly member: "main" | "side";
@@ -152,16 +170,16 @@ export interface MeasuredLayout {
 }
 
 /** The 12.5.1 geometry factor for a stated layout, or the distances that are under the least allowed. */
-function geometryOf(i: WoodConnectionParsed, mainBearing: number, sideBearing: number, measured?: MeasuredLayout): { readonly factor: number; readonly refusals: { message: string; clause: string }[] } {
+export function fastenerGeometry(i: FastenerLayout, measured?: MeasuredLayout): { readonly factor: number; readonly refusals: { message: string; clause: string }[] } {
   const refusals: { message: string; clause: string }[] = [];
   const l = i.layout;
-  const d = i.fastener.diameter_in;
+  const d = i.diameterIn;
   if (d < SMALL_DOWEL_IN || !l) return { factor: 1, refusals };
-  // Each wood member has its own direction of load to grain; the layout is held to the stricter of the two.
-  const members = measured ? [i[measured.member]] : [i.main, i.side].filter((m) => m.material !== "steel");
+  // Each wood member has its own direction of load to grain; the layout is held to the strictest of them.
+  const members = i.members.filter((m) => m.material !== "steel");
   const perp = members.some((m) => m.load_to_grain_deg > 0);
   const par = members.some((m) => m.load_to_grain_deg < 90);
-  const bearing = i.side.material === "steel" ? mainBearing : Math.min(mainBearing, sideBearing * (i.shear === "double" ? 2 : 1));
+  const bearing = i.bearingIn;
   const slender = bearing / d;
   let factor = 1;
   const rate = (what: string, actual: number, least: number, full: number, clause: string) => {
@@ -227,13 +245,17 @@ function solveConnection(i: WoodConnectionParsed, measured?: MeasuredLayout): Wo
   const threaded = f.type === "wood_screw" || f.type === "lag_screw";
   const dBearing = threaded || (f.type === "bolt" && f.root_diameter_in !== undefined) ? f.root_diameter_in ?? f.diameter_in : f.diameter_in;
   const plies = i.shear === "double" ? 2 : 1;
+  const sides = [i.side, ...(i.shear === "double" ? [i.other_side ?? i.side] : [])];
+  const thick = i.main.thickness_in + sides.reduce((t, m) => t + m.thickness_in, 0);
+  // Two side members that bear unlike each other: the shorter length serves both (12.3.5), and the weaker wood.
+  const thin = Math.min(...sides.map((m) => m.thickness_in));
   const cos30 = Math.cos(Math.PI / 6);
   // A toe-nail starts a third of its length up the side member and leans 30 degrees to it (12.1.6.3).
-  const inSide = i.installation === "toe_nail" ? f.length_in / 3 : i.side.thickness_in;
+  const inSide = i.installation === "toe_nail" ? f.length_in / 3 : thin;
   const reach = i.installation === "toe_nail" ? f.length_in * cos30 - f.length_in / 3 : f.length_in - i.side.thickness_in;
   const penetration = f.type === "bolt" ? i.main.thickness_in : i.shear === "double" ? i.main.thickness_in : Math.min(reach, i.main.thickness_in);
   const farSide = i.shear === "double" && f.type !== "bolt" ? f.length_in - i.side.thickness_in - i.main.thickness_in : i.side.thickness_in;
-  if (f.type === "bolt" && f.length_in < i.main.thickness_in + plies * i.side.thickness_in) refusals.push({ message: `The bolt is ${fmt(f.length_in)} in. long and the members are ${fmt(i.main.thickness_in + plies * i.side.thickness_in)} in. thick.`, clause: "12.1.3" });
+  if (f.type === "bolt" && f.length_in < thick) refusals.push({ message: `The bolt is ${fmt(f.length_in)} in. long and the members are ${fmt(thick)} in. thick.`, clause: "12.1.3" });
   const least = f.type === "lag_screw" ? 4 * f.diameter_in : 6 * f.diameter_in;
   if (f.type !== "bolt") {
     const through = i.shear === "double" ? Math.min(farSide, i.side.thickness_in) : penetration;
@@ -249,23 +271,26 @@ function solveConnection(i: WoodConnectionParsed, measured?: MeasuredLayout): Wo
   if (!(mainBearing > 0) || !(sideBearing > 0)) refusals.push({ message: "The fastener does not reach through the side member into the main member.", clause: "12.3.5" });
   const feOf = (m: WoodConnectionParsed["main"], endGrain: boolean) => m.dowel_bearing_psi ?? dowelBearingStrength(m.specific_gravity ?? 0, f.diameter_in, endGrain ? 90 : m.load_to_grain_deg);
   const femPsi = feOf(i.main, i.installation === "end_grain");
-  const fesPsi = feOf(i.side, false);
-  const geometry = geometryOf(i, Math.max(mainBearing, 0), Math.max(sideBearing, 0), measured);
+  const fesPsi = Math.min(...sides.map((m) => feOf(m, false)));
+  const geometry = fastenerGeometry({
+    layout: i.layout, diameterIn: f.diameter_in, rows: i.rows, per_row: i.per_row, members: measured ? [i[measured.member]] : [i.main, ...sides],
+    bearingIn: i.side.material === "steel" ? Math.max(mainBearing, 0) : Math.min(Math.max(mainBearing, 0), i.other_side ? thick - i.main.thickness_in : Math.max(sideBearing, 0) * plies),
+  }, measured);
   refusals.push(...geometry.refusals);
   if (refusals.length) return { ok: false, refusals };
 
-  const thetaMax = Math.max(i.installation === "end_grain" ? 90 : i.main.load_to_grain_deg, i.side.material === "steel" ? 0 : i.side.load_to_grain_deg);
+  const thetaMax = Math.max(i.installation === "end_grain" ? 90 : i.main.load_to_grain_deg, ...sides.map((m) => (m.material === "steel" ? 0 : m.load_to_grain_deg)));
   const y = yieldValues({ shear: i.shear, diameterIn: dBearing, nominalIn: f.diameter_in, fybPsi: f.bending_yield_psi, mainBearingIn: mainBearing, sideBearingIn: sideBearing, femPsi, fesPsi, thetaMaxDeg: thetaMax });
   const sharing = (n: number, spacingIn: number) => groupActionFactor({
     n, spacingIn, diameterIn: f.diameter_in, metalSide: i.side.material === "steel",
     mainStiffness: (i.main.e_psi ?? 0) * (i.main.gross_area_in2 ?? 0),
-    sideStiffness: (i.side.e_psi ?? 0) * (i.side.gross_area_in2 ?? 0),
+    sideStiffness: sides.reduce((t, m) => t + (m.e_psi ?? 0) * (m.gross_area_in2 ?? 0), 0),
   });
   let cg = sharing(i.per_row, i.layout?.largest_spacing_in_row_in ?? i.layout?.spacing_in_row_in ?? 0);
   // Adjacent staggered rows can act as one for Cg only. Keep the actual
   // row count and gaps for the spacing, edge and fastener-count checks.
   if (measured?.staggered.length) {
-    for (const m of [i.main, i.side]) {
+    for (const m of [i.main, ...sides]) {
       if (!m.e_psi || !m.gross_area_in2) return { ok: false, refusals: [{ message: "Staggered rows acting together need E and the gross area of each member.", clause: "11.3.6" }] };
     }
     for (const pair of measured.staggered) cg = Math.min(cg, sharing(pair.count, pair.spacing));
@@ -332,7 +357,7 @@ export function runWoodConnection(raw: unknown): CalcOutput<WoodConnectionResult
   const worst = r.checks.reduce((a, c) => (c.utilisation > a.utilisation ? c : a));
   const failed = r.checks.filter((c) => !passes(c));
   const cites = [...new Map(r.checks.flatMap((c) => c.cite).map((c) => [c.text, c] as const)).values()];
-  const props = [stated("Fastener", i.fastener.source), stated("Main member", i.main.property_source), stated("Side member", i.side.property_source)];
+  const props = [stated("Fastener", i.fastener.source), stated("Main member", i.main.property_source), stated("Side member", i.side.property_source), ...(i.other_side ? [stated("Other side member", i.other_side.property_source)] : [])];
   const v = (key: string, label: string, value: CalcValue["value"], unit: CalcValue["unit"], cite: CalcValue["cite"]): CalcValue => ({ key, label, value, unit, cite });
   const F = r.factors;
   const values: CalcValue[] = [

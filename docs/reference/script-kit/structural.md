@@ -27323,7 +27323,7 @@ export default defineScript({
 
 ## structural.checkWoodConnection
 
-Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main and side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.
+Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main, side and, for bolts in double shear whose two sides aren't alike, other_side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.
 
 ```ts
 checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
@@ -27406,6 +27406,9 @@ export default defineScript({
     ctx.report("2. Ledger bolts", show(structural.checkWoodConnection(ctx, LEDGER)));
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
+
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
 
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
@@ -27515,6 +27518,9 @@ export default defineScript({
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
 
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
+
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
@@ -27539,13 +27545,13 @@ export default defineScript({
 
 ## structural.checkWoodEngineering
 
-Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
+Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. multiple_shear is bolts through four to nine members along one line (struct.wood_multiple_shear, NDS 2018 only): bolt, members in order with load_lb each (signed, adding to zero), rows, per_row and layout; the lowest single shear value serves every plane, each plane takes the force the members' loads put in it, and an inner member is held to crushing at both its planes. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
 
 ```ts
 checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
 ```
 
-Topics: structural, wood, hole, notch, net section, joist, strength, bolt group, eccentric, off centre, fastener group, splice, lap, built-up beam, ply joint, Hankinson, across the grain, truss, truss analysis, reactions, plates, NDS, ASD, LRFD, struct.wood_cut_section, struct.wood_fastener_group, struct.wood_member_splice, struct.wood_truss_analysis, residential
+Topics: structural, wood, hole, notch, net section, joist, strength, bolt group, eccentric, off centre, fastener group, splice, lap, built-up beam, ply joint, Hankinson, across the grain, truss, truss analysis, reactions, plates, NDS, ASD, LRFD, struct.wood_cut_section, struct.wood_fastener_group, struct.wood_member_splice, struct.wood_multiple_shear, multiple shear, knife plate, struct.wood_truss_analysis, residential
 
 <details><summary>Example script</summary>
 
@@ -27560,7 +27566,8 @@ Topics: structural, wood, hole, notch, net section, joist, strength, bolt group,
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -27652,6 +27659,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -27746,7 +27765,8 @@ Topics: structural, wood, engineering check, hole, notch, fastener group, truss 
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -27838,6 +27858,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -27932,7 +27964,8 @@ Topics: structural, wood, truss, fabrication, cut list, plate schedule, bracing 
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -28024,6 +28057,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -28118,7 +28163,8 @@ Topics: structural, wood, engineering check, stale, reactions, struct.wood_engin
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -28210,6 +28256,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -28304,7 +28362,8 @@ Topics: structural, wood, engineering check, list, struct.wood_engineering
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -28396,6 +28455,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -28490,7 +28561,8 @@ Topics: structural, wood, truss, reactions, load path, gravity, uplift, struct.w
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -28582,6 +28654,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -28676,7 +28760,8 @@ Topics: structural, wood, rafter, rafter tie, collar tie, hip, valley, ridge boa
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -28768,6 +28853,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -29408,6 +29505,9 @@ export default defineScript({
     ctx.report("2. Ledger bolts", show(structural.checkWoodConnection(ctx, LEDGER)));
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
+
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
 
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {

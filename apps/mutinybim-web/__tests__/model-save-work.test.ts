@@ -8,6 +8,7 @@ import { asElementId, draftElements, freezeElements, type Actor, type BimElement
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { BYTES_KEPT, KeptBytes, ModelFileBytes, writeParts } from "../src/model-file-bytes";
 import { ModelStore } from "../src/models";
+import { temporaryStore } from "./support/temporary-store";
 
 /**
  * What one save costs. Every save used to turn the history of Main and of
@@ -58,7 +59,7 @@ test("the file is byte for byte what JSON.stringify writes, and reopens", async 
   }
   await store.flush();
   expect(await readFile(path.join(dir, `${modelId}.json`), "utf8")).toBe(JSON.stringify({ format: "mutinybim-web/model@2", host: snapshot }));
-  const reopened = await new ModelStore(dir).host(modelId);
+  const reopened = await temporaryStore(dir).host(modelId);
   expect(await reopened.snapshot()).toEqual(snapshot);
 });
 
@@ -127,7 +128,7 @@ test("a preview that reserved whole chunks cannot break the next save or leak it
 
 test("all models together keep at most one limit, and what is not kept is still saved whole", async () => {
   expect(BYTES_KEPT).toBeLessThanOrEqual(256 * 1024 * 1024);
-  const host = await project(new ModelStore(dir), 2, 6);
+  const host = await project(temporaryStore(dir), 2, 6);
   const snapshot = await host.snapshot();
   const whole = JSON.stringify({ format: "f", host: snapshot });
   const text = async (bytes: ModelFileBytes) => Buffer.concat(await bytes.encode("f", snapshot, {})).toString();
@@ -160,7 +161,7 @@ test("all models together keep at most one limit, and what is not kept is still 
 });
 
 test("the shared limit counts the backing stores retained by small records", async () => {
-  const host = await project(new ModelStore(dir), 2, 6);
+  const host = await project(temporaryStore(dir), 2, 6);
   const snapshot = await host.snapshot();
   const shared = new KeptBytes();
   const bytes = new ModelFileBytes(shared);
@@ -176,7 +177,7 @@ test("the shared limit counts the backing stores retained by small records", asy
 });
 
 test("records that left the history are not kept", async () => {
-  const host = await project(new ModelStore(dir), 2, 6);
+  const host = await project(temporaryStore(dir), 2, 6);
   const snapshot = await host.snapshot();
   const shared = new KeptBytes();
   const bytes = new ModelFileBytes(shared);
@@ -216,7 +217,7 @@ test("a save after the kept bytes are dropped, also half way through one, writes
   } finally { clock.mockRestore(); }
   await store.flush();
   await exact();
-  const reopened = await new ModelStore(dir).host(modelId);
+  const reopened = await temporaryStore(dir).host(modelId);
   expect(await reopened.snapshot()).toEqual(await host.snapshot());
 });
 
@@ -241,7 +242,7 @@ test("a save after another process has written the file writes all of this model
       if (on === modelId) expect(await store.confirmSavedRevision(modelId, revision)).toBe(true);
     }
   }
-  const reopened = await new ModelStore(dir).host(modelId);
+  const reopened = await temporaryStore(dir).host(modelId);
   expect(await reopened.snapshot()).toEqual(await host.snapshot());
 });
 
@@ -313,7 +314,7 @@ test("a replacement before the writer returns cannot be mistaken for the file it
   const host = await project(store, 0, 0);
   const revision = (await host.main.sequencer.head()).revision;
   expect(await store.confirmSavedRevision(modelId, revision)).toBe(true);
-  expect(await new ModelStore(dir).head(modelId)).toEqual(await host.main.sequencer.head());
+  expect(await temporaryStore(dir).head(modelId)).toEqual(await host.main.sequencer.head());
   await store.flush();
 });
 
@@ -335,6 +336,6 @@ test("a delayed confirmation cannot bring back an archived model or overwrite it
   await store.host(modelId);
   gate.resolve();
   expect(await pending).toBe(false);
-  expect((await new ModelStore(dir).head(modelId)).revision).toBe(0);
+  expect((await temporaryStore(dir).head(modelId)).revision).toBe(0);
   await store.flush();
 });

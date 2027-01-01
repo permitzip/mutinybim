@@ -36,6 +36,13 @@ const boot = (entry: string, failed: string) => `
       : new URL("./render/${entry}", pathToFileURL(installed(source, "@permitzip/bim-mcp").resolve("@permitzip/bim-mcp")));
     const local = installed(worker, "tsx");
     local("tsx/esm/api").register();
+    // Materialize the kernel namespace once before linking the renderer.
+    // Otherwise V8 walks hundreds of star exports for each imported name
+    // in one linking pass, leaving about 380 MiB resident after startup.
+    if (worker.pathname.endsWith("/view-worker.ts")) {
+      const kernel = installed(worker, "@permitzip/bim-kernel").resolve("@permitzip/bim-kernel");
+      await import(pathToFileURL(kernel).href);
+    }
     await import(worker.href);
   })().catch(() => {
     const message = "The render job couldn't start. Check that the host includes the bim-mcp render sources, tsx and esbuild.";
