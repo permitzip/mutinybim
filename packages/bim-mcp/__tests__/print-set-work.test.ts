@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { commandSchema, DEFAULT_SETTINGS, executeCommand, sheetBaseSceneStats, type ModelState } from "@permitzip/bim-kernel";
-import { compareWithPrint, NOTE_FONTS_DIR, sheetDigests } from "@permitzip/bim-sheets";
+import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, executeCommand, sheetBaseSceneStats, type ModelState } from "@permitzip/bim-kernel";
+import { BLOCK_DEPENDENCY_POINT } from "@permitzip/bim-pack/runtime";
+import { contribute, definePack, PackSet, withPackSet } from "@permitzip/bim-pack";
+import { compareWithPrint, NOTE_FONTS_DIR, sheetDigester, sheetDigests } from "@permitzip/bim-sheets";
 import { savedDrawingsHere } from "../src/render/saved-drawings";
 
 function fixture() {
@@ -44,4 +46,24 @@ it("keeps history in request order for numbers and repeated ids, even when the P
     kind: "set_print", modelId: model.modelId, modelRevision: model.revision, pdfFile: "p.pdf", pdfSha256: "x",
     sheets: previous, printedBy: "u", printedAt: "2026-10-23T18:00:00.000Z",
   }).status).toBe("matches_print");
+});
+
+it.each([["once a sheet is revised", true], ["until a sheet is revised", false]] as const)("redraws a sheet whose add-on reads another sheet only %s", (_, revised) => {
+  const reads = contribute(BLOCK_DEPENDENCY_POINT, [{
+    id: "reads.revised", collect: () => false,
+    couldRead: (_elements, _id, el) => el.kind === "sheet" && el.number === "P-G-01" && !!el.props?.revisions?.length === revised,
+  }]);
+  const pack = definePack({ id: "reads", name: "Reads", version: "1.0.0", kernel: "^1.3.0" }, [reads]);
+  withPackSet(PackSet.create([pack]), () => {
+    const changed = executeCommand(fixture().model, commandSchema.parse({ type: "set_sheet_properties", sheetId: "G-01", revisions: [{ number: "1", date: "2026-12-01", description: "First issue" }] }));
+    if (!changed.ok) throw new Error(changed.error.message);
+    const model = changed.model, opts = { projectName: "Example" };
+    const digest = sheetDigester(model, ["G-01", "A-1", "A-2"], opts);
+    const block = buildSheetSceneFor(model, "A-1", opts), plain = buildSheetSceneFor(model, "A-2", opts);
+    const before = sheetBaseSceneStats().builds;
+    digest("A-2", plain);
+    expect(sheetBaseSceneStats().builds).toBe(before);
+    digest("A-1", block);
+    expect(sheetBaseSceneStats().builds).toBe(before + 1);
+  });
 });

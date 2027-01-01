@@ -67,6 +67,7 @@ export const LAYOUT_POINTS_FORM: FormScheduleDef = {
       ...form,
       title: `${form.title} — ${level.name} (${found.basis.linearUnit})`,
       footer,
+      ...(footer === basisText ? {} : { footerComparedAs: `Rev 0 · ${basisText}` }),
       grid: useTwoCols ? formScheduleSupport.twoColumnList(form.grid) : form.grid,
     };
   },

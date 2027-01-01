@@ -2807,7 +2807,7 @@ interface LabelCover {
   coveringRuns(): PartLabelIndex | undefined;
 }
 
-// A model keeps its views alive. Retain obstacles for only the most recent plans.
+// A model keeps its views alive, so hold at most eight plans' obstacles. The one worked out first goes first.
 const labelCovers = new WeakMap<ModelState["elements"], Map<ViewElement, LabelCover>>();
 
 function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists): LabelCover {
