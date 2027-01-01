@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { asRevision, DEFAULT_SETTINGS, type ModelState } from '@permitzip/bim-kernel'
+import { asRevision, DEFAULT_SETTINGS, opaqueName, type ModelState } from '@permitzip/bim-kernel'
 import type { WalkEdit } from '../src/editor/walk/use-wall-pull'
 import { PresentedSlide, WalkDeckButton } from '../src/editor/walk/WalkDeck'
 
@@ -97,7 +97,22 @@ test('attendees can explore, rejoin on the latest slide, and discuss the shown r
   fireEvent.change(screen.getByLabelText('Response'), { target: { value: 'Action' } })
   fireEvent.change(screen.getByLabelText('Meeting note'), { target: { value: 'Lead to confirm height' } })
   fireEvent.click(screen.getByText('Send to meeting'))
-  expect(send).toHaveBeenCalledWith({ kind: 'chat', text: '[Deck · r8 · 2 · Roof] Action · Lead to confirm height' })
+  const id = opaqueName(JSON.stringify(['Roof', 'A-01', 'Parapet']))
+  const note = '[Deck · r8 · 2 · Roof · ' + id + '] Action · Lead to confirm height'
+  expect(send).toHaveBeenCalledWith({ kind: 'chat', text: note })
+  act(() => room.receive({ kind: 'chat', from: 'lead', text: note }))
+  expect(screen.getByText(/Action · Lead to confirm height$/)).toBeTruthy()
+  const draft = 'Still checking parapet'
+  fireEvent.change(screen.getByLabelText('Meeting note'), { target: { value: draft } })
+  const roof = { ...slide, title: 'Roof', text: 'Parapet', number: 2 }
+  for (const other of [{ source: 'A-02' }, { text: 'Drainage' }, { revision: 9 }]) {
+    act(() => room.receive({ kind: 'deck', slide: { ...roof, ...other } }))
+    expect(screen.queryByText(/Action · Lead to confirm height$/)).toBeNull()
+    expect(screen.getByLabelText('Meeting note')).toHaveProperty('value', '')
+    expect(screen.getByText('Send to meeting')).toHaveProperty('disabled', true)
+  }
+  act(() => room.receive({ kind: 'deck', slide: roof }))
+  expect(screen.getByLabelText('Meeting note')).toHaveProperty('value', draft)
   act(() => room.receive({ kind: 'host', id: 'listener' }))
   expect(screen.queryByText('Parapet')).toBeNull()
 })

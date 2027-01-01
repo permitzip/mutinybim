@@ -2,9 +2,9 @@
 
 import { newElementId } from '../placement'
 import type { WalkEdit } from './use-wall-pull'
-import { useState, useSyncExternalStore } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { Button, Input, NativeSelect, Textarea } from '@permitzip/bim-ui'
-import { blockTextTable, elementsOfKind, STORYBOOK_CHANGE_NOTE_KEY, walkDeck, type ModelState, type WalkSlide } from '@permitzip/bim-kernel'
+import { blockTextTable, elementsOfKind, opaqueName, STORYBOOK_CHANGE_NOTE_KEY, walkDeck, type ModelState, type WalkSlide } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import type { MeetingSlide } from '@permitzip/bim-sync/meetings'
 import type { MeetRoom } from '../meet/room'
@@ -28,29 +28,38 @@ export function compareText(before: string, after: string) {
 }
 
 export function DeckFeedback({ room, page }: { room: MeetRoom; page: MeetingSlide }) {
-  const [action, setAction] = useState('Comment')
-  const [text, setText] = useState('')
   const state = useSyncExternalStore(room.subscribe, room.snapshot, () => null)
-  const tag = '[Deck · r' + page.revision + ' · ' + page.number + ' · ' + page.title.slice(0, 96) + ']'
+  // Titles and positions repeat across filtered decks and parts of a long report.
+  // Use only fields already shared with every attendee, never private model IDs.
+  const tag = useMemo(() => {
+    const id = opaqueName(JSON.stringify([page.title, page.source, page.text]))
+    return '[Deck · r' + page.revision + ' · ' + page.number + ' · ' + Array.from(page.title).slice(0, 72).join('') + ' · ' + id + ']'
+  }, [page.title, page.source, page.text, page.revision, page.number])
+  const [drafts, setDrafts] = useState<Record<string, { action: string; text: string }>>({})
+  const { action, text } = drafts[tag] ?? { action: 'Comment', text: '' }
+  function changeDraft(action: string, text: string) {
+    setDrafts(previous => ({ ...previous, [tag]: { action, text } }))
+  }
   const notes = state?.chat.filter(entry => entry.text.startsWith('[Deck · ')) ?? []
+  const here = notes.filter(entry => entry.text.startsWith(tag + ' '))
   return (
     <details className="space-y-2 text-sm">
-      <summary className="cursor-pointer font-medium">Discuss in Meet · {notes.length} notes</summary>
+      <summary className="cursor-pointer font-medium">Discuss in Meet · {here.length} notes</summary>
       <p className="text-xs">On {page.title} · Shared chat only. Decisions here do not change the model or issue an approval.</p>
-      <NativeSelect aria-label="Response" value={action} onChange={e => setAction(e.target.value)}>
+      <NativeSelect aria-label="Response" value={action} onChange={e => changeDraft(e.target.value, text)}>
         {['Comment', 'Agree', 'Request revision', 'Action', 'Decision'].map(label => <option key={label}>{label}</option>)}
       </NativeSelect>
-      <Input aria-label="Meeting note" maxLength={250} value={text} placeholder="Add a note or name an assignee" onChange={e => setText(e.target.value)} />
+      <Input aria-label="Meeting note" maxLength={250} value={text} placeholder="Add a note or name an assignee" onChange={e => changeDraft(action, e.target.value)} />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={!text.trim()} onClick={() => {
-          if (room.say(tag + ' ' + action + ' · ' + text.trim())) setText('')
+          if (room.say(tag + ' ' + action + ' · ' + text.trim())) changeDraft('Comment', '')
         }}>Send to meeting</Button>
         <Button variant="outline" size="sm" disabled={!notes.length} onClick={() => {
           const minutes = notes.map(entry => entry.name + ' — ' + entry.text).join('\n\n')
           triggerBlobDownload(new Blob(['Deck discussion · from recent meeting chat\n\n' + minutes], { type: 'text/plain' }), 'deck-minutes.txt')
         }}>Save recent minutes</Button>
       </div>
-      {notes.filter(entry => entry.text.startsWith(tag)).map(entry => <p key={entry.id} className="break-words">{entry.name} · {entry.text.slice(tag.length)}</p>)}
+      {here.map(entry => <p key={entry.id} className="break-words">{entry.name} · {entry.text.slice(tag.length)}</p>)}
     </details>
   )
 }

@@ -86,7 +86,7 @@ export function PresentedSlide({ room }: { room: MeetRoom }) {
         {!hidden && <SlideSize wide={wide} toggle={() => setWide(!wide)} />}
         <Button size="sm" variant="ghost" onClick={() => setHidden(!hidden)}>{hidden ? 'Follow slides' : 'Explore 3D'}</Button>
       </div>
-      {!hidden && <><Slide wide={wide} page={state.slide} /><DeckFeedback key={state.slide.title + state.slide.number} room={room} page={state.slide} /></>}
+      {!hidden && <><Slide wide={wide} page={state.slide} /><DeckFeedback room={room} page={state.slide} /></>}
     </div>
   )
 }
@@ -124,7 +124,7 @@ function Share({ room, page, next, advance }: {
   return (
     <div className="space-y-1 border-t pt-2">
       <p className="text-xs text-muted-foreground">This slide will be visible to everyone in Meet, including guests who join later. Share again to change slides.</p>
-      {state.slide && <DeckFeedback key={state.slide.title + state.slide.number} room={room} page={state.slide} />}
+      {state.slide && <DeckFeedback room={room} page={state.slide} />}
       {pages.length > 1 && <NativeSelect aria-label="Report part to present" value={at} onChange={e => setPart(Number(e.target.value))}>
         {pages.map((text, i) => <option key={i} value={i}>Part {i + 1} of {pages.length} · {text.slice(0, 36)}</option>)}
       </NativeSelect>}
