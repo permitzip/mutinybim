@@ -61,6 +61,11 @@ describe("struct.retaining_wall_cantilever", () => {
     expect(rankineKp(32)).toBeCloseTo(3.2546, 4);
   });
 
+  it("withholds a pass on the otherwise stable wall without flexural steel", () => {
+    const out = run({ ...RETAINING_WALL_CANTILEVER_EXAMPLE, heel_bar_size: undefined, heel_bar_spacing_in: undefined });
+    expect(val(out, "passes")).toBe(false);
+  });
+
   it("Case 1 (example): 10 ft level-backfill cantilever wall passes all stability and ACI 318-19 checks", () => {
     const out = run(RETAINING_WALL_CANTILEVER_EXAMPLE);
     expect(out.issues.filter((i) => i.severity === "error")).toEqual([]);
@@ -75,6 +80,11 @@ describe("struct.retaining_wall_cantilever", () => {
     expect(val(out, "q_max_psf")).toBeCloseTo(1227, 0);
     expect(val(out, "stem_mu_kip_ft")).toBeCloseTo(10.67, 2);
     expect(val(out, "stem_phi_mn_kip_ft")).toBeCloseTo(35.55, 1);
+    // Independent trapezoidal pressure diagrams. 1.4D + 1.6H governs toe, 0.9D + 1.6H heel.
+    expect(val(out, "toe_mu_kip_ft")).toBeCloseTo((1899.766 - 280) * 2.5 ** 2 / 2000 + (1075.234 - 1899.766) * 2.5 ** 3 / 48000, 2);
+    expect(val(out, "heel_mu_kip_ft")).toBeCloseTo((1260 - 171.328) * 4.5 ** 2 / 2000 + (171.328 - 1741.172) * 4.5 ** 3 / 48000, 2);
+    const bd = 12 * 9.625;
+    expect(val(out, "stem_phi_vc_klf")).toBeCloseTo(0.75 * 8 * Math.cbrt(0.88 / bd) * Math.sqrt(4000) * bd / 1000, 2);
     for (const v of out.values) expect(v.cite.length).toBeGreaterThan(0);
   });
 
@@ -85,10 +95,12 @@ describe("struct.retaining_wall_cantilever", () => {
     expect(val(out, "fs_sliding")).toBeCloseTo(0.694, 3);
     expect(val(out, "pq_horizontal_klf")).toBeCloseTo(1.125, 3);
     expect(val(out, "vertical_load_klf")).toBeCloseTo(7.358, 3);
+    expect(val(out, "bearing_vertical_klf")).toBeCloseTo(8.108, 3); // 250 psf over the 3 ft heel.
     expect(out.issues.some((i) => i.severity === "error" && i.message.includes("Overturning stability fails"))).toBe(true);
     expect(out.issues.some((i) => i.severity === "error" && i.message.includes("Sliding stability fails"))).toBe(true);
     // Omitting bars reports null phi_mn and a Not checked warning.
     expect(val(out, "stem_phi_mn_kip_ft")).toBeNull();
+    expect(val(out, "stem_phi_vc_klf")).toBeNull();
     expect(out.issues.some((i) => i.severity === "warning" && i.message.startsWith("Not checked:"))).toBe(true);
   });
 
@@ -100,6 +112,7 @@ describe("struct.retaining_wall_cantilever", () => {
     expect(val(out, "total_height_ft")).toBeCloseTo(17.408, 2);
     expect(val(out, "kp")).toBeCloseTo(3.2546, 3);
     expect(val(out, "passive_force_klf")).toBeCloseTo(2.849, 2);
+    expect(Number(val(out, "key_thrust_klf"))).toBeGreaterThan(0);
     // Verify turning off passive resistance lowers FS_SL (never silently relied on).
     const noPassive = run({ ...baseInputs, include_passive_resistance: false });
     expect(val(noPassive, "passive_force_klf")).toBe(0);
@@ -111,9 +124,9 @@ describe("struct.retaining_wall_cantilever", () => {
     expect(val(out, "fs_overturning")).toBeGreaterThanOrEqual(1.5);
     expect(val(out, "fs_sliding")).toBeGreaterThanOrEqual(1.5);
     expect(val(out, "bearing_distribution")).toBe("triangular_cracked");
-    expect(val(out, "q_toe_psf")).toBeCloseTo(3521, 0);
+    expect(val(out, "q_toe_psf")).toBeCloseTo(3491, 0);
     expect(val(out, "q_heel_psf")).toBe(0);
-    expect(val(out, "q_max_psf")).toBeCloseTo(3521, 0);
+    expect(val(out, "q_max_psf")).toBeCloseTo(3491, 0);
     expect(val(out, "passes")).toBe(false);
     expect(out.issues.some((i) => i.severity === "warning" && i.message.includes("outside the middle third"))).toBe(true);
     expect(out.issues.some((i) => i.severity === "error" && i.message.includes("Soil bearing pressure"))).toBe(true);

@@ -64,6 +64,9 @@ const BASE_SEISMIC_ASD = {
   nominal_unit_shear_plf: s(1205),
   apparent_shear_stiffness_kips_in: s(22),
   v_demand_kip: 2.8,
+  sds: { value: 1, source: "Illustrative site spectrum" },
+  cd: { value: 6.5, source: "Illustrative wood system" },
+  drift_shear_kip: { value: 4, source: "Illustrative strength-level seismic shear" },
   hold_down_capacity_kip: s(4.5),
   anchor_bolt_capacity_kip: s(1.2),
   chord_area_in2: 16.5,
@@ -74,6 +77,12 @@ const BASE_SEISMIC_ASD = {
 };
 
 describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
+  it("requires the spectrum for gravity credit and separate strength shear for amplified ASD drift", () => {
+    expect(refused({ ...BASE_SEISMIC_ASD, sds: undefined })).toMatch(/sds/);
+    expect(refused({ ...BASE_SEISMIC_ASD, drift_shear_kip: undefined })).toMatch(/drift_shear/);
+    expect(val(run({ ...BASE_SEISMIC_ASD, hold_down_capacity_kip: undefined }), "passes")).toBe(false);
+  });
+
   it("hand-checks seismic ASD single-sided 15/32 in Structural I 8d@4 in DF-L PASS", () => {
     const r = run(BASE_SEISMIC_ASD);
     expect([val(r, "cg_factor"), unit(r, "cg_factor")]).toEqual([1, "ratio"]);
@@ -82,9 +91,9 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     expect(val(r, "seg_1_unit_shear_plf")).toBe(350);
     expect(val(r, "seg_1_shear_utilization")).toBeCloseTo(350 / (1205 / 2.8), 3);
     expect(val(r, "seg_1_overturning_moment_kip_ft")).toBe(28);
-    expect(val(r, "seg_1_resisting_moment_kip_ft")).toBe(7.68);
-    expect(val(r, "seg_1_hold_down_tension_kip")).toBeCloseTo((28 - 7.68) / 7.5, 3);
-    expect(val(r, "seg_1_chord_compression_kip")).toBeCloseTo(28 / 7.5 + 1.6, 3);
+    expect(val(r, "seg_1_resisting_moment_kip_ft")).toBe(5.89);
+    expect(val(r, "seg_1_hold_down_tension_kip")).toBeCloseTo((28 - 5.888) / 7.5, 3);
+    expect(val(r, "seg_1_chord_compression_kip")).toBeCloseTo(28 / 7.5 + 1.14 * 1.6, 3);
     expect(val(r, "seg_1_anchor_spacing_in")).toBeCloseTo((12 * 1200) / 350, 2);
     expect(val(r, "seg_1_anchor_count")).toBe(3);
     expect(val(r, "passes")).toBe(true);
@@ -100,7 +109,7 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     if (!seg || seg.deflectionBendIn === null) throw new Error("Expected deflection");
 
     // First-principles cantilevered flange couple in consistent inches & pounds:
-    const vPlf = 350;
+    const vPlf = 500;
     const bIn = 8 * 12;
     const hIn = 10 * 12;
     const Vlb = vPlf * 8;
@@ -109,9 +118,9 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     const I = (A * bIn * bIn) / 2;
     const cantileverIn = (Vlb * hIn ** 3) / (3 * E * I);
     expect(seg.deflectionBendIn).toBeCloseTo(cantileverIn, 12);
-    expect(seg.deflectionShearIn).toBeCloseTo((350 * 10) / (1000 * 22), 12);
+    expect(seg.deflectionShearIn).toBeCloseTo((500 * 10) / (1000 * 22), 12);
     expect(seg.deflectionAnchIn).toBeCloseTo((10 * 0.08) / 8, 12);
-    expect(seg.deflectionTotalIn).toBeCloseTo(cantileverIn + (350 * 10) / 22000 + 0.1, 12);
+    expect(seg.deflectionTotalIn).toBeCloseTo(cantileverIn + (500 * 10) / 22000 + 0.1, 12);
   });
 
   it("verifies all four SDPWS-2021 §4.1.4 design factors and specific gravity C_G adjustment", () => {
@@ -120,6 +129,7 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
         ...BASE_SEISMIC_ASD,
         basis,
         load_type,
+        cd: load_type === "seismic" ? s(6.5) : undefined,
         nominal_unit_shear_plf: s(1000),
         specific_gravity: s(gVal),
       });
@@ -205,7 +215,7 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     const dbl = run({
       ...BASE_SEISMIC_ASD,
       basis: "LRFD",
-      load_type: "wind",
+      load_type: "wind", cd: undefined,
       sheathing_sides: 2,
       edge_nail_spacing_in: 3,
       nominal_unit_shear_plf: s(1370),
@@ -223,14 +233,14 @@ describe("struct.wood_shear_wall (AWC SDPWS-2021 Ch. 4)", () => {
     expect(dbl.issues.filter((i) => i.severity === "warning" && i.message.startsWith("Not checked:")).length).toBeGreaterThanOrEqual(4);
     expect(val(dbl, "hold_down_passes")).toBeNull();
     expect(val(dbl, "drift_passes")).toBeNull();
-    expect(val(dbl, "passes")).toBe(true);
+    expect(val(dbl, "passes")).toBe(false);
   });
 
   it("refuses invalid assemblies (double-sided unblocked, unblocked edge != 6 in, wind with C_d, duplicate ids, unknown keys)", () => {
     expect(refused({ ...BASE_SEISMIC_ASD, blocked: false, edge_nail_spacing_in: 6, sheathing_sides: 2 })).toMatch(/unblocked/i);
     expect(refused({ ...BASE_SEISMIC_ASD, blocked: false, edge_nail_spacing_in: 4 })).toMatch(/6 in/);
     expect(refused({ ...BASE_SEISMIC_ASD, load_type: "wind", cd: s(6.5) })).toMatch(/seismic/);
-    expect(refused({ ...BASE_SEISMIC_ASD, ie: s(1.0) })).toMatch(/cd/);
+    expect(refused({ ...BASE_SEISMIC_ASD, cd: undefined, ie: s(1.0) })).toMatch(/cd/);
     expect(
       refused({
         ...BASE_SEISMIC_ASD,

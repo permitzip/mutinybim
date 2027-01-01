@@ -129,8 +129,8 @@ function sectionSummaryRow(sec: ConcreteSectionDesign): readonly string[] {
   const phiMn = sec.phiMnLbFt === null ? "Not checked" : fmt(sec.phiMnLbFt / 1000, 2);
   const asReq = sec.asReqIn2 === null ? "Exceeds" : fmt(sec.asReqIn2, 3);
   const asProv = sec.asProvIn2 === null ? "—" : `${fmt(sec.asProvIn2, 3)} (${sec.barSize}@${fmt(sec.barSpacingIn ?? 0, 0)})`;
-  const shear = `${fmt(sec.vuLb / 1000, 2)} / ${fmt(sec.phiVcLb / 1000, 2)}`;
-  return [text(sec.label), fmt(sec.dIn, 2), mu, phiMn, `${asReq} / ${asProv}`, shear, sec.passes ? "PASS" : "FAIL"];
+  const shear = `${fmt(sec.vuLb / 1000, 2)} / ${sec.phiVcLb === null ? "—" : fmt(sec.phiVcLb / 1000, 2)}`;
+  return [text(sec.label), fmt(sec.dIn, 2), mu, phiMn, `${asReq} / ${asProv}`, shear, sec.passes ? "PASS" : sec.asProvIn2 === null && sec.asReqIn2 !== null ? "INCOMPLETE" : "FAIL"];
 }
 
 export function retainingWallCantileverSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
@@ -171,6 +171,8 @@ export function retainingWallCantileverSheetSpec(request: CalcSheetBuildRequest)
     typed("mo", "Overturning moment M_O", "kip.ft", r.overturningMomentLbFt / 1000, `P_ah = ${fmt(r.paHorizontalLb / 1000, 2)}, P_qh = ${fmt(r.pqHorizontalLb / 1000, 2)} kip/ft`, 2),
     typed("fr", "Sliding resistance F_R", "kip", (i.base_friction_coeff * r.totalVerticalLb + r.passiveForceLb) / 1000, `mu=${fmt(i.base_friction_coeff, 2)}, P_p=${fmt(r.passiveForceLb / 1000, 2)} kip/ft`, 2),
     typed("fd", "Horizontal driving F_D", "kip", r.drivingForceLb / 1000, `gamma=${fmt(i.soil_unit_weight_pcf, 0)} pcf, q_s=${fmt(i.surcharge_psf, 0)} psf`, 2),
+    typed("bearing_v", "Loaded bearing reaction", "kip", r.bearingVerticalLb / 1000, "Includes surcharge on heel", 3),
+    typed("key_thrust", "Key driving force", "kip", r.keyThrustLb / 1000, "Active pressure below footing", 3),
     typed("q_allow", "Allowable bearing q_a", "psf", i.allowable_bearing_psf, `f'c=${fmt(i.fc_psi, 0)} psi, fy=${fmt(i.fy_psi, 0)} psi`, 0),
   ];
 
@@ -219,7 +221,8 @@ export function retainingWallCantileverSheetSpec(request: CalcSheetBuildRequest)
 
   const worst = r.checks.reduce((a, b) => (b.utilisation > a.utilisation ? b : a));
   const resultKey = passes(otCheck) && !passes(slCheck) ? "fs_sliding" : "fs_overturning";
-  const statusWord = r.passes ? "PASS" : "FAIL";
+  const statusWord = r.passes ? "PASS" : !r.factoredBearingStable ? "FAIL (factored contact lost)"
+    : r.checks.every(passes) && [r.stem, r.heel, r.toe].some(s => s.asProvIn2 === null) ? "INCOMPLETE (missing bars)" : "FAIL";
   const governingText = text(`${worst.label} (${Number.isFinite(worst.utilisation) ? `${Math.round(worst.utilisation * 100)}%` : "exceeded"})`);
 
   return {
@@ -231,7 +234,7 @@ export function retainingWallCantileverSheetSpec(request: CalcSheetBuildRequest)
     checks: [],
     citations: [
       { section: "IBC 1807.2.3", edition: "2021", note: `Overturning FS >= ${fmt(i.fs_overturning_min, 2)}, sliding FS >= ${fmt(i.fs_sliding_min, 2)}` },
-      { section: "ASCE/SEI 7 2.3.1", edition: "7-22", note: "LRFD 1.6H lateral earth, 1.2D / 0.9D dead, 1.6L live surcharge" },
+      { section: "ASCE/SEI 7 2.3.1", edition: "7-22", note: "LRFD 1.6H lateral earth, 1.4D / 1.2D / 0.9D dead, 1.6L live surcharge" },
       { section: "ACI 318 9.6.1 / 11.6.1 / 13.3 / 21.2.2 / 22.5.5.1", edition: "2019", note: "Stem, heel and toe flexure (strain-based phi) and one-way shear with size-effect lambda_s" },
       { section: "Bearing", note: r.qToePsf === null ? "Resultant outside base (unstable)" : `q_toe = ${fmt(r.qToePsf, 0)} psf, q_heel = ${fmt(r.qHeelPsf ?? 0, 0)} psf (${r.bearingDistribution.replace("_", " ")})` },
       { section: "Passive resistance", note: i.include_passive_resistance ? `Included: K_p = ${fmt(r.kp ?? 0, 3)}, H_p,eff = ${fmt(r.passiveEffectiveDepthFt, 2)} ft, factor ${fmt(i.passive_reduction_factor, 2)}` : "Neglected (conservative)" },

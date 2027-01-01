@@ -15,7 +15,7 @@ import {
   passes,
   ratio,
   requiredFlexuralSteel,
-  rootFcForShear,
+  oneWayShearVc,
   round,
   sizeEffect,
   slabMinSteelRatio,
@@ -88,12 +88,12 @@ const STATICS_BEARING_CITE: Citation = {
 
 const IBC_STABILITY_OT = ibc("§1807.2.3", "minimum overturning safety factor against lateral earth pressure (default 1.5)");
 const IBC_STABILITY_SL = ibc("§1807.2.3", "minimum sliding safety factor against lateral earth pressure (default 1.5)");
-const ASCE7_LRFD_EARTH = asce("§2.3.1", "strength combinations with lateral earth pressure (1.6H), dead (1.2D / 0.9D) and live surcharge (1.6L)");
+const ASCE7_LRFD_EARTH = asce("§2.3.1", "strength combinations with lateral earth pressure (1.6H), dead (1.4D / 1.2D / 0.9D) and live surcharge (1.6L)");
 const ACI_STEM_FLEXURE = aci("13.3.6.1 / 22.2", "cantilever retaining wall stem flexural strength with strain-based phi (Table 21.2.2)");
 const ACI_STEM_MIN_STEEL = aci("9.6.1 / 11.6.1", "minimum vertical flexural and wall reinforcement in retaining wall stem");
 const ACI_SLAB_FLEXURE = aci("13.3.2.1 / 22.2", "one-way footing cantilever flexural strength with strain-based phi (Table 21.2.2)");
 const ACI_SLAB_MIN_STEEL = aci("13.3.2.1 / 7.6.1.1", "minimum flexural reinforcement in one-way footing slab on gross section");
-const ACI_ONE_WAY_SHEAR = aci("22.5.5.1", "one-way shear strength phi*Vc = phi * 2 * lambda_s * lambda * sqrt(f'c) * b * d with size-effect factor lambda_s (22.5.5.1.3)");
+const ACI_ONE_WAY_SHEAR = aci("22.5.5.1", "one-way shear without transverse steel, Table 22.5.5.1(c), capped by 22.5.5.1.1");
 
 const DEG_TO_RAD = Math.PI / 180;
 const DEFAULT_ASSUMED_BAR_DB_IN = 0.75; // #6 bar half-diameter = 0.375 in when bar size is omitted.
@@ -281,7 +281,7 @@ export interface ConcreteSectionDesign {
   readonly lambdaS: number;
   readonly muLbFt: number;
   readonly vuLb: number;
-  readonly phiVcLb: number;
+  readonly phiVcLb: number | null;
   readonly asStrengthIn2: number | null;
   readonly asMinIn2: number;
   readonly asReqIn2: number | null;
@@ -291,7 +291,7 @@ export interface ConcreteSectionDesign {
   readonly phiMnLbFt: number | null;
   readonly epsT: number | null;
   readonly phiFlexure: number | null;
-  readonly shearUtilisation: number;
+  readonly shearUtilisation: number | null;
   readonly flexureUtilisation: number | null;
   readonly steelUtilisation: number | null;
   readonly passes: boolean;
@@ -312,6 +312,9 @@ export interface RetainingWallCantileverResult {
   readonly paVerticalLb: number;
   readonly pqHorizontalLb: number;
   readonly drivingForceLb: number;
+  readonly keyThrustLb: number;
+  readonly bearingVerticalLb: number;
+  readonly factoredBearingStable: boolean;
   readonly stemWeightLb: number;
   readonly footingWeightLb: number;
   readonly keyWeightLb: number;
@@ -485,9 +488,6 @@ function evaluateConcreteSection(params: {
 
   const asReq = asStrength === null ? null : Math.max(asStrength, asMin);
   const lambdaS = sizeEffect(params.dShearIn);
-  const phiVcLb = PHI_SHEAR * 2 * lambdaS * params.lambda * rootFcForShear(params.fcPsi) * bIn * params.dShearIn;
-  const shearUtilisation = phiVcLb > 0 ? params.vuLb / phiVcLb : Infinity;
-
   let asProv: number | null = null;
   let phiMnLbFt: number | null = null;
   let epsT: number | null = null;
@@ -505,11 +505,16 @@ function evaluateConcreteSection(params: {
     steelUtilisation = asReq === null ? Infinity : asReq / asProv;
   }
 
+  // No transverse shear reinforcement. The same concrete rule used by strip footings
+  // needs the actual longitudinal bars at the shear section, including stem taper.
+  const phiVcLb = asProv === null ? null : PHI_SHEAR *
+    oneWayShearVc(bIn, params.dShearIn, asProv, params.fcPsi, params.lambda, lambdaS).vc;
+  const shearUtilisation = phiVcLb === null ? null : phiVcLb > 0 ? params.vuLb / phiVcLb : Infinity;
   const sectionPasses =
     asReq !== null &&
-    shearUtilisation <= 1 + 1e-9 &&
-    (flexureUtilisation === null || flexureUtilisation <= 1 + 1e-9) &&
-    (steelUtilisation === null || steelUtilisation <= 1 + 1e-9);
+    shearUtilisation !== null && shearUtilisation <= 1 + 1e-9 &&
+    flexureUtilisation !== null && flexureUtilisation <= 1 + 1e-9 &&
+    steelUtilisation !== null && steelUtilisation <= 1 + 1e-9;
 
   return {
     label: params.label,
@@ -569,7 +574,10 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
   const paHorizontalLb = paLb * cosB;
   const paVerticalLb = paLb * sinB;
   const pqHorizontalLb = ka * i.surcharge_psf * totalHeightFt * cosB;
-  const drivingForceLb = paHorizontalLb + pqHorizontalLb;
+  // The key is loaded on its back face even when passive resistance is not credited.
+  // Its force acts below the toe pivot. Ignore the favorable arm in the stability check.
+  const keyThrustLb = ka * keyDepthFt * (i.soil_unit_weight_pcf * (i.stem_height_ft + tfFt + keyDepthFt / 2) + i.surcharge_psf);
+  const drivingForceLb = paHorizontalLb + pqHorizontalLb + keyThrustLb;
   const overturningMomentLbFt = paHorizontalLb * (totalHeightFt / 3) + pqHorizontalLb * (totalHeightFt / 2);
 
   // Stabilizing vertical weights & resisting moments about front of toe (x = 0).
@@ -622,43 +630,65 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
   const fsOverturning = resistingMomentLbFt / overturningMomentLbFt;
   const fsSliding = (i.base_friction_coeff * totalVerticalLb + passiveForceLb) / drivingForceLb;
 
-  // Eccentricity and service soil bearing pressure.
-  const resultantXFt = (resistingMomentLbFt - overturningMomentLbFt) / totalVerticalLb;
-  const eccentricityFt = baseWidthFt / 2 - resultantXFt;
+  // A variable surcharge cannot provide permanent sliding resistance. Include it in the
+  // loaded contact pressure, with its own centroid on the heel, then re-solve equilibrium
+  // for each strength combination. Do not multiply the service pressure diagram by 1.6.
   const eccentricityLimitFt = baseWidthFt / 6;
+  const loadedHeelLb = i.surcharge_psf * i.heel_length_ft;
+  const pqVerticalLb = ka * i.surcharge_psf * totalHeightFt * sinB;
+  const contact = (vertical: number, netMoment: number) => {
+    const resultantXFt = netMoment / vertical;
+    const eccentricityFt = baseWidthFt / 2 - resultantXFt;
 
-  let bearingDistribution: BearingDistribution;
-  let qToePsf: number | null;
-  let qHeelPsf: number | null;
-  let qMaxPsf: number | null;
-  let qMinPsf: number | null;
+    let bearingDistribution: BearingDistribution;
+    let qToePsf: number | null;
+    let qHeelPsf: number | null;
+    let qMaxPsf: number | null;
+    let qMinPsf: number | null;
 
-  if (resultantXFt <= 0 || resultantXFt >= baseWidthFt) {
-    bearingDistribution = "unstable";
-    qToePsf = null;
-    qHeelPsf = null;
-    qMaxPsf = null;
-    qMinPsf = null;
-  } else if (Math.abs(eccentricityFt) <= eccentricityLimitFt + 1e-9) {
-    bearingDistribution = Math.abs(eccentricityFt) < 1e-9 ? "uniform" : "trapezoidal";
-    qToePsf = (totalVerticalLb / baseWidthFt) * (1 + (6 * eccentricityFt) / baseWidthFt);
-    qHeelPsf = (totalVerticalLb / baseWidthFt) * (1 - (6 * eccentricityFt) / baseWidthFt);
-    qMaxPsf = Math.max(qToePsf, qHeelPsf);
-    qMinPsf = Math.min(qToePsf, qHeelPsf);
-  } else {
-    bearingDistribution = "triangular_cracked";
-    if (eccentricityFt > 0) {
-      qToePsf = (2 * totalVerticalLb) / (3 * resultantXFt);
-      qHeelPsf = 0;
-      qMaxPsf = qToePsf;
-      qMinPsf = 0;
+    if (resultantXFt <= 0 || resultantXFt >= baseWidthFt) {
+      bearingDistribution = "unstable";
+      qToePsf = null;
+      qHeelPsf = null;
+      qMaxPsf = null;
+      qMinPsf = null;
+    } else if (Math.abs(eccentricityFt) <= eccentricityLimitFt + 1e-9) {
+      bearingDistribution = Math.abs(eccentricityFt) < 1e-9 ? "uniform" : "trapezoidal";
+      qToePsf = (vertical / baseWidthFt) * (1 + (6 * eccentricityFt) / baseWidthFt);
+      qHeelPsf = (vertical / baseWidthFt) * (1 - (6 * eccentricityFt) / baseWidthFt);
+      qMaxPsf = Math.max(qToePsf, qHeelPsf);
+      qMinPsf = Math.min(qToePsf, qHeelPsf);
     } else {
-      qHeelPsf = (2 * totalVerticalLb) / (3 * (baseWidthFt - resultantXFt));
-      qToePsf = 0;
-      qMaxPsf = qHeelPsf;
-      qMinPsf = 0;
+      bearingDistribution = "triangular_cracked";
+      if (eccentricityFt > 0) {
+        qToePsf = (2 * vertical) / (3 * resultantXFt);
+        qHeelPsf = 0;
+        qMaxPsf = qToePsf;
+        qMinPsf = 0;
+      } else {
+        qHeelPsf = (2 * vertical) / (3 * (baseWidthFt - resultantXFt));
+        qToePsf = 0;
+        qMaxPsf = qHeelPsf;
+        qMinPsf = 0;
+      }
     }
-  }
+    return { resultantXFt, eccentricityFt, bearingDistribution, qToePsf, qHeelPsf, qMaxPsf, qMinPsf };
+  };
+  const bearingVerticalLb = totalVerticalLb + loadedHeelLb + pqVerticalLb;
+  const liveMoment = loadedHeelLb * heelSoilRectX + pqVerticalLb * baseWidthFt;
+  const { resultantXFt, eccentricityFt, bearingDistribution, qToePsf, qHeelPsf, qMaxPsf, qMinPsf } =
+    contact(bearingVerticalLb, resistingMomentLbFt + liveMoment - overturningMomentLbFt);
+  const strengthCases = [
+    { d: 1.2, l: 1.6, h: 1.6 },
+    { d: 0.9, l: 0, h: 1.6 },
+    { d: 1.4, l: 0, h: 1.6 },
+  ].map(({ d, l, h }) => {
+    const vertical = d * (totalVerticalLb - paVerticalLb) + h * paVerticalLb + l * (loadedHeelLb + pqVerticalLb);
+    const net = d * (resistingMomentLbFt - paVertMomentLbFt) + h * (paVertMomentLbFt - paHorizontalLb * totalHeightFt / 3)
+      + l * (liveMoment - pqHorizontalLb * totalHeightFt / 2);
+    return { d, l, ...contact(vertical, net) };
+  });
+  const factoredBearingStable = strengthCases.every(c => c.bearingDistribution !== "unstable");
 
   // ACI 318-19 Structural Design Checks (LRFD).
   // 1. Stem base critical section.
@@ -695,22 +725,14 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
   // 2. Heel slab critical section (at back face of stem).
   const heelDb = i.heel_bar_size ? bar(i.heel_bar_size).db : DEFAULT_ASSUMED_BAR_DB_IN;
   const heelDIn = i.footing_thickness_in - i.footing_top_cover_in - heelDb / 2;
-  const heelDownUnifPsf = 1.2 * i.concrete_unit_weight_pcf * tfFt + 1.2 * i.soil_unit_weight_pcf * i.stem_height_ft + 1.6 * i.surcharge_psf;
-  const heelDownForceLb = heelDownUnifPsf * i.heel_length_ft + 1.2 * heelSoilWedgeW;
-  const heelDownMomentLbFt =
-    heelDownUnifPsf * (i.heel_length_ft * i.heel_length_ft) / 2 + 1.2 * heelSoilWedgeW * ((2 / 3) * i.heel_length_ft);
-  const heelUpService = integrateBearingOverInterval(
-    xBackStem,
-    baseWidthFt,
-    xBackStem,
-    baseWidthFt,
-    bearingDistribution,
-    qToePsf,
-    qHeelPsf,
-    resultantXFt,
-  );
-  const heelVuLb = Math.max(0, heelDownForceLb - 0.9 * heelUpService.force);
-  const heelMuLbFt = Math.max(0, heelDownMomentLbFt - 0.9 * heelUpService.moment);
+  let heelVuLb = 0, heelMuLbFt = 0;
+  for (const c of strengthCases) {
+    const down = c.d * (i.concrete_unit_weight_pcf * tfFt + i.soil_unit_weight_pcf * i.stem_height_ft) + c.l * i.surcharge_psf;
+    const up = integrateBearingOverInterval(xBackStem, baseWidthFt, xBackStem, baseWidthFt,
+      c.bearingDistribution, c.qToePsf, c.qHeelPsf, c.resultantXFt);
+    heelVuLb = Math.max(heelVuLb, down * i.heel_length_ft + c.d * heelSoilWedgeW - up.force);
+    heelMuLbFt = Math.max(heelMuLbFt, down * i.heel_length_ft ** 2 / 2 + c.d * heelSoilWedgeW * (2 / 3) * i.heel_length_ft - up.moment);
+  }
 
   const heel = evaluateConcreteSection({
     label: "Heel slab",
@@ -732,32 +754,11 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
   const toeDb = i.toe_bar_size ? bar(i.toe_bar_size).db : DEFAULT_ASSUMED_BAR_DB_IN;
   const toeDIn = i.footing_thickness_in - i.footing_bottom_cover_in - toeDb / 2;
   const toeDFt = toeDIn / 12;
-  const toeDeadReductionPsf = 0.9 * i.concrete_unit_weight_pcf * tfFt;
-  const toeMomentInt = integrateNetFactoredToe(
-    0,
-    i.toe_length_ft,
-    i.toe_length_ft,
-    baseWidthFt,
-    bearingDistribution,
-    qToePsf,
-    qHeelPsf,
-    resultantXFt,
-    1.6,
-    toeDeadReductionPsf,
-  );
-  const toeShearEndFt = Math.max(0, i.toe_length_ft - toeDFt);
-  const toeShearInt = integrateNetFactoredToe(
-    0,
-    toeShearEndFt,
-    i.toe_length_ft,
-    baseWidthFt,
-    bearingDistribution,
-    qToePsf,
-    qHeelPsf,
-    resultantXFt,
-    1.6,
-    toeDeadReductionPsf,
-  );
+  const toeDemand = (endFt: number) => strengthCases.map(c =>
+    integrateNetFactoredToe(0, endFt, i.toe_length_ft, baseWidthFt,
+      c.bearingDistribution, c.qToePsf, c.qHeelPsf, c.resultantXFt, 1, c.d * i.concrete_unit_weight_pcf * tfFt));
+  const toeMomentInt = { moment: Math.max(...toeDemand(i.toe_length_ft).map(q => q.moment)) };
+  const toeShearInt = { force: Math.max(...toeDemand(Math.max(0, i.toe_length_ft - toeDFt)).map(q => q.force)) };
 
   const toe = evaluateConcreteSection({
     label: "Toe slab",
@@ -817,7 +818,7 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
   ];
 
   const addSectionChecks = (prefix: "stem" | "heel" | "toe", sec: ConcreteSectionDesign, flexCite: Citation, minCite: Citation) => {
-    checks.push({
+    if (sec.shearUtilisation !== null && sec.phiVcLb !== null) checks.push({
       key: `${prefix}_shear`,
       label: `${sec.label} one-way shear`,
       utilisation: sec.shearUtilisation,
@@ -871,6 +872,9 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
     paVerticalLb,
     pqHorizontalLb,
     drivingForceLb,
+    keyThrustLb,
+    bearingVerticalLb,
+    factoredBearingStable,
     stemWeightLb,
     footingWeightLb,
     keyWeightLb,
@@ -892,7 +896,7 @@ export function retainingWallCantilever(i: Parsed): RetainingWallCantileverResul
     heel,
     toe,
     checks,
-    passes: checks.every(passes),
+    passes: factoredBearingStable && stem.passes && heel.passes && toe.passes && checks.every(passes),
   };
 }
 
@@ -922,6 +926,8 @@ export function runRetainingWallCantilever(i: Parsed): Output {
     v("pa_horizontal_klf", "Horizontal active earth thrust P_ah per foot", roundTo(r.paHorizontalLb / 1000, 3), "kip", [kaCite]),
     v("pq_horizontal_klf", "Horizontal surcharge thrust P_qh per foot", roundTo(r.pqHorizontalLb / 1000, 3), "kip", [kaCite]),
     v("driving_force_klf", "Total horizontal driving force F_D per foot", roundTo(r.drivingForceLb / 1000, 3), "kip", [kaCite, IBC_STABILITY_SL]),
+    v("bearing_vertical_klf", "Loaded service bearing reaction including surcharge", roundTo(r.bearingVerticalLb / 1000, 3), "kip", [STATICS_BEARING_CITE]),
+    v("key_thrust_klf", "Active thrust below footing on key", roundTo(r.keyThrustLb / 1000, 3), "kip", [kaCite]),
     v("vertical_load_klf", "Stabilizing vertical load sum(V) per foot", roundTo(r.totalVerticalLb / 1000, 3), "kip", [WEIGHT_BASIS]),
     v("resisting_moment_kip_ft", "Stabilizing resisting moment M_R about toe", roundTo(r.resistingMomentLbFt / 1000, 2), "kip.ft", [WEIGHT_BASIS, IBC_STABILITY_OT]),
     v("overturning_moment_kip_ft", "Overturning moment M_O about toe", roundTo(r.overturningMomentLbFt / 1000, 2), "kip.ft", [kaCite, IBC_STABILITY_OT]),
@@ -942,7 +948,7 @@ export function runRetainingWallCantilever(i: Parsed): Output {
       v(`${prefix}_d_in`, `${sec.label} effective depth d`, roundTo(sec.dIn, 3), "in", [flexCite]),
       v(`${prefix}_mu_kip_ft`, `${sec.label} factored moment Mu`, roundTo(sec.muLbFt / 1000, 2), "kip.ft", [ASCE7_LRFD_EARTH, flexCite]),
       v(`${prefix}_vu_klf`, `${sec.label} factored shear Vu`, roundTo(sec.vuLb / 1000, 2), "kip", [ASCE7_LRFD_EARTH, ACI_ONE_WAY_SHEAR]),
-      v(`${prefix}_phi_vc_klf`, `${sec.label} shear strength phi*Vc`, roundTo(sec.phiVcLb / 1000, 2), "kip", [ACI_ONE_WAY_SHEAR]),
+      v(`${prefix}_phi_vc_klf`, `${sec.label} shear strength phi*Vc`, sec.phiVcLb === null ? null : roundTo(sec.phiVcLb / 1000, 2), "kip", [ACI_ONE_WAY_SHEAR]),
       v(`${prefix}_as_req_in2`, `${sec.label} required flexural steel As_req`, sec.asReqIn2 === null ? null : roundTo(sec.asReqIn2, 3), sec.asReqIn2 === null ? null : "in2", [flexCite, minCite]),
       v(`${prefix}_as_min_in2`, `${sec.label} minimum flexural steel As_min`, roundTo(sec.asMinIn2, 3), "in2", [minCite]),
       v(`${prefix}_as_prov_in2`, `${sec.label} provided flexural steel As_prov`, sec.asProvIn2 === null ? null : roundTo(sec.asProvIn2, 3), sec.asProvIn2 === null ? null : "in2", [minCite]),
@@ -986,27 +992,30 @@ export function runRetainingWallCantilever(i: Parsed): Output {
     },
     {
       label: "Base eccentricity and service bearing pressure",
-      detail: `x_bar = (M_R - M_O)/ΣV = ${fmt(r.resultantXFt, 3)} ft, e = ${fmt(r.eccentricityFt, 3)} ft (B/6 = ${fmt(r.eccentricityLimitFt, 3)} ft), distribution: ${r.bearingDistribution}; q_toe = ${r.qToePsf === null ? "—" : `${fmt(r.qToePsf, 0)} psf`}, q_heel = ${r.qHeelPsf === null ? "—" : `${fmt(r.qHeelPsf, 0)} psf`}, q_max = ${r.qMaxPsf === null ? "unstable" : `${fmt(r.qMaxPsf, 0)} psf`} vs q_a = ${fmt(i.allowable_bearing_psf, 0)} psf`,
+      detail: `Including vertical surcharge, x_bar = (M_R + M_surcharge - M_O)/ΣV_loaded = ${fmt(r.resultantXFt, 3)} ft, e = ${fmt(r.eccentricityFt, 3)} ft (B/6 = ${fmt(r.eccentricityLimitFt, 3)} ft), distribution: ${r.bearingDistribution}; q_toe = ${r.qToePsf === null ? "—" : `${fmt(r.qToePsf, 0)} psf`}, q_heel = ${r.qHeelPsf === null ? "—" : `${fmt(r.qHeelPsf, 0)} psf`}, q_max = ${r.qMaxPsf === null ? "unstable" : `${fmt(r.qMaxPsf, 0)} psf`} vs q_a = ${fmt(i.allowable_bearing_psf, 0)} psf`,
       cite: [STATICS_BEARING_CITE, ALLOWABLE_BEARING_BASIS],
     },
     {
       label: "Stem base design (ACI 318-19, 1.6H)",
-      detail: `d = ${fmt(r.stem.dIn, 2)} in. (d_shear = ${fmt(r.stem.dShearIn, 2)} in., λs = ${fmt(r.stem.lambdaS, 3)}); Mu = ${fmt(r.stem.muLbFt / 1000, 2)} kip·ft/ft, Vu at d = ${fmt(r.stem.vuLb / 1000, 2)} vs φVc = ${fmt(r.stem.phiVcLb / 1000, 2)} kip/ft; As_req = ${r.stem.asReqIn2 === null ? "exceeds singly reinforced limit" : `${fmt(r.stem.asReqIn2, 3)} in²/ft`} (min ${fmt(r.stem.asMinIn2, 3)})${r.stem.asProvIn2 !== null ? `; provided ${r.stem.barSize} @ ${fmt(r.stem.barSpacingIn ?? 0, 1)} in. = ${fmt(r.stem.asProvIn2, 3)} in²/ft, φMn = ${fmt((r.stem.phiMnLbFt ?? 0) / 1000, 2)} kip·ft/ft` : ""}`,
+      detail: `d = ${fmt(r.stem.dIn, 2)} in. (d_shear = ${fmt(r.stem.dShearIn, 2)} in., λs = ${fmt(r.stem.lambdaS, 3)}); Mu = ${fmt(r.stem.muLbFt / 1000, 2)} kip·ft/ft, Vu at d = ${fmt(r.stem.vuLb / 1000, 2)} vs φVc = ${r.stem.phiVcLb === null ? "not checked" : fmt(r.stem.phiVcLb / 1000, 2)} kip/ft; As_req = ${r.stem.asReqIn2 === null ? "exceeds singly reinforced limit" : `${fmt(r.stem.asReqIn2, 3)} in²/ft`} (min ${fmt(r.stem.asMinIn2, 3)})${r.stem.asProvIn2 !== null ? `; provided ${r.stem.barSize} @ ${fmt(r.stem.barSpacingIn ?? 0, 1)} in. = ${fmt(r.stem.asProvIn2, 3)} in²/ft, φMn = ${fmt((r.stem.phiMnLbFt ?? 0) / 1000, 2)} kip·ft/ft` : ""}`,
       cite: [ACI_STEM_FLEXURE, ACI_STEM_MIN_STEEL, ACI_ONE_WAY_SHEAR, ASCE7_LRFD_EARTH],
     },
     {
-      label: "Heel slab design (at back face of stem, 1.2D + 1.6L - 0.9q)",
-      detail: `d = ${fmt(r.heel.dIn, 2)} in. (λs = ${fmt(r.heel.lambdaS, 3)}); Mu = ${fmt(r.heel.muLbFt / 1000, 2)} kip·ft/ft, Vu at stem face = ${fmt(r.heel.vuLb / 1000, 2)} vs φVc = ${fmt(r.heel.phiVcLb / 1000, 2)} kip/ft; As_req = ${r.heel.asReqIn2 === null ? "exceeds singly reinforced limit" : `${fmt(r.heel.asReqIn2, 3)} in²/ft`} (min ${fmt(r.heel.asMinIn2, 3)})${r.heel.asProvIn2 !== null ? `; provided ${r.heel.barSize} @ ${fmt(r.heel.barSpacingIn ?? 0, 1)} in. = ${fmt(r.heel.asProvIn2, 3)} in²/ft, φMn = ${fmt((r.heel.phiMnLbFt ?? 0) / 1000, 2)} kip·ft/ft` : ""}`,
+      label: "Heel slab design (at back face of stem, factored equilibrium)",
+      detail: `d = ${fmt(r.heel.dIn, 2)} in. (λs = ${fmt(r.heel.lambdaS, 3)}); Mu = ${fmt(r.heel.muLbFt / 1000, 2)} kip·ft/ft, Vu at stem face = ${fmt(r.heel.vuLb / 1000, 2)} vs φVc = ${r.heel.phiVcLb === null ? "not checked" : fmt(r.heel.phiVcLb / 1000, 2)} kip/ft; As_req = ${r.heel.asReqIn2 === null ? "exceeds singly reinforced limit" : `${fmt(r.heel.asReqIn2, 3)} in²/ft`} (min ${fmt(r.heel.asMinIn2, 3)})${r.heel.asProvIn2 !== null ? `; provided ${r.heel.barSize} @ ${fmt(r.heel.barSpacingIn ?? 0, 1)} in. = ${fmt(r.heel.asProvIn2, 3)} in²/ft, φMn = ${fmt((r.heel.phiMnLbFt ?? 0) / 1000, 2)} kip·ft/ft` : ""}`,
       cite: [ACI_SLAB_FLEXURE, ACI_SLAB_MIN_STEEL, ACI_ONE_WAY_SHEAR, ASCE7_LRFD_EARTH],
     },
     {
-      label: "Toe slab design (1.6q - 0.9D, moment at face, shear at d)",
-      detail: `d = ${fmt(r.toe.dIn, 2)} in. (λs = ${fmt(r.toe.lambdaS, 3)}); Mu = ${fmt(r.toe.muLbFt / 1000, 2)} kip·ft/ft, Vu at d = ${fmt(r.toe.vuLb / 1000, 2)} vs φVc = ${fmt(r.toe.phiVcLb / 1000, 2)} kip/ft; As_req = ${r.toe.asReqIn2 === null ? "exceeds singly reinforced limit" : `${fmt(r.toe.asReqIn2, 3)} in²/ft`} (min ${fmt(r.toe.asMinIn2, 3)})${r.toe.asProvIn2 !== null ? `; provided ${r.toe.barSize} @ ${fmt(r.toe.barSpacingIn ?? 0, 1)} in. = ${fmt(r.toe.asProvIn2, 3)} in²/ft, φMn = ${fmt((r.toe.phiMnLbFt ?? 0) / 1000, 2)} kip·ft/ft` : ""}`,
+      label: "Toe slab design (factored equilibrium, moment at face, shear at d)",
+      detail: `d = ${fmt(r.toe.dIn, 2)} in. (λs = ${fmt(r.toe.lambdaS, 3)}); Mu = ${fmt(r.toe.muLbFt / 1000, 2)} kip·ft/ft, Vu at d = ${fmt(r.toe.vuLb / 1000, 2)} vs φVc = ${r.toe.phiVcLb === null ? "not checked" : fmt(r.toe.phiVcLb / 1000, 2)} kip/ft; As_req = ${r.toe.asReqIn2 === null ? "exceeds singly reinforced limit" : `${fmt(r.toe.asReqIn2, 3)} in²/ft`} (min ${fmt(r.toe.asMinIn2, 3)})${r.toe.asProvIn2 !== null ? `; provided ${r.toe.barSize} @ ${fmt(r.toe.barSpacingIn ?? 0, 1)} in. = ${fmt(r.toe.asProvIn2, 3)} in²/ft, φMn = ${fmt((r.toe.phiMnLbFt ?? 0) / 1000, 2)} kip·ft/ft` : ""}`,
       cite: [ACI_SLAB_FLEXURE, ACI_SLAB_MIN_STEEL, ACI_ONE_WAY_SHEAR, ASCE7_LRFD_EARTH],
     },
   ];
 
   const issues: CalcIssue[] = [{ severity: "info", message: LICENSED_REVIEW_NOTICE, cite: [] }];
+  if (!r.factoredBearingStable) {
+    issues.push({ severity: "error", message: "Factored resultant falls outside the footing. No stable slab design can be established.", cite: [ASCE7_LRFD_EARTH] });
+  }
   if (r.bearingDistribution === "triangular_cracked") {
     issues.push({
       severity: "warning",
@@ -1028,7 +1037,7 @@ export function runRetainingWallCantilever(i: Parsed): Output {
   if (omittedBars.length > 0) {
     issues.push(
       notChecked(
-        `Provided reinforcement flexural capacity (phi*Mn) for ${omittedBars.join(", ")} was not checked because bar size and spacing were omitted (d assumed a #6 bar half-diameter of 0.375 in. for As_req and phi*Vc).`,
+        `Flexural and one-way shear strength (phi*Mn and phi*Vc) for ${omittedBars.join(", ")} was not checked because bar size and spacing were omitted (d assumed a #6 bar half-diameter of 0.375 in. for As_req).`,
       ),
     );
   }
@@ -1042,7 +1051,7 @@ export function runRetainingWallCantilever(i: Parsed): Output {
   issues.push({
     severity: "info",
     message:
-      "One-way shear uses phi*Vc = phi * 2 * lambda_s * lambda * sqrt(f'c) * b * d (ACI 318-19 §22.5.5.1.3). For lightly reinforced sections (rho_w < 0.0156) without shear reinforcement, ACI 318-19 Table 22.5.5.1(c) (8 * lambda_s * lambda * rho_w^(1/3) * sqrt(f'c) * b * d) may govern.",
+      "One-way shear uses actual reinforcement in ACI 318-19 Table 22.5.5.1(c), Vc = min(8 lambda_s rho_w^(1/3), 5) lambda sqrt(f'c) b d without shear reinforcement.",
     cite: [ACI_ONE_WAY_SHEAR],
   });
   issues.push({ severity: "info", message: RETAINING_WALL_SCOPE_NOTE, cite: [] });

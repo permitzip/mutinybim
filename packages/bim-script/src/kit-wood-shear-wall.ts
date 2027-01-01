@@ -61,6 +61,8 @@ export interface WoodShearWallCheckSpec {
   readonly apparent_shear_stiffness_kips_in?: WoodShearWallSourcedInput;
   readonly v_demand_kip: number;
   readonly dead_load_factor?: WoodShearWallSourcedInput;
+  readonly sds?: WoodShearWallSourcedInput;
+  readonly drift_shear_kip?: WoodShearWallSourcedInput;
   readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
   readonly anchor_bolt_capacity_kip?: WoodShearWallSourcedInput;
   readonly chord_area_in2?: number;
@@ -127,6 +129,8 @@ const CHECK_KEYS = knownOptionKeys<WoodShearWallCheckSpec>({
   apparent_shear_stiffness_kips_in: true,
   v_demand_kip: true,
   dead_load_factor: true,
+  sds: true,
+  drift_shear_kip: true,
   hold_down_capacity_kip: true,
   anchor_bolt_capacity_kip: true,
   chord_area_in2: true,
@@ -155,6 +159,8 @@ const BLOCK_KEYS = knownOptionKeys<WoodShearWallBlockSpec>({
   apparent_shear_stiffness_kips_in: true,
   v_demand_kip: true,
   dead_load_factor: true,
+  sds: true,
+  drift_shear_kip: true,
   hold_down_capacity_kip: true,
   anchor_bolt_capacity_kip: true,
   chord_area_in2: true,
@@ -174,6 +180,8 @@ const TOP_SOURCED = [
   "nominal_unit_shear_plf",
   "apparent_shear_stiffness_kips_in",
   "dead_load_factor",
+  "sds",
+  "drift_shear_kip",
   "hold_down_capacity_kip",
   "anchor_bolt_capacity_kip",
   "cd",

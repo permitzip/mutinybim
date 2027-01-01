@@ -28,6 +28,8 @@ export const WOOD_SHEAR_WALL_SOURCED_KEYS = [
   "nominal_unit_shear_plf",
   "apparent_shear_stiffness_kips_in",
   "dead_load_factor",
+  "sds",
+  "drift_shear_kip",
   "hold_down_capacity_kip",
   "anchor_bolt_capacity_kip",
   "cd",
@@ -113,6 +115,8 @@ export function woodShearWallSheetOptions(inputs: WoodShearWallInput, mark?: str
           apparent_shear_stiffness_kips_in_source: inputs.apparent_shear_stiffness_kips_in.source,
         }
       : {}),
+    ...(inputs.sds ? { sds: inputs.sds.value, sds_source: inputs.sds.source } : {}),
+    ...(inputs.drift_shear_kip ? { drift_shear_kip: inputs.drift_shear_kip.value, drift_shear_kip_source: inputs.drift_shear_kip.source } : {}),
     ...(inputs.dead_load_factor ? { dead_load_factor: inputs.dead_load_factor.value, dead_load_factor_source: inputs.dead_load_factor.source } : {}),
     ...(inputs.hold_down_capacity_kip ? { hold_down_capacity_kip: inputs.hold_down_capacity_kip.value, hold_down_capacity_kip_source: inputs.hold_down_capacity_kip.source } : {}),
     ...(inputs.anchor_bolt_capacity_kip ? { anchor_bolt_capacity_kip: inputs.anchor_bolt_capacity_kip.value, anchor_bolt_capacity_kip_source: inputs.anchor_bolt_capacity_kip.source } : {}),
@@ -193,6 +197,8 @@ export function woodShearWallSheetSpec(request: CalcSheetBuildRequest): CalcShee
     typed("c_g", "Specific gravity factor C_G = min(1, 1 - (0.50 - G))", "1", r.cgFactor, `SDPWS-2021 ${EQ.table43A} Footnote on G`, 4),
     typed("c_ub", "Unblocked shear wall factor C_ub", "1", r.cubFactor, r.blocked ? "Blocked wall (C_ub = 1.0)" : `SDPWS-2021 ${EQ.unblockedFactor} (${r.studSpacingIn} in studs, ${r.fieldNailSpacingIn} in field)`, 4),
     typed("c_10d", "10d inside hold-down factor", "1", r.tenDFactor, r.tenDFactor < 1 ? `SDPWS-2021 ${EQ.table43A} Footnote 10 (inside hold-down)` : "Not reduced (1.0)", 4),
+    ...(i.sds ? [typed("sds", "S_DS used for Ev", "g", i.sds.value, i.sds.source)] : []),
+    ...(i.drift_shear_kip ? [typed("drift_v", "Drift shear", "kip", i.drift_shear_kip.value, i.drift_shear_kip.source)] : []),
     typed("design_factor", `Design conversion factor (${r.basis} ${r.loadType})`, "1", r.designFactorValue, `SDPWS-2021 ${EQ.designFactor} (${r.designFactorLabel})`, 6),
     typed("v_demand", `Applied wall-line shear V (${r.basis} ${r.loadType})`, "kip", r.vDemandKip, `Across ${r.segments.length} full-height segment(s), sum(b) = ${fmt(r.totalLengthFt, 2)} ft`, 3),
     ...(i.apparent_shear_stiffness_kips_in ? [given("g_a_single", "Single-face apparent shear stiffness G_a (kips/in)", "1", i.apparent_shear_stiffness_kips_in)] : []),
@@ -250,6 +256,8 @@ export function woodShearWallSheetSpec(request: CalcSheetBuildRequest): CalcShee
 
   const overallWord = r.passes
     ? `PASS (${r.basis} ${r.loadType}; shear${r.holdDownPasses === true ? ", hold-down" : ""}${r.driftPasses === true ? ", drift" : ""} within limits)`
+    : r.aspectRatioPasses && r.shearPasses && r.holdDownPasses !== false && r.driftPasses !== false
+    ? "INCOMPLETE (supply missing hold-down or drift inputs)"
     : `FAIL (${[!r.aspectRatioPasses ? "aspect ratio > Table 4.3.3 limit" : null, !r.shearPasses ? "unit shear exceeded" : null, r.holdDownPasses === false ? "hold-down capacity exceeded" : null, r.driftPasses === false ? "allowable drift exceeded" : null].filter(Boolean).join("; ")})`;
 
   return {

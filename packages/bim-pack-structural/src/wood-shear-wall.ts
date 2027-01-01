@@ -180,7 +180,11 @@ export const woodShearWallInputSchema = z
     apparent_shear_stiffness_kips_in: sourced(z.number().finite().positive().max(500)).optional(),
     /** Applied lateral shear demand V along the shear wall line, kip (matching basis). */
     v_demand_kip: z.number().finite().positive().max(1e6),
-    /** Optional stabilizing dead-load factor gamma_D. Defaults explicitly to 0.6 (ASD, ASCE 7-22 §2.4.1) or 0.9 (LRFD, §2.3.1) when dead_load_plf is given. */
+    /** Sourced S_DS (g) for Ev when a seismic wall has dead load. */
+    sds: sourced(z.number().finite().min(0).max(10)).optional(),
+    /** Strength-level line shear for seismic drift, independent of the ASD strength check. */
+    drift_shear_kip: sourced(z.number().finite().positive().max(1e6)).optional(),
+    /** Stabilizing dead-load factor before Ev, e.g. 0.6 ASD or 0.9 LRFD. */
     dead_load_factor: sourced(z.number().finite().min(0).max(2)).optional(),
     /** Optional wall-line default hold-down tension capacity, kip (matching basis). */
     hold_down_capacity_kip: sourced(z.number().finite().positive().max(1e6)).optional(),
@@ -214,6 +218,17 @@ export const woodShearWallInputSchema = z
     }
     if (!i.blocked && unblockedFactor(i.stud_spacing_in, i.field_nail_spacing_in) === null) {
       bad(["stud_spacing_in"], "SDPWS-2021 Table 4.3.5.3 provides unblocked factors only for stud spacing <= 24 in and intermediate nail spacing <= 12 in.");
+    }
+    if (i.load_type === "seismic") {
+      if (!i.sds && i.segments.some(s => (s.dead_load_plf ?? 0) > 0)) {
+        ctx.addIssue({ code: "custom", path: ["sds"], message: "Supply sds for the vertical seismic load on the hold-down and chord." });
+      }
+      if (i.allowable_drift_ratio && !i.cd) {
+        ctx.addIssue({ code: "custom", path: ["cd"], message: "Supply cd before comparing seismic drift with its limit." });
+      }
+      if (i.basis === "ASD" && i.cd && !i.drift_shear_kip) {
+        ctx.addIssue({ code: "custom", path: ["drift_shear_kip"], message: "Supply strength-level drift_shear_kip before applying Cd to an ASD wall." });
+      }
     }
     if (i.cd && i.load_type !== "seismic") {
       bad(["cd"], "Deflection amplification factor C_d (ASCE 7-22 §12.8.6) applies only to seismic load_type.");
@@ -369,8 +384,10 @@ export function woodShearWall(i: WoodShearWallParsed): WoodShearWallResult {
   const totalGaKipsIn = i.apparent_shear_stiffness_kips_in ? i.apparent_shear_stiffness_kips_in.value * i.sheathing_sides : null;
 
   const deadLoadFactorDefaulted = i.dead_load_factor === undefined;
-  const deadLoadFactor = i.dead_load_factor ? i.dead_load_factor.value : i.basis === "ASD" ? 0.6 : 0.9;
-  const chordCompDeadFactor = i.basis === "ASD" ? 1.0 : 1.2;
+  // Ev = 0.2 S_DS D. Earthquake effects enter ASD combinations at 0.7.
+  const ev = i.load_type === "seismic" ? (i.basis === "ASD" ? 0.14 : 0.2) * (i.sds?.value ?? 0) : 0;
+  const deadLoadFactor = (i.dead_load_factor?.value ?? (i.basis === "ASD" ? 0.6 : 0.9)) - ev;
+  const chordCompDeadFactor = (i.basis === "ASD" ? 1.0 : 1.2) + ev;
   const driftAmplificationFactor = i.cd ? i.cd.value / (i.ie ? i.ie.value : 1.0) : 1.0;
 
   if (![adjustedNominalPlf, baseDesignCapacityPlf, driftAmplificationFactor].every((n) => Number.isFinite(n) && n > 0)) {
@@ -469,7 +486,8 @@ export function woodShearWall(i: WoodShearWallParsed): WoodShearWallResult {
 
     if (aspectRatioPass && unitShearPlf !== null && deflectionMissing.length === 0 && totalGaKipsIn !== null && chordA !== undefined && chordE !== undefined && deltaA !== undefined) {
       // SDPWS-2021 §4.3.4.3: for unblocked walls, divide induced unit shear v by C_ub in bending & shear terms.
-      const vDefl = unitShearPlf / cubFactor;
+      const driftShear = i.drift_shear_kip?.value ?? i.v_demand_kip;
+      const vDefl = unitShearPlf * (driftShear / i.v_demand_kip) / cubFactor;
       deflectionBendIn = (8 * vDefl * seg.height_ft ** 3) / (chordE * chordA * seg.length_ft);
       deflectionShearIn = (vDefl * seg.height_ft) / (1000 * totalGaKipsIn);
       deflectionAnchIn = (seg.height_ft * deltaA) / seg.length_ft;
@@ -545,7 +563,7 @@ export function woodShearWall(i: WoodShearWallParsed): WoodShearWallResult {
   const allDriftChecked = segments.every((s) => s.driftPass !== null);
   const driftPasses: boolean | null = anyDriftFailed ? false : allDriftChecked ? true : null;
 
-  const passes = aspectRatioPasses && shearPasses && holdDownPasses !== false && driftPasses !== false;
+  const passes = aspectRatioPasses && shearPasses && holdDownPasses === true && (i.allowable_drift_ratio ? driftPasses === true : true);
 
   return {
     basis: i.basis,
@@ -789,12 +807,16 @@ export function runWoodShearWall(i: WoodShearWallParsed): Output {
       cite: [CITE_TEN_D],
     });
   }
-  if (r.basis === "ASD" && i.cd) {
+  if (i.drift_shear_kip) {
     issues.push({
-      severity: "warning",
-      message: "C_d deflection amplification applied on an ASD basis: verify v_demand_kip reflects strength-level seismic shear (ASCE 7-22 §12.8.6 Eq. 12.8-15 requires strength-level elastic deflection delta_xe before multiplying by C_d/I_e).",
+      severity: "info",
+      message: `Deflection uses a separate ${i.drift_shear_kip.value} kip line shear. Use anchorage displacement at that load.`,
       cite: [CITE_DRIFT_AMP],
     });
+  }
+  if (i.sds && i.load_type === "seismic") {
+    issues.push({ severity: "info", message: `Vertical earthquake effect at S_DS = ${i.sds.value} g reduces stabilizing gravity and increases chord compression.`,
+      cite: [asce("§12.4.2.2", "Ev = 0.2 S_DS D"), givenCite("S_DS", i.sds, "design_criteria")] });
   }
   if (missingDead.length > 0) {
     issues.push(notChecked(`dead_load_plf omitted on ${missingDead.join(", ")}, so no stabilizing dead-load counter-moment M_r is credited.`));
@@ -841,6 +863,9 @@ export const WOOD_SHEAR_WALL_EXAMPLE: WoodShearWallInput = {
   nominal_unit_shear_plf: { value: 1205, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example value)" },
   apparent_shear_stiffness_kips_in: { value: 22, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example G_a)" },
   v_demand_kip: 2.8,
+  sds: { value: 1, source: "Illustrative site spectrum" },
+  cd: { value: 6.5, source: "Illustrative wood system" },
+  drift_shear_kip: { value: 4, source: "Illustrative strength-level seismic shear" },
   hold_down_capacity_kip: { value: 4.5, source: "Project hold-down allowable tension capacity (example value)" },
   anchor_bolt_capacity_kip: { value: 1.2, source: "NDS dowel bearing / sill anchor bolt ASD shear capacity (example value)" },
   chord_area_in2: 16.5,
