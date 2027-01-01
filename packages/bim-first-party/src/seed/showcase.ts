@@ -578,7 +578,7 @@ import { showcaseKeepTagsRuns, showcaseKeepTagsSheet } from "./showcase-keep-tag
 import { RECONNECT_BRANCH_SYSTEM, showcaseReconnectBranch, showcaseReconnectBranchRuns, showcaseReconnectBranchSheet } from "./showcase-reconnect-branch";
 import { showcaseDrainOutfallRuns, showcaseDrainOutfallSheet } from "./showcase-drain-outfall";
 import { showcaseSplitSchedule, showcaseSplitScheduleNotes } from "./showcase-split-schedule";
-import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
+import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet, showcasePipeOffsetRuns } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
 import { showcaseHorizontalBranchRuns, showcaseHorizontalBranchSheet } from "./showcase-horizontal-branches";
 import { EQUIPMENT_CONNECTORS_SYSTEM, showcaseEquipmentConnectorRuns, showcaseEquipmentConnectorSheet } from "./showcase-equipment-connectors";
@@ -5146,7 +5146,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, use linkedProjects to find surveys and ownerSettings for company recovery. Check recoveryStatus on legacy projects. With canRecover, recoverCompany moves the model on approval. For two owners use requestRecovery. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch for dependencies and conflicts. In branch-review-rules, try creation with review/* for automatic staging. In model-access, use linkedProjects to find surveys and ownerSettings for company recovery. Check recoveryStatus on legacy projects. With canRecover, recoverCompany moves the model on approval. For two owners use requestRecovery. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -10316,6 +10316,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDrainOutfallSheet(m));
   // P-117 (#2326): the inverts at both ends of a sanitary branch before and after a grade with its sewer end held.
   m = runCmds(m, showcasePipeGradeRuns());
+  // The same sheet (#399): a drain's own drop between two fixed ends, straight down by default and at 45° when asked.
+  m = runCmds(m, showcasePipeOffsetRuns());
   m = runCmds(m, showcasePipeGradeSheet(m));
   // P-120 (#2328): two cold water runs measured end to end from a script, and an angular dimension at a 45 degree offset.
   m = runCmds(m, showcaseRunEndMeasureRuns());

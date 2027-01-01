@@ -2152,7 +2152,7 @@ Topics: install sheet, install sequence, propose install sequence, install order
 /**
  * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
  *
- * The script places a rooftop unit on its curb with a supply duct dropping
+ * The script places a rooftop unit on its curb with 20 clips, a supply duct dropping
  * out of it, a disconnect beside it and a condensate trap, then:
  *
  * 1. Calls `documents.proposeInstallSequence` to propose a deterministic
@@ -2206,6 +2206,7 @@ export default defineScript({
       types: [
         { typeId: "example.install.rtu", definition: unitType.build() },
         { typeId: "example.install.curb", definition: box("Roof curb", "14 in insulated", "generic", 94, 54, 14).build() },
+        { typeId: "example.install.clip", definition: box("Curb clip", "2 in", "generic", 2, 1, 3).build() },
         { typeId: "example.install.disconnect", definition: box("Disconnect switch", "30 A non-fused", "electrical_equipment", 6, 10, 14).build() },
         { typeId: "example.install.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6).build() },
       ],
@@ -2223,7 +2224,13 @@ export default defineScript({
     const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
     const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
 
-    const members = [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
+    // Ten clips per long edge. Pass the generated ids together even when a
+    // step lists more than 400 characters. The sheet packs them automatically.
+    const clips = Array.from({ length: 20 }, (_, i) => equipment.place(ctx, {
+      level, type: "example.install.clip", mark: `CL-${i + 1}`, height: ft(14),
+      at: at(10 + (i % 10 - 4.5) * 0.75, 8 + (i < 10 ? -27.5 : 27.5) / 12),
+    }).id);
+    const members = [curb.id, ...clips, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
 
     // 1. Starter proposal from connections for human review (writes nothing; disconnected items stay unassigned).
     const proposal = documents.proposeInstallSequence(ctx, { assembly: "RTU-1", members });
@@ -2234,9 +2241,9 @@ export default defineScript({
       filter: { classes: ["mep.mechanical_equipment"] },
       items: ["Curb level and flashed", "Gasket seated", "Duct joints sealed"],
     });
-    // Record the curb installed and inspected so step 1 reads "inspected" while step 2 reads "open".
-    schedule.setInstallStatus(ctx, [curb.id], { status: "installed", on: "2026-12-10", by: "Crew A" });
-    schedule.setInstallStatus(ctx, [curb.id], { status: "inspected", on: "2026-12-11", by: "QA-1" });
+    // Record the curb and clips installed and inspected so step 1 reads "inspected" while step 2 reads "open".
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "installed", on: "2026-12-10", by: "Crew A" });
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "inspected", on: "2026-12-11", by: "QA-1" });
 
     // 3. Human-reviewed sequence with linked inspection checkpoints.
     const sequence = {
@@ -2245,8 +2252,8 @@ export default defineScript({
       steps: [
         {
           title: "Set and fix the curb",
-          elements: [curb.id],
-          note: "Level the curb and fix it to the deck at each corner.",
+          elements: [curb.id, ...clips],
+          note: "Level the curb and fit ten clips along each long edge.",
           checkpoint: { label: "Curb level & flashing sign-off" },
         },
         {
@@ -2315,7 +2322,7 @@ Topics: install sheet, install sequence, installation steps, assembly, erection 
 /**
  * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
  *
- * The script places a rooftop unit on its curb with a supply duct dropping
+ * The script places a rooftop unit on its curb with 20 clips, a supply duct dropping
  * out of it, a disconnect beside it and a condensate trap, then:
  *
  * 1. Calls `documents.proposeInstallSequence` to propose a deterministic
@@ -2369,6 +2376,7 @@ export default defineScript({
       types: [
         { typeId: "example.install.rtu", definition: unitType.build() },
         { typeId: "example.install.curb", definition: box("Roof curb", "14 in insulated", "generic", 94, 54, 14).build() },
+        { typeId: "example.install.clip", definition: box("Curb clip", "2 in", "generic", 2, 1, 3).build() },
         { typeId: "example.install.disconnect", definition: box("Disconnect switch", "30 A non-fused", "electrical_equipment", 6, 10, 14).build() },
         { typeId: "example.install.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6).build() },
       ],
@@ -2386,7 +2394,13 @@ export default defineScript({
     const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
     const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
 
-    const members = [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
+    // Ten clips per long edge. Pass the generated ids together even when a
+    // step lists more than 400 characters. The sheet packs them automatically.
+    const clips = Array.from({ length: 20 }, (_, i) => equipment.place(ctx, {
+      level, type: "example.install.clip", mark: `CL-${i + 1}`, height: ft(14),
+      at: at(10 + (i % 10 - 4.5) * 0.75, 8 + (i < 10 ? -27.5 : 27.5) / 12),
+    }).id);
+    const members = [curb.id, ...clips, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
 
     // 1. Starter proposal from connections for human review (writes nothing; disconnected items stay unassigned).
     const proposal = documents.proposeInstallSequence(ctx, { assembly: "RTU-1", members });
@@ -2397,9 +2411,9 @@ export default defineScript({
       filter: { classes: ["mep.mechanical_equipment"] },
       items: ["Curb level and flashed", "Gasket seated", "Duct joints sealed"],
     });
-    // Record the curb installed and inspected so step 1 reads "inspected" while step 2 reads "open".
-    schedule.setInstallStatus(ctx, [curb.id], { status: "installed", on: "2026-12-10", by: "Crew A" });
-    schedule.setInstallStatus(ctx, [curb.id], { status: "inspected", on: "2026-12-11", by: "QA-1" });
+    // Record the curb and clips installed and inspected so step 1 reads "inspected" while step 2 reads "open".
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "installed", on: "2026-12-10", by: "Crew A" });
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "inspected", on: "2026-12-11", by: "QA-1" });
 
     // 3. Human-reviewed sequence with linked inspection checkpoints.
     const sequence = {
@@ -2408,8 +2422,8 @@ export default defineScript({
       steps: [
         {
           title: "Set and fix the curb",
-          elements: [curb.id],
-          note: "Level the curb and fix it to the deck at each corner.",
+          elements: [curb.id, ...clips],
+          note: "Level the curb and fit ten clips along each long edge.",
           checkpoint: { label: "Curb level & flashing sign-off" },
         },
         {
@@ -2463,13 +2477,13 @@ export default defineScript({
 
 ## documents.installSheet
 
-One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction, optional live inspection checkpoint status from #2286, and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing, unreadable and broken checkpoint links) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden. The block stores the steps only and reads the model each time the sheet draws or prints, so an edit, inspection status update, or undo changes the print. A sheet number already in the model is refused, never overwritten. Needs reads: { all: true }.
+One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction, optional live inspection checkpoint status from #2286, and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing, unreadable and broken checkpoint links) and, unless pictures: false, one isometric per step showing the assembly once that step is done: what earlier steps put in is greyed (halftone), the step's own elements are in ink and hatched (`hatchedElementIds`, so they read on a black and white print) and later steps are hidden. Pass full member and step element arrays. Each list holds up to 3,200 characters after trimming ids, removing duplicates and counting commas. The block stores the steps only and reads the model each time the sheet draws or prints, so an edit, inspection status update, or undo changes the print. A sheet number already in the model is refused, never overwritten. Needs reads: { all: true }.
 
 ```ts
 installSheet(ctx: ScriptContext, spec: InstallSheetSpec): InstallSheetResult
 ```
 
-Topics: install sheet, install sequence, assembly, installation steps, staged view, greyed, earlier steps greyed, halftone, hatched, current step hatched, black and white, parts list, live block, sheet, M-730, crew, prefab, checkpoint, inspection
+Topics: install sheet, install sequence, assembly, large assembly, assembly members, installation steps, staged view, greyed, earlier steps greyed, halftone, hatched, current step hatched, black and white, parts list, live block, sheet, M-730, crew, prefab, checkpoint, inspection
 
 <details><summary>Example script</summary>
 
@@ -2478,7 +2492,7 @@ Topics: install sheet, install sequence, assembly, installation steps, staged vi
 /**
  * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
  *
- * The script places a rooftop unit on its curb with a supply duct dropping
+ * The script places a rooftop unit on its curb with 20 clips, a supply duct dropping
  * out of it, a disconnect beside it and a condensate trap, then:
  *
  * 1. Calls `documents.proposeInstallSequence` to propose a deterministic
@@ -2532,6 +2546,7 @@ export default defineScript({
       types: [
         { typeId: "example.install.rtu", definition: unitType.build() },
         { typeId: "example.install.curb", definition: box("Roof curb", "14 in insulated", "generic", 94, 54, 14).build() },
+        { typeId: "example.install.clip", definition: box("Curb clip", "2 in", "generic", 2, 1, 3).build() },
         { typeId: "example.install.disconnect", definition: box("Disconnect switch", "30 A non-fused", "electrical_equipment", 6, 10, 14).build() },
         { typeId: "example.install.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6).build() },
       ],
@@ -2549,7 +2564,13 @@ export default defineScript({
     const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
     const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
 
-    const members = [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
+    // Ten clips per long edge. Pass the generated ids together even when a
+    // step lists more than 400 characters. The sheet packs them automatically.
+    const clips = Array.from({ length: 20 }, (_, i) => equipment.place(ctx, {
+      level, type: "example.install.clip", mark: `CL-${i + 1}`, height: ft(14),
+      at: at(10 + (i % 10 - 4.5) * 0.75, 8 + (i < 10 ? -27.5 : 27.5) / 12),
+    }).id);
+    const members = [curb.id, ...clips, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
 
     // 1. Starter proposal from connections for human review (writes nothing; disconnected items stay unassigned).
     const proposal = documents.proposeInstallSequence(ctx, { assembly: "RTU-1", members });
@@ -2560,9 +2581,9 @@ export default defineScript({
       filter: { classes: ["mep.mechanical_equipment"] },
       items: ["Curb level and flashed", "Gasket seated", "Duct joints sealed"],
     });
-    // Record the curb installed and inspected so step 1 reads "inspected" while step 2 reads "open".
-    schedule.setInstallStatus(ctx, [curb.id], { status: "installed", on: "2026-12-10", by: "Crew A" });
-    schedule.setInstallStatus(ctx, [curb.id], { status: "inspected", on: "2026-12-11", by: "QA-1" });
+    // Record the curb and clips installed and inspected so step 1 reads "inspected" while step 2 reads "open".
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "installed", on: "2026-12-10", by: "Crew A" });
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "inspected", on: "2026-12-11", by: "QA-1" });
 
     // 3. Human-reviewed sequence with linked inspection checkpoints.
     const sequence = {
@@ -2571,8 +2592,8 @@ export default defineScript({
       steps: [
         {
           title: "Set and fix the curb",
-          elements: [curb.id],
-          note: "Level the curb and fix it to the deck at each corner.",
+          elements: [curb.id, ...clips],
+          note: "Level the curb and fit ten clips along each long edge.",
           checkpoint: { label: "Curb level & flashing sign-off" },
         },
         {

@@ -15,7 +15,7 @@ import {
   DEFAULT_BRANCH_REVIEW_RULES,
   DEFAULT_SETTINGS,
   asRevision,
-  branchApprovalsOf,
+  branchApprovalsOf, allowsBranchCreation, branchReviewRulesEdit,
   branchNameMatchesReviewRules,
   branchReviewRulesOf,
   createPortableNativePackage,
@@ -47,6 +47,33 @@ describe("branch review submission rules (#4417)", () => {
     expect(branchReviewRulesOf(DEFAULT_SETTINGS)).toEqual({ autoSubmitBranches: [] });
     expect(branchNameMatchesReviewRules("agent/run-1", DEFAULT_BRANCH_REVIEW_RULES)).toBe(false);
     expect(branchNameMatchesReviewRules("Option A", undefined)).toBe(false);
+  });
+
+  test("creation inherits work unless overridden, preserves legacy updates and rejects stale overrides", () => {
+    const model = makeModel();
+    const rules = { autoSubmitBranches: [], autoCreateBranches: ["Review/**", "review/*", "A-??"] };
+    const change = branchReviewRulesEdit(DEFAULT_BRANCH_REVIEW_RULES, rules);
+    const applied = executeCommand(model, change);
+    if (!applied.ok) throw Error(applied.error.message);
+    const saved = readModelSettings(writeModelSettings(applied.model.settings));
+    expect(saved.branchReviewRules?.autoCreateBranches).toEqual(["Review/*", "A-??"]);
+    expect(allowsBranchCreation(saved, "review/MEP")).toBe(true);
+    expect(allowsBranchCreation(saved, "A-01")).toBe(true);
+    expect(allowsBranchCreation(saved, "A-1")).toBe(false);
+    expect(allowsBranchCreation(model.settings, "A-01")).toBe(false);
+    for (const branchApprovals of ["none", "none_including_merges"] as const) {
+      expect(allowsBranchCreation({ branchApprovals }, "A-01")).toBe(true);
+      expect(allowsBranchCreation({ branchApprovals }, " Main ")).toBe(false);
+      expect(allowsBranchCreation({ ...saved, branchApprovals }, "P-01")).toBe(false);
+      const damaged = readModelSettings(JSON.stringify({ ...saved, branchApprovals, branchReviewRules: { autoCreateBranches: ["*", 42] } }));
+      expect(allowsBranchCreation(damaged, "P-01")).toBe(false);
+    }
+    const old = executeCommand(applied.model, { type: "set_branch_review_rules", expected: [], autoSubmitBranches: ["P-*"] });
+    if (!old.ok) throw Error(old.error.message);
+    expect(old.model.settings.branchReviewRules?.autoCreateBranches).toEqual(saved.branchReviewRules?.autoCreateBranches);
+    expect(executeCommand(applied.model, change)).toMatchObject({ ok: false, error: { code: "conflict" } });
+    expect(executeCommand(model, { ...change, expectedCreateBranches: undefined }).ok).toBe(false);
+    expect(sameBranchReviewRules(DEFAULT_BRANCH_REVIEW_RULES, { autoSubmitBranches: [], autoCreateBranches: [] })).toBe(false);
   });
 
   test("matches exact branch names and glob patterns (* and ?) case-insensitively and never matches Main", () => {
@@ -168,7 +195,7 @@ describe("branch review submission rules (#4417)", () => {
       ...DEFAULT_SETTINGS,
       unitSystem: "metric",
       branchApprovals: "none_including_merges",
-      branchReviewRules: { autoSubmitBranches: ["agent/*", "Coord A"] },
+      branchReviewRules: { autoSubmitBranches: ["agent/*", "Coord A"], autoCreateBranches: ["*"] },
     });
 
     for (const copy of [independentFork(configured, "fork"), drawingSetupOf(configured, "setup")]) {
