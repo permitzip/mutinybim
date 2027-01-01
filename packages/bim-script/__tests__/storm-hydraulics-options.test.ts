@@ -58,6 +58,12 @@ it("checks the storm pipe connections in order before sending the HEC-22 runs to
   const b = { ...a, from: "SMH-1", to: "SMH-2" };
   const c = { ...a, from: "SMH-2", to: "OF-1" };
   const run = (...segments: (typeof a)[]) => civil.hec22Hgl({ ...ctx, calc }, { segments });
+  // A malformed array-like object can hide the broken second connection.
+  const truncated = { 0: a, 1: c, length: 1 };
+  expect(() => civil.hec22Hgl({ ...ctx, calc }, { segments: truncated as unknown as (typeof a)[] })).toThrow(/segments.*list/);
+  // Real arrays must be checked by index even if their iterator skips a pipe.
+  const skipped = Object.assign([a, c], { [Symbol.iterator]: () => [a].values() });
+  expect(() => civil.hec22Hgl({ ...ctx, calc }, { segments: skipped })).toThrow(/1.*SMH-1.*2.*SMH-2/);
   expect(() => run()).toThrow(/pipe segment/);
   expect(() => run({ ...a, to: " CI-1 " })).toThrow(/1.*CI-1.*loop/);
   expect(() => run(a, b, { ...c, to: " SMH-1 " })).toThrow(/3.*SMH-1.*loop/);

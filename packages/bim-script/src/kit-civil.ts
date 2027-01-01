@@ -2426,7 +2426,8 @@ export const civil = {
 
   /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. A path to an outfall cannot revisit a structure. */
   hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult {
-    const pipes = spec.segments;
+    const pipes = spec?.segments;
+    if (!isReadonlyArray(pipes)) throw new ScriptRunError("civil.hec22Hgl: segments must be a list of connected pipes.");
     const count = pipes.length;
     if (!count) throw new ScriptRunError("civil.hec22Hgl: list at least one pipe segment toward the outfall.");
     const visited = new Set<string>();
