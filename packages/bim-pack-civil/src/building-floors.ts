@@ -41,7 +41,7 @@ const SAME_HEIGHT_MM = 0.01;
 /** A wall no taller than this on a deck is a parapet or a curb, not a storey, mm. */
 const PARAPET_MAX_MM = 1500;
 /** Plan overlap below this is two edges that meet, mm². */
-const MIN_OVERLAP_MM2 = 100_000;
+export const MIN_OVERLAP_MM2 = 100_000;
 /** How far apart a wall is sampled to see whether it runs over a slab, mm. */
 const WALL_STEP_MM = 300;
 /** A pad lies within this of the floor it serves, mm. */

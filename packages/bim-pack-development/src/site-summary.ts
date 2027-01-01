@@ -485,7 +485,8 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
   // One that may be a roof deck or a pad isn't shown to cross.
-  const crossing = sb.encroachments.filter((e) => !(typeof e === "object" && e !== null && "inDoubt" in e)).length;
+  const stored: unknown = sb.encroachments;
+  const crossing = sb.encroachments.length - (Array.isArray(stored) ? stored.filter((e: unknown) => typeof e === "object" && e !== null && "inDoubt" in e && e.inDoubt === true).length : 0);
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),

@@ -18,7 +18,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, mayLieWithin, readOr, type FloorInDoubt } from "./building-floors";
+import { buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, mayLieWithin, MIN_OVERLAP_MM2, readOr, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -398,10 +398,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevelId = groundLevel?.id;
 
   const { floors, pads, inDoubt = [], links = [], damagedRooms = [], surelyUsed, leastMm2 } = buildingSlabs(model);
-  const isOnGround = (slab: Slab): boolean => {
-    const slabLevel = slab.partition?.level;
-    return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
+  const isOnGround = ({ partition }: Slab | Room): boolean => {
+    const name = partition?.level;
+    return !groundLevel || !name || name === groundLevelId || name.toLowerCase() === groundLevel.name.toLowerCase();
   };
+  const isSpaceOnGround = (space: Space): boolean => !groundLevelId || space.levelId === groundLevelId;
 
   // Ground-level building footprints: prefer floor slabs on ground level (excluding exterior site slabs if any)
   const groundFootprints: BuildingFootprintSummary[] = [];
@@ -496,7 +497,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       for (const rid of sp.bounds.roomIds) nestedRooms.add(rid);
     }
     const sf = sp.bounds.kind === "outline" ? measuredAreaSqFt(sp.bounds.outline) : 0;
-    const onGround = !groundLevelId || sp.levelId === groundLevelId;
+    const onGround = isSpaceOnGround(sp);
     if (sf === null) {
       unmeasured.push({ id: sp.id, name: sp.name || sp.id, kind: "space" });
       if (!allSlabSqFt) floorsWithinParcel = false;
@@ -534,8 +535,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
         : Array.isArray(rm.outline) && rm.outline.length >= 3
           ? measuredAreaSqFt(rm.outline)
           : 0;
-    const lvlName = rm.partition?.level;
-    const isGround = !groundLevel || !lvlName || lvlName === groundLevelId || lvlName.toLowerCase() === groundLevel.name.toLowerCase();
+    const isGround = isOnGround(rm);
     if (sf === null) {
       if (isGround) groundFootprints.push(unmeasuredFootprint({ elementId: rm.id, name: rm.name || rm.id, levelId: groundLevelId ?? "", outline: rm.outline }));
       // A room in a counted suite adds no area of its own, so nothing is missing. A room that only lies
@@ -608,22 +608,28 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   /** The sound rooms that may add nothing of their own, because they may lie in a damaged space. */
   const inside = once(() => (linking.length === 0 ? [] : elementsOfKind(model.elements, "room").flatMap((room) => {
     const spaces = damaged.has(room) ? [] : drawn.filter((space) => damaged.has(space) && mayLieIn(room, space));
-    return spaces.length > 0 ? [{ room, isHeld: spaces.every((space) => canBeIn(room, space)) }] : [];
+    const isHeld = spaces.every((space) => canBeIn(room, space));
+    // A space that follows a room can be moved to another level. Then the drawn space round it adds nothing to the ground.
+    return spaces.length > 0 ? [{ room, isHeld: { gfaSqFt: isHeld, groundSqFt: isHeld && readOr(() => isOnGround(room) && spaces.every(isSpaceOnGround), false) } }] : [];
   })));
   /** The least that the sound rooms and the damaged spaces round them add: such a space holds the drawn area of a room in it, which can be less than its stored area. */
   const leastRooms = once((): RoomSums => {
     if (inside().length === 0) return soundRooms();
-    const drawnOnly = inside().flatMap(({ room, isHeld }) => (isHeld && typeof room.areaSqM === "number" ? [[room.id, { ...room, areaSqM: Math.min(room.areaSqM, readOr(() => outlineAreaMm2(room.outline), 0) / 1e6) }] as const] : []));
-    const { gfaSqFt, groundSqFt } = roomsWithout(new Set([...damaged, ...inside().flatMap(({ room, isHeld }) => (isHeld ? [] : [room]))]), new Map(drawnOnly));
-    return { gfaSqFt: Math.max(0, gfaSqFt - LOWER), groundSqFt: Math.max(0, groundSqFt - LOWER) };
+    const leastOf = (sum: keyof RoomSums): number => {
+      const drawnOnly = inside().flatMap(({ room, isHeld }) => (isHeld[sum] && typeof room.areaSqM === "number" ? [[room.id, { ...room, areaSqM: Math.min(room.areaSqM, readOr(() => outlineAreaMm2(room.outline), 0) / 1e6) }] as const] : []));
+      return Math.max(0, roomsWithout(new Set([...damaged, ...inside().flatMap(({ room, isHeld }) => (isHeld[sum] ? [] : [room]))]), new Map(drawnOnly))[sum] - LOWER);
+    };
+    return { gfaSqFt: leastOf("gfaSqFt"), groundSqFt: leastOf("groundSqFt") };
   });
   /** The same without any room that may lie in a damaged space. */
   const roomsApart = once(() => (inside().length > 0 ? roomsWithout(new Set([...damaged, ...inside().map(({ room }) => room)])) : soundRooms()));
+  /** East of every drawn space, so that nothing there lies in one. */
+  const clearOfSpaces = once(() => Math.max(0, ...drawn.flatMap((sp) => (sp.bounds.kind === "outline" && Array.isArray(sp.bounds.outline) ? Array.from<Vec2>(sp.bounds.outline).filter(hasCoordinates).map((p) => p.x) : []))) + 10_000);
   const added = new Map<BimElement, (areaMm2: number) => RoomSums>();
-  /** What a damaged room or space adds once repaired, if its outline has this area: tried with a square away from everything. */
+  /** What a damaged room or space adds once repaired, if its outline has this area: tried with a square away from every space. */
   const addsOf = (el: Room | Space, areaMm2: number): RoomSums => {
     const known = added.get(el) ?? (() => {
-      const square = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x = 0, y = 0]) => ({ x: 1e8 + x * 10_000, y: 1e8 + y * 10_000 }));
+      const square = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x = 0, y = 0]) => ({ x: clearOfSpaces() + x * 10_000, y: y * 10_000 }));
       const whole = el.kind === "room" ? { ...el, outline: square } : readOr(() => el.bounds.kind, "none") === "outline" ? { ...el, bounds: { kind: "outline" as const, outline: square } } : undefined;
       if (!whole || (el.kind === "room" && drawn.some((space) => mayLieIn(el, space)))) return () => ({ gfaSqFt: 0, groundSqFt: 0 });
       const tried = roomsWithout(new Set([...damaged].filter((other) => other !== el)), new Map([[el.id, whole]])), sound = soundRooms();
@@ -656,12 +662,15 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const addUp = (sumSqFt: number, at: 0 | 1, sorted: ReadonlyMap<Slab, Sizes> | undefined, sizesOf: (slab: Slab) => { readonly now: Sizes }): number =>
     sorted ? slabs.reduce((all, slab) => all + (sorted.get(slab) ?? sizesOf(slab).now)[at], 0) : Math.max(0, sumSqFt - LOWER);
   const floorSizesOf = (slab: Slab): { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes } => ({ now: [counted.has(slab) ? areasOf(slab).floor : 0, 0], asFloor: [addsArea(slab) ? areasOf(slab).floor : 0, 0], asPad: [0, 0] });
+  // The last floor can only be a roof or a pad because of a slab it overlaps or is a quarter of, and a slab that large is a floor itself.
+  // A massing study's slab isn't counted, so then nothing is sure.
+  const leastUnderSqFt = lostSlabs.length > 0 && !elementsOfKind(model.elements, "slab").some((slab) => isLiveElement(slab) && inMassingStudy(model.elements, slab)) ? MIN_OVERLAP_MM2 / SQMM_PER_SQFT : 0;
   const leastGfaSqFt = leastTotal({
     links, isUsed, now: [allSlabSqFt, 0], before: totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0), roundingSqFt: LOWER,
     sizesOf: floorSizesOf,
     leastOf: (host) => (addsArea(host) ? leastSqFtOf(host) : undefined),
     roomOf: roomOf("gfaSqFt"),
-    totalOf: (floorSqFt, _, roomSqFt, sorted) => (isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostSqFt > 0 ? undefined : sorted, floorSizesOf) + leastLostSqFt : lostSlabs.length > 0 ? leastLostSqFt : roomsSqFt("gfaSqFt", roomSqFt)),
+    totalOf: (floorSqFt, _, roomSqFt, sorted) => (isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostSqFt > 0 ? undefined : sorted, floorSizesOf) + leastLostSqFt : lostSlabs.length > 0 ? Math.max(leastLostSqFt, leastUnderSqFt) : roomsSqFt("gfaSqFt", roomSqFt)),
     keyOf: (floorSqFt) => String(isAnyFloor(floorSqFt)),
   });
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
@@ -1242,8 +1251,10 @@ export function evaluateSiteStatistics(
   const farInDoubt = passFar ? building.floorsInDoubt && !everySlabMeasured : meetsFar(building.leastGfaSqFt);
   const parkingInDoubt = passParking ? building.floorsInDoubt && !everySlabMeasured : providedTotal >= stallsFor(building.leastGfaSqFt);
   // The ground cover can also be over by what a damaged record moved between the building and its pads.
-  const imperviousMayPass = (overSqFt: number): boolean => !passImpervious && ((totalImperviousSqFt - overSqFt) / parcelAreaSqFt) * 100 <= maxImperviousPct + 1e-6;
-  const openSpaceMayPass = (overSqFt: number): boolean => !passOpenSpace && !dedicatedOpenSpaceSqFt && (Math.max(0, parcelAreaSqFt - totalImperviousSqFt + overSqFt) / parcelAreaSqFt) * 100 >= minOpenSpacePct - 1e-6;
+  // Taking it off the total can leave the last digits different from a sum without it, so an exact tie gets a little room.
+  const TIE_PCT = 1e-9;
+  const imperviousMayPass = (overSqFt: number): boolean => !passImpervious && ((totalImperviousSqFt - overSqFt) / parcelAreaSqFt) * 100 <= maxImperviousPct + 1e-6 + TIE_PCT;
+  const openSpaceMayPass = (overSqFt: number): boolean => !passOpenSpace && !dedicatedOpenSpaceSqFt && (Math.max(0, parcelAreaSqFt - totalImperviousSqFt + overSqFt) / parcelAreaSqFt) * 100 >= minOpenSpacePct - 1e-6 - TIE_PCT;
   const splitMatters = [imperviousMayPass, openSpaceMayPass].some((mayPass) => mayPass(building.groundOverSqFt) && !mayPass(building.footprintOverSqFt));
   const imperviousInDoubt = passImpervious ? building.footprintInDoubt && !everySlabMeasured : imperviousMayPass(building.groundOverSqFt);
   const openSpaceInDoubt = passOpenSpace ? building.footprintInDoubt && !everySlabMeasured : openSpaceMayPass(building.groundOverSqFt);

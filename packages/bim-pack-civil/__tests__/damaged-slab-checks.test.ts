@@ -1160,7 +1160,7 @@ it.each(["one corner lost", "an empty list"] as const)("fails no limit for an up
 
 it("still reports missing loading spaces when a room gives the ground floor", () => {
   const lot = smallLot(LOW, ABOVE, room("rm", [500, 500], [4_500, 4_500]));
-  expect(outcome(damagedAs(lot, "low", "two corners"), false).found).toBe("loading, totals, unread");
+  expect(outcome(damagedAs(lot, "low", "two corners"), false).found).toBe("parking, loading, totals, unread");
 });
 
 it("stops when the space that shows an upper floor has no outline, rather than pass a limit", () => {
@@ -1567,6 +1567,32 @@ describe("a failure that a slab in doubt can't undo", () => {
     const lot = smallLot(level("B", -3_000), slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), space("low", "B", [3_500, 3_500], [4_500, 4_500]), space("shop", "L1", [6_000, 0], [11_620, 4_000]), space("sp", "L1", [13_000, 0], [13_300, 300]));
     const sound = withLimits(lot, coverOf(5)), noPit = bothStoredAs(sound, "pit", box([0, 0], [5_000, 5_000]).with(2, {} as Vec2));
     for (const model of [sound, noPit, withBounds(noPit, "sp", box([13_000, 0], [13_300, 300]).with(2, {} as Vec2))]) expect(outcome(model, false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("adds no ground cover for a room whose own space was moved to the basement", () => {
+    const lot = withLimits(smallLot(level("B", -3_000), slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), spaceAt("B", [0, 0], [16_000, 7_500]), room("rm", [5_500, 1_000], [15_000, 6_000]), suite("rm")), coverOf(5));
+    const sound = { ...lot, elements: Object.fromEntries(Object.entries(lot.elements).map(([id, el]) => [id, el?.kind === "space" && el.bounds.kind === "rooms" ? { ...el, levelId: "B" } : el])) } as unknown as ModelState;
+    for (const model of [sound, withBounds(sound, "sp", box([0, 0], [16_000, 7_500]).with(0, {} as Vec2))]) expect(outcome(model, false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("keeps a parking failure when any building at all needs a stall", () => {
+    const lot = withLimits(smallLot(slab("low", [0, 0], [5_000, 5_000]), slab("high", [0, 0], [5_000, 5_000], { offsetMm: 4_000 })), { [P.parkingRatioPer1000Sf]: 3 });
+    for (const model of [lot, bothStoredAs(lot, "low", [])]) expect(outcome(model, false).found).toMatch(/parking/);
+  });
+
+  it("counts a damaged room with a stored area the same in survey coordinates", () => {
+    const at = (x0: number): ModelState => {
+      const p = (x: number, y: number): Pt => [x0 + x * 1_000, x0 + y * 1_000];
+      const lot = withBounds(smallLot(level("B", -800), slab("pit", p(39, 0), p(43, 5), { levelId: "B" }), slab("deck", p(20, 0), p(40, 10), { offsetMm: 500 }), spaceAt("L1", p(-1, -1), p(11, 11)), room("rm", p(42, 3), p(52, 9.5)), suite("rm")), "lot", box(p(-5, -5), p(55, 15)));
+      return roomAs(withLimits(lot, { [P.maxImperviousPct]: 15, [P.minOpenSpacePct]: 85 }), box(p(42, 3), p(52, 9.5)).with(0, {} as Vec2));
+    };
+    for (const x0 of [0, 1e8]) expect(outcome(at(x0), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("leaves a lot open that is exactly at its limit without the deck", () => {
+    const lot = withBounds(smallLot(level("B", -3_000), slab("pit", [0, 0], [10_000, 11_100], { levelId: "B" }), slab("deck", [0, 0], [10_000, 11_100]), spaceAt("B", [100, 100], [9_900, 11_000]), slab("wing", [11_000, 0], [17_000, 6_000]), zone("lane", SITE_LAYOUT_CLASS.pavementArea, [0, 14_000], [12_858, 17_422])), "lot", box([0, 0], [20_000, 20_000]));
+    const sound = withLimits(lot, coverOf(20));
+    for (const model of [sound, withBounds(sound, "sp", [])]) expect(outcome(model, false).found).not.toMatch(/impervious|open space/);
   });
 
   it("keeps a failure whatever happened to a curb nearby", () => {

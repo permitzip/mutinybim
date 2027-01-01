@@ -93,6 +93,12 @@ describe("site summary blocks", () => {
     expect(block(siteSummary({ basis: BASIS, zoning: crossing }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "2 footprints cross" });
   });
 
+  it.each([["text", "x"], ["something with a length", { length: 1 }], ["a crossing marked as certain", [{ inDoubt: false }]]])("counts the crossings in %s", (_, encroachments) => {
+    const read = zoning();
+    const crossing = { ...read, setbacks: { ...read.setbacks, passSetbacks: false, encroachments: encroachments as never } };
+    expect(block(siteSummary({ basis: BASIS, zoning: crossing }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "1 footprint cross" });
+  });
+
   it("keeps the gross area in yield without judging a parcel by offsite floors", () => {
     const read = zoning();
     const s = siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...read.controlBasis, floorsWithinParcel: false } } });
