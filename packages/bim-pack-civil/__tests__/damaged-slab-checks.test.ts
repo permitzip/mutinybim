@@ -1276,6 +1276,24 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(/FAR/.test(outcome(lost, false).found)).toBe(fails);
   });
 
+  it("doesn't take both a landing and the canopy over it away", () => {
+    // The landing is a pad only when it isn't in use. The canopy is a roof only when it is. So 24 m2 of floor is left at least.
+    const lot = smallLot(slab("low", [0, 0], [4_000, 5_000]), slab("landing", [4_000, 0], [6_000, 2_000]), slab("canopy", [4_000, 0], [6_000, 2_000], { levelId: "L2" }), room("rm", [0, 0], [6_000, 5_000]));
+    const lost = roomAs(lot, [{ x: 0, y: 0 }, { x: 6_000, y: 0 }, {}, {}]);
+    expect(buildingSlabs(lost).inDoubt?.map((d) => [d.slab.id, d.maybe, d.needs?.map((s) => s.id)])).toEqual([["landing", "pad", ["low"]], ["canopy", "roof", ["landing"]]]);
+    const found = (maxFar: number) => outcome(withLimits(lost, { [P.maxFar]: maxFar, [P.parkingRatioPer1000Sf]: 4 }), false).found;
+    expect(found(23.9 / 450)).toContain("FAR, parking");
+    expect(found(24.1 / 450)).not.toContain("FAR");
+  });
+
+  it("counts what is left of a slab once where the lost corner could have covered it too", () => {
+    // What is left covers 65,000 mm2 of the raised slab. With the corner back it is 80,625 mm2, and a roof needs 100,000 mm2.
+    const outline = plan([0, 0], [10_000, 0], [10_000, 2_000], [6_000, 2_000], [6_000, 1_000], [1_000, 1_000], [1_000, 4_000], [4_000, 4_000], [4_000, 6_000], [0, 6_000]);
+    const lot = smallLot(slab("low", [0, 0], [10_000, 6_000]), slab("raised", [1_600, 2_000], [2_250, 4_100], { offsetMm: 3_000 }), zone("ease", SITE_LAYOUT_CLASS.easement, [1_700, 2_200], [2_100, 3_500]));
+    const lost = bothStoredAs(withLimits(lot, {}), "low", outline.map((p, i) => (i === 2 ? {} : p)));
+    expect(outcome(lost, false).found).toContain("easement");
+  });
+
   it("takes each of six pads away once when either of two damaged slabs may have served them", () => {
     const halves = [slab("low", [0, 0], [2_000, 4_000]), slab("other", [2_000, 0], [4_000, 4_000])];
     const lot = damagedAs(damagedAs(smallLot(...halves, room("rm", [500, 500], [3_500, 3_500]), ...AROUND), "low", "an empty list"), "other", "an empty list");

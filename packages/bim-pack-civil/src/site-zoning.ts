@@ -398,6 +398,26 @@ function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => numbe
   return tries <= MAX_TRIED ? most : hosts.reduce((sum, host) => sum + Math.max(0, ...host.pads.map((largest) => over(host, largest, new Set()).sqFt)), 0);
 }
 
+/** With more sound slabs than this to sort, each slab in doubt is taken on its own. */
+const MAX_CHOICES = 8;
+/**
+ * The most area that can go when slabs in doubt are left out together. One that needs a sound slab in use goes only if that slab
+ * stays: a landing is no pad when it is the floor that makes the canopy over it a roof. `isFree` tells that a slab stays at no
+ * cost, and `worth` what goes without `gone` while `kept` stay and `rest` still need a damaged slab.
+ */
+function mostGone(doubts: readonly FloorInDoubt[], isFree: (slab: Slab) => boolean, worth: (gone: readonly FloorInDoubt[], rest: readonly FloorInDoubt[], kept: readonly Slab[]) => number): number {
+  const isSure = ({ needs, hosts }: FloorInDoubt): boolean => (!needs && !hosts) || (needs?.some(isFree) ?? false);
+  const choices = [...new Set(doubts.flatMap((d) => (isSure(d) ? [] : d.needs ?? [])))];
+  const sort = (kept: readonly Slab[], all: boolean): number => {
+    const left = doubts.filter((d) => !kept.includes(d.slab)), goes = (d: FloorInDoubt): boolean => isSure(d) || (d.needs?.some((o) => all || kept.includes(o)) ?? false);
+    return worth(left.filter(goes), left.filter((d) => !goes(d)), kept);
+  };
+  if (choices.length > MAX_CHOICES) return sort([], true);
+  let most = 0;
+  for (let way = 0; way < 2 ** choices.length; way++) most = Math.max(most, sort(choices.filter((_, i) => way & (2 ** i)), false));
+  return most;
+}
+
 interface GroundCover {
   readonly floorSqFt: number;
   readonly padSqFt: number;
@@ -665,15 +685,23 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const sumOf = (of: readonly FloorInDoubt[]): number => of.reduce((sum, d) => sum + areaOf(d), 0);
   /** A slab that will add its own area once repaired. Any other damaged record adds none. */
   const addsArea = (el: BimElement): el is Slab => el.kind === "slab" && !inMassingStudy(model.elements, el);
-  /** One that can leave the floor area with nothing put in its place. */
-  const isAllGone = ({ maybe, hosts }: FloorInDoubt): boolean => maybe === "roof" || !hosts?.every(addsArea);
-  const floorsOverSqFt = sumOf(doubtful.filter(isAllGone)) + mostPadsOver(doubtful.filter((d) => !isAllGone(d)).map((d) => ({ areaSqFt: areaOf(d), noiseSqFt: areaNoise(d.slab.outline) / SQMM_PER_SQFT, hosts: d.hosts ?? [] })), leastSqFtOf);
+  const doubted = new Set(doubtful.map(({ slab }) => slab));
+  const sizeOf = (slab: Slab): number => { const areaSqFt = measuredAreaSqFt(slab.outline) ?? 0; return areaSqFt > MIN_FLOOR_SQFT ? areaSqFt : 0; };
+  /** What a slab that isn't counted adds when it is in use. */
+  const addedOf = (slab: Slab): number => (addsArea(slab) && !counted.has(slab) ? sizeOf(slab) : 0);
+  const floorsOverSqFt = mostGone(doubtful.map((d) => (d.hosts?.every(addsArea) ?? true ? d : { slab: d.slab, maybe: d.maybe, because: d.because })), (slab) => !doubted.has(slab) && addedOf(slab) === 0,
+    (gone, rest, kept) => sumOf(gone) - kept.reduce((sum, slab) => sum + addedOf(slab), 0)
+      + mostPadsOver(rest.map((d) => ({ areaSqFt: areaOf(d), noiseSqFt: areaNoise(d.slab.outline) / SQMM_PER_SQFT, hosts: d.hosts ?? [] })), leastSqFtOf));
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
   // A damaged slab on the ground adds more to the ground cover once repaired than rounding takes away.
   const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)))
-    .map(({ slab, maybe, because, hosts }) => ({ slab, maybe, because: because.filter((el) => !addsArea(el) || !readOr(() => isOnGround(el), false)), hosts })).filter(({ because, hosts }) => because.length > 0 && !hosts?.every((el) => addsArea(el) && readOr(() => isOnGround(el), false)));
+    .map(({ slab, maybe, because, needs, hosts }) => ({ slab, maybe, because: because.filter((el) => !addsArea(el) || !readOr(() => isOnGround(el), false)), needs, hosts })).filter(({ because, needs, hosts }) => because.length > 0 && !(hosts && !needs?.length && hosts.every((el) => addsArea(el) && readOr(() => isOnGround(el), false))));
   const movable = (of: readonly FloorInDoubt[]): Movable[] => of.map((d) => ({ areaSqFt: areaOf(d), isPad: countedPads.has(d.slab) }));
   const cover: GroundCover = { floorSqFt: groundSlabSqFt, padSqFt, roomSqFt: roomGroundSqFt, leastLostSqFt: leastLostGroundSqFt };
+  const roofsInDoubt = new Set(mayBeRoof.map(({ slab }) => slab));
+  const groundAddedOf = (slab: Slab): number => (addsArea(slab) && isOnGround(slab) && !counted.has(slab) && !countedPads.has(slab) ? sizeOf(slab) : 0);
+  const mostGround = (others: readonly Movable[]): number => mostGone(mayBeRoof, (slab) => !roofsInDoubt.has(slab) && groundAddedOf(slab) === 0,
+    (gone, _, kept) => mostOverSqFt(cover, movable(gone), others) - kept.reduce((sum, slab) => sum + groundAddedOf(slab), 0));
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
     // A damaged record's own id may not be text either.
     const id = typeof el.id === "string" ? el.id : "no id";
@@ -687,10 +715,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     // The same areas in another order can round the other way.
     leastGfaSqFt: round(doubtful.length > 0 ? Math.max(0, totalGfaSqFt + leastLostSqFt - floorsOverSqFt - 1e-6) : totalGfaSqFt, 1),
     footprintInDoubt: mayBeRoof.length > 0,
-    footprintOverSqFt: mostOverSqFt(cover, movable(mayBeRoof), []),
+    footprintOverSqFt: mostGround([]),
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
     splitCauses: named(split.flatMap(({ because }) => because)),
-    groundOverSqFt: mostOverSqFt(cover, movable(mayBeRoof), movable(split)),
+    groundOverSqFt: mostGround(movable(split)),
     doubtCauses: named([...doubtful, ...mayBeRoof].flatMap(({ because }) => because)),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
