@@ -509,6 +509,8 @@ export const PROTOCOL_FEATURES = {
   documentsViewMarkups: VIEW_MARKUPS_FEATURE,
   /** Provenance Storybook determinations (`record_determination`, `supersede_determination`) and requirement states. */
   graphDeterminations: GRAPH_DETERMINATIONS_FEATURE,
+  /** The authority accepts a decision's fromAnswer and verifies it against the current question. */
+  graphAnswerCheck: "graph:answer_check",
   /** Projected CRS, horizontal/vertical datum, grid-to-ground scale factor, and benchmarks on `SiteElement` (`set_site_crs`). */
   siteCrs: SITE_CRS_FEATURE,
   /** Station-elevation profile views with differential H:V scales (`viewType: "profile"`). */
@@ -835,6 +837,7 @@ export const CLIENT_FEATURES: readonly string[] = [
 /** Features a model server of this release stores and forwards. */
 export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.scriptExactReview,
+  PROTOCOL_FEATURES.graphAnswerCheck,
   PROTOCOL_FEATURES.unknownMessageAck,
   PROTOCOL_FEATURES.recordSchemaVersion,
   PROTOCOL_FEATURES.servicesRegistry,

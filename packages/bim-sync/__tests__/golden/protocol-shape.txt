@@ -71,6 +71,7 @@ geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
 geometryPartSkin2 = geometry:part_skin_2
 geometrySolidProgram2 = geometry:solid_program_2
+graphAnswerCheck = graph:answer_check
 graphDeterminations = graph:determinations
 gridsArc = grids:arc
 historyCoverageRead = history:coverage_read
@@ -337,6 +338,7 @@ geometry:part_mechanism_1
 geometry:part_skin_1
 geometry:part_skin_2
 geometry:solid_program_2
+graph:answer_check
 graph:determinations
 graph:document_evidence
 graph:requirement_states
