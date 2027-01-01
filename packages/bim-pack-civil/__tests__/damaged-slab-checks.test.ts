@@ -863,6 +863,24 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot(10, lost)).found).toBe("totals, unread");
     for (const ring of [raised, lost]) expect(outcome(lot(9.9, ring)).found).toMatch(/^impervious, open space(, totals, unread)?$/);
   });
+  it("breaks no coverage limit by rounding alone when a damaged room turns two pads into floors at once", () => {
+    // 418.7 and 118.7 sq ft with the pads apart, 518.8 and 18.8 with two of them in the building. The limit is 537.48.
+    const lot = (pct: number) => roomy(withBounds(smallLot(slab("a", [0, 0], [3_048, 2_286]), room("r1", [100, 100], [2_900, 2_100]), slab("e", [4_200, 0], [12_582, 3_810]), room("r2", [4_300, 100], [12_400, 3_700]),
+      slab("b", [0, 2_286], [1_524, 3_429]), slab("c", [4_200, 3_810], [7_502, 6_096]), slab("d", [9_000, 3_810], [10_524, 4_953])), "lot", box([0, 0], [13_106, 7_620])), 5, pct);
+    const lost = (pct: number) => roomStored(lot(pct), "r2", { outline: box([4_300, 100], [12_400, 3_700]).slice(0, 2) });
+    expect(outcome(lot(50)).found).toBe("");
+    expect(outcome(lost(50)).found).toBe("totals");
+    for (const model of [lot(49.98), lost(49.98)]) expect(outcome(model).found).toMatch(/^impervious, open space(, totals)?$/);
+  });
+  it("breaks no coverage limit with a base too small to count as a floor, when a damaged room turns it into a pad", () => {
+    const ell = [[0, 0], [8_000, 0], [8_000, 4_000], [4_000, 4_000], [4_000, 8_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    // The base is 1 sq ft less a little. It adds 1.0 as a pad: 535.9 instead of 534.9, on a lot of 1,076.4.
+    const lot = (pct: number, ring: unknown = ell) => roomy(roomStored(bothStoredAs(withBounds(smallLot(slab("main", [0, 0], [8_000, 8_000]), room("rm", [0, 0], [8_000, 8_000]), slab("court", [5_100, 5_100], [6_400, 6_400]), slab("base", [6_400, 5_500], [6_700, 5_800])), "lot", box([0, 0], [10_000, 10_000])), "main", ell), "rm", { outline: ring, areaSqM: 48 }), 5, pct);
+    const lost = ell.map((p, i) => (i === 3 ? {} : p));
+    expect(outcome(lot(49.7)).found).toBe("");
+    expect(outcome(lot(49.7, lost)).found).toBe("totals");
+    for (const ring of [ell, lost]) expect(outcome(lot(49.6, ring)).found).toMatch(/^impervious, open space(, totals)?$/);
+  });
   it("gives an easement the status the check gives it when a damaged room hides whether a landing crosses it", () => {
     const ease = (id: string, x: number) => zone(id, SITE_LAYOUT_CLASS.easement, [x, 0], [x + 500, 2_000]);
     const lot = roomy(smallLot(slab("low", [0, 0], [5_000, 5_000]), room("rm", [500, 500], [4_500, 4_500]), slab("stoop", [5_000, 0], [8_000, 2_000]), ease("far", 7_000), ease("under", 4_000), ease("clear", 9_000)));

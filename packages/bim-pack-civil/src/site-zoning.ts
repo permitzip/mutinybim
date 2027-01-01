@@ -43,8 +43,10 @@ const round = (n: number, d = 2): number => {
 const MM_PER_FT = 304.8;
 const SQMM_PER_SQFT = MM_PER_FT * MM_PER_FT;
 const SQFT_PER_ACRE = 43_560;
-/** How far the sum of the building and its pads can move when a slab goes from one to the other: each is rounded to 0.1 sq ft. */
-const ROUNDING_SQFT = 0.1;
+/** A slab no larger than this isn't counted as a floor. A pad of any size is counted. */
+const MIN_FLOOR_SQFT = 1;
+/** How many slabs in doubt are tried both ways. More would take too long. */
+const MAX_TRIED = 12;
 
 // ── Citations ────────────────────────────────────────────────────────────────
 
@@ -360,6 +362,30 @@ export function groundLevelOf(elements: ModelState["elements"]) {
   return siteLevelOf([...elementsOfKind(elements, "level")]);
 }
 
+interface Movable {
+  readonly areaSqFt: number;
+  readonly isPad: boolean;
+}
+/** The most that the sum of the building and its pads can be over what it is when some of these slabs go from one to the other. Each of the two is rounded to 0.1 sq ft, and a tiny slab counts only as a pad. */
+function mostOverSqFt(floorSqFt: number, padSqFt: number, roomSqFt: number, movable: readonly Movable[]): number {
+  const buildingOf = (floors: number): number => (floors > MIN_FLOOR_SQFT / 2 ? floors : roomSqFt);
+  const now = round(buildingOf(floorSqFt), 1) + round(padSqFt, 1);
+  // Two roundings, each up to 0.05 either way, before and after.
+  if (movable.length > MAX_TRIED) return 0.2 + movable.reduce((sum, m) => (m.isPad && m.areaSqFt <= MIN_FLOOR_SQFT ? sum + m.areaSqFt : sum), 0);
+  let least = now;
+  for (let chosen = 1; chosen < 2 ** movable.length; chosen++) {
+    let floors = floorSqFt, pads = padSqFt;
+    movable.forEach(({ areaSqFt, isPad }, i) => {
+      if (!((chosen >> i) & 1)) return;
+      floors += !isPad ? -areaSqFt : areaSqFt > MIN_FLOOR_SQFT ? areaSqFt : 0;
+      pads += isPad ? -areaSqFt : areaSqFt;
+    });
+    // A sum just at a half can be rounded either way.
+    least = Math.min(least, round(buildingOf(floors) - 1e-6, 1) + round(pads - 1e-6, 1));
+  }
+  return now - least;
+}
+
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
   readonly floorsWithinParcel: boolean;
   readonly footprintWithinParcel: boolean;
@@ -369,8 +395,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly floorsInDoubt: boolean;
   /** A floor or a pad counted on the ground level may be a roof deck, so the impervious area can be too large as well. */
   readonly footprintInDoubt: boolean;
-  /** The damaged records that may have moved ground area between the building and its pads. Each is rounded on its own, so the sum can change by `ROUNDING_SQFT`. */
+  /** The damaged records that may have moved ground area between the building and its pads. */
   readonly splitCauses: readonly UnmeasuredOutline[];
+  /** How much that can have added to the sum of the two. */
+  readonly splitOverSqFt: number;
   /** Every counted slab that may be a roof deck or a pad. Neither one breaks a setback or an easement. */
   readonly slabsInDoubt: ReadonlySet<string>;
   /** The damaged records behind that. */
@@ -418,7 +446,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       }
       continue;
     }
-    if (areaSqFt <= 1) continue;
+    if (areaSqFt <= MIN_FLOOR_SQFT) continue;
     allSlabSqFt += areaSqFt;
     counted.add(slab);
     // A previous upper floor can invalidate the floor total while the ground
@@ -565,7 +593,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   // Once repaired, any other damaged slab adds more area than its pads have.
   const addsNoArea = (el: BimElement): boolean => el.kind !== "slab" || inMassingStudy(model.elements, el) || padsOutweigh(el);
   const mayDropArea = doubtful.some(({ maybe, because }) => maybe === "roof" || because.some(addsNoArea));
-  const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)));
+  // A damaged slab that isn't on the ground adds nothing to the ground cover once repaired.
+  const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)))
+    .map(({ slab, because }) => ({ slab, because: because.filter((el) => addsNoArea(el) || (el.kind === "slab" && !readOr(() => isOnGround(el), false))) })).filter(({ because }) => because.length > 0);
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
     // A damaged record's own id may not be text either.
     const id = typeof el.id === "string" ? el.id : "no id";
@@ -578,7 +608,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     floorsInDoubt: mayDropArea,
     footprintInDoubt: mayBeRoof.length > 0,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
-    splitCauses: named(split.flatMap(({ because }) => because.filter((el) => addsNoArea(el) || (el.kind === "slab" && !readOr(() => isOnGround(el), false))))),
+    splitCauses: named(split.flatMap(({ because }) => because)),
+    splitOverSqFt: mostOverSqFt(groundSlabSqFt, padSqFt, roomGroundSqFt, split.map(({ slab }) => ({ areaSqFt: measuredAreaSqFt(slab.outline) ?? 0, isPad: countedPads.has(slab) }))),
     doubtCauses: named([...doubtful, ...mayBeRoof].flatMap(({ because }) => because)),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
@@ -1105,10 +1136,9 @@ export function evaluateSiteStatistics(
   // A total that may count a roof deck as a floor can't show a failure. It can still show a pass if no slab is missing from it.
   const everySlabMeasured = ![...unmeasured.values()].some((o) => o.kind === "slab" || o.kind === "pad");
   const known = (pass: boolean, inDoubt: boolean): boolean => !inDoubt || (pass && everySlabMeasured);
-  // A failure by no more than the rounding of the building and its pads isn't certain when a damaged record hides which is which.
-  const isRounding = building.splitCauses.length > 0;
-  const overByRounding = isRounding && !passImpervious && ((totalImperviousSqFt - ROUNDING_SQFT) / parcelAreaSqFt) * 100 <= maxImperviousPct + 1e-6;
-  const shortByRounding = isRounding && !passOpenSpace && !dedicatedOpenSpaceSqFt && ((derivedPerviousSqFt + ROUNDING_SQFT) / parcelAreaSqFt) * 100 >= minOpenSpacePct - 1e-6;
+  // A failure by no more than what the building and its pads can be over isn't certain when a damaged record hides which is which.
+  const overByRounding = !passImpervious && ((totalImperviousSqFt - building.splitOverSqFt) / parcelAreaSqFt) * 100 <= maxImperviousPct + 1e-6;
+  const shortByRounding = !passOpenSpace && !dedicatedOpenSpaceSqFt && (Math.max(0, parcelAreaSqFt - totalImperviousSqFt + building.splitOverSqFt) / parcelAreaSqFt) * 100 >= minOpenSpacePct - 1e-6;
   const imperviousInDoubt = building.footprintInDoubt || overByRounding, openSpaceInDoubt = building.footprintInDoubt || shortByRounding;
   const openSpaceAreaConflict = openSpaceOutsideParcel || (dedicatedOpenSpaceSqFt > 0
     ? dedicatedOpenSpaceSqFt > parcelAreaSqFt + 1e-6
