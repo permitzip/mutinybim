@@ -158,7 +158,8 @@ test('Project Hub promotes only an answered RFI with text and does not credit th
     type: 'record_determination', value: 'Brushed steel.', decidedBy: 'Not recorded', publicNote: 'Promoted from RFI-1.',
     links: [expect.objectContaining({ relation: 'decided_from', target: { kind: 'question', id } })],
   }), expect.any(String))
-  const command = submit.mock.calls[0][0]
+  const command = submit.mock.calls[0]?.[0]
+  if (!command) throw new Error("Expected an answered RFI to submit a decision")
   const model = modelWith({})
   const q: Question = {
     id, kind: 'question', type: 'question', version: 1, authoredRev: {}, number: 'RFI-1', status: 'answered',
