@@ -286,6 +286,16 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
   return false;
 }
 
+/** The same test, with its answer for each outline remembered: with a damaged record it is asked again for every repair. */
+function remembered(test: (outline: readonly Vec2[]) => boolean): (outline: readonly Vec2[]) => boolean {
+  const known = new Map<readonly Vec2[], boolean>();
+  return (outline) => {
+    const answer = known.get(outline) ?? test(outline);
+    known.set(outline, answer);
+    return answer;
+  };
+}
+
 /** The same 1 mm boundary allowance as pointInPolygon, over every edge including notches. */
 function reachesOutside(footprint: readonly Vec2[], envelope: readonly Vec2[]): boolean {
   return footprint.some((from, i) => !segmentWithinOutline(envelope, from, footprint[(i + 1) % footprint.length] ?? from, 1));
@@ -384,8 +394,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly slabsInDoubt: ReadonlySet<string>;
   /** The fewest times that the ground footprints break a rule, over every repair of the damaged records: if one slab no longer does, another one may instead. */
   readonly leastBroken: (timesBroken: (outline: readonly Vec2[]) => number) => number;
-  /** The fewest of these areas that the ground footprints lie in, over every repair. */
-  readonly leastCrossed: (areas: readonly (readonly Vec2[])[]) => number;
+  /** The fewest of some areas that the ground footprints lie in, over every repair. Each area tells whether an outline lies in it. */
+  readonly leastCrossed: (areas: readonly ((outline: readonly Vec2[]) => boolean)[]) => number;
   /** The damaged records behind that. */
   readonly doubtCauses: readonly UnmeasuredOutline[];
   readonly groundFootprints: readonly BuildingFootprintSummary[];
@@ -768,10 +778,12 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const here = byRooms > 0 ? 2 ** -20 : 0;
     const sizes = new Map<Slab, { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes }>();
     const sizesOf = (slab: Slab): { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes } => {
+      const known = sizes.get(slab);
+      if (known) return known;
       const one: Sizes = isGroundFloor(slab) && areasOf(slab).floor > 0 ? [timesFor(slab.outline), here] : [0, 0];
-      const known = sizes.get(slab) ?? { now: counted.has(slab) ? one : [0, 0], asFloor: one, asPad: [0, 0] };
-      sizes.set(slab, known);
-      return known;
+      const found: ReturnType<typeof sizesOf> = { now: counted.has(slab) ? one : [0, 0], asFloor: one, asPad: [0, 0] };
+      sizes.set(slab, found);
+      return found;
     };
     const now = [...counted].reduce<Sizes>(([broken, ground], slab) => [broken + sizesOf(slab).now[0], ground + sizesOf(slab).now[1]], [0, 0]);
     // Only the slabs that break it count, and the others on the ground if rooms can replace them. Of the rest, only whether they are in use.
@@ -789,13 +801,13 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     return byOthers + Math.max(0, least - here * links.length);
   };
   const leastBroken = (timesBroken: (outline: readonly Vec2[]) => number): number => Math.round(leastSumOf(timesBroken));
-  const leastCrossed = (areas: readonly (readonly Vec2[])[]): number => {
+  const leastCrossed = (areas: readonly ((outline: readonly Vec2[]) => boolean)[]): number => {
     // Each area is shared out over all that could lie in it. So it never counts for more than one, however many do.
     const could = [...groundFootprints.map(({ outline }) => outline), ...links.flatMap(({ slab }) => (isGroundFloor(slab) && !counted.has(slab) ? [slab.outline] : [])), ...(groundSlabSqFt > 0 ? soundRooms().outlines : [])];
     const times = new Map<readonly Vec2[], number>(), shares = new Map<readonly Vec2[], number>();
     for (const outline of could) times.set(outline, (times.get(outline) ?? 0) + 1);
-    for (const area of areas) {
-      const across = [...times].filter(([outline]) => readOr(() => polygonsOverlap(outline, area), false));
+    for (const isCrossedBy of areas) {
+      const across = [...times].filter(([outline]) => readOr(() => isCrossedBy(outline), false));
       const all = across.reduce((sum, [, count]) => sum + count, 0);
       for (const [outline] of across) shares.set(outline, (shares.get(outline) ?? 0) + 1 / all);
     }
@@ -1287,44 +1299,44 @@ export function evaluateSiteStatistics(
   // Setback encroachment check: a ground building footprint must lie wholly inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
   const encroachments: SiteStatisticsResult["setbacks"]["encroachments"][number][] = [];
-  const surelyBrokenIds: string[] = [], envelopes: (readonly Vec2[])[] = [];
+  const surelyBrokenIds: string[] = [], envelopes: ((outline: readonly Vec2[]) => boolean)[] = [];
   let checkedEnvelopes = 0;
   for (const sb of setbackZones) {
     const sbOut = zoneOutlineOf(sb);
     if (!sbOut) continue;
     if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
-    envelopes.push(sbOut);
+    const isOutside = remembered((outline) => reachesOutside(outline, sbOut));
+    envelopes.push(isOutside);
     for (const fp of building.groundFootprints) {
-      if (reachesOutside(fp.outline, sbOut)) {
+      if (isOutside(fp.outline)) {
         encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name, ...(building.slabsInDoubt.has(fp.elementId) ? { inDoubt: true as const } : {}) });
       }
     }
     const broken = encroachments.filter((e) => e.setbackId === sb.id);
-    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.leastBroken((outline) => Number(reachesOutside(outline, sbOut))) > 0) surelyBrokenIds.push(sb.id);
+    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.leastBroken((outline) => Number(isOutside(outline))) > 0) surelyBrokenIds.push(sb.id);
   }
 
   const sureEncroachments = encroachments.filter((e) => !e.inDoubt).length;
   const leastEncroachments = sureEncroachments === encroachments.length ? undefined
-    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken((outline) => envelopes.filter((envelope) => reachesOutside(outline, envelope)).length));
+    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken((outline) => envelopes.filter((isOutside) => isOutside(outline)).length));
 
   // Easement building conflict check
   const easementZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement));
-  const easements: SiteEasementSummary[] = [], lasting: { readonly id: string; readonly outline: readonly Vec2[] }[] = [];
+  const easements: SiteEasementSummary[] = [], lasting: { readonly easement: SiteEasementSummary; readonly isCrossedBy: (outline: readonly Vec2[]) => boolean }[] = [];
   for (const ez of easementZones) {
     const ezOut = zoneOutlineOf(ez);
     const areaSqFt = ezOut ? outlineAreaMm2(ezOut) / SQMM_PER_SQFT : 0;
     const easementType = strVal(ez.values, SITE_LAYOUT_PARAM.easementType) ?? "public_utility";
-    const conflicts: string[] = [];
+    const conflicts: string[] = [], isCrossedBy = remembered((outline) => ezOut !== null && polygonsOverlap(outline, ezOut));
     if (ezOut && easementType !== "temporary_construction") {
-      lasting.push({ id: ez.id, outline: ezOut });
       for (const fp of building.groundFootprints) {
-        if (polygonsOverlap(fp.outline, ezOut)) {
+        if (isCrossedBy(fp.outline)) {
           conflicts.push(fp.elementId);
         }
       }
     }
     const conflictIdsInDoubt = conflicts.filter((id) => building.slabsInDoubt.has(id));
-    easements.push({
+    const easement: SiteEasementSummary = {
       id: ez.id,
       name: ez.name || ez.id,
       easementType,
@@ -1333,13 +1345,15 @@ export function evaluateSiteStatistics(
       instrumentRef: strVal(ez.values, SITE_LAYOUT_PARAM.instrumentRef) ?? "To be recorded",
       areaSqFt: round(areaSqFt, 1),
       buildingConflictIds: conflicts,
-      ...(conflictIdsInDoubt.length > 0 ? { conflictIdsInDoubt, leastConflicts: ezOut ? building.leastBroken((outline) => Number(polygonsOverlap(outline, ezOut))) : 0 } : {}),
-    });
+      ...(conflictIdsInDoubt.length > 0 ? { conflictIdsInDoubt, leastConflicts: building.leastBroken((outline) => Number(isCrossedBy(outline))) } : {}),
+    };
+    easements.push(easement);
+    if (ezOut && easementType !== "temporary_construction") lasting.push({ easement, isCrossedBy });
   }
   const passEasements = easements.every((e) => e.buildingConflictIds.length === 0);
   // Each easement can be clear in some repair, and some of them still always crossed.
-  const crossed = easements.filter((e) => e.buildingConflictIds.length > 0).length, sureIds = new Set<string>(easements.filter(hasSureConflict).map((e) => e.id));
-  const leastEasementsCrossed = sureIds.size === crossed ? crossed : sureIds.size + building.leastCrossed(lasting.flatMap(({ id, outline }) => (sureIds.has(id) ? [] : [outline])));
+  const crossed = easements.filter((e) => e.buildingConflictIds.length > 0).length, sure = easements.filter(hasSureConflict).length;
+  const leastEasementsCrossed = sure === crossed ? crossed : sure + building.leastCrossed(lasting.flatMap(({ easement, isCrossedBy }) => (hasSureConflict(easement) ? [] : [isCrossedBy])));
 
   // ITE Trip Generation (11th Ed.)
   const iteCode = options.iteLandUseCode ?? strVal(parcel?.values, SITE_LAYOUT_PARAM.iteLandUseCode) ?? "710";

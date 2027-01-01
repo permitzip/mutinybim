@@ -2222,6 +2222,43 @@ it("finishes when a damaged wall has the id of another record, or of something e
   }
 });
 
+it.each([["paving", "site-slab-x", [], 67_614.3], ["room", "r", box([0, 0], [10_000, 10_000]).with(1, {} as Vec2), 67_479]] as const)("takes no long time over hundreds of round slabs with a damaged %s", (_, id, outline, total) => {
+  const n = 160, round = (x: number, y: number, size: number) => Array.from({ length: n }, (__, i) => ({ x: x + size * Math.cos((2 * Math.PI * i) / n), y: y + size * Math.sin((2 * Math.PI * i) / n) }));
+  const plan = build(slab("a", [0, 0], [3_000, 3_000]), room("r", [0, 0], [3_000, 3_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  const put = (from: unknown, key: string, ring: readonly Vec2[]): void => { els[key] = Object.assign({ ...from as object }, { id: key, outline: ring }, from === a ? { placement: { kind: "area", levelId: "L1", outline: ring, offsetMm: 0, vertical: "top" } } : {}); };
+  for (let i = 0; i < 200; i++) {
+    const x = -48_000 + 10_000 * (i % 14), y = -48_000 + 10_000 * Math.floor(i / 14);
+    put(a, `large${i}`, round(x, y, 3_000));
+    put(a, `small${i}`, round(x + 5_000, y, 1_000));
+  }
+  put(id === "r" ? r : a, id, outline);
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found).toBe(total);
+}, 60_000);
+
+it("sorts slabs as it always did when a height nearby can't be read", () => {
+  const space = { type: "create_space", spaces: [{ spaceId: "sp", number: "1", name: "Upper", levelId: "L2", outline: box([0, 0], [5_000, 5_000]) }] } as Command;
+  const plan = build(slab("a", [500, 500], [2_000, 1_500]), slab("b", [3_000, 500], [4_500, 1_500]), room("rm", [0, 0], [10_000, 8_000]), space);
+  const level = Object.assign({ ...plan.elements["L2"] }, { elevationMm: { toString: null } }), rm = { ...plan.elements["rm"], outline: box([0, 0], [10_000, 8_000]).with(2, null as never) };
+  const model = { ...plan, elements: Object.assign({ ...plan.elements }, { L2: level, rm }) };
+  const { floors, pads, inDoubt } = withPackSet(SET, () => buildingSlabs(model));
+  expect([floors.map((s) => s.id), pads]).toEqual([["a", "b"], []]);
+  // It can't be told then what the damaged room hides, so both are in doubt because of it.
+  expect(inDoubt?.map(({ slab: { id }, because }) => [id, because.map((el) => el.id)])).toEqual([["a", ["rm"]], ["b", ["rm"]]]);
+  expect(runPackCalc(SET, { calc: "civil.check_zoning", inputs: {}, model })).toEqual(runPackCalc(SET, { calc: "civil.check_zoning", inputs: {}, model: { ...model, elements: Object.assign({ ...model.elements }, { rm: plan.elements["rm"], L2: plan.elements["L2"] }) } }));
+});
+
+it("counts two easements that were stored with one id", () => {
+  const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
+  const printed = (model: ModelState) => JSON.stringify(withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })));
+  const twice = { ...plan, elements: Object.assign({ ...plan.elements }, { e2: { ...plan.elements["e2"], id: "e1" } }) };
+  for (const model of [plan, twice]) {
+    expect(printed(model)).toContain("2 easement");
+    expect(printed(model)).not.toContain("not certain");
+  }
+});
+
 it.each([["room", 1, 76_240.8], ["room", 10, 75_368.9], ["slab", 10, 38_750.1]] as const)("takes no long time over hundreds of slabs with a detailed damaged %s, %i times", (kind, count, total) => {
   const n = 800, plan = build(slab("a", [0, 0], [3_000, 3_000]), slab("up", [0, 0], [3_000, 3_000], { levelId: "L2" }), room("r", [0, 0], [3_000, 3_000]), wall("w", { x: 0, y: 0 }, { x: 3_000, y: 0 }, 3_000));
   const { a, up, r, w, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };

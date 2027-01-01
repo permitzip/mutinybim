@@ -100,9 +100,14 @@ describe("site summary blocks", () => {
     expect(setbacks(0, false)).toMatchObject({ value: "Not checked", result: null });
   });
 
-  it.each([["more than there are", 2], ["no number", { toString: null }], ["text", "1"], ["not a number", NaN]])("reads a stored count of certain crossings that is %s as none", (_, least) => {
-    const read = zoning(), setbacks = { ...read.setbacks, passSetbacks: false, encroachments: [{}], leastEncroachments: least as never };
-    expect(block(siteSummary({ basis: BASIS, zoning: { ...read, setbacks } }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "1 footprint cross" });
+  it.each([["more than there are", 2], ["no number", { toString: null }], ["text", "1"], ["not a number", NaN], ["a part of one", 0.25]])("reads a stored count of certain crossings that is %s as none", (_, least) => {
+    const read = zoning();
+    for (const crossed of [{}, { inDoubt: true }]) expect(block(siteSummary({ basis: BASIS, zoning: { ...read, setbacks: { ...read.setbacks, passSetbacks: false, encroachments: [crossed], leastEncroachments: least as never } } }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "1 footprint cross", result: "does_not_meet" });
+  });
+
+  it("reads no crossings that can't be read when setbacks weren't checked", () => {
+    const read = zoning(), setbacks = { ...read.setbacks, encroachments: { length: { toString: null } } as never };
+    expect(block(siteSummary({ basis: BASIS, zoning: { ...read, setbacks, controlBasis: { ...read.controlBasis, setbacksChecked: false } } }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "Not checked", result: null });
   });
 
   it.each([["text", "x"], ["something with a length", { length: 1 }], ["a crossing marked as certain", [{ inDoubt: false }]]])("counts the crossings in %s", (_, encroachments) => {
