@@ -390,7 +390,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations. List the floor and roof framing sets, wood or steel (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
+    summary: "Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations. List the floor and roof framing sets, wood or steel (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. A hip or valley on a ridge board puts all its load on its low end unless hipBraces names a support below its peak. Name the framing set if the key repeats. Check each brace, its ends, lateral thrust and uplift separately. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "carrying beam", "beam pocket", "timber post", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -5481,6 +5481,7 @@ export interface FirePumpNfpa20Result {
   readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
   readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number; readonly pumpBoostAtOverloadPsi: number; readonly curveAnchorsOk: boolean; readonly curveConflicts: readonly string[];
   readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
   readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
   readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
@@ -5911,6 +5912,8 @@ export interface GravityTransferSpec {
   readonly floorLoads?: { readonly dead?: StatedLoad; readonly live?: StatedLoad };
   readonly roofLoads?: { readonly dead?: StatedLoad; readonly roofLive?: StatedLoad; readonly snow?: StatedLoad; readonly windDown?: StatedLoad; readonly windUp?: StatedLoad };
   readonly addedLoads?: readonly AddedLoadSpec[];
+  /** Braces under the tops of hips and valleys that meet a ridge board. hip is the key in its roof framing (H1); framing is its set, where there is more than one; on is the wall, beam or column it stands on. */
+  readonly hipBraces?: readonly { readonly hip: string; readonly framing?: string; readonly on: string; readonly source: string }[];
   readonly id?: string;
 }
 export interface TransferForces { readonly dead: Measure; readonly floorLive: Measure; readonly roofLive: Measure; readonly snow: Measure; readonly windDown: Measure; readonly windUp: Measure }
@@ -16091,7 +16094,8 @@ export interface JointPathAnswer extends Pick<MoveAnswer, "state" | "coverage" |
   leaves: number;
 }
 /** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
-export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "coverage" | "basis" | "unresolved"> {
+  state: Exclude<MoveAnswer["state"], "seated">;
   kind: "turn"; contacts: {partId:string;obstacleId:string;atDeg:number;overlapMm:number;loDeg:number;hiDeg:number;widthDeg:number}[];
   /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
   firstContactDeg: {loDeg:number;hiDeg:number;widthDeg:number} | null;
@@ -16101,20 +16105,24 @@ export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | 
   minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
 }
 /** One step of a sequence. "by" counts from where the steps before it left the part: a length to slide, an angle to turn. */
+/** \`gone\`: ids of what has been taken away before this step starts, and stays away. How it left isn't checked. */
 export type MoveStepSpec =
-  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[] }
-  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[] };
+  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[]; gone?: readonly string[] }
+  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[]; gone?: readonly string[] };
 export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
 export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> {
   kind: "sequence";
-  /** Which step is blocked, and the first that isn't clear. Both count from 0. */
+  /** Which step is blocked, and the first that is neither clear nor seated. Both count from 0. */
   blockedAt: number | null; firstNotClear: number | null;
-  /** In order. Null: not asked, because an earlier step is blocked or has no readable end. */
+  /** In order. Null: not asked, because an earlier step is blocked, has no readable end or was refused. */
   steps: readonly (MoveAnswer | TurnMoveAnswer | null)[];
 }
 /** Straight travel reports touching as contact (\`basis.contact: "closed"\`, \`toleranceMm: 0\`) and excludes a limiting contact/uncertainty endpoint (\`prefix.includesLimit: false\`), whereas separated clear travel has \`prefix.includesLimit: true\`. Unlike \`checks.uses\`, which measures intrusion and does not block flush touching. */
 export interface MoveAnswer {
-  state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
+  /** seated: clear all the way, and at the very end it touches what restsOn names, and nothing else. Only a slide can be. */
+  state: "clear" | "seated" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
+  /** Only when seated: the supports it is proven to touch there. */
+  seatedOn?: readonly string[];
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
   /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
@@ -33681,6 +33689,32 @@ export interface DesignValueDecisionInput {
   readonly from: "model" | ScenarioOverlay;
   readonly to: "model" | ScenarioOverlay;
 }
+export interface WalkDeckOptions {
+  /** A captured view or selection. An empty selection must stay empty. */
+  readonly ids?: readonly string[];
+  readonly discipline?: string;
+  readonly search?: string;
+  readonly section?: "decisions" | "parts" | "reports";
+  readonly index?: number;
+}
+export interface WalkSlide {
+  readonly id: string;
+  readonly title: string;
+  readonly section: "decisions" | "parts" | "reports";
+  readonly discipline: string;
+  readonly source: string;
+  readonly subjectId?: string;
+  readonly text: string;
+  readonly incomplete: boolean;
+}
+export interface WalkDeck {
+  readonly revision: number;
+  readonly disciplines: readonly string[];
+  readonly total: number;
+  readonly index: number;
+  readonly slide: WalkSlide | null;
+}
+
 export interface DesignValueSpec {
   /** One to four decisions. */
   readonly decisions: readonly DesignValueDecisionInput[];

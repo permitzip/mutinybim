@@ -23492,7 +23492,7 @@ export default defineScript({
 
 ## Open a door, roll a trolley through, shut the door
 
-On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door. Reports each step and any gaps in model coverage. Changes nothing.
+On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door, goes with the door taken away, and ARM-A comes down on to the floor. Reports each step and any gaps in model coverage. Changes nothing.
 
 Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-moves-in-order.ts`](../../packages/bim-script/examples/check-moves-in-order.ts).
 
@@ -23503,11 +23503,13 @@ Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an 
  *
  * DOOR-A opens 50 degrees, TROLLEY-A rolls 2,100 mm through and DOOR-A shuts
  * behind it. Each step sees the parts moved before it where they were left.
- * Then the trolley goes first, and meets the shut door after 760 mm.
+ * Then the trolley goes first, and meets the shut door after 760 mm. With
+ * DOOR-A taken away it meets nothing. Last, ARM-A is lowered 720 mm and
+ * touches the floor it is said to stand on, at the very end of the way.
  *
  * It changes nothing. The Showcase holds things a check can't read yet, so
  * the good order reads "not-proven" there with no contact found. In a model
- * it can read all of, it reads "clear".
+ * it can read all of, it reads "clear", and the lowered arm "seated".
  *
  * Run it: `npm run example -- check-moves-in-order`.
  */
@@ -23523,9 +23525,9 @@ export default defineScript({
   parameters: {},
   async run(ctx) {
     const parts = ctx.model.ofKind("part");
-    const [door, trolley] = ["DOOR-A", "TROLLEY-A"].map((mark) => parts.find((part) => part.mark === mark));
-    if (!door || !trolley) {
-      ctx.report("Open Showcase", "Use the door and the trolley on G-451 for this check.");
+    const [door, trolley, arm] = ["DOOR-A", "TROLLEY-A", "ARM-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!door || !trolley || !arm) {
+      ctx.report("Open Showcase", "Use the door, the trolley and the arm on G-451 for this check.");
       return;
     }
     const restsOn = ["showcase-moves-floor"];
@@ -23534,6 +23536,8 @@ export default defineScript({
     const orders: readonly (readonly [string, readonly MoveStepSpec[]])[] = [
       ["Open the door, roll through, shut the door", [swing(50), roll, swing(-50)]],
       ["Roll first", [roll, swing(50)]],
+      ["Take the door away, then roll", [{ ...roll, gone: [door.id] }]],
+      ["Lower the arm to the floor", [{ kind: "slide", partId: arm.id, localAxis: [0, 0, -1], by: units.mm(720), restsOn }]],
     ];
     for (const [name, steps] of orders) {
       const answer = await checks.move(ctx, { kind: "sequence", steps });
@@ -43539,6 +43543,33 @@ export default defineScript({
 });
 ```
 
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
+  },
+});
+```
+
 ## Design value report
 
 One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, "not compared" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.
@@ -54473,6 +54504,9 @@ Run it: `npm run example -- residential-sloped-members`, or paste it to an assis
  *    when wind lifts the roof.
  * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
  *
+ * 3. The same hip roof on a ridge board. Nothing holds the hips' tops up, and the gravity path says what each would
+ *    need. Then the bearing partition under the ridge is stated as their brace, and takes it.
+ *
  * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
  * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
  *
@@ -54545,7 +54579,21 @@ export default defineScript({
       structural.saveWoodDesign(ctx, d, { revision: "A" });
       ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
     }
-    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    // 3. The hip roof again, on a ridge board over a partition. The hips lean until the brace under each is stated.
+    const outer = [wall([720, 2.75], [1008, 2.75]), wall([720, 189.25], [1008, 189.25]), wall([722.75, 5.5], [722.75, 186.5]), wall([1005.25, 5.5], [1005.25, 186.5])];
+    const partition = wall([725.5, 96], [1002.5, 96]);
+    const onBoard = structural.frameRoof(ctx, { roof: roof("hip", 720, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: outer, hipSize: "2-2x10", ridge: { kind: "board", size: "2x10" } });
+    const spec = { framing: [onBoard], roofLoads: { dead: { psf: 15, source: SAMPLE }, snow: { psf: 25, source: SAMPLE } } };
+    const transfer = structural.gravityTransfer(ctx, spec);
+    const tops = () => {
+      const g = structural.gravityTransferOf(ctx, transfer);
+      const lb = (f: { readonly dead: { readonly value: number }; readonly snow: { readonly value: number } }) => Math.round((f.dead.value + f.snow.value) / 4.4482216);
+      return { hips: g.members.filter((m) => m.role === "hip_rafter").map((m) => `${m.label}: low end ${lb(m.reactions[0])} lb, top ${lb(m.reactions[1])} lb`), says: g.findings.filter((f) => f.code.startsWith("hip")).map((f) => f.message) };
+    };
+    ctx.report("3a. On a ridge board", tops());
+    structural.gravityTransfer(ctx, { ...spec, id: transfer, hipBraces: structural.roofFraming(ctx, onBoard).members.filter((m) => m.role === "hip_rafter" && /^H\d+$/.test(m.key)).map((m) => ({ hip: m.key, on: partition, source: "SAMPLE detail: 2-2x4 brace from the ridge" })) });
+    ctx.report("3b. With a brace under each hip's top", tops());
+    ctx.report("4. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
     ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
   },
 });
