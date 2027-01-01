@@ -245,8 +245,8 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 49 |
-| Calculations | 66 |
+| Calculation sheets | 70 |
+| Calculations | 87 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |

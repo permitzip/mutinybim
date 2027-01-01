@@ -16,6 +16,8 @@ describe("dowels in a footing, ACI 318-19", () => {
     expect(hookDevelopmentIn(6, 60_000, 4000, 1, 3, 2).ldh).toBeCloseTo(19.4, 1);
     expect(hookDevelopmentIn(8, 60_000, 4000, 1, 12, 12).ldh).toBeCloseTo(14.9, 0);
     expect(hookDevelopmentIn(5, 60_000, 6000, 1, 12, 12).ldh).toBeCloseTo(7, 0);
+    expect(hookDevelopmentIn(8, 60_000, 4000, 1, 6, 5.9)).toMatchObject({ psiR: 1, psiO: 1.25 });
+    expect(hookDevelopmentIn(8, 60_000, 4000, 1, 5.9, 6)).toMatchObject({ psiR: 1.6, psiO: 1 });
     expect(compressionDevelopmentIn(6, 60_000, 4000, 1)).toBeCloseTo(14.2, 1);
     expect(compressionDevelopmentIn(8, 60_000, 4000, 1)).toBeCloseTo(18.97, 2);
   });

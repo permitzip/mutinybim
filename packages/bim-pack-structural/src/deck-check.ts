@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { elementsOfKind, lengthText, unitSystemOf, type ModelState, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { METAL_DECK_CLASS } from "./catalog";
@@ -37,6 +38,15 @@ function isEndClearance(f: { readonly pMin: number; readonly pMax: number }, fro
  * the beams square to the span, as the load path reads them.
  */
 export function deckSpans(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">, supports: readonly { readonly start: Vec2; readonly end: Vec2 }[]): DeckSpans {
+  return deckSupportLayout(deck, supports).spans;
+}
+
+/** Keep the support count and equality test alongside the existing greatest
+ * span calculation. A maximum alone does not establish continuous spans. */
+function deckSupportLayout(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">, supports: readonly { readonly start: Vec2; readonly end: Vec2 }[]) {
+  let count: number | undefined;
+  let uniform = true;
+  let min = Infinity;
   let spanMm: number | null = null, overhangMm = 0, unsupported = false;
   for (const { f, from, to, lines } of deckBands(deck, supports)) {
     // End clearance is allowed only at an outside edge. Even a narrow gap
@@ -49,9 +59,42 @@ export function deckSpans(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">,
       continue;
     }
     overhangMm = Math.max(overhangMm, first - f.sMin, f.sMax - last);
-    for (let k = 1; k < here.length; k++) spanMm = Math.max(spanMm ?? 0, (here[k] ?? 0) - (here[k - 1] ?? 0));
+    let bays = 0;
+    for (let k = 1; k < here.length; k++) {
+      const length = (here[k] ?? 0) - (here[k - 1] ?? 0);
+      if (length <= SAME_LINE_MM) continue;
+      min = Math.min(min, length);
+      spanMm = Math.max(spanMm ?? 0, length);
+      bays++;
+    }
+    count ??= bays;
+    if (count !== bays) uniform = false;
   }
-  return { spanMm, overhangMm, unsupported };
+  const spans = { spanMm, overhangMm, unsupported };
+  return { spans, equalBays: uniform && spanMm !== null && spanMm - min <= SAME_LINE_MM ? count : undefined };
+}
+
+/** Read the actual deck and beam lines for a uniform composite slab strip.
+ * Never infer continuity across multiple bays from supports alone. */
+export function compositeDeckBasis(model: ModelState, id: string) {
+  const el = model.elements[id];
+  if (el?.kind !== "slab" || el.classId !== METAL_DECK_CLASS || el.placement?.kind !== "area" || el.placement.spanDirectionDeg === undefined) {
+    return { refused: "Select a metal deck with a span direction." } as const;
+  }
+  if (el.placement.holes?.length) return { refused: "A deck with openings needs a separate strip check." } as const;
+  const frame = frameOf(model);
+  const deck = frame.decks.find(d => d.id === id);
+  if (!deck) return { refused: "The deck is not present in the structural frame." } as const;
+  const { spans, equalBays } = deckSupportLayout(deck, frame.beamsByLevel.get(deck.levelId) ?? []);
+  if (spans.unsupported || spans.spanMm === null || spans.overhangMm > EDGE_MM) {
+    return { refused: "Check supports and overhangs before calculating the deck span." } as const;
+  }
+  return {
+    profile: String(elementTypeValue(model.elements, el, "struct.deck_profile") ?? "").trim().toUpperCase(),
+    gauge: String(elementTypeValue(model.elements, el, "struct.deck_gauge") ?? "").trim(),
+    depthMm: el.thickness, spanMm: spans.spanMm, equalBays,
+    check: checkOne(deck, spans, unitSystemOf(model)),
+  };
 }
 
 export interface DeckOverhang {

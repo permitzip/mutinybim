@@ -59,11 +59,53 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.loadCombinationEnvelope",
+    summary: "Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Supply sourced `sds` with `Eh`. Companion live load defaults to 1.0. Use 0.5 only when the exception applies. Read only.",
+    topics: ["structural", "load combinations", "load combination envelope", "ASCE 7-22", "ASCE 7", "LRFD", "ASD", "2.3.1", "2.3.6", "2.4.1", "2.4.5", "seismic load combinations", "overstrength", "omega0", "wind uplift", "reversal", "Ev", "redundancy", "rho", "struct.load_combinations"],
+    signature: "loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult",
+    example: kitExampleSource("asce7-load-combinations"),
+  },
+  {
+    name: "structural.loadCombinationsBlock",
+    summary: "Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table. Validates every option upfront.",
+    topics: ["structural", "load combinations", "calc block", "calculation sheet", "ASCE 7-22", "LRFD", "ASD", "envelope", "overstrength", "struct.load_combinations", "placeCalcBlock"],
+    signature: "loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock",
+    example: kitExampleSource("asce7-load-combinations"),
+  },
+  {
     name: "structural.serviceability",
     summary: "Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: [\"beam\", \"column\", \"slab\", \"component\", \"part\", \"part_type\", \"element_type\", \"organization\", \"determination\"] }`.",
     topics: ["structural", "serviceability", "deflection", "deflection limit", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "L/360", "L/240", "creep", "Kcr", "beam deflection", "span ratio", "unavailable_library", "missing_table", "invalid_table"],
     signature: "serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult",
     example: kitExampleSource("structural-serviceability-policy"),
+  },
+  {
+    name: "structural.steelShearTabCheck",
+    summary: "Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Uses the instantaneous center bolt coefficient at half the connection eccentricity. Evaluates bolt shear (§J3.7, Eq. J3-1), plate bolt bearing and tearout (§J3.11, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.11), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Missing eccentricity returns INCOMPLETE. Exceeding the conventional connection limits prevents a pass. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.",
+    topics: ["structural", "steel shear tab", "shear tab", "single-plate", "single plate", "shear connection", "bolted shear", "bolt shear", "bolt bearing", "tearout", "block shear", "plate shear yielding", "plate shear rupture", "fillet weld", "AISC 360-22", "AISC Chapter J", "AISC Manual Part 10", "LRFD", "ASD", "struct.steel_shear_tab"],
+    signature: "steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelShearTabCheck(ctx, {\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    ctx.report("Steel shear tab check", { governing: check.governingLimitState, capacityKip: check.governingAvailableKip, utilization: check.utilization, passes: check.passes });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelShearTabBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.steel_shear_tab\", options }`) for `documents.placeCalcBlock`. Flattens `{ value, source }` material/fastener inputs into `<key>` and `<key>_source` sheet options, refuses invalid geometry or missing sources upfront, and prints every AISC 360-22 Chapter J shear tab limit state, governing capacity, ductility checks, and explicit Not checked warnings live on the sheet.",
+    topics: ["structural", "steel shear tab", "shear tab", "single-plate", "calc block", "live block", "calculation sheet", "block shear", "bolt shear", "fillet weld", "AISC 360-22", "struct.steel_shear_tab", "placeCalcBlock"],
+    signature: "steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-501", name: "STEEL SHEAR TAB CALC", discipline: "structure" });\n    const block = structural.steelShearTabBlock({\n      mark: "ST-1",\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(30) }, { title: "STEEL SHEAR TAB (AISC 360-22)", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.diaphragmCollectorCheck",
+    summary: "Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), the governing envelope of line and Fpx collector demands, optional simple-span or cantilever diaphragm moment and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.",
+    topics: ["structural", "diaphragm collector", "collector", "drag strut", "drag force", "collector force", "axial force diagram", "overstrength", "omega0", "Omega_0", "ASCE 7-22", "ASCE 7-22 12.10.2", "ASCE 7-22 12.10.2.1", "ASCE 7-22 12.10.1", "Table 12.2-1", "diaphragm chord", "chord force", "discontinuous shear wall", "braced frame", "struct.asce7_diaphragm_collector", "seismic", "wind"],
+    signature: "diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.diaphragmCollectorCheck(ctx, {\n      line_length_ft: 80,\n      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [\n        { id: "SW-1", start_ft: 10, end_ft: 25 },\n        { id: "SW-2", start_ft: 45, end_ft: 65 },\n      ],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic", sdc: "D", load_basis: "LRFD",\n      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },\n      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },\n    });\n    if (!res.ok) throw new Error(res.reason);\n    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));\n  },\n});\n`,
+  },
+  {
+    name: "structural.diaphragmCollectorBlock",
+    summary: "Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`. Validates every collector segment, sourced load, optional Omega_0, optional chord span and optional capacity up front and chunks `segments_json` automatically when needed. Use with `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    topics: ["structural", "diaphragm collector", "collector", "drag strut", "overstrength", "ASCE 7-22", "ASCE 7-22 12.10.2", "diaphragm chord", "live block", "calc block", "sheet", "placeCalcBlock", "struct.asce7_diaphragm_collector"],
+    signature: "diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet"] },\n  parameters: {},\n  run(ctx) {\n    const block = structural.diaphragmCollectorBlock({\n      mark: "Grid Line A",\n      line_length_ft: 60,\n      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic", sdc: "D", load_basis: "LRFD",\n      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },\n    });\n    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });\n  },\n});\n`,
   },
   {
     name: "structural.sheetSet",
@@ -115,6 +157,76 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("seismic-drift-pdelta"),
   },
   {
+    name: "structural.steelBasePlateCheck",
+    summary: "Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor tension requires sourced anchor_group_available_kip covering both steel and anchorage on the same design basis, or status is incomplete. Read only.",
+    topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "DG1", "AISC 360-22", "J8", "concrete bearing", "plate thickness", "concentric", "eccentric", "small moment", "large moment", "anchor tension", "anchor rods", "LRFD", "ASD", "struct.steel_base_plate", "steelBasePlateCheck", "read only"],
+    signature: "steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelBasePlateCheck(ctx, {\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      moment_kip_ft: 80,\n    });\n    ctx.report("Steel base plate check", { status: check.status, regime: check.regime, tReqIn: check.detail.requiredThicknessIn, anchorTensionKip: check.detail.anchorTensionKip });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelBasePlateBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.steel_base_plate\", options }`) for `documents.placeCalcBlock`. Serializes sourced plate Fy and concrete f'c into flat `<key>_source` sheet options, validates column/plate geometry and large-moment equilibrium up front, and prints AISC 360-22 §J8 concrete bearing, Design Guide 1 plate flexure utilization, and large-moment anchor tension notes on the sheet.",
+    topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "J8", "calc block", "calculation sheet", "placeCalcBlock", "struct.steel_base_plate", "steelBasePlateBlock", "anchor tension", "bearing"],
+    signature: "steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-501", name: "Base Plate Calculations" });\n    const block = structural.steelBasePlateBlock({\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      mark: "BP-1",\n    });\n    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(40), y: units.mm(40) }, { options: block.options });\n    ctx.report("Placed base plate block", { sheet, blockId });\n  },\n});\n`,
+  },
+  {
+    name: "structural.aciPunchingShearCheck",
+    summary: "Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min and utilization. For an edge or corner, enter mu_kip_ft about the critical section centroid, including explicit zero, or the result is NOT CHECKED. Requires explicit `{ value, source }` for `fc_psi`. Read only.",
+    topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "slab-column", "flat slab", "flat plate", "unbalanced moment", "moment transfer", "gamma_v", "Jc", "critical section", "b0", "lambda_s", "size effect", "Table 22.6.5.2", "interior column", "edge column", "corner column", "struct.aci_punching_shear", "read only"],
+    signature: "aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const spec = {\n      mark: "C-1 (Interior)",\n      column_location: "interior" as const,\n      c1_in: 20,\n      c2_in: 20,\n      d_in: 8,\n      fc_psi: { value: 4000, source: "Project structural notes, normalweight concrete" },\n      vu_kip: 140,\n      mu_kip_ft: 45,\n    };\n    const res = structural.aciPunchingShearCheck(ctx, spec);\n    ctx.report("ACI 318-19 punching shear check", { status: res.status, utilization: res.utilization, governingEq: res.detail.governingVcEquation, vuMaxPsi: res.detail.vuMaxPsi, phiVcPsi: res.detail.phiVcPsi });\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock(spec);\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "C-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.aciPunchingShearBlock",
+    summary: "Build validated `{ template: \"struct.aci_punching_shear\", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet. Refuses unknown options, missing `fc_psi.source`, or invalid edge overhang before writing anything.",
+    topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "calc sheet", "calc block", "documents.placeCalcBlock", "unbalanced moment", "Table 22.6.5.2", "struct.aci_punching_shear"],
+    signature: "aciPunchingShearBlock(spec: AciPunchingShearCheckSpec): AciPunchingShearBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock({\n      mark: "E-1 (Edge)",\n      column_location: "edge",\n      c1_in: 18,\n      c2_in: 18,\n      d_in: 7.5,\n      fc_psi: { value: 4000, source: "Project structural notes" },\n      vu_kip: 55,\n      mu_kip_ft: 60,\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "E-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelTensionGussetCheck",
+    summary: "Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`. Compression requires sourced nominal brace strength `brace_pn_kip`. Fasteners take the larger demand. Refuses invalid geometry, net area <= 0, and unknown options. Read only.",
+    topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "shear lag", "block shear", "bolt shear", "bolt bearing", "fillet weld", "AISC 360-22", "AISC 360", "Chapter D", "Chapter J", "D2", "J4", "J3", "J2", "struct.steel_tension_gusset", "read only"],
+    signature: "steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult",
+    example: kitExampleSource("steel-tension-gusset"),
+  },
+  {
+    name: "structural.steelTensionGussetBlock",
+    summary: "Validate AISC 360-22 steel tension brace & gusset plate inputs and build flat sheet block options (`template: \"struct.steel_tension_gusset\"`, `title`, `options`) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "calc block", "sheet block", "AISC 360-22", "struct.steel_tension_gusset", "documents.placeCalcBlock"],
+    signature: "steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions",
+    example: kitExampleSource("steel-tension-gusset"),
+  },
+  {
+    name: "structural.aciAnchorBoltCheck",
+    summary: "Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Check status for incomplete seismic or partial-contact cases. Read only.",
+    topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318", "ACI 318-19", "Chapter 17", "17.6", "17.7", "17.8", "17.10.5.4", "concrete breakout", "tension breakout", "shear breakout", "pullout", "side-face blowout", "pryout", "tension-shear interaction", "F1554", "A307", "A193", "grout pad", "struct.anchor_bolt_aci318", "base plate", "read only"],
+    signature: "aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult",
+    example: kitExampleSource("aci-anchor-bolt"),
+  },
+  {
+    name: "structural.aciAnchorBoltBlock",
+    summary: "Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: \"struct.anchor_bolt_aci318\"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.",
+    topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318-19", "Chapter 17", "calc block", "sheet block", "struct.anchor_bolt_aci318", "documents.placeCalcBlock"],
+    signature: "aciAnchorBoltBlock(spec: AciAnchorBoltBlockSpec): AciAnchorBoltBlockOptions",
+    example: kitExampleSource("aci-anchor-bolt"),
+  },
+  {
+    name: "structural.woodShearWallCheck",
+    summary: "Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`). Supply sourced `sds` for seismic dead load and strength-level `drift_shear_kip` with ASD seismic drift amplification. Sourced Table 4.3A values required; omitted optional capacities/deflection inputs return null with explicit Not checked warnings. Read only.",
+    topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "AWC SDPWS", "Table 4.3A", "Table 4.3.3", "Table 4.3.5.3", "Eq. 4.3-1", "wood structural panel", "hold-down", "sill anchor bolt", "aspect ratio", "deflection", "struct.wood_shear_wall", "lateral", "read only"],
+    signature: "woodShearWallCheck(ctx: ScriptContext, spec: WoodShearWallCheckSpec): WoodShearWallCheckResult",
+    example: kitExampleSource("wood-shear-wall"),
+  },
+  {
+    name: "structural.woodShearWallBlock",
+    summary: "Validate ANSI/AWC SDPWS-2021 Chapter 4 wood shear wall inputs and build flat sheet block options (`template: \"struct.wood_shear_wall\"`, `title`, `options`, chunking `segments_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "calc block", "sheet block", "struct.wood_shear_wall", "documents.placeCalcBlock"],
+    signature: "woodShearWallBlock(spec: WoodShearWallBlockSpec): WoodShearWallBlockOptions",
+    example: kitExampleSource("wood-shear-wall"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -141,6 +253,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "pad footing", "stale", "recheck", "fingerprint", "revision", "manual edit"],
     signature: "padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult",
     example: kitExampleSource("pad-footing-assembly"),
+  },
+  {
+    name: "structural.windVertical",
+    summary: "Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`). Evaluates Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1, internal +/-GCpi cancels), optional roof parapet pressure p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4 with centroid arm h_roof + h_p/2), per-diaphragm tributary band line load w_i (plf) and story force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped per-level tributary width overrides, and the ASCE 7-22 §27.1.5 16 psf minimum wall-load check (`minimumWallShearKip`, `governsMinimum`). Diaphragm maxima may govern under different cases. Use simultaneous loads for reactions. Every wind speed, exposure category and code coefficient requires `{ value, source }`. Read only.",
+    topics: ["structural", "wind", "wind vertical distribution", "wind vertical distribution to diaphragms", "vertical distribution of wind pressures", "wind diaphragm distribution", "diaphragm wind load", "mwfrs", "mwfrs story shear", "wind story shear", "wind overturning moment", "parapet wind load", "parapet", "GCpn", "16 psf minimum", "ASCE 7-22 Ch. 27", "ASCE 7-22 27.1.5", "ASCE 7-22 27.3.4", "struct.wind_vertical", "windVertical"],
+    signature: "windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult",
+    example: kitExampleSource("wind-vertical-distribution"),
+  },
+  {
+    name: "structural.windVerticalBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.wind_vertical\", options }`) for `documents.placeCalcBlock`, encoding sourced ASCE 7-22 Ch. 27 MWFRS wind vertical diaphragm distribution inputs and chunking `levels_json` when needed. Refuses unknown option keys or incomplete sources before placing anything on a sheet.",
+    topics: ["structural", "wind vertical block", "calc block", "sheet block", "live calc sheet", "placeCalcBlock", "struct.wind_vertical", "windVerticalBlock"],
+    signature: "windVerticalBlock(spec: WindVerticalBlockSpec): WindVerticalBlock",
+    example: kitExampleSource("wind-vertical-distribution"),
   },
   {
     name: "structural.frameWall",
@@ -204,7 +330,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "wood", "floor framing", "joist", "header", "trimmer", "girder", "design", "check", "NDS", "bending", "shear", "bearing", "deflection", "struct.wood_floor_member"],
     signature: "designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo",
     example: kitExampleSource("wood-floor-framing"),
-  },  {
+  },
+  {
     name: "structural.frameRoof",
     summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls or beams the rafters bear on (supports, never inferred, with ids distinct from framing keys such as RG1 or R1), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing width and seat height on a listed wall or beam, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, \"rafters\" (a valley rafter up each valley carries the jacks of both roofs) or \"overbuilt\" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a support that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, beam, component and part.",
     topics: ["structural", "wood", "roof framing", "beam support", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "valley", "valley rafter", "intersecting roofs", "cross gable", "dormer", "overbuilt", "rafter tie", "collar tie", "purlin", "gambrel", "mansard", "dutch hip", "dutch gable", "roof break", "curb", "flat top", "sloped floor", "ramp", "trusses", "truss fit", "residential", "derived", "regenerate"],
@@ -3700,6 +3827,37 @@ export interface StructuralLoadCriteriaReadResult {
 export interface StructuralServiceabilityInput {
   readonly beamId?: string;
 }
+export interface DiaphragmCollectorSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+export interface DiaphragmCollectorSegmentSpec {
+  readonly id: string;
+  readonly start_ft: number;
+  readonly end_ft: number;
+}
+export interface DiaphragmCollectorCheckSpec {
+  readonly line_length_ft: number;
+  readonly diaphragm_reaction_kip: DiaphragmCollectorSourcedValue;
+  readonly segments: readonly DiaphragmCollectorSegmentSpec[];
+  readonly sdc?: "A" | "B" | "C" | "D" | "E" | "F";
+  readonly fpx_collector_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_support?: "simple_span" | "cantilever";
+  readonly omega0?: DiaphragmCollectorSourcedValue;
+  readonly load_case?: "seismic" | "wind";
+  readonly collector_capacity_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_span_ft?: number;
+  readonly diaphragm_depth_ft?: number;
+  readonly chord_capacity_kip?: DiaphragmCollectorSourcedValue;
+  readonly load_basis?: "ASD" | "LRFD";
+}
+export interface DiaphragmCollectorBlockSpec extends DiaphragmCollectorCheckSpec {
+  readonly mark?: string;
+}
+export interface DiaphragmCollectorBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export type ServiceabilityLoadCase = "live" | "total" | "dead_plus_live";
 export type ServiceabilityMissingDataState =
   | "unavailable_library"
@@ -3752,6 +3910,100 @@ export interface StructuralServiceabilityReadResult {
   readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
   readonly beams: readonly BeamServiceabilityEvaluation[];
 }
+export type SteelShearTabBasis = "lrfd" | "asd";
+export type SteelShearTabLimitState =
+  | "bolt_shear"
+  | "plate_bearing"
+  | "plate_shear_yielding"
+  | "plate_shear_rupture"
+  | "plate_block_shear"
+  | "weld_shear"
+  | "beam_web_bearing";
+export interface SteelShearTabSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SteelShearTabLimitCheck {
+  readonly limitState: SteelShearTabLimitState;
+  readonly label: string;
+  readonly clause: string;
+  readonly nominalKip: number;
+  readonly phi: number;
+  readonly omega: number;
+  readonly availableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+}
+export interface SteelShearTabWeldResult extends SteelShearTabLimitCheck {
+  readonly limitState: "weld_shear";
+  readonly weldSizeIn: number;
+  readonly effectiveThroatIn: number;
+  readonly fexxKsi: number;
+  readonly baseMetalShearRuptureNominalKip: number;
+  readonly baseMetalShearRuptureAvailableKip: number;
+  readonly minPlateThicknessForWeldIn: number;
+  readonly plateThicknessMeetsWeldBaseMetal: boolean;
+  readonly weldExceedsPlateShearYield: boolean;
+}
+export interface SteelShearTabBeamWebResult extends SteelShearTabLimitCheck {
+  readonly limitState: "beam_web_bearing";
+  readonly webThicknessIn: number;
+  readonly fuKsi: number;
+  readonly edgeBoltNominalKip: number;
+  readonly interiorBoltNominalKip: number;
+  readonly copedEdgeChecked: boolean;
+}
+export interface SteelShearTabCheckSpec {
+  readonly basis?: SteelShearTabBasis;
+  readonly shear_kip: number;
+  readonly bolt_count: number;
+  readonly bolt_diameter_in: number;
+  readonly bolt_fnv_ksi: SteelShearTabSourcedValue;
+  readonly hole_diameter_in?: number;
+  readonly bolt_spacing_in: number;
+  readonly edge_vertical_in: number;
+  readonly edge_horizontal_in: number;
+  readonly eccentricity_in?: number;
+  readonly plate_thickness_in: number;
+  readonly plate_length_in: number;
+  readonly plate_fy_ksi: SteelShearTabSourcedValue;
+  readonly plate_fu_ksi: SteelShearTabSourcedValue;
+  readonly deformation_considered?: boolean;
+  readonly weld_size_in?: number;
+  readonly weld_fexx_ksi?: SteelShearTabSourcedValue;
+  readonly beam_web_thickness_in?: number;
+  readonly beam_fy_ksi?: SteelShearTabSourcedValue;
+  readonly beam_fu_ksi?: SteelShearTabSourcedValue;
+  readonly beam_edge_vertical_in?: number;
+}
+export interface SteelShearTabCheckResult {
+  readonly calc: "struct.steel_shear_tab";
+  readonly boltCoefficient: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE" | "OUTSIDE LIMITS";
+  readonly basis: SteelShearTabBasis;
+  readonly demandKip: number;
+  readonly governingLimitState: SteelShearTabLimitState;
+  readonly governingLimitStateLabel: string;
+  readonly governingAvailableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+  readonly holeDiameterIn: number;
+  readonly plateDuctilityLimitIn: number;
+  readonly plateDuctilityOk: boolean;
+  readonly conventionalEccentricityOk: boolean | null;
+  readonly checks: readonly SteelShearTabLimitCheck[];
+  readonly weldShear: SteelShearTabWeldResult | null;
+  readonly beamWebBearing: SteelShearTabBeamWebResult | null;
+  readonly warnings: readonly string[];
+  readonly calculation: RunResult;
+}
+export interface SteelShearTabBlockSpec extends SteelShearTabCheckSpec {
+  readonly mark?: string;
+}
+export interface SteelShearTabBlock {
+  readonly template: "struct.steel_shear_tab";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export interface EquipmentWeightInput {
   /** Operating mass. Exclude items counted below. */
   readonly base: Measure | null;
@@ -3776,6 +4028,63 @@ export interface EquipmentWeightResult {
   readonly fillMass: Measure | null;
   readonly totalMass: Measure | null;
   readonly gravityForce: Measure | null;
+}
+
+export type LoadCombinationMethod = "LRFD" | "ASD";
+export type LoadCombinationMethodInput = "LRFD" | "ASD" | "both";
+export type LoadCombinationCategory = "basic" | "seismic" | "overstrength";
+export type LoadEffectCaseKey = "D" | "L" | "Lr" | "S" | "R" | "W" | "Eh" | "F" | "H";
+export interface LoadCombinationSourced { readonly value: number; readonly source: string }
+export interface EarthFactorOption { readonly max: number; readonly min: number }
+export interface LoadCombinationLoadsSpec {
+  readonly D?: LoadCombinationSourced; readonly L?: LoadCombinationSourced; readonly Lr?: LoadCombinationSourced;
+  readonly S?: LoadCombinationSourced; readonly R?: LoadCombinationSourced; readonly W?: LoadCombinationSourced;
+  readonly Eh?: LoadCombinationSourced; readonly F?: LoadCombinationSourced; readonly H?: LoadCombinationSourced;
+}
+export interface LoadCombinationEnvelopeSpec {
+  readonly method?: LoadCombinationMethodInput;
+  readonly unit: string;
+  readonly loads: LoadCombinationLoadsSpec;
+  readonly reversibleWind?: boolean;
+  readonly liveFactorInCompanion?: 0.5 | 1;
+  readonly snowFactorInSeismic?: 0.15 | 0.2 | 0.5 | 0.7;
+  readonly sds?: LoadCombinationSourced;
+  readonly rho?: LoadCombinationSourced;
+  readonly omega0?: LoadCombinationSourced;
+  readonly earthFactor?: EarthFactorOption;
+}
+export interface LoadCombinationTerm {
+  readonly loadCase: LoadEffectCaseKey; readonly factor: number; readonly unfactored: number; readonly contribution: number;
+}
+export interface EvaluatedLoadCombination {
+  readonly id: string; readonly clause: string; readonly method: LoadCombinationMethod;
+  readonly category: LoadCombinationCategory; readonly label: string; readonly equation: string;
+  readonly value: number; readonly terms: readonly LoadCombinationTerm[];
+}
+export interface LoadCombinationEnvelopeExtreme {
+  readonly id: string; readonly clause: string; readonly label: string; readonly equation: string; readonly value: number;
+}
+export interface LoadCombinationEnvelope {
+  readonly governingMax: LoadCombinationEnvelopeExtreme; readonly governingMin: LoadCombinationEnvelopeExtreme;
+  readonly hasReversal: boolean; readonly governingAbsMax: number;
+}
+export interface LoadCombinationMethodResult {
+  readonly method: LoadCombinationMethod; readonly combinations: readonly EvaluatedLoadCombination[];
+  readonly envelope: LoadCombinationEnvelope; readonly overstrengthEnvelope: LoadCombinationEnvelope | null;
+}
+export interface LoadCombinationEnvelopeResult {
+  readonly calc: "struct.load_combinations"; readonly unit: string; readonly method: LoadCombinationMethodInput;
+  readonly activeCases: readonly LoadEffectCaseKey[]; readonly reversibleWind: boolean;
+  readonly liveFactorInCompanion: 0.5 | 1; readonly snowFactorInSeismicLrfd: 0.15 | 0.2 | 0.5 | 0.7;
+  readonly snowFactorInSeismicAsd: number; readonly sds: number | null; readonly evIncluded: boolean;
+  readonly rho: number | null; readonly rhoDefaulted: boolean; readonly omega0: number | null;
+  readonly lrfd: LoadCombinationMethodResult | null; readonly asd: LoadCombinationMethodResult | null;
+  readonly combinations: readonly EvaluatedLoadCombination[]; readonly warnings: readonly string[];
+}
+export interface LoadCombinationsBlockSpec extends LoadCombinationEnvelopeSpec { readonly mark?: string }
+export interface LoadCombinationsBlock {
+  readonly template: "struct.load_combinations";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 
 export interface StructuralSimpleBeamFromCriteriaResult {
@@ -3914,6 +4223,451 @@ export interface SeismicDriftBlockOptions {
   readonly title: string;
   readonly options: Readonly<Record<string, string | number>>;
 }
+export type BoltGrade = "A325-N" | "A325-X" | "A490-N" | "A490-X";
+export type LimitStateCheckStatus = "checked" | "not_checked" | "not_applicable";
+export type ShearLagBasis = "override" | "table_d3_1_case_1" | "table_d3_1_case_2" | "table_d3_1_case_4";
+export type GussetBucklingRegime = "not_checked" | "yielding_j4_4a" | "inelastic_buckling_e3_2" | "elastic_buckling_e3_3";
+export interface SteelTensionGussetSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SteelTensionGussetCheckSpec {
+  readonly connection_type: "bolted" | "welded";
+  readonly tu_kip: number;
+  readonly pu_comp_kip?: number;
+  readonly brace_pn_kip?: SteelTensionGussetSourcedInput;
+  readonly ag_in2: number;
+  readonly t_brace_in: number;
+  readonly x_bar_in: number;
+  readonly fy_brace_ksi: number;
+  readonly fu_brace_ksi: number;
+  readonly length_ft?: number;
+  readonly r_min_in?: number;
+  readonly u_override?: SteelTensionGussetSourcedInput;
+  readonly u_bs?: 1 | 0.5;
+  readonly brace_block_shear_mode?: "symmetric_two_plane" | "single_edge_plane";
+  readonly t_gusset_in: number;
+  readonly fy_gusset_ksi: number;
+  readonly fu_gusset_ksi: number;
+  readonly gusset_max_width_in?: number;
+  readonly gusset_le_in?: number;
+  readonly gusset_lv_in?: number;
+  readonly whitmore_buckling_length_in?: number;
+  readonly thornton_l1_in?: number;
+  readonly thornton_l2_in?: number;
+  readonly thornton_l3_in?: number;
+  readonly k_gusset?: number;
+  readonly d_bolt_in?: number;
+  readonly d_hole_in?: number;
+  readonly bolt_grade?: BoltGrade;
+  readonly fnv_ksi?: number;
+  readonly n_shear_planes?: 1 | 2;
+  readonly n_rows?: number;
+  readonly n_lines?: number;
+  readonly s_in?: number;
+  readonly g_in?: number;
+  readonly le_in?: number;
+  readonly lv_in?: number;
+  readonly weld_size_in?: number;
+  readonly fexx_ksi?: number;
+  readonly weld_length_in?: number;
+  readonly n_weld_lines?: number;
+  readonly weld_width_in?: number;
+  readonly weld_sides?: 1 | 2;
+}
+export interface TensionGussetCheckRow {
+  readonly id: string;
+  readonly label: string;
+  readonly clause: string;
+  readonly phi: number | null;
+  readonly rnKip: number | null;
+  readonly phiRnKip: number | null;
+  readonly demandKip: number | null;
+  readonly dcr: number | null;
+  readonly status: LimitStateCheckStatus;
+  readonly passes: boolean | null;
+}
+export interface SteelTensionGussetResult {
+  readonly connectionType: "bolted" | "welded";
+  readonly tuKip: number;
+  readonly puCompKip: number;
+  readonly connectionLengthIn: number;
+  readonly slendernessRatio: number | null;
+  readonly slendernessOk: boolean | null;
+  readonly braceAgIn2: number;
+  readonly braceAnIn2: number;
+  readonly shearLagU: number;
+  readonly shearLagBasis: ShearLagBasis;
+  readonly braceAeIn2: number;
+  readonly dHoleIn: number | null;
+  readonly dHoleEffIn: number | null;
+  readonly fnvKsi: number | null;
+  readonly totalBolts: number | null;
+  readonly totalWeldLengthIn: number | null;
+  readonly gussetWeldShearPlanes: number | null;
+  readonly whitmoreOuterWidthIn: number;
+  readonly whitmoreWidthRawIn: number;
+  readonly whitmoreWidthIn: number;
+  readonly whitmoreTruncated: boolean;
+  readonly gussetAgwIn2: number;
+  readonly gussetAnwIn2: number;
+  readonly thorntonLengthIn: number | null;
+  readonly kGusset: number | null;
+  readonly gussetRgIn: number | null;
+  readonly gussetKlOverR: number | null;
+  readonly gussetFeKsi: number | null;
+  readonly gussetFcrKsi: number | null;
+  readonly gussetBucklingRegime: GussetBucklingRegime;
+  readonly braceYieldPhiPnKip: number;
+  readonly braceRupturePhiPnKip: number;
+  readonly braceBlockShearPhiRnKip: number;
+  readonly fastenerGoverningPhiRnKip: number;
+  readonly boltShearPhiRnKip: number | null;
+  readonly braceBearingPhiRnKip: number | null;
+  readonly gussetBearingPhiRnKip: number | null;
+  readonly boltGroupCombinedPhiRnKip: number | null;
+  readonly filletWeldPhiRnKip: number | null;
+  readonly braceBaseMetalPhiRnKip: number | null;
+  readonly gussetBaseMetalPhiRnKip: number | null;
+  readonly gussetWhitmoreYieldPhiRnKip: number;
+  readonly gussetWhitmoreRupturePhiRnKip: number;
+  readonly gussetBlockShearPhiRnKip: number | null;
+  readonly gussetCompPhiPnKip: number | null;
+  readonly governingCheckId: string;
+  readonly governingCheckLabel: string;
+  readonly governingPhiRnKip: number;
+  readonly governingDcr: number;
+  readonly passes: boolean;
+  readonly checks: readonly TensionGussetCheckRow[];
+}
+export interface SteelTensionGussetCheckResult {
+  readonly calc: "struct.steel_tension_gusset";
+  readonly passes: boolean;
+  readonly governingLimitState: string;
+  readonly governingDcr: number;
+  readonly detail: SteelTensionGussetResult;
+  readonly calculation: RunResult;
+}
+export interface SteelTensionGussetBlockSpec extends SteelTensionGussetCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SteelTensionGussetBlockOptions {
+  readonly template: "struct.steel_tension_gusset";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type AnchorSteelGrade = "F1554-36" | "F1554-55" | "F1554-105" | "A307" | "A193-B7";
+export type SupplementaryReinforcementCondition = "A" | "B";
+export type EdgeReinforcementType = "none" | "bar4_plus" | "bar4_stirrups_4in";
+export type TensionLimitState = "steel_tension" | "concrete_breakout_tension" | "concrete_pullout" | "side_face_blowout";
+export type ShearLimitState = "steel_shear" | "concrete_breakout_shear" | "concrete_pryout";
+export type SideFaceBlowoutStatus = "applicable" | "not_applicable";
+export interface AciAnchorBoltCheckSpec {
+  readonly steel_grade?: AnchorSteelGrade;
+  readonly d_a_in: number;
+  readonly a_se_n_in2?: number;
+  readonly a_se_v_in2?: number;
+  readonly a_brg_in2?: number;
+  readonly f_uta_ksi?: number;
+  readonly f_ya_ksi?: number;
+  readonly ductile?: boolean;
+  readonly fc_psi: number;
+  readonly lambda_a?: number;
+  readonly cracked?: boolean;
+  readonly condition?: SupplementaryReinforcementCondition;
+  readonly edge_reinforcement?: EdgeReinforcementType;
+  readonly nx?: number;
+  readonly ny?: number;
+  readonly sx_in?: number;
+  readonly sy_in?: number;
+  readonly n_shear?: number;
+  readonly h_ef_in: number;
+  readonly h_a_in: number;
+  readonly c_a1_in: number;
+  readonly c_a2_in: number;
+  readonly c_a1_neg_in?: number;
+  readonly c_a2_neg_in?: number;
+  readonly e_nx_in?: number;
+  readonly e_ny_in?: number;
+  readonly e_vy_in?: number;
+  readonly grout_pad?: boolean;
+  readonly seismic?: boolean;
+  readonly n_ua_kip?: number;
+  readonly v_ua_kip?: number;
+}
+export interface AciAnchorBoltResult {
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE";
+  readonly peakTensionKip: number;
+  readonly peakFactor: number;
+  readonly partialContact: boolean;
+  readonly anchorCount: number;
+  readonly nx: number;
+  readonly ny: number;
+  readonly nShear: number;
+  readonly daIn: number;
+  readonly steelGrade: AnchorSteelGrade | null;
+  readonly ductile: boolean;
+  readonly fYaKsi: number;
+  readonly fUtaInputKsi: number;
+  readonly fUtaEffKsi: number;
+  readonly fUtaCapped: boolean;
+  readonly aSeNIn2: number;
+  readonly aSeNSource: "explicit" | "asme_unc_default";
+  readonly aSeVIn2: number;
+  readonly aBrgIn2: number;
+  readonly aBrgSource: "explicit" | "asme_heavy_hex_default";
+  readonly fcPsi: number;
+  readonly fcEffPsi: number;
+  readonly sqrtFcEffPsi: number;
+  readonly fcCapped: boolean;
+  readonly lambdaA: number;
+  readonly cracked: boolean;
+  readonly condition: SupplementaryReinforcementCondition;
+  readonly seismic: boolean;
+  readonly seismicConcreteFactor: number;
+  readonly groutPad: boolean;
+  readonly hEfIn: number;
+  readonly hEfEffIn: number;
+  readonly narrowHefReduced: boolean;
+  readonly hAIn: number;
+  readonly cA1In: number;
+  readonly cA2In: number;
+  readonly cA1NegIn: number | null;
+  readonly cA2NegIn: number | null;
+  readonly cA1ShearEffIn: number;
+  readonly narrowShearReduced: boolean;
+  readonly nSaSingleKip: number;
+  readonly nSaGroupKip: number;
+  readonly phiSteelTension: number;
+  readonly phiNSaKip: number;
+  readonly aNcoIn2: number;
+  readonly aNcIn2: number;
+  readonly nBKip: number;
+  readonly deepEmbedmentEqUsed: boolean;
+  readonly psiEcN: number;
+  readonly psiEdN: number;
+  readonly psiCN: number;
+  readonly psiCpN: number;
+  readonly nCbgKip: number;
+  readonly phiBreakoutTension: number;
+  readonly phiNCbgKip: number;
+  readonly nPSingleKip: number;
+  readonly psiCP: number;
+  readonly nPnGroupKip: number;
+  readonly phiPullout: number;
+  readonly phiNPnKip: number;
+  readonly sideFaceBlowoutStatus: SideFaceBlowoutStatus;
+  readonly nSbgKip: number | null;
+  readonly phiSideFace: number;
+  readonly phiNSbgKip: number | null;
+  readonly phiNNKip: number;
+  readonly governingTensionMode: TensionLimitState;
+  readonly nUaKip: number;
+  readonly tensionUtilization: number;
+  readonly vSaSingleKip: number;
+  readonly vSaGroupKip: number;
+  readonly phiSteelShear: number;
+  readonly phiVSaKip: number;
+  readonly lEIn: number;
+  readonly aVcoIn2: number;
+  readonly aVcIn2: number;
+  readonly vBKip: number;
+  readonly psiEcV: number;
+  readonly psiEdV: number;
+  readonly psiCV: number;
+  readonly psiHV: number;
+  readonly vCbgKip: number;
+  readonly phiBreakoutShear: number;
+  readonly phiVCbgKip: number;
+  readonly kCp: number;
+  readonly nCpgKip: number;
+  readonly vCpgKip: number;
+  readonly phiPryout: number;
+  readonly phiVCpgKip: number;
+  readonly phiVNKip: number;
+  readonly governingShearMode: ShearLimitState;
+  readonly vUaKip: number;
+  readonly shearUtilization: number;
+  readonly interactionApplies: boolean;
+  readonly trilinearSum: number;
+  readonly trilinearUtilization: number;
+  readonly power53Value: number;
+  readonly power53Pass: boolean;
+  readonly overallUtilization: number;
+  readonly passes: boolean;
+}
+export interface AciAnchorBoltCheckResult {
+  readonly status: AciAnchorBoltResult["status"];
+  readonly calc: "struct.anchor_bolt_aci318";
+  readonly passes: boolean;
+  readonly overallUtilization: number;
+  readonly governingTensionMode: TensionLimitState;
+  readonly governingShearMode: ShearLimitState;
+  readonly detail: AciAnchorBoltResult;
+  readonly calculation: RunResult;
+}
+export interface AciAnchorBoltBlockSpec extends AciAnchorBoltCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface AciAnchorBoltBlockOptions {
+  readonly template: "struct.anchor_bolt_aci318";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type WoodShearWallBasis = "ASD" | "LRFD";
+export type WoodShearWallLoadType = "seismic" | "wind";
+export type WoodShearWallPanelGrade = "structural_i" | "sheathing";
+export type WoodShearWallNailSize = "6d_common" | "8d_common" | "10d_common";
+export type WoodShearWallHoldDownFace = "inside" | "outside" | "centered";
+export type WoodShearWallAspectMethod = "sdpws_4_3_3_2" | "two_b_over_h";
+export interface WoodShearWallSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface WoodShearWallSegmentSpec {
+  readonly id: string;
+  readonly length_ft: number;
+  readonly height_ft: number;
+  readonly hold_down_arm_ft?: number;
+  readonly dead_load_plf?: number;
+  readonly m_top_kip_ft?: number;
+  readonly chord_area_in2?: number;
+  readonly chord_e_psi?: number;
+  readonly delta_a_in?: number;
+  readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
+}
+export interface WoodShearWallCheckSpec {
+  readonly basis: WoodShearWallBasis;
+  readonly load_type: WoodShearWallLoadType;
+  readonly panel_grade: WoodShearWallPanelGrade;
+  readonly panel_thickness_in: number;
+  readonly nail_size: WoodShearWallNailSize;
+  readonly edge_nail_spacing_in: number;
+  readonly field_nail_spacing_in?: number;
+  readonly stud_spacing_in?: number;
+  readonly blocked?: boolean;
+  readonly sheathing_sides?: 1 | 2;
+  readonly hold_down_face?: WoodShearWallHoldDownFace;
+  readonly specific_gravity: WoodShearWallSourcedInput;
+  readonly nominal_unit_shear_plf: WoodShearWallSourcedInput;
+  readonly apparent_shear_stiffness_kips_in?: WoodShearWallSourcedInput;
+  readonly v_demand_kip: number;
+  readonly sds?: WoodShearWallSourcedInput;
+  readonly drift_shear_kip?: WoodShearWallSourcedInput;
+  readonly dead_load_factor?: WoodShearWallSourcedInput;
+  readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
+  readonly anchor_bolt_capacity_kip?: WoodShearWallSourcedInput;
+  readonly chord_area_in2?: number;
+  readonly chord_e_psi?: number;
+  readonly delta_a_in?: number;
+  readonly cd?: WoodShearWallSourcedInput;
+  readonly ie?: WoodShearWallSourcedInput;
+  readonly allowable_drift_ratio?: WoodShearWallSourcedInput;
+  readonly aspect_ratio_method?: WoodShearWallAspectMethod;
+  readonly segments: readonly WoodShearWallSegmentSpec[];
+}
+export interface WoodShearWallSegmentResult {
+  readonly index: number;
+  readonly id: string;
+  readonly lengthFt: number;
+  readonly heightFt: number;
+  readonly aspectRatio: number;
+  readonly maxAspectRatio: number;
+  readonly aspectRatioPass: boolean;
+  readonly aspectFactor: number | null;
+  readonly aspectFactorSection: string | null;
+  readonly effectiveLengthFt: number;
+  readonly designCapacityPlf: number | null;
+  readonly shearKip: number | null;
+  readonly unitShearPlf: number | null;
+  readonly shearUtilization: number | null;
+  readonly shearPass: boolean;
+  readonly overturningMomentKipFt: number | null;
+  readonly resistingMomentKipFt: number | null;
+  readonly holdDownArmFt: number;
+  readonly holdDownArmAssumedFull: boolean;
+  readonly holdDownTensionKip: number | null;
+  readonly chordCompressionKip: number | null;
+  readonly holdDownUtilization: number | null;
+  readonly holdDownPass: boolean | null;
+  readonly requiredAnchorSpacingIn: number | null;
+  readonly requiredAnchorCount: number | null;
+  readonly deflectionBendIn: number | null;
+  readonly deflectionShearIn: number | null;
+  readonly deflectionAnchIn: number | null;
+  readonly deflectionTotalIn: number | null;
+  readonly designDeflectionIn: number | null;
+  readonly driftRatio: number | null;
+  readonly allowableDriftIn: number | null;
+  readonly driftUtilization: number | null;
+  readonly driftPass: boolean | null;
+  readonly deflectionMissing: readonly string[];
+}
+export interface WoodShearWallResult {
+  readonly basis: WoodShearWallBasis;
+  readonly loadType: WoodShearWallLoadType;
+  readonly panelGrade: WoodShearWallPanelGrade;
+  readonly panelThicknessIn: number;
+  readonly nailSize: WoodShearWallNailSize;
+  readonly edgeNailSpacingIn: number;
+  readonly fieldNailSpacingIn: number;
+  readonly studSpacingIn: number;
+  readonly blocked: boolean;
+  readonly sheathingSides: 1 | 2;
+  readonly specificGravity: number;
+  readonly cgFactor: number;
+  readonly tenDFactor: number;
+  readonly cubFactor: number;
+  readonly designFactorValue: number;
+  readonly designFactorLabel: string;
+  readonly maxAspectRatio: number;
+  readonly aspectRatioMethod: WoodShearWallAspectMethod;
+  readonly nominalUnitShearPlf: number;
+  readonly adjustedNominalPlf: number;
+  readonly baseDesignCapacityPlf: number;
+  readonly totalGaKipsIn: number | null;
+  readonly deadLoadFactor: number;
+  readonly deadLoadFactorDefaulted: boolean;
+  readonly chordCompDeadFactor: number;
+  readonly driftAmplificationFactor: number;
+  readonly totalLengthFt: number;
+  readonly totalEffectiveLengthFt: number;
+  readonly vDemandKip: number;
+  readonly maxShearUtilization: number | null;
+  readonly maxHoldDownTensionKip: number | null;
+  readonly maxHoldDownUtilization: number | null;
+  readonly maxChordCompressionKip: number | null;
+  readonly maxDesignDeflectionIn: number | null;
+  readonly maxDriftRatio: number | null;
+  readonly maxDriftUtilization: number | null;
+  readonly aspectRatioPasses: boolean;
+  readonly shearPasses: boolean;
+  readonly holdDownPasses: boolean | null;
+  readonly driftPasses: boolean | null;
+  readonly passes: boolean;
+  readonly segments: readonly WoodShearWallSegmentResult[];
+}
+export interface WoodShearWallCheckResult {
+  readonly calc: "struct.wood_shear_wall";
+  readonly passes: boolean;
+  readonly aspectRatioPasses: boolean;
+  readonly shearPasses: boolean;
+  readonly holdDownPasses: boolean | null;
+  readonly driftPasses: boolean | null;
+  readonly detail: WoodShearWallResult;
+  readonly calculation: RunResult;
+}
+export interface WoodShearWallBlockSpec extends WoodShearWallCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface WoodShearWallBlockOptions {
+  readonly template: "struct.wood_shear_wall";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
 /** The \`struct.pad_footing_assembly\` input. imperial: plan sizes and depths in ft, other lengths in., forces kip, moments kip·ft, soil psf, f'c and fy psi, steel ksi, unit weights pcf. si: m, mm, kN, kN·m, kPa, MPa, kN/m³. In auto mode a value given is a lock. */
@@ -3949,6 +4703,161 @@ export interface PadFootingAssemblyDetail {
   readonly governingStrengthSet: string | null; readonly iterations: number; readonly designLog: readonly string[]; readonly notes: readonly string[];
   readonly reactions: readonly { readonly id: string; readonly label: string; readonly level: string; readonly compression: number; readonly uplift: number; readonly vx: number; readonly vy: number; readonly mx: number; readonly my: number; readonly torsion: number }[];
   readonly input: PadFootingAssemblyInputSpec;
+}
+export type SteelBasePlateBasis = "lrfd" | "asd";
+export type SteelBasePlateRegime = "concentric" | "small_moment" | "large_moment";
+export interface SteelBasePlateSourced { readonly value: number; readonly source: string }
+export interface SteelBasePlateInput {
+  readonly basis?: SteelBasePlateBasis;
+  readonly section?: string;
+  readonly column_d_in?: number;
+  readonly column_bf_in?: number;
+  readonly plate_n_in: number;
+  readonly plate_b_in: number;
+  readonly plate_thickness_in: number;
+  readonly plate_fy_ksi: SteelBasePlateSourced;
+  readonly concrete_fc_ksi: SteelBasePlateSourced;
+  readonly support_area_a2_in2?: number;
+  readonly axial_kip: number;
+  readonly moment_kip_ft?: number;
+  readonly anchor_edge_distance_in?: number;
+  readonly anchor_group_available_kip?: SteelBasePlateSourced;
+}
+export interface SteelBasePlateResult {
+  readonly basis: SteelBasePlateBasis;
+  readonly regime: SteelBasePlateRegime;
+  readonly status: "pass" | "fail" | "incomplete";
+  readonly columnSection: string | null;
+  readonly columnSource: "catalog" | "explicit";
+  readonly columnDIn: number;
+  readonly columnBfIn: number;
+  readonly plateNIn: number;
+  readonly plateBIn: number;
+  readonly plateThicknessIn: number;
+  readonly plateAreaA1In2: number;
+  readonly supportAreaA2In2: number;
+  readonly supportAreaDefaulted: boolean;
+  readonly confinementFactor: number;
+  readonly confinementCapped: boolean;
+  readonly nominalBearingKip: number;
+  readonly availableBearingKip: number;
+  readonly maxBearingStressKsi: number;
+  readonly maxBearingLineForceKipIn: number;
+  readonly axialKip: number;
+  readonly momentKipFt: number;
+  readonly eccentricityIn: number;
+  readonly criticalEccentricityIn: number;
+  readonly bearingLengthYIn: number;
+  readonly actualBearingStressKsi: number;
+  readonly bearingUtilization: number;
+  readonly bearingPasses: boolean;
+  readonly cantileverMIn: number;
+  readonly cantileverNIn: number;
+  readonly cantileverNPrimeIn: number | null;
+  readonly xFactor: number | null;
+  readonly lambda: number | null;
+  readonly lambdaNPrimeIn: number | null;
+  readonly governingCantileverLIn: number | null;
+  readonly anchorEdgeDistanceIn: number | null;
+  readonly anchorCenterlineDistanceFIn: number | null;
+  readonly anchorCantileverXIn: number | null;
+  readonly anchorTensionKip: number;
+  readonly requiredThicknessBearingIn: number;
+  readonly requiredThicknessTensionIn: number;
+  readonly requiredThicknessIn: number;
+  readonly plateThicknessUtilization: number;
+  readonly plateThicknessPasses: boolean;
+  readonly anchorUtilization: number | null;
+  readonly governingCheck: "concrete_bearing" | "plate_thickness" | "anchor_group";
+  readonly governingUtilization: number;
+}
+export interface SteelBasePlateCheckResult {
+  readonly calc: "struct.steel_base_plate";
+  readonly status: "pass" | "fail" | "incomplete";
+  readonly regime: SteelBasePlateRegime;
+  readonly detail: SteelBasePlateResult;
+  readonly calculation: RunResult;
+}
+export interface SteelBasePlateBlockSpec extends SteelBasePlateInput {
+  readonly mark?: string;
+}
+export interface SteelBasePlateBlock {
+  readonly template: "struct.steel_base_plate";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type AciPunchingColumnLocation = "interior" | "edge" | "corner";
+export type AciPunchingVcEquation = "a" | "b" | "c";
+export interface AciPunchingShearCheckSpec {
+  readonly mark?: string;
+  readonly column_location: AciPunchingColumnLocation;
+  readonly c1_in: number;
+  readonly c2_in: number;
+  readonly d_in: number;
+  readonly edge_offset_in?: number;
+  readonly fc_psi: { readonly value: number; readonly source: string };
+  readonly lambda?: number;
+  readonly vu_kip: number;
+  readonly mu_kip_ft?: number;
+  readonly is_isolated_footing?: boolean;
+}
+export interface AciPunchingShearResult {
+  readonly missingMoment: boolean;
+  readonly minimumSlabSteelTriggered: boolean | null;
+  readonly mark: string;
+  readonly columnLocation: AciPunchingColumnLocation;
+  readonly c1In: number;
+  readonly c2In: number;
+  readonly dIn: number;
+  readonly edgeOffsetIn: number;
+  readonly fcPsi: number;
+  readonly fcSource: string;
+  readonly sqrtFcRawPsi: number;
+  readonly sqrtFcEffectivePsi: number;
+  readonly sqrtFcCapped: boolean;
+  readonly lambda: number;
+  readonly lambdaS: number;
+  readonly sizeEffectApplied: boolean;
+  readonly b1In: number;
+  readonly b2In: number;
+  readonly b0In: number;
+  readonly criticalAreaIn2: number;
+  readonly alphaS: 40 | 30 | 20;
+  readonly beta: number;
+  readonly vcEqAPsi: number;
+  readonly vcEqBPsi: number;
+  readonly vcEqCPsi: number;
+  readonly vcPsi: number;
+  readonly governingVcEquation: AciPunchingVcEquation;
+  readonly phi: number;
+  readonly phiVcPsi: number;
+  readonly phiVcKip: number;
+  readonly vuKip: number;
+  readonly muKipFt: number;
+  readonly momentApplied: boolean;
+  readonly gammaV: number;
+  readonly jcIn4: number;
+  readonly cAbIn: number;
+  readonly cCdIn: number;
+  readonly vuDirectPsi: number;
+  readonly vuMomentAbPsi: number;
+  readonly vuMomentCdPsi: number;
+  readonly vuMaxPsi: number;
+  readonly vuMinPsi: number;
+  readonly vuGoverningPsi: number;
+  readonly freeEdgeReversalGoverns: boolean;
+  readonly utilization: number;
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
+}
+export interface AciPunchingShearCheckResult {
+  readonly calc: "struct.aci_punching_shear";
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
+  readonly utilization: number;
+  readonly detail: AciPunchingShearResult;
+  readonly calculation: RunResult;
+}
+export interface AciPunchingShearBlock {
+  readonly template: "struct.aci_punching_shear";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 export interface PadFootingAssemblyResult { readonly calc: "struct.pad_footing_assembly"; readonly status: PadFootingStatus; readonly detail: PadFootingAssemblyDetail; readonly calculation: RunResult }
 export type RcBeamBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
@@ -4071,6 +4980,474 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export interface SteelMomentConnectionWShape {
+  readonly id: string; readonly d: number; readonly bf: number; readonly tw: number; readonly tf: number; readonly kdes: number; readonly A: number; readonly Ix: number; readonly Sx: number; readonly Zx: number;
+}
+export interface SteelMomentConnectionSpec {
+  readonly catalogue?: unknown; readonly continuity_clip_in?: number;
+  readonly mark?: string; readonly beam_section: string; readonly column_section: string;
+  readonly fy_beam_ksi?: number; readonly fy_column_ksi?: number; readonly e_ksi?: number;
+  readonly column_location?: "interior" | "exterior"; readonly beam_side?: "one_sided" | "two_sided";
+  readonly at_column_top?: boolean; readonly distance_to_end_in?: number; readonly story_height_ft: number;
+  readonly pu_column_kip?: number; readonly mu_kip_ft?: number; readonly mu2_kip_ft?: number;
+  readonly use_beam_plastic_moment?: boolean; readonly ry?: number;
+  readonly weld_leg_in?: number; readonly bearing_length_in?: number; readonly panel_zone_inelastic?: boolean;
+  readonly continuity_plate_thickness_in?: number; readonly continuity_plate_fy_ksi?: number;
+  readonly doubler_plate_thickness_in?: number; readonly doubler_plate_fy_ksi?: number;
+}
+export interface MomentConnectionLimitCheck {
+  readonly id: "j10_1" | "j10_2" | "j10_3" | "j10_5" | "j10_6"; readonly name: string; readonly clause: string; readonly equation: string;
+  readonly phi: number; readonly applicable: boolean; readonly endReduced: boolean;
+  readonly demandKip: number; readonly nominalRnKip: number; readonly phiRnKip: number; readonly bareDcr: number; readonly barePass: boolean;
+  readonly effectivePhiRnKip: number; readonly effectiveDcr: number; readonly effectivePass: boolean;
+  readonly status: "PASS" | "FAIL" | "N/A"; readonly note: string;
+}
+export interface ContinuityPlateSummary {
+  readonly contactWidthIn: number;
+  readonly required: boolean; readonly tensionRequired: boolean; readonly compressionRequired: boolean;
+  readonly governingDeficitKip: number; readonly fyKsi: number; readonly widthPerSideIn: number; readonly requiredAreaIn2: number;
+  readonly slendernessLimit: number; readonly minThicknessIn: number; readonly providedThicknessIn: number | null;
+  readonly providedWidthToThickness: number | null; readonly slendernessOk: boolean | null; readonly minThicknessOk: boolean | null;
+  readonly addedCapacityKip: number; readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
+}
+export interface DoublerPlateSummary {
+  readonly shearBucklingFactor: number;
+  readonly required: boolean; readonly deficitKip: number; readonly fyKsi: number; readonly axialFactor: number;
+  readonly minThicknessIn: number; readonly providedThicknessIn: number | null; readonly addedCapacityKip: number;
+  readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
+}
+export interface SteelMomentConnectionResult {
+  readonly beam: SteelMomentConnectionWShape; readonly column: SteelMomentConnectionWShape;
+  readonly columnLocation: "interior" | "exterior"; readonly beamSide: "one_sided" | "two_sided";
+  readonly atColumnTop: boolean; readonly distanceToEndIn: number | null; readonly bearingLengthIn: number; readonly clearWebHeightHcIn: number;
+  readonly fyBeamKsi: number; readonly fyColumnKsi: number; readonly eKsi: number; readonly storyHeightFt: number;
+  readonly puColumnKip: number; readonly columnPyKip: number; readonly axialRatioPrOverPc: number;
+  readonly momentBasis: string; readonly mu1KipFt: number; readonly mu2KipFt: number; readonly beamPhiMpKipFt: number; readonly beamFlexuralDcr: number;
+  readonly flangeForce1Kip: number; readonly flangeForce2Kip: number; readonly flangeForceKip: number;
+  readonly columnShearKip: number; readonly panelZoneShearKip: number; readonly panelZoneInelastic: boolean;
+  readonly checks: { readonly j10_1: MomentConnectionLimitCheck; readonly j10_2: MomentConnectionLimitCheck; readonly j10_3: MomentConnectionLimitCheck; readonly j10_5: MomentConnectionLimitCheck; readonly j10_6: MomentConnectionLimitCheck };
+  readonly continuityPlate: ContinuityPlateSummary; readonly doublerPlate: DoublerPlateSummary;
+  readonly governingDcr: number; readonly governingLimitState: string; readonly overallStatus: "PASS" | "FAIL";
+}
+export interface SteelMomentConnectionCheckResult {
+  readonly calc: "struct.steel_moment_connection"; readonly status: "PASS" | "FAIL";
+  readonly governingDcr: number; readonly governingLimitState: string;
+  readonly continuityPlateRequired: boolean; readonly minContinuityPlateThicknessIn: number;
+  readonly doublerPlateRequired: boolean; readonly minDoublerPlateThicknessIn: number;
+  readonly detail: SteelMomentConnectionResult; readonly calculation: RunResult;
+}
+export type SnowRiskCategory = "I" | "II" | "III" | "IV";
+export type SnowTerrainCategory = "B" | "C" | "D" | "above_treeline" | "alaska_treeless";
+export type SnowRoofExposure = "fully_exposed" | "partially_exposed" | "sheltered";
+export type SnowThermalCondition = "heated" | "just_above_freezing" | "unheated" | "freezer" | "continuously_heated_greenhouse";
+export type SnowRoofGeometry = "flat" | "gable" | "shed";
+export type SnowSurfaceType = "unobstructed_slippery" | "all_other";
+export type SnowGoverningCase = "balanced" | "minimum_low_slope" | "balanced_plus_rain_on_snow" | "unbalanced_gable_leeward" | "step_drift_peak";
+export type SnowCapacityStatus = "pass" | "fail" | "not_checked";
+export interface SnowLoadsSourcedValue { readonly value: number; readonly source: string }
+export interface Asce7SnowLoadsSpec {
+  readonly mark?: string; readonly pg_psf: SnowLoadsSourcedValue; readonly risk_category: SnowRiskCategory;
+  readonly terrain_category: SnowTerrainCategory; readonly roof_exposure: SnowRoofExposure; readonly thermal_condition: SnowThermalCondition;
+  readonly heated_ct?: SnowLoadsSourcedValue;
+  readonly roof_geometry?: SnowRoofGeometry; readonly roof_slope_deg?: number; readonly roof_pitch_in_per_ft?: number;
+  readonly surface_type?: SnowSurfaceType; readonly warm_slippery_qualified?: boolean; readonly eave_to_ridge_ft?: number;
+  readonly simple_prismatic_members?: boolean; readonly winter_wind_parameter_w2?: SnowLoadsSourcedValue;
+  readonly step_height_ft?: number; readonly upper_roof_fetch_ft?: number; readonly lower_roof_fetch_ft?: number;
+  readonly provided_capacity_psf?: SnowLoadsSourcedValue;
+}
+export interface SnowUnbalancedGableResult {
+  readonly applicable: boolean; readonly checked: boolean; readonly mode: "narrow_prismatic" | "standard" | "not_applicable" | "not_checked";
+  readonly windwardPsf: number | null; readonly leewardSurchargePsf: number | null; readonly leewardPeakPsf: number | null;
+  readonly surchargeWidthFt: number | null; readonly hdGableFt: number | null; readonly slopeRatioS: number | null;
+}
+export interface SnowStepDriftResult {
+  readonly evaluated: boolean; readonly applicable: boolean; readonly skipReason: string | null;
+  readonly stepHeightFt: number | null; readonly clearHeightHcFt: number | null; readonly hcOverHb: number | null;
+  readonly hdLeeRawFt: number | null; readonly hdWindRawFt: number | null; readonly hdLeeClippedFt: number | null; readonly hdWindClippedFt: number | null;
+  readonly pdLeePsf: number | null; readonly pdWindPsf: number | null; readonly governingDirection: "leeward" | "windward" | null;
+  readonly hdUnclippedFt: number | null; readonly hdFt: number | null; readonly clippedByHc: boolean;
+  readonly pdPsf: number | null; readonly wdFt: number | null; readonly totalPeakPsf: number | null;
+}
+export interface Asce7SnowLoadsResult {
+  readonly pgPsf: number; readonly riskCategory: SnowRiskCategory; readonly terrainCategory: SnowTerrainCategory;
+  readonly roofExposure: SnowRoofExposure; readonly thermalCondition: SnowThermalCondition; readonly roofGeometry: SnowRoofGeometry;
+  readonly surfaceType: SnowSurfaceType; readonly roofSlopeDeg: number; readonly roofPitchInPerFt: number;
+  readonly ce: number; readonly ct: number; readonly cs: number; readonly csCurve: string;
+  readonly pfPsf: number; readonly psPsf: number; readonly isLowSlope: boolean; readonly pmCapPsf: number; readonly pmPsf: number | null;
+  readonly rainOnSnowChecked: boolean; readonly rainOnSnowApplies: boolean; readonly rainOnSnowPsf: number;
+  readonly balancedWithRainPsf: number; readonly uniformGoverningPsf: number; readonly gammaPcf: number; readonly hbFt: number;
+  readonly w2Used: number | null; readonly w2Assumed: boolean;
+  readonly unbalancedGable: SnowUnbalancedGableResult; readonly stepDrift: SnowStepDriftResult;
+  readonly governingPsf: number; readonly governingCase: SnowGoverningCase;
+  readonly providedCapacityPsf: number | null; readonly utilization: number | null; readonly status: SnowCapacityStatus;
+}
+export interface Asce7SnowLoadsCheckResult { readonly calc: "struct.asce7_snow_loads"; readonly status: SnowCapacityStatus; readonly governingPsf: number; readonly governingCase: SnowGoverningCase; readonly detail: Asce7SnowLoadsResult; readonly calculation: RunResult }
+export interface Asce7SnowLoadsBlockResult { readonly template: "struct.asce7_snow_loads"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type RcShearWallBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type RcShearWallCategory = "ordinary" | "special";
+export type RcShearWallShearCapMode = "single_wall" | "wall_group";
+export type RcShearWallDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
+export type RcShearWallSbeStatus = "required" | "not_required" | "not_applicable";
+export type RcShearWallSbeMethod = "displacement_18_10_6_2" | "stress_18_10_6_3" | "not_applicable";
+export type RcShearWallStatus = "PASS" | "FAIL" | "NOT CHECKED";
+export interface RcShearWallSourcedValue { readonly value: number; readonly source: string }
+export interface RcShearWallWebBarsSpec { readonly bar_size: RcShearWallBarSize; readonly spacing_in: number }
+export interface RcShearWallBoundaryBarsSpec { readonly count: number; readonly bar_size: RcShearWallBarSize }
+export interface RcShearWallCheckSpec {
+  readonly vu_amplified?: boolean;
+  readonly mark?: string; readonly category: RcShearWallCategory; readonly lw_in: number; readonly h_in: number; readonly hw_in: number;
+  readonly h_story_in?: number; readonly fc_psi: RcShearWallSourcedValue; readonly fy_psi: RcShearWallSourcedValue;
+  readonly lambda?: number; readonly curtains?: 1 | 2;
+  readonly rho_t?: number; readonly s_t_in?: number; readonly transverse_bars?: RcShearWallWebBarsSpec;
+  readonly rho_l?: number; readonly s_l_in?: number; readonly longitudinal_bars?: RcShearWallWebBarsSpec;
+  readonly as_boundary_in2?: number; readonly boundary_bars?: RcShearWallBoundaryBarsSpec;
+  readonly lbe_in?: number; readonly cover_in?: number;
+  readonly pu_kip: number; readonly vu_kip: number; readonly mu_kip_ft: number;
+  readonly delta_u_over_hw?: number; readonly flexure_controlled_shear?: boolean;
+  readonly shear_cap_mode?: RcShearWallShearCapMode; readonly friction_mu?: number; readonly check_sliding?: boolean;
+}
+export interface RcShearWallOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface RcShearWallResult {
+  readonly shearDemandConfirmed: boolean;
+  readonly status: RcShearWallStatus; readonly failedChecks: readonly string[]; readonly category: RcShearWallCategory;
+  readonly lwIn: number; readonly hIn: number; readonly hwIn: number; readonly hStoryIn: number | null; readonly storySlenderness: number | null;
+  readonly agIn2: number; readonly acvIn2: number; readonly sElasticIn3: number; readonly hwOverLw: number; readonly alphaC: number;
+  readonly fcPsi: number; readonly fyPsi: number; readonly lambda: number; readonly beta1: number; readonly rootFcShearPsi: number;
+  readonly curtains: 1 | 2; readonly twoCurtainsRequired: boolean; readonly twoCurtainsReason: string | null; readonly curtainsOk: boolean;
+  readonly rhoT: number; readonly rhoL: number; readonly rhoMin: number; readonly rhoTOk: boolean; readonly rhoLOk: boolean; readonly squatRhoLOk: boolean;
+  readonly transverseLabel: string | null; readonly longitudinalLabel: string | null;
+  readonly sTIn: number | null; readonly sLIn: number | null; readonly sMaxIn: number; readonly spacingTOk: boolean | null; readonly spacingLOk: boolean | null;
+  readonly lbeIn: number; readonly coverIn: number; readonly dtIn: number;
+  readonly asBoundaryEachIn2: number; readonly boundaryBarsLabel: string | null; readonly asWebVertIn2: number; readonly asTotalVertIn2: number;
+  readonly shearCapMode: RcShearWallShearCapMode;
+  readonly vnConcreteKip: number; readonly vnSteelKip: number; readonly vnRawKip: number;
+  readonly vnMaxSingleKip: number; readonly vnMaxGroupKip: number; readonly vnMaxGoverningKip: number; readonly vnCapped: boolean;
+  readonly vnKip: number; readonly phiShear: number; readonly phiShearBasis: string; readonly phiVnKip: number;
+  readonly vuKip: number; readonly shearUtilization: number; readonly shearOk: boolean;
+  readonly puKip: number; readonly muKipFt: number; readonly p0Kip: number; readonly phiPnMaxKip: number; readonly phiPnTensionKip: number; readonly axialOk: boolean;
+  readonly cIn: number; readonly aIn: number; readonly epsT: number; readonly epsTy: number; readonly epsTensionControlledLimit: number;
+  readonly ductilityClass: RcShearWallDuctilityClass; readonly phiFlexure: number;
+  readonly mnKipFt: number; readonly phiMnKipFt: number; readonly flexureUtilization: number | null; readonly flexureOk: boolean;
+  readonly sigmaMaxPsi: number; readonly sbeStressLimitPsi: number; readonly sbeStressRatio: number; readonly sbeStressTriggered: boolean;
+  readonly deltaUOverHw: number | null; readonly sbeDisplacementApplicable: boolean; readonly cLimitIn: number | null; readonly sbeDisplacementTriggered: boolean | null;
+  readonly sbeMethod: RcShearWallSbeMethod; readonly sbeStatus: RcShearWallSbeStatus; readonly lbeReqIn: number | null; readonly sbeLengthOk: boolean;
+  readonly checkSliding: boolean; readonly frictionMu: number; readonly avfIn2: number; readonly clampingKip: number;
+  readonly vnSlidingRawKip: number; readonly vnSlidingMaxKip: number; readonly vnSlidingKip: number;
+  readonly phiSliding: number; readonly phiVnSlidingKip: number; readonly slidingUtilization: number | null; readonly slidingOk: boolean;
+  readonly outputs: Readonly<Record<string, RcShearWallOutputItem>>;
+}
+export interface RcShearWallCheckResult { readonly calc: "struct.rc_shear_wall"; readonly status: RcShearWallStatus; readonly detail: RcShearWallResult; readonly calculation: RunResult }
+export interface RcShearWallBlockResult { readonly template: "struct.rc_shear_wall"; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type BoltDiameterIn = 0.625 | 0.75 | 0.875 | 1 | 1.125 | 1.25;
+export type SlipSurfaceClass = "A" | "B";
+export type BoltHoleType = "STD" | "OVS" | "SSLT" | "LSLT";
+export type BoltDesignMethod = "LRFD" | "ASD";
+export type BoltGoverningLimitState = "bolt_shear" | "plate_bearing" | "plate_tearout" | "slip_critical";
+export type EccentricBoltGroupStatus = "PASS" | "FAIL";
+export interface EccentricBoltGridSpec { readonly rows: number; readonly cols: number; readonly pitch_in?: number; readonly gage_in?: number }
+export interface EccentricBoltCoordSpec { readonly x_in: number; readonly y_in: number }
+export interface EccentricBoltSlipCriticalSpec { readonly mu_class: SlipSurfaceClass; readonly hole_type: BoltHoleType; readonly du?: number; readonly hf?: number }
+export interface EccentricBoltPlateBearingSpec { readonly t_in: number; readonly fu_ksi: number; readonly lc_edge_in?: number; readonly lc_spacing_in?: number; readonly deformation_considered?: boolean }
+export interface EccentricBoltGroupCheckSpec {
+  readonly mark?: string; readonly grid?: EccentricBoltGridSpec; readonly bolts?: readonly EccentricBoltCoordSpec[];
+  readonly bolt_diameter_in: BoltDiameterIn; readonly bolt_grade: BoltGrade; readonly shear_planes?: 1 | 2;
+  readonly slip_critical?: EccentricBoltSlipCriticalSpec; readonly plate_bearing?: EccentricBoltPlateBearingSpec;
+  readonly pu_kips: number; readonly load_angle_deg?: number; readonly eccentricity_x_in: number; readonly eccentricity_y_in?: number;
+  readonly design_method?: BoltDesignMethod;
+}
+export interface EccentricBoltGroupOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface EccentricBoltForceDetail {
+  readonly index: number; readonly number: number; readonly xIn: number; readonly yIn: number;
+  readonly icrDistanceIn: number | null; readonly icrDeformationIn: number; readonly icrForceRatio: number;
+  readonly elasticDirectX_kips: number; readonly elasticDirectY_kips: number;
+  readonly elasticTorsionX_kips: number; readonly elasticTorsionY_kips: number; readonly elasticResultantKips: number;
+}
+export interface EccentricBoltGroupResult {
+  readonly status: EccentricBoltGroupStatus; readonly designMethod: BoltDesignMethod;
+  readonly patternKind: "grid" | "custom"; readonly patternLabel: string; readonly boltCount: number;
+  readonly centroidIn: { readonly x_in: number; readonly y_in: number }; readonly polarInertiaIn2: number;
+  readonly boltDiameterIn: BoltDiameterIn; readonly boltGrade: BoltGrade; readonly shearPlanes: 1 | 2;
+  readonly boltAreaIn2: number; readonly fnvKsi: number; readonly puKips: number; readonly loadAngleDeg: number;
+  readonly eccentricityXIn: number; readonly eccentricityYIn: number; readonly eccentricityPerpIn: number; readonly momentAboutCgKipIn: number;
+  readonly cIcr: number; readonly r0In: number | null; readonly icrCoordsRelCgIn: { readonly x_in: number; readonly y_in: number } | null;
+  readonly icrEquilibriumResidual: number; readonly icrConverged: boolean;
+  readonly cElastic: number; readonly icrToElasticRatio: number; readonly maxElasticBoltForceKips: number;
+  readonly criticalBoltIndex: number; readonly criticalBoltNumber: number; readonly criticalBoltCoordsIn: { readonly x_in: number; readonly y_in: number };
+  readonly rnShearKips: number; readonly availShearKips: number;
+  readonly rnBearingKips: number | null; readonly rnTearoutKips: number | null; readonly rnBearingGoverningKips: number | null;
+  readonly availBearingKips: number | null; readonly bearingLimitMode: "plate_bearing" | "plate_tearout" | null; readonly tearoutChecked: boolean;
+  readonly tbKips: number | null; readonly muSlip: number | null; readonly duSlip: number | null; readonly hfSlip: number | null;
+  readonly rnSlipKips: number | null; readonly availSlipKips: number | null; readonly slipFactor: number | null;
+  readonly governingLimitState: BoltGoverningLimitState; readonly singleBoltAvailKips: number;
+  readonly phiRnKips: number | null; readonly rnOmegaKips: number | null;
+  readonly groupAvailIcrKips: number; readonly groupAvailElasticKips: number;
+  readonly phiRnIcrKips: number | null; readonly phiRnElasticKips: number | null;
+  readonly rnOmegaIcrKips: number | null; readonly rnOmegaElasticKips: number | null;
+  readonly utilizationIcr: number; readonly utilizationElastic: number; readonly passesIcr: boolean; readonly passesElastic: boolean;
+  readonly bolts: readonly EccentricBoltForceDetail[];
+  readonly outputs: Readonly<Record<string, EccentricBoltGroupOutputItem>>;
+}
+export interface EccentricBoltGroupCheckResult { readonly calc: "struct.eccentric_bolt_group"; readonly status: EccentricBoltGroupStatus; readonly detail: EccentricBoltGroupResult; readonly calculation: RunResult }
+export interface EccentricBoltGroupBlockResult { readonly template: "struct.eccentric_bolt_group"; readonly options: Readonly<Record<string, string | number>> }
+export type EccentricWeldPresetShape = "single_vertical" | "two_vertical" | "c_shape" | "l_shape" | "box";
+export type EccentricWeldGroupShape = EccentricWeldPresetShape | "custom";
+export type EccentricWeldElectrode = "E70XX" | "E80XX" | "E90XX" | "E100XX";
+export type EccentricWeldDesignMethod = "LRFD" | "ASD";
+export type EccentricWeldStatus = "pass" | "fail";
+export type EccentricWeldBaseMetalState = "shear_yielding" | "shear_rupture";
+export interface EccentricWeldSegmentSpec { readonly x1_in: number; readonly y1_in: number; readonly x2_in: number; readonly y2_in: number }
+export interface EccentricWeldBaseMetalSpec { readonly t_min_in: number; readonly fu_ksi: number; readonly fy_ksi: number; readonly double_sided?: boolean }
+export interface EccentricWeldGroupCheckSpec {
+  readonly mark?: string; readonly shape?: EccentricWeldGroupShape; readonly l_in?: number; readonly kl_in?: number;
+  readonly segments?: readonly EccentricWeldSegmentSpec[]; readonly weld_size_sixteenths: number; readonly electrode: EccentricWeldElectrode;
+  readonly base_metal?: EccentricWeldBaseMetalSpec; readonly pu_kips: number; readonly load_angle_deg?: number;
+  readonly eccentricity_x_in: number; readonly eccentricity_y_in?: number; readonly design_method?: EccentricWeldDesignMethod;
+}
+export interface EccentricWeldOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface EccentricWeldBaseMetalResult {
+  readonly tMinIn: number; readonly tEffIn: number; readonly fuKsi: number; readonly fyKsi: number; readonly doubleSided: boolean;
+  readonly minWeldSizeSixteenths: number; readonly minWeldSizeIn: number; readonly minWeldSizeOk: boolean;
+  readonly maxWeldSizeIn: number; readonly maxWeldSizeOk: boolean;
+  readonly availShearYieldKipIn: number; readonly availShearRuptureKipIn: number; readonly availShearKipIn: number;
+  readonly governingState: EccentricWeldBaseMetalState; readonly tMinFullWeldIn: number;
+  readonly peakDemandKipIn: number; readonly shearUtilization: number; readonly shearOk: boolean;
+}
+export interface EccentricWeldGroupResult {
+  readonly status: EccentricWeldStatus; readonly failedChecks: readonly string[];
+  readonly shape: EccentricWeldGroupShape; readonly shapeLabel: string; readonly aiscTableRef: string | null;
+  readonly designMethod: EccentricWeldDesignMethod; readonly factorSymbol: "phi" | "Omega"; readonly resistanceFactor: number;
+  readonly electrode: EccentricWeldElectrode; readonly fExxKsi: number; readonly c1Electrode: number;
+  readonly weldSizeSixteenths: number; readonly weldSizeIn: number; readonly effectiveThroatIn: number;
+  readonly segmentCount: number; readonly elementCount: number; readonly segments: readonly EccentricWeldSegmentSpec[];
+  readonly lIn: number | null; readonly klIn: number | null; readonly referenceLengthIn: number; readonly lTotalIn: number;
+  readonly cgXIn: number; readonly cgYIn: number; readonly ixIn3: number; readonly iyIn3: number; readonly ipIn3: number;
+  readonly puKips: number; readonly loadAngleDeg: number; readonly eccentricityXIn: number; readonly eccentricityYIn: number;
+  readonly effectiveEccentricityIn: number; readonly isConcentric: boolean;
+  readonly icXIn: number | null; readonly icYIn: number | null; readonly icR0In: number | null;
+  readonly solverResidual: number; readonly solverIterations: number;
+  readonly cIcr: number; readonly rnIcrKips: number; readonly phiRnIcrKips: number;
+  readonly rnElasticKips: number; readonly phiRnElasticKips: number; readonly icrToElasticRatio: number;
+  readonly fMaxKipIn: number; readonly elasticUtilization: number; readonly peakIcrElementDemandKipIn: number;
+  readonly dReqExactSixteenths: number; readonly dReqSixteenths: number;
+  readonly utilization: number; readonly weldCapacityOk: boolean;
+  readonly baseMetal: EccentricWeldBaseMetalResult | null;
+  readonly outputs: Readonly<Record<string, EccentricWeldOutputItem>>;
+}
+export interface EccentricWeldGroupCheckResult { readonly calc: "struct.eccentric_weld_group"; readonly status: EccentricWeldStatus; readonly detail: EccentricWeldGroupResult; readonly calculation: RunResult }
+export interface EccentricWeldGroupBlockResult { readonly template: "struct.eccentric_weld_group"; readonly options: Readonly<Record<string, string | number>> }
+export type SteelDeckProfile = "1.5VL" | "2VL" | "3VL";
+export type SteelDeckGage = 22 | 20 | 18 | 16;
+export type SteelDeckConcreteType = "normal_weight" | "light_weight";
+export type SteelDeckSpanCondition = "single" | "double" | "triple";
+export type SteelDeckDesignMethod = "LRFD" | "ASD";
+export type SteelDeckSdiStatus = "PASS" | "FAIL" | "UNVERIFIED";
+export type SteelDeckUnshoredLimit = "positive_bending" | "negative_bending" | "web_shear" | "wet_deflection";
+export type SteelDeckFlexureMode = "under_reinforced" | "over_reinforced";
+export interface SteelDeckBareProperties {
+  readonly rib_depth_in: number; readonly t_in: number; readonly w_deck_psf: number; readonly as_in2_ft: number;
+  readonly ip_in4_ft: number; readonly sp_in3_ft: number; readonly sn_in3_ft: number; readonly ysb_in: number;
+  readonly vn_kip_ft: number; readonly flute_fill_ratio: number;
+}
+export interface SteelDeckCustomPropertiesSpec {
+  readonly rib_depth_in?: number; readonly t_in?: number; readonly w_deck_psf?: number; readonly as_in2_ft?: number;
+  readonly ip_in4_ft?: number; readonly sp_in3_ft?: number; readonly sn_in3_ft?: number; readonly ysb_in?: number;
+  readonly vn_kip_ft?: number; readonly flute_fill_ratio?: number;
+}
+export interface SteelDeckSdiCheckSpec {
+  readonly mark?: string; readonly deck_profile: SteelDeckProfile; readonly gage: SteelDeckGage;
+  readonly fy_ksi?: number; readonly es_ksi?: number; readonly slab_total_depth_in: number;
+  readonly concrete_type?: SteelDeckConcreteType; readonly unit_weight_pcf?: number; readonly fc_psi?: number;
+  readonly span_ft: number; readonly span_condition?: SteelDeckSpanCondition; readonly design_method?: SteelDeckDesignMethod;
+  readonly construction_uniform_psf?: number; readonly construction_line_plf?: number;
+  readonly sdl_psf?: number; readonly ll_psf?: number; readonly deflection_limit_ratio?: number;
+  readonly custom_deck?: SteelDeckCustomPropertiesSpec; readonly deck_source?: string;
+}
+export type ModeledSteelDeckSpec = Omit<SteelDeckSdiCheckSpec, "deck_profile" | "gage" | "span_ft">;
+export interface SteelDeckSdiResult {
+  readonly status: SteelDeckSdiStatus; readonly failedChecks: readonly string[]; readonly deckProfile: SteelDeckProfile;
+  readonly gage: SteelDeckGage; readonly hasCustomDeck: boolean; readonly deckSource: string | null; readonly designMethod: SteelDeckDesignMethod;
+  readonly spanCondition: SteelDeckSpanCondition; readonly spanFt: number; readonly fyKsi: number; readonly esKsi: number;
+  readonly deckProperties: SteelDeckBareProperties;
+  readonly slabTotalDepthIn: number; readonly toppingThicknessIn: number; readonly toppingOk: boolean;
+  readonly concreteType: SteelDeckConcreteType; readonly unitWeightPcf: number; readonly lambdaConcrete: number;
+  readonly fcPsi: number; readonly fcMinOk: boolean; readonly equivalentConcreteDepthIn: number;
+  readonly wetConcretePsf: number; readonly constructionDeadPsf: number;
+  readonly stage1PosMomentDemandKipFt: number; readonly stage1PosMomentCapacityKipFt: number;
+  readonly stage1PosMomentUtilization: number; readonly stage1PosMomentOk: boolean;
+  readonly stage1PosGoverningLoad: "dead_only" | "uniform_construction" | "concentrated_construction";
+  readonly stage1NegMomentDemandKipFt: number; readonly stage1NegMomentCapacityKipFt: number;
+  readonly stage1NegMomentUtilization: number; readonly stage1NegMomentOk: boolean;
+  readonly stage1ShearDemandKipFt: number; readonly stage1ShearCapacityKipFt: number;
+  readonly stage1ShearUtilization: number; readonly stage1ShearOk: boolean;
+  readonly stage1WetDeflectionIn: number; readonly stage1WetDeflectionLimitIn: number;
+  readonly stage1WetDeflectionUtilization: number; readonly stage1WetDeflectionOk: boolean;
+  readonly stage1Ok: boolean; readonly shoringRequired: boolean; readonly maxUnshoredSpanFt: number;
+  readonly governingUnshoredLimit: SteelDeckUnshoredLimit;
+  readonly ecKsi: number; readonly modularRatioN: number; readonly effectiveDepthIn: number;
+  readonly yccIn: number; readonly icrIn4Ft: number; readonly ycuIn: number; readonly iuIn4Ft: number; readonly idIn4Ft: number;
+  readonly beta1: number; readonly compositeFlexureMode: SteelDeckFlexureMode;
+  readonly compBlockDepthIn: number; readonly compNeutralAxisIn: number; readonly compBalancedNeutralAxisIn: number;
+  readonly compositeMnKipFt: number; readonly compositeDesignMomentKipFt: number; readonly compositeMomentDemandKipFt: number;
+  readonly compositeMomentUtilization: number; readonly compositeMomentOk: boolean;
+  readonly totalServiceDeadPsf: number; readonly sdlPsf: number; readonly llPsf: number; readonly superimposedCapacityPsf: number;
+  readonly concreteShearAreaIn2Ft: number; readonly compositeVcKipFt: number; readonly compositeDesignShearKipFt: number;
+  readonly compositeShearDemandKipFt: number; readonly compositeShearUtilization: number; readonly compositeShearOk: boolean;
+  readonly deflectionLimitRatio: number; readonly liveLoadDeflectionIn: number; readonly liveLoadDeflectionLimitIn: number;
+  readonly liveLoadDeflectionUtilization: number; readonly liveLoadDeflectionOk: boolean; readonly stage2Ok: boolean;
+  readonly toppingAreaIn2Ft: number; readonly shrinkageSteelMinIn2Ft: number; readonly recommendedWwr: string;
+  readonly recommendedWwrAreaIn2Ft: number; readonly governingUtilization: number;
+}
+export interface SteelDeckSdiCheckResult {
+  readonly calc: "struct.steel_deck_sdi"; readonly status: SteelDeckSdiStatus;
+  readonly shoringRequired: boolean; readonly maxUnshoredSpanFt: number;
+  readonly detail: SteelDeckSdiResult; readonly calculation: RunResult;
+}
+export interface SteelDeckSdiBlockSpec extends SteelDeckSdiCheckSpec { readonly title?: string }
+export interface SteelDeckSdiBlockResult {
+  readonly template: "struct.steel_deck_sdi"; readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type DeepBeamStmBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type DeepBeamStmLoadConfiguration = "single_point" | "twin_symmetric";
+export type DeepBeamStmStatus = "PASS" | "FAIL";
+export type DeepBeamStmCheckName = "shear_cap" | "strut_angle" | "ccc_node" | "cct_node" | "diagonal_strut" | "tension_tie" | "tie_anchorage" | "crack_control_grid";
+export type DeepBeamStmAnchorageMode = "straight_ok" | "hooks_required_ok" | "headed_bars_or_overhang_required";
+export type DeepBeamStmControllingEnd = "top_ccc" | "bottom_cct" | "equal";
+export type DeepBeamStmGoverningEnd = "left" | "right" | "symmetric";
+export interface DeepBeamStmSpec {
+  readonly mark?: string; readonly width_in: number; readonly depth_in: number; readonly clear_span_in?: number; readonly center_span_in?: number;
+  readonly load_configuration?: DeepBeamStmLoadConfiguration; readonly shear_span_in?: number; readonly left_shear_span_in?: number; readonly right_shear_span_in?: number;
+  readonly load_bearing_length_in: number; readonly support_bearing_length_in: number; readonly tie_centroid_from_bottom_in: number; readonly top_node_height_in?: number;
+  readonly fc_psi: number; readonly fy_psi?: number; readonly lambda_concrete?: number; readonly beta_c?: number;
+  readonly factored_point_load_kips: number; readonly include_self_weight?: boolean; readonly concrete_unit_weight_pcf?: number;
+  readonly vertical_bar_size?: DeepBeamStmBarSize; readonly vertical_legs?: number; readonly vertical_spacing_in?: number; readonly vertical_steel_area_in2?: number;
+  readonly horizontal_bar_size?: DeepBeamStmBarSize; readonly horizontal_legs?: number; readonly horizontal_spacing_in?: number; readonly horizontal_steel_area_in2?: number;
+  readonly provided_tie_area_in2?: number; readonly tie_bar_count?: number; readonly tie_bar_size?: DeepBeamStmBarSize;
+  readonly support_overhang_in?: number; readonly end_cover_in?: number;
+  readonly hook_spacing_in?: number; readonly hook_side_cover_in?: number;
+}
+export interface DeepBeamStmBlockSpec extends DeepBeamStmSpec { readonly title?: string }
+export interface DeepBeamStmNodeFaceSummary {
+  readonly bearingCapacityKips: number; readonly bearingDc: number; readonly backCapacityKips: number; readonly backDc: number;
+  readonly strutWidthIn: number; readonly strutCapacityKips: number; readonly strutDc: number; readonly governingDc: number; readonly ok: boolean;
+}
+export interface DeepBeamStmResult {
+  readonly sides: Readonly<Record<"left" | "right", {
+    readonly strutAngleDeg: number;
+    readonly effectiveLoadBearingLengthIn: number;
+    readonly cccNode: DeepBeamStmNodeFaceSummary;
+    readonly cctNode: DeepBeamStmNodeFaceSummary;
+    readonly diagonalStrutForceKips: number;
+    readonly diagonalStrutCapacityKips: number;
+    readonly diagonalStrutDc: number;
+    readonly anchorageAvailableIn: number;
+  }>>;
+  readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly governingCheck: DeepBeamStmCheckName; readonly governingDc: number;
+  readonly failedChecks: readonly DeepBeamStmCheckName[]; readonly mark: string | null; readonly loadConfiguration: DeepBeamStmLoadConfiguration; readonly governingEnd: DeepBeamStmGoverningEnd;
+  readonly widthIn: number; readonly depthIn: number; readonly clearSpanIn: number; readonly centerSpanIn: number;
+  readonly leftShearSpanIn: number; readonly rightShearSpanIn: number; readonly governingShearSpanIn: number; readonly clearShearSpanIn: number;
+  readonly clearSpanToDepthRatio: number; readonly shearSpanToDepthRatio: number; readonly isDeepBeam: boolean;
+  readonly loadBearingLengthIn: number; readonly effectiveLoadBearingLengthIn: number; readonly supportBearingLengthIn: number;
+  readonly tieCentroidFromBottomIn: number; readonly tieWidthIn: number; readonly effectiveDepthIn: number;
+  readonly topNodeHeightIn: number; readonly topNodeHeightSource: "explicit" | "equilibrium"; readonly equilibriumAchievable: boolean;
+  readonly leverArmIn: number; readonly strutAngleDeg: number; readonly strutAngleDc: number; readonly strutAngleOk: boolean;
+  readonly fcPsi: number; readonly fyPsi: number; readonly lambdaConcrete: number; readonly betaC: number; readonly phi: number;
+  readonly factoredPointLoadKips: number; readonly selfWeightShearKips: number; readonly leftReactionKips: number; readonly rightReactionKips: number;
+  readonly designShearKips: number; readonly maxShearCapacityKips: number; readonly shearCapDc: number; readonly shearCapOk: boolean;
+  readonly diagonalStrutForceKips: number; readonly tensionTieForceKips: number; readonly topStrutForceKips: number;
+  readonly verticalSteelAreaIn2: number; readonly verticalSpacingIn: number | null; readonly verticalSteelRatio: number;
+  readonly horizontalSteelAreaIn2: number; readonly horizontalSpacingIn: number | null; readonly horizontalSteelRatio: number;
+  readonly maxGridSpacingIn: number; readonly crackControlOk: boolean; readonly crackControlDc: number | null; readonly betaS: number;
+  readonly cccFcePsi: number; readonly cctFcePsi: number; readonly strutFcePsi: number;
+  readonly cccNode: DeepBeamStmNodeFaceSummary; readonly cctNode: DeepBeamStmNodeFaceSummary;
+  readonly controllingStrutWidthIn: number; readonly controllingStrutEnd: DeepBeamStmControllingEnd;
+  readonly diagonalStrutCapacityKips: number; readonly diagonalStrutDc: number; readonly diagonalStrutOk: boolean;
+  readonly requiredTieAreaIn2: number; readonly providedTieAreaIn2: number; readonly tieSteelBasis: "provided" | "auto_suggested";
+  readonly tieBarSize: DeepBeamStmBarSize; readonly suggestedTieLayout: string; readonly tieCapacityKips: number; readonly tensionTieDc: number; readonly tensionTieOk: boolean;
+  readonly supportOverhangIn: number; readonly endCoverIn: number; readonly anchorageAvailableIn: number;
+  readonly straightDevelopmentIn: number; readonly hookDevelopmentIn: number; readonly hookPsiC: number; readonly hookPsiR: number; readonly hookPsiO: number;
+  readonly hooksRequired: boolean; readonly hookAnchorageOk: boolean; readonly hookAnchorageDc: number | null; readonly anchorageMode: DeepBeamStmAnchorageMode;
+  readonly checks: {
+    readonly shear_cap: number; readonly strut_angle: number; readonly ccc_node: number; readonly cct_node: number;
+    readonly diagonal_strut: number; readonly tension_tie: number; readonly tie_anchorage: number | null; readonly crack_control_grid: number | null;
+  };
+}
+export interface DeepBeamStmCheckResult { readonly calc: "struct.deep_beam_stm"; readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly detail: DeepBeamStmResult; readonly calculation: RunResult }
+export interface DeepBeamStmBlockResult { readonly template: "struct.deep_beam_stm"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type RcCorbelBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type RcCorbelConcreteType = "normalweight" | "sand_lightweight" | "all_lightweight";
+export type RcCorbelInterfaceCondition = "monolithic" | "roughened_cold_joint" | "unroughened_cold_joint";
+export type RcCorbelGoverningAscCriterion = "flexure_plus_tension" | "shear_friction_plus_tension" | "minimum_steel";
+export type RcCorbelStatus = "PASS" | "FAIL" | "REQUIRED AREA";
+export interface RcCorbelBracketSpec {
+  readonly mark?: string; readonly width_in: number; readonly depth_at_face_in: number; readonly effective_depth_in?: number;
+  readonly cover_to_tie_centroid_in?: number; readonly depth_at_outer_bearing_in: number; readonly shear_span_in: number;
+  readonly bearing_plate_width_in: number; readonly bearing_plate_length_in: number; readonly confinement_area_in2?: number;
+  readonly fc_psi: number; readonly fy_psi: number; readonly concrete_type?: RcCorbelConcreteType; readonly interface_condition?: RcCorbelInterfaceCondition;
+  readonly vu_kips: number; readonly nuc_kips?: number; readonly special_provisions_prevent_tension?: boolean;
+  readonly provided_asc_in2?: number; readonly provided_ah_in2?: number; readonly primary_bar_size?: RcCorbelBarSize; readonly design_criteria_source?: string;
+}
+export interface RcCorbelBracketBlockSpec extends RcCorbelBracketSpec { readonly title?: string }
+export interface RcCorbelBracketDetail {
+  readonly status: RcCorbelStatus; readonly overallPass: boolean; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly widthIn: number; readonly depthAtFaceIn: number; readonly effectiveDepthIn: number; readonly coverToCentroidIn: number;
+  readonly depthAtOuterBearingIn: number; readonly outerDepthMinIn: number; readonly shearSpanIn: number; readonly avOverD: number;
+  readonly bearingPlateWidthIn: number; readonly bearingPlateLengthIn: number; readonly bearingAreaIn2: number; readonly confinementAreaIn2: number | null;
+  readonly bearingConfinementFactor: number; readonly fcPsi: number; readonly fyPsi: number; readonly fyShearFrictionPsi: number; readonly fyShearFrictionCapped: boolean;
+  readonly concreteType: RcCorbelConcreteType; readonly interfaceCondition: RcCorbelInterfaceCondition; readonly lambda: number; readonly muFriction: number;
+  readonly phiCorbel: number; readonly phiBearing: number; readonly vuKips: number; readonly nucInputKips: number; readonly nucMinRequiredKips: number;
+  readonly nucDesignKips: number; readonly nucMinGoverned: boolean; readonly specialProvisionsPreventTension: boolean; readonly muFactoredInKips: number;
+  readonly shearCapStressPsi: number; readonly shearCapRule: string; readonly vnMaxKips: number; readonly phiVnMaxKips: number; readonly shearCapUtilization: number;
+  readonly avfIn2: number; readonly anIn2: number; readonly afIn2: number | null; readonly flexureSectionOk: boolean;
+  readonly ascMinIn2: number; readonly ascFlexPlusTensionIn2: number | null; readonly ascShearFrictionPlusTensionIn2: number;
+  readonly ascReqIn2: number; readonly ascGoverning: RcCorbelGoverningAscCriterion; readonly providedAscIn2: number | null;
+  readonly ascAutoRecommended: boolean; readonly primarySteelUtilization: number | null; readonly recommendedPrimaryBars: string;
+  readonly ahReqIn2: number; readonly stirrupZoneDepthIn: number; readonly providedAhIn2: number | null; readonly ahAutoRecommended: boolean;
+  readonly stirrupSteelUtilization: number | null; readonly recommendedStirrups: string; readonly bnKips: number; readonly phiBnKips: number;
+  readonly bearingStressAppliedPsi: number; readonly bearingStressCapacityPsi: number; readonly bearingUtilization: number;
+  readonly primaryBarSizeForLd: RcCorbelBarSize; readonly developmentLengthStraightIn: number; readonly developmentLengthTopBarIn: number;
+  readonly frontAnchorageNote: string; readonly rearDevelopmentNote: string;
+  readonly avOverDOk: boolean; readonly outerDepthOk: boolean; readonly nucLimitOk: boolean; readonly shearCapOk: boolean;
+  readonly bearingOk: boolean; readonly primarySteelOk: boolean; readonly stirrupSteelOk: boolean;
+}
+export interface RcCorbelBracketResult { readonly calc: "struct.rc_corbel_bracket"; readonly status: RcCorbelStatus; readonly detail: RcCorbelBracketDetail; readonly calculation: RunResult }
+export interface RcCorbelBracketBlockResult { readonly template: "struct.rc_corbel_bracket"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type SlabOnGradeLoadPosition = "interior" | "edge" | "corner" | "interior_and_edge";
+export type SlabOnGradeGoverningCase = "interior" | "edge" | "corner" | "uniform_aisle";
+export type SlabOnGradeComplianceStatus = "pass" | "fail";
+export interface SlabOnGradeDesignSpec {
+  readonly mark?: string; readonly basis?: string; readonly thickness_in: number; readonly fc_psi: number;
+  readonly modulus_of_rupture_psi?: number; readonly safety_factor?: number; readonly subgrade_modulus_pci: number;
+  readonly poisson_ratio?: number; readonly concrete_unit_weight_pcf?: number; readonly lambda_concrete?: number;
+  readonly wheel_load_lb: number; readonly contact_area_in2?: number; readonly plate_length_in?: number; readonly plate_width_in?: number;
+  readonly load_position?: SlabOnGradeLoadPosition; readonly load_transfer_factor?: number; readonly wheel_spacing_in?: number;
+  readonly wheel_interaction_factor?: number; readonly wheel_interaction_source?: string; readonly concrete_modulus_psi?: number;
+  readonly uniform_load_psf?: number; readonly effective_depth_in?: number; readonly load_factor_punching?: number;
+  readonly joint_spacing_ft?: number; readonly subgrade_friction_factor?: number; readonly steel_fy_ksi?: number;
+}
+export interface SlabOnGradeDesignBlockSpec extends SlabOnGradeDesignSpec { readonly title?: string }
+export interface SlabOnGradeDesignDetail {
+  readonly mark: string | null; readonly basis: string | null; readonly status: SlabOnGradeComplianceStatus; readonly failedChecks: readonly string[];
+  readonly thicknessIn: number; readonly fcPsi: number; readonly modulusOfRupturePsi: number; readonly modulusOfRuptureDefaulted: boolean;
+  readonly safetyFactor: number; readonly allowableStressPsi: number; readonly subgradeModulusPci: number; readonly poissonRatio: number;
+  readonly concreteUnitWeightPcf: number; readonly lambdaConcrete: number; readonly concreteModulusPsi: number; readonly radiusOfRelativeStiffnessIn: number;
+  readonly wheelLoadLb: number; readonly contactGeometry: "circular" | "rectangular"; readonly contactAreaInSq: number;
+  readonly plateLengthIn: number | null; readonly plateWidthIn: number | null; readonly contactRadiusIn: number; readonly modifiedRadiusIn: number;
+  readonly loadPosition: SlabOnGradeLoadPosition; readonly loadTransferFactor: number; readonly wheelSpacingIn: number | null; readonly wheelInteractionSource: string | null; readonly dualWheelFactor: number;
+  readonly interiorStressPsi: number; readonly edgeFreeStressPsi: number; readonly edgeStressPsi: number; readonly cornerStressPsi: number;
+  readonly uniformLoadPsf: number; readonly hetenyiLambdaPerIn: number; readonly uniformAisleMomentInLbPerIn: number; readonly uniformAisleStressPsi: number;
+  readonly governingFlexuralStressPsi: number; readonly governingLoadCase: SlabOnGradeGoverningCase; readonly flexuralDcr: number; readonly flexureOk: boolean;
+  readonly effectiveDepthIn: number; readonly punchingPerimeterIn: number; readonly aspectRatioBeta: number; readonly punchingCoeff: number;
+  readonly punchingSizeFactor: number;
+  readonly punchingLoadCount: 1 | 2;
+  readonly loadFactorPunching: number; readonly factoredPunchingLoadLb: number; readonly punchingCapacityLb: number; readonly punchingDcr: number; readonly punchingOk: boolean;
+  readonly governingDcr: number; readonly recommendedThicknessIn: number | null; readonly slabSelfWeightPsf: number;
+  readonly jointSpacingFt: number; readonly jointSpacingDefaulted: boolean; readonly minRecommendedJointSpacingFt: number;
+  readonly maxUnreinforcedJointSpacingFt: number; readonly jointSpacingUnreinforcedOk: boolean; readonly subgradeFrictionFactor: number;
+  readonly steelFyKsi: number; readonly steelAllowableStressPsi: number; readonly subgradeDragSteelInSqPerFt: number; readonly subgradeDragSteelRatio: number;
+}
+export interface SlabOnGradeDesignResult { readonly calc: "struct.slab_on_grade_design"; readonly status: SlabOnGradeComplianceStatus; readonly detail: SlabOnGradeDesignDetail; readonly calculation: RunResult }
+export interface SlabOnGradeDesignBlockResult { readonly template: "struct.slab_on_grade_design"; readonly title: string; readonly options: Readonly<Record<string, string | number>> }
 export type FirePumpNfpa20Status = "PASS" | "FAIL";
 export type FirePumpNfpa20DriverType = "electric" | "diesel";
 export type FirePumpNfpa20SuctionSource = "direct" | "flow_test";
@@ -4131,6 +5508,39 @@ export interface PadFootingStaleResult {
   readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
   readonly currentGeometryDigest: string | null;
 }
+export type WindExposure = "B" | "C" | "D";
+export interface WindVerticalSourcedNumber { readonly value: number; readonly source: string }
+export interface WindVerticalSourcedExposure { readonly value: WindExposure; readonly source: string }
+export interface WindVerticalLevelSpec { readonly name: string; readonly elevationFt: number; readonly widthFt?: number }
+export interface WindVerticalParapetSpec { readonly heightFt: number; readonly gcpn: WindVerticalSourcedNumber }
+export interface WindVerticalSpec {
+  readonly vMph: WindVerticalSourcedNumber; readonly exposure: WindVerticalSourcedExposure; readonly kd: WindVerticalSourcedNumber; readonly kzt: WindVerticalSourcedNumber; readonly ke?: WindVerticalSourcedNumber;
+  readonly g: WindVerticalSourcedNumber; readonly cpWindward: WindVerticalSourcedNumber; readonly cpLeeward: WindVerticalSourcedNumber; readonly widthFt: number; readonly minPressurePsf?: number;
+  readonly levels: readonly WindVerticalLevelSpec[]; readonly parapet?: WindVerticalParapetSpec;
+}
+export interface WindVerticalBlockSpec extends WindVerticalSpec { readonly mark?: string }
+export interface WindVerticalParapetResult {
+  readonly heightFt: number; readonly topElevationFt: number; readonly centroidElevationFt: number; readonly widthFt: number; readonly gcpn: number; readonly gcpnSource: string;
+  readonly kz: number; readonly qpPsf: number; readonly pressurePsf: number; readonly directionalLineLoadPlf: number; readonly directionalForceKip: number;
+  readonly minLineLoadPlf: number; readonly minForceKip: number; readonly lineLoadPlf: number; readonly forceKip: number;
+}
+export interface WindVerticalLevelResult {
+  readonly index: number; readonly name: string; readonly elevationFt: number; readonly widthFt: number; readonly widthOverridden: boolean;
+  readonly zLowFt: number; readonly zHighFt: number; readonly wallTributaryHeightFt: number; readonly tributaryHeightFt: number; readonly tributaryAreaSqft: number;
+  readonly kz: number; readonly qzPsf: number; readonly pWindwardPsf: number; readonly pLeewardPsf: number; readonly pNetPsf: number;
+  readonly wallLineLoadPlf: number; readonly wallForceKip: number; readonly directionalLineLoadPlf: number; readonly directionalForceKip: number;
+  readonly minLineLoadPlf: number; readonly minForceKip: number; readonly lineLoadPlf: number; readonly forceKip: number;
+  readonly storyShearKip: number; readonly overturningMomentKipFt: number;
+}
+export interface WindVerticalResult {
+  readonly vMph: number; readonly exposure: WindExposure; readonly exposureSource: string; readonly kd: number; readonly kzt: number; readonly keUsed: number; readonly keAssumed: boolean;
+  readonly g: number; readonly cpWindward: number; readonly cpLeeward: number; readonly defaultWidthFt: number; readonly meanRoofHeightFt: number;
+  readonly kh: number; readonly qhPsf: number; readonly pLeewardPsf: number; readonly minPressurePsf: number; readonly minPressureDefaulted: boolean;
+  readonly parapet: WindVerticalParapetResult | null; readonly calculatedBaseShearKip: number; readonly minimumWallShearKip: number; readonly governsMinimum: boolean;
+  readonly baseShearKip: number; readonly baseOverturningMomentKipFt: number; readonly effectiveHeightFt: number; readonly levels: readonly WindVerticalLevelResult[];
+}
+export interface WindVerticalScriptResult { readonly calc: "struct.wind_vertical"; readonly detail: WindVerticalResult; readonly calculation: RunResult }
+export interface WindVerticalBlock { readonly template: "struct.wind_vertical"; readonly options: Readonly<Record<string, string | number>> }
 export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple" | "pack_stud" | "backing" | "pocket_stud";
 export interface WallFramingOpeningOverride { readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly skip?: boolean }
 export interface FrameWallSpec {
@@ -8041,6 +9451,139 @@ export interface SteelJoistSpec {
   readonly startOffset?: Measure;
   readonly endOffset?: Measure;
   readonly id?: string;
+}
+export interface SteelColumnSectionSpec {
+  readonly fabrication?: "rolled" | "built_up";
+  readonly designation: string;
+  readonly source?: string;
+  readonly a_in2: number;
+  readonly d_in: number;
+  readonly bf_in: number;
+  readonly tf_in: number;
+  readonly tw_in: number;
+  readonly h_in?: number;
+  readonly kdes_in?: number;
+  readonly bf_2tf?: number;
+  readonly h_tw?: number;
+  readonly ix_in4: number;
+  readonly iy_in4: number;
+  readonly rx_in?: number;
+  readonly ry_in?: number;
+  readonly sx_in3?: number;
+  readonly sy_in3?: number;
+  readonly zx_in3?: number;
+  readonly zy_in3?: number;
+  readonly j_in4: number;
+  readonly cw_in6: number;
+  readonly rts_in?: number;
+  readonly ho_in?: number;
+}
+export interface SteelColumnCheckSpec {
+  readonly mark?: string;
+  readonly design_basis?: "LRFD" | "ASD";
+  readonly section?: SteelColumnSectionSpec;
+  readonly designation?: string;
+  readonly catalogue?: unknown;
+  readonly fy_ksi?: number;
+  readonly e_ksi?: number;
+  readonly g_ksi?: number;
+  readonly lx_ft: number;
+  readonly ly_ft: number;
+  readonly lz_ft?: number;
+  readonly kx?: number;
+  readonly ky?: number;
+  readonly kz?: number;
+  readonly lb_ft?: number;
+  readonly cb?: number;
+  readonly pr_kip: number;
+  readonly mux_kip_ft?: number;
+  readonly muy_kip_ft?: number;
+}
+export interface SteelColumnBlockSpec {
+  readonly mark?: string;
+  readonly design_basis?: "LRFD" | "ASD";
+  readonly section: SteelColumnSectionSpec;
+  readonly fy_ksi?: number;
+  readonly e_ksi?: number;
+  readonly g_ksi?: number;
+  readonly lx_ft: number;
+  readonly ly_ft: number;
+  readonly lz_ft?: number;
+  readonly kx?: number;
+  readonly ky?: number;
+  readonly kz?: number;
+  readonly lb_ft?: number;
+  readonly cb?: number;
+  readonly pr_kip: number;
+  readonly mux_kip_ft?: number;
+  readonly muy_kip_ft?: number;
+}
+export interface SteelColumnBlock {
+  readonly template: "struct.w_column_strength";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface WColumnElementStability {
+  readonly lambdaF: number;
+  readonly lambdaRf: number;
+  readonly flangeClass: "nonslender" | "slender";
+  readonly lambdaW: number;
+  readonly lambdaRw: number;
+  readonly webClass: "nonslender" | "slender";
+  readonly slenderApplied: boolean;
+  readonly befIn: number;
+  readonly heIn: number;
+  readonly aeIn2: number;
+  readonly agIn2: number;
+  readonly felFlangeKsi: number | null;
+  readonly felWebKsi: number | null;
+}
+export interface WColumnFlexureAxisResult {
+  readonly demandKipFt: number;
+  readonly nominalKipFt: number;
+  readonly availableKipFt: number;
+  readonly utilization: number;
+  readonly governingLimitState: string;
+  readonly clause: string;
+  readonly flangeClass: "compact" | "noncompact" | "slender";
+  readonly webClass?: "compact" | "noncompact";
+  readonly lpFt?: number;
+  readonly lrFt?: number;
+}
+export interface WColumnStrengthResult {
+  readonly mark: string;
+  readonly designation: string;
+  readonly sectionSource: string;
+  readonly designBasis: "LRFD" | "ASD";
+  readonly fyKsi: number;
+  readonly eKsi: number;
+  readonly gKsi: number;
+  readonly lcRx: number;
+  readonly lcRy: number;
+  readonly maxSlenderness: number;
+  readonly slendernessOver200: boolean;
+  readonly feXKsi: number;
+  readonly feYKsi: number;
+  readonly feZKsi: number;
+  readonly feKsi: number;
+  readonly governingBucklingMode: "strong_axis_x" | "weak_axis_y" | "torsional_z";
+  readonly fyOverFe: number;
+  readonly bucklingRegime: "inelastic" | "elastic";
+  readonly fcrKsi: number;
+  readonly localStability: WColumnElementStability;
+  readonly pnKip: number;
+  readonly pcKip: number;
+  readonly prKip: number;
+  readonly axialRatio: number;
+  readonly flexureX: WColumnFlexureAxisResult | null;
+  readonly flexureY: WColumnFlexureAxisResult | null;
+  readonly interactionEquation: "E1_pure_compression" | "H1-1a" | "H1-1b";
+  readonly interactionDcr: number;
+  readonly passes: boolean;
+}
+export interface SteelColumnCheckResult {
+  readonly calc: "struct.w_column_strength";
+  readonly result: WColumnStrengthResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
 }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }

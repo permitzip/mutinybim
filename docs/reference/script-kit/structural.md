@@ -7,6 +7,10 @@ Read project-level Structural Load Criteria by stable model level ID through the
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`structural.steelJoist`](#structuralsteeljoist): Place one open-web steel joist or joist girder for coordination.
+- [`structural.steelColumnCheck`](#structuralsteelcolumncheck): Evaluate a wide-flange (doubly-symmetric I-shape) steel column per AISC 360-22 Chapter E (Table B4.1a local stability, Sections E3 flexural buckling, E4 torsional buckling, E7 slender-element effective area) and optional combined axial compression + biaxial flexure interaction per Section H1.1 (Eq.
+- [`structural.steelColumnBlock`](#structuralsteelcolumnblock): Build a live AISC 360-22 steel column calculation sheet block (`struct.w_column_strength`) for `documents.placeCalcBlock`.
+- [`structural.steelMomentConnection`](#structuralsteelmomentconnection): Check a welded-flange rolled W-shape beam-to-column moment connection per AISC 360-22 Chapter J10 (LRFD) through `struct.steel_moment_connection`.
+- [`structural.steelMomentConnectionSheetOptions`](#structuralsteelmomentconnectionsheetoptions): Convert typed `SteelMomentConnectionSpec` inputs into flat scalar block options for `documents.placeCalcBlock(ctx, sheet, "struct.steel_moment_connection", at, { title, options })`.
 - [`structural.metalDeckChecks`](#structuralmetaldeckchecks): Each metal deck (or those named) against the values entered on it: its self-weight, superimposed dead and live load against the allowable load, and its greatest span between supports against the maximum span.
 - [`structural.rcBeamCheck`](#structuralrcbeamcheck): Check a reinforced concrete rectangular or flanged (T-beam) section per ACI 318-19 (`struct.rc_beam`): Whitney stress block (auto-detecting rectangular vs true T-beam flange+web split), optional compression steel by exact strain compatibility, Table 22.2.2.4.3 β1, Table 21.2.2 φ_flexure, §9.3.3.1 minimum net tensile strain (εt >= εty + 0.003), §9.6.1.2 As,min with §9.6.1.3 4/3 relief, one-way shear Table 22.5.5.1 Vc (with λs size effect when Av < Av,min and √f'c capped at 100 psi), Vs with fyt used up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, and Table 9.7.6.2.2 stirrup spacing smax. `status` is INCOMPLETE when minimum stirrups are missing or too few, and either these inputs can't show that Table 9.6.3.1 excuses the beam or its shear strength counts on those stirrups, or when shear strength counts on stirrups spaced wider than smax: not proven, never a pass.
 - [`structural.rcBeamBlock`](#structuralrcbeamblock): Build a live `struct.rc_beam` ACI 318-19 RC beam calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
@@ -14,9 +18,32 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.rcBeamTorsionBlock`](#structuralrcbeamtorsionblock): Build a live `struct.rc_beam_torsion` ACI 318-19 §22.7 RC beam combined torsion and shear calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.ndsTimberColumnCheck`](#structuralndstimbercolumncheck): Check a sawn lumber, glulam, or structural composite lumber (SCL) timber column per AWC NDS-2024 §3.7 (slenderness le/d <= 50, column stability factor CP Eq. 3.7-1) and §3.9.2 (combined axial compression + biaxial bending interaction Eq. 3.9-3) for ASD (CD) or LRFD (Appendix N KF, phi, lambda).
 - [`structural.ndsTimberColumnBlock`](#structuralndstimbercolumnblock): Build a live `struct.nds_timber_column` AWC NDS-2024 timber column calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.asce7SnowLoadsCheck`](#structuralasce7snowloadscheck): Evaluate ASCE/SEI 7-22 Chapter 7 roof snow and drift loads (`struct.asce7_snow_loads`) using reliability-targeted ground snow load pg by Risk Category (no Is factor): flat roof pf = 0.7·Ce·Ct·pg (Eq. 7.3-1, Tables 7.3-1 & 7.3-2), low-slope minimum pm (Table 7.3-4: 25/30/35/40 psf by Risk Category), sloped roof ps = Cs·pf (Fig. 7.4-1a/b/c), snow density gamma = min(0.13·pg + 14, 30) pcf and balanced depth hb, §7.10 rain-on-snow surcharge (+8 psf), §7.6.1 unbalanced gable loads, and §7.7–§7.8 leeward/windward roof step and parapet drifts with ASCE 7-22 winter wind parameter W2 (Eq. 7.6-1), plus optional provided roof snow capacity evaluation.
+- [`structural.asce7SnowLoadsBlock`](#structuralasce7snowloadsblock): Validate ASCE/SEI 7-22 Chapter 7 roof snow and drift load inputs and build a live `struct.asce7_snow_loads` calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.rcShearWallCheck`](#structuralrcshearwallcheck): Check an ordinary (Ch. 11) or special (§18.10) reinforced concrete structural shear wall per ACI 318-19 (`struct.rc_shear_wall`): wall aspect ratio hw/lw and αc (§11.5.4.3/§18.10.4.1), minimum distributed web steel ρt/ρl >= 0.0025 and two-curtain limits (§18.10.2.2), in-plane shear Vn with 10/8·Acv·√f'c caps and §21.2.4.1 φv, exact strain-compatibility P-M axial-flexural strength (compression or tension/uplift), Special Boundary Element triggers (§18.10.6.2 displacement & §18.10.6.3 stress) with lbe,req, and §22.9 base construction-joint shear friction sliding.
+- [`structural.rcShearWallBlock`](#structuralrcshearwallblock): Build a live `struct.rc_shear_wall` ACI 318-19 reinforced concrete structural shear wall calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.eccentricBoltGroupCheck`](#structuraleccentricboltgroupcheck): Analyze an eccentrically loaded structural bolt group per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J (`struct.eccentric_bolt_group`).
+- [`structural.eccentricBoltGroupBlock`](#structuraleccentricboltgroupblock): Build a live `struct.eccentric_bolt_group` AISC 360-22 eccentric bolt group calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.eccentricWeldGroupCheck`](#structuraleccentricweldgroupcheck): Analyze an in-plane eccentrically loaded fillet weld group per AISC Manual (16th Ed.) Part 8 and AISC 360-22 §J2.4 (`struct.eccentric_weld_group`): preset patterns (`single_vertical`, `two_vertical`, `c_shape`, `l_shape`, `box`) or arbitrary `segments`, exact Instantaneous Center of Rotation (ICR) with Eq.
+- [`structural.eccentricWeldGroupBlock`](#structuraleccentricweldgroupblock): Build a live `struct.eccentric_weld_group` AISC 360-22 eccentric fillet weld group sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.steelDeckSdiFromModel`](#structuralsteeldecksdifrommodel): Check a composite struct.metal_deck against its current beam spacing, struct.deck_profile, struct.deck_gauge and loads.
+- [`structural.steelDeckSdiCheck`](#structuralsteeldecksdicheck): Check a composite steel floor deck slab per ANSI/SDI C-2017, AISI S100, and ACI 318 (`struct.steel_deck_sdi`): illustrative 1.5VL, 2VL and 3VL profiles in 22, 20, 18 and 16 gage (a project pass requires all `custom_deck` properties and `deck_source`), Stage 1 unshored wet-concrete construction (LRFD & ASD positive/negative bending, web shear, wet-concrete ponding limit min(L/180, 0.75 in), analytical `maxUnshoredSpanFt`, and `shoringRequired` flag), Stage 2 hardened composite slab (modular ratio, transformed I_cr / I_u / SDI average I_d, strain-compatibility M_n, vertical concrete shear V_c, composite live-load serviceability), minimum 2.0 in topping above flutes, and §2.4.1 shrinkage/temperature WWR selection.
+- [`structural.steelDeckSdiBlock`](#structuralsteeldecksdiblock): Build a live `struct.steel_deck_sdi` ANSI/SDI C-2017 composite steel floor deck calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.deepBeamStm`](#structuraldeepbeamstm): Check a reinforced concrete deep beam or transfer girder per ACI 318-19 Chapter 23 Strut-and-Tie Method and §9.9: deep-beam classification (§9.9.1.1), maximum shear cap phi*10*sqrt(f'c)*bw*d (§9.9.2.1), both diagonal strut angles >= 25 deg (§23.2.7), CCC and CCT nodal zone face checks (Table 23.9.2), bottle-shaped diagonal strut strength with beta_s = 0.75 vs 0.40 driven by §23.5 distributed crack-control steel, bottom tension tie reinforcement (§23.7), and tie anchorage at both supports including §25.4.3 hook spacing, cover and development length.
+- [`structural.deepBeamStmBlock`](#structuraldeepbeamstmblock): Build a live `struct.deep_beam_stm` ACI 318-19 Chapter 23 deep-beam and transfer girder strut-and-tie calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.rcCorbelBracket`](#structuralrccorbelbracket): Design and check a reinforced concrete corbel or bracket per ACI 318-19 §16.5, §22.9 shear-friction, and §22.8 bearing strength (`struct.rc_corbel_bracket`): checks applicability limits av/d <= 1.0 (§16.5.1.1) and outer edge depth h_outer >= 0.5d (§16.5.2.2), enforces mandatory minimum horizontal tension Nuc >= 0.2 Vu (§16.5.3.5) and Nuc <= Vu, checks maximum shear-friction cap Vn,max by concrete type and joint, computes shear-friction steel Avf (fy capped at 60,000 psi per §22.9.1.4), exact flexural steel Af, direct tension steel An, primary tension reinforcement Asc, closed horizontal stirrups Ah in upper (2/3)d, bearing plate concrete stress (phi = 0.65), and front/rear anchorage detailing.
+- [`structural.rcCorbelBracketBlock`](#structuralrccorbelbracketblock): Build a live `struct.rc_corbel_bracket` ACI 318-19 §16.5 concrete corbel and bracket calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+- [`structural.slabOnGradeDesign`](#structuralslabongradedesign): Design and check an industrial concrete slab-on-grade per ACI 360R-10, PCA, and Westergaard (`struct.slab_on_grade_design`): concrete modulus Ec, modulus of rupture fr, radius of relative stiffness l, interior/edge/corner forklift wheel and rack post flexural stresses with joint transfer LT (default zero) and paired loads (two peaks unless wheel_interaction_factor and wheel_interaction_source document a project analysis), Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, minimum trial thickness at 0.5 in increments, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel with PCA 24h-36h joint spacing check.
+- [`structural.slabOnGradeDesignBlock`](#structuralslabongradedesignblock): Build a live `struct.slab_on_grade_design` ACI 360R-10 industrial concrete slab-on-grade calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.exportShearPlateFabrication`](#structuralexportshearplatefabrication): Experimental, NOT FOR FABRICATION.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
+- [`structural.loadCombinationEnvelope`](#structuralloadcombinationenvelope): Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`.
+- [`structural.loadCombinationsBlock`](#structuralloadcombinationsblock): Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table.
 - [`structural.serviceability`](#structuralserviceability): Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`).
+- [`structural.steelShearTabCheck`](#structuralsteelsheartabcheck): Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`.
+- [`structural.steelShearTabBlock`](#structuralsteelsheartabblock): Build a validated live calculation sheet block payload (`{ template: "struct.steel_shear_tab", options }`) for `documents.placeCalcBlock`.
+- [`structural.diaphragmCollectorCheck`](#structuraldiaphragmcollectorcheck): Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments.
+- [`structural.diaphragmCollectorBlock`](#structuraldiaphragmcollectorblock): Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`.
 - [`structural.sheetSet`](#structuralsheetset): Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601).
 - [`structural.equipmentMass`](#structuralequipmentmass): Read the effective operating mass of one modeled part using the structural frame's parameter rules.
 - [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
@@ -24,10 +51,22 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.simpleBeamReactionBounds`](#structuralsimplebeamreactionbounds): Compute producer-side outward-rounded support reaction bounds in newtons (`startReactionN`, `endReactionN`) with explicit provenance for a simply supported beam under uniform, partial-span and point loads given as authored `{ value, unit }` quantities.
 - [`structural.seismicDriftCheck`](#structuralseismicdriftcheck): Run ASCE/SEI 7-22 §12.8.6 story drift (δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable` / `not_checked`), and amplified drift check a_d = 1/(1-θ) via `struct.asce7_seismic_drift`.
 - [`structural.seismicDriftBlock`](#structuralseismicdriftblock): Validate ASCE/SEI 7-22 §12.8.6–12.8.7 story drift & P-Delta inputs and build flat sheet block options (`template: "struct.asce7_seismic_drift"`, `title`, `options`, chunking `stories_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
+- [`structural.steelBasePlateCheck`](#structuralsteelbaseplatecheck): Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67).
+- [`structural.steelBasePlateBlock`](#structuralsteelbaseplateblock): Build a validated live calculation sheet block payload (`{ template: "struct.steel_base_plate", options }`) for `documents.placeCalcBlock`.
+- [`structural.aciPunchingShearCheck`](#structuralacipunchingshearcheck): Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement.
+- [`structural.aciPunchingShearBlock`](#structuralacipunchingshearblock): Build validated `{ template: "struct.aci_punching_shear", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet.
+- [`structural.steelTensionGussetCheck`](#structuralsteeltensiongussetcheck): Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`.
+- [`structural.steelTensionGussetBlock`](#structuralsteeltensiongussetblock): Validate AISC 360-22 steel tension brace & gusset plate inputs and build flat sheet block options (`template: "struct.steel_tension_gusset"`, `title`, `options`) ready to pass to `documents.placeCalcBlock`.
+- [`structural.aciAnchorBoltCheck`](#structuralacianchorboltcheck): Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`.
+- [`structural.aciAnchorBoltBlock`](#structuralacianchorboltblock): Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: "struct.anchor_bolt_aci318"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.
+- [`structural.woodShearWallCheck`](#structuralwoodshearwallcheck): Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`).
+- [`structural.woodShearWallBlock`](#structuralwoodshearwallblock): Validate ANSI/AWC SDPWS-2021 Chapter 4 wood shear wall inputs and build flat sheet block options (`template: "struct.wood_shear_wall"`, `title`, `options`, chunking `segments_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
 - [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
 - [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
 - [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
 - [`structural.padFootingAssemblyStale`](#structuralpadfootingassemblystale): Compare the stored design with the footing, column and assembly.
+- [`structural.windVertical`](#structuralwindvertical): Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`).
+- [`structural.windVerticalBlock`](#structuralwindverticalblock): Build a validated live calculation sheet block payload (`{ template: "struct.wind_vertical", options }`) for `documents.placeCalcBlock`, encoding sourced ASCE 7-22 Ch. 27 MWFRS wind vertical diaphragm distribution inputs and chunking `levels_json` when needed.
 - [`structural.frameWall`](#structuralframewall): Frame a straight wall in wood, or change its framing: one framing set per wall, created or updated in place (never a second).
 - [`structural.wallFraming`](#structuralwallframing): Read a wall's framing as it is now, by framing set id or wall id: members with stable ids, a cut list counting every piece (a two-ply header is two), each header's geometry as struct.wood_beam inputs (span, bearing length, plies, thickness, depth; add loads and design values), findings (missing inputs, refused or skipped openings, corners and tees not framed, stale saved framing) and whether it is complete.
 - [`structural.saveWallFraming`](#structuralsavewallframing): Save a wall's derived framing as parts, one per member under its stable id, classed struct.framing_part and tagged with its set and member key.
@@ -200,7 +239,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## structural.steelJoist
 
-Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.joist_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.
+Place one open-web steel joist or joist girder for coordination. Returns a beam id. Give the top line and offsets as for building.beam, a mark, envelope width and depth. Total and live gravity loads are uniform line loads (plf) for a joist or forces per panel point (kip) for a girder. Schedule struct.steel_joist by struct.joist_total and struct.joist_live or struct.steel_girder by struct.panel_total and struct.panel_live. Clash checks use the full envelope. Takeoff gives length and count only. Loads are schedule data only. No section selection, webs, seats, connections or capacity checks.
 
 ```ts
 steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
@@ -240,6 +279,313 @@ export default defineScript({
     ctx.report("Specified gravity loads", { joist, girder, rows: documents.scheduleRows(ctx, name).rows.map(r => r.cells) });
     ctx.note({ publicNote: "Show a joist and girder as clearance envelopes. Loads are stated for coordination only." });
     ctx.label("Open-web steel joists and specified loads");
+  },
+});
+```
+
+</details>
+
+## structural.steelColumnCheck
+
+Evaluate a wide-flange (doubly-symmetric I-shape) steel column per AISC 360-22 Chapter E (Table B4.1a local stability, Sections E3 flexural buckling, E4 torsional buckling, E7 slender-element effective area) and optional combined axial compression + biaxial flexure interaction per Section H1.1 (Eq. H1-1a / H1-1b with Chapter F major- and minor-axis flexural capacities) in LRFD or ASD. Supply explicit `section` properties or a property-verified `catalogue` lookup table + `designation`. Required strengths `pr_kip`, `mux_kip_ft`, `muy_kip_ft` are caller-supplied second-order demands; no load combinations or B1/B2 amplification are fabricated. Read only; invokes `struct.w_column_strength` via `ctx.calc`.
+
+```ts
+steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): SteelColumnCheckResult
+```
+
+Topics: structural, steel column, wide flange, W-shape, column compression, AISC 360, AISC 360-22, Chapter E, Section E3, Section E4, Section E7, flexural buckling, torsional buckling, slender element, combined axial flexure, beam-column, H1-1, H1-1a, H1-1b, LRFD, ASD, struct.w_column_strength
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = structural.steelColumnCheck(ctx, {
+      mark: "C-1", design_basis: "LRFD", fy_ksi: 50, e_ksi: 29000, lx_ft: 14, ly_ft: 14, pr_kip: 400, mux_kip_ft: 200, muy_kip_ft: 50,
+      section: { designation: "W14X90", a_in2: 26.5, d_in: 14.0, bf_in: 14.5, tf_in: 0.71, tw_in: 0.44, bf_2tf: 10.2, h_tw: 25.9, ix_in4: 999, iy_in4: 362, rx_in: 6.14, ry_in: 3.7, sx_in3: 143, sy_in3: 49.9, zx_in3: 157, zy_in3: 75.6, j_in4: 4.06, cw_in6: 16000, rts_in: 4.11, ho_in: 13.3 },
+    });
+    ctx.report("Steel column check", { pcKip: check.result.pcKip, equation: check.result.interactionEquation, dcr: check.result.interactionDcr, passes: check.result.passes });
+  },
+});
+```
+
+</details>
+
+## structural.steelColumnBlock
+
+Build a live AISC 360-22 steel column calculation sheet block (`struct.w_column_strength`) for `documents.placeCalcBlock`. Validates options and section geometry fail-closed using the exact same schema and solver as `structural.steelColumnCheck` so script checks and printed sheets never diverge. Pass `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { title, options: block.options })`.
+
+```ts
+steelColumnBlock(spec: SteelColumnBlockSpec): SteelColumnBlock
+```
+
+Topics: structural, steel column, calc block, calculation sheet, AISC 360-22, H1-1, compression, wide flange, W-shape, struct.w_column_strength, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.steelColumnBlock({
+      mark: "C-1", design_basis: "LRFD", fy_ksi: 50, e_ksi: 29000, lx_ft: 14, ly_ft: 14, pr_kip: 400, mux_kip_ft: 200, muy_kip_ft: 50,
+      section: { designation: "W14X90", a_in2: 26.5, d_in: 14.0, bf_in: 14.5, tf_in: 0.71, tw_in: 0.44, bf_2tf: 10.2, h_tw: 25.9, ix_in4: 999, iy_in4: 362, rx_in: 6.14, ry_in: 3.7, sx_in3: 143, sy_in3: 49.9, zx_in3: 157, zy_in3: 75.6, j_in4: 4.06, cw_in6: 16000, rts_in: 4.11, ho_in: 13.3 },
+    });
+    const sheet = documents.sheet(ctx, { number: "S-792", name: "STEEL COLUMN CHECK" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(30), y: units.mm(30) }, { title: "STEEL COLUMN C-1 (W14X90)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.steelMomentConnection
+
+Check a welded-flange rolled W-shape beam-to-column moment connection per AISC 360-22 Chapter J10 (LRFD) through `struct.steel_moment_connection`. Evaluates flange local bending (J10.1), web local yielding (J10.2), web local crippling (J10.3), two-sided web compression buckling (J10.5), and elastic/inelastic web panel-zone shear (J10.6 with Pr/Pc axial reduction), applied beam flexure, continuity plate contact after corner cutouts and doubler buckling (J10.8 / Table B4.1a). Supports end-distance reductions (`at_column_top` or `distance_to_end_in`) and capacity-design beam plastic moment (`use_beam_plastic_moment` with optional `ry`).
+
+```ts
+steelMomentConnection(ctx: ScriptContext, spec: SteelMomentConnectionSpec): SteelMomentConnectionCheckResult
+```
+
+Topics: steel moment connection, moment connection, AISC 360-22, Chapter J10, J10.1, J10.2, J10.3, J10.5, J10.6, J10.8, flange local bending, web local yielding, web local crippling, web compression buckling, panel zone shear, continuity plate, continuity plates, doubler plate, welded flange, struct.steel_moment_connection, structural calc
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Steel beam-to-column welded-flange moment connection checks per AISC 360-22
+ * Chapter J10 (LRFD) using `structural.steelMomentConnection` and live
+ * calculation blocks (`struct.steel_moment_connection`) on a new sheet.
+ *
+ * Checks all five AISC 360-22 Section J10 limit states (flange local bending,
+ * web local yielding, web local crippling, two-sided web compression buckling,
+ * and web panel-zone shear with axial reduction), plus transverse continuity
+ * plate and web doubler plate sizing and verification per Section J10.8.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- steel-moment-connection`.
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "S-704", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Steel moment connection checks (AISC 360-22 J10) on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Ch. J10 welded-flange moment connection checks for an unstiffened exterior joint and a stiffened + doubler-plated joint, then place both as live calc blocks on a new sheet.",
+    });
+
+    const heavySpec = {
+      mark: "MC-1 (W18X50 to W14X132)",
+      beam_section: "W18X50",
+      column_section: "W14X132",
+      fy_beam_ksi: 50,
+      fy_column_ksi: 50,
+      column_location: "exterior" as const,
+      beam_side: "one_sided" as const,
+      at_column_top: false,
+      story_height_ft: 14,
+      pu_column_kip: 250,
+      mu_kip_ft: 280,
+      panel_zone_inelastic: false,
+    };
+
+    const reinforcedSpec = {
+      mark: "MC-2 (W24X76 to W14X61)",
+      beam_section: "W24X76",
+      column_section: "W14X61",
+      fy_beam_ksi: 50,
+      fy_column_ksi: 50,
+      column_location: "exterior" as const,
+      beam_side: "one_sided" as const,
+      at_column_top: false,
+      story_height_ft: 14,
+      pu_column_kip: 450,
+      mu_kip_ft: 550,
+      panel_zone_inelastic: false,
+      continuity_plate_thickness_in: 0.5,
+      doubler_plate_thickness_in: 0.5,
+    };
+
+    const heavy = structural.steelMomentConnection(ctx, heavySpec);
+    const reinforced = structural.steelMomentConnection(ctx, reinforcedSpec);
+
+    ctx.report("Steel moment connection checks (AISC 360-22 J10)", {
+      mc1: {
+        status: heavy.status,
+        governingLimitState: heavy.governingLimitState,
+        governingDcr: Number(heavy.governingDcr.toFixed(3)),
+        continuityPlateRequired: heavy.continuityPlateRequired,
+        doublerPlateRequired: heavy.doublerPlateRequired,
+      },
+      mc2: {
+        status: reinforced.status,
+        governingLimitState: reinforced.governingLimitState,
+        governingDcr: Number(reinforced.governingDcr.toFixed(3)),
+        continuityPlateRequired: reinforced.continuityPlateRequired,
+        minContinuityPlateThicknessIn: Number(reinforced.minContinuityPlateThicknessIn.toFixed(3)),
+        doublerPlateRequired: reinforced.doublerPlateRequired,
+        minDoublerPlateThicknessIn: Number(reinforced.minDoublerPlateThicknessIn.toFixed(3)),
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEEL MOMENT CONNECTIONS (AISC 360-22 J10)" });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.steel_moment_connection",
+      { x: units.mm(20), y: units.mm(24) },
+      {
+        title: "MC-1: W18X50 TO W14X132 (BARE COLUMN)",
+        options: structural.steelMomentConnectionSheetOptions(heavySpec),
+      },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.steel_moment_connection",
+      { x: units.mm(215), y: units.mm(24) },
+      {
+        title: "MC-2: W24X76 TO W14X61 (WITH PLATES)",
+        options: structural.steelMomentConnectionSheetOptions(reinforcedSpec),
+      },
+    );
+  },
+});
+```
+
+</details>
+
+## structural.steelMomentConnectionSheetOptions
+
+Convert typed `SteelMomentConnectionSpec` inputs into flat scalar block options for `documents.placeCalcBlock(ctx, sheet, "struct.steel_moment_connection", at, { title, options })`.
+
+```ts
+steelMomentConnectionSheetOptions(spec: SteelMomentConnectionSpec): Record<string, string | number | boolean>
+```
+
+Topics: steel moment connection, moment connection, calc block, sheet options, struct.steel_moment_connection, continuity plates, doubler plate
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Steel beam-to-column welded-flange moment connection checks per AISC 360-22
+ * Chapter J10 (LRFD) using `structural.steelMomentConnection` and live
+ * calculation blocks (`struct.steel_moment_connection`) on a new sheet.
+ *
+ * Checks all five AISC 360-22 Section J10 limit states (flange local bending,
+ * web local yielding, web local crippling, two-sided web compression buckling,
+ * and web panel-zone shear with axial reduction), plus transverse continuity
+ * plate and web doubler plate sizing and verification per Section J10.8.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- steel-moment-connection`.
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "S-704", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Steel moment connection checks (AISC 360-22 J10) on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Ch. J10 welded-flange moment connection checks for an unstiffened exterior joint and a stiffened + doubler-plated joint, then place both as live calc blocks on a new sheet.",
+    });
+
+    const heavySpec = {
+      mark: "MC-1 (W18X50 to W14X132)",
+      beam_section: "W18X50",
+      column_section: "W14X132",
+      fy_beam_ksi: 50,
+      fy_column_ksi: 50,
+      column_location: "exterior" as const,
+      beam_side: "one_sided" as const,
+      at_column_top: false,
+      story_height_ft: 14,
+      pu_column_kip: 250,
+      mu_kip_ft: 280,
+      panel_zone_inelastic: false,
+    };
+
+    const reinforcedSpec = {
+      mark: "MC-2 (W24X76 to W14X61)",
+      beam_section: "W24X76",
+      column_section: "W14X61",
+      fy_beam_ksi: 50,
+      fy_column_ksi: 50,
+      column_location: "exterior" as const,
+      beam_side: "one_sided" as const,
+      at_column_top: false,
+      story_height_ft: 14,
+      pu_column_kip: 450,
+      mu_kip_ft: 550,
+      panel_zone_inelastic: false,
+      continuity_plate_thickness_in: 0.5,
+      doubler_plate_thickness_in: 0.5,
+    };
+
+    const heavy = structural.steelMomentConnection(ctx, heavySpec);
+    const reinforced = structural.steelMomentConnection(ctx, reinforcedSpec);
+
+    ctx.report("Steel moment connection checks (AISC 360-22 J10)", {
+      mc1: {
+        status: heavy.status,
+        governingLimitState: heavy.governingLimitState,
+        governingDcr: Number(heavy.governingDcr.toFixed(3)),
+        continuityPlateRequired: heavy.continuityPlateRequired,
+        doublerPlateRequired: heavy.doublerPlateRequired,
+      },
+      mc2: {
+        status: reinforced.status,
+        governingLimitState: reinforced.governingLimitState,
+        governingDcr: Number(reinforced.governingDcr.toFixed(3)),
+        continuityPlateRequired: reinforced.continuityPlateRequired,
+        minContinuityPlateThicknessIn: Number(reinforced.minContinuityPlateThicknessIn.toFixed(3)),
+        doublerPlateRequired: reinforced.doublerPlateRequired,
+        minDoublerPlateThicknessIn: Number(reinforced.minDoublerPlateThicknessIn.toFixed(3)),
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEEL MOMENT CONNECTIONS (AISC 360-22 J10)" });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.steel_moment_connection",
+      { x: units.mm(20), y: units.mm(24) },
+      {
+        title: "MC-1: W18X50 TO W14X132 (BARE COLUMN)",
+        options: structural.steelMomentConnectionSheetOptions(heavySpec),
+      },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.steel_moment_connection",
+      { x: units.mm(215), y: units.mm(24) },
+      {
+        title: "MC-2: W24X76 TO W14X61 (WITH PLATES)",
+        options: structural.steelMomentConnectionSheetOptions(reinforcedSpec),
+      },
+    );
   },
 });
 ```
@@ -506,6 +852,855 @@ export default defineScript({
 
 </details>
 
+## structural.asce7SnowLoadsCheck
+
+Evaluate ASCE/SEI 7-22 Chapter 7 roof snow and drift loads (`struct.asce7_snow_loads`) using reliability-targeted ground snow load pg by Risk Category (no Is factor): flat roof pf = 0.7·Ce·Ct·pg (Eq. 7.3-1, Tables 7.3-1 & 7.3-2), low-slope minimum pm (Table 7.3-4: 25/30/35/40 psf by Risk Category), sloped roof ps = Cs·pf (Fig. 7.4-1a/b/c), snow density gamma = min(0.13·pg + 14, 30) pcf and balanced depth hb, §7.10 rain-on-snow surcharge (+8 psf), §7.6.1 unbalanced gable loads, and §7.7–§7.8 leeward/windward roof step and parapet drifts with ASCE 7-22 winter wind parameter W2 (Eq. 7.6-1), plus optional provided roof snow capacity evaluation. Heated roofs require sourced heated_ct. Read-only.
+
+```ts
+asce7SnowLoadsCheck(ctx: ScriptContext, spec: Asce7SnowLoadsSpec): Asce7SnowLoadsCheckResult
+```
+
+Topics: structural, snow, snow load, roof snow, snow drift, leeward drift, windward drift, parapet drift, step drift, rain on snow, unbalanced gable, winter wind parameter, W2, ASCE 7-22, ASCE 7, Chapter 7, Table 7.3-1, Table 7.3-2, Table 7.3-4, Fig. 7.4-1, Eq. 7.6-1, struct.asce7_snow_loads
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 Chapter 7 roof snow and drift loads (`struct.asce7_snow_loads`)
+ * via `structural.asce7SnowLoadsCheck` and `structural.asce7SnowLoadsBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Uses ASCE 7-22 reliability-targeted ground snow loads `pg_psf` by Risk Category
+ * (no `Is` factor), Table 7.3-1 `Ce`, Table 7.3-2 `Ct`, Table 7.3-4 low-slope
+ * minimum `pm`, Fig. 7.4-1 `Cs`, §7.10 rain-on-snow (+8 psf), §7.6.1 unbalanced
+ * gable snow, and §7.7–§7.8 leeward/windward drifts with winter wind parameter `W2`.
+ *
+ * Run it: `npm run example -- asce7-snow-loads`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-796", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 roof snow and drift loads on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 Chapter 7 flat/sloped snow, low-slope minimum pm, §7.10 rain-on-snow surcharge, §7.6.1 unbalanced gable snow, and §7.7–§7.8 W2 step drift on synthetic inputs, then place a live calculation block on a new sheet.",
+    });
+
+    const stepRoofSpec = {
+      mark: "Low Roof B",
+      pg_psf: { value: 40, source: "Synthetic site hazard value (use ASCE 7-22 Hazard Tool, Risk Category II)" },
+      risk_category: "II" as const,
+      terrain_category: "C" as const,
+      roof_exposure: "partially_exposed" as const,
+      thermal_condition: "heated" as const,
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
+      roof_geometry: "flat" as const,
+      roof_slope_deg: 0,
+      surface_type: "all_other" as const,
+      step_height_ft: 6,
+      upper_roof_fetch_ft: 100,
+      lower_roof_fetch_ft: 60,
+      winter_wind_parameter_w2: { value: 0.55, source: "Synthetic site W2 (use ASCE 7-22 Fig. 7.6-1 / Hazard Tool)" },
+      provided_capacity_psf: { value: 120, source: "Synthetic roof framing strength-level snow capacity" },
+    };
+
+    const stepResult = structural.asce7SnowLoadsCheck(ctx, stepRoofSpec);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.asce7_snow_loads")?.references.count ?? 0;
+
+    ctx.report("Flat roof + step drift (ASCE 7-22 Ch. 7)", {
+      pf_psf: Math.round(stepResult.detail.pfPsf * 100) / 100,
+      pm_psf: stepResult.detail.pmPsf,
+      gamma_pcf: stepResult.detail.gammaPcf,
+      hb_ft: Math.round(stepResult.detail.hbFt * 1000) / 1000,
+      hc_ft: stepResult.detail.stepDrift.clearHeightHcFt !== null ? Math.round(stepResult.detail.stepDrift.clearHeightHcFt * 1000) / 1000 : null,
+      hd_ft: stepResult.detail.stepDrift.hdFt !== null ? Math.round(stepResult.detail.stepDrift.hdFt * 1000) / 1000 : null,
+      pd_psf: stepResult.detail.stepDrift.pdPsf !== null ? Math.round(stepResult.detail.stepDrift.pdPsf * 100) / 100 : null,
+      wd_ft: stepResult.detail.stepDrift.wdFt !== null ? Math.round(stepResult.detail.stepDrift.wdFt * 100) / 100 : null,
+      governing_psf: Math.round(stepResult.governingPsf * 100) / 100,
+      governing_case: stepResult.governingCase,
+      utilization: stepResult.detail.utilization !== null ? Math.round(stepResult.detail.utilization * 1000) / 1000 : null,
+      status: stepResult.status,
+      reference_cases: referenceCount,
+    });
+
+    const gableResult = structural.asce7SnowLoadsCheck(ctx, {
+      mark: "Gable Wing",
+      pg_psf: { value: 60, source: "Synthetic site hazard value (Risk Category III)" },
+      risk_category: "III",
+      terrain_category: "D",
+      roof_exposure: "fully_exposed",
+      thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
+      roof_geometry: "gable",
+      roof_pitch_in_per_ft: 6,
+      surface_type: "unobstructed_slippery",
+      warm_slippery_qualified: true,
+      eave_to_ridge_ft: 30,
+      winter_wind_parameter_w2: { value: 0.45, source: "Synthetic site W2 (ASCE 7-22 Fig. 7.6-1)" },
+    });
+
+    ctx.report("Unbalanced 6:12 gable roof (§7.6.1)", {
+      cs: Math.round(gableResult.detail.cs * 10000) / 10000,
+      ps_psf: Math.round(gableResult.detail.psPsf * 100) / 100,
+      windward_psf: gableResult.detail.unbalancedGable.windwardPsf !== null ? Math.round(gableResult.detail.unbalancedGable.windwardPsf * 100) / 100 : null,
+      leeward_peak_psf: gableResult.detail.unbalancedGable.leewardPeakPsf !== null ? Math.round(gableResult.detail.unbalancedGable.leewardPeakPsf * 100) / 100 : null,
+      surcharge_width_ft: gableResult.detail.unbalancedGable.surchargeWidthFt !== null ? Math.round(gableResult.detail.unbalancedGable.surchargeWidthFt * 100) / 100 : null,
+      status: gableResult.status,
+    });
+
+    const block = structural.asce7SnowLoadsBlock(stepRoofSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOF SNOW & DRIFT LOADS (ASCE 7-22)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      textSize: units.mm(1.7),
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.asce7SnowLoadsBlock
+
+Validate ASCE/SEI 7-22 Chapter 7 roof snow and drift load inputs and build a live `struct.asce7_snow_loads` calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
+
+```ts
+asce7SnowLoadsBlock(spec: Asce7SnowLoadsSpec): Asce7SnowLoadsBlockResult
+```
+
+Topics: structural, snow, snow load, roof snow, snow drift, ASCE 7-22, Chapter 7, calc block, live block, sheet, placeCalcBlock, struct.asce7_snow_loads
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 Chapter 7 roof snow and drift loads (`struct.asce7_snow_loads`)
+ * via `structural.asce7SnowLoadsCheck` and `structural.asce7SnowLoadsBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Uses ASCE 7-22 reliability-targeted ground snow loads `pg_psf` by Risk Category
+ * (no `Is` factor), Table 7.3-1 `Ce`, Table 7.3-2 `Ct`, Table 7.3-4 low-slope
+ * minimum `pm`, Fig. 7.4-1 `Cs`, §7.10 rain-on-snow (+8 psf), §7.6.1 unbalanced
+ * gable snow, and §7.7–§7.8 leeward/windward drifts with winter wind parameter `W2`.
+ *
+ * Run it: `npm run example -- asce7-snow-loads`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-796", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 roof snow and drift loads on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 Chapter 7 flat/sloped snow, low-slope minimum pm, §7.10 rain-on-snow surcharge, §7.6.1 unbalanced gable snow, and §7.7–§7.8 W2 step drift on synthetic inputs, then place a live calculation block on a new sheet.",
+    });
+
+    const stepRoofSpec = {
+      mark: "Low Roof B",
+      pg_psf: { value: 40, source: "Synthetic site hazard value (use ASCE 7-22 Hazard Tool, Risk Category II)" },
+      risk_category: "II" as const,
+      terrain_category: "C" as const,
+      roof_exposure: "partially_exposed" as const,
+      thermal_condition: "heated" as const,
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
+      roof_geometry: "flat" as const,
+      roof_slope_deg: 0,
+      surface_type: "all_other" as const,
+      step_height_ft: 6,
+      upper_roof_fetch_ft: 100,
+      lower_roof_fetch_ft: 60,
+      winter_wind_parameter_w2: { value: 0.55, source: "Synthetic site W2 (use ASCE 7-22 Fig. 7.6-1 / Hazard Tool)" },
+      provided_capacity_psf: { value: 120, source: "Synthetic roof framing strength-level snow capacity" },
+    };
+
+    const stepResult = structural.asce7SnowLoadsCheck(ctx, stepRoofSpec);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.asce7_snow_loads")?.references.count ?? 0;
+
+    ctx.report("Flat roof + step drift (ASCE 7-22 Ch. 7)", {
+      pf_psf: Math.round(stepResult.detail.pfPsf * 100) / 100,
+      pm_psf: stepResult.detail.pmPsf,
+      gamma_pcf: stepResult.detail.gammaPcf,
+      hb_ft: Math.round(stepResult.detail.hbFt * 1000) / 1000,
+      hc_ft: stepResult.detail.stepDrift.clearHeightHcFt !== null ? Math.round(stepResult.detail.stepDrift.clearHeightHcFt * 1000) / 1000 : null,
+      hd_ft: stepResult.detail.stepDrift.hdFt !== null ? Math.round(stepResult.detail.stepDrift.hdFt * 1000) / 1000 : null,
+      pd_psf: stepResult.detail.stepDrift.pdPsf !== null ? Math.round(stepResult.detail.stepDrift.pdPsf * 100) / 100 : null,
+      wd_ft: stepResult.detail.stepDrift.wdFt !== null ? Math.round(stepResult.detail.stepDrift.wdFt * 100) / 100 : null,
+      governing_psf: Math.round(stepResult.governingPsf * 100) / 100,
+      governing_case: stepResult.governingCase,
+      utilization: stepResult.detail.utilization !== null ? Math.round(stepResult.detail.utilization * 1000) / 1000 : null,
+      status: stepResult.status,
+      reference_cases: referenceCount,
+    });
+
+    const gableResult = structural.asce7SnowLoadsCheck(ctx, {
+      mark: "Gable Wing",
+      pg_psf: { value: 60, source: "Synthetic site hazard value (Risk Category III)" },
+      risk_category: "III",
+      terrain_category: "D",
+      roof_exposure: "fully_exposed",
+      thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
+      roof_geometry: "gable",
+      roof_pitch_in_per_ft: 6,
+      surface_type: "unobstructed_slippery",
+      warm_slippery_qualified: true,
+      eave_to_ridge_ft: 30,
+      winter_wind_parameter_w2: { value: 0.45, source: "Synthetic site W2 (ASCE 7-22 Fig. 7.6-1)" },
+    });
+
+    ctx.report("Unbalanced 6:12 gable roof (§7.6.1)", {
+      cs: Math.round(gableResult.detail.cs * 10000) / 10000,
+      ps_psf: Math.round(gableResult.detail.psPsf * 100) / 100,
+      windward_psf: gableResult.detail.unbalancedGable.windwardPsf !== null ? Math.round(gableResult.detail.unbalancedGable.windwardPsf * 100) / 100 : null,
+      leeward_peak_psf: gableResult.detail.unbalancedGable.leewardPeakPsf !== null ? Math.round(gableResult.detail.unbalancedGable.leewardPeakPsf * 100) / 100 : null,
+      surcharge_width_ft: gableResult.detail.unbalancedGable.surchargeWidthFt !== null ? Math.round(gableResult.detail.unbalancedGable.surchargeWidthFt * 100) / 100 : null,
+      status: gableResult.status,
+    });
+
+    const block = structural.asce7SnowLoadsBlock(stepRoofSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOF SNOW & DRIFT LOADS (ASCE 7-22)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      textSize: units.mm(1.7),
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.rcShearWallCheck
+
+Check an ordinary (Ch. 11) or special (§18.10) reinforced concrete structural shear wall per ACI 318-19 (`struct.rc_shear_wall`): wall aspect ratio hw/lw and αc (§11.5.4.3/§18.10.4.1), minimum distributed web steel ρt/ρl >= 0.0025 and two-curtain limits (§18.10.2.2), in-plane shear Vn with 10/8·Acv·√f'c caps and §21.2.4.1 φv, exact strain-compatibility P-M axial-flexural strength (compression or tension/uplift), Special Boundary Element triggers (§18.10.6.2 displacement & §18.10.6.3 stress) with lbe,req, and §22.9 base construction-joint shear friction sliding. Confirm amplified Ve for special walls with vu_amplified. Supply sourced fc_psi and fy_psi. Read-only.
+
+```ts
+rcShearWallCheck(ctx: ScriptContext, spec: RcShearWallCheckSpec): RcShearWallCheckResult
+```
+
+Topics: structural, concrete, reinforced concrete, rc shear wall, concrete shear wall, ACI 318, ACI 318-19, special structural wall, special boundary element, SBE, in-plane shear, P-M interaction, shear friction, base sliding, struct.rc_shear_wall
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.rcShearWallCheck(ctx, {
+      mark: "SW-1",
+      category: "special",
+      lw_in: 180,
+      h_in: 12,
+      hw_in: 420,
+      fc_psi: { value: 5000, source: "Synthetic structural notes" },
+      fy_psi: { value: 60000, source: "ASTM A706 Grade 60" },
+      curtains: 2,
+      transverse_bars: { bar_size: "#4", spacing_in: 10 },
+      longitudinal_bars: { bar_size: "#4", spacing_in: 10 },
+      boundary_bars: { count: 6, bar_size: "#7" },
+      lbe_in: 24,
+      pu_kip: 450,
+      vu_kip: 260, vu_amplified: true,
+      mu_kip_ft: 3200,
+      delta_u_over_hw: 0.006,
+      flexure_controlled_shear: true,
+    });
+    ctx.report("RC shear wall", { status: res.status, phiVnKip: res.detail.phiVnKip, phiMnKipFt: res.detail.phiMnKipFt, sbeStatus: res.detail.sbeStatus });
+  },
+});
+```
+
+</details>
+
+## structural.rcShearWallBlock
+
+Build a live `struct.rc_shear_wall` ACI 318-19 reinforced concrete structural shear wall calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates wall category, geometry, sourced concrete/steel strengths, distributed and boundary reinforcement, demands, optional δu/hw, and friction coefficient upfront before placing on a sheet.
+
+```ts
+rcShearWallBlock(spec: RcShearWallCheckSpec): RcShearWallBlockResult
+```
+
+Topics: structural, concrete, rc shear wall, concrete shear wall, ACI 318-19, special boundary element, calc block, live block, sheet, placeCalcBlock, struct.rc_shear_wall
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.rcShearWallBlock({
+      mark: "SW-1",
+      category: "special",
+      lw_in: 180,
+      h_in: 12,
+      hw_in: 420,
+      fc_psi: { value: 5000, source: "Synthetic structural notes" },
+      fy_psi: { value: 60000, source: "ASTM A706 Grade 60" },
+      curtains: 2,
+      transverse_bars: { bar_size: "#4", spacing_in: 10 },
+      longitudinal_bars: { bar_size: "#4", spacing_in: 10 },
+      boundary_bars: { count: 6, bar_size: "#7" },
+      lbe_in: 24,
+      pu_kip: 450,
+      vu_kip: 260, vu_amplified: true,
+      mu_kip_ft: 3200,
+      delta_u_over_hw: 0.006,
+      flexure_controlled_shear: true,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-797", name: "RC SHEAR WALL DESIGN" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: "RC SHEAR WALL SW-1 (ACI 318-19)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricBoltGroupCheck
+
+Analyze an eccentrically loaded structural bolt group per AISC Steel Construction Manual (16th Ed.) Part 7 and ANSI/AISC 360-22 Chapter J (`struct.eccentric_bolt_group`). Solves both exact 2D Instantaneous Center of Rotation (Crawford & Kulak 1971 nonlinear load-deformation law, delta_max = 0.34 in) and Elastic Vector Method side-by-side for regular grids (`grid`) or arbitrary 2D coordinates (`bolts`), computing C_icr, r0_in, C_elastic, critical bolt force, and single-bolt governing available strength across bolt shear (§J3.7, Table J3.2), optional plate bearing/tearout (§J3.10), and optional slip-critical resistance (§J3.8, Table J3.1) in LRFD or ASD. Read-only.
+
+```ts
+eccentricBoltGroupCheck(ctx: ScriptContext, spec: EccentricBoltGroupCheckSpec): EccentricBoltGroupCheckResult
+```
+
+Topics: structural, steel, bolt group, eccentric bolt group, instantaneous center, icr, elastic vector, crawford kulak, aisc 360, aisc 360-22, aisc part 7, table 7-6, table 7-7, bolt shear, slip critical, plate bearing, tearout, struct.eccentric_bolt_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.eccentricBoltGroupCheck(ctx, {
+      mark: "BG-101",
+      grid: { rows: 4, cols: 2, pitch_in: 3, gage_in: 3 },
+      bolt_diameter_in: 0.875,
+      bolt_grade: "A490-X",
+      shear_planes: 2,
+      pu_kips: 140,
+      load_angle_deg: 0,
+      eccentricity_x_in: 10,
+      design_method: "LRFD",
+    });
+    ctx.report("Eccentric bolt group", { status: res.status, cIcr: res.detail.cIcr, cElastic: res.detail.cElastic, groupAvailIcrKips: res.detail.groupAvailIcrKips });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricBoltGroupBlock
+
+Build a live `struct.eccentric_bolt_group` AISC 360-22 eccentric bolt group calculation sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Validates regular grids or arbitrary bolt coordinates, fastener grade/diameter, eccentric load, and optional slip-critical or plate bearing options upfront before placing on a sheet.
+
+```ts
+eccentricBoltGroupBlock(spec: EccentricBoltGroupCheckSpec): EccentricBoltGroupBlockResult
+```
+
+Topics: structural, steel, bolt group, eccentric bolt group, instantaneous center, icr, aisc 360-22, calc block, live block, sheet, placeCalcBlock, struct.eccentric_bolt_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.eccentricBoltGroupBlock({
+      mark: "BG-101",
+      grid: { rows: 5, cols: 2, pitch_in: 3, gage_in: 3 },
+      bolt_diameter_in: 0.875,
+      bolt_grade: "A325-X",
+      shear_planes: 2,
+      plate_bearing: { t_in: 0.375, fu_ksi: 58, lc_edge_in: 2.0, lc_spacing_in: 2.0625 },
+      pu_kips: 95,
+      load_angle_deg: 30,
+      eccentricity_x_in: 12,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-798", name: "ECCENTRIC BOLT GROUP" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: "ECCENTRIC BOLT GROUP BG-101 (AISC PART 7)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricWeldGroupCheck
+
+Analyze an in-plane eccentrically loaded fillet weld group per AISC Manual (16th Ed.) Part 8 and AISC 360-22 §J2.4 (`struct.eccentric_weld_group`): preset patterns (`single_vertical`, `two_vertical`, `c_shape`, `l_shape`, `box`) or arbitrary `segments`, exact Instantaneous Center of Rotation (ICR) with Eq. J2-5 directional strength increase and Lesik & Kennedy (1990) load-deformation curve, side-by-side Elastic Vector Method baseline, required weld size D_req, and optional Table J2.4 / §J2.2b / §J4.2 base metal checks. Read-only.
+
+```ts
+eccentricWeldGroupCheck(ctx: ScriptContext, spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupCheckResult
+```
+
+Topics: structural, steel, weld, fillet weld, eccentric weld, weld group, ICR, instantaneous center, AISC 360-22, AISC Part 8, Table 8-4, Table 8-5, Table 8-8, directional strength, elastic vector, E70XX, struct.eccentric_weld_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.eccentricWeldGroupCheck(ctx, {
+      mark: "BRK-W1",
+      shape: "c_shape",
+      l_in: 12,
+      kl_in: 6,
+      weld_size_sixteenths: 5,
+      electrode: "E70XX",
+      pu_kips: 75,
+      eccentricity_x_in: 10,
+    });
+    ctx.report("Eccentric weld", { status: res.status, cIcr: res.detail.cIcr, phiRnIcrKips: res.detail.phiRnIcrKips });
+  },
+});
+```
+
+</details>
+
+## structural.eccentricWeldGroupBlock
+
+Build a live `struct.eccentric_weld_group` AISC 360-22 eccentric fillet weld group sheet block (`{ template, options }`) ready for `documents.placeCalcBlock`. Supports preset AISC Part 8 shapes and custom weld segments with upfront option validation.
+
+```ts
+eccentricWeldGroupBlock(spec: EccentricWeldGroupCheckSpec): EccentricWeldGroupBlockResult
+```
+
+Topics: structural, steel, fillet weld, eccentric weld, weld group, ICR, AISC 360-22, calc block, live block, sheet, placeCalcBlock, struct.eccentric_weld_group
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.eccentricWeldGroupBlock({
+      mark: "BRK-W1",
+      shape: "c_shape",
+      l_in: 12,
+      kl_in: 6,
+      weld_size_sixteenths: 5,
+      electrode: "E70XX",
+      pu_kips: 75,
+      eccentricity_x_in: 10,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-799", name: "ECCENTRIC WELD GROUP" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "ECCENTRIC WELD BRK-W1 (AISC 360-22)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.steelDeckSdiFromModel
+
+Check a composite struct.metal_deck against its current beam spacing, struct.deck_profile, struct.deck_gauge and loads. Reads the full model. Confirm sheet continuity where multiple bays exist. A project pass requires complete custom_deck values and deck_source.
+
+```ts
+steelDeckSdiFromModel(ctx: ScriptContext, deckId: string, spec: ModeledSteelDeckSpec): SteelDeckSdiCheckResult
+```
+
+Topics: deck check, metal deck, deck span, composite slab, struct.metal_deck, SDI
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const [deck] = structural.metalDeckChecks(ctx);
+    if (!deck) {
+      ctx.report("Composite check", "No metal deck found. Model a floor deck and its supporting beams first.");
+      return;
+    }
+    const result = structural.steelDeckSdiFromModel(ctx, deck.deckId, {
+      slab_total_depth_in: 5.25, span_condition: "single",
+      sdl_psf: deck.superimposedDeadPsf ?? 15, ll_psf: deck.liveLoadPsf ?? 50,
+    });
+    ctx.report("Example with a 5.25 in. slab and single span", { deckId: deck.deckId, status: result.status });
+  },
+});
+```
+
+</details>
+
+## structural.steelDeckSdiCheck
+
+Check a composite steel floor deck slab per ANSI/SDI C-2017, AISI S100, and ACI 318 (`struct.steel_deck_sdi`): illustrative 1.5VL, 2VL and 3VL profiles in 22, 20, 18 and 16 gage (a project pass requires all `custom_deck` properties and `deck_source`), Stage 1 unshored wet-concrete construction (LRFD & ASD positive/negative bending, web shear, wet-concrete ponding limit min(L/180, 0.75 in), analytical `maxUnshoredSpanFt`, and `shoringRequired` flag), Stage 2 hardened composite slab (modular ratio, transformed I_cr / I_u / SDI average I_d, strain-compatibility M_n, vertical concrete shear V_c, composite live-load serviceability), minimum 2.0 in topping above flutes, and §2.4.1 shrinkage/temperature WWR selection. Read-only.
+
+```ts
+steelDeckSdiCheck(ctx: ScriptContext, spec: SteelDeckSdiCheckSpec): SteelDeckSdiCheckResult
+```
+
+Topics: structural, composite steel deck, steel floor deck, SDI, SDI C-2017, ANSI/SDI C-2017, AISI S100, 2VL, 3VL, 1.5VL, unshored span, shoring, wet concrete, ponding, composite slab, shrinkage reinforcement, WWR, struct.steel_deck_sdi
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.steelDeckSdiCheck(ctx, {
+      mark: "SD-1",
+      deck_profile: "2VL",
+      gage: 20,
+      slab_total_depth_in: 5.25,
+      concrete_type: "light_weight",
+      fc_psi: 3500,
+      span_ft: 9,
+      span_condition: "triple",
+      design_method: "LRFD",
+      sdl_psf: 15,
+      ll_psf: 50,
+    });
+    ctx.report("Composite deck check", { status: res.status, shoringRequired: res.shoringRequired, maxUnshoredSpanFt: res.maxUnshoredSpanFt, wwr: res.detail.recommendedWwr });
+  },
+});
+```
+
+</details>
+
+## structural.steelDeckSdiBlock
+
+Build a live `struct.steel_deck_sdi` ANSI/SDI C-2017 composite steel floor deck calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates deck profile, gage, slab depth, span, concrete properties, loads, and optional custom deck overrides upfront before placing on a sheet.
+
+```ts
+steelDeckSdiBlock(spec: SteelDeckSdiBlockSpec): SteelDeckSdiBlockResult
+```
+
+Topics: structural, composite steel deck, steel floor deck, SDI C-2017, unshored span, shoring, calc block, live block, sheet, placeCalcBlock, struct.steel_deck_sdi
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.steelDeckSdiBlock({
+      mark: "SD-1",
+      deck_profile: "2VL",
+      gage: 20,
+      slab_total_depth_in: 5.25,
+      concrete_type: "light_weight",
+      fc_psi: 3500,
+      span_ft: 9,
+      span_condition: "triple",
+      design_method: "LRFD",
+      sdl_psf: 15,
+      ll_psf: 50,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-794", name: "COMPOSITE STEEL DECK SLAB" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, { title: block.title, options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.deepBeamStm
+
+Check a reinforced concrete deep beam or transfer girder per ACI 318-19 Chapter 23 Strut-and-Tie Method and §9.9: deep-beam classification (§9.9.1.1), maximum shear cap phi*10*sqrt(f'c)*bw*d (§9.9.2.1), both diagonal strut angles >= 25 deg (§23.2.7), CCC and CCT nodal zone face checks (Table 23.9.2), bottle-shaped diagonal strut strength with beta_s = 0.75 vs 0.40 driven by §23.5 distributed crack-control steel, bottom tension tie reinforcement (§23.7), and tie anchorage at both supports including §25.4.3 hook spacing, cover and development length. Read-only.
+
+```ts
+deepBeamStm(ctx: ScriptContext, spec: DeepBeamStmSpec): DeepBeamStmCheckResult
+```
+
+Topics: structural, deep beam, transfer girder, strut and tie, strut-and-tie, STM, ACI 318-19, Chapter 23, CCC node, CCT node, nodal zone, bottle-shaped strut, beta_s, tension tie, crack control, hook anchorage, ldh, struct.deep_beam_stm
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.deepBeamStm(ctx, {
+      mark: "TG-1",
+      width_in: 24,
+      depth_in: 72,
+      clear_span_in: 102,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_bearing_length_in: 24,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 6,
+      top_node_height_in: 12,
+      fc_psi: 5000,
+      factored_point_load_kips: 600,
+      vertical_bar_size: "#5",
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5",
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 12,
+      support_overhang_in: 6,
+    });
+    ctx.report("Deep beam STM", { status: res.status, thetaDeg: res.detail.strutAngleDeg, betaS: res.detail.betaS, governingDc: res.detail.governingDc });
+  },
+});
+```
+
+</details>
+
+## structural.deepBeamStmBlock
+
+Build a live `struct.deep_beam_stm` ACI 318-19 Chapter 23 deep-beam and transfer girder strut-and-tie calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates beam geometry, bearing lengths, loads, crack-control grid, and tie anchorage inputs upfront.
+
+```ts
+deepBeamStmBlock(spec: DeepBeamStmBlockSpec): DeepBeamStmBlockResult
+```
+
+Topics: structural, deep beam, transfer girder, strut and tie, strut-and-tie, STM, ACI 318-19, Chapter 23, calc block, live block, sheet, placeCalcBlock, struct.deep_beam_stm
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.deepBeamStmBlock({
+      mark: "TG-1",
+      width_in: 24,
+      depth_in: 72,
+      clear_span_in: 102,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_bearing_length_in: 24,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 6,
+      top_node_height_in: 12,
+      fc_psi: 5000,
+      factored_point_load_kips: 600,
+      vertical_bar_size: "#5",
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5",
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 12,
+      support_overhang_in: 6,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-797", name: "DEEP BEAM STM (ACI 318-19)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(20) }, { title: block.title, options: block.options });
+    ctx.report("Deep beam STM block", { template: block.template, title: block.title });
+  },
+});
+```
+
+</details>
+
+## structural.rcCorbelBracket
+
+Design and check a reinforced concrete corbel or bracket per ACI 318-19 §16.5, §22.9 shear-friction, and §22.8 bearing strength (`struct.rc_corbel_bracket`): checks applicability limits av/d <= 1.0 (§16.5.1.1) and outer edge depth h_outer >= 0.5d (§16.5.2.2), enforces mandatory minimum horizontal tension Nuc >= 0.2 Vu (§16.5.3.5) and Nuc <= Vu, checks maximum shear-friction cap Vn,max by concrete type and joint, computes shear-friction steel Avf (fy capped at 60,000 psi per §22.9.1.4), exact flexural steel Af, direct tension steel An, primary tension reinforcement Asc, closed horizontal stirrups Ah in upper (2/3)d, bearing plate concrete stress (phi = 0.65), and front/rear anchorage detailing. With no provided steel, read the required areas. Read-only.
+
+```ts
+rcCorbelBracket(ctx: ScriptContext, spec: RcCorbelBracketSpec): RcCorbelBracketResult
+```
+
+Topics: structural, concrete, corbel, concrete corbel, rc corbel, bracket, concrete bracket, precast corbel, ACI 318, ACI 318-19, 16.5, shear friction, shear-friction, Avf, Asc, Ah, closed horizontal stirrups, bearing plate, struct.rc_corbel_bracket
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.rcCorbelBracket(ctx, {
+      mark: "COR-1",
+      width_in: 16,
+      depth_at_face_in: 22,
+      effective_depth_in: 20,
+      depth_at_outer_bearing_in: 12,
+      shear_span_in: 6,
+      bearing_plate_width_in: 14,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      concrete_type: "normalweight",
+      interface_condition: "monolithic",
+      vu_kips: 90,
+      nuc_kips: 20,
+      provided_asc_in2: 2.4,
+      provided_ah_in2: 1.2,
+    });
+    ctx.report("RC corbel bracket", { status: res.status, ascReqIn2: res.detail.ascReqIn2, ahReqIn2: res.detail.ahReqIn2, phiVnMaxKips: res.detail.phiVnMaxKips, phiBnKips: res.detail.phiBnKips });
+  },
+});
+```
+
+</details>
+
+## structural.rcCorbelBracketBlock
+
+Build a live `struct.rc_corbel_bracket` ACI 318-19 §16.5 concrete corbel and bracket calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates geometry, bearing plate size, material strengths, interface condition, factored Vu/Nuc loads, and optional reinforcement upfront.
+
+```ts
+rcCorbelBracketBlock(spec: RcCorbelBracketBlockSpec): RcCorbelBracketBlockResult
+```
+
+Topics: structural, concrete, corbel, concrete corbel, rc corbel, bracket, concrete bracket, ACI 318-19, 16.5, shear friction, calc block, live block, sheet, placeCalcBlock, struct.rc_corbel_bracket
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.rcCorbelBracketBlock({
+      mark: "COR-1",
+      width_in: 16,
+      depth_at_face_in: 22,
+      effective_depth_in: 20,
+      depth_at_outer_bearing_in: 12,
+      shear_span_in: 6,
+      bearing_plate_width_in: 14,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      vu_kips: 90,
+      nuc_kips: 20,
+      provided_asc_in2: 2.4,
+      provided_ah_in2: 1.2,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-776", name: "ACI 318-19 RC CORBEL & BRACKET DESIGN" });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { title: block.title, options: block.options });
+    ctx.report("Placed RC corbel block", { sheet, itemId, template: block.template });
+  },
+});
+```
+
+</details>
+
+## structural.slabOnGradeDesign
+
+Design and check an industrial concrete slab-on-grade per ACI 360R-10, PCA, and Westergaard (`struct.slab_on_grade_design`): concrete modulus Ec, modulus of rupture fr, radius of relative stiffness l, interior/edge/corner forklift wheel and rack post flexural stresses with joint transfer LT (default zero) and paired loads (two peaks unless wheel_interaction_factor and wheel_interaction_source document a project analysis), Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, minimum trial thickness at 0.5 in increments, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel with PCA 24h-36h joint spacing check. Read-only.
+
+```ts
+slabOnGradeDesign(ctx: ScriptContext, spec: SlabOnGradeDesignSpec): SlabOnGradeDesignResult
+```
+
+Topics: structural, slab on grade, slab-on-grade, industrial slab, concrete slab, warehouse floor, ACI 360R, ACI 360R-10, PCA, Westergaard, forklift, axle load, rack post, baseplate, subgrade modulus, radius of relative stiffness, dowel joint, load transfer, subgrade drag, temperature shrinkage steel, joint spacing, punching shear, struct.slab_on_grade_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.slabOnGradeDesign(ctx, {
+      mark: "SOG-1",
+      thickness_in: 8.0,
+      fc_psi: 4000,
+      subgrade_modulus_pci: 150,
+      safety_factor: 2.0,
+      wheel_load_lb: 8500,
+      contact_area_in2: 36,
+      load_position: "interior_and_edge",
+      load_transfer_factor: 0.25,
+      wheel_spacing_in: 42,
+      uniform_load_psf: 400,
+      joint_spacing_ft: 15,
+    });
+    ctx.report("Slab-on-grade design", {
+      status: res.status,
+      flexuralDcr: res.detail.flexuralDcr,
+      punchingDcr: res.detail.punchingDcr,
+      subgradeDragSteel: res.detail.subgradeDragSteelInSqPerFt,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.slabOnGradeDesignBlock
+
+Build a live `struct.slab_on_grade_design` ACI 360R-10 industrial concrete slab-on-grade calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`. Validates thickness, concrete strength, subgrade modulus k, wheel or rack post load, circular or rectangular contact patch, dowel load transfer, and joint spacing upfront.
+
+```ts
+slabOnGradeDesignBlock(spec: SlabOnGradeDesignBlockSpec): SlabOnGradeDesignBlockResult
+```
+
+Topics: structural, slab on grade, slab-on-grade, industrial slab, ACI 360R, ACI 360R-10, Westergaard, PCA, forklift, rack post, subgrade drag, calc block, live block, sheet, placeCalcBlock, struct.slab_on_grade_design
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const block = structural.slabOnGradeDesignBlock({
+      mark: "SOG-1",
+      thickness_in: 8.0,
+      fc_psi: 4000,
+      subgrade_modulus_pci: 150,
+      wheel_load_lb: 8500,
+      contact_area_in2: 36,
+      load_position: "interior_and_edge",
+      load_transfer_factor: 0.25,
+      wheel_spacing_in: 42,
+      uniform_load_psf: 400,
+      joint_spacing_ft: 15,
+    });
+    const sheet = documents.sheet(ctx, { number: "S-777", name: "INDUSTRIAL SLAB-ON-GRADE DESIGN" });
+    const itemId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: block.title, options: block.options });
+    ctx.report("Slab-on-grade block", { itemId, template: block.template });
+  },
+});
+```
+
+</details>
+
 ## structural.exportShearPlateFabrication
 
 Experimental, NOT FOR FABRICATION. Queues one ZIP for a level wide-flange beam with a single plate at each end, bolted to its web and shop-welded to the flanges of two columns: a drawing (PDF) and an NC1 file for the beam and for the plate, the material and bolt lists (CSV) and a validation report (JSON). The model gives the members' place, section and grade. You give every connection size and its `source`; none is assumed. Contradictions, copes, slopes, rolls, skewed columns, other beams on the member and sizes a sheet can't print exactly are refused with no file. Each file is read back and compared with sizes worked out from the model. `TEMP-` marks are provisional, never piece marks. No strength is checked: tell the person what `notCovered` says. Include levels, beams, columns and element_types in reads.
@@ -601,6 +1796,228 @@ export default defineScript({
 
 </details>
 
+## structural.loadCombinationEnvelope
+
+Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Supply sourced `sds` with `Eh`. Companion live load defaults to 1.0. Use 0.5 only when the exception applies. Read only.
+
+```ts
+loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult
+```
+
+Topics: structural, load combinations, load combination envelope, ASCE 7-22, ASCE 7, LRFD, ASD, 2.3.1, 2.3.6, 2.4.1, 2.4.5, seismic load combinations, overstrength, omega0, wind uplift, reversal, Ev, redundancy, rho, struct.load_combinations
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load
+ * combinations envelope calculator (`struct.load_combinations`) via
+ * `structural.loadCombinationEnvelope`, plus a live calculation sheet block
+ * via `structural.loadCombinationsBlock` and `documents.placeCalcBlock`.
+ *
+ * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
+ * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
+ * A seismic case without S_DS is refused. Omitting Omega_0 leaves the
+ * basic envelopes available and reports that overstrength is unchecked.
+ *
+ * Run it: `npm run example -- asce7-load-combinations`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame analysis basis (use project gravity & lateral model)";
+const s = (value: number, note: string) => ({ value, source: `${BASIS}: ${note}` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 LRFD & ASD load combinations envelope on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combination envelopes including ±Eh reversal, Ev = 0.2·S_DS·D, redundancy rho, and §12.4.3 overstrength Omega_0, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      method: "both" as const,
+      unit: "kip",
+      loads: {
+        D: s(50, "shear wall chord dead axial demand"),
+        L: s(20, "floor live axial demand (L0 <= 100 psf)"),
+        S: s(20, "ASCE 7-22 Ch. 7 strength-level roof snow demand"),
+        Eh: s(60, "horizontal seismic axial demand QE"),
+      },
+      liveFactorInCompanion: 0.5 as const,
+      snowFactorInSeismic: 0.15 as const,
+      sds: s(1.0, "site hazard report S_DS"),
+      rho: { value: 1.3, source: "ASCE 7-22 §12.3.4.2, Seismic Design Category D (example value)" },
+      omega0: { value: 3.0, source: "ASCE 7-22 Table 12.2-1, special reinforced concrete shear wall (example value)" },
+    };
+
+    const env = structural.loadCombinationEnvelope(ctx, spec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.load_combinations")?.references.count ?? 0;
+
+    ctx.report("ASCE 7-22 load combinations (LRFD & ASD)", {
+      unit: env.unit,
+      lrfd_max: env.lrfd ? `${env.lrfd.envelope.governingMax.value} ${env.unit} (${env.lrfd.envelope.governingMax.id})` : null,
+      lrfd_min: env.lrfd ? `${env.lrfd.envelope.governingMin.value} ${env.unit} (${env.lrfd.envelope.governingMin.id})` : null,
+      lrfd_reversal: env.lrfd?.envelope.hasReversal ?? false,
+      lrfd_overstrength: env.lrfd?.overstrengthEnvelope
+        ? [env.lrfd.overstrengthEnvelope.governingMax.value, env.lrfd.overstrengthEnvelope.governingMin.value]
+        : null,
+      asd_max: env.asd ? `${env.asd.envelope.governingMax.value} ${env.unit} (${env.asd.envelope.governingMax.id})` : null,
+      asd_min: env.asd ? `${env.asd.envelope.governingMin.value} ${env.unit} (${env.asd.envelope.governingMin.id})` : null,
+      asd_reversal: env.asd?.envelope.hasReversal ?? false,
+      asd_overstrength: env.asd?.overstrengthEnvelope
+        ? [env.asd.overstrengthEnvelope.governingMax.value, env.asd.overstrengthEnvelope.governingMin.value]
+        : null,
+      warnings: env.warnings,
+      reference_cases: checked,
+    });
+
+    // Ask the underlying calculation for its refusal without interrupting
+    // the complete example. The envelope helper throws on invalid inputs.
+    const incomplete = ctx.calc({
+      calc: "struct.load_combinations",
+      inputs: {
+        method: spec.method, unit: spec.unit, loads: spec.loads, rho: spec.rho, omega0: spec.omega0,
+        live_factor_in_companion: spec.liveFactorInCompanion, snow_factor_in_seismic: spec.snowFactorInSeismic,
+      },
+    });
+    if (incomplete.ok) throw new Error("A seismic case needs S_DS for vertical earthquake effects.");
+    ctx.report("Without S_DS", { refused: incomplete.reason });
+
+    const { omega0: _om, ...noOmega } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noOmega);
+    ctx.report("Without Omega_0", {
+      ev_included: partial.evIncluded,
+      warnings: partial.warnings,
+    });
+
+    const block = structural.loadCombinationsBlock({ ...spec, mark: "SW-1 Chord (Synthetic)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ASCE 7-22 LOAD COMBINATIONS (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "ASCE 7-22 LOAD COMBINATIONS — LRFD & ASD (SYNTHETIC CASE)",
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.loadCombinationsBlock
+
+Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table. Validates every option upfront.
+
+```ts
+loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock
+```
+
+Topics: structural, load combinations, calc block, calculation sheet, ASCE 7-22, LRFD, ASD, envelope, overstrength, struct.load_combinations, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load
+ * combinations envelope calculator (`struct.load_combinations`) via
+ * `structural.loadCombinationEnvelope`, plus a live calculation sheet block
+ * via `structural.loadCombinationsBlock` and `documents.placeCalcBlock`.
+ *
+ * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
+ * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
+ * A seismic case without S_DS is refused. Omitting Omega_0 leaves the
+ * basic envelopes available and reports that overstrength is unchecked.
+ *
+ * Run it: `npm run example -- asce7-load-combinations`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame analysis basis (use project gravity & lateral model)";
+const s = (value: number, note: string) => ({ value, source: `${BASIS}: ${note}` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 LRFD & ASD load combinations envelope on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combination envelopes including ±Eh reversal, Ev = 0.2·S_DS·D, redundancy rho, and §12.4.3 overstrength Omega_0, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      method: "both" as const,
+      unit: "kip",
+      loads: {
+        D: s(50, "shear wall chord dead axial demand"),
+        L: s(20, "floor live axial demand (L0 <= 100 psf)"),
+        S: s(20, "ASCE 7-22 Ch. 7 strength-level roof snow demand"),
+        Eh: s(60, "horizontal seismic axial demand QE"),
+      },
+      liveFactorInCompanion: 0.5 as const,
+      snowFactorInSeismic: 0.15 as const,
+      sds: s(1.0, "site hazard report S_DS"),
+      rho: { value: 1.3, source: "ASCE 7-22 §12.3.4.2, Seismic Design Category D (example value)" },
+      omega0: { value: 3.0, source: "ASCE 7-22 Table 12.2-1, special reinforced concrete shear wall (example value)" },
+    };
+
+    const env = structural.loadCombinationEnvelope(ctx, spec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.load_combinations")?.references.count ?? 0;
+
+    ctx.report("ASCE 7-22 load combinations (LRFD & ASD)", {
+      unit: env.unit,
+      lrfd_max: env.lrfd ? `${env.lrfd.envelope.governingMax.value} ${env.unit} (${env.lrfd.envelope.governingMax.id})` : null,
+      lrfd_min: env.lrfd ? `${env.lrfd.envelope.governingMin.value} ${env.unit} (${env.lrfd.envelope.governingMin.id})` : null,
+      lrfd_reversal: env.lrfd?.envelope.hasReversal ?? false,
+      lrfd_overstrength: env.lrfd?.overstrengthEnvelope
+        ? [env.lrfd.overstrengthEnvelope.governingMax.value, env.lrfd.overstrengthEnvelope.governingMin.value]
+        : null,
+      asd_max: env.asd ? `${env.asd.envelope.governingMax.value} ${env.unit} (${env.asd.envelope.governingMax.id})` : null,
+      asd_min: env.asd ? `${env.asd.envelope.governingMin.value} ${env.unit} (${env.asd.envelope.governingMin.id})` : null,
+      asd_reversal: env.asd?.envelope.hasReversal ?? false,
+      asd_overstrength: env.asd?.overstrengthEnvelope
+        ? [env.asd.overstrengthEnvelope.governingMax.value, env.asd.overstrengthEnvelope.governingMin.value]
+        : null,
+      warnings: env.warnings,
+      reference_cases: checked,
+    });
+
+    // Ask the underlying calculation for its refusal without interrupting
+    // the complete example. The envelope helper throws on invalid inputs.
+    const incomplete = ctx.calc({
+      calc: "struct.load_combinations",
+      inputs: {
+        method: spec.method, unit: spec.unit, loads: spec.loads, rho: spec.rho, omega0: spec.omega0,
+        live_factor_in_companion: spec.liveFactorInCompanion, snow_factor_in_seismic: spec.snowFactorInSeismic,
+      },
+    });
+    if (incomplete.ok) throw new Error("A seismic case needs S_DS for vertical earthquake effects.");
+    ctx.report("Without S_DS", { refused: incomplete.reason });
+
+    const { omega0: _om, ...noOmega } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noOmega);
+    ctx.report("Without Omega_0", {
+      ev_included: partial.evIncluded,
+      warnings: partial.warnings,
+    });
+
+    const block = structural.loadCombinationsBlock({ ...spec, mark: "SW-1 Chord (Synthetic)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ASCE 7-22 LOAD COMBINATIONS (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "ASCE 7-22 LOAD COMBINATIONS — LRFD & ASD (SYNTHETIC CASE)",
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
 ## structural.serviceability
 
 Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: ["beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "determination"] }`.
@@ -662,6 +2079,169 @@ export default defineScript({
         governing: b.governing,
       })),
     });
+  },
+});
+```
+
+</details>
+
+## structural.steelShearTabCheck
+
+Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Uses the instantaneous center bolt coefficient at half the connection eccentricity. Evaluates bolt shear (§J3.7, Eq. J3-1), plate bolt bearing and tearout (§J3.11, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.11), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Missing eccentricity returns INCOMPLETE. Exceeding the conventional connection limits prevents a pass. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.
+
+```ts
+steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult
+```
+
+Topics: structural, steel shear tab, shear tab, single-plate, single plate, shear connection, bolted shear, bolt shear, bolt bearing, tearout, block shear, plate shear yielding, plate shear rupture, fillet weld, AISC 360-22, AISC Chapter J, AISC Manual Part 10, LRFD, ASD, struct.steel_shear_tab
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = structural.steelShearTabCheck(ctx, {
+      basis: "lrfd",
+      shear_kip: 40,
+      bolt_count: 3,
+      bolt_diameter_in: 0.75,
+      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },
+      bolt_spacing_in: 3.0,
+      edge_vertical_in: 1.5,
+      edge_horizontal_in: 1.5,
+      eccentricity_in: 3.0,
+      plate_thickness_in: 0.375,
+      plate_length_in: 9.0,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },
+      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },
+      weld_size_in: 0.25,
+      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },
+    });
+    ctx.report("Steel shear tab check", { governing: check.governingLimitState, capacityKip: check.governingAvailableKip, utilization: check.utilization, passes: check.passes });
+  },
+});
+```
+
+</details>
+
+## structural.steelShearTabBlock
+
+Build a validated live calculation sheet block payload (`{ template: "struct.steel_shear_tab", options }`) for `documents.placeCalcBlock`. Flattens `{ value, source }` material/fastener inputs into `<key>` and `<key>_source` sheet options, refuses invalid geometry or missing sources upfront, and prints every AISC 360-22 Chapter J shear tab limit state, governing capacity, ductility checks, and explicit Not checked warnings live on the sheet.
+
+```ts
+steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock
+```
+
+Topics: structural, steel shear tab, shear tab, single-plate, calc block, live block, calculation sheet, block shear, bolt shear, fillet weld, AISC 360-22, struct.steel_shear_tab, placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "STEEL SHEAR TAB CALC", discipline: "structure" });
+    const block = structural.steelShearTabBlock({
+      mark: "ST-1",
+      basis: "lrfd",
+      shear_kip: 40,
+      bolt_count: 3,
+      bolt_diameter_in: 0.75,
+      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },
+      bolt_spacing_in: 3.0,
+      edge_vertical_in: 1.5,
+      edge_horizontal_in: 1.5,
+      eccentricity_in: 3.0,
+      plate_thickness_in: 0.375,
+      plate_length_in: 9.0,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },
+      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },
+      weld_size_in: 0.25,
+      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(30) }, { title: "STEEL SHEAR TAB (AISC 360-22)", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.diaphragmCollectorCheck
+
+Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), the governing envelope of line and Fpx collector demands, optional simple-span or cantilever diaphragm moment and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.
+
+```ts
+diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult
+```
+
+Topics: structural, diaphragm collector, collector, drag strut, drag force, collector force, axial force diagram, overstrength, omega0, Omega_0, ASCE 7-22, ASCE 7-22 12.10.2, ASCE 7-22 12.10.2.1, ASCE 7-22 12.10.1, Table 12.2-1, diaphragm chord, chord force, discontinuous shear wall, braced frame, struct.asce7_diaphragm_collector, seismic, wind
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = structural.diaphragmCollectorCheck(ctx, {
+      line_length_ft: 80,
+      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },
+      segments: [
+        { id: "SW-1", start_ft: 10, end_ft: 25 },
+        { id: "SW-2", start_ft: 45, end_ft: 65 },
+      ],
+      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },
+      load_case: "seismic", sdc: "D", load_basis: "LRFD",
+      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },
+      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },
+    });
+    if (!res.ok) throw new Error(res.reason);
+    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));
+  },
+});
+```
+
+</details>
+
+## structural.diaphragmCollectorBlock
+
+Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`. Validates every collector segment, sourced load, optional Omega_0, optional chord span and optional capacity up front and chunks `segments_json` automatically when needed. Use with `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock
+```
+
+Topics: structural, diaphragm collector, collector, drag strut, overstrength, ASCE 7-22, ASCE 7-22 12.10.2, diaphragm chord, live block, calc block, sheet, placeCalcBlock, struct.asce7_diaphragm_collector
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const block = structural.diaphragmCollectorBlock({
+      mark: "Grid Line A",
+      line_length_ft: 60,
+      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },
+      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],
+      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },
+      load_case: "seismic", sdc: "D", load_basis: "LRFD",
+      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },
+    });
+    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });
   },
 });
 ```
@@ -1212,6 +2792,959 @@ export default defineScript({
 
 </details>
 
+## structural.steelBasePlateCheck
+
+Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor tension requires sourced anchor_group_available_kip covering both steel and anchorage on the same design basis, or status is incomplete. Read only.
+
+```ts
+steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult
+```
+
+Topics: structural, steel column base plate, base plate, AISC Design Guide 1, DG1, AISC 360-22, J8, concrete bearing, plate thickness, concentric, eccentric, small moment, large moment, anchor tension, anchor rods, LRFD, ASD, struct.steel_base_plate, steelBasePlateCheck, read only
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, structural } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const check = structural.steelBasePlateCheck(ctx, {
+      basis: "lrfd",
+      section: "W10X33",
+      plate_n_in: 18,
+      plate_b_in: 16,
+      plate_thickness_in: 1.5,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },
+      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },
+      support_area_a2_in2: 1152,
+      axial_kip: 350,
+      moment_kip_ft: 80,
+    });
+    ctx.report("Steel base plate check", { status: check.status, regime: check.regime, tReqIn: check.detail.requiredThicknessIn, anchorTensionKip: check.detail.anchorTensionKip });
+  },
+});
+```
+
+</details>
+
+## structural.steelBasePlateBlock
+
+Build a validated live calculation sheet block payload (`{ template: "struct.steel_base_plate", options }`) for `documents.placeCalcBlock`. Serializes sourced plate Fy and concrete f'c into flat `<key>_source` sheet options, validates column/plate geometry and large-moment equilibrium up front, and prints AISC 360-22 §J8 concrete bearing, Design Guide 1 plate flexure utilization, and large-moment anchor tension notes on the sheet.
+
+```ts
+steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock
+```
+
+Topics: structural, steel column base plate, base plate, AISC Design Guide 1, J8, calc block, calculation sheet, placeCalcBlock, struct.steel_base_plate, steelBasePlateBlock, anchor tension, bearing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "Base Plate Calculations" });
+    const block = structural.steelBasePlateBlock({
+      basis: "lrfd",
+      section: "W10X33",
+      plate_n_in: 18,
+      plate_b_in: 16,
+      plate_thickness_in: 1.5,
+      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },
+      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },
+      support_area_a2_in2: 1152,
+      axial_kip: 350,
+      mark: "BP-1",
+    });
+    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(40), y: units.mm(40) }, { options: block.options });
+    ctx.report("Placed base plate block", { sheet, blockId });
+  },
+});
+```
+
+</details>
+
+## structural.aciPunchingShearCheck
+
+Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min and utilization. For an edge or corner, enter mu_kip_ft about the critical section centroid, including explicit zero, or the result is NOT CHECKED. Requires explicit `{ value, source }` for `fc_psi`. Read only.
+
+```ts
+aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult
+```
+
+Topics: structural, ACI 318, ACI 318-19, punching shear, two-way shear, slab-column, flat slab, flat plate, unbalanced moment, moment transfer, gamma_v, Jc, critical section, b0, lambda_s, size effect, Table 22.6.5.2, interior column, edge column, corner column, struct.aci_punching_shear, read only
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const spec = {
+      mark: "C-1 (Interior)",
+      column_location: "interior" as const,
+      c1_in: 20,
+      c2_in: 20,
+      d_in: 8,
+      fc_psi: { value: 4000, source: "Project structural notes, normalweight concrete" },
+      vu_kip: 140,
+      mu_kip_ft: 45,
+    };
+    const res = structural.aciPunchingShearCheck(ctx, spec);
+    ctx.report("ACI 318-19 punching shear check", { status: res.status, utilization: res.utilization, governingEq: res.detail.governingVcEquation, vuMaxPsi: res.detail.vuMaxPsi, phiVcPsi: res.detail.phiVcPsi });
+    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });
+    const block = structural.aciPunchingShearBlock(spec);
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "C-1 PUNCHING SHEAR", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.aciPunchingShearBlock
+
+Build validated `{ template: "struct.aci_punching_shear", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet. Refuses unknown options, missing `fc_psi.source`, or invalid edge overhang before writing anything.
+
+```ts
+aciPunchingShearBlock(spec: AciPunchingShearCheckSpec): AciPunchingShearBlock
+```
+
+Topics: structural, ACI 318, ACI 318-19, punching shear, two-way shear, calc sheet, calc block, documents.placeCalcBlock, unbalanced moment, Table 22.6.5.2, struct.aci_punching_shear
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });
+    const block = structural.aciPunchingShearBlock({
+      mark: "E-1 (Edge)",
+      column_location: "edge",
+      c1_in: 18,
+      c2_in: 18,
+      d_in: 7.5,
+      fc_psi: { value: 4000, source: "Project structural notes" },
+      vu_kip: 55,
+      mu_kip_ft: 60,
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "E-1 PUNCHING SHEAR", options: block.options });
+  },
+});
+```
+
+</details>
+
+## structural.steelTensionGussetCheck
+
+Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`. Compression requires sourced nominal brace strength `brace_pn_kip`. Fasteners take the larger demand. Refuses invalid geometry, net area <= 0, and unknown options. Read only.
+
+```ts
+steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult
+```
+
+Topics: structural, steel, tension brace, gusset plate, gusset, whitmore, thornton, shear lag, block shear, bolt shear, bolt bearing, fillet weld, AISC 360-22, AISC 360, Chapter D, Chapter J, D2, J4, J3, J2, struct.steel_tension_gusset, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design check for
+ * bolted and welded steel tension braces & gusset plates
+ * (`struct.steel_tension_gusset`) via `structural.steelTensionGussetCheck` and
+ * `structural.steelTensionGussetBlock`, plus live calculation sheet blocks
+ * placed on a new sheet.
+ *
+ * Demonstrates:
+ * 1. Bolted double-angle brace (2L4x4x3/8 A36) + 1/2" A572-50 gusset (PASS).
+ * 2. Welded slotted HSS6x6x1/2 brace + 3/4" gusset with truncated Whitmore
+ *    width (PASS).
+ * 3. Bolted reversible 2-line brace with Thornton gusset compression buckling
+ *    (§J4.4 & §E3).
+ *
+ * Run it: `npm run example -- steel-tension-gusset`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Steel tension brace & gusset plate checks on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Chapters D, E & J LRFD tension brace & gusset plate checks via structural.steelTensionGussetCheck on bolted and welded synthetic braces, and place live calculation blocks on a new sheet.",
+    });
+
+    const boltedSpec = {
+      connection_type: "bolted" as const,
+      tu_kip: 110,
+      ag_in2: 5.72,
+      t_brace_in: 0.375,
+      x_bar_in: 1.13,
+      fy_brace_ksi: 36,
+      fu_brace_ksi: 58,
+      length_ft: 16,
+      r_min_in: 1.23,
+      t_gusset_in: 0.5,
+      fy_gusset_ksi: 50,
+      fu_gusset_ksi: 65,
+      d_bolt_in: 0.75,
+      bolt_grade: "A325-N" as const,
+      n_shear_planes: 2 as const,
+      n_rows: 4,
+      n_lines: 1,
+      s_in: 3.0,
+      le_in: 1.5,
+      lv_in: 1.5,
+    };
+
+    const weldedSpec = {
+      connection_type: "welded" as const,
+      tu_kip: 300,
+      ag_in2: 9.74,
+      t_brace_in: 0.465,
+      x_bar_in: 1.5,
+      fy_brace_ksi: 50,
+      fu_brace_ksi: 62,
+      t_gusset_in: 0.75,
+      fy_gusset_ksi: 50,
+      fu_gusset_ksi: 65,
+      gusset_max_width_in: 20.0,
+      weld_size_in: 0.3125,
+      fexx_ksi: 70,
+      weld_length_in: 14.0,
+      n_weld_lines: 4,
+      weld_width_in: 6.0,
+      weld_sides: 2 as const,
+    };
+
+    const bolted = structural.steelTensionGussetCheck(ctx, boltedSpec);
+    const welded = structural.steelTensionGussetCheck(ctx, weldedSpec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.steel_tension_gusset")?.references.count ?? 0;
+
+    ctx.report("Bolted double-angle brace & gusset (AISC 360-22 Ch. D & J)", {
+      passes: bolted.passes,
+      governing_limit_state: bolted.governingLimitState,
+      governing_dcr: bolted.governingDcr,
+      governing_phi_rn_kip: bolted.detail.governingPhiRnKip,
+      slenderness_ratio: bolted.detail.slendernessRatio,
+      whitmore_width_in: bolted.detail.whitmoreWidthIn,
+      reference_cases: checked,
+    });
+
+    ctx.report("Welded slotted HSS brace & gusset (AISC 360-22 Ch. D & J)", {
+      passes: welded.passes,
+      governing_limit_state: welded.governingLimitState,
+      governing_dcr: welded.governingDcr,
+      governing_phi_rn_kip: welded.detail.governingPhiRnKip,
+      whitmore_width_in: welded.detail.whitmoreWidthIn,
+      whitmore_truncated: welded.detail.whitmoreTruncated,
+    });
+
+    const boltedBlock = structural.steelTensionGussetBlock({ ...boltedSpec, mark: "BR-1 (2L4x4x3/8 Bolted)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEEL TENSION BRACE & GUSSET (AISC 360-22)" });
+    documents.placeCalcBlock(ctx, sheet, boltedBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: boltedBlock.title,
+      options: boltedBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.steelTensionGussetBlock
+
+Validate AISC 360-22 steel tension brace & gusset plate inputs and build flat sheet block options (`template: "struct.steel_tension_gusset"`, `title`, `options`) ready to pass to `documents.placeCalcBlock`.
+
+```ts
+steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions
+```
+
+Topics: structural, steel, tension brace, gusset plate, gusset, whitmore, thornton, calc block, sheet block, AISC 360-22, struct.steel_tension_gusset, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design check for
+ * bolted and welded steel tension braces & gusset plates
+ * (`struct.steel_tension_gusset`) via `structural.steelTensionGussetCheck` and
+ * `structural.steelTensionGussetBlock`, plus live calculation sheet blocks
+ * placed on a new sheet.
+ *
+ * Demonstrates:
+ * 1. Bolted double-angle brace (2L4x4x3/8 A36) + 1/2" A572-50 gusset (PASS).
+ * 2. Welded slotted HSS6x6x1/2 brace + 3/4" gusset with truncated Whitmore
+ *    width (PASS).
+ * 3. Bolted reversible 2-line brace with Thornton gusset compression buckling
+ *    (§J4.4 & §E3).
+ *
+ * Run it: `npm run example -- steel-tension-gusset`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Steel tension brace & gusset plate checks on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Chapters D, E & J LRFD tension brace & gusset plate checks via structural.steelTensionGussetCheck on bolted and welded synthetic braces, and place live calculation blocks on a new sheet.",
+    });
+
+    const boltedSpec = {
+      connection_type: "bolted" as const,
+      tu_kip: 110,
+      ag_in2: 5.72,
+      t_brace_in: 0.375,
+      x_bar_in: 1.13,
+      fy_brace_ksi: 36,
+      fu_brace_ksi: 58,
+      length_ft: 16,
+      r_min_in: 1.23,
+      t_gusset_in: 0.5,
+      fy_gusset_ksi: 50,
+      fu_gusset_ksi: 65,
+      d_bolt_in: 0.75,
+      bolt_grade: "A325-N" as const,
+      n_shear_planes: 2 as const,
+      n_rows: 4,
+      n_lines: 1,
+      s_in: 3.0,
+      le_in: 1.5,
+      lv_in: 1.5,
+    };
+
+    const weldedSpec = {
+      connection_type: "welded" as const,
+      tu_kip: 300,
+      ag_in2: 9.74,
+      t_brace_in: 0.465,
+      x_bar_in: 1.5,
+      fy_brace_ksi: 50,
+      fu_brace_ksi: 62,
+      t_gusset_in: 0.75,
+      fy_gusset_ksi: 50,
+      fu_gusset_ksi: 65,
+      gusset_max_width_in: 20.0,
+      weld_size_in: 0.3125,
+      fexx_ksi: 70,
+      weld_length_in: 14.0,
+      n_weld_lines: 4,
+      weld_width_in: 6.0,
+      weld_sides: 2 as const,
+    };
+
+    const bolted = structural.steelTensionGussetCheck(ctx, boltedSpec);
+    const welded = structural.steelTensionGussetCheck(ctx, weldedSpec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.steel_tension_gusset")?.references.count ?? 0;
+
+    ctx.report("Bolted double-angle brace & gusset (AISC 360-22 Ch. D & J)", {
+      passes: bolted.passes,
+      governing_limit_state: bolted.governingLimitState,
+      governing_dcr: bolted.governingDcr,
+      governing_phi_rn_kip: bolted.detail.governingPhiRnKip,
+      slenderness_ratio: bolted.detail.slendernessRatio,
+      whitmore_width_in: bolted.detail.whitmoreWidthIn,
+      reference_cases: checked,
+    });
+
+    ctx.report("Welded slotted HSS brace & gusset (AISC 360-22 Ch. D & J)", {
+      passes: welded.passes,
+      governing_limit_state: welded.governingLimitState,
+      governing_dcr: welded.governingDcr,
+      governing_phi_rn_kip: welded.detail.governingPhiRnKip,
+      whitmore_width_in: welded.detail.whitmoreWidthIn,
+      whitmore_truncated: welded.detail.whitmoreTruncated,
+    });
+
+    const boltedBlock = structural.steelTensionGussetBlock({ ...boltedSpec, mark: "BR-1 (2L4x4x3/8 Bolted)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEEL TENSION BRACE & GUSSET (AISC 360-22)" });
+    documents.placeCalcBlock(ctx, sheet, boltedBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: boltedBlock.title,
+      options: boltedBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.aciAnchorBoltCheck
+
+Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Check status for incomplete seismic or partial-contact cases. Read only.
+
+```ts
+aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult
+```
+
+Topics: structural, anchor bolt, anchor rod, concrete anchor, ACI 318, ACI 318-19, Chapter 17, 17.6, 17.7, 17.8, 17.10.5.4, concrete breakout, tension breakout, shear breakout, pullout, side-face blowout, pryout, tension-shear interaction, F1554, A307, A193, grout pad, struct.anchor_bolt_aci318, base plate, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt tension,
+ * shear & combined interaction check (`struct.anchor_bolt_aci318`) via
+ * `structural.aciAnchorBoltCheck` and `structural.aciAnchorBoltBlock`, plus
+ * live calculation blocks placed on a new sheet.
+ *
+ * Evaluates all tension limit states (§17.6: steel, concrete breakout with
+ * narrow-section h'_ef and deep-embedment N_b, pullout, side-face blowout),
+ * shear limit states (§17.7: steel with grout-pad option, concrete breakout,
+ * concrete pryout), seismic 0.75 concrete factor (§17.10.5.4), and combined
+ * tension-shear interaction (§17.8 trilinear + 5/3 power-law).
+ *
+ * Run it: `npm run example -- aci-anchor-bolt`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Concrete anchor bolt tension, shear & interaction on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Chapter 17 cast-in headed anchor bolt design checks via structural.aciAnchorBoltCheck for a 4-bolt base-plate group and a seismic pedestal group, and place live calculation blocks on a new sheet.",
+    });
+
+    const basePlateGroup = {
+      steel_grade: "F1554-36" as const,
+      d_a_in: 0.75,
+      nx: 2,
+      ny: 2,
+      sx_in: 8,
+      sy_in: 8,
+      h_ef_in: 10,
+      h_a_in: 18,
+      c_a1_in: 15,
+      c_a2_in: 15,
+      fc_psi: 4000,
+      lambda_a: 1.0,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: false,
+      seismic: false,
+      n_ua_kip: 25,
+      v_ua_kip: 10,
+    };
+
+    const seismicPedestal = {
+      steel_grade: "F1554-105" as const,
+      d_a_in: 0.875,
+      nx: 2,
+      ny: 2,
+      sx_in: 6,
+      sy_in: 6,
+      h_ef_in: 12,
+      h_a_in: 24,
+      c_a1_in: 6,
+      c_a1_neg_in: 6,
+      c_a2_in: 6,
+      c_a2_neg_in: 6,
+      fc_psi: 12000,
+      lambda_a: 0.85,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: true,
+      seismic: true,
+      n_ua_kip: 8,
+      v_ua_kip: 2.5,
+    };
+
+    const bpCheck = structural.aciAnchorBoltCheck(ctx, basePlateGroup);
+    const seisCheck = structural.aciAnchorBoltCheck(ctx, seismicPedestal);
+    const checked = ctx.calcs().find((c) => c.id === "struct.anchor_bolt_aci318")?.references.count ?? 0;
+
+    ctx.report("4-bolt F1554 Gr. 36 base-plate group (ACI 318-19 Ch. 17)", {
+      passes: bpCheck.passes,
+      overall_utilization: bpCheck.overallUtilization,
+      governing_tension_mode: bpCheck.governingTensionMode,
+      phi_n_n_kip: bpCheck.detail.phiNNKip,
+      governing_shear_mode: bpCheck.governingShearMode,
+      phi_v_n_kip: bpCheck.detail.phiVNKip,
+      trilinear_sum: bpCheck.detail.trilinearSum,
+      power_5_3_value: bpCheck.detail.power53Value,
+      side_face_blowout_status: bpCheck.detail.sideFaceBlowoutStatus,
+      reference_cases: checked,
+    });
+
+    ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      status: seisCheck.status,
+      passes: seisCheck.passes,
+      overall_utilization: seisCheck.overallUtilization,
+      h_ef_eff_in: seisCheck.detail.hEfEffIn,
+      sqrt_fc_eff_psi: seisCheck.detail.sqrtFcEffPsi,
+      phi_n_n_kip: seisCheck.detail.phiNNKip,
+      phi_v_n_kip: seisCheck.detail.phiVNKip,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CONCRETE ANCHOR BOLT DESIGN (ACI 318-19 CH. 17)" });
+    const bpBlock = structural.aciAnchorBoltBlock({ ...basePlateGroup, mark: "BP-1 Base Plate (2x2 3/4 in)" });
+    documents.placeCalcBlock(ctx, sheet, bpBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: bpBlock.title,
+      options: bpBlock.options,
+    });
+
+    const seisBlock = structural.aciAnchorBoltBlock({ ...seismicPedestal, mark: "BP-2 Seismic Pedestal (SDC D)" });
+    documents.placeCalcBlock(ctx, sheet, seisBlock.template, { x: units.mm(225), y: units.mm(20) }, {
+      title: seisBlock.title,
+      options: seisBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.aciAnchorBoltBlock
+
+Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: "struct.anchor_bolt_aci318"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.
+
+```ts
+aciAnchorBoltBlock(spec: AciAnchorBoltBlockSpec): AciAnchorBoltBlockOptions
+```
+
+Topics: structural, anchor bolt, anchor rod, concrete anchor, ACI 318-19, Chapter 17, calc block, sheet block, struct.anchor_bolt_aci318, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt tension,
+ * shear & combined interaction check (`struct.anchor_bolt_aci318`) via
+ * `structural.aciAnchorBoltCheck` and `structural.aciAnchorBoltBlock`, plus
+ * live calculation blocks placed on a new sheet.
+ *
+ * Evaluates all tension limit states (§17.6: steel, concrete breakout with
+ * narrow-section h'_ef and deep-embedment N_b, pullout, side-face blowout),
+ * shear limit states (§17.7: steel with grout-pad option, concrete breakout,
+ * concrete pryout), seismic 0.75 concrete factor (§17.10.5.4), and combined
+ * tension-shear interaction (§17.8 trilinear + 5/3 power-law).
+ *
+ * Run it: `npm run example -- aci-anchor-bolt`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Concrete anchor bolt tension, shear & interaction on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Chapter 17 cast-in headed anchor bolt design checks via structural.aciAnchorBoltCheck for a 4-bolt base-plate group and a seismic pedestal group, and place live calculation blocks on a new sheet.",
+    });
+
+    const basePlateGroup = {
+      steel_grade: "F1554-36" as const,
+      d_a_in: 0.75,
+      nx: 2,
+      ny: 2,
+      sx_in: 8,
+      sy_in: 8,
+      h_ef_in: 10,
+      h_a_in: 18,
+      c_a1_in: 15,
+      c_a2_in: 15,
+      fc_psi: 4000,
+      lambda_a: 1.0,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: false,
+      seismic: false,
+      n_ua_kip: 25,
+      v_ua_kip: 10,
+    };
+
+    const seismicPedestal = {
+      steel_grade: "F1554-105" as const,
+      d_a_in: 0.875,
+      nx: 2,
+      ny: 2,
+      sx_in: 6,
+      sy_in: 6,
+      h_ef_in: 12,
+      h_a_in: 24,
+      c_a1_in: 6,
+      c_a1_neg_in: 6,
+      c_a2_in: 6,
+      c_a2_neg_in: 6,
+      fc_psi: 12000,
+      lambda_a: 0.85,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: true,
+      seismic: true,
+      n_ua_kip: 8,
+      v_ua_kip: 2.5,
+    };
+
+    const bpCheck = structural.aciAnchorBoltCheck(ctx, basePlateGroup);
+    const seisCheck = structural.aciAnchorBoltCheck(ctx, seismicPedestal);
+    const checked = ctx.calcs().find((c) => c.id === "struct.anchor_bolt_aci318")?.references.count ?? 0;
+
+    ctx.report("4-bolt F1554 Gr. 36 base-plate group (ACI 318-19 Ch. 17)", {
+      passes: bpCheck.passes,
+      overall_utilization: bpCheck.overallUtilization,
+      governing_tension_mode: bpCheck.governingTensionMode,
+      phi_n_n_kip: bpCheck.detail.phiNNKip,
+      governing_shear_mode: bpCheck.governingShearMode,
+      phi_v_n_kip: bpCheck.detail.phiVNKip,
+      trilinear_sum: bpCheck.detail.trilinearSum,
+      power_5_3_value: bpCheck.detail.power53Value,
+      side_face_blowout_status: bpCheck.detail.sideFaceBlowoutStatus,
+      reference_cases: checked,
+    });
+
+    ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      status: seisCheck.status,
+      passes: seisCheck.passes,
+      overall_utilization: seisCheck.overallUtilization,
+      h_ef_eff_in: seisCheck.detail.hEfEffIn,
+      sqrt_fc_eff_psi: seisCheck.detail.sqrtFcEffPsi,
+      phi_n_n_kip: seisCheck.detail.phiNNKip,
+      phi_v_n_kip: seisCheck.detail.phiVNKip,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CONCRETE ANCHOR BOLT DESIGN (ACI 318-19 CH. 17)" });
+    const bpBlock = structural.aciAnchorBoltBlock({ ...basePlateGroup, mark: "BP-1 Base Plate (2x2 3/4 in)" });
+    documents.placeCalcBlock(ctx, sheet, bpBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: bpBlock.title,
+      options: bpBlock.options,
+    });
+
+    const seisBlock = structural.aciAnchorBoltBlock({ ...seismicPedestal, mark: "BP-2 Seismic Pedestal (SDC D)" });
+    documents.placeCalcBlock(ctx, sheet, seisBlock.template, { x: units.mm(225), y: units.mm(20) }, {
+      title: seisBlock.title,
+      options: seisBlock.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.woodShearWallCheck
+
+Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`). Supply sourced `sds` for seismic dead load and strength-level `drift_shear_kip` with ASD seismic drift amplification. Sourced Table 4.3A values required; omitted optional capacities/deflection inputs return null with explicit Not checked warnings. Read only.
+
+```ts
+woodShearWallCheck(ctx: ScriptContext, spec: WoodShearWallCheckSpec): WoodShearWallCheckResult
+```
+
+Topics: structural, wood shear wall, shear wall, SDPWS, SDPWS-2021, AWC SDPWS, Table 4.3A, Table 4.3.3, Table 4.3.5.3, Eq. 4.3-1, wood structural panel, hold-down, sill anchor bolt, aspect ratio, deflection, struct.wood_shear_wall, lateral, read only
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design
+ * (`struct.wood_shear_wall`) via `structural.woodShearWallCheck` and
+ * `structural.woodShearWallBlock`, plus live calculation blocks placed on a
+ * new sheet.
+ *
+ * AWC SDPWS-2021 Table 4.3A nominal unit shear capacity (`nominal_unit_shear_plf`)
+ * and apparent shear stiffness (`apparent_shear_stiffness_kips_in`), plus NDS
+ * Table 12.3.3A specific gravity (`specific_gravity`), always go in explicitly
+ * as `{ value, source }`. Omitting optional capacities or deflection parameters
+ * returns `null` with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- wood-shear-wall`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("AWC SDPWS-2021 wood shear wall design on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ANSI/AWC SDPWS-2021 Ch. 4 wood structural panel shear wall checks via structural.woodShearWallCheck (seismic ASD single-sided and multi-segment seismic LRFD with 2b/h aspect ratio reduction & C_d drift check) and place live calculation blocks on a new sheet.",
+    });
+
+    const seismicAsdInputs = {
+      basis: "ASD" as const,
+      load_type: "seismic" as const,
+      panel_grade: "structural_i" as const,
+      panel_thickness_in: 0.46875,
+      nail_size: "8d_common" as const,
+      edge_nail_spacing_in: 4,
+      field_nail_spacing_in: 12,
+      stud_spacing_in: 16,
+      blocked: true,
+      sheathing_sides: 1 as const,
+      specific_gravity: { value: 0.5, source: "NDS Table 12.3.3A, Douglas Fir-Larch (example G = 0.50)" },
+      nominal_unit_shear_plf: { value: 1205, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
+      apparent_shear_stiffness_kips_in: { value: 22, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
+      v_demand_kip: 2.8,
+      sds: { value: 1, source: "Illustrative site spectrum" },
+      cd: { value: 6.5, source: "Illustrative wood system" },
+      drift_shear_kip: { value: 4, source: "Illustrative strength-level seismic shear" },
+      hold_down_capacity_kip: { value: 4.5, source: "Project hold-down allowable tension capacity (example)" },
+      anchor_bolt_capacity_kip: { value: 1.2, source: "NDS sill anchor bolt ASD shear capacity (example)" },
+      chord_area_in2: 16.5,
+      chord_e_psi: 1_600_000,
+      delta_a_in: 0.08,
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1 (0.020 h_sx)" },
+      segments: [
+        { id: "SW-1", length_ft: 8, height_ft: 10, hold_down_arm_ft: 7.5, dead_load_plf: 400 },
+      ],
+    };
+
+    const seismicAsd = structural.woodShearWallCheck(ctx, seismicAsdInputs);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.wood_shear_wall")?.references.count ?? 0;
+
+    ctx.report("Wood shear wall — Seismic ASD (15/32 in Structural I, 8d@4 in DF-L)", {
+      passes: seismicAsd.passes,
+      base_design_capacity_plf: seismicAsd.detail.baseDesignCapacityPlf,
+      max_shear_utilization: seismicAsd.detail.maxShearUtilization,
+      max_hold_down_tension_kip: seismicAsd.detail.maxHoldDownTensionKip,
+      max_hold_down_utilization: seismicAsd.detail.maxHoldDownUtilization,
+      max_design_deflection_in: seismicAsd.detail.maxDesignDeflectionIn,
+      max_drift_utilization: seismicAsd.detail.maxDriftUtilization,
+      reference_cases: referenceCount,
+    });
+
+    // Multi-segment Seismic LRFD wall line with slender segment (h/b = 3.0 -> 2b/h) and SPF (G = 0.42).
+    const multiSegInputs = {
+      basis: "LRFD" as const,
+      load_type: "seismic" as const,
+      panel_grade: "sheathing" as const,
+      panel_thickness_in: 0.46875,
+      nail_size: "8d_common" as const,
+      edge_nail_spacing_in: 3,
+      field_nail_spacing_in: 12,
+      stud_spacing_in: 16,
+      blocked: true,
+      sheathing_sides: 1 as const,
+      specific_gravity: { value: 0.42, source: "NDS Table 12.3.3A, Spruce-Pine-Fir (example G = 0.42)" },
+      nominal_unit_shear_plf: { value: 1370, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
+      apparent_shear_stiffness_kips_in: { value: 28, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
+      v_demand_kip: 5.0,
+      hold_down_capacity_kip: { value: 7, source: "Illustrative LRFD hold-down strength" },
+      chord_area_in2: 16.5,
+      chord_e_psi: 1_400_000,
+      delta_a_in: 0.06,
+      cd: { value: 6.5, source: "ASCE 7-22 Table 12.2-1, light-frame wood structural panel shear wall (C_d = 6.5)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II" },
+      allowable_drift_ratio: { value: 0.025, source: "ASCE 7-22 Table 12.12-1 (0.025 h_sx)" },
+      segments: [
+        { id: "SW-1", length_ft: 4, height_ft: 12 },
+        { id: "SW-2", length_ft: 8, height_ft: 12 },
+      ],
+    };
+
+    const multiSeg = structural.woodShearWallCheck(ctx, multiSegInputs);
+    ctx.report("Wood shear wall — Multi-segment Seismic LRFD (h/b = 3.0 & 1.5, SPF)", {
+      passes: multiSeg.passes,
+      cg_factor: multiSeg.detail.cgFactor,
+      base_design_capacity_plf: multiSeg.detail.baseDesignCapacityPlf,
+      max_shear_utilization: multiSeg.detail.maxShearUtilization,
+      max_design_deflection_in: multiSeg.detail.maxDesignDeflectionIn,
+      max_drift_utilization: multiSeg.detail.maxDriftUtilization,
+      segments: multiSeg.detail.segments.map((s) => ({
+        id: s.id,
+        aspect_ratio: s.aspectRatio,
+        aspect_factor: s.aspectFactor,
+        shear_kip: s.shearKip,
+        unit_shear_plf: s.unitShearPlf,
+        design_deflection_in: s.designDeflectionIn,
+      })),
+    });
+
+    const block1 = structural.woodShearWallBlock({ ...seismicAsdInputs, mark: "Grid A — Seismic ASD" });
+    const block2 = structural.woodShearWallBlock({ ...multiSegInputs, mark: "Grid B — Multi-Seg LRFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WOOD SHEAR WALL DESIGN (AWC SDPWS-2021)" });
+    documents.placeCalcBlock(ctx, sheet, block1.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: block1.title,
+      options: block1.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, block2.template, { x: units.mm(440), y: units.mm(25) }, {
+      title: block2.title,
+      options: block2.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.woodShearWallBlock
+
+Validate ANSI/AWC SDPWS-2021 Chapter 4 wood shear wall inputs and build flat sheet block options (`template: "struct.wood_shear_wall"`, `title`, `options`, chunking `segments_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.
+
+```ts
+woodShearWallBlock(spec: WoodShearWallBlockSpec): WoodShearWallBlockOptions
+```
+
+Topics: structural, wood shear wall, shear wall, SDPWS, SDPWS-2021, calc block, sheet block, struct.wood_shear_wall, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design
+ * (`struct.wood_shear_wall`) via `structural.woodShearWallCheck` and
+ * `structural.woodShearWallBlock`, plus live calculation blocks placed on a
+ * new sheet.
+ *
+ * AWC SDPWS-2021 Table 4.3A nominal unit shear capacity (`nominal_unit_shear_plf`)
+ * and apparent shear stiffness (`apparent_shear_stiffness_kips_in`), plus NDS
+ * Table 12.3.3A specific gravity (`specific_gravity`), always go in explicitly
+ * as `{ value, source }`. Omitting optional capacities or deflection parameters
+ * returns `null` with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- wood-shear-wall`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("AWC SDPWS-2021 wood shear wall design on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ANSI/AWC SDPWS-2021 Ch. 4 wood structural panel shear wall checks via structural.woodShearWallCheck (seismic ASD single-sided and multi-segment seismic LRFD with 2b/h aspect ratio reduction & C_d drift check) and place live calculation blocks on a new sheet.",
+    });
+
+    const seismicAsdInputs = {
+      basis: "ASD" as const,
+      load_type: "seismic" as const,
+      panel_grade: "structural_i" as const,
+      panel_thickness_in: 0.46875,
+      nail_size: "8d_common" as const,
+      edge_nail_spacing_in: 4,
+      field_nail_spacing_in: 12,
+      stud_spacing_in: 16,
+      blocked: true,
+      sheathing_sides: 1 as const,
+      specific_gravity: { value: 0.5, source: "NDS Table 12.3.3A, Douglas Fir-Larch (example G = 0.50)" },
+      nominal_unit_shear_plf: { value: 1205, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
+      apparent_shear_stiffness_kips_in: { value: 22, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
+      v_demand_kip: 2.8,
+      sds: { value: 1, source: "Illustrative site spectrum" },
+      cd: { value: 6.5, source: "Illustrative wood system" },
+      drift_shear_kip: { value: 4, source: "Illustrative strength-level seismic shear" },
+      hold_down_capacity_kip: { value: 4.5, source: "Project hold-down allowable tension capacity (example)" },
+      anchor_bolt_capacity_kip: { value: 1.2, source: "NDS sill anchor bolt ASD shear capacity (example)" },
+      chord_area_in2: 16.5,
+      chord_e_psi: 1_600_000,
+      delta_a_in: 0.08,
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1 (0.020 h_sx)" },
+      segments: [
+        { id: "SW-1", length_ft: 8, height_ft: 10, hold_down_arm_ft: 7.5, dead_load_plf: 400 },
+      ],
+    };
+
+    const seismicAsd = structural.woodShearWallCheck(ctx, seismicAsdInputs);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.wood_shear_wall")?.references.count ?? 0;
+
+    ctx.report("Wood shear wall — Seismic ASD (15/32 in Structural I, 8d@4 in DF-L)", {
+      passes: seismicAsd.passes,
+      base_design_capacity_plf: seismicAsd.detail.baseDesignCapacityPlf,
+      max_shear_utilization: seismicAsd.detail.maxShearUtilization,
+      max_hold_down_tension_kip: seismicAsd.detail.maxHoldDownTensionKip,
+      max_hold_down_utilization: seismicAsd.detail.maxHoldDownUtilization,
+      max_design_deflection_in: seismicAsd.detail.maxDesignDeflectionIn,
+      max_drift_utilization: seismicAsd.detail.maxDriftUtilization,
+      reference_cases: referenceCount,
+    });
+
+    // Multi-segment Seismic LRFD wall line with slender segment (h/b = 3.0 -> 2b/h) and SPF (G = 0.42).
+    const multiSegInputs = {
+      basis: "LRFD" as const,
+      load_type: "seismic" as const,
+      panel_grade: "sheathing" as const,
+      panel_thickness_in: 0.46875,
+      nail_size: "8d_common" as const,
+      edge_nail_spacing_in: 3,
+      field_nail_spacing_in: 12,
+      stud_spacing_in: 16,
+      blocked: true,
+      sheathing_sides: 1 as const,
+      specific_gravity: { value: 0.42, source: "NDS Table 12.3.3A, Spruce-Pine-Fir (example G = 0.42)" },
+      nominal_unit_shear_plf: { value: 1370, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
+      apparent_shear_stiffness_kips_in: { value: 28, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
+      v_demand_kip: 5.0,
+      hold_down_capacity_kip: { value: 7, source: "Illustrative LRFD hold-down strength" },
+      chord_area_in2: 16.5,
+      chord_e_psi: 1_400_000,
+      delta_a_in: 0.06,
+      cd: { value: 6.5, source: "ASCE 7-22 Table 12.2-1, light-frame wood structural panel shear wall (C_d = 6.5)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II" },
+      allowable_drift_ratio: { value: 0.025, source: "ASCE 7-22 Table 12.12-1 (0.025 h_sx)" },
+      segments: [
+        { id: "SW-1", length_ft: 4, height_ft: 12 },
+        { id: "SW-2", length_ft: 8, height_ft: 12 },
+      ],
+    };
+
+    const multiSeg = structural.woodShearWallCheck(ctx, multiSegInputs);
+    ctx.report("Wood shear wall — Multi-segment Seismic LRFD (h/b = 3.0 & 1.5, SPF)", {
+      passes: multiSeg.passes,
+      cg_factor: multiSeg.detail.cgFactor,
+      base_design_capacity_plf: multiSeg.detail.baseDesignCapacityPlf,
+      max_shear_utilization: multiSeg.detail.maxShearUtilization,
+      max_design_deflection_in: multiSeg.detail.maxDesignDeflectionIn,
+      max_drift_utilization: multiSeg.detail.maxDriftUtilization,
+      segments: multiSeg.detail.segments.map((s) => ({
+        id: s.id,
+        aspect_ratio: s.aspectRatio,
+        aspect_factor: s.aspectFactor,
+        shear_kip: s.shearKip,
+        unit_shear_plf: s.unitShearPlf,
+        design_deflection_in: s.designDeflectionIn,
+      })),
+    });
+
+    const block1 = structural.woodShearWallBlock({ ...seismicAsdInputs, mark: "Grid A — Seismic ASD" });
+    const block2 = structural.woodShearWallBlock({ ...multiSegInputs, mark: "Grid B — Multi-Seg LRFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WOOD SHEAR WALL DESIGN (AWC SDPWS-2021)" });
+    documents.placeCalcBlock(ctx, sheet, block1.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: block1.title,
+      options: block1.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, block2.template, { x: units.mm(440), y: units.mm(25) }, {
+      title: block2.title,
+      options: block2.options,
+    });
+  },
+});
+```
+
+</details>
+
 ## structural.padFootingAssembly
 
 Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.
@@ -1690,6 +4223,244 @@ export default defineScript({
       failures: rechecked.detail.failures,
     });
     ctx.label(`C7 pad: designed ${d.status}, rechecked after the edit ${rechecked.status}`);
+  },
+});
+```
+
+</details>
+
+## structural.windVertical
+
+Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`). Evaluates Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1, internal +/-GCpi cancels), optional roof parapet pressure p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4 with centroid arm h_roof + h_p/2), per-diaphragm tributary band line load w_i (plf) and story force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped per-level tributary width overrides, and the ASCE 7-22 §27.1.5 16 psf minimum wall-load check (`minimumWallShearKip`, `governsMinimum`). Diaphragm maxima may govern under different cases. Use simultaneous loads for reactions. Every wind speed, exposure category and code coefficient requires `{ value, source }`. Read only.
+
+```ts
+windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult
+```
+
+Topics: structural, wind, wind vertical distribution, wind vertical distribution to diaphragms, vertical distribution of wind pressures, wind diaphragm distribution, diaphragm wind load, mwfrs, mwfrs story shear, wind story shear, wind overturning moment, parapet wind load, parapet, GCpn, 16 psf minimum, ASCE 7-22 Ch. 27, ASCE 7-22 27.1.5, ASCE 7-22 27.3.4, struct.wind_vertical, windVertical
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Vertical distribution of ASCE 7-22 Ch. 27 MWFRS wind pressures to horizontal
+ * diaphragms (`struct.wind_vertical`, #2318): per-level Kz(z), qz/qh, windward
+ * and leeward pressures, tributary diaphragm line loads w_i and forces F_i,
+ * optional roof parapet load (§27.3.4), cumulative story shears V_i, story and
+ * base overturning moments M_i / M_base, and the §27.1.5 16 psf minimum wall
+ * load check.
+ *
+ * Every site wind speed, exposure category and code coefficient carries its
+ * explicit `{ value, source }`: none are invented. Places the same calculation
+ * as a live calculation block on a new sheet via `structural.windVerticalBlock`
+ * and `documents.placeCalcBlock`.
+ *
+ * Run it: `npm run example -- wind-vertical-distribution`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const SITE = "Synthetic site basis (use ASCE 7-22 hazard tool and project drawings)";
+const site = (value: number, note: string) => ({ value, source: `${SITE}: ${note}` });
+const table = (value: number, where: string) => ({ value, source: `${where} (example value)` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Wind vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS)");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 Ch. 27 MWFRS wind vertical distribution to horizontal diaphragms (with roof parapet and §27.1.5 16 psf minimum check) on synthetic inputs, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      vMph: site(130, "basic wind speed V"),
+      exposure: { value: "B" as const, source: `${SITE}: ASCE 7-22 §26.7 Exposure B` },
+      kd: table(0.85, "ASCE 7-22 Table 26.6-1, Buildings MWFRS"),
+      kzt: table(1.0, "ASCE 7-22 §26.8.2, flat terrain"),
+      ke: table(1.0, "ASCE 7-22 Table 26.9-1, sea level / conservative"),
+      g: table(0.85, "ASCE 7-22 §26.11.1, rigid structure"),
+      cpWindward: table(0.8, "ASCE 7-22 Fig. 27.3-1, windward wall"),
+      cpLeeward: table(-0.5, "ASCE 7-22 Fig. 27.3-1, leeward wall L/B <= 1"),
+      widthFt: 80,
+      parapet: {
+        heightFt: 4,
+        gcpn: table(1.5, "ASCE 7-22 §27.3.4, windward parapet GCpn"),
+      },
+      levels: [
+        { name: "Level 2", elevationFt: 12 },
+        { name: "Level 3", elevationFt: 24 },
+        { name: "Level 4", elevationFt: 36 },
+        { name: "Roof", elevationFt: 48 },
+      ],
+    };
+
+    const res = structural.windVertical(ctx, spec);
+    const d = res.detail;
+    const checked = ctx.calcs().find((c) => c.id === "struct.wind_vertical")?.references.count ?? 0;
+
+    ctx.report("Wind vertical distribution (ASCE 7-22 Ch. 27 MWFRS)", {
+      mean_roof_height_ft: d.meanRoofHeightFt,
+      qh_psf: Math.round(d.qhPsf * 100) / 100,
+      parapet_force_kip: d.parapet ? Math.round(d.parapet.forceKip * 100) / 100 : null,
+      story_forces_kip: d.levels.map((l) => Math.round(l.forceKip * 100) / 100),
+      story_shears_kip: d.levels.map((l) => Math.round(l.storyShearKip * 100) / 100),
+      overturning_moments_kip_ft: d.levels.map((l) => Math.round(l.overturningMomentKipFt * 100) / 100),
+      calculated_base_shear_kip: Math.round(d.calculatedBaseShearKip * 100) / 100,
+      minimum_wall_shear_kip: Math.round(d.minimumWallShearKip * 100) / 100,
+      governs_minimum: d.governsMinimum,
+      base_shear_kip: Math.round(d.baseShearKip * 100) / 100,
+      base_overturning_moment_kip_ft: Math.round(d.baseOverturningMomentKipFt * 100) / 100,
+      reference_cases: checked,
+    });
+
+    // Low-wind check: demonstrate ASCE 7-22 §27.1.5 16 psf minimum governing.
+    const lowWind = structural.windVertical(ctx, {
+      ...spec,
+      vMph: site(95, "low-wind speed check"),
+      widthFt: 60,
+      parapet: undefined,
+      levels: [
+        { name: "Level 2", elevationFt: 12 },
+        { name: "Roof", elevationFt: 24 },
+      ],
+    });
+    ctx.report("Low-wind minimum check (§27.1.5)", {
+      calculated_base_shear_kip: Math.round(lowWind.detail.calculatedBaseShearKip * 100) / 100,
+      minimum_wall_shear_kip: Math.round(lowWind.detail.minimumWallShearKip * 100) / 100,
+      governs_minimum: lowWind.detail.governsMinimum,
+      base_shear_kip: Math.round(lowWind.detail.baseShearKip * 100) / 100,
+    });
+
+    // Place the same calculation as a live sheet block.
+    const block = structural.windVerticalBlock({ ...spec, mark: "Synthetic 4-story + parapet" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WIND VERTICAL DISTRIBUTION (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(20) }, {
+      title: "WIND VERTICAL DISTRIBUTION TO DIAPHRAGMS (SYNTHETIC CASE)",
+      textSize: units.mm(1.65),
+      options: block.options,
+    });
+  },
+});
+```
+
+</details>
+
+## structural.windVerticalBlock
+
+Build a validated live calculation sheet block payload (`{ template: "struct.wind_vertical", options }`) for `documents.placeCalcBlock`, encoding sourced ASCE 7-22 Ch. 27 MWFRS wind vertical diaphragm distribution inputs and chunking `levels_json` when needed. Refuses unknown option keys or incomplete sources before placing anything on a sheet.
+
+```ts
+windVerticalBlock(spec: WindVerticalBlockSpec): WindVerticalBlock
+```
+
+Topics: structural, wind vertical block, calc block, sheet block, live calc sheet, placeCalcBlock, struct.wind_vertical, windVerticalBlock
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Vertical distribution of ASCE 7-22 Ch. 27 MWFRS wind pressures to horizontal
+ * diaphragms (`struct.wind_vertical`, #2318): per-level Kz(z), qz/qh, windward
+ * and leeward pressures, tributary diaphragm line loads w_i and forces F_i,
+ * optional roof parapet load (§27.3.4), cumulative story shears V_i, story and
+ * base overturning moments M_i / M_base, and the §27.1.5 16 psf minimum wall
+ * load check.
+ *
+ * Every site wind speed, exposure category and code coefficient carries its
+ * explicit `{ value, source }`: none are invented. Places the same calculation
+ * as a live calculation block on a new sheet via `structural.windVerticalBlock`
+ * and `documents.placeCalcBlock`.
+ *
+ * Run it: `npm run example -- wind-vertical-distribution`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const SITE = "Synthetic site basis (use ASCE 7-22 hazard tool and project drawings)";
+const site = (value: number, note: string) => ({ value, source: `${SITE}: ${note}` });
+const table = (value: number, where: string) => ({ value, source: `${where} (example value)` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Wind vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS)");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 Ch. 27 MWFRS wind vertical distribution to horizontal diaphragms (with roof parapet and §27.1.5 16 psf minimum check) on synthetic inputs, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      vMph: site(130, "basic wind speed V"),
+      exposure: { value: "B" as const, source: `${SITE}: ASCE 7-22 §26.7 Exposure B` },
+      kd: table(0.85, "ASCE 7-22 Table 26.6-1, Buildings MWFRS"),
+      kzt: table(1.0, "ASCE 7-22 §26.8.2, flat terrain"),
+      ke: table(1.0, "ASCE 7-22 Table 26.9-1, sea level / conservative"),
+      g: table(0.85, "ASCE 7-22 §26.11.1, rigid structure"),
+      cpWindward: table(0.8, "ASCE 7-22 Fig. 27.3-1, windward wall"),
+      cpLeeward: table(-0.5, "ASCE 7-22 Fig. 27.3-1, leeward wall L/B <= 1"),
+      widthFt: 80,
+      parapet: {
+        heightFt: 4,
+        gcpn: table(1.5, "ASCE 7-22 §27.3.4, windward parapet GCpn"),
+      },
+      levels: [
+        { name: "Level 2", elevationFt: 12 },
+        { name: "Level 3", elevationFt: 24 },
+        { name: "Level 4", elevationFt: 36 },
+        { name: "Roof", elevationFt: 48 },
+      ],
+    };
+
+    const res = structural.windVertical(ctx, spec);
+    const d = res.detail;
+    const checked = ctx.calcs().find((c) => c.id === "struct.wind_vertical")?.references.count ?? 0;
+
+    ctx.report("Wind vertical distribution (ASCE 7-22 Ch. 27 MWFRS)", {
+      mean_roof_height_ft: d.meanRoofHeightFt,
+      qh_psf: Math.round(d.qhPsf * 100) / 100,
+      parapet_force_kip: d.parapet ? Math.round(d.parapet.forceKip * 100) / 100 : null,
+      story_forces_kip: d.levels.map((l) => Math.round(l.forceKip * 100) / 100),
+      story_shears_kip: d.levels.map((l) => Math.round(l.storyShearKip * 100) / 100),
+      overturning_moments_kip_ft: d.levels.map((l) => Math.round(l.overturningMomentKipFt * 100) / 100),
+      calculated_base_shear_kip: Math.round(d.calculatedBaseShearKip * 100) / 100,
+      minimum_wall_shear_kip: Math.round(d.minimumWallShearKip * 100) / 100,
+      governs_minimum: d.governsMinimum,
+      base_shear_kip: Math.round(d.baseShearKip * 100) / 100,
+      base_overturning_moment_kip_ft: Math.round(d.baseOverturningMomentKipFt * 100) / 100,
+      reference_cases: checked,
+    });
+
+    // Low-wind check: demonstrate ASCE 7-22 §27.1.5 16 psf minimum governing.
+    const lowWind = structural.windVertical(ctx, {
+      ...spec,
+      vMph: site(95, "low-wind speed check"),
+      widthFt: 60,
+      parapet: undefined,
+      levels: [
+        { name: "Level 2", elevationFt: 12 },
+        { name: "Roof", elevationFt: 24 },
+      ],
+    });
+    ctx.report("Low-wind minimum check (§27.1.5)", {
+      calculated_base_shear_kip: Math.round(lowWind.detail.calculatedBaseShearKip * 100) / 100,
+      minimum_wall_shear_kip: Math.round(lowWind.detail.minimumWallShearKip * 100) / 100,
+      governs_minimum: lowWind.detail.governsMinimum,
+      base_shear_kip: Math.round(lowWind.detail.baseShearKip * 100) / 100,
+    });
+
+    // Place the same calculation as a live sheet block.
+    const block = structural.windVerticalBlock({ ...spec, mark: "Synthetic 4-story + parapet" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WIND VERTICAL DISTRIBUTION (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(20) }, {
+      title: "WIND VERTICAL DISTRIBUTION TO DIAPHRAGMS (SYNTHETIC CASE)",
+      textSize: units.mm(1.65),
+      options: block.options,
+    });
   },
 });
 ```
