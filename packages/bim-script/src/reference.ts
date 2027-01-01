@@ -6277,6 +6277,10 @@ export interface BranchCheckoutSpec { readonly target: string }
  * A personal model can have both organization and grant to share it, or neither for private access.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
+ * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
+ * recoveryStatus on Main for the original ownerId, organization and permitted actions. Recovery
+ * needs two distinct confirmed organization owners including the primary owner within seven days.
+ * Requesting or approving attests authority to recover the company work. Admins cannot sign.
  * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
  * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
@@ -6302,6 +6306,9 @@ export type ModelAccessRequest =
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "companyStatus" }
+  | { action: "recoveryStatus" }
+  | { action: "requestRecovery"; organization: string; ownerId: string; reason: string }
+  | { action: "decideRecovery"; organization: string; requestId: string; decision: "approve" | "decline" | "cancel" }
   | { action: "adoptCompany"; organization: string }
   | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "offerCompany"; organization: string; grantId: string; active: boolean }
