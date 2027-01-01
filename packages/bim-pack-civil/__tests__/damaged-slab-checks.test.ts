@@ -920,6 +920,22 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot, false).found).toBe(isUsed ? "" : "FAR");
     expect(outcome(bothStoredAs(lot, "low", box([1_000, -180 + by], [9_000, by]).map((p, i) => (i === 0 ? {} : p))), false).found).toMatch(isUsed ? /^totals, unread$/ : /^FAR, (totals, )?unread$/);
   });
+  it("counts no deck as proof over a narrow strip under a wall of a shaft too small for a room", () => {
+    for (const depth of [300, 320]) {
+      const shaft = box([0, 0], [1_000, depth]), walls = shaft.map((p, i) => wall(`w-${i}`, p, shaft[(i + 1) % 4] ?? p, 3_000));
+      const lot = roomy(smallLot(...walls, slab("low", [0, -180], [1_000, 0]), slab("deck", [300, -4_810], [10_300, -10], { levelId: "L2" }), WING), 0.05);
+      expect(outcome(lot, false).found).toBe("");
+      expect(outcome(bothStoredAs(lot, "low", box([0, -180], [1_000, 0]).map((p, i) => (i === 0 ? {} : p))), false).found).toBe("totals, unread");
+    }
+  });
+  it("still fails for a deck over a damaged slab when the wall on its edge only runs on from a walled room beside it", () => {
+    const shed = box([-4_000, -3_000], [-2_000, 0]), walls = shed.map((p, i) => wall(`w-${i}`, p, shed[(i + 1) % 4] ?? p, 3_000));
+    const lot = (...more: Command[]) => bothStoredAs(roomy(smallLot(...walls, ...more, LOW, ABOVE, WING), 0.05), "low", box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)));
+    const on = (x: number, y: number) => wall("on", { x: -2_000, y: 0 }, { x, y }, 3_000);
+    expect(outcome(lot(), false).found).toMatch(/^FAR, (totals, )?unread$/);
+    expect(outcome(lot(on(4_000, 0)), false).found).toMatch(/^FAR, (totals, )?unread$/);
+    expect(outcome(lot(on(4_000, 2_000)), false).found).toBe("totals, unread");
+  });
   it("counts no deck as proof over a slab in a narrow walled shaft that lost a corner", () => {
     const ring = [[0, 0], [510, 0], [510, 400], [510, 510], [400, 510], [0, 510]].map(([x = 0, y = 0]) => ({ x, y }));
     const shaft = box([0, 0], [510, 510]), walls = shaft.map((p, i) => wall(`w-${i}`, p, shaft[(i + 1) % 4] ?? p, 3_000));
