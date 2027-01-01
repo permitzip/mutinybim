@@ -80,11 +80,11 @@ export interface Sorting {
  * slab in use is a roof deck, and what it serves is a pad. Parts that don't depend on each other are tried apart.
  */
 export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastOf, totalOf, keyOf, roundingSqFt }: Sorting): number {
-  const isSettled = ({ mayBeUsed, roof, pad }: SlabLink): boolean => !mayBeUsed && !roof.may && !(roof.isOpen && roof.needs.length > 0) && pad.hosts.length === 0 && [...roof.needs, ...pad.needs].every(isUsed);
+  const isSettled = ({ isUncovered, mayBeUsed, roof, pad }: SlabLink): boolean => !isUncovered && !mayBeUsed && !roof.may && !(roof.isOpen && roof.needs.length > 0) && pad.hosts.length === 0 && [...roof.needs, ...pad.needs].every(isUsed);
   const open = links.filter((link) => !isSettled(link));
   if (open.length === 0) return before;
   const mayUse = new Set(open.filter((link) => link.mayBeUsed).map(({ slab }) => slab));
-  let steps = 0;
+  let steps = 0, isCoarse = false;
 
   /** The slabs in use so far: true when one is, false when it isn't, undefined when that isn't chosen yet. */
   type Chosen = ReadonlyMap<Slab, boolean>;
@@ -100,7 +100,7 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
 
   const add = (to: Map<string, Sum>, sum: Sum): void => {
     // Rooms only count without a floor.
-    const key = `${keyOf(sum[0], sum[1])} ${sum[2]} ${isAnyFloor(sum[0]) ? "" : sum[3]}`, known = to.get(key);
+    const key = `${isCoarse ? isAnyFloor(sum[0]) : keyOf(sum[0], sum[1])} ${sum[2]} ${isAnyFloor(sum[0]) ? "" : sum[3]}`, known = to.get(key);
     if (!known || sum[0] + sum[1] < known[0] + known[1]) to.set(key, sum);
   };
   const both = (a: Sums, b: Sums): Sums => {
@@ -170,27 +170,41 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
     }
     return next;
   };
+  const solved = new Map<string, Sums>();
+  /** In order of place, so a row of slabs is taken from one end however it was drawn. */
+  const indexOf = new Map(open.map(({ slab }) => ({ slab, x: Math.min(...slab.outline.map((p) => p.x)), y: Math.min(...slab.outline.map((p) => p.y)) })).toSorted((a, b) => a.x - b.x || a.y - b.y).map(({ slab }, i) => [slab, i]));
+  /** What the ways of these slabs depend on: each one's own state, and what it still waits for. */
+  const stateKey = (group: readonly SlabLink[], chosen: Chosen): string => group.map((link) => [indexOf.get(link.slab), stateOf(link.slab, chosen), isAnyUsed(link.roof.needs, chosen), isAnyUsed(link.pad.needs, chosen), ...waitsFor(link, chosen).map((s) => indexOf.get(s))].join()).toSorted().join(";");
   const search = (group: readonly SlabLink[], chosen: Chosen): Sums => {
     let sums: Sums = new Map([["", [0, 0, false, 0]]]);
     for (const part of groupsOf(group, chosen)) {
       if ((steps += part.length) > MAX_STEPS) return sums;
       const waits = new Map<Slab, number>();
       for (const link of part) for (const slab of waitsFor(link, chosen)) waits.set(slab, (waits.get(slab) ?? 0) + 1);
-      const next = [...waits].reduce<readonly [Slab, number] | undefined>((most, one) => (!most || one[1] > most[1] ? one : most), undefined);
+      // Of those that most others wait for, always the first in place, so that the same parts come up again.
+      const next = [...waits].reduce<readonly [Slab, number] | undefined>((most, one) => (!most || one[1] > most[1] || (one[1] === most[1] && (indexOf.get(one[0]) ?? 0) < (indexOf.get(most[0]) ?? 0)) ? one : most), undefined);
       if (!next) {
         sums = both(sums, sorted(part, chosen));
         continue;
       }
-      const ways = new Map<string, Sum>();
-      for (const isInUse of [true, false]) for (const sum of search(part, choose(next[0], isInUse, chosen)).values()) add(ways, sum);
+      const key = stateKey(part, chosen), ways = new Map(solved.get(key));
+      if (ways.size === 0) for (const isInUse of [true, false]) for (const sum of search(part, choose(next[0], isInUse, chosen)).values()) add(ways, sum);
+      solved.set(key, ways);
       sums = both(sums, ways);
     }
     return sums;
   };
 
   const rest = open.reduce<Sizes>((sum, { slab }) => { const size = sizesOf(slab).now; return [sum[0] - size[0], sum[1] - size[1]]; }, now);
-  const found = search(open, new Map());
-  if (steps <= MAX_STEPS) return [...found.values()].reduce((low, [floors, pads, isChanged, roomSqFt]) => (isChanged ? Math.min(low, totalOf(rest[0] + floors, rest[1] + pads, roomSqFt)) : low), before);
+  const lowestOf = (sums: Sums): number => [...sums.values()].reduce((low, [floors, pads, isChanged, roomSqFt]) => (isChanged ? Math.min(low, totalOf(rest[0] + floors, rest[1] + pads, roomSqFt)) : low), before);
+  const exact = search(open, new Map());
+  if (steps <= MAX_STEPS) return lowestOf(exact);
+  // Too many different sums: keep only the smallest ones, and allow for their rounding.
+  isCoarse = true;
+  steps = 0;
+  solved.clear();
+  const coarse = search(open, new Map());
+  if (steps <= MAX_STEPS) return Math.min(before, Math.max(0, lowestOf(coarse) - 2 * roundingSqFt));
   // Too many to try: no total is further under the least sum than rounding takes it.
   const least = open.reduce((sum, { slab, roof, pad }) => {
     const { asFloor, asPad } = sizesOf(slab);

@@ -1431,6 +1431,25 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(damagedAs(withLimits(lot, coverOf(5)), "tower", "one corner lost"), false).found).toMatch(/impervious, open space/);
   });
 
+  it("counts a small deck that a damaged roof covers instead of a large one that only its older placement covers", () => {
+    const space = (spaceId: string, min: Pt, max: Pt): Command => ({ type: "create_space", spaces: [{ spaceId: asElementId(spaceId), number: spaceId, name: spaceId, levelId: asElementId("B"), outline: box(min, max) }] });
+    const lot = smallLot(level("B", -3_000), slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), space("s1", [500, 3_500], [1_400, 4_500]), slab("deck", [0, 0], [5_000, 5_000]), slab("vault", [6_000, 0], [8_000, 2_000], { levelId: "B" }), space("s2", [6_100, 100], [7_900, 1_900]), slab("small", [6_000, 0], [8_000, 2_000]),
+      room("shop", [10_000, 0], [18_000, 5_000]), slab("top", [0, 0], [5_000, 5_000], { offsetMm: 4_000 }));
+    const sound = withLimits(store(lot, "top", () => ({ role: "roof", outline: box([6_000, 0], [8_000, 2_000]) })), coverOf(4));
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(outlineLost(sound, "top"), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it.each(["in a row", "mixed"])("keeps the landings that a long row of canopies needs, drawn %s", (order) => {
+    // Each landing in use makes at most two of the sixteen canopies roofs, so eight landings of 4 m2 count, and the 160 m2 floor.
+    const at = order === "mixed" ? [8, 4, 12, 2, 6, 10, 14, 1, 3, 5, 7, 9, 11, 13, 15, 0] : Array.from({ length: 16 }, (_, i) => i);
+    const lot = smallLot(slab("low", [0, 0], [32_000, 5_000]), room("rm", [0, 0], [32_000, 5_000]), ...at.map((i) => slab(`landing${i}`, [2_000 * i, -2_000], [2_000 * i + 2_000, 0])), ...at.map((i) => slab(`canopy${i}`, [2_000 * i + 1_000, -2_000], [2_000 * i + 3_000, 0], { levelId: "L2" })));
+    const lost = withBounds(roomAs(lot, [{ x: 0, y: 0 }, { x: 32_000, y: 0 }, {}, {}]), "lot", box([-5_000, -5_000], [35_000, 10_000]));
+    const found = (areaM2: number) => outcome(withLimits(lost, { [P.maxFar]: areaM2 / 600 }), false).found;
+    expect(found(191.9)).toContain("FAR");
+    expect(found(192.1)).not.toContain("FAR");
+  });
+
   it("keeps a failure whatever happened to a curb nearby", () => {
     const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
     const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));
