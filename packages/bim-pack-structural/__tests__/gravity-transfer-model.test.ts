@@ -79,7 +79,7 @@ async function shed(hole: boolean): Promise<ModelState> {
 }
 
 /** The hip roof roof-framing-model.test.ts frames: 30 ft x 20 ft, 6 in 12, 2x6 rafters at 24 in. on four walls; 10 psf dead. */
-async function hip(hole: boolean): Promise<ModelState> {
+async function hip(hole: boolean, brace?: { readonly y: number; readonly hips: readonly string[] }): Promise<ModelState> {
   return (await run(empty(), (ctx) => {
     building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const w = (id: string, a: [number, number], b: [number, number]) => building.wall(ctx, { id, level: "L1", from: { x: inch(a[0]), y: inch(a[1]) }, to: { x: inch(b[0]), y: inch(b[1]) }, thickness: inch(5.5), height: inch(96) });
@@ -87,7 +87,8 @@ async function hip(hole: boolean): Promise<ModelState> {
     building.roof(ctx, { id: "RF", level: "L1", points: [{ x: ft(0), y: ft(0) }, { x: ft(30), y: ft(0) }, { x: ft(30), y: ft(20) }, { x: ft(0), y: ft(20) }], form: "hip", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(96 + 5.5 * Math.sqrt(1.25) - 1.5),
       ...(hole ? { holes: [[{ x: inch(160), y: inch(40) }, { x: inch(192), y: inch(40) }, { x: inch(192), y: inch(88) }, { x: inch(160), y: inch(88) }]] } : {}) });
     structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x6", spacing: inch(24), supports: ["wS-1", "wN-1", "wW-1", "wE-1"], hipSize: "2x8", ridge: { kind: "board", size: "2x8" }, headerPlies: 2, trimmerPlies: 2, id: "RFF" });
-    structural.gravityTransfer(ctx, { id: "GT", framing: ["RFF"], roofLoads: { dead: { psf: 10, source: "test: stated dead load" } } });
+    if (brace) w("wM", [60, brace.y], [300, brace.y]);
+    structural.gravityTransfer(ctx, { id: "GT", framing: ["RFF"], roofLoads: { dead: { psf: 10, source: "test: stated dead load" } }, ...(brace ? { hipBraces: brace.hips.map((h) => ({ hip: h, on: "wM-1", source: "test: brace detail" })) } : {}) });
   })).model;
 }
 
@@ -523,6 +524,47 @@ describe("gravity load transfer from the model", () => {
     const cut = readOf(await hip(true));
     expect(lb(cut.result.equilibrium.applied.dead)).toBeCloseTo(5_893.33, 0);
     expect(Math.abs(lb(cut.result.equilibrium.residual.dead))).toBeLessThan(0.01);
+  });
+
+  it("says what the top of a hip on a ridge board would take, and carries it down a stated brace", async () => {
+    // Each hip drains a 10 ft square corner. Its jacks bring half their load to it, 10 psf x 100 ft2 / 2 = 500 lb, growing evenly
+    // from nothing at the corner: two thirds of it at the top, 333 lb. Jacks at 24 in. make that lumpy.
+    const lean = readOf(await hip(false));
+    const hips = (r: GravityTransferRead) => r.result.spans.filter((s) => /^H[1-4]$/.test(s.label));
+    const says = lean.findings.filter((f) => f.code === "hip-on-ridge-board");
+    expect(says).toHaveLength(1);
+    expect(says[0]).toMatchObject({ severity: "warning", ids: ["GT", "RFF"] });
+    const said = [...says[0]!.message.matchAll(/H\d ([\d.]+) kip/g)].map((m) => 1000 * Number(m[1]));
+    expect(said).toHaveLength(4);
+    expect(said.reduce((a, b) => a + b, 0) / 4).toBeGreaterThan(290);
+    expect(said.reduce((a, b) => a + b, 0) / 4).toBeLessThan(375);
+    for (const h of hips(lean)) expect(lb(h.reactionB.dead)).toBe(0);
+
+    const held = readOf(await hip(false, { y: 120, hips: ["H1", "H2", "H3", "H4"] }));
+    expect(held.findings.map((f) => f.code)).not.toEqual(expect.arrayContaining(["hip-on-ridge-board"]));
+    expect(held.findings.filter((f) => f.code.startsWith("hip-brace"))).toEqual([]);
+    const tops = hips(held).map((h) => lb(h.reactionB.dead));
+    tops.forEach((t, i) => expect(t).toBeCloseTo(said[i]!, -1));
+    // The middle wall gets just that, the low ends lose it, and nothing is lost on the way.
+    expect(lb(held.result.walls.find((w) => w.id === "wM-1")!.received.dead)).toBeCloseTo(tops.reduce((a, b) => a + b, 0), 1);
+    hips(held).forEach((h, i) => expect(lb(h.reactionA.dead + h.reactionB.dead)).toBeCloseTo(lb(hips(lean)[i]!.reactionA.dead), 1));
+    expect(lb(held.result.equilibrium.applied.dead)).toBeCloseTo(6_000, 0);
+    expect(Math.abs(lb(held.result.equilibrium.residual.dead))).toBeLessThan(0.01);
+    // One brace: the other three still lean, and are named.
+    const one = readOf(await hip(false, { y: 120, hips: ["H2"] })).findings.find((f) => f.code === "hip-on-ridge-board")!.message;
+    expect(one).toMatch(/^H1, H3, H4 in RFF/);
+  });
+
+  it("reports a hip brace that leans, names no hip, or stands on nothing", async () => {
+    const codes = (r: GravityTransferRead) => r.findings.filter((f) => f.code.startsWith("hip-brace")).map((f) => [f.code, f.severity]);
+    // The ridge is 5 ft up: 2 ft to the side leans, 7 ft lies flatter than 45 degrees.
+    expect(codes(readOf(await hip(false, { y: 144, hips: ["H1"] })))).toEqual([["hip-brace-leans", "warning"]]);
+    expect(codes(readOf(await hip(false, { y: 204, hips: ["H1"] })))).toEqual([["hip-brace-leans", "error"]]);
+    const model = await hip(false, { y: 120, hips: ["H1"] });
+    const stated = (hipBraces: object[]) => readOf(edit(model, { type: "set_element_values", elementIds: ["GT"], values: { [TRANSFER_KEYS.hipBraces]: JSON.stringify(hipBraces) } }));
+    expect(codes(stated([{ hip: "H9", on: "wM-1", source: "test" }]))).toEqual([["hip-brace-unused", "error"]]);
+    const lost = stated([{ hip: "H1", on: "gone", source: "test" }]);
+    expect(lost.result.missing.map((m) => m.why)).toEqual(expect.arrayContaining([expect.stringMatching(/its brace stands on gone/)]));
   });
 
   it("shares a point load over deck between the members either side, and never across an opening: from a script and from the saved model", async () => {

@@ -12,7 +12,7 @@ import { framedSurfaceOf } from "../wood-roof/framed-surface";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
 import {
-  addForces, byCase, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
+  addForces, byCase, forceSum, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
   type AddedLoad, type AppliedLoad, type BelowResolver, type CaseForces, type PostNode, type SpanNode, type Target, type TrussNode, type TransferCase, type TransferEdge, type TransferNode, type TransferResult, type TransferVia, type WallNode,
 } from "./transfer-engine";
 import { framingSetsByWall } from "../wall-material";
@@ -229,6 +229,8 @@ interface Group {
 
 const FLOOR_AREA_ROLES = new Set(["joist", "tail_joist", "trimmer"]);
 const ROOF_AREA_ROLES = new Set(["rafter", "jack_rafter", "tail_rafter", "trimmer"]);
+/** Members that gather a roof's load toward the ridge's end. */
+const HIP_ROLES = new Set(["hip_rafter", "valley_rafter"]);
 const CONCENTRATED_ROLES = new Set(["girder", "header", "ridge_beam", "hip_rafter", "valley_rafter", "purlin"]);
 
 interface Ply {
@@ -718,6 +720,25 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   // A remote model element can take a reaction only when explicitly listed.
   const modelSupport = (setId: string, id: string) => listedSupports.get(setId)?.has(id) ? elements[id] : undefined;
 
+  // The braces the engineer states under hips and valleys on a ridge board.
+  const braced = new Set<number>();
+  const braceUnder = (g: Group, at: Vec2): { target: Target; via: TransferVia; centre: null } | null => {
+    const i = settings.hipBraces.findIndex((b) => b.hip === g.label && (b.framing ?? g.setId) === g.setId);
+    const b = settings.hipBraces[i];
+    if (!b || !HIP_ROLES.has(g.role)) return null;
+    braced.add(i);
+    const el = elements[b.on];
+    const wall = el?.kind === "wall" ? wallNode(b.on) : null;
+    if (el) dependsOn.add(b.on);
+    if (el?.kind === "beam" || el?.kind === "column") return { target: { kind: "handoff", id: b.on }, via: "post", centre: null };
+    if (!wall) return { target: { kind: "missing", why: `its brace stands on ${b.on}, which is not a straight wall, a beam or a column in the model` }, via: "post", centre: null };
+    const s = onSegment(wall.a, wall.b, at);
+    const [over, drop] = [Math.abs(s.off), g.topZ - wall.topZ];
+    // IRC R802.4.5 stops a purlin's brace at 45 degrees. Any lean pushes sideways, and that push isn't on this path.
+    if (over > wall.thicknessMm) findings.push({ code: "hip-brace-leans", severity: over > drop ? "error" : "warning", ids: [b.on, g.id], message: `The brace under ${g.label} stands on wall ${b.on}, ${len(over)} to the side of the hip's top. It pushes the wall and the ridge sideways, and that push is not carried here.${over > drop ? " It lies flatter than 45 degrees." : ""} Stand it under the ridge, or design it for the push.` });
+    return { target: { kind: "node", id: b.on }, via: "post", centre: null };
+  };
+
   const targetOf = (g: Group, end: 0 | 1, at: Vec2): { target: Target; via: TransferVia; centre: [Vec2, Vec2] | null; allToA?: boolean } => {
     const name = g.bearsOn[end];
     const support = g.ends[end];
@@ -747,6 +768,8 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
     const best = cands[0];
     const board = best ? undefined : ridgeBoards.get(g.setId)?.find((m) => m.key === name);
     // A ridge board carries nothing: the two rafters lean on each other through it.
+    const brace = board && end === 1 ? braceUnder(g, at) : null;
+    if (brace) return brace;
     if (board) return { target: { kind: "node", id: `${g.setId}~${name}` }, via: "ridge_board", centre: [board.a, board.b], allToA: true };
     if (!best) return { target: { kind: "missing", why: `it names ${name}, which is not a member of ${g.setId}` }, via, centre: null };
     return { target: { kind: "node", id: best.c.id }, via, centre: [best.c.p0, best.c.p1] };
@@ -1089,6 +1112,13 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
 
   const nodes: TransferNode[] = [...spans, ...posts, ...trusses];
   const result = solveTransfer({ nodes, added, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
+
+  settings.hipBraces.forEach((b, i) => { if (!braced.has(i)) findings.push({ code: "hip-brace-unused", severity: "error", ids: [el.id], message: `A brace is stated under ${b.hip}${b.framing ? ` of ${b.framing}` : ""}, which is not a hip or valley that ends on a ridge board in this transfer: it holds nothing. Change it or take it out.` }); });
+  // A hip on a ridge board has nothing under its top. What a support there would take, from the same loads, is said and not guessed away.
+  for (const set of new Set(spans.map((s) => s.setId))) {
+    const lean = result.spans.filter((s) => s.setId === set && HIP_ROLES.has(s.role) && s.spanMm > 1 && nodes.some((n) => n.kind === "span" && n.id === s.id && n.allToA)).map((s) => ({ s, top: s.pointLoads.reduce((sum, p) => sum + forceSum(p.load) * Math.min(Math.max(p.station / s.spanMm, 0), 1), 0) })).filter((x) => x.top > 1);
+    if (lean.length) findings.push({ code: "hip-on-ridge-board", severity: "warning", ids: [el.id, set], message: `${lean.map((x) => x.s.label).join(", ")} in ${set} end on a ridge board with nothing stated under their tops, so all their load is put on their low ends here. That needs the corners tied against the push. Held up at the top instead, each would bring there: ${lean.map((x) => `${x.s.label} ${force(x.top)}`).join(", ")} (every stated case together). IRC R802.4.3 asks for a brace there to a bearing partition, or a design for that load. State hipBraces, use a ridge beam on posts, or design the corner.` });
+  }
 
   // Reuse geometry, never the original gravity forces, for an independent load case.
   // Supplier reactions arrive through the stated bearings below exactly once.
