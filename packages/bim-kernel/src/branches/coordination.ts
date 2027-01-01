@@ -13,7 +13,9 @@
 import { z } from "zod";
 import { parseAgentSubject } from "../authorship/author";
 import { canonicalJson } from "../canonical";
+import { filterPrivateNotesFor } from "../graph/record-bedrock";
 import { hostedIds } from "../qto/hosted";
+import { isLiveElement } from "../store";
 import { elementLevel } from "../surfaces/faces";
 import {
   COORDINATION_PERMISSION_MODES,
@@ -125,6 +127,12 @@ export interface CoordinationDependencyTarget {
   readonly sourceBranchId?: string;
 }
 
+export interface CoordinationDifference {
+  readonly sourceBranchId: string;
+  readonly sourceBranchName: string;
+  readonly changes: readonly CoordinationFieldChange[];
+}
+
 export interface CoordinationDependency {
   readonly id: string;
   readonly seq: number;
@@ -138,6 +146,9 @@ export interface CoordinationDependency {
   readonly assumption: string;
   readonly baseline?: Readonly<Record<string, unknown>>;
   readonly status: CoordinationDependencyStatus;
+  /** Read-time evidence only. A missed notice does not imply that the assumption holds. */
+  readonly differences?: readonly CoordinationDifference[];
+  readonly unchecked?: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -451,6 +462,7 @@ export function readTrackedElementField(el: BimElement | undefined, field: strin
 /** Captures a baseline snapshot of requested fields (or standard tracked fields) from an element. */
 export function captureElementBaseline(el: BimElement | undefined, fields?: readonly string[]): Readonly<Record<string, unknown>> {
   if (!el) return {};
+  el = filterPrivateNotesFor(el);
   const out: Record<string, unknown> = {};
   if (fields && fields.length > 0) {
     for (const field of fields) {
@@ -489,25 +501,22 @@ export function diffElementFields(
   after: BimElement | undefined,
   watchedFields?: readonly string[],
 ): readonly CoordinationFieldChange[] {
-  if (!before && !after) return [];
-  if (before && !after) {
-    return [{ field: "existence", previous: "present", current: "removed" }];
+  if (!isLiveElement(before)) {
+    return isLiveElement(after) ? [{ field: "existence", previous: "absent", current: "created" }] : [];
   }
-  if (!before && after) {
-    return [{ field: "existence", previous: "absent", current: "created" }];
-  }
+  return compareCoordinationBaseline(captureElementBaseline(before, watchedFields), after, watchedFields);
+}
+
+/** Compare the accepted values with one source head, independently of the event history. */
+export function compareCoordinationBaseline(
+  beforeSnap: Readonly<Record<string, unknown>>,
+  after: BimElement | undefined,
+  watchedFields?: readonly string[],
+): readonly CoordinationFieldChange[] {
+  if (!isLiveElement(after)) return [{ field: "existence", previous: "present", current: "removed" }];
   const changes: CoordinationFieldChange[] = [];
-  if (watchedFields && watchedFields.length > 0) {
-    for (const field of watchedFields) {
-      const prev = readTrackedElementField(before, field);
-      const curr = readTrackedElementField(after, field);
-      if (!valuesEqual(prev, curr)) changes.push({ field, previous: prev ?? null, current: curr ?? null });
-    }
-    return changes;
-  }
-  const beforeSnap = captureElementBaseline(before);
-  const afterSnap = captureElementBaseline(after);
-  const allKeys = new Set([...Object.keys(beforeSnap), ...Object.keys(afterSnap)]);
+  const afterSnap = captureElementBaseline(after, watchedFields);
+  const allKeys = new Set(watchedFields?.length ? watchedFields : [...Object.keys(beforeSnap), ...Object.keys(afterSnap)]);
   for (const key of allKeys) {
     const prev = beforeSnap[key];
     const curr = afterSnap[key];

@@ -107,9 +107,12 @@ export default defineScript({
       dependencies: state.dependencies.map((d) => ({
         id: d.id,
         branch: d.branchName,
+        branchId: d.branchId, // Run updates to this dependency on this branch.
         elementId: d.target.elementId,
         status: d.status,
         assumption: d.assumption,
+        differences: d.differences ?? [],
+        unchecked: d.unchecked ?? false,
       })),
       unreadNotices: unread.map((n) => ({
         seq: n.seq,

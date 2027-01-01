@@ -25,6 +25,23 @@ test("room totals count heat once and identify a locally sensitive ceiling",() =
   assert.equal(read([trial(1),trial(1),trial(-1)]).review[0].time,true);
 });
 
+test("native HVAC and CFD heat stay separate in the ledger",() => {
+  const runs = [trial(0),trial(0),trial(0)];
+  for (const {steps:[step]} of runs) {
+    step.appliedHVAC = step.envelope.hvac = {supplyNode:"A",returnNode:"B",massFlowKgS:0.01,
+      temperatureK:286.15,returnK:292.15,sensibleW:-61,systemSteps:1};
+    step.air.ventilation = {netJ:-600};
+    step.air.storageJ -= 600;
+  }
+  const [row] = read(runs).intervals;
+  assert.equal(row.terminalJ,-600);
+  assert.equal(row.hvac.nativeJ,-610);
+  assert.equal(row.hvac.differenceJ,10);
+  assert.equal(row.unexplainedJ,1);
+  runs[2].steps[0].envelope.terminalW = -60;
+  assert.throws(() => read(runs),/Ambiguous/);
+});
+
 test("reject partial, mismatched, nonfinite or unbalanced studies",() => {
   for (const change of [
     r => r.mode="one-way",r => r.steps[0].stepId="3/8",r => r.steps[0].envelope.faces.xMax.id="other",
@@ -59,4 +76,21 @@ test("reject duplicate surfaces or intervals and clocks that shifted between run
   shifted[0].steps[0].air.start=5;
   shifted[0].steps[0].air.end=15;
   assert.throws(() => read(shifted), /intervals/);
+});
+
+test("window convection enters the ledger once while transmitted radiation stays in the surface balance",()=>{
+  const runs = [trial(0),trial(0),trial(0)];
+  for (const {steps:[step]} of runs) {
+    step.envelope.faces.xMin.opaqueAreaM2 = 2;
+    step.appliedSolar = {windowW:5,windows:[{id:"w",host:"xMin",areaM2:2,toAirW:5,transmittedW:500}]};
+    step.envelope.solar = structuredClone(step.appliedSolar);
+    step.air.storageJ += 50;
+  }
+  const [row] = read(runs).intervals;
+  assert.equal(row.windowJ,50);
+  assert.equal(row.unexplainedJ,1);
+  assert.equal(row.faces[0].meanToAirWm2,5);
+  runs[2].steps[0].envelope.solar.windowW = 4;
+  runs[2].steps[0].envelope.solar.windows[0].toAirW = 4;
+  assert.throws(()=>read(runs),/Window heat readback/);
 });

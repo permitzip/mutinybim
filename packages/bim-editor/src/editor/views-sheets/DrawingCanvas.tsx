@@ -8,10 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
-import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
+import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, ShieldAlert, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
 import { MAX_NOTE_ABOUT_ELEMENTS, noteAlignColumnFor, noteAlignGroupColumns, noteHasRefs, noteIn2dView, geometryAt, gridArcOf, viewPlacement, DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, isMarkupViewType, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, projectMarkupToPaper, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints, tagLines, graphicsProfileOf,
   tagLinkedDetail,
-  formatSeeDetailRef, withDrawingCapitals, drawingCaps, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewScaleText, viewTitleLook, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, withDrawingCapitals, drawingCaps, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewScaleText, viewTitleLook, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, viewModelLevel, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewportColumns, scheduleSectionOf, SCHEDULE_SECTION_MIN_HEIGHT_MM } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -58,6 +58,9 @@ import { SpacesPlanLayer, type DrawSpaceMode } from '../spaces/SpacesPlanLayer'
 import type { SeparatorLine } from '../spaces/separator-tool'
 import type { CeilingCanvasTool } from '../ceilings/use-ceiling-tool'
 import { QuestionPinsLayer } from '../questions/QuestionPinsLayer'
+import { computeRiskPlanOverlay } from '../coordination/risk-plan-overlay'
+import { RiskBucketsPlanLayer } from '../coordination/RiskBucketsPlanLayer'
+import { RiskBucketsLegend } from '../coordination/RiskBucketsLegend'
 import { FieldBlockProperties, type FieldBlockDraft } from '../blocks/FieldBlockProperties'
 import { DiagramLayer } from '../diagrams/DiagramLayer'
 import { AnnotationProperties } from './AnnotationProperties'
@@ -105,6 +108,7 @@ import {
   type SheetScheduleGridLayout,
 } from './SheetScheduleInlineEditor'
 import { SheetTableGraphicsSection } from './SheetTableGraphicsSection'
+import { ScheduleSplitSection } from './ScheduleSplitSection'
 import { doubleClickOpensView } from './placed-view-actions'
 import { keyTakenByModelTool, planPointerFor, type PlanPointer } from '../view-input/plan-pointer'
 import { annotationGrips, calloutBoundaryAfterGrip, gripCommand, type Grip } from './draft/grips'
@@ -134,7 +138,7 @@ type Target = DrawingTarget
 type Selection = WireSelection | { readonly kind: 'viewport'; readonly id: string } | { readonly kind: 'item'; readonly id: string } | null
 
 type Drag =
-  | { readonly kind: 'move'; readonly id: string; readonly from: Vec2; readonly origin: Vec2; readonly to: Vec2; readonly wasSelected?: boolean; readonly extras?: readonly { readonly id: string; readonly origin: Vec2 }[] }
+  | { readonly kind: 'move'; readonly snapBox: Rect; readonly id: string; readonly from: Vec2; readonly origin: Vec2; readonly to: Vec2; readonly wasSelected?: boolean; readonly extras?: readonly { readonly id: string; readonly origin: Vec2 }[] }
   /** A viewport frame's edge or corner on a sheet: the view's crop follows. */
   | { readonly kind: 'frame'; readonly id: string; readonly handle: CropHandle; readonly from: Vec2; readonly start: Rect; readonly rect: Rect }
   /** The crop box of the open view's drawing. */
@@ -277,6 +281,8 @@ interface Props {
   readonly suppressHint?: boolean
   /** Active trade-agnostic scalar heatmap overlay (space density, pressurization, velocity, critical path, or illuminance) projected onto 2D plan views. */
   readonly scalarHeatmap?: ScalarHeatmapOverlay | null
+  /** Opt-in interactive plan overlay of design risk buckets (#2282). Floor plans only; off by default; never printed. */
+  readonly riskOverlay?: { readonly open: boolean; readonly onToggle: () => void } | null
   /** Reports whether the printed PDF preview is currently preparing or rasterizing. */
   readonly onPreviewBusyChange?: (busy: boolean) => void
   /** Reports whether the sheet note fonts are still loading. */
@@ -381,10 +387,15 @@ interface PlacedFrame {
   readonly frame: ViewFrame
   /** The frame on paper: the view's crop window at the viewport's scale. */
   readonly rect: Rect
+  /** Set for a schedule's section that prints nothing now: what to say in its place. Never printed. */
+  readonly empty?: string
 }
 
+/** How tall an empty schedule section's outline shows, paper mm. */
+const EMPTY_SECTION_MM = 30
+
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes, modelCoverage = 'visible-slice', privatePartPositionPreview, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onSheetKey, onEditSheet, linkedRecords, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printBackgrounds, backgroundNotice, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, pdfProject, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null, onPreviewBusyChange, onFontsLoadingChange }: Props) {
+export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes, modelCoverage = 'visible-slice', privatePartPositionPreview, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onSheetKey, onEditSheet, linkedRecords, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printBackgrounds, backgroundNotice, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, pdfProject, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null, riskOverlay = null, onPreviewBusyChange, onFontsLoadingChange }: Props) {
   const [printStatus, setPrintStatus] = useState<HTMLDivElement | null>(null)
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -585,6 +596,12 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     if (sheet?.kind !== 'sheet' || sheet.deleted) return []
     return sheetViewports(model, sheet).map(({ viewport, view }) => {
       const f = frameForViewport(model, viewport, view)
+      const empty = f.size.y === 0 ? scheduleSectionOf(model, view, viewport.id) : null
+      if (empty) {
+        // It prints nothing now, but it keeps its place, so show where to pick it up.
+        const min = { x: f.center.x, y: f.center.y }
+        return { viewport, view, frame: f, rect: { min, max: { x: min.x + viewport.size.x, y: min.y + Math.min(EMPTY_SECTION_MM, Math.max(empty.roomMm, SCHEDULE_SECTION_MIN_HEIGHT_MM)) } }, empty: `Section ${empty.number} of ${view.name}: ${empty.tooShort ? 'too short for a row' : 'no rows yet'}` }
+      }
       return { viewport, view, frame: f, rect: rectFromCenter(f.center, f.size) }
     })
   }, [model, sheet])
@@ -701,6 +718,10 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   const snapReach = SNAP_REACH_MM / Math.max(zoom, 0.25)
   const snapTravel = (box: Rect, from: Vec2, to: Vec2): Vec2 => {
     const delta = snapSheetDelta(grid, box, { x: to.x - from.x, y: to.y - from.y }, snapReach)
+    // When sliding straight along the page, a nearby guide must not
+    // pull the stationary axis sideways. A drop has no travel and snaps both.
+    if (from.x === to.x && from.y !== to.y) return { x: from.x, y: from.y + delta.y }
+    if (from.y === to.y && from.x !== to.x) return { x: from.x + delta.x, y: from.y }
     return { x: from.x + delta.x, y: from.y + delta.y }
   }
   const noteCorner = (point: Vec2, altKey: boolean): Vec2 => {
@@ -748,6 +769,30 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   const selectedWire = selection?.kind === 'wire' && selection.viewId === modelView?.view.id && tool === 'select' ? selection : undefined
   /** Spaces draw on floor plans only: the plan by itself, or its viewport opened on a sheet. */
   const floorPlanView = modelView && modelView.view.viewType === 'floor_plan' ? modelView : null
+  /** Interactive design risk buckets overlay (#2282): opt-in on standalone floor plan views only — never on sheets or prints. */
+  const riskPlanEligible = target.kind === 'detail' && floorPlanView !== null
+  const riskPlanLevel = useMemo(
+    () => (riskPlanEligible ? viewModelLevel(model, floorPlanView.view.props?.level, floorPlanView.view.props?.levelElevationMm) : null),
+    [riskPlanEligible, model, floorPlanView],
+  )
+  const riskOverlayActive = Boolean(riskPlanEligible && riskOverlay?.open && riskPlanLevel)
+  const [hoveredRiskRoomId, setHoveredRiskRoomId] = useState<string | null>(null)
+  const [pinnedRiskRoomId, setPinnedRiskRoomId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!riskOverlayActive) {
+      setHoveredRiskRoomId(null)
+      setPinnedRiskRoomId(null)
+    }
+  }, [riskOverlayActive, riskPlanLevel?.id])
+  const riskOverlayData = useMemo(
+    () => (riskOverlayActive && riskPlanLevel && floorPlanView ? computeRiskPlanOverlay(model, riskPlanLevel.id, { view: floorPlanView.view }) : null),
+    [riskOverlayActive, model, riskPlanLevel, floorPlanView],
+  )
+  const activeRiskRoom = useMemo(() => {
+    if (!riskOverlayData) return null
+    const id = pinnedRiskRoomId ?? hoveredRiskRoomId
+    return id ? (riskOverlayData.rooms.find((r) => r.roomId === id) ?? null) : null
+  }, [riskOverlayData, pinnedRiskRoomId, hoveredRiskRoomId])
   /** The Draw space tool owns the clicks (and Enter / Backspace / Esc) while it is on, over any drafting tool. */
   /** The Ceiling tool draws on ceiling plans only, and owns the clicks the same way while it is on. */
   const ceilingPlanView = modelView && modelView.view.viewType === 'ceiling_plan' ? modelView : null
@@ -808,7 +853,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
   }, [selectedIds.length, chainLocked])
   /** A schedule picked on the sheet shows grips on its column edges. */
   const selectedSchedule = selection?.kind === 'viewport' ? (placed.find((p) => p.viewport.id === selection.id && p.view.viewType === 'schedule') ?? null) : null
-  const scheduleColumns = useMemo(() => (selectedSchedule ? scheduleViewColumns(model, selectedSchedule.view.props) : null), [model, selectedSchedule])
+  const scheduleColumns = useMemo(() => (selectedSchedule ? scheduleViewportColumns(model, selectedSchedule.view, selectedSchedule.viewport.id) : null), [model, selectedSchedule])
   /** Active inline cell edit on a placed list schedule viewport (#838.2). */
   const [scheduleCellEdit, setScheduleCellEdit] = useState<{ readonly viewportId: string; readonly rowIndex: number; readonly colIndex: number } | null>(null)
   const scheduleInlineEntry = useMemo(
@@ -816,18 +861,21 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     [placed, scheduleCellEdit],
   )
   const scheduleInlineGrid = useMemo<SheetScheduleGridLayout | null>(
-    () => (scheduleInlineEntry ? resolveSheetScheduleGrid(model, scheduleInlineEntry.view, scheduleInlineEntry.rect) : null),
-    [model, scheduleInlineEntry],
+    // Every section of it on this sheet, so Tab runs on from one to the next and a row that moves to another stays open.
+    () =>
+      scheduleInlineEntry
+        ? resolveSheetScheduleGrid(model, scheduleInlineEntry.view, placed.filter((p) => p.view.id === scheduleInlineEntry.view.id).map((p) => ({ viewportId: p.viewport.id, rect: p.rect })))
+        : null,
+    [model, placed, scheduleInlineEntry],
   )
   const scheduleInlineActiveCell = useMemo(
     () =>
       scheduleInlineGrid && scheduleCellEdit
         ? (scheduleInlineGrid.cells.find((c) => c.rowIndex === scheduleCellEdit.rowIndex && c.colIndex === scheduleCellEdit.colIndex) ??
-          scheduleInlineGrid.cells.find((c) => c.editable) ??
-          scheduleInlineGrid.cells[0] ??
-          null)
+          // The row went on to a section on another sheet: close, rather than open some other row's cell.
+          (scheduleInlineEntry?.viewport.scheduleSection ? null : (scheduleInlineGrid.cells.find((c) => c.editable) ?? scheduleInlineGrid.cells[0] ?? null)))
         : null,
-    [scheduleInlineGrid, scheduleCellEdit],
+    [scheduleInlineGrid, scheduleCellEdit, scheduleInlineEntry],
   )
   useEffect(() => {
     if (!scheduleCellEdit) return
@@ -876,6 +924,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     toStored,
     storedPerPaperMm: drawFrame ? drawFrame.scale : 1,
     reachMm: snapReach,
+    sheetGuides: grid,
     trackBaseDeg,
     anchors: snaps,
     graphicsIndex,
@@ -898,7 +947,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     (viewportId: string, at: Vec2 | null): boolean => {
       const entry = placed.find((p) => p.viewport.id === viewportId && p.view.viewType === 'schedule')
       if (!entry) return false
-      const grid = resolveSheetScheduleGrid(model, entry.view, entry.rect)
+      const grid = resolveSheetScheduleGrid(model, entry.view, [{ viewportId, rect: entry.rect }])
       if (!grid) return false
       const hit = hitTestSheetScheduleCell(grid, at)
       if (!hit) return false
@@ -1686,7 +1735,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       else {
         e.preventDefault()
         if (tool === 'line' || tool === 'rect') e.currentTarget.setPointerCapture(e.pointerId)
-        draftInput.down(at)
+        draftInput.down(at, e.altKey)
       }
       return
     }
@@ -1883,7 +1932,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       if (plineSketch) setPlineSketch((cur) => (cur ? { ...cur, hover: hit?.at ?? at } : cur))
       return
     }
-    draftInput.move(at)
+    draftInput.move(at, e.altKey)
     if (!drag) {
       if (activeSnap) setActiveSnap(null)
       return
@@ -1978,7 +2027,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         setDrag({ ...drag, b: noteCorner(at, e.altKey) })
         break
       case 'move': {
-        const box = grid && !e.altKey && dragStarted(drag.from, at, pxPerMm) ? placed.find(p => p.viewport.id === drag.id)?.rect : null
+        const box = grid && !e.altKey && dragStarted(drag.from, at, pxPerMm) ? drag.snapBox : null
         setDrag({ ...drag, to: box ? snapTravel(box, drag.from, at) : at })
         break
       }
@@ -1987,6 +2036,11 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         if (!canEdit) {
           toast.error(blockedReason)
           setDrag(null)
+          break
+        }
+        // Returning to the press point cancels the move, even beside a guide.
+        if (at.x === drag.from.x && at.y === drag.from.y) {
+          setDrag({ ...drag, to: drag.from })
           break
         }
         const orthoOn = draft.settings.ortho || e.shiftKey
@@ -2042,7 +2096,12 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       }
       case 'frame': {
         const grip = handlePoint(drag.start, drag.handle, false)
-        const delta = snapSheetDelta(e.altKey ? null : grid, { min: grip, max: grip }, { x: at.x - drag.from.x, y: at.y - drag.from.y }, snapReach)
+        // A guide beside a stationary edge must not resize the crop.
+        const dx = at.x - drag.from.x, dy = at.y - drag.from.y
+        const delta = {
+          x: grid && !e.altKey && dx !== 0 ? snapSheetAxis(grid, 'x', [grip.x], dx, snapReach) ?? dx : dx,
+          y: grid && !e.altKey && dy !== 0 ? snapSheetAxis(grid, 'y', [grip.y], dy, snapReach) ?? dy : dy,
+        }
         setDrag({ ...drag, rect: dragRect(drag.start, drag.handle, delta, MIN_FRAME_MM, false) })
         break
       }
@@ -2113,7 +2172,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
     if (!d) {
       if (draftInput.active) {
         const at = paperOf(e)
-        if (at) draftInput.up(at)
+        if (at) draftInput.up(at, e.altKey)
       }
       return
     }
@@ -2202,6 +2261,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         }
         return
       }
+      if (d.to.x === d.from.x && d.to.y === d.from.y) return
       // One tag dragged away from what it tags gets an elbow leader; near it, the plain move.
       const lone = d.ids.length === 1 ? items.find((i) => i.id === d.ids[0]) : undefined
       const head = lone?.tag ? lone.points[0] : undefined
@@ -2308,6 +2368,11 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
       if (rectMoved(d.start, d.rect) < 0.3) return
       const { center, size } = centerAndSize(d.rect)
       const vp = placed.find((p) => p.viewport.id === d.id)
+      // A split schedule's section is dragged by its foot to say how tall it may be.
+      if (vp?.viewport.scheduleSection && Math.abs(d.rect.max.y - d.start.max.y) >= 0.3) {
+        send({ type: 'set_schedule_section', viewportId: d.id, maxHeightMm: Math.max(SCHEDULE_SECTION_MIN_HEIGHT_MM, d.rect.max.y - d.start.min.y) }, `change how tall ${vp.view.name} prints here`)
+        return
+      }
       send({ type: 'resize_viewport', viewportId: d.id, size, center }, `change the crop box of ${vp?.view.name ?? 'the view'}`)
       return
     }
@@ -2656,14 +2721,14 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
         if (!canEdit) return
         const at = paperOf(e)
         if (!at) return
-        const extras = keepMulti
-          ? selectedViewportIds
-              .filter((id) => id !== entry.viewport.id)
-              .map((id) => placed.find((p) => p.viewport.id === id))
-              .filter((p): p is PlacedFrame => p !== undefined)
-              .map((p) => ({ id: p.viewport.id, origin: p.viewport.center }))
-          : undefined
-        startDrag(e, { kind: 'move', id: entry.viewport.id, from: at, origin: entry.viewport.center, to: at, wasSelected, ...(extras && extras.length > 0 ? { extras } : {}) })
+        // Snap the outside of the moving set, whichever view was grabbed.
+        const selected = keepMulti ? new Set(selectedViewportIds) : null
+        const others = selected ? placed.filter(p => p.viewport.id !== entry.viewport.id && selected.has(p.viewport.id)) : []
+        const extras = others.map(p => ({ id: p.viewport.id, origin: p.viewport.center }))
+        const snapBox = grid && others.length
+          ? polygonBounds([entry, ...others].flatMap(p => [p.rect.min, p.rect.max])) ?? entry.rect
+          : entry.rect
+        startDrag(e, { kind: 'move', snapBox, id: entry.viewport.id, from: at, origin: entry.viewport.center, to: at, wasSelected, ...(extras.length > 0 ? { extras } : {}) })
       }}
       onActivate={(e) => openPlaced(entry.viewport.id, paperAt(e.clientX, e.clientY))}
       onGrab={(handle, e) => {
@@ -2802,6 +2867,27 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                 <Separator orientation="vertical" className="mx-0.5 h-4" />
               </>
             )}
+            {riskPlanEligible && riskOverlay && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant={riskOverlay.open ? 'secondary' : 'ghost'}
+                      size="sm"
+                      aria-pressed={riskOverlay.open}
+                      className={riskOverlay.open ? 'border border-(--mutiny-selection) bg-(--mutiny-accent-subtle) text-(--mutiny-text)' : undefined}
+                      onClick={riskOverlay.onToggle}
+                      data-testid="risk-overlay-toggle"
+                    >
+                      <ShieldAlert className="mr-1.5 size-3.5" />
+                      Risk buckets
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Shade rooms by finding density (counts &amp; density side by side, no score; on-screen only, printed sheets stay black on white).</TooltipContent>
+                </Tooltip>
+                <Separator orientation="vertical" className="mx-0.5 h-4" />
+              </>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label="Zoom out" onClick={zoomControl.zoomOut}>
@@ -2914,7 +3000,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                 ? {
                     prompt:
                       plineSketch.points.length < 3
-                        ? 'Sketch P-line callout: click corners snapping to walls & grids (Shift = 90° ortho, Backspace = undo).'
+                        ? 'Sketch P-line callout: click corners snapping to walls & grids in a plan (Shift = 90° ortho, Backspace = undo).'
                         : `Sketch P-line callout (${plineSketch.points.length} corners): click first corner, double-click, or press Enter to close.`,
                     finishLabel: 'Close P-Line (Enter)',
                     onFinish: () => finishPlineSketch(),
@@ -2924,7 +3010,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                   ? {
                       prompt:
                         boundary.kind === 'callout'
-                          ? 'Edit callout boundary: drag corners (snaps to walls & grids), click/drag + to add an L-shape notch, Delete removes a corner.'
+                          ? 'Edit callout boundary: drag corners (snaps to walls & grids in a plan), click/drag + to add an L-shape notch, Delete removes a corner.'
                           : 'Edit boundary: drag a corner, click a + to add a corner, click a corner and press Delete to remove it.',
                       onFinish: finishBoundary,
                       onCancel: cancelBoundary,
@@ -3171,6 +3257,17 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                 />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && <LevelLinesLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} />}
+              {riskOverlayData && floorPlanView && riskPlanLevel && (
+                <RiskBucketsPlanLayer
+                  data={riskOverlayData}
+                  view={floorPlanView}
+                  elevationMm={riskPlanLevel.elevationMm}
+                  activeRoomId={activeRiskRoom?.roomId ?? null}
+                  pinnedRoomId={pinnedRiskRoomId}
+                  onHoverRoom={setHoveredRiskRoomId}
+                  onSelectRoom={(roomId) => setPinnedRiskRoomId((cur) => (cur === roomId ? null : roomId))}
+                />
+              )}
               {(() => {
                 const diagramView = active?.view.props?.diagram ? active.view : target.kind === 'detail' && openView?.props?.diagram ? openView : null
                 const diagramFrame = active?.view.props?.diagram ? active.frame : frame
@@ -3619,7 +3716,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                                 startDrag(e, { kind: 'boundary-edge', index: i, from: at, to: at })
                               }}
                             >
-                              <title>Drag this edge in or out (snaps to walls &amp; grids)</title>
+                              <title>Drag this edge in or out (snaps to walls &amp; grids in a plan)</title>
                             </line>
                           )
                         })}
@@ -3657,7 +3754,7 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
                               startDrag(e, { kind: 'boundary-vertex', index: i, to: p })
                             }}
                           >
-                            <title>Drag this corner (snaps to walls &amp; grids); click it and press Delete to remove it</title>
+                            <title>Drag this corner (snaps to walls &amp; grids in a plan); click it and press Delete to remove it</title>
                           </rect>
                         ))}
                       </>
@@ -4048,6 +4145,16 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
             />
           )}
         </div>
+        {riskOverlayData && riskOverlay && (
+          <RiskBucketsLegend
+            data={riskOverlayData}
+            activeRoom={activeRiskRoom}
+            pinnedRoomId={pinnedRiskRoomId}
+            onSelectRoom={(roomId) => setPinnedRiskRoomId((cur) => (cur === roomId ? null : roomId))}
+            onClearRoom={() => setPinnedRiskRoomId(null)}
+            onClose={riskOverlay.onToggle}
+          />
+        )}
         </div>
         {tool === 'keynote' ? <KeynotePicker value={keynoteKey} onChange={setKeynoteKey} /> : null}
         {toolHint && !idleSheet && !suppressHint && <ToolHintBar text={toolHint} testId="drawing-tool-hint" />}
@@ -4128,6 +4235,19 @@ export function DrawingCanvas({ target, drawingAliases, onTagAll, model, shapes,
               if (send({ type: 'remove_viewport', viewportId: selectedViewport.viewport.id }, 'take the view off the sheet')) setSelection(null)
             }}
           />
+          {selectedViewport.view.viewType === 'schedule' && (
+            <ScheduleSplitSection
+              key={selectedViewport.viewport.id}
+              model={model}
+              view={selectedViewport.view}
+              viewport={selectedViewport.viewport}
+              canEdit={canEdit}
+              blockedReason={blockedReason}
+              send={send}
+              onSelect={(id) => setSelection({ kind: 'viewport', id })}
+              onOpenSheet={onOpenSheet}
+            />
+          )}
           {viewportProperties ? (
             viewportProperties(selectedViewport.view.id)
           ) : selectedViewport.view.viewType === 'schedule' ? (
@@ -4369,6 +4489,14 @@ function ViewportFrame({
         <rect x={rect.min.x} y={rect.min.y} width={w} height={h} fill="none" stroke={PRIMARY} strokeOpacity={0.45} strokeWidth={0.3} strokeDasharray="2 1" pointerEvents="none" data-testid={`crop-boundary-${view.name}`} />
       ))}
       {!dimmed && <AnnotationCropRegion rect={rect} props={view.props} testId={`annotation-crop-${view.name}`} />}
+      {entry.empty && (
+        <g pointerEvents="none" data-testid={`empty-section-${viewport.id}`}>
+          <rect x={rect.min.x} y={rect.min.y} width={w} height={h} fill="none" stroke={PRIMARY} strokeOpacity={0.55} strokeWidth={0.4} strokeDasharray="2 1" />
+          <text x={rect.min.x + 2} y={rect.min.y + 5} fontSize={3} fill={PRIMARY}>
+            {entry.empty}
+          </text>
+        </g>
+      )}
       {/* An SVG title on this full-frame target would pop up over the drawing. */}
       {!isActive && (
         <rect

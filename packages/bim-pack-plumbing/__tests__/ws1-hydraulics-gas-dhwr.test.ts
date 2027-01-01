@@ -27,7 +27,7 @@ import {
   type RunSize,
 } from "@permitzip/bim-kernel";
 import { placeCalcSheet, type CalcTable, type CalcTableSource } from "@permitzip/bim-kernel/calc-sheets";
-import { builtinCalcRegistry } from "@permitzip/bim-calc";
+import { builtinCalcRegistry, lowPressureCfh } from "@permitzip/bim-calc";
 import {
   builtinIfgcGasTable,
   cleanoutSpacingForSizeFt,
@@ -44,6 +44,8 @@ import {
   GAS_SIZING_TEMPLATE_ID,
   IPC_912_3_WET_VENT_TABLE,
   pipeLoadWalk,
+  pipeSizeCommandFrom,
+  sizingBasis,
   pipeSystemReportOf,
   plumbingDiagramGraph,
   PLUMBING_SERVICE_ROWS,
@@ -778,11 +780,22 @@ describe("WS-1.5: DHWR recirculation solver & loop sizing", () => {
     expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "missing_device_loss" }));
   });
 
+  it("names the resize after the recirculation flow it rests on, not the drainage tables", () => {
+    const sizing = runSizeSystem(buildDhwr(12, { designFlowGpm: 4.5, maxVelocityFps: 3 }), "sys-dhwr");
+    expect(sizing).toMatchObject({ service: "dhwr", totalLoad: 4.5 });
+    expect(pipeSizeCommandFrom(sizing, false, "agent-key")).toMatchObject({ ok: true, command: { label: "Sized 1 pipe on DHWR from 4.5 gpm recirculation flow" } });
+    // totalLoad has two decimals, so a flow this small would read as 0 gpm.
+    const small = runSizeSystem(buildDhwr(6, { designFlowGpm: 0.004, maxVelocityFps: 3 }), "sys-dhwr");
+    expect(sizingBasis(small)).toBe("0.004 gpm recirculation flow");
+  });
+
   it("withholds a pump pass when no listed return size can meet the velocity limit", () => {
     const rating = { rated_gpm: 2, rated_head_ft: 30 };
     // At 2 gpm even the largest listed copper bore exceeds 0.001 ft/s.
     const { sizing } = ratedLoop(rating, 0.001);
     expect(sizing.findings).toContainEqual(expect.objectContaining({ code: "no_size_fits", severity: "error" }));
+    const reason = sizing.findings.find((f) => f.code === "no_size_fits")?.message;
+    expect(pipeSizeCommandFrom(sizing, false, "agent-key")).toEqual({ ok: false, message: reason });
     expect(sizing.dhwr?.pump?.meetsDuty).toBeNull();
     expect(ratedLoop({ ...rating, rated_gpm: 1 }, 0.001).sizing.dhwr?.pump?.meetsDuty).toBe(false);
     expect(ratedLoop(rating).sizing.dhwr?.pump?.meetsDuty).toBe(true);
@@ -1039,6 +1052,22 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
     expect(supplyVal).toBeCloseTo(res.availableAtDesignPsi, 1);
   });
 
+  it("requires the design flow for a hydrant curve and keeps an explicit zero", () => {
+    const curve = { kind: "flow_test", static_psi: 70, residual_psi: 40, test_gpm: 1000 };
+    const available = (supply: typeof curve | { kind: string; psi: number }, design_gpm?: number) => {
+      const result = registry.run({
+        calc: "plumbing.pressure_report",
+        inputs: { supply, highest_fixture_height_ft: 0, critical_fixture_psi: 45, design_gpm },
+        state: "VA",
+      });
+      return result.ok ? result.run.values.find((v) => v.key === "available_psi")?.value : result.reason;
+    };
+    expect(available(curve)).toMatch(/design_gpm/);
+    expect(available({ ...curve, psi: 62 })).toMatch(/design_gpm/);
+    expect(available(curve, 0)).toBe(25);
+    expect(available({ kind: "flow_test", psi: 40 })).toBe(-5);
+  });
+
   it("evaluates EnergyPlus #190 Table:Lookup and quadratic pump curves accurately", () => {
     const lookup = evaluatePerformanceCurve(
       {
@@ -1287,7 +1316,7 @@ describe("WS-1.6: Flow-test curve, inline device ΔP, EnergyPlus #190 curves & H
 
 // ================================================================== 7. Live Gas Sizing Calc Sheet upgrade
 describe("WS-1.7: Live Gas Sizing Calc Sheet (IFGC fallback, branch_length, multi-zone summary)", () => {
-  function twoZoneGas(method: "longest_length" | "branch_length"): ModelState {
+  function twoZoneGas(method: "longest_length" | "branch_length", farFt = 200): ModelState {
     // Zone 1 (2 psi): meter -> 50 ft trunk -> line regulator (2 psi -> 7 in wc)
     // Zone 2 (7 in wc): reg -> 150 ft run, with short branch (10 ft, 100 MBH) teeing off at 30 ft (t = 0.2)
     return apply(emptyModel(`ws1-gsheet-${method}`), [
@@ -1314,7 +1343,7 @@ describe("WS-1.7: Live Gas Sizing Calc Sheet (IFGC fallback, branch_length, mult
         size: STEEL_1,
         elevationMm: 1000,
         system: { id: "sys-gas", kind: "natural_gas", name: "Gas" },
-        points: [{ x: 200 * FT, y: 0 }],
+        points: [{ x: farFt * FT, y: 0 }],
         from: { kind: "part", partId: "reg", connectorId: "out" },
       },
       {
@@ -1370,6 +1399,21 @@ describe("WS-1.7: Live Gas Sizing Calc Sheet (IFGC fallback, branch_length, mult
     if ("refused" in evalFirm) return;
     expect(evalFirm.usedBuiltinTable).toBe(false);
     expect(evalFirm.evaluation.values.size).toBe(2);
+  });
+
+  it("gives a zone longer than 1,000 ft the capacity at its own length, not at 1,000 ft", () => {
+    const zone2 = (farFt: number) => {
+      const spec = gasSizingSpec(twoZoneGas("longest_length", farFt), { subjectId: "sys-gas" as ElementId });
+      if ("refused" in spec) throw new Error(spec.refused);
+      const row = spec.sections?.[0]?.rows[1] ?? [];
+      return { length: parseFloat(row[1] ?? ""), cfh: parseFloat((row[3] ?? "").replace(/,/g, "")) };
+    };
+    const [near, far] = [zone2(1050), zone2(1550)];
+    expect([near.length, far.length]).toEqual([expect.closeTo(1000, 0), expect.closeTo(1500, 0)]);
+    const idIn = 1.049; // 1 in. Schedule 40
+    expect(near.cfh).toBe(Math.floor(lowPressureCfh(idIn, 1000, 0.5, "natural")));
+    expect(far.cfh).toBe(Math.floor(lowPressureCfh(idIn, far.length, 0.5, "natural")));
+    expect(far.cfh).toBeLessThan(near.cfh);
   });
 
   it("switches input binding to gas.branch_length in branch_length mode and builds multi-zone summary", () => {

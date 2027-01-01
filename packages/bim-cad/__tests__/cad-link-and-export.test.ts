@@ -542,7 +542,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     // A-109’s standalone garage wall hosts OH-1 outside the A-101 campus plan.
     // M-204’s rated barrier and low wall are both on the remote riser study.
     // A-207's isolated wall hosts its barrier and two flashed openings.
-    const eastWalls = ["a207-wall", "m204-barrier", "m204-low-wall", "showcase-ohdoor-wall", "s603-bw-1", "s603-bw-2", "a202-p1", "a202-p2", "a202-p3", "a202-p4", "a202-p5", "a202-p6", "a202-bw1", "a202-bw2"];
+    // A-1162 shows sill heights on a low wall outside the campus survey.
+    const eastWalls = ["showcase-low-wall", "a207-wall", "m204-barrier", "m204-low-wall", "showcase-ohdoor-wall", "s603-bw-1", "s603-bw-2", "a202-p1", "a202-p2", "a202-p3", "a202-p4", "a202-p5", "a202-p6", "a202-bw1", "a202-bw2"];
     const campus = showcase.elements["cad-arch-plan-l1"];
     if (campus?.kind !== "drawing_underlay") throw new Error("Missing campus plan link");
     const extents = underlayWorldGeometry(showcase.elements, campus)?.bounds3d;
@@ -569,7 +570,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     }
     offCampus.push(...eastWalls, ...storefrontWalls, ...showerWalls);
     // These isolated studies sit east of the campus DWG, including the G-058 device host. Check each wall’s actual location before counting it.
-    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 5], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1], ["group-a208-recesses", 3]] as const) {
+    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 5], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1], ["group-a208-recesses", 3], ["group-a1190-opening-marks", 1]] as const) {
       const exampleWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(exampleWalls).toHaveLength(count);
       for (const wall of exampleWalls) {
@@ -578,8 +579,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
-    // The wood framing studies (S-607 on) sit east of the campus DWG too, one to a line so each phase adds its own.
+    // These isolated level-one wall studies also sit east of the campus DWG.
     for (const [groupId, count] of [
+      ["group-a1195", 3],
       ["group-s607-wall-framing", 4],
       ["group-s608-wood-design", 1],
       ["group-s609-floor-framing", 3],
@@ -604,6 +606,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s647-shaped-floors", 4],
       ["group-s648-raked-wall", 5],
       ["group-s651-sloped-members", 8],
+      ["group-s661-steel-building", 2],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
       const studyWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId && levelOf(showcase.elements, el)?.id === "L1");
@@ -642,10 +645,10 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     expect(levelOf(showcase.elements, reviewWall)?.id).toBe("L1");
     expect(Math.min(reviewWall.start.x, reviewWall.end.x) - reviewWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(reviewWall.id);
-    // The G-035 door-tag study stands 1,020 m north of the origin.
+    // G-035 and G-038 have separate door sample walls north of the campus plan.
     // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room and G-460’s door frame and G-461’s three walk study walls stand further north.
     // A-1260's walls read from a vector PDF stand at (-240 m, 600 m), north and west of the plan.
-    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2], ["group-g455-door-hardware", 1], ["group-a1260-plan-read", 11], ["group-g460-hollow-metal", 1], ["group-g461-inside", 3], ["group-g035-tag-audit", 1]] as const) {
+    for (const [groupId, count] of [["group-g038-schedule-review", 1], ["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2], ["group-g455-door-hardware", 1], ["group-a1260-plan-read", 11], ["group-g460-hollow-metal", 1], ["group-g461-inside", 3], ["group-g035-tag-audit", 1]] as const) {
       const northWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(northWalls).toHaveLength(count);
       for (const wall of northWalls) {
@@ -666,6 +669,14 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(wall.height / 2 <= 4000).toBe(officeIds.includes(wall.id));
     }
     offCampus.push(...officeIds);
+    // G-057's asset-basis envelope walls stand west and north of the plan (-210 m, +340 m).
+    const g057Walls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === "group-g057-hall");
+    expect(g057Walls).toHaveLength(3);
+    for (const wall of g057Walls) {
+      if (wall.kind !== "wall") throw new Error("Missing G-057 envelope wall");
+      expect(Math.max(wall.start.x, wall.end.x) + wall.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
+      offCampus.push(wall.id);
+    }
     // G-912's imported IFC partition is west of the plan. Verify the full
     // wall clears the search area before expecting this exact ID to miss.
     const partition = showcase.elements["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"];
@@ -725,11 +736,20 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     if (girtWall?.kind !== "wall") throw new Error("Missing S-602 wall W-1");
     expect(Math.min(girtWall.start.x, girtWall.end.x) - girtWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
     offCampus.push(girtWall.id);
-    // The roof overflow example on P-147 stands on a separate parapet east of the survey.
-    const parapet = showcase.elements["p147-parapet-1"];
-    if (parapet?.kind !== "wall" || parapet.groupId !== "group-p147") throw new Error("Missing P-147 parapet");
-    expect(Math.min(parapet.start.x, parapet.end.x) - parapet.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
-    offCampus.push(parapet.id);
+    // P-157 shows a detached room in two views. All four walls lie beyond the survey.
+    for (const id of ["p157-wall-1", "p157-wall-2", "p157-wall-3", "p157-wall-4"]) {
+      const wall = showcase.elements[id];
+      if (wall?.kind !== "wall" || wall.groupId !== "group-p157-hide-categories") throw new Error(`Missing P-157 wall ${id}`);
+      expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
+    // Both roof overflow studies stand on separate parapets east of the survey.
+    for (const [id, group] of [["p147-parapet-1", "group-p147"], ["p167-parapet-1", "group-p167-nozzles"]] as const) {
+      const parapet = showcase.elements[id];
+      if (parapet?.kind !== "wall" || parapet.groupId !== group) throw new Error(`Missing ${id} parapet`);
+      expect(Math.min(parapet.start.x, parapet.end.x) - parapet.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+      offCampus.push(parapet.id);
+    }
     // The wall in the M-155 busway comparison also lies east of the survey.
     const obstacle = showcase.elements["m155-wall"];
     if (obstacle?.kind !== "wall" || obstacle.groupId !== "group-m155-route-compare") throw new Error("Missing M-155 obstacle");

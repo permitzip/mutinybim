@@ -6,6 +6,8 @@
  */
 import * as THREE from "three";
 import { ScalarField, type ScalarFieldFrame } from "./scalar-field";
+import { drawTemperatureContext } from "./temperature-context";
+import { TemperatureCloud, type TemperatureSeries } from "./temperature-cloud";
 import { VectorField, type VectorSymbol } from "./vector-field";
 import { holdStill, isLineSegments, isMesh } from "./scene-objects";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -13,7 +15,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, cameraPoseHeightMm, carryRevision, type BimElement, DEFAULT_SITE, draftElements, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, isUnseen, MATERIAL_ID_KEY, terrainRecords, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, resolveSavedOperationSteps, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
+import { asElementId, cameraPoseHeightMm, carryRevision, type BimElement, DEFAULT_SITE, draftElements, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, isUnseen, MATERIAL_ID_KEY, terrainRecords, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, resolveSavedOperationSteps, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, type Wall, type WalkPhotoPose, WALK_MAX_PITCH_RAD, walkPhotoPoseSchema, findLevelByName, walkStart, normalizeLevelName, samePoint, unitSystemOf } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
 import { RoomLight } from "./room-light";
@@ -599,13 +601,15 @@ export class ModelViewer3D {
   private readonly lastRenderedCamQuat = new THREE.Quaternion();
   private lastRenderedZoom = Number.NaN;
   private renderDirty = true;
+  private readonly drawingListeners = new Set<(drawing: boolean) => void>();
+  private lastDrawingReported = false;
   /** Something the picture shows may have changed since the last drawing (`announceCalls` below). */
   private redrawAsked = true;
   private readonly pace = new IdlePace(typeof window === "undefined" ? undefined : window);
   /** Grounded first-person walkthrough controller (gravity, stair-stepping, wall collision, pointer lock). */
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
-  private walkFrame: (() => void) | undefined;
+  private readonly walkFrames = new Set<() => void>();
   private mapStep?: ReturnType<typeof followWalkMap> | undefined;
   private together: WalkTogether | null = null;
   /** What this walker's hands hold to climb. Null while they climb nothing, or their hands are busy. */
@@ -668,6 +672,7 @@ export class ModelViewer3D {
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
+  private readonly walkNavigationPausedListeners = new Set<(paused: boolean) => void>();
   private driveGuard: DriveGuard | null = null;
   private joints: ((model: ModelState) => JointCheck) | null = null;
   private jointCache?: { model: ModelState; check: JointCheck };
@@ -995,6 +1000,7 @@ export class ModelViewer3D {
   private cropOn = true;
   private cropCaps: CropCaps | null = null;
   private assetCapsDirty = false;
+  private cloud: TemperatureCloud | null = null;
   private field: VectorField | null = null;
   private scalarField: ScalarField | null = null;
   private readonly overlayScene = new THREE.Scene();
@@ -1090,6 +1096,7 @@ export class ModelViewer3D {
       e.preventDefault();
       this.contextLost = true;
       this.syncAnimationLoop();
+      this.syncDrawingState();
     };
     this.onContextRestoredHandler = () => {
       this.contextLost = false;
@@ -1098,6 +1105,7 @@ export class ModelViewer3D {
         this.invalidateShadows();
         this.syncAnimationLoop();
       }
+      this.syncDrawingState();
     };
     this.onVisibilityChangeHandler = () => {
       this.syncAnimationLoop();
@@ -1310,6 +1318,7 @@ export class ModelViewer3D {
       this.walk.stop();
     }
     this.syncAnimationLoop();
+    this.syncDrawingState();
   }
 
   private nextFrameDelta(): number {
@@ -1515,6 +1524,7 @@ export class ModelViewer3D {
     this.redrawAsked = false;
     if (!this.pace.draws(changing)) {
       if (this.gameWalkOn) this.behind.restore(this.perspective);
+      this.syncDrawingState();
       return this.walkDetail?.rest();
     }
     if (camMoved) {
@@ -1525,14 +1535,18 @@ export class ModelViewer3D {
     const drawn = this.renderInteractive(cam, camMoved, realisticFrame);
     if (this.gameWalkOn) {
       try {
-        if (drawn) this.walkFrame?.();
+        if (drawn) for (const draw of this.walkFrames) draw();
       } finally {
         this.behind.restore(this.perspective);
       }
     }
-    if (!drawn) return;
+    if (!drawn) {
+      this.syncDrawingState();
+      return;
+    }
     this.pace.drew();
     this.authoredShown = this.authoredDraw;
+    this.syncDrawingState();
     this.fpsWindow.push(delta);
     if (this.fpsWindow.length > 60) this.fpsWindow.shift();
     if (++this.frameCount % 30 === 0 && this.options.onStats) this.options.onStats(this.stats());
@@ -1583,16 +1597,36 @@ export class ModelViewer3D {
     }
     this.walkUse?.warm(this.renderer, realisticFrame);
     this.peopleInFrame(true, adapt && ((this.softwareGpu && this.renderQuality === "draft") || this.walkDetail?.stalled));
-    this.renderScene(cam, realisticFrame && this.activeBackend
+    const cloud = this.mode === "3d" && !this.gameWalkOn ? this.cloud : null;
+    if (cloud) {
+      drawTemperatureContext(this.materials.values(), this.toneMaterials.values(), this.referenceRoot,
+        this.palette.edge, () => cloud.openings.draw({
+          scene: this.scene, edge: this.palette.edge,
+          solids: id => {
+            if (this.lastAuthored?.view.elements[id]?.kind !== "opening" || this.leavesOut(id)) return;
+            const solids = this.solidsById.get(id);
+            return solids?.some(s => this.hiddenGroups.has(s.group)) ? undefined : solids;
+          },
+          material: s => this.material(s.group, s.tint, s),
+          hide: id => {
+            // Hidden only while this picture is drawn: that alone must not ask for the next one.
+            const asked = this.redrawAsked;
+            const restore = this.hidePartForPreview(asElementId(id));
+            this.redrawAsked = asked;
+            return restore;
+          },
+        }, () => this.renderScene(cam, null)));
+    } else this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
       : null);
     this.peopleInFrame(false);
     this.origin.visible = originShown;
     this.walkLightInFrame(false, cam);
     // Draw the analysis through the building, with its own depth for overlapping samples.
-    if ((this.field || this.scalarField) && this.mode !== "plan" && !this.gameWalkOn) {
+    if ((cloud || this.field || this.scalarField) && this.mode !== "plan" && !this.gameWalkOn) {
       this.renderer.autoClear = false;
       this.renderer.clearDepth();
+      if (cloud) this.renderer.render(cloud.scene, cam);
       if (this.field) this.renderer.render(this.field.scene, cam);
       if (this.scalarField) this.renderer.render(this.scalarField.scene, cam);
       this.renderer.autoClear = true;
@@ -2293,6 +2327,7 @@ export class ModelViewer3D {
     // Previews (a drag, a route being drawn) leave the orbit point alone; it follows the model once the edit lands.
     if (this.walkUse) this.refreshWalkTargets();
     if (view === accepted) void this.refreshOrbitFallback();
+    this.syncDrawingState();
   }
 
   /** The parts among `solids` that have a 3D file to show near by, in a live Realistic view. Grows with the solids. */
@@ -3548,6 +3583,7 @@ export class ModelViewer3D {
       readonly onProgress?: (p: FlythroughProgress) => void;
       readonly signal?: AbortSignal;
       readonly soundtrackBaseUrl?: string;
+      readonly reducedMotion?: boolean;
       /** PNG frames mode: take each frame as it renders instead of keeping all of them in the result. */
       readonly onFrame?: (frame: FlythroughFrame) => void | Promise<void>;
     },
@@ -3591,6 +3627,14 @@ export class ModelViewer3D {
           getAtmosphere: () => viewAtmosphereFromState(this.atmosphere),
           applyAtmosphere: (atm) => {
             if (atm) this.setAtmosphere(atmosphereStateFromView(atm));
+          },
+          getVisualStyle: () => this.visualStyle,
+          applyVisualStyle: (style) => {
+            if (style) this.setVisualStyle(style);
+          },
+          getCropBox: () => this.getCropBoxState(),
+          applyCropBox: (box, cropOpts) => {
+            this.setCropBox(box, cropOpts ?? { crop: Boolean(box), show: false });
           },
           renderFrame: () => {
             const cam = this.camera();
@@ -4395,6 +4439,8 @@ export class ModelViewer3D {
     this.drawCadUnderlays();
     for (const { model } of this.references.values()) model.useCamera(this.camera());
     void this.fragments.update(true);
+    this.renderDirty = true;
+    this.syncDrawingState();
   }
 
   /**
@@ -5059,6 +5105,39 @@ export class ModelViewer3D {
   }
 
   /**
+   * True while the 3D/plan canvas still has unrendered authored geometry,
+   * deferred mesh/outline draws, shader compilation, or reference material
+   * toning pending. Returns false when paused, disposed, or context-lost so
+   * covered or inactive surfaces never report permanently busy.
+   */
+  isDrawing(): boolean {
+    if (this.disposed || this.paused || this.contextLost) return false;
+    return (
+      (this.authoredDraw > 0 && this.authoredShown !== this.authoredDraw) ||
+      (this.waiting?.size ?? 0) > 0 ||
+      ((this.bareDraws?.length ?? 0) > 0 && Boolean(this.palette?.edge?.visible)) ||
+      Boolean(this.shadersAhead?.waiting) ||
+      (this.referenceMaterialFrames ?? 0) > 0 ||
+      Boolean(this.renderDirty)
+    );
+  }
+
+  /** Hear when pending 3D/plan scene drawing starts or settles. */
+  onDrawingChange(listener: (drawing: boolean) => void): () => void {
+    if (this.drawingListeners.size === 0) this.lastDrawingReported = this.isDrawing();
+    this.drawingListeners.add(listener);
+    return () => this.drawingListeners.delete(listener);
+  }
+
+  private syncDrawingState(): void {
+    if (!this.drawingListeners || this.drawingListeners.size === 0) return;
+    const next = this.isDrawing();
+    if (next === this.lastDrawingReported) return;
+    this.lastDrawingReported = next;
+    for (const listener of this.drawingListeners) listener(next);
+  }
+
+  /**
    * Claim exclusive ownership of 3D camera navigation (walk mode, floor-walk,
    * route-follow, waypoint flyover, or a host-defined mode). Any previously
    * active mode is stopped first via its `onStop` callback. Returns an
@@ -5359,6 +5438,7 @@ export class ModelViewer3D {
       wrist: this.wristHost,
     }, actorId);
     this.walkUse = use;
+    use.setPaused(this.gameWalk.isNavigationPaused());
     if (this.gameRun) use.disableOrdered();
     if (!walkPlay.play.orderingAvailable() || this.together?.ordersHistory() === false) use.fallbackOrdered();
     use.hands.wear(this.avatars.hands());
@@ -5902,6 +5982,7 @@ export class ModelViewer3D {
 
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
+    const wasNavPaused = this.gameWalk.isNavigationPaused();
     this.gameWalkOn = this.drawsWalk = false;
     this.restoreWalkBuffer();
     this.wallPull?.dispose();
@@ -5945,6 +6026,10 @@ export class ModelViewer3D {
     this.controls.update(0);
     if (this.styleBeforeWalk) this.setVisualStyle(this.styleBeforeWalk);
     this.drawForWalk();
+    if (wasNavPaused) {
+      this.setHighlight(null);
+      for (const listener of this.walkNavigationPausedListeners) listener(false);
+    }
     for (const listener of this.gameWalkListeners) listener(false);
   }
 
@@ -6130,6 +6215,105 @@ export class ModelViewer3D {
     return this.gameWalkOn;
   }
 
+  /**
+   * Pause or resume Walk navigation (releasing pointer lock and keeping camera
+   * position & orientation fixed) so the user can intentionally select native
+   * elements in place without triggering ordinary Walk movement or door/light use.
+   */
+  setWalkNavigationPaused(paused: boolean): void {
+    const next = Boolean(paused) && this.gameWalkOn;
+    if (next === this.gameWalk.isNavigationPaused()) return;
+    this.gameWalk.setNavigationPaused(next);
+    this.walkUse?.setPaused(next);
+    if (!next) this.setHighlight(null);
+    this.renderDirty = true;
+    for (const listener of this.walkNavigationPausedListeners) listener(next);
+  }
+
+  walkNavigationPaused(): boolean {
+    return this.gameWalkOn && this.gameWalk.isNavigationPaused();
+  }
+
+  onWalkNavigationPausedChange(listener: (paused: boolean) => void): () => void {
+    this.walkNavigationPausedListeners.add(listener);
+    return () => this.walkNavigationPausedListeners.delete(listener);
+  }
+
+  /** Pick the frontmost visible native element under viewport coordinates during Walk. */
+  pickNativeInWalk(clientX: number, clientY: number): ElementId | null {
+    if (!this.gameWalkOn || this.disposed) return null;
+    const hit = this.pickNative(clientX, clientY);
+    return hit ? hit.elementId : null;
+  }
+
+  /** The 3D canvas element backing this viewer, for Walk selection click listeners. */
+  walkCanvasElement(): HTMLCanvasElement | null {
+    return this.disposed ? null : this.renderer.domElement;
+  }
+
+  /** Highlight a single native element intentionally selected during Walk Live Edit. */
+  setWalkSelectedElement(elementId: string | null): void {
+    if (!this.gameWalkOn) {
+      this.setHighlight(null);
+      return;
+    }
+    this.setHighlight(elementId ? new Set([elementId]) : null);
+    this.renderDirty = true;
+  }
+
+  /** Current first-person camera pose in Walk, or null outside Walk. */
+  walkCameraPose(): { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number; readonly pitch: number; readonly eyeHeight: number } | null {
+    return this.gameWalkOn ? this.gameWalk.pose() : null;
+  }
+
+  /** Project only nearby cameras in sight. Test the indexed Walk geometry after culling. */
+  walkPhotoMarker(point: Point3): { x: number; y: number } | null {
+    if (!this.gameWalkOn) return null;
+    const eye = this.perspective;
+    const at = new THREE.Vector3(...kernelToScene(point.x, point.y, point.z));
+    const distance = at.distanceTo(eye.position);
+    const planes = this.renderer.clippingPlanes;
+    if (distance < 0.35 || distance > 12 || !keptByPlanes(planes, at)) return null;
+    const pixel = this.canvasPointOf(point.x, point.y, point.z);
+    const { width, height } = this.size();
+    if (!pixel || pixel.x < 18 || pixel.x > width - 18 || pixel.y < 18 || pixel.y > height - 18) return null;
+    const blocked = this.gameWalk.firstHit(at.sub(eye.position), distance, { near: eye.near, planes });
+    return blocked ? null : pixel;
+  }
+
+  /** The pose for a project photo. Use the drawn direction, even if the next mouse turn is already queued. */
+  walkPhotoPose(): WalkPhotoPose | null {
+    const pose = this.gameWalk.pose();
+    if (!pose || !this.gameWalkOn) return null;
+    const eyes = this.behind.eyesOf(this.perspective);
+    const turn = new THREE.Euler().setFromQuaternion(eyes.quaternion, "YXZ");
+    const result = walkPhotoPoseSchema.safeParse({
+      feetMm: sceneToPoint({ x: eyes.position.x, y: pose.y, z: eyes.position.z }),
+      eyeHeightMm: pose.eyeHeight / MM, yawRad: turn.y, pitchRad: THREE.MathUtils.clamp(turn.x, -WALK_MAX_PITCH_RAD, WALK_MAX_PITCH_RAD),
+      fovDeg: this.getFovDeg(), behind: this.walkBehind(),
+      flying: this.gameWalk.isFlying(), crouched: this.gameWalk.isCrouched(),
+    } satisfies WalkPhotoPose);
+    return result.success ? result.data : null;
+  }
+
+  /** Return to a photo in the current walk. Keep the session and respect this view's movement permissions. */
+  restoreWalkPhoto(pose: WalkPhotoPose): boolean {
+    if (!this.gameWalkOn || this.paused || this.disposed) return false;
+    const { feetMm, eyeHeightMm, yawRad, pitchRad, fovDeg, behind, flying, crouched } = pose;
+    const [x, y, z] = kernelToScene(feetMm.x, feetMm.y, feetMm.z);
+    if (!this.gameWalk.restorePose({
+      x, y, z, eyeHeight: eyeHeightMm * MM, yaw: yawRad, pitch: pitchRad,
+      ...(crouched && { stance: "crouch" }),
+    }, flying)) return false;
+    this.company.end();
+    this.pendingTeleport = null;
+    this.courseRun?.reset();
+    this.behind.recall(behind);
+    this.setFovDeg(fovDeg);
+    this.renderDirty = true;
+    return true;
+  }
+
   /** See the walk from behind the walker, themselves in the picture, or from their own eyes. */
   setWalkBehind(on: boolean): void {
     this.behind.set(on);
@@ -6172,11 +6356,11 @@ export class ModelViewer3D {
     return this.behind.onAim(listener);
   }
 
-  /** Project a Walk overlay at the camera pose that drew the frame. */
+  /** Project a walk overlay while the camera is still at the pose used for the picture. */
   onWalkFrame(listener: () => void): () => void {
-    this.walkFrame = listener;
+    this.walkFrames.add(listener);
     this.requestRedraw();
-    return () => { if (this.walkFrame === listener) this.walkFrame = undefined; };
+    return () => { this.walkFrames.delete(listener); };
   }
 
   /** Follow the local walker and only the people already sharing this walk. */
@@ -6412,6 +6596,15 @@ export class ModelViewer3D {
     }
     this.cropCaps.update(this.cropBoxPlanes);
     this.renderDirty = true;
+  }
+
+  /** Read the current 3D crop box and its crop/outline visibility switches (for clean preview/export restore). */
+  getCropBoxState(): { readonly box: CropBox3d | null; readonly crop: boolean; readonly show: boolean } {
+    return {
+      box: this.cropBox,
+      crop: this.cropOn,
+      show: this.cropOutline.object.visible,
+    };
   }
 
   /**
@@ -7452,8 +7645,25 @@ export class ModelViewer3D {
     this.pace.wake();
   }
 
+  /** Same analysis slot and camera as the arrow display. */
+  setTemperatureCloud(series: TemperatureSeries | null, seconds = 0, strength = 1): boolean {
+    if (this.disposed) return false;
+    if (this.cloud?.series !== series) {
+      this.cloud?.dispose();
+      this.cloud = null;
+      if (series) this.cloud = new TemperatureCloud(series);
+    }
+    const shown = this.cloud?.seek(seconds,strength) ?? false;
+    if (!shown && this.cloud) {
+      this.cloud.dispose();
+      this.cloud = null;
+    }
+    this.requestRedraw();
+    return shown;
+  }
+
   async frameVectorField(): Promise<void> {
-    const box = this.field?.bounds();
+    const box = this.cloud?.bounds.clone() ?? this.field?.bounds();
     if (box && !box.isEmpty() && this.mode !== "plan" && !this.gameWalkOn) await this.frame(box);
   }
 
@@ -7489,6 +7699,8 @@ export class ModelViewer3D {
       this.planFootprintsIdle = null;
     }
     this.disposed = true;
+    this.syncDrawingState();
+    this.drawingListeners.clear();
     this.avatars.wardrobe.shadows.dispose();
     this.assetCapsDirty = false;
     this.cropCaps?.dispose();
@@ -7523,6 +7735,8 @@ export class ModelViewer3D {
     disposeObject(this.scalarHeatmapRoot);
     this.field?.dispose();
     this.field = null;
+    this.cloud?.dispose();
+    this.cloud = null;
     this.scalarField?.dispose();
     this.scalarField = null;
     this.lightingController?.dispose();
@@ -7705,16 +7919,16 @@ function shownInScene(object: THREE.Object3D): boolean {
 
 /** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
 export const READS: ReadonlySet<string> = new Set([
-  "hasRealisticFrame", "renderInteractive",
+  "hasRealisticFrame", "renderInteractive", "walkPhotoPose", "walkPhotoMarker",
   // The shared walk decides during step whether a received pose changes the picture.
   "updateWalker", "hearWalker", "tintSolidsOf", "tintedElements", "leavesOut",
-  "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "stepLook", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getDepthProfile", "syncDepthProfile", "litBy", "walkLight", "onWalkLightChange", "onWalkInside", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
-  "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkBehind", "onWalkBehindChange", "walkShowHands", "onWalkShowHandsChange", "onWalkAim", "onWalkFrame", "onWalkMap", "isCameraAerial", "floorBelow",
+  "onAtmosphereChange", "onCameraChange", "onCameraSettled", "isDrawing", "onDrawingChange", "syncDrawingState", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
+  "onGameFlightChange", "touchedWall", "onWallTouch", "avatarChoices", "avatarNow", "avatarPlainHere", "onAvatarsChange", "filesOf", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "walkNavigationPaused", "onWalkNavigationPausedChange", "pickNativeInWalk", "walkCanvasElement", "walkCameraPose", "walkBehind", "onWalkBehindChange", "walkShowHands", "onWalkShowHandsChange", "onWalkAim", "onWalkFrame", "onWalkMap", "isCameraAerial", "floorBelow",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

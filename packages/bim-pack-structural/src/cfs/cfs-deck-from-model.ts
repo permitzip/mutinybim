@@ -8,7 +8,7 @@ import { Asked, KeptFraming, sameAnswer } from "./cfs-kept";
 import { floorFrameAt, floorFramingOpenings, floorGirderSupportsOf, floorHoleBox, floorNotFramed, floorSupportsOf, fromFloorFrame, girderBearsOn, toFloorFrame, type FloorFrame } from "../wood-floor/floor-framing-from-model";
 import { frameFloor, insidePolygon, type FloorGirderInput, type FloorMember, type FloorOpeningInput, type FloorStock, type FloorSupportInput } from "../wood-floor/floor-framing-members";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
-import { readRoofHost, ROOF_BEARING_TOLERANCE_MM, roofSupportOf, type RoofHost } from "../wood-roof/roof-framing-from-model";
+import { readRoofHost, ROOF_BEARING_TOLERANCE_MM, roofSupportOf, type RoofHost, type RoofLoadedArea } from "../wood-roof/roof-framing-from-model";
 import { frameRoof, planeZ, type RoofMember, type RoofOpeningInput, type RoofSupportInput } from "../wood-roof/roof-framing-members";
 import { canRoll, selectedProduct, twiceSelected, type CfsRolling } from "./cfs-catalog";
 import { productConflicts } from "./cfs-product-check";
@@ -16,7 +16,7 @@ import { designCfsDeck, type CfsDeckDesignRead } from "./cfs-deck-design";
 import { layTrusses } from "./cfs-deck-trusses";
 import type { RoofTrussFit } from "../truss-fit";
 import { cfsPieces, cfsPostPieces, cfsPlatePieces, deckStrip, unit, webSide, type CfsDeckMember, type CfsDeckRole, type CfsDeckSupport, type CfsPiece, type CfsSkew, type CfsWebHoles } from "./cfs-deck-members";
-import { cfsDeckIndex, cfsDeckKind, drawnDeckSection, readCfsDeckSettings, type CfsDeckKind, type CfsDeckSettings, type CfsFloorLayout } from "./cfs-deck-settings";
+import { cfsDeckIndex, cfsDeckKind, drawnDeckSection, readCfsDeckSettings, trialCfsDeckSettings, type CfsDeckKind, type CfsDeckSettings, type CfsFloorLayout, type CfsFloorSettingsInput, type CfsRoofSettingsInput } from "./cfs-deck-settings";
 import { savedDeckStatus } from "./cfs-deck-parts";
 import { studTrackMisfit, type CfsShape } from "./cfs-section";
 import { holeLimit } from "./cfs-strength";
@@ -99,6 +99,8 @@ interface Laid {
   readonly area: DeckArea | null;
   /** What the layout leaves to be framed by hand, for the list of what is open. */
   readonly byHand?: readonly string[];
+  /** Each plane of a roof: which roof it belongs to, and the parts of it that carry load. */
+  readonly planes?: readonly RoofLoadedArea[];
 }
 
 /** The plan the loads come from: its regions with their openings, for the width each member carries. */
@@ -122,10 +124,28 @@ export function cfsDeckDrawing(elements: Elements, el: BimElement): readonly Cfs
   return kept.layout(elements, el, (ask) => compute(ask, el, kind, undefined, undefined, "layout"))?.members ?? [];
 }
 
+/** The laid members and the plan they carry, without a design: what a load path is read from. Null where the set frames nothing, or is trusses: `cfsDeckOf` says why. */
+export function cfsDeckLayout(elements: Elements, el: BimElement): { readonly members: readonly CfsDeckMember[]; readonly complete: boolean; readonly why: string | null; readonly reads: readonly string[]; readonly planes: readonly RoofLoadedArea[] } | null {
+  const kind = cfsDeckKind(el);
+  const laid = kind ? kept.layout(elements, el, (ask) => compute(ask, el, kind, undefined, undefined, "layout")) : undefined;
+  if (!laid) return null;
+  const complete = isComplete(laid.findings) && laid.members.length > 0;
+  return { members: laid.members, complete, why: complete ? null : (laid.findings.find((f) => f.severity === "error" || f.incomplete)?.message ?? "it has no members"), reads: laid.reads, planes: laid.planes ?? [] };
+}
+
+/** The same set with other settings, worked out and not stored: to compare options. With "layout" it is laid out and not checked: never read that for strength. */
+export function cfsDeckTrial(elements: Elements, el: BimElement, settings: CfsFloorSettingsInput | CfsRoofSettingsInput, units?: UnitSystem, scope?: "layout"): CfsDeckRead | { readonly refused: string } {
+  const kind = cfsDeckKind(el);
+  if (kind !== settings.kind) return { refused: `${el.id} is not a steel ${settings.kind} framing set.` };
+  const trial = trialCfsDeckSettings(settings);
+  if ("refused" in trial) return trial;
+  return compute(new Asked(elements), el, kind, units, undefined, scope, trial).read ?? { refused: `${el.id} could not be read.` };
+}
+
 interface Worked { readonly read?: CfsDeckRead; readonly laid?: Laid }
 /** Reads the model only by asking, so that all of what it depends on is kept with it. */
-function compute(ask: Asked, el: BimElement, kind: CfsDeckKind, units: UnitSystem | undefined, had?: Laid, scope?: "layout"): Worked {
-  const { settings, problems } = readCfsDeckSettings(el);
+function compute(ask: Asked, el: BimElement, kind: CfsDeckKind, units: UnitSystem | undefined, had?: Laid, scope?: "layout", trial?: CfsDeckSettings): Worked {
+  const { settings, problems } = trial ? { settings: trial, problems: [] } : readCfsDeckSettings(el);
   const { code, editions, records, unavailable } = ask.of((m) => cfsCodes(m, false));
   const findings: FramingFinding[] = problems.map((p, i) => error("bad-setting", `A stored steel framing setting can't be read: ${p}.`, { subject: String(i) }));
   const { hostId } = settings;
@@ -187,13 +207,14 @@ function compute(ask: Asked, el: BimElement, kind: CfsDeckKind, units: UnitSyste
   if (twins.length > 1) findings.push({ code: "framed-twice", severity: "warning", message: `The ${kind} ${hostId} also has steel framing sets ${twins.slice(1).join(", ")}, which frame nothing. Delete them.` });
   const { members } = laid;
 
-  if (scope === "layout") return { laid };
+  if (scope === "layout") return trial ? { read: { ...base, members, findings, complete: isComplete(findings) && members.length > 0, signature: laid.signature, stale: false, dependsOn: [] } } : { laid };
   const parts = settings.saved ? ask.of((m) => savedDeckStatus(m, el, host, members), (x) => [x.changed, [...x.reads]]) : null;
   const stale = settings.saved !== null && (settings.saved.signature !== laid.signature || settings.saved.count !== members.length || !!parts?.changed);
   const mismatch = "Saved steel parts are missing or differ from the framing. Check the full model and framing inputs before saving again.";
   if (stale) findings.push({ code: "saved-stale", severity: "warning", message: mismatch });
 
-  const designed = designOf(el, laid, settings, code.ok ? null : code.reason, editions);
+  // What a trial comes to is never kept as the set's own.
+  const designed = trial ? designCfsDeck(settings, laid.members, laid.area, code.ok ? null : code.reason, framingEdition(editions)) : designOf(el, laid, settings, code.ok ? null : code.reason, editions);
   for (const key of designed.orphans) findings.push({ code: "orphan-member", severity: "warning", subject: key, message: `The steel design names member ${key}, which this ${kind} no longer has.` });
   const d = settings.design;
   const digest = inputDigest([laid.signature, { ...d, acceptedFor: undefined, acceptedDespite: undefined }, settings.products, code.ok ? code.record.edition : code.state, ...editionMarks(editions), ...unavailable]);
@@ -608,11 +629,15 @@ function layRoof(ask: Asked, setId: string, roof: BimElement, s: CfsDeckSettings
   findings.push(...openingNames(Object.keys(l.openings), "opening", host.holes.length, `roof ${roof.id}`));
   const supports: RoofSupportInput[] = [];
   for (const id of new Set(l.supports)) {
-    // Its top at a place comes from the wall and its level, and its corners from the walls there.
-    const r = ask.of((m) => roofSupportOf(m, id), (x, m) => ("error" in x ? x : [x.footprint, x.met, m[id], levelMm(m, m[id])]));
+    const sup = ask.of((m) => m[id]);
+    if (sup?.kind === "beam" && sup.typeId) reads.push(sup.typeId);
+    // Its top at a place comes from the wall or beam (and its type) and its level, and its corners from the walls there.
+    const r = ask.of((m) => roofSupportOf(m, id, true), (x, m) => ("error" in x ? x : [x.footprint, x.met, m[id], m[id]?.kind === "beam" && m[id].typeId ? m[m[id].typeId] : null, levelMm(m, m[id])]));
     if ("error" in r) findings.push(error("bad-support", `Steel roof framing: ${r.error}.`, { subject: id }));
-    else if (/^(H|V|VP|RB)\d+$/.test(id)) findings.push(error("bad-support", `Wall ${id} has the name of a member of this framing. Give the wall another id.`, { subject: id }));
-    else supports.push(r);
+    else if (/^(H|V|VP|RB)\d+$/.test(id)) {
+      const kind = sup?.kind === "beam" ? "beam" : "wall";
+      findings.push(error("bad-support", `${kind === "beam" ? "Beam" : "Wall"} ${id} has the name of a member of this framing. Give the ${kind} another id.`, { subject: id }));
+    } else supports.push(r);
   }
   if (l.ties && !tie) return nothing();
   if (!rafter || !header || !trimmer || findings.some((f) => f.severity === "error")) return nothing();
@@ -685,6 +710,7 @@ function layRoof(ask: Asked, setId: string, roof: BimElement, s: CfsDeckSettings
     signature: inputDigest([host.footprint, host.facets, host.holes, supports.map((x) => [x.id, x.footprint, x.footprint.map((p) => x.topAt(p))]), laidFrom, drawn]),
     area: { regions: host.facets.map((f) => { const covered = host.areas.find((x) => x.facetId === f.id)?.covered ?? []; return { id: f.id, outline: f.outline, openings: openings.filter((o) => !o.facetIds || o.facetIds.includes(f.id)).map((o) => o.outline), ...(covered.length ? { covered } : {}) }; }) },
     byHand,
+    planes: host.joined ? host.areas : host.facets.map((f) => ({ hostId: roof.id, facetId: f.id, loaded: [f.outline], covered: [] })),
   };
 }
 

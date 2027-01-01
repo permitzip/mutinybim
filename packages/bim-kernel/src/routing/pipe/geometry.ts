@@ -59,6 +59,11 @@ export function odOf(size: RunSize): number {
   return size.shape === "rect" || size.shape === "oval" ? 0 : drawnWidth(size);
 }
 
+/** How far a run's body reaches from its centreline in any direction across it: the real radius of a pipe, half the wider side of a flat one. */
+export function bodyReachMm(size: RunSize): number {
+  return Math.max(drawnWidth(size), size.shape === "rect" || size.shape === "oval" ? size.height : 0) / 2;
+}
+
 /** Body width in 3D, sections and print. Ports and labels keep their nominal dimensions. */
 export function drawnWidth(size: RunSize): number {
   if (size.shape === "pipe") return pipeDims(size).odMm;
@@ -115,6 +120,12 @@ export function bendTakeout(family: FittingFamily, params: Readonly<Record<strin
   return { takeout: own ?? radius * Math.tan(((turnDeg / 2) * Math.PI) / 180), radius };
 }
 
+/** A combination or long-turn pattern: its branch sweeps further into the run, so its body and take-out are longer. */
+function isLongTurnBranch(family: FittingFamily): boolean {
+  const branch = family.pipe?.branch;
+  return family.id === "dwv.combo_wye_eighth" || branch?.style === "combo_wye" || branch?.longTurn === true;
+}
+
 /** Tee / wye proportions: how far the body reaches along the run each way, and into the branch. */
 export function teeProportions(
   family: FittingFamily,
@@ -125,8 +136,7 @@ export function teeProportions(
 ): { runHalf: number; branchTakeout: number } {
   const style = pipeBranchStyle(family);
   const sweep = family.pipe?.branch?.sweep ?? false;
-  // A long-turn pattern takes the combination's longer body and take-out.
-  const combination = family.id === "dwv.combo_wye_eighth" || family.pipe?.branch?.style === "combo_wye" || family.pipe?.branch?.longTurn === true;
+  const combination = isLongTurnBranch(family);
   const isTrueLateralWye = lateral45 && style === "wye";
   const runHalf =
     combination || isTrueLateralWye
@@ -371,7 +381,7 @@ function teeBranch(elements: Elements, f: RunFitting, rf: ResolvedFitting, host:
   const P = f.position;
   const n = unit3(port.direction);
   const sweep = rf.family.pipe?.branch?.sweep ?? false;
-  const combination = rf.family.id === "dwv.combo_wye_eighth" || rf.family.pipe?.branch?.style === "combo_wye";
+  const combination = isLongTurnBranch(rf.family);
   // Downstream flow vector along the host run (slope -> flowForestOf -> neighbour slope -> axis).
   const flow = resolveSegmentFlowDirection(elements, host);
   const has45LateralPort = hasLateralPort(f, rf.family, port.direction, u);

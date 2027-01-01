@@ -140,6 +140,22 @@ export type ImportSweptDisk = SweptDiskPath;
 /** The option an import choice carries when its product came to its class because no class is homed on it (`ObjectClassIfc.takesUnclassed`). */
 export const UNCLASSED_OPTION = "unclassed";
 
+/** A round section swept along one arc of a circle, world mm. */
+export interface ImportRoundArc {
+  /** Both ends of the arc: where, and the way the body faces there (a unit vector out of it). */
+  readonly ends: readonly [ImportRoundArcEnd, ImportRoundArcEnd];
+  /** How far the arc turns, degrees: over 180 when it goes the long way round. */
+  readonly sweepDeg: number;
+  /** The arc's own radius, and the section's outer one. */
+  readonly bendRadiusMm: number;
+  readonly radiusMm: number;
+}
+
+export interface ImportRoundArcEnd {
+  readonly at: ImportPoint;
+  readonly out: ImportPoint;
+}
+
 /** What the reader understood of a product's shape. */
 export interface ImportGeometry {
   readonly extrusions: readonly ImportExtrusion[];
@@ -149,8 +165,15 @@ export interface ImportGeometry {
   readonly meshes?: readonly ImportIndexedMesh[];
   /** Explicit product Axis curve in the host frame, never inferred from tessellation. */
   readonly axis?: readonly ImportPoint[];
+  /** The file gives a flexible run an Axis that isn't a line of points in space, so `axis` is absent. */
+  readonly axisUnread?: true;
   /** World box of everything it read (extrusions, swept disks, boxes, mapped shapes). Null: no shape it could read. */
   readonly bounds: { readonly min: ImportPoint; readonly max: ImportPoint } | null;
+  /**
+   * The body when it is one round section swept along one arc, drawn in a way whose surface isn't read (so `unread` is
+   * set and it has no `bounds`). One arc has no branches, so such a fitting has two openings and no more.
+   */
+  readonly roundArc?: ImportRoundArc;
   /** Why the shape couldn't be read exactly ("a curved surface", "a boolean cut"), when it couldn't. */
   readonly unread: string | null;
   /**
@@ -547,12 +570,28 @@ export interface ImportProduct {
     readonly conflictingNominalDiameters?: boolean;
     /** A shared outside diameter cannot distinguish conflicting material names. */
     readonly conflictingMaterialLabels?: boolean;
+    /** Lifted / pressurized segment on a gravity system (`flow.pumped: true`). */
+    readonly pumped?: boolean;
   };
+  /**
+   * The sizes the file writes on a straight run, or on a bend with an arc (`ImportGeometry.roundArc`), mm as written:
+   * tools write a nominal size, its metric name or an outside diameter here, so they are only compared with each other
+   * and with a size already known. Absent: it writes none that could be read.
+   */
+  readonly writtenSizesMm?: readonly number[];
   /**
    * The length the file states for a straight run piece, mm, apart from its shape (a base quantity, or another
    * tool's own length property): it settles which way a piece drawn as a box runs. Absent: the file doesn't say.
    */
   readonly runLength?: number;
+  /**
+   * The file calls this run flexible in words, and its predefined type says nothing. The shape can't show that (a bent
+   * rigid tube looks the same), so a rule needs these words as well as a shape it can prove. Absent: the file doesn't
+   * say, or its predefined type settles it.
+   */
+  readonly calledFlexible?: true;
+  /** The diameter the file states for a flexible run, mm, apart from its shape. Null: it states several. Absent: none. */
+  readonly statedDiameter?: number | null;
   readonly ports: readonly ImportPort[];
   /**
    * The products the file makes it of (`IfcRelAggregates`), by `sourceId`, in the file's order: a roof's slabs, a
@@ -787,7 +826,8 @@ export type ImportFieldValue =
   | { readonly kind: "angle"; readonly value: number; readonly unit: Extract<UnitFor<"angle">, "deg"> }
   | { readonly kind: "boolean"; readonly value: boolean }
   | { readonly kind: "global-id"; readonly value: string }
-  | { readonly kind: "ifc-entity"; readonly value: string };
+  | { readonly kind: "ifc-entity"; readonly value: string }
+  | { readonly kind: "storey-name"; readonly value: string };
 export interface ImportFieldCheck {
   readonly label: string;
   readonly sourceField: string;
@@ -809,7 +849,16 @@ export type ImportFieldProbe = Pick<ImportFieldCheck, "label" | "sourceField" | 
 
 /** Identity and slab checks for any converted object (#2339): its IFC class, storey, distribution system, and a plain slab's bottom and thickness. */
 export type ImportObjectCheckField = "class" | "storey" | "system" | "slab_bottom" | "slab_thickness";
-export type ImportObjectCheckProbe = { readonly kind: "object-check"; readonly field: ImportObjectCheckField; readonly referenceId: string; readonly sourceVersion: string };
+export type ImportObjectCheckProbe = {
+  readonly kind: "object-check";
+  readonly field: ImportObjectCheckField;
+  readonly referenceId: string;
+  readonly sourceVersion: string;
+  /** Exact building-storey name -> unique IFC GlobalId (`null` when multiple storeys share the name or the entry is not a building storey). */
+  readonly storeyIdsByName?: Readonly<Record<string, string | null>>;
+  /** Unique name of the explicit building storey when supplied alongside or instead of a storey GlobalId. */
+  readonly sourceStoreyName?: string | null;
+};
 
 export type ImportObjectEvidenceRow = ImportUnreadableObject | (ImportObjectIdentity & (
   | {

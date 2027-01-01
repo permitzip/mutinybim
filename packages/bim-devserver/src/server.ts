@@ -26,6 +26,8 @@
  * service (`docker compose up`; services/bim-authority/src/local-stack). `/demo-config.json` tells
  * the page which.
  */
+import { configuredRoomStudy, roomStudyRequest } from "../../bim-editor/demo/room-study";
+import { releasedRoomField } from "../../bim-editor/demo/room-field-store";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -33,7 +35,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { WebSocketServer } from "ws";
-import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, isPartialApplySelection, parseBranchModelId, PICTURE_LIMITS, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, parseBranchModelId, PICTURE_LIMITS, starterModel, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { ROOT_LINEAGE_ID } from "@permitzip/bim-kernel/lineages";
 import { missingAddOnsPolicy } from "@permitzip/bim-kernel/packs";
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
@@ -44,12 +46,11 @@ import { LocalMerges, handleLocalBranchMergeRequest, proposeLocalBranch } from "
 import { seedShowcaseCopies } from "./showcase-copies";
 import { seedShowcaseMergedParent } from "./showcase-merged-parent";
 import { seedShowcaseHistory } from "./showcase-history";
-import { DevProposalQueue, seedShowcaseProposals, type EnqueueProposalInput } from "./showcase-proposals";
+import { createDevProposalQueueHandler, DevProposalQueue, seedShowcaseProposals } from "./showcase-proposals";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel, SHOWCASE_PROPOSED_BRANCH } from "@permitzip/bim-first-party/seed";
 import { availableHostPacks, installOptInPacks } from "@permitzip/bim-editor/contracts/building-model/installed-packs";
 import { loadLocalOptInAddOns } from "../../bim-mcp/src/local/opt-in";
-import { starterModel } from "../../bim-mcp/src/local/starter-model";
 import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, preflightEpJson } from "../../bim-pack-thermal/src";
 import { buildSampleMarketGas } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
 import { createEditorDemo, type EditorDemo } from "../../bim-editor/demo/server";
@@ -57,6 +58,7 @@ import { createElectricalDemoModel } from "./electrical-demo";
 import { createArchOverhaulDemoModel } from "./arch-overhaul-demo";
 import { enlargedPlansDemoModel } from "./enlarged-plans-demo";
 import { createMechanicalDetailsDemoModel } from "./mechanical-details-demo";
+import { createCivilSiteDemoModel } from "./civil-site-demo";
 import { createWinterSiteDemoModel } from "./winter-site-demo";
 import type { LocalFirmParts } from "./firm-parts";
 import type { localDrawingSets } from "./drawing-sets";
@@ -91,15 +93,14 @@ const localPolicyStore = createLocalPolicyStore(LOCAL_LIBRARY_DIR, {
 /** 7301 Demo Site: the demo system placed inside the linked architecture (same origin as the feasibility site model). */
 const SITE_7301_ORIGIN = { x: 119_500, y: -26_000 } as const;
 /**
- * The demo with one routed run already invalid (tilted 5 mm), as an older
- * model or an import leaves it: edits elsewhere must still save (bug log #18,
- * e2e/building-model-open-issue.spec.ts).
+ * The demo with one routed run already invalid (a conduit tilted 5 mm), as an older
+ * model or an import leaves it: edits elsewhere must still save (bug log #18).
  */
 function openIssueModel(): ModelState {
   let m = createDemoModel("f-a-demo");
   const steps: Command[] = [
     { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 },
-    { type: "route_run", idPrefix: "bad", levelId: "lvl-1", domain: "duct", size: { shape: "rect", width: 304.8, height: 203.2 }, elevationMm: 2743.2, system: { id: "sys-sa", kind: "supply_air", name: "Supply Air 1" }, points: [{ x: 0, y: 24_384 }, { x: 6096, y: 24_384 }] },
+    { type: "route_run", idPrefix: "bad", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" }, elevationMm: 2743.2, system: { id: "sys-pwr", kind: "power", name: "Power 1" }, points: [{ x: 0, y: 24_384 }, { x: 6096, y: 24_384 }] },
   ];
   for (const command of steps) {
     const r = executeCommand(m, command);
@@ -144,6 +145,8 @@ const startingModel =
         ? createElectricalDemoModel("electrical-plan-demo")
         : process.env.BIM_DEV_MODEL === "mechanical-details"
           ? await createMechanicalDetailsDemoModel("mechanical-details-demo")
+          : process.env.BIM_DEV_MODEL === "civil-site"
+            ? await createCivilSiteDemoModel("civil-site-demo")
           : process.env.BIM_DEV_MODEL === "site-7301"
             ? createPlacedDemoModel("site-7301", SITE_7301_ORIGIN)
             : process.env.BIM_DEV_MODEL === "open-issue"
@@ -196,6 +199,10 @@ if (process.env.BIM_DEV_MODEL === "showcase" && process.env.BIM_DEV_SHOWCASE_PRO
   const seeded = await seedShowcaseProposals(proposalQueue, mainModelId);
   if (seeded.length > 0) console.log("[bim-devserver] showcase review queue", seeded.map((p) => `${p.id}: ${p.title}`));
 }
+const proposalQueueHandler = createDevProposalQueueHandler(proposalQueue, {
+  defaultModelId: mainModelId,
+  disabled: Boolean(process.env.BIM_DEV_AUTHORITY_URL),
+});
 
 /**
  * The hub a connection's first hello names. Main, or a branch or copy made on
@@ -225,6 +232,7 @@ if (!["eager", "lazy", "off"].includes(editorMode)) {
 }
 
 const externalAuthority = process.env.BIM_DEV_AUTHORITY_URL ?? null;
+const roomStudy = externalAuthority ? null : configuredRoomStudy();
 const signInUrl = process.env.BIM_DEV_SIGNIN_URL ?? null;
 const nativeSignIn = process.env.BIM_DEV_NATIVE_SIGNIN === "1";
 if (nativeSignIn && (!externalAuthority || signInUrl)) throw new Error("Native sign-in needs BIM_DEV_AUTHORITY_URL and its own OIDC provider");
@@ -502,85 +510,27 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     hub.dropNextBroadcasts(1);
     return send(res, 200, "application/json", JSON.stringify({ ok: true }));
   }
-  if (url.pathname === "/api/dev/proposals" && req.method === "GET") {
-    const targetModelId = url.searchParams.get("model") ?? undefined;
-    const proposals = await proposalQueue.list(targetModelId);
-    return send(res, 200, "application/json", JSON.stringify({ proposals }));
+  if (await proposalQueueHandler(req, res, url)) return;
+  if (url.pathname === "/api/thermal/room-study") {
+    const reply = (code: number, body: unknown) => send(res,code,"application/json",JSON.stringify(body),{"cache-control":"private, no-store"});
+    if (!roomStudy) return reply(404,{error:"The host has not enabled room studies."});
+    if (!roomStudyRequest(req,url.origin,true)) return reply(403,{error:"Open the local editor on localhost."});
+    const copyId = url.searchParams.get("model");
+    const bytes = await readRequestBody(req,4096);
+    if (!copyId || !Buffer.isBuffer(bytes)) return reply(400,{error:"Check the model and study request."});
+    let data: unknown;
+    try { data = JSON.parse(bytes.toString("utf8")); } catch { return reply(400,{error:"Check the study request."}); }
+    const current = async () => (await models.open(copyId))?.sequencer.head();
+    const answer = await roomStudy.dispatch({owner:"local",copyId,current},data,req.headers["x-mutiny-room-operator"]);
+    return reply(answer.code,answer.body);
   }
-  if (url.pathname === "/api/dev/proposals" && req.method === "POST") {
-    const bytes = await readRequestBody(req);
-    if (!Buffer.isBuffer(bytes)) return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
-    try {
-      const parsed: unknown = JSON.parse(bytes.toString("utf8"));
-      const body: { readonly [K in keyof EnqueueProposalInput]?: unknown } = typeof parsed === "object" && parsed !== null ? parsed : {};
-      if (!body.title || !body.agent || !Array.isArray(body.commands) || body.commands.length === 0) {
-        return send(res, 400, "application/json", JSON.stringify({ error: "Provide title, agent, and at least one command." }));
-      }
-      const id = body.id || undefined;
-      if (id !== undefined && typeof id !== "string") {
-        return send(res, 400, "application/json", JSON.stringify({ error: "Give the proposal's id as text, or leave it out." }));
-      }
-      const created = await proposalQueue.enqueue({
-        ...(id ? { id } : {}),
-        title: String(body.title),
-        summary: String(body.summary ?? body.title),
-        agent: String(body.agent),
-        modelId: String(body.modelId ?? mainModelId),
-        commands: body.commands,
-        ...(body.publicNote ? { publicNote: String(body.publicNote) } : {}),
-      });
-      const view = await proposalQueue.describeById(created.id);
-      return send(res, 201, "application/json", JSON.stringify({ proposal: view }));
-    } catch (err) {
-      return send(res, 400, "application/json", JSON.stringify({ error: err instanceof Error ? err.message : "Could not enqueue proposal." }));
-    }
+  if (req.method === "GET" && url.pathname === "/api/thermal/room-field") {
+    const copyId = url.searchParams.get("model");
+    const served = copyId && await models.open(copyId);
+    const field = served && copyId && await releasedRoomField(await served.sequencer.head(),copyId);
+    return send(res, field ? 200 : 204, "application/json", field ?? "", { "cache-control":"private, no-store" });
   }
-  const [, rawId, action] = /^\/api\/dev\/proposals\/([^/]+)\/(approve|keep|plan|rebase|return|decline)$/.exec(url.pathname) ?? [];
-  if (rawId !== undefined && action !== undefined && req.method === "POST") {
-    let id: string;
-    try {
-      id = decodeURIComponent(rawId);
-    } catch {
-      return send(res, 400, "application/json", JSON.stringify({ error: "Invalid proposal id." }));
-    }
-    const bytes = await readRequestBody(req);
-    if (!Buffer.isBuffer(bytes)) return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
-    let body: { readonly [K in "reviewVersion" | "actor" | "overrideDeterminationIds" | "note" | "elementId" | "keep"]?: unknown } = {};
-    if (bytes.length > 0) {
-      try {
-        const parsed: unknown = JSON.parse(bytes.toString("utf8"));
-        if (typeof parsed === "object" && parsed !== null) body = parsed;
-      } catch {
-        return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
-      }
-    }
-    if (typeof body.reviewVersion !== "string" || !body.reviewVersion) {
-      return send(res, 409, "application/json", JSON.stringify({ ok: false, message: "Reload the review queue to get the current proposal version." }));
-    }
-    const keep = isPartialApplySelection(body.keep) ? body.keep : null;
-    const actor = typeof body.actor === "string" && body.actor.trim() ? body.actor.trim() : "Reviewer";
-    if (action === "keep" || action === "plan") {
-      if (!keep) return send(res, 400, "application/json", JSON.stringify({ ok: false, message: "List the ids of the changes to keep." }));
-      if (action === "plan") {
-        // A check only: nothing lands, so it doesn't wait for or block a decision.
-        const planned = await proposalQueue.planKept(id, body.reviewVersion, keep);
-        return send(res, planned.ok ? 200 : 409, "application/json", JSON.stringify(planned));
-      }
-    }
-    const result = await proposalQueue.decide(id, body.reviewVersion,
-      action === "approve" ? { action, actor }
-      : action === "keep" ? { action, actor, keep: keep ?? [], ...(typeof body.note === "string" ? { note: body.note } : {}) }
-      : action === "rebase" ? {
-        action, ...(Array.isArray(body.overrideDeterminationIds)
-          ? { overrideDeterminationIds: body.overrideDeterminationIds.filter((v): v is string => typeof v === "string" && v.length > 0) } : {}),
-      }
-      : action === "return" ? {
-        action, note: typeof body.note === "string" ? body.note : "",
-        ...(typeof body.elementId === "string" ? { elementId: body.elementId } : {}),
-      }
-      : { action: "decline" });
-    return send(res, result.ok ? 200 : 409, "application/json", JSON.stringify(result));
-  }
+
   if (req.method === "POST" && url.pathname === "/api/thermal/run") {
     const targetModelId = url.searchParams.get("model") ?? mainModelId;
     const served = await models.open(targetModelId);
@@ -867,6 +817,7 @@ async function main() {
   // The WebSocket server re-emits listen errors; the http server handler above reports them.
   wss.on("error", (err) => console.error("[bim-devserver] websocket server error", err.message));
 
+  server.on("close", () => roomStudy?.close());
   server.on("close", () => firmParts?.close());
   // Docker forwards the host's loopback port to the editor's container interface.
   const listenHost = process.env.BIM_DEV_BIND_HOST ?? (nativeSignIn || firmParts ? "127.0.0.1" : undefined);

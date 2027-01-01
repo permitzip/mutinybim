@@ -14,6 +14,7 @@ import {
   type SurfaceCoverageConfirmation,
   metricSectionsProblem,
   metricSetProblem,
+  metricsPackageSeriesIntact,
   acceptGhostsCommand,
   commandIssueMessage,
   commandSchema,
@@ -30,10 +31,12 @@ import {
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
+  isLiveElement,
   linkedDetailImpacts,
   missingInputsOf,
   modelSetupHostPacks,
   proposersFor,
+  settledRequest,
   recordsDescribing,
   readActiveCodeAdoptions,
   runProposer,
@@ -56,6 +59,7 @@ import {
   type ProposerAnswer,
   type ProposerRequest,
   type RankedAnswer,
+  type ReviewDelegationLookup,
   type StorybookEntry,
   type StorybookIndex,
   type StorybookIndexOptions,
@@ -401,9 +405,13 @@ export interface RunScriptInput {
    * words stand.
    */
   readonly carriedAddOns?: readonly ScriptAddOn[];
+  /**
+   * Trusted-host callback for confirming delegated deliverable review responses against
+   * host-owned approval records. Never serialized or exposed to script code; omitted by default
+   * so scripts cannot verify delegations on their own.
+   */
+  readonly reviewDelegationLookup?: ReviewDelegationLookup;
 }
-
-/** Words for the first-party trades a slice's add-ons leave out ("" when it names them all, or names none). */
 function missingTradesWords(slice: ModelSlice): string {
   if (!slice.addOns) return "";
   const missing = FIRST_PARTY_PACK_IDS.filter((id) => !slice.addOns?.some((a) => a.id === id)).map((id) => firstPartyPackName(id) ?? id);
@@ -547,6 +555,15 @@ const GRAPH_RECORD_KINDS: ReadonlySet<string> = new Set(["determination", "rule"
  * working copy, so a refused step fails the run with the step and the
  * kernel's reason, and later steps see earlier ones.
  */
+/** What a script asked a proposer, read once. A list with something in it that isn't an id is refused in plain words. */
+function settledProposal(asked: ProposerRequest): ProposerRequest {
+  try {
+    return settledRequest(asked);
+  } catch (error) {
+    throw new ScriptRunError(`ctx.propose: ${error instanceof Error ? error.message : String(error)}.`);
+  }
+}
+
 export async function runScript(definition: ScriptDefinition, input: RunScriptInput): Promise<ScriptOutput> {
   const kind = definition.manifest.kind;
   const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.seedRevision ?? input.slice.revision };
@@ -1012,6 +1029,17 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const problem = withPackSet(input.packs, () => metricSetProblem(request.metrics));
         if (problem) throw new ScriptRunError(`ctx.export metrics: ${problem}.`);
       }
+      if (target === "metrics-series-json" && scope.kind !== "model") throw new ScriptRunError("A metrics milestone series export requires model scope.");
+      if (target === "metrics-series-json" && request.metricsSeries === undefined) {
+        throw new ScriptRunError('A metrics milestone series export needs its series: ctx.export({ target: "metrics-series-json", scope: { kind: "model" }, metricsSeries }).');
+      }
+      if (request.metricsSeries !== undefined) {
+        if (target !== "metrics-series-json") throw new ScriptRunError('ctx.export metricsSeries is for target "metrics-series-json" only.');
+        if (!metricsPackageSeriesIntact(request.metricsSeries)) throw new ScriptRunError("ctx.export metricsSeries: the metrics milestone series failed integrity checks.");
+        if (request.metricsSeries.modelId !== working.modelId) {
+          throw new ScriptRunError(`ctx.export metricsSeries: the series belongs to model "${request.metricsSeries.modelId}", not "${working.modelId}".`);
+        }
+      }
       if (request.metricSections !== undefined) {
         if (target !== "metrics-json") throw new ScriptRunError('ctx.export metricSections is for target "metrics-json" only.');
         const problem = withPackSet(input.packs, () => metricSectionsProblem(request.metricSections));
@@ -1024,7 +1052,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       if (request.schema !== undefined) {
         if (target !== "ifc" || (request.schema !== "IFC4" && request.schema !== "IFC4X3_ADD2")) throw new ScriptRunError("Use schema IFC4 or IFC4X3_ADD2 with an IFC export.");
-        if (request.schema === "IFC4" && cleanScope.kind !== "model") throw new ScriptRunError("IFC4 requires the whole model.");
+        if (request.schema === "IFC4" && cleanScope.kind !== "model" && cleanScope.kind !== "level") throw new ScriptRunError("IFC4 requires the whole model or one level.");
       }
       if (request.include4d !== undefined) {
         if (typeof request.include4d !== "boolean") throw new ScriptRunError("ctx.export include4d is true or false.");
@@ -1088,6 +1116,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
         ...(findings !== undefined ? { findings: structuredClone(findings) } : {}),
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
+        ...(request.metricsSeries !== undefined ? { metricsSeries: structuredClone(request.metricsSeries) } : {}),
         ...(request.metricSections !== undefined ? { metricSections: structuredClone(request.metricSections) } : {}),
         ...(options !== undefined ? { options: structuredClone(options) } : {}),
         ...(render ? { render } : {}),
@@ -1200,7 +1229,24 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     proposers() {
       return withPackSet(input.packs, () => proposersFor(working)).map((p) => ({ id: p.id, label: p.label, hosts: p.hosts }));
     },
-    propose(proposerId, request) {
+    propose(proposerId, asked) {
+      const request = settledProposal(asked);
+      const proposer = withPackSet(input.packs, () => proposersFor(working).find((p) => p.id === proposerId));
+      // A room this run drew can still have the model's own walls, doors and outlets in it, so that is no exception.
+      const unread = (proposer?.modelKinds ?? []).filter((k) => !sliceHoldsAll(input.slice, k));
+      if (proposer && unread.length > 0) {
+        throw new ScriptReadError(input.slice.areaOnly
+          ? `${proposer.label} can't be proposed from one level or zone. Run again without that filter.`
+          : `${proposer.label} can't be proposed from part of the model. Add ${unread.map((k) => `"${k}"`).join(", ")} to reads.kinds and run the script again.`);
+      }
+      // One the script names but doesn't hold would drop out of the answer, and the rest would still pass.
+      const absent = request.roomIds.filter((id) => { const el = Object.hasOwn(working.elements, id) ? working.elements[id] : undefined; return !el || !isLiveElement(el); });
+      if (proposer && absent.length > 0) {
+        const named = `${absent.slice(0, 5).join(", ")}${absent.length > 5 ? ` and ${absent.length - 5} more` : ""}`;
+        throw new ScriptReadError(input.slice.complete || input.slice.reads.all
+          ? `${proposer.label} can't be proposed for ${named}: the model has no such element.`
+          : `${proposer.label} can't be proposed for ${named}: this script didn't read ${absent.length === 1 ? "it" : "them"}, or the model doesn't have ${absent.length === 1 ? "it" : "them"}. Add the id to reads.ids, or its kind to reads.kinds, and run the script again.`);
+      }
       const answer = withPackSet(input.packs, () => runProposer(working, proposerId, request));
       if ("refused" in answer) throw new ScriptRunError(answer.refused);
       return answer;
@@ -1407,6 +1453,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    reviewDelegationLookup: input.reviewDelegationLookup,
     queuedRenderCount: () => renders.length,
     queueAutoCrop(request, crop, savedExport) {
       const index = renders.length;

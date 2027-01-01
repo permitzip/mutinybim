@@ -24,10 +24,11 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   BUILT_IN_WEATHER_STATIONS,
-  ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid,
+  ROOM_EXCHANGE_CELL_LIMIT, domainCounts, roomExchangeGrid, roomBoxesSeparated, roomPlaybackBudget, roomIntake,
   mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
   motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
+  rackHeatBalance, type RackHeatBalanceSpec, type RackHeatBalanceResult,
   designDayImport,
   designDayImportKeys,
   type VelocityPlaybackInput,
@@ -46,6 +47,7 @@ import {
   rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
+  optimizePlacement, type OptimizePlacementSpec, type OptimizePlacementResult,
   rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
@@ -135,8 +137,8 @@ import { building, type PlanPoint } from "./kit-building";
 import { documents } from "./kit-documents";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
 import { onCompleteWorking, onWorking, onWorkingIfAny, sliceOf } from "./working";
-import { compareMeasured, type CompareMeasuredSpec } from "./kit-measured-energy";
-import type { MeasuredEnergyComparison } from "@permitzip/bim-pack-thermal";
+import { compareMeasured, listMeasuredSeries, saveMeasuredSeries, type CompareMeasuredSpec, type SaveMeasuredSeriesSpec, type SavedMeasuredSeriesResult } from "./kit-measured-energy";
+import type { MeasuredEnergyComparison, MeasuredEnergyRecord } from "@permitzip/bim-pack-thermal";
 
 export type {
   VelocityPlaybackInput,
@@ -259,7 +261,51 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
-export interface RoomExchangeSpec {
+export interface InterzoneSpec {
+  readonly rooms: readonly { readonly spaceId: string; readonly caseId: string }[];
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type InterzonePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly plans: readonly Exclude<RoomExchangePlan, { readonly refused: string }>[];
+};
+
+const interzoneOptions = knownOptionKeys<InterzoneSpec>({
+  rooms: true, maxCellM: true, start: true, intervals: true, substeps: true,
+});
+const interzoneRoom = knownOptionKeys<InterzoneSpec["rooms"][number]>({ spaceId: true, caseId: true });
+
+export interface RoomStudySpec {
+  readonly spaceId: string;
+  /** Zero-based minute of the reviewed design day or weather period. */
+  readonly start?: number;
+  /** Consecutive one-minute exchanges. Includes all startup transients. */
+  readonly intervals?: number;
+  readonly withTurbulence?: boolean;
+  readonly withHumidity?: boolean;
+  readonly withSolar?: boolean;
+}
+const studyOptions = knownOptionKeys<RoomStudySpec>({
+  spaceId: true, start: true, intervals: true, withTurbulence: true, withHumidity: true, withSolar: true,
+});
+
+export interface RoomExchangeSpec extends RoomStudySpec {
+  readonly withTerminals?: boolean;
+  readonly withModelTerminals?: boolean;
+  /** Rebuild equipment, clear areas, temperatures and the energy case on the trusted host. */
+  readonly withModelHVAC?: boolean;
+  /** Resolve the modeled air loops instead of substituting ideal loads. */
+  readonly withAirLoops?: boolean;
+  /** Allow bounded air-step refinement. Defaults on for BIM HVAC. */
+  readonly adaptiveTimeStep?: boolean;
+  readonly withRadiation?: boolean;
+  readonly withOutdoorAir?: boolean;
+  readonly withOpenings?: boolean;
+  readonly playbackFrames?: number;
+  readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;
@@ -267,9 +313,18 @@ export interface RoomExchangeSpec {
   readonly intervals: number;
   readonly substeps: number;
 }
+export type RoomStudyProposal = { readonly refused: string } | {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly spaceId: string;
+  readonly editorFragment: string;
+  readonly plan: RoomExchangePlan;
+};
+
 export type RoomExchangePlan = { readonly refused: string } | {
   readonly status: "review";
   readonly spec: RoomExchangeSpec;
+  readonly modelId?: string;
   readonly revision: number;
   readonly originM: readonly number[];
   readonly dimensionsM: readonly number[];
@@ -279,6 +334,8 @@ export type RoomExchangePlan = { readonly refused: string } | {
 };
 
 const roomExchangeOptions = knownOptionKeys<RoomExchangeSpec>({
+  withTurbulence: true, withHumidity: true, withSolar: true,
+  withTerminals: true, withModelTerminals: true, withModelHVAC: true, withAirLoops: true, adaptiveTimeStep: true, withRadiation: true, withOutdoorAir: true, withOpenings: true, playbackFrames: true, withLiveJets: true,
   spaceId: true, caseId: true, maxCellM: true, start: true, intervals: true, substeps: true,
 });
 
@@ -292,6 +349,8 @@ export interface RoomMeshSpec {
   readonly maxCells: number;
 }
 export interface RoomMeshResult {
+  readonly openingCutsM?: readonly (readonly number[])[];
+  readonly openingMotion?: readonly { elementId: string; operation: string | null }[];
   readonly refused?: string;
   readonly mesh?: {
     readonly spaceId: string;
@@ -299,7 +358,16 @@ export interface RoomMeshResult {
     readonly dimensionsM: readonly number[];
     readonly counts: readonly number[];
     readonly cells: number;
-    readonly blockMeshDict: string;
+    readonly blockMeshDict?: string;
+    readonly domain?: {
+      readonly footprintM: readonly (readonly [number, number])[];
+      readonly cutsM: readonly (readonly number[])[];
+      readonly obstructions: readonly {
+        readonly elementId: string;
+        readonly fromM: readonly number[];
+        readonly toM: readonly number[];
+      }[];
+    };
   };
 }
 
@@ -348,7 +416,10 @@ export interface CompileEpJsonSpec {
    * Units to run the way their controls do, by mark or id, with `hvacMode: "auto"`: whole compressor stages in one-minute
    * steps, at each stage's airflow, from `unitOperatingModel` and the published tables. A unit with a control setting
    * missing is refused, and the message names it. A stage airflow up to 3% outside its table is held at the table's edge and
-   * said so; farther out is refused. Design-day runs only.
+   * said so; farther out is refused. Design-day runs only. The unit parameter `dehumidification_priority` selects
+   * `economizer` (default) or `humidity` (keep outdoor air at its minimum during an eligible drying call).
+   * Outside operating hours the damper closes. Drying requires an explicit `space.unoccupied_humidity_setpoint`
+   * and uses the occupied RH differential. The optional `dehumidification.outdoor_low_limit` applies at all hours.
    */
   readonly stagedUnits?: StagedUnitRunOptions;
   /**
@@ -444,6 +515,7 @@ export interface CompileEpJsonSummary {
   readonly designOutdoorAirM3PerS: number;
 }
 
+const roomTerminalOptions = knownOptionKeys<RoomTerminalsSpec>({ spaceId: true });
 const diffuserJetsOptions = knownOptionKeys<DiffuserJetsSpec>({
   elementId: true, connectorId: true, typeId: true,
   manufacturer: true, product: true, source: true,
@@ -452,6 +524,86 @@ const diffuserJetsOptions = knownOptionKeys<DiffuserJetsSpec>({
 const jetOptions = knownOptionKeys<DiffuserJetsSpec["jets"][number]>({
   fraction: true, effectiveAreaM2: true, localDirection: true,
 });
+
+export interface RoomTerminalsSpec { readonly spaceId: string }
+export interface RoomTerminalFace {
+  readonly id: string;
+  readonly connectorId: string;
+  readonly typeId: string;
+  readonly surfaceId: string;
+  readonly kind: "supply" | "return" | "exhaust";
+  readonly patch: "xMin" | "xMax" | "yMin" | "yMax" | "zMin" | "zMax";
+  readonly flowM3s: number;
+  readonly flowSource: string;
+  /** Nominal contact in metres from the minimum corner of the room, in ascending tangential axis order. */
+  readonly fromM: readonly [number, number];
+  readonly toM: readonly [number, number];
+}
+export interface RoomTerminalsResult {
+  readonly hvac?: {
+    readonly modelId: string;
+    readonly issues: readonly string[];
+    readonly modelTerminals?: readonly {
+      readonly id: string; readonly clearSizeM: readonly [number, number]; readonly temperatureK?: number;
+    }[];
+    readonly sources: readonly {
+      readonly id: string; readonly handlerId?: string; readonly vavId?: string; readonly temperatureSource?: string; readonly openingSource?: string;
+      readonly outdoorM3s?: number; readonly supplyM3s?: number;
+    }[];
+  };
+  readonly refused?: string;
+  readonly mapping?: {
+    readonly spaceId: string;
+    readonly revision: number;
+    readonly faces: readonly RoomTerminalFace[];
+    readonly issues: readonly string[];
+    readonly supplyM3s: number;
+    readonly outletM3s: number;
+  };
+}
+
+// Preview the fittedCore cut budget used by the host. Try successively finer
+// cell counts without moving a single terminal or exceeding the requested width.
+// The host independently checks placement, both wall grids and any opening bands.
+function terminalSpacing(dimensions: readonly number[], requested: number,
+  faces: readonly RoomTerminalFace[], ports: readonly { id: string; clearSizeM: readonly [number, number] }[], cutsM?: readonly (readonly number[])[],
+  openingCutsM?: RoomMeshResult["openingCutsM"]) {
+  const edges: [number[], number[], number[]] = [[], [], []];
+  for (const d of [0,1,2] as const) edges[d].push(...(openingCutsM?.[d] ?? []));
+  for (const face of faces) {
+    const port = ports.find(p => p.id === face.id);
+    if (!port) return;
+    const axes = ([0,1,2] as const).filter(d => "xyz"[d] !== face.patch[0]);
+    for (const axis of [0,1] as const) {
+      const tangent = axes[axis];
+      if (tangent === undefined) return;
+      const twice = face.fromM[axis] + face.toM[axis];
+      edges[tangent].push((twice - port.clearSizeM[axis]) / 2, (twice + port.clearSizeM[axis]) / 2);
+    }
+  }
+  if (cutsM) return { spacing: requested, counts: domainCounts(cutsM, requested, edges) };
+  let spacing = requested;
+  for (;;) {
+    const counts = dimensions.map(length => Math.max(2, Math.ceil(length / spacing)));
+    if ("refused" in roomExchangeGrid(dimensions, counts, 6)) return;
+    let next = spacing;
+    for (const axis of [0,1,2] as const) {
+      if (!edges[axis].length) continue;
+      const length = dimensions[axis], cells = counts[axis];
+      if (!length || !cells) return;
+      const wall = Math.min(length / 6, length / cells, 0.12);
+      const cuts = [wall, length - wall];
+      for (const x of edges[axis]) {
+        if (x > wall + 1e-8 && x < length - wall - 1e-8 && cuts.every(c => Math.abs(x - c) >= 1e-8)) cuts.push(x);
+      }
+      cuts.sort((a,b) => a-b);
+      const needed = cuts.slice(1).reduce((n, x, i) => n + Math.max(1, Math.ceil((x - (cuts[i] ?? 0) - 1e-9) / spacing)), 0);
+      if (needed > cells) next = Math.min(next, length / (cells + 1e-6));
+    }
+    if (next === spacing) return { spacing, counts };
+    spacing = next;
+  }
+}
 
 export interface DiffuserJetsSpec {
   readonly elementId: string; readonly connectorId: string; readonly typeId: string;
@@ -575,7 +727,7 @@ export interface RunEnergyPlusSpec {
   readonly ventilation?: VentilationRunOptions;
   /**
    * Units to run the way their controls do, by mark or id, with `hvacMode: "auto"`: whole compressor stages, minimum run and
-   * off times, free cooling first, and subcooling or hot gas reheat called by the room's humidity. `summary.stagedUnits` has
+   * off times, free cooling first by default (`dehumidification_priority: "humidity"` for drying first), and subcooling or hot gas reheat called by the room's humidity. `summary.stagedUnits` has
    * the hours in each mode, starts per hour, room temperatures and humidity, unmet hours, outdoor air against the need, and
    * the hours a table was held at its edge. A room's values are over the whole day; its `occupied` has the same over the
    * hours the unit's own operating schedule runs it. With `writeback`, `stagedRunResult` reads them from the model. Design-day runs only.
@@ -598,6 +750,11 @@ export interface RunEnergyPlusSpec {
   readonly writeback?: boolean;
 }
 
+export type { OptimizePlacementSpec, OptimizePlacementResult };
+const placementKeys = knownOptionKeys<OptimizePlacementSpec>({
+  diffuserCount: true, minSpacingMm: true, minSensorDistanceMm: true, maxSpeedMps: true, toleranceK: true,
+  maxBiasK: true, supplies: true, thermostats: true, seatIds: true, cases: true, runs: true,
+});
 export type { RankSupplyLayoutsSpec, RankSupplyLayoutsResult };
 
 /** What `placeVentilationChart` draws. */
@@ -615,6 +772,12 @@ export type { MotorHeatBalanceSpec, MotorHeatBalanceResult };
 const motorHeatBalanceKeys = knownOptionKeys<MotorHeatBalanceSpec>({
   equipmentId: true, source: true, interval: true, shaftW: true, efficiency: true, casingTo: true, shaftTo: true, roomId: true,
 });
+export type { RackHeatBalanceSpec, RackHeatBalanceResult };
+const rackHeatBalanceKeys = {
+  input: knownOptionKeys<RackHeatBalanceSpec>({ rackId: true, source: true, interval: true, cases: true, compressorW: true, casing: true, condenserTo: true, roomId: true }),
+  cases: knownOptionKeys<RackHeatBalanceSpec["cases"][number]>({ id: true, roomId: true, loadW: true }),
+  casing: knownOptionKeys<NonNullable<RackHeatBalanceSpec["casing"]>>({ watts: true, roomId: true }),
+};
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
 const rankThermostatsKeys = {
   input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
@@ -935,6 +1098,186 @@ const pvBenchmarkKeys = knownOptionKeys<PvBenchmarkSpec>({
   includeHourlySeries: true,
 });
 
+function planExchange(ctx: ScriptContext, spec: RoomExchangeSpec, interzone: boolean, fitPlayback = false): RoomExchangePlan {
+  assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
+  let maxCellM = spec.maxCellM;
+  const { spaceId, caseId, start, intervals, substeps, withModelHVAC, withRadiation, withOpenings, withLiveJets } = spec;
+  if (withModelHVAC !== undefined && typeof withModelHVAC !== "boolean") {
+    return { refused: "Choose whether to read HVAC from the model." };
+  }
+  if (spec.adaptiveTimeStep !== undefined && typeof spec.adaptiveTimeStep !== "boolean") {
+    return { refused: "Choose fixed or adaptive air steps." };
+  }
+  const { withTurbulence, withHumidity, withSolar } = spec;
+  const advanced = withTurbulence || withHumidity || withSolar;
+  if ([withTurbulence, withHumidity, withSolar].some(flag => flag !== undefined && typeof flag !== "boolean") ||
+      (spec.withAirLoops !== undefined && typeof spec.withAirLoops !== "boolean") ||
+      (advanced && (!withModelHVAC || spec.withAirLoops === false || withLiveJets || withRadiation || spec.adaptiveTimeStep === false))) {
+    return { refused: "Use detailed BIM air loops and adaptive time steps for turbulence, humidity or solar effects. Review measured jets and radiant probes separately." };
+  }
+  if (withModelHVAC && start + intervals > 1440) return { refused: "Keep the study within one day of the reviewed weather or design conditions." };
+  let withAirLoops = advanced ? true : spec.withAirLoops;
+  if (withAirLoops !== undefined && (typeof withAirLoops !== "boolean" || (withAirLoops && !withModelHVAC))) {
+    return { refused: "Use modeled HVAC inputs for live air loops." };
+  }
+  const adaptiveTimeStep = spec.adaptiveTimeStep ?? withModelHVAC;
+  const withTerminals = spec.withTerminals ?? withModelHVAC;
+  const withModelTerminals = spec.withModelTerminals ?? withModelHVAC;
+  if (withModelHVAC && (!withTerminals || !withModelTerminals)) {
+    return { refused: "Keep model terminals enabled when deriving HVAC." };
+  }
+  let modelId: string | undefined;
+  let withOutdoorAir = spec.withOutdoorAir;
+  if (withModelTerminals !== undefined && (typeof withModelTerminals !== "boolean" || (withModelTerminals && withTerminals !== true))) {
+    return { refused: "Enable terminals to request automatic model mapping." };
+  }
+  if (withOutdoorAir !== undefined && (typeof withOutdoorAir !== "boolean" || (withOutdoorAir && withTerminals !== true))) {
+    return { refused: "Request mixed outdoor air only with a live terminal case." };
+  }
+  if (withOpenings !== undefined && (typeof withOpenings !== "boolean" ||
+      (withOpenings && (withLiveJets || withRadiation)))) {
+    return { refused: "Use scheduled openings alone or with balanced terminals, including mixed outdoor air. Separate jets and radiant cases." };
+  }
+  if (withLiveJets !== undefined && (typeof withLiveJets !== "boolean" || (withLiveJets && withTerminals !== true))) {
+    return { refused: "Request live diffuser jets only with a terminal case." };
+  }
+  if (withRadiation !== undefined && typeof withRadiation !== "boolean") {
+    return { refused: "Choose whether to request radiant and operative temperatures." };
+  }
+  if (withTerminals !== undefined && typeof withTerminals !== "boolean") {
+    return { refused: "Choose a sealed room or a host case with balanced terminals." };
+  }
+  if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
+      !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
+      !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
+      !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
+    return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
+  }
+  if (ctx.model.find(spaceId)?.kind !== "space") {
+    return { refused: "Select a space in this model and supply its space ID." };
+  }
+  const { mesh, refused, openingMotion, openingCutsM } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+  if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
+  if (interzone && mesh.domain) return { refused: "Study irregular or obstructed rooms separately before planning an interzone loop." };
+  if (mesh.domain && (withRadiation || withLiveJets)) {
+    return { refused: "Review radiation and measured jets separately from fitted rooms." };
+  }
+  if (mesh.domain && (withOpenings || openingMotion?.length)) {
+    if (!withOpenings || !withModelHVAC || withAirLoops === false) {
+      return { refused: "Use the modeled air loops and schedule all doors and windows in this fitted room." };
+    }
+    // Even a single supply pair needs the compiled air loop for a fitted
+    // opening study. Never fall back to prescribed or ideal-loads ports.
+    withAirLoops = true;
+  }
+  let coreCounts = mesh.domain ? domainCounts(mesh.domain.cutsM, maxCellM) : mesh.counts;
+  if (withModelTerminals) {
+    const terminals = thermal.roomTerminals(ctx, { spaceId });
+    if (!terminals.mapping || terminals.mapping.issues.length) {
+      return { refused: terminals.refused ?? terminals.mapping?.issues.join(" ") ?? "Check the terminal mapping." };
+    }
+    if (withModelHVAC) {
+      const { hvac, mapping } = terminals;
+      if (!hvac || hvac.issues.length || !hvac.modelTerminals?.length || mapping.revision !== ctx.model.revision || mapping.spaceId !== spaceId || !hvac.modelId) {
+        return { refused: hvac?.issues.join(" ") || "Refresh the saved model and review the HVAC input sources." };
+      }
+      const hasBox = hvac.sources.some(s => s.vavId);
+      const multiple = mapping.faces.length > 2 && hvac.sources.some(s => s.handlerId);
+      if ((hasBox || multiple) && withAirLoops === false) {
+        return { refused: "Keep the modeled VAV and multi-terminal paths in the live study." };
+      }
+      withAirLoops ??= hasBox || multiple;
+      if (withAirLoops) {
+        if (withLiveJets || withOutdoorAir === false || withRadiation) {
+          return { refused: "Use the modeled outdoor air controls and review jet and radiation cases separately." };
+        }
+        if (withOpenings && (!openingMotion?.length || openingMotion.length > 12 || !openingCutsM)) {
+          return { refused: "Use one to twelve distinct rectangular doors or windows on vertical walls with known reservoirs. Review their pressure schedules." };
+        }
+        const flows = new Map<string,number>();
+        for (const f of mapping.faces) {
+          const source = hvac.sources.find(s => s.id === f.id);
+          if (!source?.handlerId || f.kind === "exhaust") {
+            return { refused: "Connect each supply and return to one air handler. Separate exhaust from this study." };
+          }
+          flows.set(source.handlerId, (flows.get(source.handlerId) ?? 0) + (f.kind === "return" ? -1 : 1) * f.flowM3s);
+        }
+        if (!flows.size || flows.size > 4 || [...flows.values()].some(q => Math.abs(q) > 1e-10)) {
+          return { refused: "Balance the room supply and return on each of up to four serving air handlers." };
+        }
+        withOutdoorAir = true;
+      }
+      const fit = terminalSpacing(mesh.dimensionsM, maxCellM, mapping.faces, hvac.modelTerminals, mesh.domain?.cutsM,
+        withOpenings && withAirLoops ? openingCutsM : undefined);
+      if (!fit) return { refused: "Review terminal edges, opening heights and the refined room cell budget." };
+      maxCellM = fit.spacing;
+      coreCounts = fit.counts;
+      modelId = hvac.modelId;
+      const [width, depth] = mesh.dimensionsM;
+      if (width === undefined || depth === undefined) return { refused: "Check the room floor dimensions." };
+      const outline = mesh.domain?.footprintM;
+      const area = outline ? Math.abs(outline.reduce((sum, [x, y], i) => {
+        const next = outline[(i + 1) % outline.length];
+        return next ? sum + x * next[1] - y * next[0] : sum;
+      }, 0)) / 2 : width * depth;
+      const rate = onWorkingIfAny(ctx, model => roomIntake(model, spaceId, area));
+      const intake = (rate?.m3PerS ?? 0) > 0 || hvac.sources.some(source => (source.outdoorM3s ?? 0) > 0);
+      if (intake && withOutdoorAir === false) return { refused: "Keep the connected outdoor air intake in this study." };
+      withOutdoorAir ??= intake;
+    }
+  }
+  const { originM, dimensionsM } = mesh;
+  // Report the largest grid in the host's 4-layer / 6-layer comparison.
+  const grid = roomExchangeGrid(dimensionsM, coreCounts, 6);
+  if ("refused" in grid) return grid;
+  const { counts, cells } = grid;
+  const playbackFrames = fitPlayback
+    ? [4, 2, 1].find(n => !("refused" in roomPlaybackBudget(cells, intervals, substeps, n)))
+    : spec.playbackFrames;
+  if (fitPlayback && !playbackFrames) return { refused: "Shorten the window to keep one frame per minute within the playback budget." };
+  if (playbackFrames !== undefined) {
+    const budget = roomPlaybackBudget(cells, intervals, substeps, playbackFrames);
+    if ("refused" in budget) return budget;
+  }
+  return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps,
+      ...(withTurbulence && { withTurbulence }), ...(withHumidity && { withHumidity }), ...(withSolar && { withSolar }), ...(adaptiveTimeStep && { adaptiveTimeStep }), ...(withTerminals && { withTerminals }), ...(withModelTerminals && { withModelTerminals }), ...(withModelHVAC && { withModelHVAC }), ...(withAirLoops && { withAirLoops }), ...(withRadiation && { withRadiation }), ...(withOutdoorAir && { withOutdoorAir }), ...(withOpenings && { withOpenings }), ...(playbackFrames && { playbackFrames }), ...(withLiveJets && { withLiveJets }) },
+    revision: ctx.model.revision, ...(modelId && { modelId }), originM, dimensionsM, counts, cells,
+    review: [mesh.domain
+      ? "Review the room footprint and " + mesh.domain.obstructions.length + " fixed insulated obstructions. Counts bound the grid before removing solids and exterior cells. Compare four and six outer wall layers and twice the air steps."
+      : "Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
+      ...(adaptiveTimeStep ? ["Review adaptive air steps and retries. Keep the EnergyPlus clock and playback times. Reject any run exceeding the Courant limit or approved budget."] : []),
+      withOpenings
+        ? mesh.domain
+          ? "Match every wall to its thermal surface. Check jamb positions, opening heights and obstructions. Exclude duplicate infiltration loads."
+          : "Use six opaque thermal faces. Verify the opening airflow approximation and exclude other infiltration or ventilation loads."
+        : mesh.domain ? "Match each floor, roof and wall to its EnergyPlus surface. Confirm the net air volume and occupied points."
+        : "Match all six opaque faces and the zone clock to the selected thermal case.",
+      withTerminals
+        ? "Verify terminal IDs, locations, supply temperatures, balanced return and exhaust flows in the trusted case."
+        : withOpenings ? "Verify reservoir air temperatures and wind or stack pressure. No mechanical terminals."
+        : "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
+      withRadiation
+        ? "Review grid or seat locations, six opaque face temperatures and clothing surface temperature. Exclude direct sun and obstructions."
+        : "Check the occupied-zone grid or seat locations with the operator. Samples report air temperature and velocity only.",
+      ...(withAirLoops ? ["Check each serving air handler, VAV box and return path. Confirm terminal design shares, outdoor air controls and reheat before the host runs the detailed system."] : []),
+      ...(withModelHVAC ? ["Review the model-derived terminal openings, airflow, supply temperatures, equipment sources and thermal case." +
+        (maxCellM < spec.maxCellM ? " The plan refines the grid to fit terminal edges." : "")] : withModelTerminals ? ["Compare mapped plates and neck flows with the effective openings in the protected case."] : []),
+      ...(withOutdoorAir ? [withAirLoops && withOpenings
+        ? "Run scheduled doors and windows on the same clock as the air loops. Check opening heat separately from the intake. Count outdoor air only once."
+        : "Review the outdoor node, outdoor air schedule, mixed supply and relief path. Count outdoor air only once."] : []),
+      ...(withOpenings ? ["Review all door and window IDs, free-area fractions, discharge coefficients, weather and adjacent pressures at each interval."] : []),
+      ...(withOpenings && playbackFrames && openingMotion?.length ? [
+        (withAirLoops ? "Check travel for each active opening. Keep fixed panes closed. " :
+          "Review mechanical travel separately from free area. Openings without travel stay still. ") +
+        openingMotion.map(p => p.elementId + " (" + (p.operation ?? "fixed or missing motion") + ")").join(", ").slice(0,420),
+      ] : []),
+      ...(playbackFrames ? ["For 3D playback in Thermal and Loads review publication with the operator. Confirm the field export, sample interval and review scope. The offline report contains project geometry and cannot be revoked after export."] : []),
+      ...(withLiveJets ? ["Review the HVAC node pair, diffuser connector, measured operating points and allowed flow range."] : []),
+      (advanced ? "Check the one-minute clock, turbulence assumptions, zone moisture sources and glazing for the requested physics. " : "") +
+      "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
+  };
+}
+
 export const thermal = {
   /**
    * Simulate integrated rooftop PV generation, building electricity demand,
@@ -1012,36 +1355,67 @@ export const thermal = {
     });
   },
 
-  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Check the native box mesh and proposed interval budget. The trusted host must verify the thermal case and get approval before computing. No solver runs here. */
-  planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
-    assertKnownOptions(spec, roomExchangeOptions, "thermal.planRoomExchange");
-    const { spaceId, caseId, maxCellM, start, intervals, substeps } = spec;
-    if (![spaceId, caseId].every(id => typeof id === "string" && id.length > 0 && id.length <= 256 && id === id.trim()) ||
-        !Number.isFinite(maxCellM) || maxCellM <= 0 || !Number.isInteger(start) || start < 0 || start >= 1440 ||
-        !Number.isInteger(intervals) || intervals < 1 || intervals > 48 ||
-        !Number.isInteger(substeps) || substeps < 1 || substeps > 1000) {
-      return { refused: "Specify a room, thermal case, positive cell size, start index 0–1439, 1–48 intervals and 1–1000 substeps." };
+  /** Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route. */
+  planInterzoneExchange(ctx: ScriptContext, spec: InterzoneSpec): InterzonePlan {
+    assertKnownOptions(spec, interzoneOptions, "thermal.planInterzoneExchange");
+    const { rooms, start, intervals, substeps, maxCellM } = spec;
+    if (!Array.isArray(rooms) || rooms.length < 2 || rooms.length > 4) {
+      return { refused: "Select two to four distinct rooms in return-to-supply order." };
     }
-    if (ctx.model.find(spaceId)?.kind !== "space") {
-      return { refused: "Select a sealed rectangular space in this model and supply its space ID." };
+    const plans: Exclude<RoomExchangePlan, { readonly refused: string }>[] = [];
+    for (const room of spec.rooms) {
+      if (!room || plans.some(p => p.spec.spaceId === room.spaceId)) return { refused: "Select distinct rooms." };
+      assertKnownOptions(room, interzoneRoom, "thermal.planInterzoneExchange.rooms");
+      const next = planExchange(ctx, { spaceId: room.spaceId, caseId: room.caseId,
+        start, intervals, substeps, maxCellM, withTerminals: true }, true);
+      if ("refused" in next) return next;
+      for (const previous of plans) {
+        if (!roomBoxesSeparated(previous, next)) {
+          return { refused: "Separate the rooms without shared partitions." };
+        }
+      }
+      plans.push({ ...next, review: [...next.review, "Confirm the directed loop. Each return feeds the next supply and the last feeds the first."] });
     }
-    const { mesh, refused } = ctx.read<RoomMeshResult>("mechanical.room-mesh", { spaceId, maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
-    if (!mesh) return { refused: refused ?? "Check the analytical room shell." };
-    const { originM, dimensionsM } = mesh;
-    // Report the largest grid in the host's 4-layer / 6-layer comparison.
-    const grid = roomExchangeGrid(dimensionsM, mesh.counts, 6);
-    if ("refused" in grid) return grid;
-    const { counts, cells } = grid;
-    return { status: "review", spec: { spaceId, caseId, maxCellM, start, intervals, substeps },
-      revision: ctx.model.revision, originM, dimensionsM, counts, cells,
-      review: ["Counts include six layers per wall. Compare four layers, six layers and twice the air steps.",
-        "Match all six opaque faces and the zone clock to the selected thermal case.",
-        "Confirm a closed, passive room and uniform sensible gains. Exclude openings, HVAC and moisture.",
-        "Review the host limits and case fingerprint before starting. Keep failed trials out of design results."],
-    };
+    return { status: "review", plans };
   },
 
-  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  /** Propose an in-app CFD run for one saved BIM room. Choose start and intervals for 1–48 consecutive minutes. Request withTurbulence, withHumidity or withSolar for detailed HVAC. Review zone humidity, glazing assumptions and estimated turbulence separately from spatial temperature and velocity. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy. */
+  proposeRoomStudy(ctx: ScriptContext, spec: RoomStudySpec): RoomStudyProposal {
+    const helper = "thermal.proposeRoomStudy";
+    assertKnownOptions(spec, studyOptions, helper);
+    return onCompleteWorking(ctx, helper, (model, touched) => {
+      const { spaceId } = spec;
+      if (touched.length || model.revision !== ctx.model.revision) return { refused: "Save the current edits before planning a study." };
+      if (typeof spaceId !== "string" || !spaceId.trim() || spaceId !== spaceId.trim() ||
+          spaceId.length > 256 || ctx.model.find(spaceId)?.kind !== "space") {
+        return { refused: "Choose a space in the saved model." };
+      }
+      const { modelId, revision } = model;
+      const { start = 0, intervals = 2, withTurbulence = false, withHumidity = false, withSolar = false } = spec;
+      if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(intervals) || intervals < 1 ||
+          intervals > 48 || start + intervals > 1440 ||
+          [withTurbulence, withHumidity, withSolar].some(flag => typeof flag !== "boolean")) {
+        return { refused: "Request 1–48 consecutive minutes within a day and select the physics with boolean flags." };
+      }
+      const study = { start, intervals, withTurbulence, withHumidity, withSolar };
+      const intent = { modelId, revision, spaceId,
+        ...((start !== 0 || intervals !== 2 || withTurbulence || withHumidity || withSolar) && { study }) };
+      const mesh = thermal.roomMesh(ctx, { spaceId, maxCellM: 0.5, maxCells: ROOM_EXCHANGE_CELL_LIMIT });
+      // Fit playback to the dense mesh budget without dropping simulation minutes.
+      const request = { ...study, spaceId, caseId: spaceId, maxCellM: 0.5, substeps: 600,
+        withModelHVAC: true, withOpenings: Boolean(mesh.openingMotion?.length) };
+      const plan = planExchange(ctx, request, false, true);
+      // Navigation carries no script, solver input, credentials or approval.
+      return { ...intent, editorFragment: "#room-study=" + encodeURIComponent(JSON.stringify(intent)), plan };
+    });
+  },
+
+  /** Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Combine withOpenings and withAirLoops under model HVAC for simultaneous doors, windows and native VAV operation. The operator reviews travel, pressure and free area on the shared clock. For angled or obstructed rooms, check both jambs, the clear width along each wall and the connected air volume. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withAirLoops with model HVAC for live air handlers and VAV reheat. Multi-terminal systems with equipment links and VAV paths select this automatically. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed, project-specific temperature and velocity section. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system. */
+  planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan {
+    return planExchange(ctx, spec, false);
+  },
+
+  /** Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict. */
   roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
     assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
     return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
@@ -1264,6 +1638,14 @@ export const thermal = {
     return motorHeatBalance(spec);
   },
 
+  /** Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off. */
+  rackHeatBalance(spec: RackHeatBalanceSpec): RackHeatBalanceResult {
+    assertKnownOptions(spec, rackHeatBalanceKeys.input, "thermal.rackHeatBalance");
+    for (const row of spec.cases) assertKnownOptions(row, rackHeatBalanceKeys.cases, "thermal.rackHeatBalance cases");
+    if (spec.casing) assertKnownOptions(spec.casing, rackHeatBalanceKeys.casing, "thermal.rackHeatBalance casing");
+    return rackHeatBalance(spec);
+  },
+
   /**
    * Queues an EnergyPlus 26.1 epJSON file export (`target: "epjson"`) through
    * `EXPORT_TARGET_POINT` so the host writes and returns a downloadable `.epjson`
@@ -1307,6 +1689,12 @@ export const thermal = {
     };
     ctx.export(req);
     return req;
+  },
+
+  /** Map placed diffusers, grilles and supported imported terminals to ceiling, wall and floor CFD boundaries. Trace AHU and VAV links to each outlet and return. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. Read hvac for the equipment, flow and temperature sources. Resolve missing inputs before requesting withModelHVAC. A person reviews the derived case before dispatch. */
+  roomTerminals(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomTerminalsResult {
+    assertKnownOptions(spec, roomTerminalOptions, "thermal.roomTerminals");
+    return ctx.read<RoomTerminalsResult>("mechanical.room-terminals", spec);
   },
 
   /** Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use. */
@@ -1529,6 +1917,12 @@ export const thermal = {
     });
   },
 
+  /** Optimize diffuser and thermostat placement together across surveyed sites. Start with empty runs to request missing cases. Review the lowest worst fraction of air speed, operative temperature and sensor bias limits. No model edits. */
+  optimizePlacement(spec: OptimizePlacementSpec): OptimizePlacementResult {
+    assertKnownOptions(spec, placementKeys, "thermal.optimizePlacement");
+    return optimizePlacement(spec);
+  },
+
   /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */
   rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult {
     const label = "thermal.rankThermostats";
@@ -1748,18 +2142,31 @@ export const thermal = {
   },
 
   /**
-   * Measured energy against predicted, month by month and per fuel (#2297). `predicted` is a named run's monthly
-   * results per fuel (its weather file and year stated), or `"model_estimate"` for the model's analytical annual
-   * estimate (reads the whole model). Each `measured` series is a meter (a label, or `{ element }` for a meter in the
-   * model), a fuel, a unit (kWh, MWh, MJ, GJ, therm, kBtu, MMBtu) and `"YYYY-MM"` readings of one calendar year, each
-   * with a source (a bill page, or an export file and its sha384 digest). Gives each month's predicted, measured,
-   * difference and percent in kWh, the totals of the months compared, `skippedMonths` with the reason for each (a
-   * missing month is never zero), `withheld` fuels (no prediction, or a meter that measures something other than the
-   * prediction covers) and `weatherMismatch` when a typical-year or other-year run is compared with the measured year.
-   * Nothing is adjusted for weather and nothing is written.
+   * Measured energy against predicted, month by month and per fuel (#2297). Accepts inline `measured` series and/or
+   * stored versioned `mechanical.measured_energy` model records (`recordIds` or `includeStored: true`), optional
+   * opt-in degree-day weather normalization (`weatherNormalization` with caller-supplied HDD/CDD), and reports
+   * per-meter and per-`mep_system` breakdowns (`byMeter`, `bySystem`, `sharedMeters`, `unlinkedMeters`).
+   * Missing months are skipped and named, never counted as zero. Nothing is written.
    */
   compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison {
     return compareMeasured(ctx, spec);
+  },
+
+  /**
+   * Saves or updates a versioned `mechanical.measured_energy` record in the model (#2297).
+   * Increments `recordVersion`, appends a digest entry to `revisionHistory`, preserves every reading's source pointer
+   * and explicit `null` missing months (never converting missing months to zero), and supports `expectedVersion`
+   * optimistic concurrency checks.
+   */
+  saveMeasuredSeries(ctx: ScriptContext, spec: SaveMeasuredSeriesSpec): SavedMeasuredSeriesResult {
+    return saveMeasuredSeries(ctx, spec);
+  },
+
+  /**
+   * Lists all live versioned `mechanical.measured_energy` records stored in the model, in deterministic ID order.
+   */
+  listMeasuredSeries(ctx: ScriptContext): readonly MeasuredEnergyRecord[] {
+    return listMeasuredSeries(ctx);
   },
 
   /**

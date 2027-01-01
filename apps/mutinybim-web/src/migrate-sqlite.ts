@@ -124,6 +124,19 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
 
   const sqlite = new DatabaseSync(options.sqlitePath, { readOnly: true });
   try {
+    // Importing only the custodian and grant would silently turn company
+    // models into personal models and let the custodian transfer them away.
+    if (sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='company_models'").get() &&
+        (sqlite.prepare("SELECT 1 FROM company_models LIMIT 1").get() ||
+         sqlite.prepare("SELECT 1 FROM model_creations WHERE company_custodian IS NOT NULL LIMIT 1").get())) {
+      throw new Error("This importer cannot preserve company ownership. Nothing has been copied.");
+    }
+    if (["organization_co_owners", "company_model_recoveries", "organization_owner_settings",
+      "organization_owner_events", "organization_owner_recovery_access", "company_owner_recoveries"].some(table =>
+      sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table) &&
+      sqlite.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) {
+      throw new Error("This importer cannot preserve company co-owners or recovery history. Nothing has been copied.");
+    }
     // Read these before anything is written, so a damaged row can't leave a copy half done.
     const assistantClients = readJsonTable(sqlite, "assistant_clients", "client_id", "redirect_uris", []);
     const keptScripts = readJsonTable(sqlite, "assistant_kept_scripts", "id", "body", {});
@@ -276,6 +289,20 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
           invited_by: r.invited_by === null ? null : remapOrNullIfSkipped(r.invited_by),
           ...(typeof r.grant_id === "string" ? { grant_id: r.grant_id } : {}),
           created_at: asIsoOrNull(r.created_at) ?? nowIso,
+        })),
+    );
+
+    counts.model_share_events = await upsertBatch(
+      "model_share_events",
+      "id",
+      readTable(sqlite, "model_share_events")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)))
+        .sort((a, b) => Number(a.seq ?? 0) - Number(b.seq ?? 0))
+        .map(({ seq: _seq, ...r }) => ({
+          ...r,
+          target_user_id: r.target_user_id === null || r.target_user_id === undefined ? null : remapOrNullIfSkipped(r.target_user_id),
+          actor_user_id: r.actor_user_id === null || r.actor_user_id === undefined ? null : remapOrNullIfSkipped(r.actor_user_id),
+          recorded_at: asIsoOrNull(r.recorded_at) ?? nowIso,
         })),
     );
 

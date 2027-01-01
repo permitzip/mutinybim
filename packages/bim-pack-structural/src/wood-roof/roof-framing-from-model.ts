@@ -3,7 +3,7 @@ import { areaRingsProblem, derivedId, hostVoidsOf, lengthText, levelOf, planHost
 import { otherHostMaterial } from "../host-material";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { wallCornerReach } from "../wood-framing/wall-corner";
-import { fitTrusses, type RoofTrussFit } from "../truss-fit";
+import { fitTrusses, trussBeamSupport, type RoofTrussFit } from "../truss-fit";
 import { framedSurfaceOf } from "./framed-surface";
 import { frameRoof, isConvex, levelJoint, planeZ, type RoofFacetInput, type RoofFramingInput, type RoofMember, type RoofOpeningInput, type RoofPlane, type RoofSupportInput } from "./roof-framing-members";
 import { matchCorners, visibleFacets } from "./joined-roofs";
@@ -13,7 +13,7 @@ import { isRoofFraming, missingRoofSettings, readRoofSettings, roofSetsByRoof, t
 /**
  * A roof framing set read against its model: the roof's planes (through the
  * kernel's surface faces, so this pack never reads the architecture pack's
- * records), the walls it is said to bear on, and the members `frameRoof`
+ * records), the listed walls and beams, and the members `frameRoof`
  * works out from them, each with a stable id, its plan outline and its sloped
  * top and bottom planes. Every reader (3D, plan, schedule, cut list, checks,
  * save, design) goes through `roofFramingOf`, so they all see the same members.
@@ -22,7 +22,7 @@ import { isRoofFraming, missingRoofSettings, readRoofSettings, roofSetsByRoof, t
  * roof as its deck and covering, and its outline to the outside of the eaves.
  *
  * With trusses, nothing is framed: the listed truss parts are checked for fit
- * (bearings on listed walls, running with the slope, under the roof, at no
+ * (bearings on listed walls or beams, running with the slope, under the roof, at no
  * more than the spacing the supplier designed them for). The supplier designs
  * them; no capacity is read or claimed here.
  */
@@ -57,16 +57,15 @@ export interface RoofFramingRead {
   readonly openings: readonly { readonly id: string; readonly headerPlies: number; readonly trimmerPlies: number }[];
   /** The roof's planes as framed: id, slope (rise over run) and uphill direction in plan. */
   readonly facets: readonly { readonly id: string; readonly slope: number; readonly uphillDeg: number }[];
-  /** Roofs framed together: where each plane carries the roof's load, and where another roof is built over it. */
+  /** Roofs framed together, or one roof with hips or valleys: where each plane carries the roof's load, and where another roof is built over it. */
   readonly areas?: readonly RoofLoadedArea[];
   /** Each whole plane the deck lies on, with the openings cut in it: what is sheathed. Absent when the planes can't be read. */
   readonly deck?: readonly { readonly facet: RoofFacetInput; readonly holes: readonly (readonly Vec2[])[] }[];
   readonly signature: string;
 }
 
-/** Within this, a wall's top meets the rafters, a ridge beam's supports meet its underside, and a truss seat meets its wall. */
+/** How closely a listed wall or beam must meet a rafter or the underside of a ridge beam. */
 export const ROOF_BEARING_TOLERANCE_MM = 13;
-/** Within this, a truss's peak is at the roof's underside. */
 
 export function roofMemberId(framingId: string, key: string): string {
   return derivedId(`${framingId}~${key}`);
@@ -97,11 +96,15 @@ const rect = (a: Vec2, b: Vec2, width: number): Vec2[] => {
   return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }];
 };
 
-/** A listed wall as a roof support: its footprint and its top along its length; or why it can't be one. */
-export function roofSupportOf(elements: Elements, id: string): (RoofSupportInput & { readonly met: readonly string[] }) | { readonly error: string } {
+/** A listed wall or beam as a roof support: its footprint and its top along its length; or why it can't be one. `rolled` also reads a beam's catalogue section (cold-formed framing lands on a wide flange; sawn wood needs a nailer first). */
+export function roofSupportOf(elements: Elements, id: string, rolled = false): (RoofSupportInput & { readonly met: readonly string[] }) | { readonly error: string } {
   const el = elements[id];
   if (!el) return { error: `support ${id} is not in the model` };
-  if (el.kind !== "wall") return { error: `support ${id} is a ${el.kind}: only walls carry rafters here (a ridge beam's posts are stated on the framing)` };
+  if (el.kind === "beam") {
+    const beam = trussBeamSupport(elements, id, rolled);
+    return "error" in beam ? beam : { ...beam, met: [] };
+  }
+  if (el.kind !== "wall") return { error: `support ${id} is a ${el.kind}: only walls and beams carry roof framing here` };
   const base = levelMm(elements, el);
   const prof = wallBodyProfile(el);
   const L = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) || 1;
@@ -274,6 +277,9 @@ export function readRoofHost(elements: Elements, ids: readonly string[], valley:
     if (kinds.includes("hip")) needsHips = true;
     if (kinds.includes("valley")) needsValleys = true;
   }
+  // Past a hip or valley the rafters turn, so nothing there stops a jack's strip: each carries its own plane and no more.
+  // A gable's or shed's rafters all run one way, and stop each other's.
+  if (!joined && (needsHips || needsValleys)) for (const f of facets) areas.push({ hostId: roof.id, facetId: f.id, loaded: [f.outline], covered: [] });
   if (needsValleys && !joined && roofs.some((r) => hasSlopeZones(r.roof))) return { problem: `Roof ${roof.id} falls to its drains in slope zones: they meet in valleys, which are not framed here. Frame it by hand.` };
   const facetsOfHole = (n: number): readonly string[] => {
     const prefix = facetPrefix(holesBy.findIndex((list) => list.includes(holes[n] ?? [])));
@@ -281,6 +287,18 @@ export function readRoofHost(elements: Elements, ids: readonly string[], valley:
   };
   const deck = facets.map((facet) => ({ facet, holes: holesBy[Math.max(0, roofs.findIndex((_, i) => facet.id.startsWith(facetPrefix(i))))] ?? [] }));
   return { deck, ownPlanes: roofs.some((r) => hasSlopeZones(r.roof)), footprint, facets, facetInfo, holes, hosted, facetsOfHole, openingsProblem, faceUnder, areas, joined, needsRidge, needsHips, needsValleys };
+}
+
+// Gravity transfer resolves element ids before member keys. Reserve both the
+// assembly names used in bearsOn and the individual pieces of each assembly.
+function isRoofMemberKey(id: string): boolean {
+  return /^(?:RG|H|V|VP)\d+$/.test(id)
+    || /^(?:RB|PU|BK)\d+(?:-(?:post-\d+|\d+(?:p\d+)?))?$/.test(id)
+    || /^[RJT]E?\d+(?:\.\d+)?[a-z]?(?:-(?:r\d+)?f\d+[a-z]?(?:-lo|-hi)?)?$/.test(id)
+    || /^(?:RT|CT)E?\d+(?:-R[GB]\d+)?$/.test(id)
+    || /^hole\d+-(?:header-(?:lo|hi)|trimmer-[ab])\d*$/.test(id)
+    || /^B(?:r\d+)?f\d+[a-z]?-.+-\d+$/.test(id)
+    || id === "apex" || id === "nothing";
 }
 
 function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined): RoofFramingRead {
@@ -322,7 +340,10 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   for (const id of s.supports) {
     const r = roofSupportOf(elements, id);
     if ("error" in r) findings.push({ code: "bad-support", severity: "error", message: `Roof framing ${el.id}: ${r.error}.`, incomplete: true });
-    else { supports.push(r); corners.push(...r.met); }
+    else if (isRoofMemberKey(id)) {
+      const kind = elements[id]?.kind === "beam" ? "beam" : "wall";
+      findings.push({ code: "bad-support", severity: "error", message: `${kind === "beam" ? "Beam" : "Wall"} ${id} has the name of a member of this framing. Give the ${kind} another id.`, incomplete: true });
+    } else { supports.push(r); corners.push(...r.met); }
   }
   if (joined && s.system === "trusses") findings.push({ code: "bad-setting", severity: "error", message: "Joined roofs are framed with rafters here. Trusses and the valley sets between them are the supplier's.", incomplete: true });
   const roofSig = JSON.stringify([footprint, facets, holes]);
@@ -335,7 +356,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     const others = [...new Set(twins)].filter((t) => t.id !== el.id);
     if (others.length) all.push({ code: "framed-twice", severity: "warning", message: `Roof ${roof.id} also has roof framing set(s) ${others.map((t) => t.id).join(", ")}, which frame nothing. Delete them.` });
     const dependsOn = [...new Set([...ids, ...hosted, ...s.supports, ...corners, ...s.trusses, ...others.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
-    return { ...base, facets: facetInfo, deck, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
+    return { ...base, facets: facetInfo, deck, ...(areas.length ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
   };
 
   if (s.system === "trusses") {

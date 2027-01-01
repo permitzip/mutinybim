@@ -12,7 +12,7 @@ export { paperTextWidth, readableAngleDeg } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
 import { segmentAxisLengthMm, segmentAxisMidpoint } from "../routing/geometry";
 import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
-import { systemLineCode } from "../routing/service-line-code";
+import { runLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
 import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, type LinkedDetailRef } from "../drawing/detail-staleness";
 import { sectionProjector } from "../drawing/projection";
@@ -154,6 +154,9 @@ export const TAG_TEMPLATES = ["auto", "duct_size", "duct_size_insulation", "pipe
 export type TagTemplate = (typeof TAG_TEMPLATES)[number];
 
 
+/** Older peers cannot store a free leader tip on a tag or diagram label. */
+export const FREE_LEADER_END_FEATURE = "annotation:free_leader_end";
+
 export interface TagSpec {
   readonly elementId: string;
   readonly template: TagTemplate;
@@ -177,6 +180,8 @@ export interface TagSpec {
   readonly anchorT?: number;
   /** Explicit leader attachment point (view-model mm), snapped onto the host's outer edge: a part's symbol, or an opening in a section or elevation. */
   readonly anchorPoint?: Vec2;
+  /** Fixed tip in the head's view frame (mm). Keeps the host and its attachment settings for reset. */
+  readonly freeEnd?: Vec2;
   /** When true, appends "SEE DETAIL <num>/<sheet>" from the host's linked detail view and enables click-to-open. */
   readonly showDetailRef?: boolean;
   /** Optional explicit linked detail view id when the host links to more than one detail view. */
@@ -253,6 +258,7 @@ export const tagSpecSchema = z
     elbow: z.union([z.literal("auto"), vec2]).optional(),
     anchorT: z.number().finite().min(0).max(1).optional(),
     anchorPoint: vec2.optional(),
+    freeEnd: vec2.optional(),
     showDetailRef: z.boolean().optional(),
     detailViewId: z.string().min(1).max(ELEMENT_ID_MAX_LENGTH).optional(),
     anchor3d: anchor3dPointSchema.optional(),
@@ -329,7 +335,7 @@ function levelZ(model: Pick<ModelState, "elements">, levelId: string): number {
   return level?.kind === "level" ? level.elevationMm : 0;
 }
 
-/** An element's centreline (3D) by its two ends, when it has one. An arc grid line's run off it: `modelAnchor` puts its middle on the arc. */
+/** An element's centreline by its two ends. Wall height is resolved at the anchor, since a base need not be straight. An arc grid line's run off it: `modelAnchor` puts its middle on the arc. */
 function lineOf(model: Pick<ModelState, "elements">, el: BimElement): [Point3, Point3] | null {
   switch (el.kind) {
     case "run_segment": {
@@ -580,28 +586,23 @@ export function modelAnchor(model: Pick<ModelState, "elements">, ref: AnchorRef)
   }
   const line = lineOf(model, el);
   if (line) {
-    const [a, b] = line;
-    const arc = el.kind === "grid" ? gridArcOf(el) : null;
-    const mid: Point3 = arc ? { ...gridCurveMiddle(arc), z: 0 } : { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
-    switch (ref.anchor) {
-      case "start":
-        return a;
-      case "end":
-        return b;
-      case "mid":
-      case "center":
-      case "insertion":
-        return mid;
-      case "edge_left":
-      case "edge_right": {
-        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const side = ref.anchor === "edge_left" ? 1 : -1;
-        const half = planWidthOf(el) / 2;
-        return { ...mid, x: mid.x + (-(b.y - a.y) / len) * half * side, y: mid.y + ((b.x - a.x) / len) * half * side };
-      }
-    }
+    const point = lineAnchor(el, line, ref.anchor);
+    // A stepped wall can rise or drop between its ends. Resolve the same station as a spot height.
+    return el.kind === "wall" ? { ...point, z: (ownLevel(model, el)?.elevationMm ?? 0) + wallSpan(el, point).base } : point;
   }
   return pointOf(model, el);
+}
+
+function lineAnchor(el: BimElement, [a, b]: [Point3, Point3], anchor: AnchorName): Point3 {
+  if (anchor === "start") return a;
+  if (anchor === "end") return b;
+  const arc = el.kind === "grid" ? gridArcOf(el) : null;
+  const mid: Point3 = arc ? { ...gridCurveMiddle(arc), z: 0 } : { ...a, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+  if (anchor !== "edge_left" && anchor !== "edge_right") return mid;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const side = anchor === "edge_left" ? 1 : -1;
+  const half = planWidthOf(el) / 2;
+  return { ...mid, x: mid.x + (-(b.y - a.y) / len) * half * side, y: mid.y + ((b.x - a.x) / len) * half * side };
 }
 
 /**
@@ -1542,7 +1543,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
         return system?.kind === "mep_system" ? system.name : "";
       }
       case "system_code":
-        return systemLineCode(model.elements, el.systemId) ?? "";
+        return runLineCode(model.elements, el) ?? "";
       case "direction": {
         const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
         const dz = Math.abs(el.end.z - el.start.z);
@@ -1784,7 +1785,7 @@ function verticalRunTagSuffix(model: Pick<ModelState, "elements">, el: Extract<B
   const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
   const dz = Math.abs(el.end.z - el.start.z);
   if (horiz >= 0.01 || dz < 1800) return "";
-  const code = systemLineCode(model.elements, el.systemId);
+  const code = runLineCode(model.elements, el);
   const dir = verticalRunDirection(model.elements, el);
   return `${code ? ` ${code}` : ""} ${dir}`;
 }
@@ -2146,7 +2147,7 @@ export function inlineCodeGapsOnSegment(
   printed?: Pick<AnnotationDrawContext, "codeCenters" | "scale">,
 ): Array<readonly [number, number]> {
   if (seg.flex || view?.props?.showLineCodes === false) return [];
-  const lineCode = systemLineCode(model.elements, seg.systemId);
+  const lineCode = runLineCode(model.elements, seg);
   if (!lineCode) return [];
   const scale = printed?.scale ?? view?.props?.scale ?? 48;
   const segLen = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
@@ -2257,6 +2258,9 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
   const el = model.elements[spec.elementId];
   if (!el || ("deleted" in el && el.deleted)) return base;
 
+  // Resolve the real host first. A free tip is already in the view, even on a displaced run.
+  if (spec.freeEnd) return spec.freeEnd;
+
   // A saved 3D view: the point the tag names on the body, else the drawn body's edge facing the tag.
   if (view?.viewType === "three_d" && view.props?.camera3d) return tagTargetInView3d(model as ModelState, view, el.id, spec.anchor3d, towardModel) ?? base;
 
@@ -2349,6 +2353,11 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
   return symbolRimPoint(outline, center, towardModel) ?? center;
 }
 
+/** Hand-set tips get a square automatic bend in print and in the editor. */
+export function tagUsesOrthogonalLeader(spec: TagSpec): boolean {
+  return spec.freeEnd !== undefined || spec.anchorT !== undefined || spec.anchorPoint !== undefined;
+}
+
 export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): AnnotationBox[] {
   const spec = item.tag;
   const head = item.points[0];
@@ -2421,7 +2430,7 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
     if (target) {
       const to = ctx.toPaper(target);
       if (spec.elbow !== undefined) {
-        const useOrtho = spec.anchorT !== undefined || spec.anchorPoint !== undefined;
+        const useOrtho = tagUsesOrthogonalLeader(spec);
         const path = elbowLeaderPath(box, to, spec.elbow === "auto" ? undefined : ctx.toPaper(spec.elbow), useOrtho ? { orthogonal: true } : undefined);
         if (path) {
           for (const [a, b] of elbowLeaderSegments(path)) ctx.prims.push({ kind: "line", a, b, pen: "thin" });
