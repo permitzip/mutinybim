@@ -21,6 +21,7 @@ it("S-653 lists where each service goes through S-615's north wall, and prints c
   expect(holes.length).toBeGreaterThan(5);
   expect(spec.sections).toHaveLength(1);
   expect(spec.sections![0]!.rows).toHaveLength(holes.length);
+  expect(spec.sections![0]!.rows.map((row) => row[1]?.toLowerCase()).sort()).toEqual(holes.map((h) => h.member.toLowerCase()).sort());
   expect(inPack(() => sheetProof(model, WOOD_SCHEDULES_SHEET_S653).findings)).toEqual([]);
 });
 

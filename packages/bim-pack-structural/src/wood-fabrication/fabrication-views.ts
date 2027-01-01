@@ -127,7 +127,7 @@ export function woodFabricationSheet(model: ModelState, request: CalcSheetBuildR
     title: `Wood pieces to cut: ${!r.complete ? "INCOMPLETE" : r.stale ? `CHANGED SINCE REVISION ${r.issued?.revision ?? ""}` : r.issued ? `as issued, revision ${r.issued.revision}` : "not issued"}`,
     inputs: [{ key: "pieces", label: "Pieces", unit: "1", bind: { from: "typed", value: r.pieces.reduce((n, p) => n + p.count, 0) }, basis: `${r.pieces.length} marks` }], lookups: [], steps: [], checks: [],
     citations: [
-      { section: "How it is worked out", note: "Lengths and saw angles come from where each member stands and what it meets. A mark covers only pieces with the same cuts." },
+      { section: "How it is worked out", note: "Lengths and angles follow the framing. Marks group like saw cuts. Check service holes and notches by member." },
       { section: "Lengths", note: "Cut from is the shortest square-ended stick that holds the piece, sloped and angled ends included." },
       { section: "Not covered", note: WOOD_FABRICATION_NOT_COVERED },
     ],
