@@ -46,6 +46,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: hips and valleys on a ridge board](structural-decisions/hip-support.md)
 - [Decisions: a deck note on something drawn as a slab](structural-decisions/slab-or-deck.md)
 - [Decisions: wood member checks](structural-decisions/wood-members.md)
+- [Decisions: wood pieces and their issue](structural-decisions/wood-pieces.md)
 - [Checking the wood calculations](WOOD-VERIFICATION.md): what each was compared with, and what is still to compare
 - [Decisions: checking the wood calculations](structural-decisions/wood-verification.md)
 - [Decisions: services through wood framing](structural-decisions/services-in-framing.md)

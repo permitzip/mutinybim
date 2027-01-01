@@ -130,6 +130,14 @@ describe("Wave 5 PartBuilder vertical origin, unknown-key validation, and instan
     ).toThrow(/unknown .*option/i);
   });
 
+  it("accepts a separate low fan outdoor flow including zero and rejects invalid settings", () => {
+    const build = (lowFanOutdoorAirCfm: number) => parts.part("Rooftop unit", { type: "Test", category: "mechanical_equipment" })
+      .box({ length: units.mm(600), width: units.mm(600), height: units.mm(600) })
+      .hvacRatings({ heating: "gas", airflowCfm: 1500, outdoorAirCfm: 320, lowFanOutdoorAirCfm }).build();
+    for (const value of [0, 370]) expect(build(value).typeValues).toMatchObject({ outdoor_cfm: 320, low_fan_outdoor_cfm: value });
+    for (const value of [-1, NaN, Infinity, 1600]) expect(() => build(value)).toThrow(/lowFanOutdoorAirCfm/);
+  });
+
   it("records economizer installation independently of the control limits", () => {
     const unit = () => parts.part("AHU", { type: "Test", category: "mechanical_equipment" })
       .box({ length: units.mm(600), width: units.mm(600), height: units.mm(600) });

@@ -65,6 +65,7 @@ import {
   VIEW_ROOM_LABEL_FORMAT_FEATURE,
   VIEW_TYPE_MARK_FALLBACK_FEATURE,
   VIEW_HIDE_UNPLACED_MARKS_FEATURE,
+  VIEW_RUN_LABEL_ASIDE_FEATURE,
   VIEW_RUN_LABEL_MOVES_FEATURE,
   VIEW_OPENING_MARKS_FEATURE,
   VIEW_GRID_HEADS_FEATURE,
@@ -460,6 +461,8 @@ const siteImagerySchema = z.object({ show: z.boolean(), opacityPct: z.number().f
 const referenceLabelsSchema = z.array(z.string().min(1).max(64)).max(20);
 const partMarkFilterSchema = z.strictObject({ disciplines: z.array(disciplineSchema).min(1).max(20).optional(), categories: z.array(categoryIdSchema).min(1).max(40).optional() })
   .refine((f) => f.disciplines !== undefined || f.categories !== undefined, "Give disciplines, categories or both. To mark every part, clear the filter");
+/** Paper mm by a code's place along its run. */
+const codeDistances = z.record(z.string().regex(/^(all|0|[1-9]\d{0,3})$/, 'a code\'s place from the run\'s start ("0"), or "all"'), z.number().finite().min(-500).max(500));
 const gridHeadsSchema = z
   .object({
     auto: z.boolean().optional(),
@@ -531,7 +534,7 @@ const viewPropsPatchObject = z
     gridHeadOffsetsMm: z.record(id, z.number().finite().min(-50).max(50)).refine((o) => Object.keys(o).length <= 512, "Offset at most 512 grid heads in a view."),
     /** Plans: a run's own labels moved in this view, paper mm, by run id. Replaces the whole setting; {} puts them all back. */
     runLabelMoves: z
-      .record(id, z.object({ code: z.record(z.string().regex(/^(all|0|[1-9]\d{0,3})$/, 'a code\'s place from the run\'s start ("0"), or "all"'), z.number().finite().min(-500).max(500)).optional(), size: z.object({ x: z.number().finite().min(-500).max(500), y: z.number().finite().min(-500).max(500) }).strict().optional() }).strict())
+      .record(id, z.object({ code: codeDistances.optional(), aside: codeDistances.optional(), size: z.object({ x: z.number().finite().min(-500).max(500), y: z.number().finite().min(-500).max(500) }).strict().optional() }).strict())
       .refine((o) => Object.keys(o).length <= 512, "Move the labels of at most 512 runs in a view."),
     /** Plans: doors' and windows' own marks moved (paper mm) or hidden in this view, by opening id. Replaces the whole setting; {} puts them all back. */
     openingMarks: z
@@ -644,6 +647,8 @@ const ROOM_LABEL_FORMAT_UNREAD = "A room label format can't be saved on a view y
 const TYPE_MARK_FALLBACK_UNREAD = "Turning off the type mark fallback can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const HIDE_UNPLACED_MARKS_UNREAD = "Hiding unplaced section and elevation marks can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const RUN_LABEL_MOVES_UNREAD = "A moved run label can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const RUN_LABEL_ASIDE_UNREAD = "A run label moved off its pipe can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const movesAside = (moves: unknown): boolean => Object.values((moves ?? {}) as NonNullable<ViewProps["runLabelMoves"]>).some((m) => m.aside !== undefined);
 const EQUIPMENT_BELOW_UNREAD = "Showing equipment below the bottom of a plan can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const REFERENCE_LABELS_UNREAD = "Which disciplines' labels a plan prints can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const OPENING_MARKS_UNREAD = "A door or window mark moved or hidden in one view can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
@@ -785,6 +790,7 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   if (restored.props?.roomLabelFormat !== undefined && restored.props.roomLabelFormat !== existing?.roomLabelFormat && !peersReadStoredFeature(VIEW_ROOM_LABEL_FORMAT_FEATURE)) return ROOM_LABEL_FORMAT_UNREAD;
   if (restored.props?.hideUnplacedMarks !== undefined && restored.props.hideUnplacedMarks !== existing?.hideUnplacedMarks && !peersReadStoredFeature(VIEW_HIDE_UNPLACED_MARKS_FEATURE)) return HIDE_UNPLACED_MARKS_UNREAD;
   if (restored.props?.runLabelMoves !== undefined && !peersReadStoredFeature(VIEW_RUN_LABEL_MOVES_FEATURE) && canonicalJson(existing?.runLabelMoves ?? null) !== canonicalJson(restored.props.runLabelMoves)) return RUN_LABEL_MOVES_UNREAD;
+  if (movesAside(restored.props?.runLabelMoves) && !peersReadStoredFeature(VIEW_RUN_LABEL_ASIDE_FEATURE) && canonicalJson(existing?.runLabelMoves ?? null) !== canonicalJson(restored.props?.runLabelMoves)) return RUN_LABEL_ASIDE_UNREAD;
   if (restored.props?.equipmentBelowBottom !== undefined && restored.props.equipmentBelowBottom !== existing?.equipmentBelowBottom && !peersReadStoredFeature(VIEW_EQUIPMENT_BELOW_FEATURE)) return EQUIPMENT_BELOW_UNREAD;
   if (restored.props?.referenceLabels !== undefined && canonicalJson(restored.props.referenceLabels) !== canonicalJson(existing?.referenceLabels ?? null) && !peersReadStoredFeature(VIEW_REFERENCE_LABELS_FEATURE)) return REFERENCE_LABELS_UNREAD;
   if (restored.props?.openingMarks !== undefined && !peersReadStoredFeature(VIEW_OPENING_MARKS_FEATURE) && canonicalJson(existing?.openingMarks ?? null) !== canonicalJson(restored.props.openingMarks)) return OPENING_MARKS_UNREAD;
@@ -827,6 +833,7 @@ function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readon
   if (patch?.roomLabelFormat !== undefined && !peerReads(VIEW_ROOM_LABEL_FORMAT_FEATURE)) fail(ROOM_LABEL_FORMAT_UNREAD, [viewId]);
   if (patch?.hideUnplacedMarks !== undefined && !peerReads(VIEW_HIDE_UNPLACED_MARKS_FEATURE)) fail(HIDE_UNPLACED_MARKS_UNREAD, [viewId]);
   if (patch?.runLabelMoves !== undefined && !peerReads(VIEW_RUN_LABEL_MOVES_FEATURE)) fail(RUN_LABEL_MOVES_UNREAD, [viewId]);
+  if (movesAside(patch?.runLabelMoves) && !peerReads(VIEW_RUN_LABEL_ASIDE_FEATURE)) fail(RUN_LABEL_ASIDE_UNREAD, [viewId]);
   if (patch?.equipmentBelowBottom !== undefined && !peerReads(VIEW_EQUIPMENT_BELOW_FEATURE)) fail(EQUIPMENT_BELOW_UNREAD, [viewId]);
   if (patch?.referenceLabels != null && !peerReads(VIEW_REFERENCE_LABELS_FEATURE)) fail(REFERENCE_LABELS_UNREAD, [viewId]);
   if (patch?.openingMarks !== undefined && !peerReads(VIEW_OPENING_MARKS_FEATURE)) fail(OPENING_MARKS_UNREAD, [viewId]);
@@ -2055,7 +2062,7 @@ function refuseRunLabelMoves(model: Pick<ModelState, "elements">, viewType: View
     if (!el && stored?.[id]) continue;
     if (!el) fail(`${id} isn't in this model, so it has no label to move.`, [viewId], "element_not_found");
     if (el.kind !== "run_segment") fail(`${id} isn't a straight run, so it prints no label of its own to move.`, [id], "wrong_kind");
-    if (!move.size && Object.keys(move.code ?? {}).length === 0) fail(`Say how far to move ${id}'s label, or leave it out to put it back.`, [id]);
+    if (!move.size && Object.keys({ ...move.code, ...move.aside }).length === 0) fail(`Say how far to move ${id}'s label, or leave it out to put it back.`, [id]);
   }
 }
 

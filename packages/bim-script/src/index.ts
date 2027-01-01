@@ -400,6 +400,7 @@ export type {
   DataCenterRedundancyMode,
   DataCenterThermalClass,
 } from "./kit-data-center-cooling";
+export type { PowerFactorCapacitorBlock, PowerFactorCapacitorDetail, PowerFactorCapacitorResult, PowerFactorCapacitorSpec, PowerFactorCapacitorStatus, PowerFactorDirection, ShortCircuitSource } from "./kit-power-factor-capacitor";
 export type {
   HydronicFittingSpec,
   HydronicFluidType,
@@ -647,6 +648,7 @@ export type { TrussReactionsSpec, WoodEngineeringInfo, WoodEngineeringSpec } fro
 export type { WoodPanelsInfo, WoodPanelsSpec, WoodPricesSpec, WoodPurchaseInfo, WoodPurchaseSpec } from "./kit-wood-purchase";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";
 export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";
+export type { SteelBuildingComparison, SteelBuildingPreview, SteelBuildingSearch, SteelSetOnPath } from "./kit-steel-building";
 export type { SteelFloorSearch, SteelFramingComparison, SteelFramingPreview, SteelFramingSearch, SteelRoofSearch, SteelWallSearch } from "./kit-steel-options";
 export type { SteelDeckInfo, SteelDeckMember, SteelFloorSpec, SteelRoofSpec } from "./kit-steel-deck";
 export type { FoundationColumnSpec, FoundationInfo, FoundationSpec, FoundationWallSpec, LaidFoundation } from "./kit-foundation-layout";
@@ -795,6 +797,15 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  SolarPvInterconnectionMethod,
+  SolarPvInterconnectionStatus,
+  SolarPvResult,
+  SolarPvSizingBlockResult,
+  SolarPvSizingResult,
+  SolarPvSizingSpec,
+  SolarPvStatus,
+} from "./kit-solar-pv";
+export type {
   CivilDeepFoundationPileBlock,
   CivilDeepFoundationPileBlockSpec,
   CivilDeepFoundationPileSpec,
@@ -843,6 +854,38 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  BatteryChemistry,
+  BatteryDutyPeriodSpec,
+  BatteryDutySectionResult,
+  BatterySystemMode,
+  BatteryUpsIeee485BlockResult,
+  BatteryUpsIeee485CheckResult,
+  BatteryUpsIeee485Result,
+  BatteryUpsIeee485Spec,
+  BatteryUpsStatus,
+} from "./kit-battery-ups";
+export type {
+  EvseChargerLevel,
+  EvseComplianceStatus,
+  EvseConductorSelection,
+  EvseConduitType,
+  EvseEmsMode,
+  EvseEmsNec625BlockResult,
+  EvseEmsNec625BlockSpec,
+  EvseEmsNec625CheckResult,
+  EvseEmsNec625Result,
+  EvseEmsNec625Spec,
+  EvsePhase,
+  EvseServiceVoltage,
+} from "./kit-evse-ems-nec625";
+export type {
+  ElectricalSelectiveCoordinationBlock,
+  ElectricalSelectiveCoordinationBlockSpec,
+  ElectricalSelectiveCoordinationSpec,
+  ElectricalSelectiveDeviceType,
+  ElectricalSelectiveSystemClass,
+} from "./kit-selective-coordination";
 export type {
   HydronicColdStartCheck,
   HydronicFreezeCheckStatus,

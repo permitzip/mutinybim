@@ -13,7 +13,7 @@ Run it: `npm run example -- plate-heat-exchanger-sizing`, or paste it to an assi
 ```ts
 /**
  * Plate-and-frame heat exchanger sizing (AHRI 400 / ASHRAE HVAC Systems &
- * Equipment Ch. 44 / ASHRAE 90.1 §6.5.1.2): sizes both a 500-ton waterside
+ * Equipment Ch. 44): sizes both a 500-ton waterside
  * economizer (HX-1, 2.0 °F close approach, open cooling tower condenser water
  * vs closed chilled water) and a 1,200 MBH glycol snowmelt isolation heat
  * exchanger (HX-2, 30% propylene glycol vs 180 °F HHW), records the thermal
@@ -28,7 +28,7 @@ import { defineScript, documents, mechanical, units, type PlateHeatExchangerSpec
 const economizerSpec: PlateHeatExchangerSpec = {
   application: "waterside_economizer",
   mark: "HX-1",
-  basis: "500-ton waterside economizer per ASHRAE 90.1 §6.5.1.2 (2.0 degF approach, synthetic)",
+  basis: "500-ton waterside economizer (2.0 degF cold-end approach, synthetic)",
   dutyTons: 500,
   hotFluid: "water",
   hotEnteringTemp: units.of("temperature", 56, "degF"),
@@ -83,7 +83,7 @@ export default defineScript({
     ctx.decisions.record({
       subject: { kind: "model" },
       key: "plate_hx_thermal_basis",
-      value: "AHRI 400 / ASHRAE 90.1 §6.5.1.2 (2.0 degF economizer approach, +10% surface margin, <= 25 ft head loss)",
+      value: "AHRI 400 / ASHRAE Ch. 44 (2.0 degF economizer cold-end approach, +10% surface margin, <= 25 ft head loss)",
       reasoning:
         "Selected single-pass counterflow chevron plate-and-frame heat exchangers with AHRI 400 fouling allowances (0.00025 open condenser, 0.00010 closed hydronic), ASHRAE Ch. 31 glycol property derating on HX-2, and auto-sized Sch 40 nozzles <= 15 fps.",
       publicNote: "Adopted AHRI 400 / ASHRAE Ch. 44 thermal and hydraulic sizing basis for HX-1 and HX-2.",
@@ -126,114 +126,134 @@ export default defineScript({
 });
 ```
 
-## Sanitary gravity sewer sizing and partial-flow hydraulics (Ten States / ASCE MOP 60)
+## NEC 700.32 / IEEE 242 OCPD selective coordination study
 
-Evaluates a compliant 8 in sanitary collector main (SS-1 at 0.45% slope, 120,000 gpd ADF + Harmon peaking) alongside a flat undersized 8 in reach (SS-2 at 0.20% slope, 90,000 gpd ADF + Harmon peaking) using `civil.gravitySewer`, records the Ten States / ASCE MOP 60 design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-502 via `civil.gravitySewerBlock` and `documents.placeCalcBlock`.
+Compares a compliant NEC 700.32 emergency Class J fuse pair (SC-EM-01: 400 A over 200 A at 35 kA, 2:1 ratio PASS) side-by-side against a non-compliant thermal-magnetic MCCB pair (SC-EM-02: 400 A over 100 A at 22 kA, instantaneous overlap FAIL) using `electrical.selectiveCoordination`, records the coordination basis in the Provenance Storybook, and places both live calculation blocks onto sheet E-711 via `electrical.selectiveCoordinationBlock` and `documents.placeCalcBlock`.
 
-Run it: `npm run example -- gravity-sewer-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/gravity-sewer-sizing.ts`](../../packages/bim-script/examples/gravity-sewer-sizing.ts).
+Run it: `npm run example -- selective-coordination-study`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/selective-coordination-study.ts`](../../packages/bim-script/examples/selective-coordination-study.ts).
 
 ```ts
 /**
- * Sanitary gravity sewer sizing (Ten States Standards Ch. 30 & ASCE MOP 60 /
- * WEF FD-5): evaluates a compliant 8 in collector main (SS-1 at 0.45% slope,
- * 120,000 gpd ADF + Harmon peaking -> PASS) alongside a flat undersized 8 in
- * reach (SS-2 at 0.20% slope, 90,000 gpd ADF + Harmon peaking -> FAIL), records
- * the sanitary sewer design basis in the Provenance Storybook, and places both
- * live calculation sheet blocks side-by-side onto civil sheet C-502 with
- * verified non-overlapping paper coordinates.
+ * NEC 2023 / IEEE Std 242 (Buff Book) OCPD Selective Coordination Study:
+ * compares a compliant NEC 700.32 emergency Class J fuse feeder pair
+ * (SC-EM-01: 400 A over 200 A at 35 kA, 2:1 ratio PASS) side-by-side against
+ * a non-compliant thermal-magnetic MCCB pair (SC-EM-02: 400 A over 100 A at
+ * 22 kA, instantaneous pickup overlap FAIL), records the protective-device
+ * coordination decision in the Provenance Storybook, and places both live
+ * calculation sheet blocks onto sheet E-711 with verified non-overlapping
+ * paper layout.
  *
- * Run: npm run example -- gravity-sewer-sizing
+ * Run: npm run example -- selective-coordination-study
  */
-import { defineScript, civil, documents, units, type CivilGravitySewerSpec } from "@permitzip/bim-script";
+import {
+  defineScript,
+  documents,
+  electrical,
+  units,
+  type ElectricalSelectiveCoordinationSpec,
+} from "@permitzip/bim-script";
 
-const ss1CollectorSpec: CivilGravitySewerSpec = {
-  pipeDiameter: units.in(8),
-  slopeFtPerFt: 0.0045,
-  averageDailyFlowGpd: 120000,
-  manningN: 0.013,
-  upstreamInvert: units.ft(104.26),
-  downstreamInvert: units.ft(103.0),
-  runLength: units.ft(280),
-  coverDepth: units.ft(4.5),
-  minCover: units.ft(3.0),
-  dropHeight: units.ft(0.2),
-  mark: "SS-1",
-  basis: "North Collector Main (MH-1 to MH-2, 8 in SDR-35 PVC, synthetic)",
+const compliantFuseSpec: ElectricalSelectiveCoordinationSpec = {
+  systemClass: "emergency_700",
+  availableFaultKa: 35,
+  systemVoltageV: 480,
+  upstreamDeviceType: "fuse_class_j",
+  upstreamRatingA: 400,
+  downstreamDeviceType: "fuse_class_j",
+  downstreamRatingA: 200,
+  upstreamMark: "ATS-EM1 / F-400",
+  downstreamMark: "EM-DP1 / F-200",
+  mark: "SC-EM-01",
+  basis: "NEC 700.32 Emergency Feeder - 2:1 Class J Current-Limiting Fuse Pair",
 };
 
-const ss2FlatReachSpec: CivilGravitySewerSpec = {
-  pipeDiameter: units.in(8),
-  slopeFtPerFt: 0.002,
-  averageDailyFlowGpd: 90000,
-  manningN: 0.013,
-  upstreamInvert: units.ft(100.64),
-  downstreamInvert: units.ft(100.0),
-  runLength: units.ft(320),
-  coverDepth: units.ft(2.5),
-  minCover: units.ft(3.0),
-  dropHeight: units.ft(2.4),
-  mark: "SS-2",
-  basis: "South Flat Undersized Reach (MH-3 to MH-4, requires upsizing/regrading, synthetic)",
+const overlappingMccbSpec: ElectricalSelectiveCoordinationSpec = {
+  systemClass: "emergency_700",
+  availableFaultKa: 22,
+  systemVoltageV: 480,
+  upstreamDeviceType: "mccb_thermal_magnetic",
+  upstreamRatingA: 400,
+  upstreamInstantaneousPickupMult: 10,
+  downstreamDeviceType: "mccb_thermal_magnetic",
+  downstreamRatingA: 100,
+  downstreamInstantaneousPickupMult: 8,
+  upstreamMark: "MDP-EM / CB-400",
+  downstreamMark: "EM-LP1 / CB-100",
+  mark: "SC-EM-02",
+  basis: "NEC 700.32 Existing Thermal-Magnetic MCCB Pair (Instantaneous Overlap Check)",
 };
 
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["sheet", "drawing_item"], calc: ["civil.gravity_sewer"] },
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["electrical.selective_coordination"] },
   parameters: {
-    sheet: { type: "text", default: "C-502", label: "Sheet number" },
+    sheet: { type: "text", default: "E-711", label: "Sheet number" },
   },
   notes: {
     publicNote:
-      "Evaluate sanitary gravity sewer reaches SS-1 (PASS) and SS-2 (FAIL) per Ten States Standards Ch. 30 and ASCE MOP 60 and place live calculation blocks on sheet C-502.",
+      "Evaluate NEC 700.32 emergency OCPD selective coordination for compliant Class J fuse pair (SC-EM-01) and non-compliant thermal-magnetic MCCB pair (SC-EM-02) and place live calculation blocks on sheet E-711.",
   },
   run(ctx, params) {
-    ctx.label("Create Ten States / ASCE MOP 60 sanitary gravity sewer calculation sheet");
+    ctx.label("Create NEC 700.32 / IEEE 242 selective coordination calculation sheet");
     ctx.note({
       publicNote:
-        "Verified 8 in collector main SS-1 (0.45% slope, PASS) and flat undersized reach SS-2 (0.20% slope, FAIL) per Ten States Standards Ch. 30 and ASCE MOP 60 on sheet C-502.",
+        "Evaluated SC-EM-01 (400 A / 200 A Class J fuses at 35 kA, PASS) and SC-EM-02 (400 A / 100 A thermal-magnetic MCCBs at 22 kA, FAIL) per NEC 2023 700.32 and IEEE Std 242 and placed live calculation blocks on sheet E-711.",
     });
 
-    const ss1Run = civil.gravitySewer(ctx, ss1CollectorSpec);
-    const ss2Run = civil.gravitySewer(ctx, ss2FlatReachSpec);
-    if (!ss1Run.ok) throw new Error(`SS-1 calc failed: ${ss1Run.reason}`);
-    if (!ss2Run.ok) throw new Error(`SS-2 calc failed: ${ss2Run.reason}`);
+    const passRun = electrical.selectiveCoordination(ctx, compliantFuseSpec);
+    const failRun = electrical.selectiveCoordination(ctx, overlappingMccbSpec);
+    if (!passRun.ok) throw new Error(`SC-EM-01 calc failed: ${passRun.reason}`);
+    if (!failRun.ok) throw new Error(`SC-EM-02 calc failed: ${failRun.reason}`);
 
     ctx.decisions.record({
       subject: { kind: "model" },
-      key: "sanitary_sewer_design_basis",
-      value: "Ten States Standards Ch. 30 & ASCE MOP 60 (n = 0.013, V >= 2.0 fps, tau >= 0.04 psf)",
+      key: "emergency_ocpd_selective_coordination_basis",
+      value: "NEC 2023 700.32 full-range (0.01 s) with 2:1 Class J fuses or UL 1066 ICCB LSIG",
       reasoning:
-        "Collector SS-1 passes minimum slope (0.45% >= 0.40%), partial-flow depth (d/D = 0.714 <= 0.75), self-cleansing velocity (2.61 fps), and tractive force (0.056 psf); flat reach SS-2 fails slope, velocity, capacity, tractive force, and cover while triggering a 2.4 ft drop manhole.",
-      publicNote: "Adopted Ten States Standards Ch. 30 and ASCE MOP 60 hydraulic sizing basis for sanitary reaches SS-1 and SS-2.",
-      decidedBy: "civil_engineer",
+        "SC-EM-01 (400 A / 200 A Class J fuse pair at 35 kA) achieves full-range selectivity via 2:1 current-limiting fuse ratio; SC-EM-02 (400 A / 100 A thermal-magnetic MCCBs at 22 kA) exhibits instantaneous magnetic trip overlap at 4.0 kA and requires conversion to Class J fuses or LSIG ICCB with short-time delay.",
+      publicNote:
+        "Adopted NEC 2023 700.32 full-range selective coordination basis for emergency distribution feeders.",
+      decidedBy: "electrical_engineer",
     });
 
-    const sheetNumber = String(params.sheet || "C-502");
+    const sheetNumber = String(params.sheet || "E-711");
     const sheet = documents.sheet(ctx, {
       number: sheetNumber,
-      name: "SANITARY GRAVITY SEWER SIZING (TEN STATES / ASCE MOP 60)",
-      discipline: "civil",
+      name: "SELECTIVE COORDINATION STUDY (NEC 700.32 / IEEE 242)",
+      discipline: "electrical",
     });
 
-    const ss1Block = civil.gravitySewerBlock(ss1CollectorSpec);
-    const ss2Block = civil.gravitySewerBlock(ss2FlatReachSpec);
+    const passBlock = electrical.selectiveCoordinationBlock(compliantFuseSpec);
+    const failBlock = electrical.selectiveCoordinationBlock(overlappingMccbSpec);
 
-    const ss1ItemId = documents.placeCalcBlock(ctx, sheet, ss1Block.template, { x: units.mm(25), y: units.mm(25) }, {
-      title: "SS-1 — 8 IN COLLECTOR MAIN (0.45% SLOPE, PASS)",
-      options: ss1Block.options,
-    });
-    const ss2ItemId = documents.placeCalcBlock(ctx, sheet, ss2Block.template, { x: units.mm(445), y: units.mm(25) }, {
-      title: "SS-2 — 8 IN FLAT UNDERSIZED REACH (0.20% SLOPE, FAIL)",
-      options: ss2Block.options,
-    });
+    const passItemId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      passBlock.template,
+      { x: units.mm(25), y: units.mm(25) },
+      {
+        title: "SC-EM-01 — CLASS J FUSE PAIR (400 A / 200 A, 35 kA) [PASS]",
+        options: passBlock.options,
+      },
+    );
+    const failItemId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      failBlock.template,
+      { x: units.mm(445), y: units.mm(25) },
+      {
+        title: "SC-EM-02 — THERMAL-MAG MCCB PAIR (400 A / 100 A, 22 kA) [FAIL]",
+        options: failBlock.options,
+      },
+    );
 
     const layout = documents.inspectSheetLayout(ctx, sheet);
-    ctx.report("Gravity sewer sizing", {
+    ctx.report("Selective coordination study", {
       sheetNumber,
-      ss1ItemId,
-      ss2ItemId,
-      ss1Values: Object.fromEntries(ss1Run.run.values.map((v) => [v.key, v.value])),
-      ss2Values: Object.fromEntries(ss2Run.run.values.map((v) => [v.key, v.value])),
+      passItemId,
+      failItemId,
+      passValues: Object.fromEntries(passRun.run.values.map((v) => [v.key, v.value])),
+      failValues: Object.fromEntries(failRun.run.values.map((v) => [v.key, v.value])),
       layout: {
         overlaps: layout.overlaps.length,
         outOfBounds: layout.outOfBounds.length,
@@ -354,6 +374,937 @@ export default defineScript({
       spw2ItemId,
       spw1Values: Object.fromEntries(spw1Run.run.values.map((v) => [v.key, v.value])),
       spw2Values: Object.fromEntries(spw2Run.run.values.map((v) => [v.key, v.value])),
+      layout: {
+        overlaps: layout.overlaps.length,
+        outOfBounds: layout.outOfBounds.length,
+        items: layout.items.length,
+      },
+    });
+  },
+});
+```
+
+## Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)
+
+Runs IEEE Std 1584-2018 arc-flash calculations (electrical.arcFlashIeee1584) for a 480 V LV MCC (VCB) and a 4.16 kV MV switchgear bus (HCB), checking both 100% nominal I_arc and reduced I_arc_min (VarCf), enclosure size correction factor (CF), arc-flash boundary at 1.2 cal/cm², and NFPA 70E-2024 incident-energy-based minimum arc ratings, and places live calculation blocks on sheet E-702 via electrical.arcFlashIeee1584Block.
+
+Run it: `npm run example -- arc-flash-ieee1584`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/arc-flash-ieee1584.ts`](../../packages/bim-script/examples/arc-flash-ieee1584.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 1584-2018 / NFPA 70E-2024 arc-flash incident energy, arcing current,
+ * reduced arcing current variation (VarCf), enclosure size correction factor
+ * (CF), arc-flash boundary (AFB), and minimum arc rating (`electrical.arc_flash_ieee1584`)
+ * via `electrical.arcFlashIeee1584` and `electrical.arcFlashIeee1584Block`,
+ * plus live calculation blocks placed on a new electrical sheet.
+ *
+ * Run it: `npm run example -- arc-flash-ieee1584`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-702", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 1584-2018 arc-flash hazard calculations on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate 480 V LV MCC (VCB) and 4.16 kV MV switchgear (HCB) arc-flash incident energy and boundaries per IEEE Std 1584-2018 / NFPA 70E-2024 via electrical.arcFlashIeee1584 and place live calculation blocks on a new sheet.",
+    });
+
+    const lvMccSpec = {
+      equipment_label: "MCC-1",
+      v_oc_kv: 0.48,
+      i_bf_ka: 22,
+      electrode_config: "VCB" as const,
+      gap_mm: 25,
+      working_distance_mm: 455,
+      enclosure_height_mm: 508,
+      enclosure_width_mm: 508,
+      enclosure_depth_mm: 508,
+      arc_duration_ms: 50,
+      reduced_arc_duration_ms: 80,
+    };
+
+    const mvSwgrSpec = {
+      equipment_label: "MV-SWGR-4.16kV",
+      v_oc_kv: 4.16,
+      i_bf_ka: 20,
+      electrode_config: "HCB" as const,
+      gap_mm: 104,
+      working_distance_mm: 910,
+      enclosure_height_mm: 914.4,
+      enclosure_width_mm: 914.4,
+      enclosure_depth_mm: 914.4,
+      arc_duration_ms: 200,
+      reduced_arc_duration_ms: 240,
+    };
+
+    const lvMcc = electrical.arcFlashIeee1584(ctx, lvMccSpec);
+    const mvSwgr = electrical.arcFlashIeee1584(ctx, mvSwgrSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.arc_flash_ieee1584")?.references.count ?? 0;
+
+    ctx.report("Arc-flash study summary (IEEE 1584-2018 / NFPA 70E-2024)", {
+      reference_cases: checked,
+      lv_mcc: {
+        equipment: lvMcc.detail.equipmentLabel,
+        i_arc_ka: Number(lvMcc.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(lvMcc.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(lvMcc.detail.enclosure.cf.toFixed(4)),
+        governing_case: lvMcc.governingCase,
+        incident_energy_cal_cm2: Number(lvMcc.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.ceil(lvMcc.afbMm),
+        minimum_arc_rating_cal_cm2: lvMcc.minimumArcRatingCalCm2,
+        rating_decision: lvMcc.ratingDecision,
+        project_limit_status: lvMcc.projectLimitStatus,
+      },
+      mv_switchgear: {
+        equipment: mvSwgr.detail.equipmentLabel,
+        i_arc_ka: Number(mvSwgr.detail.nominal.arcingCurrentKa.toFixed(3)),
+        i_arc_min_ka: Number(mvSwgr.detail.reduced.arcingCurrentKa.toFixed(3)),
+        enclosure_cf: Number(mvSwgr.detail.enclosure.cf.toFixed(4)),
+        governing_case: mvSwgr.governingCase,
+        incident_energy_cal_cm2: Number(mvSwgr.incidentEnergyCalCm2.toFixed(2)),
+        afb_mm: Math.ceil(mvSwgr.afbMm),
+        minimum_arc_rating_cal_cm2: mvSwgr.minimumArcRatingCalCm2,
+        rating_decision: mvSwgr.ratingDecision,
+        project_limit_status: mvSwgr.projectLimitStatus,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ARC-FLASH HAZARD ANALYSIS (IEEE 1584-2018)" });
+    const lvBlock = electrical.arcFlashIeee1584Block({ ...lvMccSpec, mark: "MCC-1 (480V VCB)" });
+    const mvBlock = electrical.arcFlashIeee1584Block({ ...mvSwgrSpec, mark: "MV-SWGR (4.16kV HCB)" });
+
+    documents.placeCalcBlock(ctx, sheet, lvBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: lvBlock.title,
+      options: lvBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, mvBlock.template, { x: units.mm(25), y: units.mm(235) }, {
+      title: mvBlock.title,
+      options: mvBlock.options,
+    });
+  },
+});
+```
+
+## IEEE 519-2022 harmonic distortion (THD / TDD) and IEEE C57.110 K-factor transformer derating
+
+Runs `electrical.harmonicDistortionCheck` (`electrical.harmonic_distortion_ieee519`) for IEEE Std 519-2022 Table 1 voltage THD, Table 2 current TDD and odd/even harmonic limits (25% even rule), IEEE C57.110-2018 transformer K-factor, F_HL, eddy-current derating, and 3-phase 4-wire wye triplen neutral oversizing, then places the live calculation block via `electrical.harmonicDistortionBlock` onto sheet E-703.
+
+Run it: `npm run example -- harmonic-distortion-ieee519`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/harmonic-distortion-ieee519.ts`](../../packages/bim-script/examples/harmonic-distortion-ieee519.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 519-2022 harmonic distortion (Table 1 voltage THD, Table 2 current
+ * TDD and odd/even harmonic limits across I_SC/I_L tiers) and IEEE C57.110-2018
+ * transformer K-factor, F_HL derating, and 3-phase 4-wire wye triplen neutral
+ * current (`electrical.harmonic_distortion_ieee519`) via
+ * `electrical.harmonicDistortionCheck` and `electrical.harmonicDistortionBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Representative presets (6-pulse / 12-pulse / 18-pulse VFD, SMPS data center)
+ * are illustrative engineering baselines; verify against manufacturer harmonic
+ * data or field measurements before permit issue.
+ *
+ * Run it: `npm run example -- harmonic-distortion-ieee519`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-703", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("IEEE 519-2022 harmonic distortion & K-factor derating on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run IEEE 519-2022 Table 1/2 voltage THD and current TDD checks plus IEEE C57.110-2018 K-factor transformer derating via electrical.harmonicDistortionCheck on synthetic PCC inputs, compare 6-pulse vs 18-pulse VFD and SMPS triplen neutral oversizing, and place the live calculation block on a new sheet.",
+    });
+
+    const vfd18Inputs = {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 400,
+      short_circuit_current_a: 24000,
+      system_type: "3ph_4w_wye" as const,
+      load_preset: "vfd_18_pulse" as const,
+      voltage_harmonics: [
+        { order: 17, pct_of_fundamental: 0.8 },
+        { order: 19, pct_of_fundamental: 0.6 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 500,
+    };
+
+    const passing = electrical.harmonicDistortionCheck(ctx, vfd18Inputs);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.harmonic_distortion_ieee519")?.references.count ?? 0;
+
+    ctx.report("18-pulse VFD PCC study (IEEE 519-2022 / C57.110-2018)", {
+      status: passing.status,
+      governing_limit: passing.governingLimit,
+      isc_il_ratio: passing.detail.iscIlRatio,
+      tdd_pct: passing.detail.tddPct,
+      tdd_limit_pct: passing.detail.currentTier.tddLimitPct,
+      thd_v_pct: passing.detail.thdVPct,
+      k_factor: passing.detail.kFactor,
+      f_hl: passing.detail.harmonicLossFactorFhl,
+      recommended_k_rating: passing.detail.recommendedKRating,
+      i_max_pu: passing.detail.iMaxPu,
+      derated_kva: passing.detail.transformerDeratedKva,
+      reference_cases: checked,
+    });
+
+    const vfd6 = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 480,
+      max_demand_load_current_a: 500,
+      short_circuit_current_a: 7500,
+      system_type: "3ph_4w_wye",
+      load_preset: "vfd_6_pulse",
+      voltage_harmonics: [
+        { order: 5, pct_of_fundamental: 3.2 },
+        { order: 7, pct_of_fundamental: 2.1 },
+      ],
+      eddy_current_loss_factor: 0.15,
+      transformer_kva: 750,
+    });
+
+    const smps = electrical.harmonicDistortionCheck(ctx, {
+      bus_voltage_v: 208,
+      max_demand_load_current_a: 200,
+      fundamental_current_a: 150,
+      short_circuit_current_a: 12000,
+      system_type: "3ph_4w_wye",
+      current_harmonics: [
+        { order: 2, amps: 6 },
+        { order: 3, amps: 90 },
+        { order: 5, amps: 60 },
+        { order: 9, amps: 15 },
+      ],
+      eddy_current_loss_factor: 0.1,
+    });
+
+    ctx.report("Nonlinear load comparison (6-pulse VFD vs SMPS triplen neutral)", {
+      vfd_6_pulse: {
+        status: vfd6.status,
+        tdd_pct: vfd6.detail.tddPct,
+        k_factor: vfd6.detail.kFactor,
+        k_rating: vfd6.detail.recommendedKRating,
+        derated_kva: vfd6.detail.transformerDeratedKva,
+        governing_limit: vfd6.governingLimit,
+      },
+      smps_triplen_neutral: {
+        status: smps.status,
+        tdd_pct: smps.detail.tddPct,
+        thd_i_pct: smps.detail.thdIPct,
+        triplen_neutral_a: smps.detail.triplenNeutralCurrentA,
+        neutral_to_phase_pct: smps.detail.neutralToPhasePct,
+        neutral_oversizing_required: smps.detail.neutralOversizingRequired,
+        failing_orders: smps.detail.failingCurrentHarmonicOrders,
+      },
+    });
+
+    // Place the live calculation sheet block via electrical.harmonicDistortionBlock + documents.placeCalcBlock.
+    const block = electrical.harmonicDistortionBlock({ ...vfd18Inputs, mark: "MDP-1 18-Pulse VFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HARMONIC DISTORTION & K-FACTOR (SYNTHETIC)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+## Commercial solar PV array string sizing, DC/AC circuits and 120% busbar check (NEC 690 / 705)
+
+Sizes a synthetic 57.6 kW DC / 50 kW AC 480 V 3-phase rooftop solar PV array with `electrical.solarPvSizing` under NEC 2023 Articles 690 & 705 (cold Voc ceiling, hot/cold MPPT window, DC/AC ratio, string and combined DC OCPD, AC output circuit, and 120% opposite-end panelboard busbar check) and places the live calculation block via `electrical.solarPvSizingBlock` + `documents.placeCalcBlock` on sheet E-704.
+
+Run it: `npm run example -- solar-pv-nec690`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/solar-pv-nec690.ts`](../../packages/bim-script/examples/solar-pv-nec690.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Commercial rooftop solar PV array string sizing, DC/AC circuit sizing, and
+ * 120% panelboard busbar interconnection check per NEC 2023 Articles 690 & 705
+ * (`electrical.solar_pv_nec690`), placed as a live calculation sheet block on
+ * a new sheet (`E-704` by default).
+ *
+ * All module STC values, temperature coefficients, inverter limits, and panel
+ * ratings are synthetic commercial design parameters. Verify equipment nameplates
+ * and local site temperatures before permit issue.
+ *
+ * Run it: `npm run example -- solar-pv-nec690`
+ */
+import { defineScript, documents, electrical, units, type SolarPvSizingSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "E-704", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Commercial solar PV sizing (NEC 690 / 705) on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate a synthetic 57.6 kW DC / 50 kW AC 480 V 3-phase rooftop solar PV array under NEC 2023 Articles 690 & 705 and place the live calculation block on a new sheet.",
+    });
+
+    const spec: SolarPvSizingSpec = {
+      mark: "PV-1",
+      module_pmax_w: 450,
+      module_voc_v: 49.5,
+      module_vmp_v: 41.5,
+      module_isc_a: 11.4,
+      module_imp_a: 10.85,
+      voc_temp_coeff_pct_per_c: -0.27,
+      vmp_temp_coeff_pct_per_c: -0.35,
+      module_max_series_fuse_a: 20,
+      min_ambient_temp_c: -10,
+      max_ambient_temp_c: 38,
+      cell_temp_rise_c: 30,
+      inverter_max_dc_v: 1000,
+      mppt_min_v: 250,
+      mppt_max_v: 850,
+      inverter_ac_kw: 50,
+      inverter_ac_voltage_v: 480,
+      inverter_phases: 3,
+      inverter_count: 1,
+      modules_per_string: 16,
+      parallel_strings_per_inverter: 8,
+      panel_busbar_rating_a: 400,
+      main_breaker_rating_a: 400,
+      interconnection_method: "120_pct_opposite_end",
+    };
+
+    const res = electrical.solarPvSizing(ctx, spec);
+    const d = res.detail;
+    const referenceCount = ctx.calcs().find((c) => c.id === "electrical.solar_pv_nec690")?.references.count ?? 0;
+
+    ctx.report("Commercial Solar PV Sizing (NEC 690 / 705)", {
+      status: res.status,
+      stringWindow: {
+        modulesPerString: d.modulesPerString,
+        allowedRange: `${d.minModulesPerString}-${d.maxModulesPerString}`,
+        stringVocMaxV: d.stringVocMaxV,
+        inverterMaxDcV: d.inverterMaxDcV,
+        stringVmpHotV: d.stringVmpHotV,
+        mpptWindowV: `${d.mpptMinV}-${d.mpptMaxV}`,
+      },
+      arrayPower: {
+        totalModules: d.totalModules,
+        dcCapacityKw: d.dcCapacityKw,
+        acCapacityKw: d.acCapacityKw,
+        dcAcRatio: d.dcAcRatio,
+      },
+      circuits: {
+        stringOcpdA: d.stringOcpdA,
+        stringFusingRequired: d.stringFusingRequired,
+        combinedDcOcpdA: d.combinedDcOcpdA,
+        inverterAcOutputA: d.inverterAcOutputA,
+        pvAcOcpdA: d.pvAcOcpdA,
+      },
+      interconnection: {
+        method: d.interconnectionMethod,
+        status: d.interconnectionStatus,
+        busbarLimitA: d.busbarLimitA,
+        combinedOcpdA: d.combinedOcpdA,
+        maxPvBreakerA: d.maxPvBreakerA,
+        busbarUtilization: d.busbarUtilization,
+      },
+      referenceCases: referenceCount,
+    });
+
+    const block = electrical.solarPvSizingBlock(spec);
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet || "E-704",
+      name: "SOLAR PV SIZING & INTERCONNECTION (NEC 690 / 705)",
+      discipline: "electrical",
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "SOLAR PV SIZING & 120% BUSBAR CHECK (NEC 690/705)",
+      options: block.options,
+      textSize: units.mm(2.4),
+    });
+  },
+});
+```
+
+## IEEE Std 80-2013 substation & commercial grounding grid safety study
+
+Evaluates a synthetic 20 m x 15 m commercial unit-substation grounding mat with eight 3.0 m perimeter rods and crushed-rock surfacing via `electrical.groundGridIeee80`, and places a live `electrical.ground_grid_ieee80` calculation block onto sheet E-705 via `electrical.groundGridIeee80Block` and `documents.placeCalcBlock`.
+
+Run it: `npm run example -- ground-grid-ieee80`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ground-grid-ieee80.ts`](../../packages/bim-script/examples/ground-grid-ieee80.ts).
+
+```ts
+/**
+ * IEEE Std 80-2013 substation & commercial grounding grid safety study.
+ *
+ * Evaluates a synthetic 20 m x 15 m commercial unit-substation grounding mat
+ * with eight 3.0 m perimeter rods and 0.15 m crushed-rock surfacing via
+ * `electrical.groundGridIeee80`, and places a live `electrical.ground_grid_ieee80`
+ * calculation block onto sheet E-705 via `electrical.groundGridIeee80Block` and
+ * `documents.placeCalcBlock`.
+ *
+ * Synthetic demonstration inputs only; verify field soil resistivity (IEEE Std 81)
+ * and utility fault studies before issue.
+ *
+ * Run it: `npm run example -- ground-grid-ieee80`.
+ */
+import { defineScript, documents, electrical, units, type GroundGridIeee80Spec } from "@permitzip/bim-script";
+
+const GRID_SPEC: GroundGridIeee80Spec = {
+  mark: "SUB-MAT-1",
+  lx_m: 20,
+  ly_m: 15,
+  d_m: 2.5,
+  h_m: 0.6,
+  n_rods: 8,
+  lr_m: 3.0,
+  rho_ohm_m: 100,
+  rho_s_ohm_m: 3000,
+  hs_m: 0.15,
+  if_a: 2500,
+  sf: 0.7,
+  xr_ratio: 15,
+  freq_hz: 60,
+  tf_s: 0.5,
+  cp: 1.0,
+  body_weight: "50kg",
+  conductor_material: "copper_annealed",
+  cond_area_mm2: 107.2,
+  d_cond_mm: 13.4,
+  ta_c: 40,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "viewport"] },
+  parameters: {},
+  notes: { publicNote: "Place live IEEE Std 80-2013 grounding grid calculation block on sheet E-705." },
+  run(ctx) {
+    const check = electrical.groundGridIeee80(ctx, GRID_SPEC);
+    const d = check.detail;
+    ctx.report("IEEE Std 80-2013 grounding grid", {
+      mark: d.mark,
+      status: check.status,
+      rgOhm: Number(d.rgOhm.toFixed(4)),
+      gprV: Number(d.gprV.toFixed(1)),
+      emV: Number(d.emV.toFixed(1)),
+      etouchV: Number(d.etouchV.toFixed(1)),
+      touchUtilization: Number(d.touchUtilization.toFixed(3)),
+      esV: Number(d.esV.toFixed(1)),
+      estepV: Number(d.estepV.toFixed(1)),
+      stepUtilization: Number(d.stepUtilization.toFixed(3)),
+      amm2Min: Number(d.amm2Min.toFixed(2)),
+      condAreaMm2: d.condAreaMm2,
+      conductorOk: d.conductorOk,
+      advisories: d.advisories,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: "E-705",
+      name: "GROUNDING GRID CALCULATION (IEEE 80)",
+      discipline: "electrical",
+    });
+    const block = electrical.groundGridIeee80Block(GRID_SPEC);
+    const blockId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      {
+        title: "SUB-MAT-1 GROUNDING GRID SAFETY (IEEE STD 80-2013)",
+        caption: "Live IEEE 80-2013 Sverak Rg, GPR, mesh & step voltage check",
+        options: block.options,
+      },
+    );
+    ctx.report("Sheet block", { sheetNumber: "E-705", blockId, template: block.template });
+    ctx.label(`Place IEEE 80-2013 grounding grid calc block on E-705 (${check.status})`);
+  },
+});
+```
+
+## IEEE 485-2020 stationary battery bank and commercial UPS sizing
+
+Sizes a 125 V DC switchgear substation VLA flooded battery bank (3-period IEEE 485 duty cycle at 65 F) and a 150 kW AC data-center VRLA AGM UPS bank with IEEE 946 charger sizing and NEC 480 hydrogen ventilation advisory via `electrical.batteryUpsIeee485`, then places both live `electrical.battery_ups_ieee485` calculation blocks on sheet E-706 via `electrical.batteryUpsIeee485Block`.
+
+Run it: `npm run example -- battery-ups-ieee485`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/battery-ups-ieee485.ts`](../../packages/bim-script/examples/battery-ups-ieee485.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with: npm run example -- battery-ups-ieee485
+ * Sizes a 125 V DC substation VLA flooded battery bank (3-period IEEE 485 duty
+ * cycle) and a 150 kW AC data-center VRLA AGM UPS battery bank, then places
+ * both live IEEE 485-2020 calculation blocks on sheet E-706.
+ */
+import { defineScript, documents, electrical, units, type BatteryUpsIeee485Spec } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+const SUBSTATION_BANK: BatteryUpsIeee485Spec = {
+  mark: "BATT-SUB-125",
+  mode: "dc_stationary",
+  chemistry: "vla_flooded",
+  nominal_v: 125,
+  min_system_v: 105,
+  max_system_v: 140,
+  periods: [
+    { duration_min: 1, load_a: 120 },
+    { duration_min: 59, load_a: 30 },
+    { duration_min: 120, load_a: 15 },
+  ],
+  ambient_temp_f: 65,
+  design_margin: 1.1,
+  aging_factor: 1.25,
+  recharge_hours: 8,
+  continuous_dc_load_a: 15,
+  parallel_strings: 1,
+  provided_ah_per_string: 125,
+};
+
+const UPS_BANK: BatteryUpsIeee485Spec = {
+  mark: "UPS-DC-150",
+  mode: "ac_ups",
+  chemistry: "vlra_agm",
+  ups_load_kw: 150,
+  ups_load_pf: 0.9,
+  inverter_efficiency: 0.94,
+  dc_bus_v: 480,
+  max_system_v: 540,
+  float_v_per_cell: 2.25,
+  runtime_min: 15,
+  ambient_temp_f: 77,
+  design_margin: 1.1,
+  aging_factor: 1.25,
+  recharge_hours: 8,
+  parallel_strings: 2,
+  provided_ah_per_string: 150,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["electrical.battery_ups_ieee485"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the calculation sheet", default: "E-706", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size 125 V DC substation VLA flooded battery bank and 150 kW AC data-center VRLA AGM UPS bank per IEEE Std 485-2020 and IEEE Std 946, and place live calculation blocks on sheet E-706.",
+    });
+    const subCheck = electrical.batteryUpsIeee485(ctx, SUBSTATION_BANK);
+    const upsCheck = electrical.batteryUpsIeee485(ctx, UPS_BANK);
+
+    ctx.report("125 V DC Substation Bank (IEEE 485)", {
+      status: subCheck.status,
+      cells: subCheck.detail.nCellsSelected,
+      governingSection: subCheck.detail.governingSection,
+      ahRequired: Number(subCheck.detail.ahRequired.toFixed(2)),
+      recommendedAhPerString: subCheck.detail.recommendedAhPerString,
+      chargerStandardA: subCheck.detail.chargerStandardA,
+      qVentCfm: Number(subCheck.detail.qVentCfm.toFixed(2)),
+    });
+    ctx.report("150 kW AC UPS Bank (IEEE 485 / IEEE 946)", {
+      status: upsCheck.status,
+      cells: upsCheck.detail.nCellsSelected,
+      iDcA: Number(upsCheck.detail.iDcA.toFixed(2)),
+      ahRequired: Number(upsCheck.detail.ahRequired.toFixed(2)),
+      ahPerStringRequired: Number(upsCheck.detail.ahPerStringRequired.toFixed(2)),
+      recommendedAhPerString: upsCheck.detail.recommendedAhPerString,
+      chargerStandardA: upsCheck.detail.chargerStandardA,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BATTERY BANK & UPS SIZING (IEEE 485)" });
+    const subBlock = electrical.batteryUpsIeee485Block(SUBSTATION_BANK);
+    const upsBlock = electrical.batteryUpsIeee485Block(UPS_BANK);
+
+    documents.placeCalcBlock(ctx, sheet, subBlock.template, { x: mm(25), y: mm(25) }, {
+      title: "BATT-SUB-125: 125 V DC SUBSTATION BATTERY BANK (IEEE 485-2020)",
+      options: subBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, upsBlock.template, { x: mm(440), y: mm(25) }, {
+      title: "UPS-DC-150: 150 kW AC UPS BATTERY BANK & CHARGER (IEEE 485 / 946)",
+      options: upsBlock.options,
+    });
+
+    ctx.label(`Placed IEEE 485-2020 battery & UPS calculation blocks on ${params.sheet}`);
+  },
+});
+```
+
+## Power factor correction capacitor bank sizing and harmonic resonance screening
+
+Sizes three-phase shunt capacitor banks per IEEE Std 1036-2020 and NEC 2023 Article 460 (`electrical.powerFactorCapacitor`), screens parallel harmonic resonance on both a 480 V commercial bus and a 35% nonlinear VFD bus with a 7% series detuning reactor, and places both live calculation blocks on sheet E-708.
+
+Run it: `npm run example -- power-factor-capacitor`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/power-factor-capacitor.ts`](../../packages/bim-script/examples/power-factor-capacitor.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Power factor correction shunt capacitor bank sizing, parallel harmonic
+ * resonance screening, series detuning reactor selection, and NEC 2023
+ * Article 460 conductor/OCPD/disconnect sizing (`electrical.power_factor_capacitor`)
+ * placed as live calculation blocks on sheet E-708.
+ *
+ * Compares two 480 V three-phase buses:
+ * 1. Linear commercial main bus (600 kW, 0.78 -> 0.95 PF, 1500 kVA 5.75% Z tx)
+ *    -> auto-sized 300 kvar standard bank (PASS).
+ * 2. Industrial VFD bus with 35% nonlinear load (800 kW, 0.80 -> 0.95 PF,
+ *    2000 kVA 5.75% Z tx): un-detuned bank fails harmonic resonance screening,
+ *    while a 7% series detuning reactor (h_t = 3.78, 525 V capacitor cans)
+ *    mitigates the resonance hazard (PASS).
+ *
+ * Run it: `npm run example -- power-factor-capacitor`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.power_factor_capacitor"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new electrical sheet", default: "E-708", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Power factor capacitor bank sizing & harmonic screening on " + params.sheet);
+    ctx.note({
+      publicNote:
+        "Run IEEE Std 1036-2020 & NEC 2023 Article 460 shunt capacitor bank sizing and harmonic resonance screening for a commercial 480 V bus and a 35% nonlinear VFD bus, and place both live calculation blocks on sheet " +
+        params.sheet +
+        ".",
+    });
+
+    const commercialSpec = {
+      mark: "CAP-MDP-1",
+      basis: "Commercial 480 V main bus metered demand (synthetic example)",
+      realPowerKw: 600,
+      existingPf: 0.78,
+      targetPf: 0.95,
+      systemVoltageV: 480,
+      frequencyHz: 60 as const,
+      transformerKva: 1500,
+      transformerZPct: 5.75,
+      nonlinearLoadPct: 0,
+      detuningReactorPct: 0,
+    };
+
+    const vfdRawSpec = {
+      mark: "CAP-VFD-RAW",
+      basis: "Industrial 480 V VFD bus without detuning reactor (synthetic example)",
+      realPowerKw: 800,
+      existingPf: 0.8,
+      targetPf: 0.95,
+      systemVoltageV: 480,
+      frequencyHz: 60 as const,
+      transformerKva: 2000,
+      transformerZPct: 5.75,
+      nonlinearLoadPct: 35,
+      detuningReactorPct: 0,
+    };
+
+    const vfdDetunedSpec = {
+      ...vfdRawSpec,
+      mark: "CAP-VFD-7PCT",
+      basis: "Industrial 480 V VFD bus with 7% detuning reactor below 5th harmonic (synthetic example)",
+      detuningReactorPct: 7,
+    };
+
+    const commercial = electrical.powerFactorCapacitor(ctx, commercialSpec);
+    const vfdRaw = electrical.powerFactorCapacitor(ctx, vfdRawSpec);
+    const vfdDetuned = electrical.powerFactorCapacitor(ctx, vfdDetunedSpec);
+
+    ctx.report("Commercial 480 V linear bus (CAP-MDP-1)", {
+      status: commercial.status,
+      requiredKvar: commercial.detail.requiredKvar,
+      selectedKvar: commercial.detail.selectedKvar,
+      actualPf: commercial.detail.actualPf,
+      releasedCapacityKva: commercial.detail.releasedCapacityKva,
+      feederLossReductionPct: commercial.detail.feederLossReductionPct,
+      parallelResonanceOrder: commercial.detail.parallelResonanceOrder,
+      standardOcpdA: commercial.detail.standardOcpdA,
+      standardDisconnectA: commercial.detail.standardDisconnectA,
+    });
+
+    ctx.report("Industrial 480 V VFD bus comparison", {
+      undeterminedStatus: vfdRaw.status,
+      undeterminedDetuningRequired: vfdRaw.detail.detuningRequired,
+      detunedStatus: vfdDetuned.status,
+      selectedKvar: vfdDetuned.detail.selectedKvar,
+      seriesTunedOrder: vfdDetuned.detail.seriesTunedOrder,
+      capacitorVoltageV: vfdDetuned.detail.capacitorVoltageV,
+      recommendedCapVoltageV: vfdDetuned.detail.recommendedCapVoltageV,
+      installedCanKvar: vfdDetuned.detail.installedCanKvar,
+      standardOcpdA: vfdDetuned.detail.standardOcpdA,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "POWER FACTOR CAPACITOR BANK & HARMONIC SCREENING",
+      discipline: "electrical",
+    });
+
+    const commercialBlock = electrical.powerFactorCapacitorBlock(commercialSpec);
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      commercialBlock.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { title: "CAP-MDP-1: COMMERCIAL 480 V LINEAR BUS (IEEE 1036 / NEC 460)", options: commercialBlock.options },
+    );
+
+    const vfdDetunedBlock = electrical.powerFactorCapacitorBlock(vfdDetunedSpec);
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      vfdDetunedBlock.template,
+      { x: units.mm(430), y: units.mm(25) },
+      { title: "CAP-VFD-7PCT: 480 V VFD BUS WITH 7% DETUNING REACTOR", options: vfdDetunedBlock.options },
+    );
+  },
+});
+```
+
+## IEEE Std 399 motor starting voltage dip and reduced-voltage starter sizing
+
+Runs IEEE Std 399 (Brown Book) and NEC Table 430.7(B) / NEMA MG 1 motor starting voltage dip studies for a 75 HP chiller pump (DOL on a 1500 kVA transformer) and a 250 HP compressor (DOL failure vs 65% autotransformer compliance on a 1000 kVA transformer with 15 MVA utility source and 300 ft feeder), placing two live `electrical.motor_starting_vd` calculation blocks on sheet E-709.
+
+Run it: `npm run example -- motor-starting-voltage-dip`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/motor-starting-voltage-dip.ts`](../../packages/bim-script/examples/motor-starting-voltage-dip.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IEEE Std 399 (Brown Book) & NEC Table 430.7(B) / NEMA MG 1 motor starting
+ * voltage dip, locked-rotor inrush, and reduced-voltage starter sizing study.
+ *
+ * Evaluates a 75 HP chiller pump (DOL on a 1500 kVA transformer) and a 250 HP
+ * chiller compressor (DOL failure vs 65% autotransformer compliance on a
+ * 1000 kVA transformer with 15 MVA utility source and 300 ft feeder), and
+ * places two live `electrical.motor_starting_vd` calculation blocks side by
+ * side on sheet E-709.
+ *
+ * Run with: `npm run example -- motor-starting-voltage-dip`.
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  notes: {
+    publicNote:
+      "Run IEEE Std 399 motor starting voltage dip calculations for CHWP-1 (75 HP DOL) and CH-1 (250 HP DOL vs 65% autotransformer) and place live calc blocks on sheet E-709.",
+  },
+  run(ctx) {
+    ctx.note({
+      publicNote:
+        "IEEE Std 399 / NEC Table 430.7(B) motor starting voltage dip study placed on sheet E-709: CHWP-1 passes across-the-line (DOL); CH-1 fails DOL (15.16% bus dip, 79.44% terminal V) and passes with a 65% autotransformer starter (7.28% bus dip, 90.14% terminal V).",
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: "E-709",
+      name: "MOTOR STARTING VOLTAGE DIP",
+      discipline: "electrical",
+    });
+
+    const chwp1Block = electrical.motorStartingVdBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "CHWP-1",
+      textSize: units.mm(2.2),
+      inputs: {
+        motor_label: "CHWP-1 75 HP Chiller Pump",
+        motor_hp: 75,
+        system_voltage_v: 480,
+        nema_code_letter: "G",
+        starter_type: "dol",
+        transformer_kva: 1500,
+        transformer_z_pct: 5.75,
+        transformer_xr_ratio: 6.0,
+        feeder_length_ft: 120,
+        feeder_r_ohm_per_kft: 0.1,
+        feeder_x_ohm_per_kft: 0.054,
+        parallel_sets: 1,
+      },
+    });
+
+    const ch1Dol = electrical.motorStartingVd(ctx, {
+      motor_label: "CH-1 250 HP Compressor (DOL Check)",
+      motor_hp: 250,
+      system_voltage_v: 480,
+      nema_code_letter: "G",
+      starter_type: "dol",
+      transformer_kva: 1000,
+      transformer_z_pct: 5.75,
+      transformer_xr_ratio: 6.0,
+      utility_fault_mva: 15,
+      utility_xr_ratio: 15.0,
+      feeder_length_ft: 300,
+      feeder_r_ohm_per_kft: 0.054,
+      feeder_x_ohm_per_kft: 0.052,
+      parallel_sets: 2,
+    });
+
+    const ch1AutoBlock = electrical.motorStartingVdBlock(ctx, {
+      sheet,
+      at: { x: units.mm(425), y: units.mm(25) },
+      mark: "CH-1",
+      textSize: units.mm(2.2),
+      inputs: {
+        motor_label: "CH-1 250 HP Compressor (65% Autotransformer)",
+        motor_hp: 250,
+        system_voltage_v: 480,
+        nema_code_letter: "G",
+        starter_type: "autotransformer_65",
+        transformer_kva: 1000,
+        transformer_z_pct: 5.75,
+        transformer_xr_ratio: 6.0,
+        utility_fault_mva: 15,
+        utility_xr_ratio: 15.0,
+        feeder_length_ft: 300,
+        feeder_r_ohm_per_kft: 0.054,
+        feeder_x_ohm_per_kft: 0.052,
+        parallel_sets: 2,
+      },
+    });
+
+    ctx.report("Motor starting voltage dip study", {
+      sheet: "E-709",
+      chwp1Dol: {
+        status: chwp1Block.result.status,
+        busVoltageDipPct: chwp1Block.result.busVoltageDipPct,
+        terminalVoltagePct: chwp1Block.result.terminalVoltagePct,
+        effectiveTorqueRatio: chwp1Block.result.effectiveTorqueRatio,
+      },
+      ch1Dol: {
+        status: ch1Dol.status,
+        busVoltageDipPct: ch1Dol.busVoltageDipPct,
+        terminalVoltagePct: ch1Dol.terminalVoltagePct,
+        recommendedStarter: ch1Dol.recommendedStarter,
+      },
+      ch1Autotransformer65: {
+        status: ch1AutoBlock.result.status,
+        busVoltageDipPct: ch1AutoBlock.result.busVoltageDipPct,
+        terminalVoltagePct: ch1AutoBlock.result.terminalVoltagePct,
+        effectiveTorqueRatio: ch1AutoBlock.result.effectiveTorqueRatio,
+      },
+    });
+
+    ctx.label("Place IEEE Std 399 motor starting voltage dip blocks on sheet E-709");
+  },
+});
+```
+
+## Sanitary gravity sewer sizing and partial-flow hydraulics (Ten States / ASCE MOP 60)
+
+Evaluates a compliant 8 in sanitary collector main (SS-1 at 0.45% slope, 120,000 gpd ADF + Harmon peaking) alongside a flat undersized 8 in reach (SS-2 at 0.20% slope, 90,000 gpd ADF + Harmon peaking) using `civil.gravitySewer`, records the Ten States / ASCE MOP 60 design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-502 via `civil.gravitySewerBlock` and `documents.placeCalcBlock`.
+
+Run it: `npm run example -- gravity-sewer-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/gravity-sewer-sizing.ts`](../../packages/bim-script/examples/gravity-sewer-sizing.ts).
+
+```ts
+/**
+ * Sanitary gravity sewer sizing (Ten States Standards Ch. 30 & ASCE MOP 60 /
+ * WEF FD-5): evaluates a compliant 8 in collector main (SS-1 at 0.45% slope,
+ * 120,000 gpd ADF + Harmon peaking -> PASS) alongside a flat undersized 8 in
+ * reach (SS-2 at 0.20% slope, 90,000 gpd ADF + Harmon peaking -> FAIL), records
+ * the sanitary sewer design basis in the Provenance Storybook, and places both
+ * live calculation sheet blocks side-by-side onto civil sheet C-502 with
+ * verified non-overlapping paper coordinates.
+ *
+ * Run: npm run example -- gravity-sewer-sizing
+ */
+import { defineScript, civil, documents, units, type CivilGravitySewerSpec } from "@permitzip/bim-script";
+
+const ss1CollectorSpec: CivilGravitySewerSpec = {
+  pipeDiameter: units.in(8),
+  slopeFtPerFt: 0.0045,
+  averageDailyFlowGpd: 120000,
+  manningN: 0.013,
+  upstreamInvert: units.ft(104.26),
+  downstreamInvert: units.ft(103.0),
+  runLength: units.ft(280),
+  coverDepth: units.ft(4.5),
+  minCover: units.ft(3.0),
+  dropHeight: units.ft(0.2),
+  mark: "SS-1",
+  basis: "North Collector Main (MH-1 to MH-2, 8 in SDR-35 PVC, synthetic)",
+};
+
+const ss2FlatReachSpec: CivilGravitySewerSpec = {
+  pipeDiameter: units.in(8),
+  slopeFtPerFt: 0.002,
+  averageDailyFlowGpd: 90000,
+  manningN: 0.013,
+  upstreamInvert: units.ft(100.64),
+  downstreamInvert: units.ft(100.0),
+  runLength: units.ft(320),
+  coverDepth: units.ft(2.5),
+  minCover: units.ft(3.0),
+  dropHeight: units.ft(2.4),
+  mark: "SS-2",
+  basis: "South Flat Undersized Reach (MH-3 to MH-4, requires upsizing/regrading, synthetic)",
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["civil.gravity_sewer"] },
+  parameters: {
+    sheet: { type: "text", default: "C-502", label: "Sheet number" },
+  },
+  notes: {
+    publicNote:
+      "Evaluate sanitary gravity sewer reaches SS-1 (PASS) and SS-2 (FAIL) per Ten States Standards Ch. 30 and ASCE MOP 60 and place live calculation blocks on sheet C-502.",
+  },
+  run(ctx, params) {
+    ctx.label("Create Ten States / ASCE MOP 60 sanitary gravity sewer calculation sheet");
+    ctx.note({
+      publicNote:
+        "Verified 8 in collector main SS-1 (0.45% slope, PASS) and flat undersized reach SS-2 (0.20% slope, FAIL) per Ten States Standards Ch. 30 and ASCE MOP 60 on sheet C-502.",
+    });
+
+    const ss1Run = civil.gravitySewer(ctx, ss1CollectorSpec);
+    const ss2Run = civil.gravitySewer(ctx, ss2FlatReachSpec);
+    if (!ss1Run.ok) throw new Error(`SS-1 calc failed: ${ss1Run.reason}`);
+    if (!ss2Run.ok) throw new Error(`SS-2 calc failed: ${ss2Run.reason}`);
+
+    ctx.decisions.record({
+      subject: { kind: "model" },
+      key: "sanitary_sewer_design_basis",
+      value: "Ten States Standards Ch. 30 & ASCE MOP 60 (n = 0.013, V >= 2.0 fps, tau >= 0.04 psf)",
+      reasoning:
+        "Collector SS-1 passes minimum slope (0.45% >= 0.40%), partial-flow depth (d/D = 0.714 <= 0.75), self-cleansing velocity (2.61 fps), and tractive force (0.056 psf); flat reach SS-2 fails slope, velocity, capacity, tractive force, and cover while triggering a 2.4 ft drop manhole.",
+      publicNote: "Adopted Ten States Standards Ch. 30 and ASCE MOP 60 hydraulic sizing basis for sanitary reaches SS-1 and SS-2.",
+      decidedBy: "civil_engineer",
+    });
+
+    const sheetNumber = String(params.sheet || "C-502");
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "SANITARY GRAVITY SEWER SIZING (TEN STATES / ASCE MOP 60)",
+      discipline: "civil",
+    });
+
+    const ss1Block = civil.gravitySewerBlock(ss1CollectorSpec);
+    const ss2Block = civil.gravitySewerBlock(ss2FlatReachSpec);
+
+    const ss1ItemId = documents.placeCalcBlock(ctx, sheet, ss1Block.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: "SS-1 — 8 IN COLLECTOR MAIN (0.45% SLOPE, PASS)",
+      options: ss1Block.options,
+    });
+    const ss2ItemId = documents.placeCalcBlock(ctx, sheet, ss2Block.template, { x: units.mm(445), y: units.mm(25) }, {
+      title: "SS-2 — 8 IN FLAT UNDERSIZED REACH (0.20% SLOPE, FAIL)",
+      options: ss2Block.options,
+    });
+
+    const layout = documents.inspectSheetLayout(ctx, sheet);
+    ctx.report("Gravity sewer sizing", {
+      sheetNumber,
+      ss1ItemId,
+      ss2ItemId,
+      ss1Values: Object.fromEntries(ss1Run.run.values.map((v) => [v.key, v.value])),
+      ss2Values: Object.fromEntries(ss2Run.run.values.map((v) => [v.key, v.value])),
       layout: {
         overlaps: layout.overlaps.length,
         outOfBounds: layout.outOfBounds.length,
@@ -1953,6 +2904,229 @@ export default defineScript({
       ],
     });
     ctx.label("Configure 400/230 V supply and circuit 230 V 1P + 400 V 3P loads");
+  },
+});
+```
+
+## NFPA 780-2023 lightning risk assessment and Chapter 4 LPS sizing
+
+Evaluates NFPA 780-2023 Annex L equivalent collection area Ae, annual strike frequency Nd, tolerable frequency Nc, and risk ratio Nd/Nc alongside Chapter 4 Class I/II protection class, rolling-sphere radius and sag, air terminal spacing, down-conductor count, main conductor circular mils, and SPD/bonding advisories, placing the live calculation block on sheet E-707.
+
+Run it: `npm run example -- lightning-nfpa780`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/lightning-nfpa780.ts`](../../packages/bim-script/examples/lightning-nfpa780.ts).
+
+```ts
+/**
+ * NFPA 780-2023 Annex L Lightning Risk Assessment & Chapter 4 LPS Sizing.
+ *
+ * Evaluates equivalent collection area Ae, annual strike frequency Nd,
+ * tolerable frequency Nc, risk ratio Nd/Nc, Chapter 4 protection class
+ * (Class I <= 75 ft vs Class II > 75 ft), rolling-sphere radius and sag,
+ * air terminal spacing, perimeter down-conductor count, main conductor size,
+ * and SPD/bonding advisories. Places a live calculation sheet block on E-707.
+ *
+ * Run it: `npm run example -- lightning-nfpa780`.
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["electrical.lightning_nfpa780"] },
+  parameters: {},
+  notes: { publicNote: "Evaluated NFPA 780-2023 Annex L lightning risk assessment & Chapter 4 Class I LPS sizing and placed live calculation block on sheet E-707." },
+  run(ctx) {
+    ctx.note({
+      publicNote:
+        "Evaluated NFPA 780-2023 Annex L lightning protection risk assessment (Ae, Nd, Nc) and Chapter 4 Class I LPS sizing for a synthetic healthcare pavilion, placing the live calculation sheet block on E-707.",
+    });
+
+    const spec = {
+      structureName: "Central Florida Healthcare Pavilion",
+      basis: "Synthetic NFPA 780-2023 Annex L + Ch. 4 Class I LPS example (Ng = 12 flashes/km2/yr)",
+      length: units.ft(200),
+      width: units.ft(120),
+      height: units.ft(40),
+      flashDensityNg: 12.0,
+      locationClass: "isolated" as const,
+      constructionClass: "reinforced_concrete" as const,
+      contentsClass: "high_value_combustible" as const,
+      occupancyClass: "difficult_to_evacuate" as const,
+      consequenceClass: "continuity_required" as const,
+      lpsProvided: true,
+      systemClass: "class_i" as const,
+      conductorMaterial: "copper" as const,
+      conductorSizeCmil: 65300,
+      downConductorsProvided: 8,
+      airTerminalHeight: units.in(12),
+      perimeterTerminalSpacing: units.ft(20),
+      midRoofTerminalSpacing: units.ft(45),
+      edgeSetback: units.ft(1.5),
+      spdProvided: true,
+      potentialEqualizationBonded: true,
+    };
+
+    const assessment = electrical.lightningNfpa780(ctx, spec);
+    if (!assessment.ok) throw new Error(assessment.reason);
+    const values = Object.fromEntries(assessment.run.values.map((v) => [v.key, v.value]));
+    ctx.report("NFPA 780-2023 Lightning Risk Assessment", values);
+
+    const sheet = documents.sheet(ctx, {
+      number: "E-707",
+      name: "Lightning Protection Risk Assessment (NFPA 780)",
+      discipline: "electrical",
+    });
+    const block = electrical.lightningNfpa780Block({ ...spec, mark: "PAVILION-1" });
+    const blockId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { options: block.options },
+    );
+
+    ctx.report("Sheet E-707 Block", { sheet, blockId, template: block.template });
+    ctx.label("Place NFPA 780-2023 lightning protection risk assessment block on E-707");
+  },
+});
+```
+
+## NEC 2023 Article 392 cable tray fill & NEMA VE 1 load class sheet
+
+Evaluates CT-1 (18 in x 4 in mixed power/control ladder tray under NEC Table 392.22(A) Col 2) and CT-2 (24 in x 4 in single-conductor feeder ladder tray under NEC Table 392.22(B) Col 2 with 0.95 solid unventilated cover derating), verifies NEMA VE 1 load classes at a 12 ft span, and places both live calculation blocks side-by-side on sheet E-710.
+
+Run it: `npm run example -- cable-tray-fill-nec392`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cable-tray-fill-nec392.ts`](../../packages/bim-script/examples/cable-tray-fill-nec392.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * NFPA 70 (NEC 2023) Article 392 cable tray fill, Table 392.22(A)/(B) sizing,
+ * §392.20 voltage separation barrier check, §392.80 ampacity adjustment, and
+ * NEMA VE 1 structural load class calculation via `electrical.cableTrayNec392`
+ * and `electrical.cableTrayNec392Block`.
+ *
+ * Places two side-by-side live calculation blocks on electrical sheet E-710:
+ * 1. CT-1 — Mixed Power/Control Ladder Tray (18 in x 4 in, Table 392.22(A) Col 2)
+ * 2. CT-2 — Feeder Single-Conductor Ladder Tray (24 in x 4 in, Table 392.22(B) Col 2,
+ *    solid unventilated cover > 6 ft applying 0.95 ampacity derating)
+ *
+ * Run it: `npm run example -- cable-tray-fill-nec392`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["electrical.cable_tray_nec392"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "E-710", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("NEC 2023 Article 392 cable tray fill & NEMA VE 1 load class sheet");
+    ctx.note({
+      publicNote:
+        "Size CT-1 (mixed multiconductor power/control ladder tray per NEC Table 392.22(A) Col 2) and CT-2 (single-conductor feeder ladder tray per NEC Table 392.22(B) Col 2 with 0.95 solid-cover ampacity derating), verify NEMA VE 1 working load classes at 12 ft support span, and place both live calculation blocks side-by-side on sheet E-710.",
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "CABLE TRAY FILL & NEMA VE 1 CALCULATIONS",
+      discipline: "electrical",
+    });
+
+    const ct1 = electrical.cableTrayNec392Block(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "CT-1",
+      title: "CT-1 MIXED POWER/CONTROL LADDER TRAY (NEC 392.22(A) COL 2)",
+      textSize: units.mm(2.2),
+      inputs: {
+        mark: "CT-1",
+        tray_type: "ladder",
+        tray_width_in: 18,
+        tray_depth_in: 4,
+        covered_unventilated: false,
+        future_spare_pct: 20,
+        support_span_ft: 12,
+        cables: [
+          {
+            label: "3/C 250 kcmil Cu Type TC-ER",
+            cable_category: "multiconductor_4_0_and_larger",
+            count: 4,
+            outer_diameter_in: 1.65,
+            weight_lb_per_ft: 2.95,
+            voltage_class: "power_600v",
+          },
+          {
+            label: "4/C #10 AWG Cu Type TC",
+            cable_category: "multiconductor_smaller_than_4_0",
+            count: 24,
+            outer_diameter_in: 0.56,
+            weight_lb_per_ft: 0.25,
+            voltage_class: "power_600v",
+          },
+        ],
+      },
+    });
+
+    const ct2 = electrical.cableTrayNec392Block(ctx, {
+      sheet,
+      at: { x: units.mm(430), y: units.mm(25) },
+      mark: "CT-2",
+      title: "CT-2 FEEDER SINGLE-CONDUCTOR LADDER TRAY (NEC 392.22(B) COL 2)",
+      textSize: units.mm(2.2),
+      inputs: {
+        mark: "CT-2",
+        tray_type: "ladder",
+        tray_width_in: 24,
+        tray_depth_in: 4,
+        covered_unventilated: true,
+        future_spare_pct: 20,
+        support_span_ft: 12,
+        cables: [
+          {
+            label: "1/C 1000 kcmil Cu XHHW-2",
+            cable_category: "single_conductor_1000_kcmil_and_larger",
+            count: 3,
+            outer_diameter_in: 1.38,
+            weight_lb_per_ft: 3.45,
+            voltage_class: "power_600v",
+          },
+          {
+            label: "1/C 500 kcmil Cu XHHW-2",
+            cable_category: "single_conductor_250_to_900_kcmil",
+            count: 12,
+            outer_diameter_in: 0.99,
+            weight_lb_per_ft: 1.75,
+            voltage_class: "power_600v",
+          },
+        ],
+      },
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "electrical.cable_tray_nec392")?.references.count ?? 0;
+
+    ctx.report("NEC 392 cable tray summary", {
+      sheet: params.sheet,
+      referenceCases: refCount,
+      ct1: {
+        itemId: ct1.itemId,
+        status: ct1.result.status,
+        fillPct: ct1.result.fillUtilizationPct,
+        sparePct: ct1.result.spareCapacityPct,
+        ampacityFactor: ct1.result.ampacityAdjustmentFactor,
+        weightLbPerFt: ct1.result.totalCableWeightLbPerFt,
+        nemaClass: ct1.result.requiredNemaLoadClass,
+        recommendedWidthIn: ct1.result.recommendedTrayWidthIn,
+      },
+      ct2: {
+        itemId: ct2.itemId,
+        status: ct2.result.status,
+        fillPct: ct2.result.fillUtilizationPct,
+        sparePct: ct2.result.spareCapacityPct,
+        ampacityFactor: ct2.result.ampacityAdjustmentFactor,
+        weightLbPerFt: ct2.result.totalCableWeightLbPerFt,
+        nemaClass: ct2.result.requiredNemaLoadClass,
+        recommendedWidthIn: ct2.result.recommendedTrayWidthIn,
+      },
+    });
   },
 });
 ```
@@ -27724,6 +28898,55 @@ export default defineScript({
 });
 ```
 
+## Move pipe codes off their pipes on a crowded plan
+
+Three water pipes 4 in. apart, one of them too short to print a code in its line. On one plan the codes move above and below the pipes, and the short pipe gets one beside it. A second plan of the same pipes keeps the usual codes. The report says whether each moved label prints.
+
+Run it: `npm run example -- pipe-label-off-line`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-label-off-line.ts`](../../packages/bim-script/examples/pipe-label-off-line.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- pipe-label-off-line
+ * Codes ("CW") print in their pipe's line. Where pipes run close together, move one off its line, above or below.
+ * It moves on that plan only, and `documents.resetRunLabel` puts it back.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { off: { type: "number", label: "Off the pipe, mm on paper", default: 5, min: 1, max: 30 } },
+  run(ctx, { off }) {
+    ctx.note({ publicNote: "Draw three close water pipes and move their codes off the lines on one of two plans." });
+    const level = building.level(ctx, { name: "Pipe label study", elevation: ft(470), buildingStory: false });
+    const p = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    const pipe = (id: string, kind: string, y: number, length: number) =>
+      routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), system: { id: `label-${id}`, kind, name: `${id.toUpperCase()} (label study)` }, height: ft(9), points: [p(0, y), p(length, y)] }).segment(1);
+    const cold = pipe("cw", "domestic_cold_water", 0, 12);
+    const hot = pipe("hw", "domestic_hot_water", 0.33, 12);
+    const back = pipe("hwr", "domestic_hot_water_return", 0.66, 2);
+
+    const crop = { from: p(-2, -4), to: p(14, 5) };
+    const plan = documents.planView(ctx, { level, name: "Labels moved off the pipes", scale: 48, discipline: "plumbing" });
+    const usual = documents.planView(ctx, { level, name: "Labels as they print", scale: 48, discipline: "plumbing" });
+    for (const view of [plan, usual]) documents.setCrop(ctx, view, crop);
+
+    // Below the cold pipe and above the hot one. `code` slides one along its pipe as well.
+    documents.moveRunLabel(ctx, { view: plan, run: cold, aside: mm(-off) });
+    documents.moveRunLabel(ctx, { view: plan, run: hot, aside: mm(off), code: mm(8) });
+    // Too short for a code in its line, so it prints none until one is put beside it.
+    documents.moveRunLabel(ctx, { view: plan, run: back, aside: mm(off) });
+
+    ctx.report("Moved labels", { moved: documents.runLabelMoves(ctx, { view: plan }), usual: documents.runLabelMoves(ctx, { view: usual }).length });
+    ctx.label("Pipe codes beside their pipes");
+  },
+});
+```
+
 ## A roof drain's storm outlet, an overflow scupper and a downspout nozzle
 
 A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.
@@ -39290,7 +40513,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.
+Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -39300,6 +40523,19 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
+// Run status on "new" to see the first 100 modelAccess.companyModels.
+// Before creating, check the default. With no options the host chooses your
+// only company, asks you to choose among several, or uses personal if none.
+// Use ownership "company" and the company UUID to choose a company explicitly.
+// A personal model can be shared by setting organization and grant together.
+// Read companyStatus on Main before adopting a personal model into an eligible
+// company or changing access. Only the owning organization’s owner and admins
+// manage company models. Use companyShare for a partner company and
+// personalShare with recipientId and grantId for an existing direct share.
+// After accepting a direct share, a partner owner or admin can use offerCompany.
+// Read companyStatus for modelAccess.directGrantId and organizations[].canOffer.
+// Use that grantId, the eligible organization ID and active true to offer it.
+// Use active false to withdraw. Existing access stays until companyShare changes it.
 // Run forkStatus on the original Main. To ask for an independent copy, set
 // action to requestFork with modelAccess.grantId and the current revision.
 // Use forkRequests with modelId "new" for your incoming and outgoing requests.
@@ -39325,7 +40561,12 @@ export default defineScript({
       choices: [
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
-        { value: "share", label: "Change or remove company access" },
+        { value: "companyStatus", label: "Check ownership, eligible companies and shares" },
+        { value: "adoptCompany", label: "Move my personal model to a company" },
+        { value: "share", label: "Share a personal model with a company" },
+        { value: "offerCompany", label: "Offer or withdraw my company as a sharing target" },
+        { value: "companyShare", label: "Manage access for a partner company" },
+        { value: "personalShare", label: "Change or remove an existing direct share" },
         { value: "invite", label: "Invite one person to this model" },
         { value: "outgoing", label: "Check invitations sent for this model" },
         { value: "cancelInvite", label: "Cancel a pending invitation" },
@@ -39355,12 +40596,21 @@ export default defineScript({
     },
     requestId: { type: "text", label: "Pending request UUID, or a fresh UUID for a new copy or model", default: "", maxLength: 36 },
     revision: { type: "number", label: "Main, request or permission revision from forkStatus", default: -1 },
-    recipientId: { type: "text", label: "Recipient ID from forkStatus", default: "", maxLength: 120 },
-    grantId: { type: "text", label: "Direct share ID from forkStatus", default: "", maxLength: 120 },
+    recipientId: { type: "text", label: "Recipient ID from companyStatus or forkStatus", default: "", maxLength: 120 },
+    grantId: { type: "text", label: "Direct share ID from companyStatus or forkStatus", default: "", maxLength: 120 },
     permissionId: { type: "text", label: "Fork permission UUID for a recipient copy or stop", default: "", maxLength: 36 },
     name: { type: "text", label: "New model name", default: "Sample building", maxLength: 120 },
     sample: { type: "boolean", label: "Start with a sample building", default: false },
-    organization: { type: "text", label: "Company UUID from status", default: "", maxLength: 36 },
+    ownership: {
+      type: "choice", label: "New model owner", default: "automatic",
+      choices: [
+        { value: "automatic", label: "Use account default" },
+        { value: "personal", label: "Personal" },
+        { value: "company", label: "Company" },
+      ],
+    },
+    active: { type: "boolean", label: "Offer my company (turn off to withdraw the offer)", default: true },
+    organization: { type: "text", label: "Company UUID from status or companyStatus", default: "", maxLength: 36 },
     previous: {
       type: "choice", label: "Current access from status", default: "none",
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
@@ -39371,16 +40621,25 @@ export default defineScript({
     },
   },
   run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
-    email, role, invitationId, answer }) {
+    email, role, invitationId, answer, ownership, active }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
-      if (organization && grant === "none") throw new Error("Choose view or edit to share with this company.");
+      if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
-        ...(grant === "none" ? {} : { organization, grant }),
+        ...(ownership === "automatic" ? {} : { ownership }),
+        ...(organization ? { organization } : {}),
+        ...(grant === "none" ? {} : { grant }),
       }, modelId));
-    } else if (action === "share") {
+    } else if (action === "adoptCompany") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization }, modelId));
+    } else if (action === "offerCompany") {
+      ctx.report(label, branches.modelAccess(ctx, { action, organization, grantId, active }, modelId));
+    } else if (action === "personalShare") {
+      if (previous !== "view" && previous !== "edit") throw new Error("Check current direct access.");
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, previous, grant }, modelId));
+    } else if (action === "share" || action === "companyShare") {
       if (previous !== "none" && previous !== "view" && previous !== "edit") throw new Error("Check current access.");
       ctx.report(label, branches.modelAccess(ctx, { action, organization, previous, grant }, modelId));
     } else if (action === "invite") {
@@ -39391,7 +40650,7 @@ export default defineScript({
     } else if (action === "answerInvite") {
       if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
       ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
-    } else if (action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
+    } else if (action === "companyStatus" || action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
       ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
     } else if (action === "requestFork") {
       ctx.report(label, branches.modelAccess(ctx, { action, grantId, revision }, modelId));
@@ -45499,6 +46758,10 @@ export default defineScript({
         endGaps_mm: r.endGaps,
         overMaxSpacing: r.overMaxSpacing.map((f) => f.message),
       })));
+      const bare = anchors.runsNotChecked;
+      if (bare && bare.count > 0) {
+        ctx.report("Runs with no supports, spacing not checked", { count: bare.count, longest: bare.runIds });
+      }
     }
     if (!anchors.siteDefined) ctx.report("Site", "This model has no site, so the site coordinates equal model coordinates.");
     const supports = [...new Set(anchors.points.map((p) => p.supportId))].slice(0, 6);
@@ -52803,14 +54066,15 @@ Run it: `npm run example -- wood-pieces`, or paste it to an assistant connected 
  *    26.6 degrees with the saw at 45, and a hip at 19.5.
  * 3. Read every schedule in one register (structural.woodSchedulesOf). What
  *    the model has nothing for is named, not left out.
- * 4. Issue the list as revision A. Then change the rafter spacing: the list
- *    says which marks are new, which changed in number and which are gone.
+ * 4. Issue the list as revision A. Then run a pipe through the back wall and
+ *    change the rafter spacing: the list says which marks have other holes,
+ *    and where, which are new, which changed in number and which are gone.
  *
  * The lumber is a SAMPLE. Nothing here is designed or approved for cutting.
  *
  * Run it: `npm run example -- wood-pieces`.
  */
-import { building, defineScript, structural, units } from "@permitzip/bim-script";
+import { building, defineScript, routes, structural, units } from "@permitzip/bim-script";
 
 const { ft, in: inch } = units;
 // Away from anything else, so it also runs on a model that already has a building.
@@ -52862,9 +54126,15 @@ export default defineScript({
     ctx.report("4. Schedules", { rows: all.rows.length, first: all.rows.slice(0, 5), none: all.none });
     if (!info.complete) { ctx.label("The framing is incomplete: see the open items."); return; }
 
-    // 4. Issue it, then change the roof.
+    // 4. Issue it, then put a pipe through the wall and change the roof.
     structural.issueWoodPieces(ctx, list, { revision: "A", date: "2026-12-26", note: "SAMPLE issue" });
     ctx.report("5. Issued", { stale: structural.woodPiecesOf(ctx, list).stale });
+    routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(0.75), "copper"), system: { id: ctx.id("system-pipe"), kind: "domestic_cold_water", name: "WP-DCW" }, height: inch(40),
+      points: [40, 100].map((x) => ({ ...at(x, W - E), height: inch(40) })),
+    });
+    const drilled = structural.woodPiecesOf(ctx, list).pieces.filter((p) => p.revision === "changed_holes");
+    ctx.report("5a. After a pipe through the back wall", drilled.flatMap((p) => p.services.map((s) => `${p.mark}, ${s.member}: ${s.hole ? `${s.hole.diameterIn ?? s.hole.heightIn} in. ${s.hole.shape}, ${s.hole.alongIn} in. from its ${s.hole.fromEnd} end and ${s.hole.upIn} in. from its ${s.hole.fromEdge} edge` : "not through it"} (${s.class})`)));
     frame(24, roofSet);
     const after = structural.woodPiecesOf(ctx, list);
     ctx.report("6. After the rafters went to 24 in.", {
@@ -55513,6 +56783,144 @@ export default defineScript({
     const forRoof = structural.optimizeSteelFraming(ctx, roof, roofSearch);
     ctx.report("3. Roof", told(forRoof));
     if (forRoof.recommended) structural.applySteelFraming(ctx, roofSet, { id: forRoof.recommended, basis: forRoof.basis, search: roofSearch, keep: true });
+  },
+});
+```
+
+## A steel building's framing, chosen together
+
+A small two-story building in cold-formed steel: a tied gable, a joist floor, four bearing walls and two footings. structural.gravityTransfer carries SAMPLE loads down to each stud, jack and header, and structural.optimizeSteelBuilding compares listed sizes and spacings for all of it by total steel weight, each wall checked to AISI S100-16 under what is chosen over it and held to one stud in each story. The lightest that passes is previewed, then put on every set in one edit. Each set's own lightest, chosen apart, fails.
+
+Run it: `npm run example -- steel-building-options`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-building-options.ts`](../../packages/bim-script/examples/steel-building-options.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cold-formed steel framing of a small two-story building, chosen together:
+ * a gable roof, the walls under it, a joist floor and the walls under that.
+ *
+ * 1. The roof, the floor and four walls are framed, and structural.gravityTransfer
+ *    carries their loads down to two footings. design.takedown on each wall takes
+ *    the load on every stud, header and jack from that path, story over story,
+ *    in place of numbers typed by hand.
+ * 2. structural.steelSetsOnPath says what carries what.
+ * 3. structural.optimizeSteelBuilding looks for the least steel in all of it.
+ *    A floor with its joists further apart weighs less and puts more on each
+ *    stud and on the track under it, so every wall is checked under what is
+ *    chosen over it. Groups name the walls that have to share one stud: it says
+ *    what each size weighs, which wall stops one, and what sharing adds.
+ * 4. structural.previewSteelBuilding shows what one of them would change, and
+ *    structural.applySteelBuilding puts it on every set at once. Anything
+ *    changed since the comparison refuses it. keep stores the choices for the
+ *    schedule struct.cfs_building.
+ *
+ * It follows gravity. How wind or an earthquake reaches a wall through the
+ * floors is not worked out, and the footings are only told what they get.
+ *
+ * Every load, strength and source is a SAMPLE.
+ *
+ * Run it: `npm run example -- steel-building-options`.
+ */
+import { building, defineScript, structural, units, type SteelBuildingComparison, type SteelBuildingSearch, type SteelFloorSpec, type SteelRoofSpec, type SteelWallSpec } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const IN = 25.4;
+const X0 = 1500 * 12;
+const Y0 = -720 * 12;
+const SAMPLE = "SAMPLE: stated by the engineer for this example";
+const at = (xIn: number, yIn: number) => ({ x: inch(X0 + xIn), y: inch(Y0 + yIn) });
+const elsewhere = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, `SAMPLE: calculation ${k}`]));
+const holds = (availableLb: number, upliftLb: number) => ({ availableLb, upliftLb, source: SAMPLE });
+const WALL_ELSEWHERE = ["connections", "anchorage", "top_track", "opening_track", "header_ends", "uplift", "lateral"];
+const DECK_ELSEWHERE = ["edges", "supports", "diaphragm", "built_up", "uplift", "other_loads", "vibration"];
+/** Thin sections are usually stocked at 33 ksi. Each that can be had stronger is confirmed by itself. */
+const thin = ["600S162-33", "600S162-43", "600T125-33", "600T125-43"].map((section) => ({ section, fyKsi: 50, fuKsi: 65, source: "SAMPLE: supplier's quote 12, item by item" }));
+/** The engineer's word on what was stated for the framing as it is and holds for the choices listed too. */
+const carries = {
+  studLoad: "SAMPLE: each stud's load comes from the path", steel: thin,
+  evidence: [
+    { of: ["bracing", "carrier_bracing", "pair_ties", "seat", ...[...new Set([...WALL_ELSEWHERE, ...DECK_ELSEWHERE])].map((k) => `separately.${k}`)], for: "listed" as const, why: "SAMPLE: worked out for every size and spacing listed" },
+    { of: ["joist_beam"], for: "listed" as const, why: "SAMPLE: the same angle and screws fit every joist listed" },
+  ],
+};
+const STEEL = { method: "ASD", fyKsi: 50, fuKsi: 65, materialSource: "SAMPLE: ASTM A1003 ST50H" } as const;
+const settled = {
+  bracing: { topIn: "held", bottomIn: "held", source: SAMPLE }, pairTies: { spacingIn: 6, gaugeIn: 6, tensionLb: 1000, source: SAMPLE },
+  separately: elsewhere(...DECK_ELSEWHERE),
+} as const;
+const lb = (n: number | null) => n === null ? "weight unknown" : `${Math.round(n)} lb`;
+
+const told = (r: SteelBuildingComparison) => ({
+  outcome: r.why, searched: r.searched.said,
+  compared: [r.current, ...r.configurations].map((c) => `${c.name}: ${c.standing}, ${lb(c.weightLb)}, ${c.studSizes} stud sizes${c.why ? `. ${c.why.slice(0, 220)}` : ""}`),
+  sharing: r.groups.map((g) => `${g.name}: ${g.options.map((o) => `${o.value} ${o.weightLb === null ? `no passing result (${o.why.slice(0, 120)})` : lb(o.weightLb)}`).join(", ")}`), sharingAdds: r.groupsAddLb === null ? null : lb(r.groupsAddLb),
+  open: r.open, notWorkedOut: r.notWorkedOut,
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "slab", "beam", "column", "component", "part", "determination", "architecture.roof"] },
+  parameters: {},
+  notes: { publicNote: "Frame a small two-story building in cold-formed steel from stated SAMPLE loads, carry them down to its footings, and choose the lightest roof, floor and wall framing that passes together." },
+  run(ctx) {
+    for (const [key, instrument, edition, name] of [["aisi_s100", "AISI S100", "2016", "AISI S100-16"], ["aisi_s240", "AISI S240", "2015", "AISI S240-15"]] as const) {
+      const has = ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === `code_of_record.structural.${key}`);
+      if (!has) ctx.edit({
+        type: "record_determination", determinationId: `det-code-structural-${key}-sample`, subject: { kind: "model" }, key: `code_of_record.structural.${key}`, title: `Structural Code of Record: ${name} (SAMPLE)`, value: name,
+        inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-30T00:00:00Z", edition, confidence: "low",
+      });
+    }
+    // 16 ft x 12 ft, two stories of 8 ft and 9 ft walls, stacked. A door in the lower west wall.
+    const l1 = building.level(ctx, { name: "Steel Building Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "Steel Building Level 2", elevation: ft(10) });
+    const pair = (level: string, height: number) => [2.75, 189.25].map((x) => building.wall(ctx, { level, from: at(x, 0), to: at(x, 144), thickness: inch(5.5), height: inch(height) }));
+    const lower = pair(l1, 120 - 10.75);
+    const upper = pair(l2, 96);
+    building.wallOpening(ctx, { wall: lower[0] ?? "", along: ft(6), sill: inch(0), width: inch(36), height: inch(80), mark: "D1" });
+    const plan = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 144), at(x0, 144)];
+    const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: plan(0, 192) });
+    const roof = building.roof(ctx, { level: l2, points: plan(-12, 204), form: "gable", slopeDirectionDeg: 0, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(96 + 8 * Math.sqrt(1.25) - 6) });
+    for (const [mark, x] of [["F1", 2.75], ["F2", 189.25]] as const) building.footing(ctx, { level: l1, at: at(x, 72), width: inch(24), depth: ft(14), thickness: inch(10), classId: "struct.footing_pad", mark });
+
+    const SF = structural.steelFloor(ctx, { floor, layout: { joist: "1000S162-54", rim: "1000T200-54", spacingMm: 16 * IN, directionDeg: 0, supports: lower, headerPlies: 2, trimmerPlies: 2 }, design: { ...STEEL, ...settled, connections: { joist_beam: holds(1800, 700) }, combination: "SAMPLE: D + L", loadSource: SAMPLE, steadyPsf: 15, patternPsf: 40, service: { steadyPsf: 0, patternPsf: 40, spanOver: 360, source: SAMPLE } } } as SteelFloorSpec);
+    const SR = structural.steelRoof(ctx, { roof, layout: { rafter: "800S162-54", spacingMm: 16 * IN, supports: upper, headerPlies: 2, trimmerPlies: 2, ridge: { size: "800S162-54", plies: 1, postsMm: [] }, ties: { size: "600S162-54" } }, design: { ...STEEL, ...settled, connections: { rafter_wall: holds(1500, 700), rafter_ridge: holds(1500, 700) }, combination: "SAMPLE: D + S", loadSource: SAMPLE, steadyPsf: 12, patternPsf: 25, service: { steadyPsf: 0, patternPsf: 25, spanOver: 240, source: SAMPLE }, uplift: { netPsf: 0, combination: "SAMPLE: no net uplift", source: SAMPLE } } } as SteelRoofSpec);
+    const path = structural.gravityTransfer(ctx, { framing: [SF, SR], floorLoads: { dead: { psf: 15, source: SAMPLE }, live: { psf: 40, source: SAMPLE } }, roofLoads: { dead: { psf: 12, source: SAMPLE }, snow: { psf: 25, source: SAMPLE } } });
+    // Nothing vertical is typed for a wall: studAxialLb is 0, and the path brings the rest.
+    const wall = (wallId: string): SteelWallSpec => ({
+      wallId,
+      layout: { stud: "600S162-54", track: "600T125-54", spacingMm: 16 * IN, bearing: "bearing", header: "800S162-68", jacks: 1, kings: 1, punchouts: structural.steelPunchouts("standard", "600S162-54"), bridging: { kind: "channel", designation: "150U050-54", maxSpacingMm: 1220 } },
+      design: {
+        ...STEEL, combination: "SAMPLE: ASCE 7-22 ASD", loadSource: SAMPLE, trackFuKsi: 65, studAxialLb: 0, transversePsf: 15, servicePsf: 10, spanOver: 360, seat: { gapIn: 0.125, source: SAMPLE },
+        takedown: { path, asce7: "2022", ownWeight: { psf: 8, source: SAMPLE }, throughFloor: { availableLb: 5000, source: "SAMPLE: solid blocking under each stud" } },
+        bracing: { perStudLb: 200, anchorLb: 3000, stiffnessLbPerIn: 2000, anchored: ["*"], source: SAMPLE }, separately: elsewhere(...WALL_ELSEWHERE),
+      },
+    });
+    const walls = [...lower, ...upper].map((id) => structural.steelWall(ctx, wall(id)));
+    const [west, east, westUp, eastUp] = walls;
+    if (!west || !east || !westUp || !eastUp) throw new Error("A wall was not framed.");
+
+    const down = structural.gravityTransferOf(ctx, path);
+    ctx.report("1. What reaches the footings", down.foundations.map((f) => ({ footing: f.id, dead: f.reaction.dead, live: f.reaction.floorLive, snow: f.reaction.snow })));
+    ctx.report("2. What carries what, from the top down", structural.steelSetsOnPath(ctx, path).map((s) => `${s.kind} ${s.set}${s.over.length ? ` under ${s.over.join(", ")}` : ""}`));
+
+    const stud = { studs: ["600S162-33", "600S162-43", "600S162-54"], carries };
+    const search: SteelBuildingSearch = {
+      sets: {
+        [SF]: { joists: ["1000S162-54", "1000S200-68"], spacingsMm: [16 * IN, 24 * IN], carries },
+        [west]: { ...stud, headers: ["800S162-54", "800S162-68"] }, [east]: stud, [westUp]: stud, [eastUp]: stud,
+      },
+      groups: [{ name: "Every wall", sets: walls }],
+    };
+    const r = structural.optimizeSteelBuilding(ctx, path, search);
+    ctx.report("3. Chosen together, one stud for every wall", told(r));
+    // The same with nobody saying that what was worked out for these sizes holds for others: open, and nothing is recommended.
+    ctx.report("3b. The same with nothing carried over", structural.optimizeSteelBuilding(ctx, path, { sets: { [westUp]: { studs: ["600S162-33"] } } }).why);
+    if (!r.recommended) return;
+    const p = structural.previewSteelBuilding(ctx, path, r.recommended, search);
+    ctx.report("4. What it would change", { weight: lb(p.weightLb), sets: p.sets.map((s) => ({ on: s.host, settings: s.settings, pieces: s.members.changed.length })), footings: p.reactions.map((x) => ({ on: x.label, lb: x.afterLb, left: x.outstanding })), settle: p.outstanding.slice(0, 6) });
+    structural.applySteelBuilding(ctx, path, { id: r.recommended, basis: r.basis, search, keep: true });
+    ctx.report("5. Compared again from the model", structural.optimizeSteelBuilding(ctx, path).why);
   },
 });
 ```
@@ -62366,6 +63774,145 @@ export default defineScript({
       title: sp2Block.title,
       textSize: units.mm(2.6),
       options: sp2Block.options,
+    });
+  },
+});
+```
+
+## Standby & emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)
+
+Runs electrical.generator_sizing via electrical.generatorSizing on a 3-step healthcare standby load schedule (fire pump, 6-pulse UPS with harmonic oversizing, VFD chiller, 24-hr diesel tank), compares across-the-line vs VFD motor starting voltage dip with a 48-hr NFPA 110 diesel tank check, and places the live calculation block via electrical.generatorSizingBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- generator-sizing-nfpa110`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/generator-sizing-nfpa110.ts`](../../packages/bim-script/examples/generator-sizing-nfpa110.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Standby & emergency generator sizing (NFPA 110 / NEC Articles 700-702 /
+ * IEEE Std 446 / ISO 8528) via `electrical.generatorSizing` and
+ * `electrical.generatorSizingBlock`, placing a live calculation sheet block
+ * on a new sheet.
+ *
+ * Demonstrates:
+ * 1. 3-step healthcare standby generator (across-the-line fire pump, 6-pulse
+ *    UPS with harmonic oversizing, VFD chiller, 24-hr diesel tank).
+ * 2. High-altitude (6,000 ft) + 115 degF ambient ISO 8528 derating.
+ * 3. 125 HP chiller motor across-the-line voltage dip failure vs VFD mitigation
+ *    with a 48-hr NFPA 110 diesel tank check.
+ * 4. Placing the live `electrical.generator_sizing` calculation block on a sheet.
+ *
+ * Run it: `npm run example -- generator-sizing-nfpa110`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-701", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Standby & emergency generator sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run NFPA 110 / IEEE 446 / ISO 8528 standby generator sizing via electrical.generatorSizing on a 3-step healthcare load schedule, demonstrate high-altitude derating and VFD voltage-dip mitigation, and place the live calculation block on a new sheet.",
+    });
+
+    const healthcareSpec = {
+      voltage_v: 480,
+      phases: 3 as const,
+      duty: "standby" as const,
+      fuel: "diesel" as const,
+      rated_pf: 0.8,
+      max_voltage_dip_pct: 20,
+      max_freq_dip_pct: 10,
+      xd_double_prime_pu: { value: 0.15, source: "Alternator datasheet (500 kW healthcare standby basis)" },
+      altitude_ft: 500,
+      ambient_temp_f: 90,
+      spare_capacity_pct: 10,
+      selected_gen_kw: 500,
+      runtime_hours: 24,
+      selected_tank_gal: 750,
+      steps: [
+        {
+          label: "Step 1: Life Safety & Fire Pump",
+          loads: [
+            { id: "egress_ltg", label: "Emergency Egress Lighting", load_kind: "resistive_lighting" as const, running_kw: 40, running_pf: 1.0 },
+            { id: "fire_pump", label: "75 HP Fire Pump", load_kind: "motor" as const, hp: 75, motor_efficiency: 0.9, running_pf: 0.85, nema_code_letter: "G" as const, starting_method: "across_the_line" as const, starting_pf: 0.4 },
+          ],
+        },
+        {
+          label: "Step 2: Critical UPS",
+          loads: [
+            { id: "icu_ups", label: "ICU 6-Pulse UPS", load_kind: "ups_nonlinear" as const, running_kw: 120, running_pf: 0.95, harmonic_oversize_factor: 1.25 },
+          ],
+        },
+        {
+          label: "Step 3: HVAC Chiller & Standby",
+          loads: [
+            { id: "chiller_1", label: "100 HP VFD Chiller", load_kind: "motor" as const, hp: 100, motor_efficiency: 0.92, running_pf: 0.88, nema_code_letter: "G" as const, starting_method: "vfd" as const, starting_pf: 0.9 },
+            { id: "gen_standby", label: "General Standby Branch", load_kind: "general_kva" as const, running_kw: 50, running_pf: 0.85 },
+          ],
+        },
+      ],
+    };
+
+    const healthcare = electrical.generatorSizing(ctx, healthcareSpec);
+    const checked = ctx.calcs().find((c) => c.id === "electrical.generator_sizing")?.references.count ?? 0;
+
+    ctx.report("Healthcare 3-step standby generator (NFPA 110 / IEEE 446)", {
+      passes: healthcare.passes,
+      governing_criterion: healthcare.governingCriterion,
+      site_derate_factor: healthcare.detail.siteDerateFactor,
+      total_running_kw: healthcare.detail.totalRunningKw,
+      required_nameplate_kw: healthcare.detail.requiredNameplateKw,
+      selected_gen_kw: healthcare.detail.selectedGenKw,
+      max_voltage_dip_pct: healthcare.detail.maxVoltageDipActualPct,
+      required_gross_tank_gal: healthcare.detail.fuelSizing.requiredGrossTankGal,
+      fuel_tank_pass: healthcare.detail.fuelSizing.fuelTankPass,
+      reference_cases: checked,
+    });
+
+    // Compare across-the-line vs VFD starting for a 125 HP chiller on a 250 kW generator.
+    const chillerBase = {
+      voltage_v: 480,
+      phases: 3 as const,
+      duty: "standby" as const,
+      fuel: "diesel" as const,
+      rated_pf: 0.8,
+      max_voltage_dip_pct: 20,
+      xd_double_prime_pu: { value: 0.18, source: "Alternator datasheet (250 kW unit)" },
+      selected_gen_kw: 250,
+      runtime_hours: 48,
+      selected_tank_gal: 600,
+    };
+
+    const atlFail = electrical.generatorSizing(ctx, {
+      ...chillerBase,
+      steps: [
+        { label: "Step 1: Lighting", loads: [{ id: "ltg", label: "Emergency Lighting", load_kind: "resistive_lighting", running_kw: 40 }] },
+        { label: "Step 2: 125 HP Chiller (ATL)", loads: [{ id: "chiller", label: "125 HP Chiller", load_kind: "motor", hp: 125, motor_efficiency: 0.91, nema_code_letter: "G", starting_method: "across_the_line" }] },
+      ],
+    });
+    const vfdPass = electrical.generatorSizing(ctx, {
+      ...chillerBase,
+      steps: [
+        { label: "Step 1: Lighting", loads: [{ id: "ltg", label: "Emergency Lighting", load_kind: "resistive_lighting", running_kw: 40 }] },
+        { label: "Step 2: 125 HP Chiller (VFD)", loads: [{ id: "chiller", label: "125 HP Chiller", load_kind: "motor", hp: 125, motor_efficiency: 0.91, nema_code_letter: "G", starting_method: "vfd" }] },
+      ],
+    });
+
+    ctx.report("125 HP motor voltage dip mitigation (ATL vs VFD)", {
+      atl_passes: atlFail.passes,
+      atl_voltage_dip_pct: atlFail.detail.maxVoltageDipActualPct,
+      vfd_passes: vfdPass.passes,
+      vfd_voltage_dip_pct: vfdPass.detail.maxVoltageDipActualPct,
+      vfd_gross_tank_48hr_gal: vfdPass.detail.fuelSizing.requiredGrossTankGal,
+    });
+
+    const block = electrical.generatorSizingBlock({ ...healthcareSpec, mark: "GEN-1 (500 kW)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "EMERGENCY GENERATOR SIZING (NFPA 110)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
     });
   },
 });
@@ -77964,7 +79511,8 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  *
  * Demonstrates:
  * - each mode with its supply airflow, outdoor airflow and capacity. This unit
- *   states another outdoor airflow for heating (`heatingOutdoorAirCfm`);
+ *   takes 340 cfm of outdoor air on the fan alone and first stage, 300 cfm
+ *   on second stage and 375 cfm while heating, independent of CO2 reset;
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -78004,7 +79552,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, heatingOutdoorAirCfm: 375, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
@@ -78387,7 +79935,7 @@ export default defineScript({
 
 ## A rooftop unit run in whole compressor stages in EnergyPlus
 
-A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
+A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first by default (drying_first gives humidity priority) below outdoor dry bulb and enthalpy limits, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.
 
 Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/staged-unit-run.ts`](../../packages/bim-script/examples/staged-unit-run.ts).
 
@@ -78402,7 +79950,8 @@ Run it: `npm run example -- staged-unit-run`, or paste it to an assistant connec
  *
  * - each compressor stage is on or off, at its own airflow, and stays on and
  *   off for its minimum times;
- * - free cooling comes first, and the compressors wait for it;
+ * - free cooling comes first by default. Select `drying_first` to hold the damper
+ *   at minimum on a drying call and restart the free cooling delay on release.
  * - on a cooling call in a humid room the unit runs subcooling. With no cooling
  *   call it dries the room in hot gas reheat, which adds heat. A unit that
  *   publishes subcooling only at stage 2 runs both compressors for it: give
@@ -78470,6 +80019,7 @@ export default defineScript({
   notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
+    drying_first: { type: "boolean", label: "Give drying priority over free cooling", default: false },
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
     enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
@@ -78479,7 +80029,7 @@ export default defineScript({
     unit_starts: { type: "number", integer: true, label: "Hour the unit starts (0 and 24: it has no schedule)", default: 0, min: 0, max: 23 },
     unit_stops: { type: "number", integer: true, label: "Hour the unit stops", default: 24, min: 1, max: 24 },
   },
-  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
+  run(ctx, { drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
     if (unit_starts >= unit_stops) throw new Error("The unit must start before it stops. For a unit with no schedule use 0 and 24.");
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
@@ -78508,6 +80058,7 @@ export default defineScript({
     rtu.box({ length: inch(90), width: inch(54), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
     rtu.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+    rtu.param("dehumidification_priority", { label: "First call served", value: drying_first ? "humidity" : "economizer" });
     rtu.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 320, seer2: 14 });
     rtu.coolingCapacityTables({
       basis: "gross",
@@ -78552,6 +80103,7 @@ export default defineScript({
     const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
     const [staged] = summary.stagedUnits?.units ?? [];
     if (!summary.valid || !staged) throw new Error(`RTU-S1 isn't staged in the energy model: ${JSON.stringify(summary.validationErrors)}`);
+    if (staged.dehumidificationPriority) ctx.report("First call served", staged.dehumidificationPriority);
     ctx.report("Settings used", staged.controls.map((c) => ({ setting: c.label, value: c.text, from: c.from })));
     const held = summary.roomCapacitance;
     if (held) ctx.report("Heat and moisture rooms hold, times their air's", [{ room: "Every other room", heat: held.heat.multiple, moisture: held.moisture.multiple, from: held.heat.from }, ...held.rooms.map((r) => ({ room: r.label, heat: r.heat.multiple, moisture: r.moisture.multiple, from: r.heat.from }))]);
@@ -80706,6 +82258,331 @@ export default defineScript({
         evaluatedTankGal: ant2.result.evaluatedTankGal,
         actualContactTimeMin: ant2.result.actualContactTimeMin,
         estimatedEffluentPh: ant2.result.estimatedEffluentPh,
+      },
+    });
+  },
+});
+```
+
+## EVSE load management (EMS), Level 2 & DCFC feeder sizing (NEC 625 / 750)
+
+Runs electrical.evse_ems_nec625 via electrical.evseEmsNec625 across a commercial Level 2 static EMS garage (24 x 48 A @ 208 V 3-ph saving 51.9% feeder demand), a 480 V DC Fast Charging hub (4 x 150 kW DCFC with NEC 625.43 disconnect), an unmanaged parking deck service-headroom failure recommending an EMS setpoint, and an over-subscribed SAE J1772 floor edge failure, then places two side-by-side live calculation blocks (EV-L2 and EV-DC) on sheet E-710.
+
+Run it: `npm run example -- evse-ems-load-management`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/evse-ems-load-management.ts`](../../packages/bim-script/examples/evse-ems-load-management.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * NFPA 70 (NEC 2023) Article 625 & Article 750 EVSE Load Management System
+ * (EMS), Level 2 AC & DC Fast Charger branch/feeder sizing, and existing
+ * service headroom check via `electrical.evseEmsNec625` and
+ * `electrical.evseEmsNec625Block`, placing two side-by-side live calculation
+ * blocks on electrical sheet `E-710`.
+ *
+ * Demonstrates:
+ * 1. Commercial garage Level 2 static EMS (`EV-L2`: 24 x 48 A @ 208 V 3-ph,
+ *    320 A setpoint / 400 A feeder, 80 ft run, 16 A min) -> PASS (51.9% savings)
+ * 2. Commercial DC Fast Charging hub (`EV-DC`: 4 x 150 kW DCFC @ 480 V 3-ph,
+ *    94% eff, 0.98 PF, 720 A static EMS / 1000 A feeder, 120 ft) -> PASS
+ * 3. Unmanaged parking deck (`EV-UNM`: 20 x 40 A @ 208 V 3-ph on 600 A service
+ *    with 250 A existing peak demand) -> FAIL (recommends 182 A EMS setpoint)
+ * 4. Over-subscribed EMS edge (`EV-OVR`: 24 x 48 A @ 208 V 1-ph on 100 A
+ *    setpoint -> 4.17 A < 6 A SAE J1772 floor) -> FAIL
+ *
+ * Run it: `npm run example -- evse-ems-load-management`
+ */
+import { defineScript, documents, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "E-710", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("NEC 625 / 750 EVSE EMS Level 2 and DCFC calculation sheet");
+    ctx.note({
+      publicNote:
+        "Run NFPA 70 (NEC 2023) Article 625 / Article 750 EVSE load management sizing via electrical.evseEmsNec625 for Level 2 AC garage EMS, 480 V DC Fast Charging hub, unmanaged service headroom check, and SAE J1772 floor edge benchmark, and place two side-by-side live calculation blocks (EV-L2 and EV-DC) on sheet E-710.",
+    });
+
+    const l2GarageInputs = {
+      mark: "EV-L2",
+      service_voltage_v: 208 as const,
+      phase: 3 as const,
+      level: "level_2_ac" as const,
+      charger_count: 24,
+      charger_output_amps: 48,
+      ems_mode: "static_setpoint" as const,
+      ems_setpoint_amps: 320,
+      min_guaranteed_amps: 16,
+      feeder_length_ft: 80,
+      branch_length_ft: 50,
+      conduit: "emt" as const,
+      dwell_hours: 8,
+    };
+    const l2Garage = electrical.evseEmsNec625(ctx, l2GarageInputs);
+
+    const dcfcHubInputs = {
+      mark: "EV-DC",
+      service_voltage_v: 480 as const,
+      phase: 3 as const,
+      level: "dc_fast" as const,
+      charger_count: 4,
+      charger_power_kw: 150,
+      efficiency_pct: 94,
+      power_factor: 0.98,
+      ems_mode: "static_setpoint" as const,
+      ems_setpoint_amps: 720,
+      feeder_length_ft: 120,
+      branch_length_ft: 50,
+      conduit: "emt" as const,
+      dwell_hours: 1,
+    };
+    const dcfcHub = electrical.evseEmsNec625(ctx, dcfcHubInputs);
+
+    const unmanagedDeck = electrical.evseEmsNec625(ctx, {
+      mark: "EV-UNM",
+      service_voltage_v: 208,
+      phase: 3,
+      level: "level_2_ac",
+      charger_count: 20,
+      charger_output_amps: 40,
+      ems_mode: "none",
+      existing_service_amps: 600,
+      existing_peak_demand_amps: 250,
+      service_reserve_pct: 10,
+      feeder_length_ft: 100,
+    });
+
+    const oversubscribed = electrical.evseEmsNec625(ctx, {
+      mark: "EV-OVR",
+      service_voltage_v: 208,
+      phase: 1,
+      level: "level_2_ac",
+      charger_count: 24,
+      charger_output_amps: 48,
+      ems_mode: "static_setpoint",
+      ems_setpoint_amps: 100,
+      min_guaranteed_amps: 12,
+      feeder_length_ft: 60,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "electrical.evse_ems_nec625")?.references.count ?? 0;
+
+    ctx.report("NEC 625 / 750 EVSE EMS summary", {
+      reference_cases: refCount,
+      ev_l2_garage: {
+        status: l2Garage.status,
+        unmanaged_ocpd_a: l2Garage.detail.unmanagedOcpdA,
+        managed_ocpd_a: l2Garage.detail.managedOcpdA,
+        savings_pct: l2Garage.detail.feederCapacitySavingsPct,
+        min_amps_per_charger: l2Garage.detail.minAmpsPerCharger,
+        total_vd_pct: l2Garage.detail.totalVoltageDropPct,
+      },
+      ev_dc_hub: {
+        status: dcfcHub.status,
+        branch_ocpd_a: dcfcHub.detail.branchOcpdA,
+        managed_ocpd_a: dcfcHub.detail.managedOcpdA,
+        feeder_conductors: `${dcfcHub.detail.feederConductor.sets}x ${dcfcHub.detail.feederConductor.label}`,
+        disconnect_required: dcfcHub.detail.disconnectRequired,
+        effective_kw_per_charger: dcfcHub.detail.effectiveKwPerChargerAtPeak,
+      },
+      ev_unmanaged_deck: {
+        status: unmanagedDeck.status,
+        service_headroom_ok: unmanagedDeck.detail.serviceHeadroomOk,
+        ems_required: unmanagedDeck.detail.emsRequired,
+        available_evse_ampacity_a: unmanagedDeck.detail.availableEvseAmpacityA,
+        recommended_ems_setpoint_a: unmanagedDeck.detail.recommendedEmsSetpointA,
+      },
+      ev_oversubscribed_edge: {
+        status: oversubscribed.status,
+        min_amps_per_charger: oversubscribed.detail.minAmpsPerCharger,
+        j1772_min_current_ok: oversubscribed.detail.j1772MinCurrentOk,
+        failed_checks: oversubscribed.detail.failedChecks,
+      },
+    });
+
+    const l2Block = electrical.evseEmsNec625Block({
+      ...l2GarageInputs,
+      title: "EV-L2: COMMERCIAL GARAGE LEVEL 2 EMS (208V 3-PH)",
+    });
+    const dcBlock = electrical.evseEmsNec625Block({
+      ...dcfcHubInputs,
+      title: "EV-DC: 480V DC FAST CHARGING HUB EMS (4 x 150 kW)",
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "EVSE LOAD MANAGEMENT (NEC 625 / 750)",
+      discipline: "electrical",
+    });
+
+    documents.placeCalcBlock(ctx, sheet, l2Block.template, { x: units.mm(24), y: units.mm(22) }, {
+      title: l2Block.title,
+      options: l2Block.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, dcBlock.template, { x: units.mm(418), y: units.mm(22) }, {
+      title: dcBlock.title,
+      options: dcBlock.options,
+    });
+  },
+});
+```
+
+## NFPA 72 fire alarm NAC voltage drop and battery sizing
+
+Runs NFPA 72-2022 fire alarm Notification Appliance Circuit (NAC) voltage drop, UL 864/1971 end-of-line voltage, AHJ 20% spare current margin, and §10.6.7.2 secondary battery sizing via electrical.nacVoltageDrop, and places two side-by-side live calculation blocks (NAC-1 Office Corridor Class B and NAC-2 High-Rise Voice Class A) on sheet E-710.
+
+Run it: `npm run example -- fire-alarm-nac-voltage-drop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-nac-voltage-drop.ts`](../../packages/bim-script/examples/fire-alarm-nac-voltage-drop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * NFPA 72-2022 Fire Alarm Notification Appliance Circuit (NAC) voltage drop,
+ * end-of-line minimum operating voltage, AHJ spare current margin, and
+ * §10.6.7.2 secondary battery sizing via `electrical.nacVoltageDrop` and
+ * `electrical.nacVoltageDropBlock`.
+ *
+ * Places two side-by-side live calculation blocks on sheet E-710:
+ * - NAC-1: Commercial Office Corridor Class B point-to-point NAC (14 AWG, 4 zones, 350 ft, 1.80 A) -> PASS
+ * - NAC-2: High-Rise Voice Evacuation Class A return-loop booster (12 AWG, 15 min alarm, 18 Ah provided) -> PASS
+ *
+ * Also reports an undersized warehouse run (16 AWG -> FAIL, recommends 12 AWG)
+ * and an overloaded circuit check (2.65 A > 2.40 A usable limit -> FAIL).
+ *
+ * Run it: `npm run example -- fire-alarm-nac-voltage-drop`
+ */
+import { defineScript, documents, electrical, units, type NacVoltageDropSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["electrical.nac_voltage_drop"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "E-710", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("NFPA 72-2022 fire alarm NAC voltage drop and battery sizing sheet");
+    ctx.note({
+      publicNote:
+        "Run NFPA 72-2022 fire alarm NAC voltage drop, UL 864/1971 end-of-line operating voltage, 20% AHJ spare current reserve, and §10.6.7.2 secondary battery sizing via electrical.nacVoltageDrop, and place two side-by-side live calculation blocks (NAC-1 Office Corridor Class B and NAC-2 High-Rise Voice Class A) on sheet E-710.",
+    });
+
+    const nacOneInputs: NacVoltageDropSpec = {
+      mark: "NAC-1",
+      circuit_class: "class_b",
+      wire_awg: "14",
+      panel_nominal_v: 24,
+      panel_battery_min_v: 20.4,
+      min_appliance_operating_v: 16.0,
+      panel_nac_rating_a: 3.0,
+      spare_current_margin_pct: 20,
+      segments: [
+        { label: "FACP to Corridor Zone 1", distance_from_prev_ft: 100, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 1 to Corridor Zone 2", distance_from_prev_ft: 90, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 2 to Corridor Zone 3", distance_from_prev_ft: 80, appliance_count: 3, current_per_appliance_a: 0.15 },
+        { label: "Zone 3 to Corridor Zone 4 (EOL)", distance_from_prev_ft: 80, appliance_count: 3, current_per_appliance_a: 0.15 },
+      ],
+      standby_current_a: 0.2,
+      standby_hours: 24,
+      alarm_minutes: 5,
+      battery_safety_factor: 1.2,
+    };
+
+    const nacTwoInputs: NacVoltageDropSpec = {
+      mark: "NAC-2",
+      circuit_class: "class_a",
+      wire_awg: "12",
+      panel_nominal_v: 24,
+      panel_battery_min_v: 20.4,
+      min_appliance_operating_v: 16.0,
+      panel_nac_rating_a: 3.0,
+      spare_current_margin_pct: 20,
+      segments: [
+        { label: "Booster to Floor 12", distance_from_prev_ft: 140, appliance_count: 5, current_per_appliance_a: 0.14 },
+        { label: "Floor 12 to Floor 13", distance_from_prev_ft: 110, appliance_count: 5, current_per_appliance_a: 0.14 },
+        { label: "Floor 13 to Floor 14", distance_from_prev_ft: 110, appliance_count: 5, current_per_appliance_a: 0.14 },
+      ],
+      return_leg_ft: 120,
+      standby_current_a: 0.35,
+      standby_hours: 24,
+      alarm_minutes: 15,
+      battery_safety_factor: 1.2,
+      provided_battery_ah: 18,
+    };
+
+    const warehouseFail = electrical.nacVoltageDrop(ctx, {
+      mark: "NAC-WH-1",
+      circuit_class: "class_b",
+      wire_awg: "16",
+      total_run_ft: 450,
+      total_alarm_current_a: 2.2,
+      standby_current_a: 0.15,
+    });
+
+    const overloadedFail = electrical.nacVoltageDrop(ctx, {
+      mark: "NAC-OVL",
+      circuit_class: "class_b",
+      wire_awg: "12",
+      total_run_ft: 200,
+      total_alarm_current_a: 2.65,
+      standby_current_a: 0.1,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "FIRE ALARM NAC VOLTAGE DROP & BATTERY SIZING",
+      discipline: "electrical",
+    });
+
+    const blockOne = electrical.nacVoltageDropBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "NAC-1 (Office Corridor Class B)",
+      title: "NAC-1 OFFICE CORRIDOR CLASS B VOLTAGE DROP (PASS)",
+      inputs: nacOneInputs,
+    });
+
+    const blockTwo = electrical.nacVoltageDropBlock(ctx, {
+      sheet,
+      at: { x: units.mm(410), y: units.mm(25) },
+      mark: "NAC-2 (High-Rise Voice Class A)",
+      title: "NAC-2 HIGH-RISE VOICE CLASS A BOOSTER (PASS)",
+      inputs: nacTwoInputs,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "electrical.nac_voltage_drop")?.references.count ?? 0;
+
+    ctx.report("NFPA 72 NAC voltage drop summary", {
+      sheet,
+      reference_cases: refCount,
+      nac_one_office_class_b: {
+        itemId: blockOne.itemId,
+        status: blockOne.result.status,
+        vd_v: blockOne.result.worstCaseVdV,
+        eol_v: blockOne.result.eolVoltageV,
+        recommended_awg: blockOne.result.recommendedWireAwg,
+        required_battery_ah: blockOne.result.battery.requiredBatteryAh,
+        selected_battery_ah: blockOne.result.battery.selectedBatteryAh,
+      },
+      nac_two_voice_class_a: {
+        itemId: blockTwo.itemId,
+        status: blockTwo.result.status,
+        vd_v: blockTwo.result.worstCaseVdV,
+        eol_v: blockTwo.result.eolVoltageV,
+        governing_feed: blockTwo.result.governingFeedDirection,
+        required_battery_ah: blockTwo.result.battery.requiredBatteryAh,
+        provided_battery_ah: blockTwo.result.battery.providedBatteryAh,
+      },
+      warehouse_undersized_check: {
+        status: warehouseFail.status,
+        vd_v: warehouseFail.worstCaseVdV,
+        eol_v: warehouseFail.eolVoltageV,
+        recommended_awg: warehouseFail.recommendedWireAwg,
+      },
+      overloaded_spare_margin_check: {
+        status: overloadedFail.status,
+        eol_voltage_ok: overloadedFail.compliance.eolVoltageOk,
+        spare_margin_ok: overloadedFail.compliance.spareMarginOk,
+        failed_checks: overloadedFail.failedChecks,
       },
     });
   },

@@ -348,6 +348,7 @@ import { showcaseMasonry, showcaseMasonrySheet } from "./showcase-masonry";
 import { showcaseMasonrySupports, showcaseMasonrySupportsSheet } from "./showcase-masonry-supports";
 import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-steel-framing";
 import { showcaseSlabOnDeck } from "./showcase-slab-on-deck";
+import { showcaseSteelBuilding, showcaseSteelBuildingSheet } from "./showcase-steel-building";
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseMetalDeck } from "./showcase-metal-deck";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
@@ -585,6 +586,7 @@ import { showcaseEquipmentBelowSlab } from "./showcase-equipment-below-slab";
 import { showcaseDrainageAnglesRuns, showcaseDrainageAnglesSheet, DRAINAGE_ANGLES_SYSTEM } from "./showcase-drainage-angles";
 import { showcaseLineCodesRuns, showcaseLineCodesSheet, LINE_CODES_SANITARY_SYSTEM, LINE_CODES_CONDENSATE_SYSTEM } from "./showcase-line-codes";
 import { showcaseUnequalDrainsRuns, showcaseUnequalDrainsSheet, UNEQUAL_DRAINS_SYSTEM } from "./showcase-unequal-drains";
+import { showcaseLabelOffPipe } from "./showcase-label-off-pipe";
 import { CROSS_LEVEL_SYSTEM, showcaseCrossLevelJoins, showcaseCrossLevelRuns, showcaseCrossLevelSheet } from "./showcase-cross-level-branch";
 import { PIPE_PLAN_HEADINGS_SYSTEM, showcasePipePlanHeadingsRuns, showcasePipePlanHeadingsSheet } from "./showcase-pipe-plan-headings";
 import { PIPE_GROUND_SYSTEM, showcasePipeGroundModel, showcasePipeGroundSheet } from "./showcase-pipe-ground";
@@ -5140,7 +5142,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. For a shared survey, use model-access to request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, use companyStatus to check ownership before moving a personal model to a company. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -9897,6 +9899,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSteelDeckSheets());
   // S-552 (#475): a slab as drawn, one stated to be on metal deck, and one stated to be bare deck.
   m = runCmds(m, showcaseSlabOnDeck());
+  // S-661: a two-story steel building whose roof, floor and walls are chosen together, its loads carried to the footings.
+  m = runCmds(m, showcaseSteelBuilding());
+  m = runCmds(m, showcaseSteelBuildingSheet());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
@@ -10327,6 +10332,9 @@ function buildShowcase(modelId: string): ModelState {
   // P-159 (#405): three branches tied into one stack, from its centre, its face and a pipe drawn to its centre.
   m = runCmds(m, showcaseStackTieInRuns());
   m = runCmds(m, showcaseStackTieInSheet(m));
+
+  // P-165 (#415): the same pipes on two plans, with their codes in the line and moved off it.
+  m = runCmds(m, showcaseLabelOffPipe());
   // P-157 (#403): one room on two plumbing plans, one with its walls hidden.
   m = runCmds(m, showcaseHideCategories());
   // P-164 (#414): two drains filed on Level 2 joined to a trunk filed on Level 1, at one true height.
