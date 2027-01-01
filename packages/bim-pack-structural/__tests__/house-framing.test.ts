@@ -178,6 +178,30 @@ describe("a wall under something not framed yet is never ready as non-bearing", 
     expect(wall(held.items, "wW1-1").values).toMatchObject({ [FRAMING_KEYS.bearing]: "non_bearing" });
     expect(wall(held.items, "wE1-1").values).toMatchObject({ [FRAMING_KEYS.bearing]: "bearing" });
   });
+
+  // The box with no middle wall and a beam there instead, `from` and `to` in inches along the house.
+  const beamed = async (from: number, to: number, more: (ctx: ScriptContext) => void = () => undefined) => (await propose((await run(await box(false), (ctx) => {
+    building.beam(ctx, { id: "B1", level: "L1", from: { x: inch(from), y: inch(144) }, to: { x: inch(to), y: inch(144) }, width: inch(5.5), depth: inch(11.25), baseOffset: inch(110) });
+    more(ctx);
+  })).model, { floors: FLOORS, walls: WALLS })).items;
+  const partition = (ctx: ScriptContext, height: number) => building.wall(ctx, { id: "part", level: "L1", from: { x: inch(240), y: inch(100) }, to: { x: inch(240), y: inch(200) }, thickness: inch(5.5), height: inch(height) });
+  it("a wall a loaded beam passes over between its ends waits for the engineer, and one well below it doesn't", async () => {
+    const touching = wall(await beamed(2.75, 477.25, (ctx) => { partition(ctx, 98.75); }), "part-1");
+    expect(touching).toMatchObject({ action: "manual", possibleLoads: [expect.stringMatching(/a beam that passes over it$/)] });
+    expect(touching.because[0]).toMatch(/passes over it\. Name the wall in bearing, or include it to take it as non-bearing yourself/);
+    const low = wall(await beamed(2.75, 477.25, (ctx) => { partition(ctx, 84); }), "part-1");
+    expect(low.possibleLoads).toBeUndefined();
+    expect(low.values).toMatchObject({ [FRAMING_KEYS.bearing]: "non_bearing" });
+  });
+  it("names a beam under the joists whose end stands on nothing, until something holds it", async () => {
+    const loose = async (from: number, to: number, more?: (ctx: ScriptContext) => void) => of(await beamed(from, to, more), "floor:FL").findings.filter((f) => f.code === "beam-end").map((f) => f.message);
+    const post = (x: number) => (ctx: ScriptContext) => { building.column(ctx, { level: "L1", at: { x: inch(x), y: inch(144) }, width: inch(5.5), depth: inch(5.5), height: inch(98.75) }); };
+    expect(await loose(2.75, 477.25)).toEqual([]);
+    expect(await loose(2.75, 470)).toEqual([expect.stringMatching(/its end at x 39'-2", y 12'-0" stands on no post, wall or beam/)]);
+    expect(await loose(2.75, 470, post(470))).toEqual([]);
+    // Two posts inside its ends hold a beam that hangs past both.
+    expect(await loose(10, 470, (ctx) => { post(60)(ctx); post(420)(ctx); })).toEqual([]);
+  });
 });
 
 describe("roofs", () => {
