@@ -188,6 +188,8 @@ describe("which rule wins", () => {
     m = set(m, { halftoneElementIds: ["co", "fan"] });
     expect(props(m)).toMatchObject({ halftoneElementIds: ["co", "fan"] });
     expect(props(m)).not.toHaveProperty("fullInkElementIds");
+    const split = set(m, { halftoneElementIds: ["fan", "fan"], fullInkElementIds: ["co", "co"] });
+    expect(props(split)).toMatchObject({ halftoneElementIds: ["fan"], fullInkElementIds: ["co"] });
     expect(() => set(m, { halftoneElementIds: ["co"], fullInkElementIds: ["co"] })).toThrow(/can't be both grey and in full ink/);
   });
 

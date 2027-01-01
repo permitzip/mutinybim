@@ -208,9 +208,10 @@ const preview = await call("bim_run_script", { ...target, values })
 
 Review the preview and submit `preview.apply_with.args` unchanged to
 `bim_apply_output` for approval. On your own model an eligible development
-branch can follow the existing unattended rule. The preview then shows
-`lands_without_approval`. Main always asks. An owner cannot waive another
-account’s private estimate approval. Check status again from a fresh connection.
+branch follows the unattended rule while you can edit it, even after its parent
+merges. The preview shows `lands_without_approval` when this rule applies.
+Main and branches under a manually closed parent still ask. An owner cannot
+waive another account’s private estimate approval. Check status again from a fresh connection.
 It returns the new revision, active state and rate count only. Use the current
 revision on every replacement or removal. To clear, preview with
 `{ action: "clear", expectedRevision: status.revision }` and no parts.
@@ -300,6 +301,7 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_DATA` | `./mutinybim-web-data` | Folder for `accounts.sqlite`, `models/` and the editor build. Put it on a persistent disk. |
 | `MUTINYBIM_WEB_MODEL_LIMIT` | `25` | Models one account may own. |
 | `MUTINYBIM_WEB_UNLIMITED_MODEL_OWNERS` | unset | Comma-separated account IDs exempt from model slot limits. Storage limits still apply. |
+| `MUTINYBIM_WEB_UNLIMITED_MODEL_ORGANIZATIONS` | unset | Comma-separated organization IDs. Current members have unlimited model slots on their accounts, including private models. Invitations and model access alone do not qualify. Leaving restores the account limit unless another exemption applies. Existing models stay available and storage limits still apply. |
 | `MUTINYBIM_WEB_OPENING_SHEET` | empty | Optional comma-separated `modelId:branchId:sheetNumber` defaults for model cards. Use `main` for Main, `ifc` for a linked 3D view or `level` for a level-only plan. Example `m-example:main:A-101`. Model cards check branch access when opened. People without access open the plan on Main. Direct links and permissions stay unchanged. |
 | `MUTINYBIM_WEB_SIGNUP` | `open` | `closed` stops new email sign-ups. |
 | `MUTINYBIM_WEB_PROVIDERS` | none | JSON array of sign-in providers, below. |
