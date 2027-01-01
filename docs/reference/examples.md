@@ -380,7 +380,7 @@ Run it: `npm run example -- rc-shear-wall`, or paste it to an assistant connecte
  * Exercises:
  * - Passing special RC shear wall (hw/lw = 2.33, αc = 2.0, flexure-controlled, SBE not required)
  * - High-demand special RC shear wall triggering Special Boundary Elements (§18.10.6.2 & §18.10.6.3)
- * - Squat ordinary RC shear wall (hw/lw = 0.80, αc = 3.0, Vn capped at 10·Acv·√f'c, base sliding check)
+ * - Net axial tension reduces the concrete shear contribution. All three examples use supplied amplified Ve.
  * - Tension-axial / uplift overturning wall (Pu < 0, neutral axis shift, φf = 0.90)
  *
  * Run it: `npm run example -- rc-shear-wall`
@@ -404,6 +404,7 @@ export default defineScript({
     const specialPassingSpec = {
       mark: "SW-1",
       category: "special" as const,
+      vu_amplified: true,
       lw_in: 180,
       h_in: 12,
       hw_in: 420,
@@ -432,6 +433,7 @@ export default defineScript({
     const sbeTriggered = structural.rcShearWallCheck(ctx, {
       mark: "SW-2",
       category: "special",
+      vu_amplified: true,
       lw_in: 144,
       h_in: 12,
       hw_in: 432,
@@ -459,6 +461,7 @@ export default defineScript({
     const upliftWall = structural.rcShearWallCheck(ctx, {
       mark: "SW-4",
       category: "special",
+      vu_amplified: true,
       lw_in: 160,
       h_in: 12,
       hw_in: 280,
@@ -60334,6 +60337,7 @@ export default defineScript({
       stud_fu_ksi: 65,
       studs_per_half_span: 20,
       dead_construction_plf: 600,
+      construction_deflection_limit: 240,
       construction_live_plf: 200,
       superimposed_dead_plf: 150,
       live_plf: 800,
@@ -60358,6 +60362,7 @@ export default defineScript({
       studs_per_rib: 2,
       e_mid_ht_in: 1.5,
       dead_construction_plf: 350,
+      construction_deflection_limit: 240,
       superimposed_dead_plf: 100,
       live_plf: 450,
     };
@@ -61644,6 +61649,7 @@ export default defineScript({
     });
 
     ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      status: seisCheck.status,
       passes: seisCheck.passes,
       overall_utilization: seisCheck.overallUtilization,
       h_ef_eff_in: seisCheck.detail.hEfEffIn,
@@ -61718,6 +61724,9 @@ export default defineScript({
       nominal_unit_shear_plf: { value: 1205, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
       apparent_shear_stiffness_kips_in: { value: 22, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
       v_demand_kip: 2.8,
+      sds: { value: 1, source: "Illustrative site spectrum" },
+      cd: { value: 6.5, source: "Illustrative wood system" },
+      drift_shear_kip: { value: 4, source: "Illustrative strength-level seismic shear" },
       hold_down_capacity_kip: { value: 4.5, source: "Project hold-down allowable tension capacity (example)" },
       anchor_bolt_capacity_kip: { value: 1.2, source: "NDS sill anchor bolt ASD shear capacity (example)" },
       chord_area_in2: 16.5,
@@ -61759,6 +61768,7 @@ export default defineScript({
       nominal_unit_shear_plf: { value: 1370, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
       apparent_shear_stiffness_kips_in: { value: 28, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
       v_demand_kip: 5.0,
+      hold_down_capacity_kip: { value: 7, source: "Illustrative LRFD hold-down strength" },
       chord_area_in2: 16.5,
       chord_e_psi: 1_400_000,
       delta_a_in: 0.06,
@@ -61838,7 +61848,7 @@ export default defineScript({
     ctx.label("Composite steel floor deck slab design on a new sheet");
     ctx.note({
       publicNote:
-        "Run ANSI/SDI C-2017 composite steel floor deck slab checks (Stage 1 unshored construction, Stage 2 composite strength & serviceability, and shrinkage/temperature WWR) via structural.steelDeckSdiCheck on synthetic commercial office and over-spanned deck cases, and place the live calculation block on a new sheet.",
+        "Run ANSI/SDI C-2017 composite steel floor deck slab checks (Stage 1 unshored construction, Stage 2 composite strength & serviceability, and shrinkage/temperature WWR) via structural.steelDeckSdiCheck on illustrative commercial office and over-spanned deck cases, and place the live calculation block on a new sheet.",
     });
 
     const officeSlab = {
@@ -61856,21 +61866,22 @@ export default defineScript({
       ll_psf: 50,
     };
 
-    const passing = structural.steelDeckSdiCheck(ctx, officeSlab);
+    const office = structural.steelDeckSdiCheck(ctx, officeSlab);
     const checked = ctx.calcs().find((c) => c.id === "struct.steel_deck_sdi")?.references.count ?? 0;
 
     ctx.report("Commercial office composite deck (ANSI/SDI C-2017)", {
-      status: passing.status,
-      shoring_required: passing.shoringRequired,
-      max_unshored_span_ft: Number(passing.maxUnshoredSpanFt.toFixed(2)),
-      topping_in: passing.detail.toppingThicknessIn,
-      stage1_pos_dc: Number(passing.detail.stage1PosMomentUtilization.toFixed(3)),
-      stage1_wet_defl_in: Number(passing.detail.stage1WetDeflectionIn.toFixed(3)),
-      composite_id_in4_ft: Number(passing.detail.idIn4Ft.toFixed(2)),
-      composite_phi_mn_kip_ft: Number(passing.detail.compositeDesignMomentKipFt.toFixed(3)),
-      composite_flexure_dc: Number(passing.detail.compositeMomentUtilization.toFixed(3)),
-      live_defl_in: Number(passing.detail.liveLoadDeflectionIn.toFixed(4)),
-      recommended_wwr: passing.detail.recommendedWwr,
+      status: office.status,
+      properties: office.detail.deckSource ?? "Illustrative section. Supply custom_deck and deck_source.",
+      shoring_required: office.shoringRequired,
+      max_unshored_span_ft: Number(office.maxUnshoredSpanFt.toFixed(2)),
+      topping_in: office.detail.toppingThicknessIn,
+      stage1_pos_dc: Number(office.detail.stage1PosMomentUtilization.toFixed(3)),
+      stage1_wet_defl_in: Number(office.detail.stage1WetDeflectionIn.toFixed(3)),
+      composite_id_in4_ft: Number(office.detail.idIn4Ft.toFixed(2)),
+      composite_phi_mn_kip_ft: Number(office.detail.compositeDesignMomentKipFt.toFixed(3)),
+      composite_flexure_dc: Number(office.detail.compositeMomentUtilization.toFixed(3)),
+      live_defl_in: Number(office.detail.liveLoadDeflectionIn.toFixed(4)),
+      recommended_wwr: office.detail.recommendedWwr,
       reference_cases: checked,
     });
 
@@ -61965,7 +61976,7 @@ export default defineScript({
       horizontal_spacing_in: 10,
       provided_tie_area_in2: 12.0,
       tie_bar_size: "#9" as const,
-      support_overhang_in: 6,
+      support_overhang_in: 24,
       end_cover_in: 2,
     };
     const tg1 = structural.deepBeamStm(ctx, tg1Inputs);
@@ -61995,7 +62006,7 @@ export default defineScript({
       horizontal_spacing_in: 10,
       provided_tie_area_in2: 9.0,
       tie_bar_size: "#9" as const,
-      support_overhang_in: 6,
+      support_overhang_in: 24,
       end_cover_in: 2,
     };
     const db2 = structural.deepBeamStm(ctx, db2Inputs);
@@ -62108,7 +62119,7 @@ Run it: `npm run example -- rc-corbel-bracket`, or paste it to an assistant conn
  *
  * Demonstrates:
  * 1. COR-1: Precast parking garage monolithic normalweight corbel (16x22, d=20, av=6, Vu=90, Nuc=20) -> PASS
- * 2. COR-2: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, 800bd cap, Nuc auto-raised to 0.2 Vu) -> PASS
+ * 2. COR-2: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, av/d cap, Nuc auto-raised to 0.2 Vu) -> PASS
  * 3. Overstressed undersized corbel violating max shear cap and bearing stress -> FAIL
  * 4. Applicability edge violation (av/d = 1.15 > 1.0 and h_outer = 8 < 0.5d = 10) -> FAIL
  *
@@ -62746,6 +62757,7 @@ export default defineScript({
       terrain_category: "C" as const,
       roof_exposure: "partially_exposed" as const,
       thermal_condition: "heated" as const,
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       roof_geometry: "flat" as const,
       roof_slope_deg: 0,
       surface_type: "all_other" as const,
@@ -62782,6 +62794,7 @@ export default defineScript({
       terrain_category: "D",
       roof_exposure: "fully_exposed",
       thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
       roof_geometry: "gable",
       roof_pitch_in_per_ft: 6,
       surface_type: "unobstructed_slippery",

@@ -1543,6 +1543,7 @@ structural.steelColumnCheck :: steelColumnCheck(ctx: ScriptContext, spec: SteelC
 structural.steelConnector :: steelConnector(input: SteelConnectorInput): SteelConnectorResult
 structural.steelDeckSdiBlock :: steelDeckSdiBlock(spec: SteelDeckSdiBlockSpec): SteelDeckSdiBlockResult
 structural.steelDeckSdiCheck :: steelDeckSdiCheck(ctx: ScriptContext, spec: SteelDeckSdiCheckSpec): SteelDeckSdiCheckResult
+structural.steelDeckSdiFromModel :: steelDeckSdiFromModel(ctx: ScriptContext, deckId: string, spec: ModeledSteelDeckSpec): SteelDeckSdiCheckResult
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
