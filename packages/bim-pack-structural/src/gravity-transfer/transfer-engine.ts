@@ -194,6 +194,8 @@ export interface TransferFormat {
 }
 
 export interface PointLoadIn {
+  /** Lower bound of an incoming reaction in the patterned pass, including any uplift. */
+  readonly least?: CaseForces;
   readonly from: string;
   /** Along the member or wall from its `a`, mm. */
   readonly station: number;
@@ -351,6 +353,10 @@ export interface TransferResult {
 
 /** A load moving down the path. */
 interface Packet {
+  /** In the pattern pass, load carries the upper end of the reaction
+   * interval. Keep the lower end too. A second negative influence factor
+   * can turn an upstream lift into the largest downstream compression. */
+  readonly least?: CaseForces | undefined;
   readonly to: Target;
   readonly from: string;
   readonly at: Vec2;
@@ -381,7 +387,7 @@ class LoadQueue {
   constructor(private readonly nodes: ReadonlyMap<string, TransferNode>) {}
 
   push(packet: Packet): void {
-    if (isZero(packet.load)) return;
+    if (isZero(packet.load) && (!packet.least || isZero(packet.least))) return;
     const to = packet.to;
     const node = to.kind === "node" ? this.nodes.get(to.id) : undefined;
     const entry = { packet, arrival: this.arrival++, elevation: node?.topZ ?? -Infinity };
@@ -580,14 +586,14 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
   }
 
 
-  function send(n: SpanNode, end: 0 | 1, load: CaseForces, hops: number, through: readonly WallPass[]) {
+  function send(n: SpanNode, end: 0 | 1, load: CaseForces, hops: number, through: readonly WallPass[], least?: CaseForces) {
     const to = n.allToA && end === 1 ? n.supports[0] : n.supports[end];
     const at = end === 0 ? n.a : n.b;
-    push({ to, from: n.id, at, z: n.baseZ, load, via: n.allToA ? "ridge_board" : n.vias[end], concentrated: !!n.concentrated, hops: hops + 1, through });
+    push({ to, from: n.id, at, z: n.baseZ, load, least, via: n.allToA ? "ridge_board" : n.vias[end], concentrated: !!n.concentrated, hops: hops + 1, through });
   }
 
   /** Put a load on a continuous member's supports by their shares of it. */
-  function share(n: SpanNode, parts: readonly { readonly k: readonly number[]; readonly load: CaseForces }[], own: boolean, hops: number, through: readonly WallPass[]) {
+  function share(n: SpanNode, parts: readonly { readonly k: readonly number[]; readonly load: CaseForces; readonly least?: CaseForces | undefined }[], own: boolean, hops: number, through: readonly WallPass[]) {
     const r = spanR.get(n.id) as { a: CaseForces; b: CaseForces };
     const between = n.continuous?.between ?? [];
     const first = parts[0]?.k ?? [];
@@ -596,14 +602,23 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
     first.forEach((_, i) => {
       const each = parts.map((x) => scaleForces(x.load, x.k[i] as number));
       lift[i] = each.reduce((t, x) => addForces(t, byCase((c) => Math.min(x[c], 0))), lift[i] as CaseForces);
-      const part = heaviest ? parts.reduce((t, x) => addForces(t, heaviestShare(x.load, x.k[i] as number, own)), NO_FORCE) : each.reduce(addForces, NO_FORCE);
-      if (i === 0) { r.a = addForces(r.a, part); send(n, 0, part, hops, through); return; }
+      // A restraint can reverse the sign of an incoming load. Maximise
+      // and minimise each original patch before adding up its reactions.
+      const extreme = (upper: boolean) => parts.reduce((sum, x) => {
+        const k = x.k[i] as number;
+        if (x.least) return addForces(sum, scaleForces((k >= 0) === upper ? x.load : x.least, k));
+        const share = upper ? heaviestShare(x.load, k, own) : scaleForces(heaviestShare(x.load, -k, own), -1);
+        return addForces(sum, share);
+      }, NO_FORCE);
+      const part = heaviest ? extreme(true) : each.reduce(addForces, NO_FORCE);
+      const least = heaviest ? extreme(false) : undefined;
+      if (i === 0) { r.a = addForces(r.a, part); send(n, 0, part, hops, through, least); return; }
       const mid = between[i - 1];
-      if (!mid) { r.b = addForces(r.b, part); send(n, 1, part, hops, through); return; }
+      if (!mid) { r.b = addForces(r.b, part); send(n, 1, part, hops, through, least); return; }
       const had = betweenR.get(n.id) as CaseForces[];
       had[i - 1] = addForces(had[i - 1] as CaseForces, part);
       const t = mid.station / (Math.hypot(n.b.x - n.a.x, n.b.y - n.a.y) || 1);
-      push({ to: mid.target, from: n.id, at: lerp(n.a, n.b, t), z: n.baseZ, load: part, via: mid.via, concentrated: !!n.concentrated, hops: hops + 1, through });
+      push({ to: mid.target, from: n.id, at: lerp(n.a, n.b, t), z: n.baseZ, load: part, least, via: mid.via, concentrated: !!n.concentrated, hops: hops + 1, through });
     });
   }
 
@@ -674,24 +689,24 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
     const { s, length } = stationOn(n.a, n.b, p.at);
     const [before, past] = n.overhang ?? [0, 0];
     const station = Math.min(Math.max(s, -before), length + past);
-    (spanIn.get(n.id) as PointLoadIn[]).push({ from: p.from, station, load: p.load, via: p.via });
+    (spanIn.get(n.id) as PointLoadIn[]).push({ from: p.from, station, load: p.load, via: p.via, ...(p.least && { least: p.least }) });
     const r = spanR.get(n.id) as { a: CaseForces; b: CaseForces };
     if (n.allToA || length < 1e-9) {
       r.a = addForces(r.a, p.load);
-      send(n, 0, p.load, p.hops, p.through);
+      send(n, 0, p.load, p.hops, p.through, p.least);
       return;
     }
     const shares = n.continuous ? continuousShares([0, ...n.continuous.between.map((b) => b.station), length], [{ at: station }]) : null;
     if (shares) {
-      share(n, [{ k: shares[0] as readonly number[], load: p.load }], false, p.hops, p.through);
+      share(n, [{ k: shares[0] as readonly number[], load: p.load, least: p.least }], false, p.hops, p.through);
       return;
     }
     const toB = scaleForces(p.load, station / length);
     const toA = scaleForces(p.load, 1 - station / length);
     r.a = addForces(r.a, toA);
     r.b = addForces(r.b, toB);
-    send(n, 0, toA, p.hops, p.through);
-    send(n, 1, toB, p.hops, p.through);
+    send(n, 0, toA, p.hops, p.through, p.least && scaleForces(p.least, 1 - station / length));
+    send(n, 1, toB, p.hops, p.through, p.least && scaleForces(p.least, station / length));
   }
 
   function landOnWall(n: WallNode, p: Packet) {
@@ -753,8 +768,8 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
         find(`over:${n.id}:${opening.id}:${p.from}`, { code: "concentrated-over-opening", severity: "warning", ids: [n.id, opening.id, p.from], at: p.at, z: p.z, message: `${labelOf(p.from)} puts a concentrated load over opening ${opening.label} in wall ${n.label}: its header must be designed for the point load, or a post added.` });
         propose(`header:${n.id}:${opening.id}`, { kind: "header", in: n.id, at: p.at, z: n.baseZ, load: p.load, reason: `design the header over ${opening.label} for the point load from ${labelOf(p.from)}, or add a post` });
       }
-      down(n, lerp(n.a, n.b, length > 0 ? opening.u0 / length : 0), r0, p, true, "header", leave(n, opening.u0, r0, p));
-      down(n, lerp(n.a, n.b, length > 0 ? opening.u1 / length : 0), r1, p, true, "header", leave(n, opening.u1, r1, p));
+      down(n, lerp(n.a, n.b, length > 0 ? opening.u0 / length : 0), r0, p, true, "header", leave(n, opening.u0, r0, p), p.least && scaleForces(p.least, 1 - k));
+      down(n, lerp(n.a, n.b, length > 0 ? opening.u1 / length : 0), r1, p, true, "header", leave(n, opening.u1, r1, p), p.least && scaleForces(p.least, k));
       return;
     }
     down(n, lerp(n.a, n.b, length > 0 ? station / length : 0), p.load, p, p.concentrated, "bearing", leave(n, station, p.load, p));
@@ -771,7 +786,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
     down(n, n.at, p.load, p, true, "post", p.through);
   }
 
-  function down(n: WallNode | PostNode, at: Vec2, load: CaseForces, p: Packet, concentrated: boolean, via: TransferVia, through: readonly WallPass[]) {
+  function down(n: WallNode | PostNode, at: Vec2, load: CaseForces, p: Packet, concentrated: boolean, via: TransferVia, through: readonly WallPass[], least = p.least) {
     const shares = graph.below(n, at);
     if (shares.length === 0) {
       push({ to: { kind: "missing", why: "nothing is under it" }, from: n.id, at, z: n.baseZ, load, via, concentrated, hops: p.hops + 1, through });
@@ -789,7 +804,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
         propose(`post:${n.id}`, { kind: "post", in: below.id, at, z: n.baseZ, load: part, reason: `carry post ${n.label} down through the floor to a support` });
       }
       if (concentrated && sh.via === "through_floor") propose(`blocking:${n.id}:${Math.round(at.x)},${Math.round(at.y)}`, { kind: "blocking", in: n.id, at, z: n.baseZ, load: part, reason: `solid blocking or squash blocks through the floor under ${n.label}, so its concentrated load doesn't bear on the rim or sheathing alone` });
-      push({ to: target, from: n.id, at, z: n.baseZ, load: part, via: sh.via, concentrated, hops: p.hops + 1, through });
+      push({ to: target, from: n.id, at, z: n.baseZ, load: part, least: least && scaleForces(least, sh.share), via: sh.via, concentrated, hops: p.hops + 1, through });
     }
   }
 

@@ -97,6 +97,30 @@ describe("live load left off a span", () => {
     expect(of(most, "F1", "floor_live")).toBeCloseTo(320 * 0.7, 1);
   });
 
+  it("keeps the light end of an incoming load when the next overhang reverses its sign", () => {
+    // The upper joist's near bearing ranges from -62.5 to +437.5 lb. It lands
+    // 2 ft beyond the near end of a 10 ft girder. Taking moments about that
+    // end gives -2/10 times the incoming load at the far bearing.
+    const top = continuous(20, 10, [{ from: 0, to: 20, lbs: 1 }]);
+    const j = loaded({ ...top, supports: [node("G"), foundation("F2")] }, { floor_live: 100 });
+    const g: SpanNode = {
+      kind: "span", id: "G", label: "G", setId: "s", role: "girder", a: pt(0, 2), b: pt(0, 12),
+      baseZ: 2700, topZ: 3000, supports: [foundation("F1"), foundation("F3")], vias: ["bearing", "bearing"],
+      ownLoad: NO_FORCE, ownAt: 5 * FT, loadIds: [], overhang: [2 * FT, 0], continuous: { between: [], pieces: [] },
+    };
+    const [full, most] = both([j, g]);
+    expect(of(full, "F3", "floor_live")).toBeCloseTo(-75, 4);
+    expect(of(most, "F1", "floor_live")).toBeCloseTo(525, 4);
+    expect(of(most, "F3", "floor_live")).toBeCloseTo(12.5, 4);
+
+    // Inserting a post must preserve both extremes through its bearing.
+    const post: TransferNode = { kind: "post", id: "P", label: "P", setId: "s", at: pt(0, 0), baseZ: 3000, topZ: 3300 };
+    const upper = { ...j, baseZ: 3300, topZ: 3500, supports: [node("P"), foundation("F2")] as const };
+    const viaPost = solveTransfer({ ...fixed, nodes: [upper, post, g], below: () => [{ target: node("G"), share: 1, via: "post" }] }, fmt, true);
+    expect(of(viaPost, "F1", "floor_live")).toBeCloseTo(525, 4);
+    expect(of(viaPost, "F3", "floor_live")).toBeCloseTo(12.5, 4);
+  });
+
   it("says an end lifts when the next span alone is loaded", () => {
     // 10 plf dead on two 10 ft spans: 37.5 lb at each end. 100 plf live on the far span alone: 62.5 lb up. With both spans loaded nothing lifts.
     const r = solve([loaded(continuous(20, 10, [{ from: 0, to: 20, lbs: 1 }]), { dead: 10, floor_live: 100 })]);

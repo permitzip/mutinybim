@@ -53,7 +53,7 @@ export interface BeamPathGeometry {
   readonly geometry: {
     readonly mark: string; readonly length_ft: number; readonly plies: number; readonly thickness_in: number; readonly depth_in: number;
     readonly supports: readonly { readonly at_ft: number; readonly name: string }[];
-    readonly loads: readonly ({ readonly kind: "line"; readonly case: LoadCase; readonly from_ft: number; readonly to_ft: number; readonly plf: number } | { readonly kind: "point"; readonly case: LoadCase; readonly at_ft: number; readonly lb: number })[];
+    readonly loads: readonly ({ readonly kind: "line"; readonly case: LoadCase; readonly from_ft: number; readonly to_ft: number; readonly plf: number } | { readonly kind: "point"; readonly case: LoadCase; readonly at_ft: number; readonly lb: number; readonly reaction_range_lb?: [number, number] })[];
   };
   readonly notes: readonly string[];
 }
@@ -189,10 +189,40 @@ function beam(elements: Elements, read: GravityTransferRead, id: string, units?:
     if (to - from > 1) for (const c of TRANSFER_CASES) if (Math.abs(p.load[c]) > 0.5) loads.push({ kind: "line", case: PATH_CASE[c], from_ft: ft(from), to_ft: ft(to), plf: r3(p.load[c] / LBF / (length / FT) / (k * k)) });
   }
   for (const b of onBearing) for (const c of TRANSFER_CASES) if (Math.abs(b.load[c]) > 0.5) loads.push({ kind: "point", case: PATH_CASE[c], at_ft: ft(b.station), lb: r1(b.load[c] / LBF / k) });
-  // What lands on it at its heaviest, unless live load there can lift it: then as it comes with every span loaded.
-  const lifted = res.pointLoads.some((p) => p.load.floor_live < -0.5 || p.load.roof_live < -0.5 || p.load.snow < -0.5);
-  const landing = (lifted ? undefined : read.heaviest.spans.find((s) => s.id === id)?.pointLoads) ?? res.pointLoads;
-  for (const p of landing) for (const c of TRANSFER_CASES) if (Math.abs(p.load[c]) > 0.5) loads.push({ kind: "point", case: PATH_CASE[c], at_ft: ft(Math.max(start, Math.min(end, p.station))), lb: r1(p.load[c] / LBF / k) });
+  // Loads at one station have the same influence. Sum at that station in
+  // each pass: a reaction can vanish completely in one of the two ledgers.
+  // Preserve the all-loaded value for designs with patterns switched off.
+  const upper = read.heaviest !== read.result ? read.heaviest.spans.find((s) => s.id === id) : undefined;
+  const pounds = (force: number) => r1(force / LBF / k);
+  const where = (station: number) => ft(Math.max(start, Math.min(end, station)));
+  if (!upper || !upper.pointLoads.some((p) => p.least)) {
+    for (const p of res.pointLoads) for (const c of TRANSFER_CASES) if (Math.abs(p.load[c]) > 0.5) loads.push({ kind: "point", case: PATH_CASE[c], at_ft: where(p.station), lb: pounds(p.load[c]) });
+  } else {
+    const totals = new Map<number, { full: CaseForces; high: CaseForces; low: CaseForces }>();
+    const at = (station: number) => {
+      const row = totals.get(station) ?? { full: NO_FORCE, high: NO_FORCE, low: NO_FORCE };
+      totals.set(station, row);
+      return row;
+    };
+    for (const p of res.pointLoads) {
+      const row = at(p.station);
+      row.full = addForces(row.full, p.load);
+    }
+    for (const p of upper.pointLoads) {
+      const row = at(p.station);
+      row.high = addForces(row.high, p.load);
+      // Ordinary incoming live loads may be absent; snow still has its
+      // half-load floor unless a more specific reaction bound arrived.
+      row.low = addForces(row.low, p.least ?? { ...p.load, floor_live: 0, roof_live: 0, snow: p.load.snow / 2 });
+    }
+    for (const [station, row] of totals) for (const c of TRANSFER_CASES) {
+      if (Math.max(Math.abs(row.full[c]), Math.abs(row.high[c]), Math.abs(row.low[c])) <= 0.5) continue;
+      const point = { kind: "point" as const, case: PATH_CASE[c], at_ft: where(station), lb: pounds(row.full[c]) };
+      if (c === "floor_live" || c === "roof_live" || c === "snow") {
+        loads.push({ ...point, reaction_range_lb: [pounds(Math.min(row.low[c], row.full[c])), pounds(Math.max(row.high[c], row.full[c]))] });
+      } else loads.push(point);
+    }
+  }
   if (loads.length === 0) return { refused: `The path puts no load on ${n.label}.` };
   return {
     kind: "beam",

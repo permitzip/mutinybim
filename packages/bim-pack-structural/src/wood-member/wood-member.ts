@@ -30,7 +30,7 @@ import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serv
  */
 
 export const WOOD_MEMBER_CALC_ID = "struct.wood_member";
-export const WOOD_MEMBER_VERSION = "1.1.0";
+export const WOOD_MEMBER_VERSION = "1.2.0";
 
 type Citation = CalcOutput<unknown>["values"][number]["cite"][number];
 
@@ -39,6 +39,7 @@ const feet = (what: string) => z.number(needed(what)).finite().min(0).max(200);
 const caseSchema = z.enum(LOAD_CASES, { error: `Name the load case: ${LOAD_CASES.join(", ")}` });
 const label = z.string().trim().min(1).max(120).optional();
 
+const reaction = z.number().finite().min(-1_000_000).max(1_000_000);
 const loadSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("line"), case: caseSchema, label,
@@ -49,7 +50,12 @@ const loadSchema = z.discriminatedUnion("kind", [
     /** A sloping load: its value at the far end. */
     end_plf: z.number().finite().min(-100_000).max(100_000).optional(),
   }),
-  z.strictObject({ kind: z.literal("point"), case: caseSchema, label, at_ft: feet("where the load sits"), lb: z.number(needed("the point load in pounds, down positive")).finite().min(-1_000_000).max(1_000_000) }),
+  z.strictObject({
+    kind: z.literal("point"), case: caseSchema, label, at_ft: feet("where the load sits"),
+    lb: z.number(needed("the point load in pounds, down positive")).finite().min(-1_000_000).max(1_000_000),
+    /** Signed limits from a member bearing here. lb remains the all-spans reaction. */
+    reaction_range_lb: z.tuple([reaction, reaction]).optional(),
+  }),
 ], { error: "State the load's kind: line or point" });
 
 const supportSchema = z.strictObject({
@@ -118,6 +124,11 @@ export const woodMemberInputSchema = z.strictObject({
   });
   v.loads.forEach((l, k) => {
     const [a, b] = l.kind === "line" ? [l.from_ft ?? 0, l.to_ft ?? v.length_ft] : [l.at_ft, l.at_ft];
+    if (l.kind === "point" && l.reaction_range_lb) {
+      const [low, high] = l.reaction_range_lb;
+      if (l.case !== "L" && l.case !== "Lr" && l.case !== "S") bad(["loads", k, "reaction_range_lb"], "Only live, roof live and snow can have patterned reactions");
+      if (low > l.lb || l.lb > high) bad(["loads", k, "reaction_range_lb"], "The reaction range must contain the all-spans load");
+    }
     if (b > v.length_ft + 1e-9) bad(["loads", k], "This load is past the end of the member");
     if (l.kind === "line" && !(b > a)) bad(["loads", k, "to_ft"], "The load ends before it starts");
   });
@@ -257,7 +268,24 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   if (selfWeightPlf > 0) put("D", null, { kind: "line", fromIn: 0, toIn: L, startPli: selfWeightPlf / 12, endPli: selfWeightPlf / 12 });
   for (const l of i.loads) {
     const patterned = i.pattern_live_load && PATTERNED[l.case] !== undefined;
-    if (l.kind === "point") { if (l.lb !== 0) put(l.case, patterned ? spanOf(l.at_ft * 12) : null, { kind: "point", atIn: Math.min(L, l.at_ft * 12), lb: l.lb }); continue; }
+    if (l.kind === "point") {
+      const atIn = Math.min(L, l.at_ft * 12);
+      if (patterned && l.reaction_range_lb) {
+        // A bearing above can lift while another on this very same span
+        // pushes down. Start at the lower bound and let each influence
+        // choose the entire increment or none. The transfer already
+        // computed partial snow, so don't halve the increment again.
+        const [lo, hi] = l.reaction_range_lb;
+        if (lo !== 0) put(l.case, null, { kind: "point", atIn, lb: lo });
+        if (hi > lo) {
+          const key = `reaction:${l.case}:${atIn}`;
+          const row = sets.get(key) ?? { case: l.case, span: null, optional: 1, loads: [] as BeamLoad[] };
+          row.loads.push({ kind: "point", atIn, lb: hi - lo });
+          sets.set(key, row);
+        }
+      } else if (l.lb !== 0) put(l.case, patterned ? spanOf(atIn) : null, { kind: "point", atIn, lb: l.lb });
+      continue;
+    }
     const [a, b] = [(l.from_ft ?? 0) * 12, Math.min(L, (l.to_ft ?? i.length_ft) * 12)];
     const [wa, wb] = [l.plf / 12, (l.end_plf ?? l.plf) / 12];
     if (wa === 0 && wb === 0) continue;
