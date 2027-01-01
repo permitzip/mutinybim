@@ -131,7 +131,7 @@ function Player({ series, model, vectorViewer, onOpenModel3d }: PlaybackProps & 
   const width = dxMm * nx, height = dyMm * ny
   const x = x0Mm + (probe % nx) * dxMm, y = y0Mm + Math.floor(probe / nx) * dyMm
   const cell = layer * stride + probe
-  const temperatureK = volume?.probeK(index, x, y, zMm[layer] ?? NaN)
+  const temperatureK = volume?.probeK(index, x, y, grid.zMm[layer] ?? NaN)
   const v = frame.vectors[cell]
   const previous = frames[index - 1]
   const before = previous?.vectors[cell]
