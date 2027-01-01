@@ -897,6 +897,11 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     const damaged = bothStoredAs(lot, "low", box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)));
     expect(outcome(damaged, false).found).toMatch(lower === 0 ? /^FAR, (totals, )?unread$/ : /^totals, unread$/);
   });
+  it.each([["under a wall of a hall", 0, true], ["clear of it", -200, false]] as const)("counts a deck over a narrow strip %s that lost a corner as proof only when the walls don't show its use", (_, by, isUsed) => {
+    const lot = bothStoredAs(roomy(smallLot(...SHELL, slab("low", [1_000, -180 + by], [9_000, by]), slab("deck", [-4_500, -4_700], [3_000, -50], { levelId: "L2" }), WING), 0.05), "low", box([1_000, -180 + by], [9_000, by]));
+    expect(outcome(lot, false).found).toBe(isUsed ? "" : "FAR");
+    expect(outcome(bothStoredAs(lot, "low", box([1_000, -180 + by], [9_000, by]).map((p, i) => (i === 0 ? {} : p))), false).found).toMatch(isUsed ? /^totals, unread$/ : /^FAR, (totals, )?unread$/);
+  });
   it("counts no deck as proof over a slab in a narrow walled shaft that lost a corner", () => {
     const ring = [[0, 0], [510, 0], [510, 400], [510, 510], [400, 510], [0, 510]].map(([x = 0, y = 0]) => ({ x, y }));
     const shaft = box([0, 0], [510, 510]), walls = shaft.map((p, i) => wall(`w-${i}`, p, shaft[(i + 1) % 4] ?? p, 3_000));

@@ -489,9 +489,21 @@ const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "damaged" | "stor
 /** Walls with less than this clear between them are joined, mm. */
 const WALL_GAP_MM = 10;
 
+const halfThickness = (elements: Elements, { id }: StoreyWall): number => {
+  const el = elements[id];
+  return el?.kind === "wall" ? el.thickness / 2 : 0;
+};
+
+/** The plan of a wall itself, past its ends by half its thickness, where it meets another one at a corner. */
+function bodyOf(elements: Elements, wall: StoreyWall): readonly Vec2[] {
+  const { a, b } = wall, half = halfThickness(elements, wall), length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const u = { x: ((b.x - a.x) / length) * half, y: ((b.y - a.y) / length) * half };
+  return [{ x: a.x - u.x + u.y, y: a.y - u.y - u.x }, { x: b.x + u.x + u.y, y: b.y + u.y - u.x }, { x: b.x + u.x - u.y, y: b.y + u.y + u.x }, { x: a.x - u.x - u.y, y: a.y - u.y + u.x }];
+}
+
 /** Walls that meet, directly or through others, as groups. */
 function joinedWalls(elements: Elements, walls: readonly StoreyWall[]): StoreyWall[][] {
-  const half = (w: StoreyWall): number => { const el = elements[w.id]; return el?.kind === "wall" ? el.thickness / 2 : 0; };
+  const half = (w: StoreyWall): number => halfThickness(elements, w);
   const side = (p: Vec2, { a, b }: StoreyWall): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
   const meet = (v: StoreyWall, w: StoreyWall): boolean => {
     const reach = half(v) + half(w) + WALL_GAP_MM;
@@ -509,24 +521,27 @@ function joinedWalls(elements: Elements, walls: readonly StoreyWall[]): StoreyWa
   return groups;
 }
 
-/** The outlines these walls of one level enclose, as `previewRoomFromWalls` finds them from a point inside. */
+/** The outlines these walls of one level enclose, as `previewRoomFromWalls` finds them from a point inside. It answers for a point inside one of the walls too. */
 function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly StoreyWall[]): (readonly Vec2[])[] {
-  const boxOf = (group: readonly StoreyWall[]) => {
-    const [x, y] = [group.flatMap((w) => [w.a.x, w.b.x]), group.flatMap((w) => [w.a.y, w.b.y])];
-    return { west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
-  };
+  const bounding = new Set<string>();
   const roomsOf = (group: readonly StoreyWall[]): (readonly Vec2[])[] => {
     const ids = new Set<string>(group.map((w) => w.id));
     const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? ids.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
-    return detectRoomsFromWalls(only, levelId).map((r) => r.outline);
+    return detectRoomsFromWalls(only, levelId).map((r) => {
+      for (const { elementId } of r.boundary) bounding.add(elementId);
+      return r.outline;
+    });
   };
-  const groups = joinedWalls(elements, walls).map((group) => ({ group, box: boxOf(group) }));
+  const groups = joinedWalls(elements, walls).map((group) => {
+    const [x, y] = [group.flatMap((w) => [w.a.x, w.b.x]), group.flatMap((w) => [w.a.y, w.b.y])];
+    return { group, west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
+  });
   // The room finder leaves out a hall round a core. Without the walls that stand free inside it, it finds the hall too.
-  return [...roomsOf(walls), ...groups.flatMap(({ group, box }) => {
-    const inside = new Set(groups.flatMap((g) => (g.group !== group && g.box.west > box.west && g.box.east < box.east && g.box.south > box.south && g.box.north < box.north ? g.group : [])));
-    if (inside.size === 0) return [];
-    return roomsOf(walls.filter((w) => !inside.has(w))).filter((outline) => [...inside].some((w) => pointInOutline(w.a, outline)));
+  const rooms = [...roomsOf(walls), ...groups.flatMap((g) => {
+    const inside = new Set(groups.flatMap((o) => (o.west > g.west && o.east < g.east && o.south > g.south && o.north < g.north ? o.group : [])));
+    return inside.size === 0 ? [] : roomsOf(walls.filter((w) => !inside.has(w))).filter((outline) => [...inside].some((w) => pointInOutline(w.a, outline)));
   })];
+  return [...rooms, ...groups.flatMap(({ group }) => (group.some((w) => bounding.has(w.id)) ? group.map((w) => bodyOf(elements, w)) : []))];
 }
 
 /** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
