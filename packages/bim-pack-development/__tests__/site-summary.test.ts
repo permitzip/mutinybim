@@ -75,6 +75,14 @@ describe("site summary blocks", () => {
     expect(results({ ...whole, setbacksChecked: false, easementsChecked: false })).toMatchObject({ setbacks: null, easements: null });
   });
 
+  it("gives no required parking count from floors that may include a roof deck", () => {
+    const read = zoning();
+    const summary = (more: object) => block(siteSummary({ basis: BASIS, zoning: { ...read, parking: { ...read.parking, adaAtParkingTarget: { ada: 3, van: 1 } }, controlBasis: { ...read.controlBasis, ...more } } }).blocks, "zoning");
+    expect(JSON.stringify(summary({}))).toMatch(/36 required.*Planning for 36 stalls/);
+    expect(JSON.stringify(summary({ floorsInDoubt: true }))).not.toMatch(/36|Planning/);
+    expect(summary({ floorsInDoubt: true }).rows.find((r) => r.key === "parking")).toMatchObject({ limit: "Required count not certain", result: null });
+  });
+
   it("keeps the gross area in yield without judging a parcel by offsite floors", () => {
     const read = zoning();
     const s = siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...read.controlBasis, floorsWithinParcel: false } } });

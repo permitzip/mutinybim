@@ -488,7 +488,7 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
     control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, outside || !inParcel || !basis.coverageWithinParcel || basis.imperviousExceedsParcel),
     control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict),
-    control("parking", "Parking stalls", parkingKnown ? `${num(pk.requiredTotal)} required` : null,
+    control("parking", "Parking stalls", !parkingKnown ? null : basis.floorsInDoubt && !pk.passParking ? "Required count not certain" : `${num(pk.requiredTotal)} required`,
       inParcel ? `${num(pk.providedTotal)} provided` : "Not verified for this parcel", pk.passParking, sources),
     control("ada", "Accessible stalls", adaKnown ? `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required` : null,
       inParcel ? `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided` : "Not verified for this parcel", pk.passAda, sources),
@@ -512,7 +512,7 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);
   if (missing.length) notes.push(`Missing limits or geometry for ${missing.join(", ")}.`);
   if (adaKnown) notes.push("Accessible count assumes one general parking facility. Check each lot or garage separately and verify special uses.");
-  if (!basis.incompleteFloorArea && parkingKnown && pk.adaAtParkingTarget) {
+  if (!basis.incompleteFloorArea && !basis.floorsInDoubt && parkingKnown && pk.adaAtParkingTarget) {
     const target = pk.adaAtParkingTarget;
     notes.push(`Planning for ${num(pk.requiredTotal)} stalls in one facility would require ${num(target.ada)} accessible stalls including ${num(target.van)} van.`);
   }

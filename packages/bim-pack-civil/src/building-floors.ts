@@ -479,21 +479,67 @@ const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "fits" | "damaged
   ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, toMm: atMm + FLOOR_STEP_MM + SAME_HEIGHT_MM } : { fromMm: -Infinity, toMm: Infinity }), ...known,
 });
 
+/** Walls with less than this clear between them are joined, mm. */
+const WALL_GAP_MM = 10;
+
+/** Walls that meet, directly or through others, as groups. */
+function joinedWalls(elements: Elements, walls: readonly StoreyWall[]): StoreyWall[][] {
+  const half = (w: StoreyWall): number => { const el = elements[w.id]; return el?.kind === "wall" ? el.thickness / 2 : 0; };
+  const side = (p: Vec2, { a, b }: StoreyWall): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  const meet = (v: StoreyWall, w: StoreyWall): boolean => {
+    const reach = half(v) + half(w) + WALL_GAP_MM;
+    if (Math.min(v.a.x, v.b.x) > Math.max(w.a.x, w.b.x) + reach || Math.min(w.a.x, w.b.x) > Math.max(v.a.x, v.b.x) + reach || Math.min(v.a.y, v.b.y) > Math.max(w.a.y, w.b.y) + reach || Math.min(w.a.y, w.b.y) > Math.max(v.a.y, v.b.y) + reach) return false;
+    return (side(v.a, w) * side(v.b, w) <= 0 && side(w.a, v) * side(w.b, v) <= 0) || [v.a, v.b].some((p) => distanceToOutline(p, [w.a, w.b]) <= half(w) + WALL_GAP_MM) || [w.a, w.b].some((p) => distanceToOutline(p, [v.a, v.b]) <= half(v) + WALL_GAP_MM);
+  };
+  const left = new Set(walls);
+  const groups: StoreyWall[][] = [];
+  for (const first of walls) {
+    if (!left.delete(first)) continue;
+    const group = [first];
+    for (const v of group) for (const w of left) if (meet(v, w)) { left.delete(w); group.push(w); }
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** The outlines these walls of one level enclose, as `previewRoomFromWalls` finds them from a point inside. */
+function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly StoreyWall[]): (readonly Vec2[])[] {
+  const boxOf = (group: readonly StoreyWall[]) => {
+    const [x, y] = [group.flatMap((w) => [w.a.x, w.b.x]), group.flatMap((w) => [w.a.y, w.b.y])];
+    return { west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
+  };
+  const roomsOf = (group: readonly StoreyWall[]): (readonly Vec2[])[] => {
+    const ids = new Set<string>(group.map((w) => w.id));
+    const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? ids.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
+    return detectRoomsFromWalls(only, levelId).map((r) => r.outline);
+  };
+  const groups = joinedWalls(elements, walls).map((group) => ({ group, box: boxOf(group) }));
+  // The room finder leaves out a hall round a core. Without the walls that stand free inside it, it finds the hall too.
+  return [...roomsOf(walls), ...groups.flatMap(({ group, box }) => {
+    const inside = new Set(groups.flatMap((g) => (g.group !== group && g.box.west > box.west && g.box.east < box.east && g.box.south > box.south && g.box.north < box.north ? g.group : [])));
+    if (inside.size === 0) return [];
+    return roomsOf(walls.filter((w) => !inside.has(w))).filter((outline) => [...inside].some((w) => pointInOutline(w.a, outline)));
+  })];
+}
+
 /** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
 function enclosedUses(elements: Elements, walls: readonly StoreyWall[]): Use[] {
   const uses: Use[] = [];
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
     const onLevel = walls.filter((w) => w.levelId === levelId);
+    const traced = new Map<string, (readonly Vec2[])[]>();
     // Which walls stand near a floor changes only at these heights.
     const changes = [...new Set(onLevel.flatMap((w) => [w.baseMm - FLOOR_STEP_MM, w.baseMm + FLOOR_STEP_MM]))].sort((a, b) => a - b);
     // At such a height itself, the walls a step above and a step below both stand near.
     for (const [fromMm, toMm] of changes.flatMap((at, i) => [[changes[i - 1] ?? at, at], [at, at]] as const)) {
       const near = new Set<string>(onLevel.filter((w) => Math.abs(w.baseMm - (fromMm + toMm) / 2) <= FLOOR_STEP_MM).map((w) => w.id));
       if (near.size < 3) continue;
-      // Only these walls bound a space here, as in `walledIn`.
-      const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? near.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
-      for (const { outline } of detectRoomsFromWalls(only, levelId)) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: toEnter(outline), at: outline, fits: (stored) => mayCover([outline], stored) });
+      // Only these walls bound a space here, as in `walledIn`. The same walls stand near more than one range of heights.
+      const key = [...near].join();
+      const outlines = traced.get(key) ?? enclosuresOf(elements, levelId, onLevel.filter((w) => near.has(w.id)));
+      traced.set(key, outlines);
+      for (const outline of outlines) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: toEnter(outline), at: outline, fits: (stored) => mayCover([outline], stored) });
     }
   }
   return uses;

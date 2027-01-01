@@ -792,6 +792,14 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(withPackSet(SET, () => evaluateSiteStatistics(lot(50, lost))).doubtCauses).toEqual([expect.objectContaining({ id: "rm" })]);
     for (const ring of [inside, lost]) expect(outcome(lot(49.9, ring)).found).toMatch(/^impervious, open space(, totals)?$/);
   });
+  it("breaks no coverage limit by rounding alone beside a damaged slab that is half a level up", () => {
+    // 376.7 and 53.8 sq ft apart, 430.6 together, on a lot of 1,076.4. The raised slab is no part of the ground cover.
+    const level = { type: "create_level", levelId: "L1b", name: "Level 1b", elevationMm: 600 } as Command;
+    const lot = (pct: number) => roomy(withBounds(smallLot(level, slab("low", [0, 0], [5_000, 7_000]), slab("landing", [5_000, 0], [6_000, 5_000]), slab("raised", [6_000, 0], [10_000, 5_000], { levelId: "L1b" }), room("rm", [6_100, 100], [9_900, 4_900])), "lot", box([0, 0], [10_000, 10_000])), 5, pct);
+    expect(outcome(lot(40)).found).toBe("");
+    expect(outcome(damagedAs(lot(40), "raised", "one corner lost")).found).toBe("totals, unread");
+    for (const model of [lot(39.9), damagedAs(lot(39.9), "raised", "one corner lost")]) expect(outcome(model).found).toMatch(/^impervious, open space(, totals, unread)?$/);
+  });
   it("breaks no coverage limit by rounding alone when a damaged room turns a small floor into a pad", () => {
     // 473.6 sq ft together, 430.6 and 43.1 apart, on a lot of 4,843.8.
     const lot = (pct: number) => roomy(smallLot(slab("low", [0, 0], [8_000, 5_000]), room("rm", [0, 0], [8_000, 5_000]), slab("porch", [8_000, 0], [10_000, 2_000]), room("hall", [8_000, 0], [10_000, 2_000])), 5, pct);
@@ -812,6 +820,18 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
       expect(outcome(bothStoredAs(sound(rise), "low", ramp.map((p, i) => (i === 3 ? {} : p))), false).found).toBe(found);
     }
     expect(outcome(sound(0.1), false).found).toBe("");
+  });
+  it.each(["with a core in the middle", "with no core"])("breaks no easement with a landing outside a walled hall %s whose slab lost a corner", (kind) => {
+    const round = (id: string, min: Pt, max: Pt) => box(min, max).map((p, i, ring) => wall(`${id}-${i}`, p, ring[(i + 1) % 4] ?? p, 3_200));
+    const core = kind === "with no core" ? [] : round("core", [4_200, 4_200], [5_800, 5_800]);
+    const floor = [[0, 0], [350, 0], [4_000, 0], [4_000, 4_000], [0, 4_000], [0, 350]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = (...walls: Command[]) => bothStoredAs(roomy(smallLot(slab("low", [0, 0], [4_000, 4_000]), slab("landing", [1_000, -2_000], [3_000, 0]), zone("ease", SITE_LAYOUT_CLASS.easement, [1_300, -1_800], [2_700, -500]), ...walls)), "low", floor);
+    const hall = lot(...round("w", [0, 0], [10_000, 10_000]), ...core);
+    expect(outcome(hall).found).toBe("");
+    const lost = floor.map((p, i) => (i === 0 ? {} : p));
+    expect(outcome(bothStoredAs(hall, "low", lost)).found).toBe("totals, unread");
+    // With only the core standing, no wall goes round the floor.
+    if (core.length > 0) expect(outcome(bothStoredAs(lot(...core), "low", lost)).found).toMatch(/^easement/);
   });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
