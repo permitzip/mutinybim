@@ -96,6 +96,7 @@ import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
 import { MASSING_OPTIONS } from "./showcase-massing-options";
 import { SHEAR_PLATE_GROUP } from "./showcase-shear-plate-fabrication";
 import { STEEL_FRAME_GROUP } from "./showcase-steel-frame-fabrication";
+import { STEEL_SPLICES_GROUP } from "./showcase-steel-splices";
 import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
@@ -160,6 +161,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     OWN_SECTION_GROUP,
     SHEAR_PLATE_GROUP,
     STEEL_FRAME_GROUP,
+    STEEL_SPLICES_GROUP,
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
     CONDUIT_ROUTES_GROUP,

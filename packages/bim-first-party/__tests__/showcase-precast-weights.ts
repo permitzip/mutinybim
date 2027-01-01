@@ -11,6 +11,12 @@ const S506_WEIGHT_WARNINGS = [
   `SO-C1's section "" isn't in the catalogue, so its own weight isn't counted`,
   `SO-C2's section "" isn't in the catalogue, so its own weight isn't counted`,
   `SO-L1's section "L4X3X3/8" isn't in the catalogue, so its own weight isn't counted`,
+  "SP-G1's end meets SP-G2, but a crossing alone is not support. Set struct.end_support to the girder id only if the connection is confirmed.",
+  "SP-G2's start meets SP-G1, but a crossing alone is not support. Set struct.start_support to the girder id only if the connection is confirmed.",
+  'SP-T00\'s section "" isn\'t in the catalogue, so its own weight isn\'t counted',
+  'SP-T01\'s section "" isn\'t in the catalogue, so its own weight isn\'t counted',
+  'SP-T10\'s section "" isn\'t in the catalogue, so its own weight isn\'t counted',
+  'SP-T11\'s section "" isn\'t in the catalogue, so its own weight isn\'t counted',
 ];
 
 /**

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { printStep } from "./request";
 import { near, printedMm, readSheet, rowPlaces, type Check } from "./checks";
 import type { FrameCoreAssembly, FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
@@ -15,9 +16,11 @@ function lacks(printed: readonly string[], words: readonly string[]): readonly s
 }
 const tally = <T>(items: readonly T[], key: (t: T) => string): readonly (readonly [string, number])[] => { const m = new Map<string, number>(); for (const t of items) m.set(key(t), (m.get(key(t)) ?? 0) + 1); return [...m]; };
 
-/** True when some figures printed one after another put these positions where they belong, from either end. */
+/** True when some figures printed one after another put these positions where they belong, from either end: their spaces, or where a space has no room, the running positions. */
 function dimensioned(printed: readonly string[], at: readonly number[], inches: boolean): boolean {
   const end = at.at(-1) ?? 0, back = at.map((v) => end - v).reverse();
+  const step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3, running = (from: readonly number[], i: number) => from.every((v, k) => near(printedMm(printed[i + k] ?? "", inches) ?? Number.NaN, v, whole(v) ? 0.005 : step / 2));
+  if (printed.some((_, i) => running(at, i) || running([...at].reverse(), i))) return true;
   return printed.some((_, i) => Array.from({ length: at.length - 1 }, (_n, k) => printed.slice(i, i + k + 1)).some((row) => row.length && (rowPlaces(row, at, inches) || rowPlaces(row, back, inches))));
 }
 

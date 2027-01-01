@@ -41,8 +41,8 @@ describe("Showcase S-546: the steel a frame fabrication job reads", () => {
   });
 
   it("keeps its own job, which the 3D view works out whole, with every kind of joint", () => {
-    const { jobs, damaged } = fabricationJobs(model), job = jobs[0];
-    expect([jobs.map((j) => j.job), damaged]).toEqual([["S-546 frame"], []]);
+    const { jobs, damaged } = fabricationJobs(model), job = jobs.find((j) => j.job === "S-546 frame");
+    expect([jobs.map((j) => j.job), damaged]).toEqual([["S-546 frame", "S-547 splices and tubes"], []]);
     const made = withModelStatePacks(model, () => frameSolids(model, job?.request, { keptAs: "S-546 frame" }));
     if ("problems" in made) throw new Error(made.problems.join("\n"));
     const count = (kind: string) => made.solids.filter((s) => s.kind === kind).length;

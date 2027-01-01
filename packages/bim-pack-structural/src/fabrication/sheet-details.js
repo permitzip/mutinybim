@@ -241,7 +241,11 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
         // Beside it on the side away from the center line.
         const leftOf = upward && cu < 0, inside = V(sg * tip) - sg * 4, onTip = upward && !flat && q.holes.some((h) => Math.abs(V(h.c[2]) - inside - 1) < 2) ? (sg > 0 ? V(tip) + 1 : V(-tip) - 3) : inside;
         if (flat && upward) { p.T(q.b.mark, Math.max(...q.u.map(U)) + 3, V(cv), TITLE, { bold: true }); continue; }
-        p.T(q.b.mark, upward ? U(cu) + (leftOf ? -3 : 3) : (U(sg * face) + U(sg * outs[1])) / 2, upward ? onTip : under ? V(Math.min(...q.v)) - 3.6 : (V(Math.max(...q.v)) > -6 && Math.max(...q.v) < 0 ? 0 : V(Math.max(...q.v))) + 1.6, TITLE, { bold: true, align: leftOf ? "right" : upward ? "left" : "center" });
+        // Lines run down past a plate under the member: the center line, and those that dimension the plates at its sides.
+        const falls = upward && sg < 0 ? [0, ...plates.filter((o) => o !== q).flatMap((o) => [...o.u, ...o.holes.map((h) => h.c[1])]).map(U)] : [], wide = textWidth(q.b.mark, TITLE, true);
+        const beside = (d, away) => { const x = U(cu) + d * away, [from, to] = range([x, x + d * wide]); return falls.every((l) => l < from - 0.6 || l > to + 0.6) ? { x, d } : null; };
+        const spot = upward ? [3, 4.5, 6, 8, 10, 13, 16].flatMap((away) => (leftOf ? [-1, 1] : [1, -1]).map((d) => beside(d, away))).find(Boolean) ?? { x: U(cu) + (leftOf ? -3 : 3), d: leftOf ? -1 : 1 } : null;
+        p.T(q.b.mark, spot ? spot.x : (U(sg * face) + U(sg * outs[1])) / 2, upward ? onTip : under ? V(Math.min(...q.v)) - 3.6 : (V(Math.max(...q.v)) > -6 && Math.max(...q.v) < 0 ? 0 : V(Math.max(...q.v))) + 1.6, TITLE, { bold: true, align: spot ? (spot.d < 0 ? "right" : "left") : "center" });
       }
     }));
   }

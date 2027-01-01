@@ -44,7 +44,7 @@ const channel = (d: number, b: number, tw: number, tf: number, r: number): Corne
 const angle = (long: number, short: number, t: number): Corner[] => [[0, -long], [t, -long], ...arc(2 * t, -2 * t, t, 180, 90), [short, -t], [short, 0], [0, 0]];
 const rounded = (d: number, b: number, r: number, middle: number): Corner[] => { const x = b / 2 - r, y = d / 2 - r; return [...arc(x, middle + y, r, 0, 90), ...arc(-x, middle + y, r, 90, 180), ...arc(-x, middle - y, r, 180, 270), ...arc(x, middle - y, r, 270, 360)]; };
 const madeUp = (d: number, b: number, tw: number, tf: number, r: number): Corner[] => { const right: Corner[] = [[b / 2, -d], [b / 2, tf - d], ...arc(tw / 2 + r, tf - d + r, r, 270, 180), ...arc(tw / 2 + r, -tf - r, r, 180, 90), [b / 2, -tf], [b / 2, 0]]; return [...right, ...[...right].reverse().map(([x, y]): Corner => [-x, y])]; };
-const tube = (d: number, b: number, wall: number, corner: number) => ({ outline: rounded(d, b, corner, -d / 2), hole: rounded(d - 2 * wall, b - 2 * wall, corner - wall, -d / 2) });
+export const tube = (d: number, b: number, wall: number, corner: number) => ({ outline: rounded(d, b, corner, -d / 2), hole: rounded(d - 2 * wall, b - 2 * wall, corner - wall, -d / 2) });
 /** One piece of each other family the same export takes, each drawn by its own outline: 3 ft long, 1 ft apart, beyond the frame. Joined to nothing. */
 const PIECES: readonly { readonly label: string; readonly outline: readonly Corner[]; readonly hole?: readonly Corner[] }[] = [
   { label: "C10X15.3", outline: channel(10, 2.6, 0.24, 0.436, 0.564) }, { label: "MC10X22", outline: channel(10, 3.32, 0.29, 0.575, 0.735) },
@@ -142,7 +142,7 @@ export function showcaseSteelFrameSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "1. STRUCTURAL.CHECKSTEELFRAMEFABRICATION FINDS THE 18 BEAM ENDS AND 6 COLUMN FEET OF THIS FRAME AND SAYS WHAT EACH STILL NEEDS. THE FILLERS NAME THE GIRDERS THAT CARRY THEM." }] },
         { runs: [{ text: "2. A SCRIPT STATES THE CONNECTION AND BASE PLATE DESIGNS AND WHERE EACH GOES. PLATES, BOLTS, RODS AND WELDS ARE NOT IN THE MODEL, SO THIS SHEET DRAWS NONE. STRUCTURAL.SAVESTEELFRAMEJOB KEEPS THE JOB: STRUCTURAL > FABRICATION VIEW SHOWS THIS FRAME IN 3D WITH END PLATES, FLANGE PLATES, CLIP ANGLES AND SINGLE PLATES, WORKED OUT FROM THE STEEL AS IT NOW IS." }] },
         { runs: [{ text: "3. STRUCTURAL.EXPORTSTEELFRAMEFABRICATION WRITES A SEPARATE ZIP: PIECE, ASSEMBLY, ERECTION, FIELD CONNECTION AND ANCHOR ROD DRAWINGS, NC1 AND DXF FILES, A 3D MODEL, LISTS AND REGISTERS, EACH MARKED NOT FOR FABRICATION. PLANS GIVE THE TOP OF STEEL OF BEAMS, COLUMNS AND BASE PLATES, AND A LARGE ONE GOES ON TO MORE SHEETS. THE MODEL CAN KEEP EACH ISSUE, SO A LATER ONE KEEPS THE MARKS AND SAYS WHAT CHANGED. NO CONNECTION STRENGTH IS CHECKED." }] },
-        { runs: [{ text: "4. THE EXPORT READS EACH SHAPE FROM ITS OWN OUTLINE, SO CHANNELS, ANGLES, TUBES AND A MADE-UP WIDE FLANGE GO THE SAME WAY. CONNECTIONS STILL JOIN ONLY WIDE FLANGES." }] },
+        { runs: [{ text: "4. THE EXPORT READS EACH SHAPE FROM ITS OWN OUTLINE, SO CHANNELS, ANGLES, TUBES AND A MADE-UP WIDE FLANGE GO THE SAME WAY. BEAMS IN A CONNECTION ARE WIDE FLANGES. COLUMNS CAN BE TUBES: SEE S-547, WHICH ALSO HAS SPLICES." }] },
         { runs: [{ text: "5. A DESIGN CAN STATE THE BOLT HARDWARE AND THE TOOL. THE EXPORT THEN CHECKS THAT EVERY BOLT HAS ROOM TO GO IN AND BE TIGHTENED. WITHOUT THEM IT READS NOT CHECKED." }] },
         { runs: [{ text: "6. SYNTHETIC DEMONSTRATION MEMBERS, NOT FOR CONSTRUCTION." }] },
       ],

@@ -526,6 +526,7 @@ import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showc
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseShearPlateMembers, showcaseShearPlateSheet } from "./showcase-shear-plate-fabrication";
 import { showcaseSteelFrameMembers, showcaseSteelFrameSheet, STEEL_FRAME_JOB } from "./showcase-steel-frame-fabrication";
+import { showcaseSteelSplicesMembers, showcaseSteelSplicesSheet, STEEL_SPLICES_JOB } from "./showcase-steel-splices";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
@@ -10006,6 +10007,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-546: the frame a steel frame fabrication job reads (structural.exportSteelFrameFabrication). Its files are not drawn here.
   m = runCmds(m, [...showcaseSteelFrameMembers(), STEEL_FRAME_JOB]);
   m = runCmds(m, showcaseSteelFrameSheet(m));
+  // S-547: tube columns, a beam in two lengths and a column in two lengths, with the job that joins them.
+  m = runCmds(m, [...showcaseSteelSplicesMembers(), STEEL_SPLICES_JOB]);
+  m = runCmds(m, showcaseSteelSplicesSheet(m));
   // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
   m = runCmds(m, showcaseMemberMoveCopy());
   m = runCmds(m, showcaseMemberMoveCopySheet());

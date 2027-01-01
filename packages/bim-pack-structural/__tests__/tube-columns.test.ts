@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
+import { readSheet } from "../src/fabrication/checks";
 import { framePackage, type FramePackage } from "../src/fabrication/frame-package";
 import { ACCESS, BASE, FASTENING, gridFrame, JOB, SPECIFICATIONS } from "./steel-frame-kit";
 import { catalogue } from "./mixed-profiles-kit";
@@ -44,6 +45,14 @@ describe("beams on tube columns", () => {
   it("answers for the room round every bolt", () => {
     const r = run({ ...job, specifications: { base, wall: { ...wall, fastening: { ...FASTENING, access: ACCESS } } } }); if ("problems" in r) throw new Error(r.problems.join("\n"));
     expect([...new Set(r.report.joints.map((j) => j.boltAccess?.result))]).toEqual(["PASS"]);
+  });
+
+  it("dimensions the rods of two kinds of base plate on one anchor rod plan", () => {
+    const wide = { ...base, plateLength: 15 * IN, plateWidth: 15 * IN, rodSpacingAcross: 11 * IN }, r = run({ ...job, specifications: { wall, base, wide }, bases: columns.map((column, i) => ({ column, specification: i < 2 ? "wide" : "base" })) });
+    if ("problems" in r) throw new Error(r.problems.join("\n"));
+    const words = readSheet(r.files.find((f) => f.name.includes("anchor-rods"))?.data as Uint8Array).map((t) => t.text), count = (word: string) => words.filter((w) => w === word).length;
+    // From the center line to a rod, both ways: 5 1/2 in along both plates and across the wide one, and 4 1/2 in across the other.
+    expect([count('5 1/2"'), count('4 1/2"')]).toEqual([6, 2]);
   });
 
   it("refuses a plate too wide for the flat of the wall, and a design for a flange", () => {
