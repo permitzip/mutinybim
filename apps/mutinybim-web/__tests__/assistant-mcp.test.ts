@@ -1039,7 +1039,7 @@ test("hosted upload folders filter reads and approve each shared Files change ag
     expect(visible).toMatchObject({ canEdit: false, nextPage: 1, folders: [{ id: plans }] });
     expect(visible.files).toHaveLength(100);
     expect(JSON.stringify(visible)).not.toMatch(/Internal|Confidential|backend/i);
-    expect(await run({ page: 1 }, reader)).toMatchObject({ nextPage: null, files: [{ name: "Plan100.pdf" }] });
+    expect(await run({ page: 1 }, reader)).toMatchObject({ nextPage: null, files: [{ name: "Plan100.pdf", canOpenPdf: true, parentId: null }] });
     expect(await run({ folderId: restricted }, reader)).toMatchObject({ status: "refused" });
     const create = { action: "create", name: "Drawings", parentId: "root", audience: "all" };
     expect(await run(create, reader)).toMatchObject({ status: "refused" });

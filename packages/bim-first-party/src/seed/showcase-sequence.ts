@@ -93,6 +93,7 @@ const HIGH_LIMIT_CONTROL = { name: ENERGY_CODE_PARAMS.economizerHighLimit, label
 const ROOFTOP_UNIT: PartTypeDefinition = {
   ...ROOFTOP_BODY,
   curves: CAPACITY.curves,
+  instanceParams: [...ROOFTOP_BODY.instanceParams, { name: "dehumidification_priority", label: "First call served", kind: "choice", choices: ["economizer", "humidity"], default: "economizer" }],
   typeParams: [...ROOFTOP_BODY.typeParams, ...CAPACITY.params, { name: DEHUMIDIFICATION_SETPOINT_PARAM, label: "Dehumidification setpoint, room RH", kind: "number", unit: "%", min: 1, max: 99 }, HIGH_LIMIT_CONTROL],
   typeValues: { ...ROOFTOP_BODY.typeValues, ...CAPACITY.values, [DEHUMIDIFICATION_SETPOINT_PARAM]: HUMIDITY_SETPOINT_PCT, [HIGH_LIMIT_CONTROL.name]: "fixed_enthalpy_fixed_dry_bulb" },
   sectionLinks: AIR_LINKS,

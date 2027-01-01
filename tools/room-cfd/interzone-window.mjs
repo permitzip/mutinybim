@@ -25,6 +25,7 @@ export function checkInterzone(rooms) {
     if (room.modelId!==first.modelId || room.revision!==first.revision ||
         !isDeepStrictEqual(clock(first),clock(room))) throw Error("Match model, revision, weather and interval clocks.");
     if (rooms.slice(0,i).some(other=>!roomBoxesSeparated(room,other))) throw Error("Separate the rooms without shared partitions.");
+    if (room.openings || room.spec.withOpenings) throw Error("Request pressure-driven openings in a single-room study.");
     if (room.radiation || room.spec.withRadiation) throw Error("Request radiant exposure in a single-room study.");
     if (!room.spec.withTerminals || room.jets || room.liveHVAC || room.terminals?.length!==2 ||
         !room.terminals.some(p=>p.kind==="return") || !room.terminals.some(p=>p.kind==="supply") ||

@@ -11,6 +11,7 @@ import { ROUTE_COMPARE_GROUP } from "./showcase-route-compare";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
 import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
+import { LINE_CODES_GROUP } from "./showcase-line-codes";
 import { UNEQUAL_DRAINS_GROUP } from "./showcase-unequal-drains";
 import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
@@ -105,6 +106,7 @@ import { BUILDING_STARTER_GROUP } from "./showcase-building-starter";
 import { PLAN_READ_GROUP } from "./showcase-plan-read";
 import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 import { EXCLUDE_TAG_AUDIT } from "./showcase-tag-audit";
+import { EXCLUDE_SCHEDULE_REVIEW } from "./showcase-schedule-review";
 import { GATE_COMPARE_GROUP } from "./showcase-gate-compare";
 import { TIMED_VEHICLE_PAIR_GROUP } from "./showcase-timed-vehicle-pair";
 import { OPENING_MARKS } from "./showcase-opening-marks";
@@ -176,6 +178,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,
   DRAINAGE_ANGLES_GROUP,
+  LINE_CODES_GROUP,
   UNEQUAL_DRAINS_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,
@@ -216,6 +219,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   GIVEN_STAIR_GROUP,
   EXCLUDE_WALK_GAME.value,
   EXCLUDE_TAG_AUDIT.value,
+  EXCLUDE_SCHEDULE_REVIEW.value,
   EXCLUDE_CHASE_GAME.value,
   EXCLUDE_FINDING_GAME.value,
   EXCLUDE_DRIVABLE_PARTS.value,
