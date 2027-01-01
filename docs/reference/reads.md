@@ -83,6 +83,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `fire_alarm.loads` | Fire-alarm circuit and panel loads from the currents each part declares; incomplete where a part states none |
 | `fire_alarm.notification` | Notification appliances by space with the visual and audible outputs each declares; coverage always unverified |
 | `fire_alarm.voltage_drop` | DC voltage drop to the far end of one fire-alarm circuit, from a stated supply voltage, length and conductor resistance |
+| `fire_protection.compare_cases` | Compare a wet sprinkler tree with up to 12 unsaved cases. Pass systemId and cases of { label, minimums: [{ typeId, minimumPsi }] }, and optionally the snapshotDigest of an earlier answer to refuse a model that has changed. The first row is the model as it is. Each row has its own full study and digest, and the change from the first. A case that can't be built or solved is a refused row. An available pressure or margin that is unknown in either stays null. Change per psi is given only when one sprinkler's own type moved and nothing else did; otherwise withheld says why. OUT_OF_RANGE means the step was too small to measure, or the change per psi too large for a number. Saves nothing. No compliance assessment. |
 | `fire_protection.hydraulic_pin` | Pin a wet study on the complete working model. Pass systemId. Returns the request for fire_protection.hydraulic_schedule. |
 | `fire_protection.hydraulic_schedule` | Wet sprinkler tree scenario in gpm and psi. Use fire_protection.hydraulic_pin or pass modelId, revision, snapshotDigest (sha384 or sha512 tagged digest of canonicalJson of the entire model) and systemId. Requires rated sprinklers, listed straight pipes, supported fittings and explicit system Hazen-Williams C. Uses stored centreline lengths for friction and elevation. Authored tee K uses outgoing flow and bore per path. An absent study means tee loss omitted. Incomplete pairs refuse. Open study valves and same-material water reducers require authored body K referenced to the incoming bore. Optional entry supply uses static psi at zero flow and residual psi at the authored residual gpm, with exponent 1.852 and no extrapolation. Omitted tee losses allow only a modeled margin. No compliance assessment. |
 | `fire_protection.prepare_supply` | Prepare one disconnected entry study marker on a complete wet tree. Provide systemId, staticPsi at zero flow, residualPsi at residualGpm and source. Requires a free upstream entry. Apply the command and re-pin before evaluating. |
@@ -96,7 +97,8 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `mechanical.energy_code` | Energy code |
 | `mechanical.library_use_loads` | Heat per person, lights and equipment for room uses matched by name, linked or unresolved |
 | `mechanical.outdoor_air_delivery` | Hourly room and return outdoor air delivery |
-| `mechanical.room-mesh` | Generate a structured mesh for a rectangular room |
+| `mechanical.room-mesh` | Inspect the room footprint, obstructions and mesh limits |
+| `mechanical.room-terminals` | Review BIM air terminals for room CFD |
 | `mechanical.rtu_controls` | Rooftop unit controls, points, airflow and fan proof |
 | `mechanical.rtu_drawings` | Plan Building Automation sheets for one rooftop unit |
 | `mechanical.rtu_simulation` | Offline rooftop sequence, alarm events and trend samples |

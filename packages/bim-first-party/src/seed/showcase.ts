@@ -449,7 +449,7 @@ import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
 import { showcaseFullInkElement } from "./showcase-full-ink-element";
 import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
-import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
+import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetCasesSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -8711,6 +8711,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "• Compare the received page itself: A1 is 841 × 594 mm in landscape. A paper that opens is not necessarily to scale." }] },
         { runs: [{ text: "• At 1:100 the 10 m control interval is 100 mm on paper. A 90 mm interval needs review even when the page is A1." }] },
         { runs: [{ text: "• Check sheet number, title and revision in the selected title block. Pin the original PDF bytes and keep the result separate from native sheet receipts." }] },
+        { runs: [{ text: "• Uploading in parts through hosted MCP? Set expectedDigest to the full PDF digest on every chunk to resume after reconnecting." }] },
         { runs: [{ text: "• Use the external-plot-review script for the supplied measurements demo. The local plot-receipt command reads the actual author PDF." }] },
       ],
     },
@@ -11585,6 +11586,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseReviewerMarkers(m, "tee")]);
   m = runCmds(m, [showcaseReviewerMarkers(m, "supply")]);
   m = runCmds(m, showcaseReviewerSheet(m));
+  m = runCmds(m, showcaseWetCasesSheet());
   m = runCmds(m, showcaseWetNetwork("fp607"));
   m = runCmds(m, showcaseWetSheet(m, "fp607"));
   m = runCmds(m, showcaseWetNetwork("fp609"));

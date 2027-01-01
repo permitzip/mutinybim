@@ -75,6 +75,8 @@ import {
 import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { presenceSender, principalForAgentKey, readClientMessage, type ClientMessage, type ConnectionPrincipal, type HubConnection } from "@permitzip/bim-sync";
+import { configuredRoomStudy, roomStudyRequest } from "../../../packages/bim-editor/demo/room-study";
+import { releasedRoomField } from "../../../packages/bim-editor/demo/room-field-store";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { VIEW_ONLY_PROPOSE_REFUSAL, WebProposals, webProposalPreviewSchema, webProposalStartSchema, webProposalStopSchema, type WebLinkedReader } from "./ifc-proposals";
@@ -556,6 +558,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const reviews = options.reviews;
   let closing: Promise<void> | undefined;
   // Closing a transport cannot cancel work already admitted to the backend.
+  const roomStudy = configuredRoomStudy();
   const inFlight = new Set<Promise<unknown>>();
   function track(work: Promise<unknown>): void {
     inFlight.add(work);
@@ -4305,8 +4308,39 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return json(res, 200, { projectNumber: "", references: [], authority: branch ? { url: syncUrl, modelId: `${model.id}~${branch}`, mainModelId: model.id, branchId: branch } : { url: syncUrl, modelId: model.id } });
     }
 
+    if (pathname === "/api/thermal/room-study") {
+      res.setHeader("cache-control","private, no-store");
+      const token = sessionToken(req);
+      if (!user || !token) return json(res,401,{error:"Sign in to review this study."});
+      if (!roomStudy) return json(res,404,{error:"The host has not enabled room studies."});
+      if (!roomStudyRequest(req,config.origin)) return json(res,403,{error:"Use a secure editor session."});
+      const copyId = url.searchParams.get("model");
+      if (!copyId) return json(res,400,{error:"Choose a model copy."});
+      const baseId = parseBranchModelId(copyId)?.baseModelId ?? copyId;
+      const sessionHash = digest(token);
+      const personId = user.id;
+      const authorize = async () => {
+        const active = await db.userBySession(sessionHash);
+        if (active?.id!==personId) return null;
+        const {model,access} = await reachableModel(active,baseId);
+        return access!=="view" && (await models.copyAdmission(model.id,copyId,personId,true))?.canWrite ? model.id : null;
+      };
+      if (!await authorize()) return json(res,403,{error:"Editing access to this model copy is required."});
+      let body: unknown;
+      try { body = JSON.parse(await readBody(req,4096)); } catch { return json(res,400,{error:"Check the study request."}); }
+      const current = async () => {
+        const id = await authorize();
+        if (!id) return null;
+        const head = await models.headFor(id,copyId);
+        return await authorize()===id ? head : null;
+      };
+      const reply = await roomStudy.dispatch({owner:sessionHash,copyId,current},body,req.headers["x-mutiny-room-operator"]);
+      return json(res,reply.code,reply.body);
+    }
+
+
     // Authenticated thermal simulation, ASHRAE 90.1/183 envelope summary, and EnergyPlus 26.1 epJSON export.
-    if (pathname === "/api/thermal/run" || pathname === "/api/thermal/envelope" || pathname === "/api/thermal/epjson") {
+    if (pathname === "/api/thermal/room-field" || pathname === "/api/thermal/run" || pathname === "/api/thermal/envelope" || pathname === "/api/thermal/epjson") {
       if (!user) return json(res, 401, { error: "You are signed out. Log in again." });
       const rawModelId = (url.searchParams.get("model") ?? "").trim();
       if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
@@ -4315,6 +4349,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!await models.copyAdmission(model.id, rawModelId, user.id, access !== "view")) return json(res, 404, { error: "No such branch on this model." });
       const head = await models.headFor(model.id, rawModelId);
       if (!head) return json(res, 404, { error: "No such branch on this model." });
+
+      if (method === "GET" && pathname === "/api/thermal/room-field") {
+        const field = await releasedRoomField(head,rawModelId);
+        return send(res, field ? 200 : 204, "application/json", field ?? "", { "cache-control":"private, no-store" });
+      }
 
       if (method === "POST" && pathname === "/api/thermal/run") {
         const compiled = compileModelToEpJson(head);
@@ -4511,6 +4550,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }));
   });
 
+  server.on("close", () => roomStudy?.close());
   type ConnectionAuth =
     | { readonly kind: "session"; readonly sessionId: string; readonly tokenHash: string }
     | { readonly kind: "agentKey"; readonly keyId: string; readonly keyHash: string }

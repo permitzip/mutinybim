@@ -86,6 +86,50 @@ test("embed case text only as inert data with an offline content policy",() => {
   assert.ok(html.includes("script-src 'sha384-"+hash+"'"));
 });
 
+test("irregular slices, probes and arrows use the same compact order",async ()=>{
+  const {projectRoomField,roomFieldGrid} = await import("../../packages/bim-pack-thermal/src/room-field.ts");
+  const activeCells = [0,1,10];
+  const bands = ["low","high"].map((band,i)=>({...opening,id:band,band,wallM:[[0,1],[0,0]],
+    fromM:[0,i/2],toM:[1,(i+1)/2],travel:0.5}));
+  const compact = projectRoomField({...data,activeCells,frames:frames.map(f=>({...f,terminals:[port,...bands],
+    temperaturesK:activeCells.map(i=>f.temperaturesK[i]),velocitiesMps:activeCells.map(i=>f.velocitiesMps[i])}))});
+  // A box-only pressure patch cannot establish which wall bounds the active cells.
+  assert.throws(()=>projectRoomField({...compact,frames:compact.frames.map(f=>({...f,terminals:[port,opening]}))}),/fitted opening/);
+  const volume = fieldMesh(compact);
+  const grid = roomFieldGrid(compact);
+  assert.equal(grid.probes[0].cell,2);
+  assert.equal(volume.index([0.25,1,1.5]),2);
+  assert.equal(volume.index([0.25,1,0.5]),-1);
+  const p = volume.section(2,0);
+  assert.ok(Number.isNaN(p.bilinear(p.across(0.25),p.up(1.2),volume.at(5).celsius)));
+  assert.equal(p.bilinear(p.across(0.25),p.up(0.5),volume.at(5).celsius),21);
+  assert.throws(()=>projectRoomField({...compact,activeCells:[0,1,1]}),/order/);
+  assert.throws(()=>projectRoomField({...compact,activeCells:[0,1,8]}),/probe/);
+});
+
+test("plan and side cuts stop at the diagonal through a selected point",()=>{
+  const footprintM = [[0,0],[3,0],[3,1],[2,2],[0,2]];
+  const mesh = fieldMesh({...data,footprintM,activeCells:Array.from({length:12},(_,i)=>i)});
+  assert.deepEqual(mesh.section(2,0).outlines(),[footprintM]);
+  const slice = mesh.section(1,1,1.25);
+  assert.deepEqual(slice.outlines(),[[[0,0],[2.75,0],[2.75,2],[0,2]]]);
+  assert.equal(slice.bilinear(slice.across(2.6),slice.up(0.5),i=>i),4);
+  assert.ok(Number.isNaN(slice.bilinear(slice.across(2.8),slice.up(0.5),i=>i)));
+});
+
+test("fitted openings follow the wall in plan and only appear on sections that cut them",()=>{
+  const wallM = [[3,1],[2,2]];
+  const band = {patch:"xMax",wallM,fromM:[0,0.5],toM:[Math.SQRT2,1.5]};
+  assert.deepEqual(mesh.section(2,0).intersection(band),wallM);
+  assert.equal(mesh.section(2,1).intersection(band),undefined);
+  assert.deepEqual(mesh.section(0,1,2.25).intersection(band),[[1.75,0.5],[1.75,1.5]]);
+  assert.deepEqual(mesh.section(1,1,1.5).intersection(band),[[2.5,0.5],[2.5,1.5]]);
+  assert.equal(mesh.section(0,0).intersection(band),undefined);
+  const recessed = {...band,wallM:[[1,1],[1,2]],toM:[1,1.5]};
+  assert.deepEqual(mesh.section(1,1).intersection(recessed),[[1,0.5],[1,1.5]]);
+  assert.equal(mesh.section(0,1,1).intersection(recessed),undefined);
+});
+
 test("distinguish tiny air movement from zero and shorten fractional seconds without changing solver times",() => {
   assert.equal(fieldLabel(0),"0");
   assert.equal(fieldLabel(-0),"0");
