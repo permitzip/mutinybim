@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { liveHVACSchema } from "./live-hvac.mjs";
 import { jetSpec, liveJetSpec } from "./jet-profile.mjs";
+import { openingSpec } from "./dynamic-openings.mjs";
 import { terminalSpec } from "./terminal-ports.mjs";
 import { radiationSpec } from "./occupied-radiation.mjs";
 import { occupiedSelection } from "./occupied-sampling.mjs";
@@ -19,6 +20,7 @@ const binding = z.strictObject({
   source:z.strictObject({modelId:id,revision,spaceId:id,caseId:id,zone:id}),
   epJSON:z.looseObject({Zone:dictionary}),
   terminals:terminalSpec.optional(),
+  openings:openingSpec.optional(),
   liveHVAC:liveHVACSchema.optional(),
   jets:z.union([jetSpec,liveJetSpec]).optional(),
   occupied:occupiedSelection.optional(),
@@ -26,7 +28,7 @@ const binding = z.strictObject({
   epw:z.string().min(1).optional(),
 });
 
-function load(file,limit) {
+export function load(file,limit) {
   const fd = openSync(file,constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
@@ -56,6 +58,7 @@ export function currentCase(file) {
     throw Error("The thermal export and current space do not match.");
   }
   return {model,caseId:source.caseId,spaceId:source.spaceId,epJSON,epw,occupied:parsed.data.occupied,
+    ...(parsed.data.openings && {openings:parsed.data.openings}),
     radiation:parsed.data.radiation,...(terminals && {terminals}),...(jets && {jets}),...(liveHVAC && {liveHVAC})};
 }
 
@@ -65,12 +68,20 @@ function printable(value) {
     c => "\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"));
 }
 
+export function roomSummary(receipt) {
+  const {epJSON,epw,...summary} = receipt;
+  return {...summary,zone:Object.keys(epJSON.Zone),surfaces:Object.keys(epJSON["BuildingSurface:Detailed"] ?? {}),
+    weather:epw ? epw.split("\n",1)[0].slice(0,256) : "Design day",clock:epJSON.Timestep};
+}
+
 export async function terminalReview(receipt,signal) {
+  return confirmSummary(receipt,signal,roomSummary);
+}
+
+export async function confirmSummary(receipt,signal,summary) {
   const {stdin,stderr} = process;
   if (!stdin.isTTY || !stderr.isTTY) throw Error("Approval requires a local operator terminal.");
-  const {epJSON,epw,...summary} = receipt;
-  stderr.write(printable({...summary,zone:Object.keys(epJSON.Zone),surfaces:Object.keys(epJSON["BuildingSurface:Detailed"] ?? {}),
-    weather:epw ? epw.split("\n",1)[0].slice(0,256) : "Design day",clock:epJSON.Timestep})+"\n");
+  stderr.write(printable(summary(receipt))+"\n");
   stderr.write("Verify the case file, boundary mapping, weather, loads and resource limits.\n");
   const prompt = createInterface({input:stdin,output:stderr,terminal:true});
   const stop = new AbortController();

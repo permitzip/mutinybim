@@ -50,6 +50,13 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  // Each selected part runs its own first example. Bundle the suite's one
+  // runner here so that example's time limit covers its own script work.
+  // Each script still starts a fresh child with the production limits.
+  beforeAll(async () => {
+    await expect(runner.availability()).resolves.toEqual({ ok: true });
+  }, 120_000);
+
   it("sloped-duct: rises 1/4 in. per foot along both legs of a square turn", async () => {
     const { model, report } = await run("sloped-duct");
     const legs = ["s1", "s2"].flatMap((s) => {
@@ -147,8 +154,6 @@ describe("examples: every showcase script runs through the core tools", () => {
         equipment.place(ctx, { level: "Level 1", type: "builtin:supply-diffuser-24@1", at: { x: units.mm(-47000), y: units.mm(-39000) }, height: units.mm(2700), mark: "DIFF-3" });
         ctx.note({ publicNote: "Test a later placement at the same spot." });
       } });`;
-    const next = await runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: false });
-    expect(next.preview?.duplicates).toMatchObject({ scope: "touched", total: 2, by_rule: { "duplicate-footprint": 2 } });
 
     // Changing just the shared type reaches both diffusers but no slab or pipe.
     const editType = `import { defineScript } from "@permitzip/bim-script";
@@ -158,7 +163,13 @@ describe("examples: every showcase script runs through the core tools", () => {
         ctx.edit({ type: "save_part_types", types: [{ typeId: type.id, definition: { ...type.definition, description: "Updated sample diffuser" } }] });
         ctx.note({ publicNote: "Update the shared diffuser type." });
       } });`;
-    const edit = await runScriptThroughCoreTools(model, editType, { repoRoot: REPO_ROOT, apply: false });
+    // Both preview the same saved revision, each in an isolated model server.
+    // Neither should see the other preview's placement or type change.
+    const [next, edit] = await Promise.all([
+      runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: false }),
+      runScriptThroughCoreTools(model, editType, { repoRoot: REPO_ROOT, apply: false }),
+    ]);
+    expect(next.preview?.duplicates).toMatchObject({ scope: "touched", total: 2, by_rule: { "duplicate-footprint": 2 } });
     expect(edit.preview?.duplicates).toMatchObject({ scope: "touched", total: 1, by_rule: { "duplicate-footprint": 1 } });
   });
 
@@ -2195,6 +2206,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(audit.taggedNotScheduled.map((t) => t.mark)).toEqual(["TA-9"]);
     // Report only: the model gains the sample, nothing more.
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
+  });
+
+  it("schedule-review tells a stored rating the schedule doesn't print from a door with none", async () => {
+    const result = await run("schedule-review");
+    const review = result.report?.[0]?.value as { counts: Record<string, number>; schedules: { rows: number; agree: number }[]; findings: { kind: string; stored: string }[] };
+    expect(review.counts).toEqual({ not_printed: 1, differs_from_type: 0, not_stored: 1, empty_column: 0 });
+    expect(review.findings.map((f) => [f.kind, f.stored])).toEqual([["not_printed", "90 min"], ["not_stored", ""]]);
+    expect(review.schedules).toMatchObject([{ rows: 3, agree: 7 }]);
   });
 
   it("clearance-evidence says why each soft clash was reported: the round pair's least gap, the rectangular pair's exact gap", async () => {

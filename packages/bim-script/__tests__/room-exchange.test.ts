@@ -74,3 +74,38 @@ it("requests variable-flow jet review only with terminals", () => {
   const extra = { ...requested, operatingPoints: [] };
   expect(() => thermal.planRoomExchange(ctx, extra)).toThrow(/operatingPoints/);
 });
+
+it("plans an ordered closed loop on one clock without disclosing host data", () => {
+  const rooms = [{ spaceId: "A", caseId: "first" }, { spaceId: "B", caseId: "second" }] as const;
+  const group = { rooms, maxCellM: 1, intervals: 1, start: 0, substeps: 900 };
+  read.mockReturnValueOnce({ mesh }).mockReturnValueOnce({ mesh: { ...mesh, originM: [9,2,3] } });
+  expect(thermal.planInterzoneExchange(ctx, group)).toMatchObject({
+    status: "review", plans: rooms.map(room => ({ spec: { ...room, withTerminals: true, substeps: 900 } })),
+  });
+  expect(thermal.planInterzoneExchange(ctx, group)).toHaveProperty("refused");
+  expect(thermal.planInterzoneExchange(ctx, { ...group, rooms: [rooms[0],rooms[0]] })).toHaveProperty("refused");
+  const unsafe = { ...group, rooms: [{ ...rooms[0], approved: true }, rooms[1]] };
+  expect(() => thermal.planInterzoneExchange(ctx, unsafe)).toThrow(/approved/);
+});
+
+it("plans outdoor air with terminals and leaves the node binding to the operator", () => {
+  const request = { ...spec, withTerminals: true, withOutdoorAir: true };
+  expect(thermal.planRoomExchange(ctx, request)).toMatchObject({
+    spec: request, review: expect.arrayContaining([expect.stringContaining("relief path")]),
+  });
+  expect(thermal.planRoomExchange(ctx, { ...spec, withOutdoorAir: true })).toHaveProperty("refused");
+  expect(() => thermal.planRoomExchange(ctx, { ...request, ...{ outdoorNode: "script" } })).toThrow(/outdoorNode/);
+});
+
+it("requests a pressure-driven case without taking opening schedules from the script", () => {
+  const request = { ...spec, withOpenings: true };
+  const plan = thermal.planRoomExchange(ctx, request);
+  expect(plan).toMatchObject({ spec: request, review: expect.arrayContaining([expect.stringContaining("free-area")]) });
+  expect(JSON.stringify(plan)).not.toContain("closed, passive");
+  expect(thermal.planRoomExchange(ctx, { ...request, withTerminals: true })).toHaveProperty("spec");
+  expect(thermal.planRoomExchange(ctx, { ...request, withTerminals: true, withOutdoorAir: true })).toHaveProperty("spec");
+  for (const option of [{ withRadiation: true }, { withLiveJets: true }]) {
+    expect(thermal.planRoomExchange(ctx, { ...request, withTerminals: true, ...option })).toHaveProperty("refused");
+  }
+  expect(() => thermal.planRoomExchange(ctx, { ...request, ...{ openings: [] } })).toThrow(/openings/);
+});

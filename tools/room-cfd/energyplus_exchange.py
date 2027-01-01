@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from live_hvac import HVAC_CLASSES, OperatingPoint, hvac_variables, validate_hvac
+from live_hvac import HVAC_CLASSES, OUTDOOR_CLASSES, OperatingPoint, OutdoorAir, hvac_variables, validate_hvac
 
 COEFFICIENT = "Interior Surface Convection Heat Transfer Coefficient"
 SKIN = "Surface Inside Face "
@@ -60,7 +60,7 @@ def box(model):
     return zone, sizes, mapped
 
 
-def prepare(source, start, loads, terminal_loads=None, live_hvac=None):
+def prepare(source, start, loads, terminal_loads=None, live_hvac=None, opening_loads=None):
     # Never let a case load plugins,
     # file schedules, external interfaces or a second owner of convection.
     allowed = {"Version", "Building", "Timestep", "SimulationControl", "Site:Location",
@@ -73,6 +73,12 @@ def prepare(source, start, loads, terminal_loads=None, live_hvac=None):
         require(terminal_loads is None, "Do not add imposed terminal heat to live HVAC.")
         validate_hvac(source, live_hvac)
         allowed.update(HVAC_CLASSES)
+        if "outdoorNode" in live_hvac:
+            allowed.update(OUTDOOR_CLASSES)
+    if opening_loads is not None:
+        require(live_hvac is not None and "outdoorNode" in live_hvac and terminal_loads is None,
+                "Only add separate opening heat to a mixed-air system.")
+        terminal_loads = opening_loads
     require(not set(source)-allowed, "Supply an isolated zone without other controls or openings.")
     require(all(not name.lower().startswith("mbx_") for group in source.values() for name in group),
             "Reserved exchange name.")
@@ -108,9 +114,11 @@ def convective_load(zone, schedule):
             "fraction_radiant": 0, "fraction_lost": 0}
 
 
-def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None):
+def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=None, opening_loads=None):
     """Replay the entire accepted prefix, then one candidate, in a fresh process."""
-    model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac)
+    model, zone, sizes, mapped = prepare(source, start, loads, terminal_loads, live_hvac, opening_loads)
+    if opening_loads is not None:
+        terminal_loads = opening_loads
     from pyenergyplus.api import EnergyPlusAPI
     api = EnergyPlusAPI()
     state = api.state_manager.new_state()
@@ -160,7 +168,8 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             return
         if live_hvac is not None:
             start_h = exchange.hour(state)+(exchange.zone_time_step_number(state)-1)*exchange.zone_time_step(state)
-            operating = OperatingPoint(start_h*3600)
+            meter = OutdoorAir("outsideSchedule" in variables) if "outdoorNode" in live_hvac else None
+            operating = OperatingPoint(start_h*3600, meter)
         initial = read("air")+273.15
         row = loads[index-start]
         if terminal_loads is not None:
@@ -214,7 +223,7 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
             terminal = read("terminal")
             require(abs(terminal-(terminal_loads[index-start-1] or 0)) < 1e-6,
                     "Unconfirmed terminal sensible heat.")
-            extra["terminalW"] = terminal
+            extra["openingW" if opening_loads is not None else "terminalW"] = terminal
         output.append({**extra, "index": index-1, "durationS": exchange.zone_time_step(state)*3600,
                        "environment": exchange.current_environment_num(state),
                        "initialK": initial, "airK": read("air")+273.15, "faces": faces,
@@ -258,5 +267,6 @@ def replay(source, start, loads, weather=None, terminal_loads=None, live_hvac=No
 if __name__ == "__main__":
     request = json.load(sys.stdin)
     result = replay(request["model"], request["start"], request["loads"], *sys.argv[1:],
-                    terminal_loads=request.get("terminalLoads"), live_hvac=request.get("liveHVAC"))
+                    terminal_loads=request.get("terminalLoads"), live_hvac=request.get("liveHVAC"),
+                    opening_loads=request.get("openingLoads"))
     print(json.dumps(result, allow_nan=False))

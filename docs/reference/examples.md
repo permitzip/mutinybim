@@ -364,6 +364,434 @@ export default defineScript({
 });
 ```
 
+## Hydronic glycol solution properties, freeze/burst protection, coil derating & pump head/BHP
+
+Evaluates ASHRAE Fundamentals Ch. 31 & Systems Ch. 13/23 ethylene and propylene glycol hydronic loops via `mechanical.hydronicGlycolDerating` (freeze vs burst protection, thermophysical properties, fluid factor C_glycol, flow multiplier, fixed-GPM coil capacity derating, Blasius hydraulic head correction, ANSI/HI pump viscosity BHP penalty, cold-start viscosity check, and glycol drum charge) and places the live `mech.hydronic_glycol_derating` block on sheet M-508 via `mechanical.hydronicGlycolBlock`.
+
+Run it: `npm run example -- hydronic-glycol-derating`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hydronic-glycol-derating.ts`](../../packages/bim-script/examples/hydronic-glycol-derating.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Fundamentals Ch. 31 & Systems Ch. 13/23 hydronic glycol solution
+ * properties, freeze/burst protection, coil capacity derating, hydraulic head
+ * correction, and pump brake horsepower penalty (`mech.hydronic_glycol_derating`),
+ * with a live calculation block placed on sheet M-508.
+ *
+ * Run it: `npm run example -- hydronic-glycol-derating`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.hydronic_glycol_derating"] },
+  parameters: {
+    sheet: { type: "text", label: "Sheet number for the live glycol derating block", default: "M-508", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("ASHRAE hydronic glycol properties, coil derating & pump head/BHP on M-508");
+    ctx.note({
+      publicNote:
+        "Evaluate ASHRAE Ch. 31 / Ch. 13 & 23 hydronic glycol properties, freeze/burst protection, coil capacity derating, hydraulic head correction, pump BHP penalty, and loop glycol charge on synthetic reference loops, and place the live calculation block on sheet M-508.",
+    });
+
+    // Primary design loop: 30% vol propylene glycol chilled water loop (1200 MBH, 45°F, 12°F dT)
+    const chwSpec = {
+      mark: "CHW-1",
+      glycol_type: "propylene" as const,
+      concentration_pct: 30,
+      mean_fluid_temp_f: 45,
+      load_mbh: 1200,
+      delta_t_f: 12,
+      base_water_head_ft: 60,
+      pump_efficiency: 0.72,
+      min_ambient_f: 15,
+      system_volume_gal: 1100,
+      application: "chilled_water" as const,
+    };
+    const chw = mechanical.hydronicGlycolDerating(ctx, chwSpec);
+
+    // Secondary comparison: 50% vol propylene glycol snowmelt loop with 20°F cold-start viscosity check
+    const snowmelt = mechanical.hydronicGlycolDerating(ctx, {
+      mark: "SM-1",
+      glycol_type: "propylene",
+      concentration_pct: 50,
+      mean_fluid_temp_f: 90,
+      load_mbh: 600,
+      delta_t_f: 20,
+      base_water_head_ft: 55,
+      pump_efficiency: 0.72,
+      min_ambient_f: -10,
+      cold_start_temp_f: 20,
+      system_volume_gal: 440,
+      application: "snowmelt",
+    });
+
+    ctx.report("Hydronic glycol derating (CHW-1, 30% PG at 45 F)", {
+      status: chw.status,
+      freezePointF: chw.detail.freezePointF,
+      burstPointF: chw.detail.burstPointF,
+      cGlycol: Number(chw.detail.glycolFluidFactor.toFixed(2)),
+      gpmWater: Number(chw.detail.gpmWater.toFixed(2)),
+      gpmGlycol: Number(chw.detail.gpmGlycol.toFixed(2)),
+      flowRatio: Number(chw.detail.flowRatio.toFixed(4)),
+      coilCapacityFactor: Number(chw.detail.coilCapacityFactor.toFixed(4)),
+      headFactor: Number(chw.detail.headFactor.toFixed(4)),
+      glycolHeadFt: chw.detail.glycolHeadFt !== null ? Number(chw.detail.glycolHeadFt.toFixed(2)) : null,
+      bhpWater: chw.detail.bhpWater !== null ? Number(chw.detail.bhpWater.toFixed(3)) : null,
+      bhpGlycol: chw.detail.bhpGlycol !== null ? Number(chw.detail.bhpGlycol.toFixed(3)) : null,
+      bhpIncreasePct: Number(chw.detail.bhpIncreasePct.toFixed(1)),
+      pureGlycolGal: chw.detail.charge?.pureGlycolGal ?? null,
+      drums55Gal: chw.detail.charge?.drums55Gal ?? null,
+    });
+
+    ctx.report("Snowmelt cold-start comparison (SM-1, 50% PG at 90 F / 20 F start)", {
+      status: snowmelt.status,
+      operatingMuCp: Number(snowmelt.detail.muCp.toFixed(2)),
+      operatingBhpRatio: Number(snowmelt.detail.bhpRatio.toFixed(4)),
+      coldStartMuCp: snowmelt.detail.coldStart ? Number(snowmelt.detail.coldStart.muCp.toFixed(2)) : null,
+      coldStartHeadFactor: snowmelt.detail.coldStart ? Number(snowmelt.detail.coldStart.headFactor.toFixed(4)) : null,
+      coldStartBhpRatio: snowmelt.detail.coldStart ? Number(snowmelt.detail.coldStart.bhpRatio.toFixed(4)) : null,
+    });
+
+    const block = mechanical.hydronicGlycolBlock(chwSpec);
+    const sheetNumber = (params.sheet ?? "M-508").trim() || "M-508";
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "HYDRONIC GLYCOL PROPERTIES & DERATING",
+    });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(20) },
+      {
+        title: "CHW-1 HYDRONIC GLYCOL PROPERTIES & DERATING (ASHRAE CH. 31 / 13 / 23)",
+        options: block.options,
+        textSize: units.mm(2.2),
+      },
+    );
+  },
+});
+```
+
+## Cleanroom ISO 14644-1 ACH, HEPA FFU coverage, and cascade pressurization
+
+Sizes ISO 7 compounding and ISO 5 lithography cleanrooms with `mechanical.cleanroomIso14644` (ACH, HEPA/ULPA FFU ceiling coverage, door-crack pressurization exfiltration, makeup air balance, and 100:1 particle recovery time) and places a live `mech.cleanroom_iso14644` calculation block on sheet M-511 via `mechanical.cleanroomIso14644Block`.
+
+Run it: `npm run example -- cleanroom-iso14644`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cleanroom-iso14644.ts`](../../packages/bim-script/examples/cleanroom-iso14644.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cleanroom ISO 14644-1 air changes (ACH), HEPA/ULPA FFU ceiling coverage,
+ * door-crack cascade pressurization exfiltration, makeup air balance, and
+ * ISO 14644-3 100:1 particle recovery time on sheet M-511.
+ *
+ * Run it: `npm run example -- cleanroom-iso14644`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["mech.cleanroom_iso14644"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new mechanical sheet", default: "M-511", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Cleanroom ISO 14644-1 ACH, HEPA FFU coverage, and cascade pressurization on sheet M-511");
+    ctx.note({
+      publicNote:
+        "Evaluated ISO 14644-1 / IEST-RP-CC012 / ASHRAE Ch. 19 cleanroom ACH, HEPA FFU ceiling coverage, door-crack pressurization exfiltration (C_d = 0.65), makeup air balance, and 100:1 recovery time for synthetic ISO 7 compounding and ISO 5 lithography suites, and placed live calculation blocks on sheet M-511.",
+    });
+
+    const iso7Spec = {
+      roomName: "ISO 7 Compounding Suite",
+      basis: "ISO 14644-1 Class 7 compounding suite (60 ACH, 0.05 in. w.g. cascade differential, 2 doors, 500 cfm BSC exhaust)",
+      isoClass: 7 as const,
+      floorArea: units.of("area", 1200, "ft2"),
+      ceilingHeight: units.ft(10),
+      processExhaust: units.of("flow_air", 500, "cfm"),
+      occupants: 4,
+      oaPerPerson: units.of("flow_air", 20, "cfm"),
+      targetPressureDiff: units.of("pressure", 0.05, "in_wc"),
+      doorCount: 2,
+      doorCrackWidth: units.in(0.125),
+      filterFaceVelocity: units.of("velocity", 90, "ft/min"),
+      ffuModuleArea: units.of("area", 8.0, "ft2"),
+    };
+
+    const iso7 = mechanical.cleanroomIso14644(ctx, iso7Spec);
+    if (!iso7.ok) throw new Error(iso7.reason);
+
+    const iso5 = mechanical.cleanroomIso14644(ctx, {
+      roomName: "ISO 5 Lithography Bay",
+      basis: "ISO 14644-1 Class 5 unidirectional lithography bay (300 ACH, 60% ULPA ceiling coverage, 0.06 in. w.g.)",
+      isoClass: 5,
+      floorArea: 800,
+      ceilingHeight: 10,
+      processExhaust: 1200,
+      occupants: 2,
+      targetPressureDiff: 0.06,
+      doorCount: 1,
+    });
+    if (!iso5.ok) throw new Error(iso5.reason);
+
+    const byKey = (values: readonly { key: string; value: number | string | boolean | null }[]) =>
+      Object.fromEntries(values.map((v) => [v.key, v.value]));
+
+    ctx.report("ISO 7 Compounding Suite", byKey(iso7.run.values));
+    ctx.report("ISO 5 Lithography Bay", byKey(iso5.run.values));
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "CLEANROOM ISO 14644 PRESSURIZATION",
+      discipline: "mechanical",
+    });
+
+    const block = mechanical.cleanroomIso14644Block({
+      mark: "CR-701",
+      ...iso7Spec,
+    });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      {
+        title: "ISO 7 COMPOUNDING SUITE — CLEANROOM ACH, HEPA FFU & PRESSURIZATION",
+        options: block.options,
+      },
+    );
+  },
+});
+```
+
+## NFPA 20 stationary fire pump sizing, churn check, driver and jockey pump
+
+Sizes an electric 750 gpm fire pump and a high-elevation hydrant-tested diesel fire pump per NFPA 20-2022 (`plumbing.firePumpNfpa20`), checking 3-point curves, churn working pressure, Table 4.28(a) piping, 15 ft/s suction velocity, and jockey controller setpoints, and places live calculation blocks onto sheet FP-502 via `plumbing.firePumpNfpa20Block`.
+
+Run it: `npm run example -- fire-pump-nfpa20`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-pump-nfpa20.ts`](../../packages/bim-script/examples/fire-pump-nfpa20.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+/**
+ * NFPA 20-2022 stationary fire pump sizing, churn working-pressure audit,
+ * electric & diesel driver selection, Table 4.28(a) piping, and jockey pump
+ * controller setpoints — plus live calculation blocks on sheet FP-502.
+ */
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.fire_pump_nfpa20"] },
+  run(ctx) {
+    // 1. Primary 750 gpm electric fire pump (480 V 3-phase, 175 psi components)
+    const electricSpec = {
+      mark: "FP-1",
+      demand_flow_gpm: 750,
+      demand_pressure_psi: 125,
+      suction_static_psi: 55,
+      suction_residual_psi: 40,
+      driver_type: "electric" as const,
+      voltage_v: 480,
+      component_rating_psi: 175,
+    };
+    const electric = plumbing.firePumpNfpa20(ctx, electricSpec);
+
+    // 2. High-elevation diesel fire pump fed from a hydrant flow test (300 psi high-pressure system)
+    const dieselSpec = {
+      mark: "FP-2D",
+      demand_flow_gpm: 1200,
+      demand_pressure_psi: 145,
+      flow_test: { static_psi: 65, residual_psi: 48, test_flow_gpm: 1200 },
+      driver_type: "diesel" as const,
+      elevation_ft: 4300,
+      ambient_temp_f: 97,
+      component_rating_psi: 300,
+    };
+    const diesel = plumbing.firePumpNfpa20(ctx, dieselSpec);
+
+    // 3. Place live calculation blocks onto sheet FP-502
+    const sheet = documents.sheet(ctx, {
+      number: "FP-502",
+      name: "FIRE PUMP SIZING (NFPA 20)",
+      discipline: "plumbing",
+    });
+
+    const electricBlock = plumbing.firePumpNfpa20Block(electricSpec);
+    const dieselBlock = plumbing.firePumpNfpa20Block(dieselSpec);
+
+    const b1 = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      electricBlock.template,
+      { x: units.mm(25), y: units.mm(30) },
+      { graphics: { maxWidthMm: 340 }, options: electricBlock.options },
+    );
+    const b2 = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      dieselBlock.template,
+      { x: units.mm(395), y: units.mm(30) },
+      { graphics: { maxWidthMm: 340 }, options: dieselBlock.options },
+    );
+
+    ctx.note({
+      publicNote: "Sized FP-1 (750 gpm electric) and FP-2D (1,000 gpm diesel) per NFPA 20-2022 and placed live calculation blocks on sheet FP-502.",
+    });
+
+    ctx.report("FP-1 Electric Fire Pump (NFPA 20)", {
+      status: electric.status,
+      ratedFlowGpm: electric.detail.ratedFlowGpm,
+      ratedPressurePsi: electric.detail.ratedPressurePsi,
+      maxSystemPressurePsi: electric.detail.maxSystemPressurePsi,
+      driverHp: electric.detail.selectedDriverHp,
+      flaA: Math.round((electric.detail.fullLoadAmps ?? 0) * 10) / 10,
+      lraA: Math.round((electric.detail.lockedRotorAmps ?? 0) * 10) / 10,
+      suctionPipeIn: electric.detail.selectedSuctionPipeIn,
+      suctionVelocity150Fps: Math.round(electric.detail.suctionVelocity150Fps * 100) / 100,
+      jockeyFlowGpm: electric.detail.jockeyFlowGpm,
+      firePumpStartPsi: electric.detail.firePumpStartPsi,
+      blockId: b1,
+    });
+
+    ctx.report("FP-2D Diesel Fire Pump (NFPA 20)", {
+      status: diesel.status,
+      ratedFlowGpm: diesel.detail.ratedFlowGpm,
+      ratedPressurePsi: diesel.detail.ratedPressurePsi,
+      maxSystemPressurePsi: diesel.detail.maxSystemPressurePsi,
+      totalDeratePct: diesel.detail.totalDeratePct,
+      driverHp: diesel.detail.selectedDriverHp,
+      minFuelTankGal: diesel.detail.minFuelTankGal,
+      suctionPipeIn: diesel.detail.selectedSuctionPipeIn,
+      blockId: b2,
+    });
+  },
+});
+```
+
+## Rainwater harvesting cistern sizing and monthly water balance (ARCSA/ASPE 63)
+
+Runs ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, and periodic monthly water balance via `plumbing.rainwaterHarvesting` across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then places the live calculation block on sheet P-507 via `plumbing.rainwaterHarvestingBlock` and `documents.placeCalcBlock`.
+
+Run it: `npm run example -- rainwater-harvesting`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rainwater-harvesting.ts`](../../packages/bim-script/examples/rainwater-harvesting.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater
+ * harvesting cistern sizing, first-flush diversion, steady-state 12-month
+ * water balance, and potable water offset (`plumbing.rainwater_harvesting`) via
+ * `plumbing.rainwaterHarvesting` and `plumbing.rainwaterHarvestingBlock`, plus
+ * a live calculation sheet block placed on sheet P-507.
+ *
+ * Run it: `npm run example -- rainwater-harvesting`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-507", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Rainwater harvesting cistern sizing and monthly water balance on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ARCSA/ASPE 63-2020 rainwater harvesting cistern sizing and periodic monthly water balance via plumbing.rainwaterHarvesting across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then place the live calculation block on sheet P-507.",
+    });
+
+    const seattleOfficeSpec = {
+      catchment_area_sf: 40_000,
+      roof_surface: "membrane_tpo_epdm" as const,
+      filter_efficiency: 0.9,
+      first_flush_gal_per_1000sf: 10,
+      storm_events_per_month: 4,
+      monthly_rainfall_in: [5.6, 3.8, 3.9, 2.8, 1.9, 1.5, 0.7, 0.9, 1.6, 3.6, 6.2, 5.4],
+      toilet_urinal_gpd: 1200,
+      operating_days_per_month: 22,
+      cistern_capacity_gal: 15_000,
+      drought_reserve_days: 14,
+      usable_fraction: 0.85,
+      target_potable_offset_pct: 70,
+      makeup_supply_gpm: 10,
+    };
+
+    const seattle = plumbing.rainwaterHarvesting(ctx, seattleOfficeSpec);
+    const checked = ctx.calcs().find((c) => c.id === "plumbing.rainwater_harvesting")?.references.count ?? 0;
+
+    ctx.report("Seattle office rainwater cistern (ARCSA/ASPE 63)", {
+      pass: seattle.pass,
+      potable_offset_pct: seattle.potableOffsetPct,
+      capture_efficiency_pct: seattle.captureEfficiencyPct,
+      annual_yield_gal: seattle.detail.annualYieldGal,
+      annual_demand_gal: seattle.detail.annualDemandGal,
+      annual_potable_makeup_gal: seattle.detail.annualPotableMakeupGal,
+      annual_overflow_gal: seattle.detail.annualOverflowGal,
+      peak_deficit_month: seattle.detail.peakDeficitMonth,
+      recommended_cistern_gal: seattle.recommendedCisternGal,
+      active_cistern_gal: seattle.activeCisternGal,
+      required_makeup_gpm: seattle.detail.requiredMakeupGpm,
+      reference_cases: checked,
+    });
+
+    const atlantaCampus = plumbing.rainwaterHarvesting(ctx, {
+      catchment_area_sf: 80_000,
+      roof_surface: "metal_standing_seam",
+      filter_efficiency: 0.9,
+      first_flush_gal_per_1000sf: 10,
+      storm_events_per_month: 4,
+      monthly_rainfall_in: [4.5, 4.4, 4.8, 3.6, 3.8, 4.2, 5.0, 4.1, 4.0, 3.3, 3.9, 4.3],
+      cooling_tower_makeup_gpd: 2500,
+      irrigation_monthly_gal: [0, 0, 20_000, 50_000, 95_000, 140_000, 175_000, 160_000, 95_000, 35_000, 0, 0],
+      operating_days_per_month: 30,
+      target_potable_offset_pct: 75,
+    });
+
+    ctx.report("Atlanta campus auto-sized cistern", {
+      pass: atlantaCampus.pass,
+      sizing_mode: atlantaCampus.detail.cisternSizingMode,
+      recommended_cistern_gal: atlantaCampus.recommendedCisternGal,
+      potable_offset_pct: atlantaCampus.potableOffsetPct,
+      capture_efficiency_pct: atlantaCampus.captureEfficiencyPct,
+    });
+
+    const aridShortfall = plumbing.rainwaterHarvesting(ctx, {
+      catchment_area_sf: 15_000,
+      roof_surface: "asphalt_shingle",
+      storm_events_per_month: [2, 2, 2, 1, 1, 0, 2, 3, 2, 1, 1, 2],
+      monthly_rainfall_in: [0.9, 0.8, 0.9, 0.2, 0.1, 0.0, 0.9, 1.0, 0.6, 0.5, 0.6, 0.8],
+      monthly_demand_gal: [12_000, 12_000, 14_000, 16_000, 18_000, 20_000, 20_000, 20_000, 18_000, 15_000, 13_000, 12_000],
+      cistern_capacity_gal: 2500,
+      target_potable_offset_pct: 50,
+    });
+
+    ctx.report("Arid southwest shortfall check", {
+      pass: aridShortfall.pass,
+      potable_offset_pct: aridShortfall.potableOffsetPct,
+      annual_potable_makeup_gal: aridShortfall.detail.annualPotableMakeupGal,
+      peak_deficit_month: aridShortfall.detail.peakDeficitMonth,
+    });
+
+    const block = plumbing.rainwaterHarvestingBlock({
+      ...seattleOfficeSpec,
+      mark: "CIS-1 Seattle Office",
+    });
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "RAINWATER HARVESTING CISTERN & WATER BALANCE",
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
 ## Sanitary sewer lift station wet well & force main sizing (Ten States / WEF MOP FD-4)
 
 Sizes a municipal duplex sanitary sewer lift station (LS-1) per Ten States Standards Ch. 40 and WEF MOP FD-4 via `civil.sanitaryLiftStation`, verifying duplex firm redundancy, 6 in. PVC C900 force main scouring velocity and dual-C Hazen-Williams TDH envelope, NEMA motor HP, 8 ft circular wet well cycle time and <= 30 min retention, elevation schedule freeboard, and anti-flotation safety factor >= 1.25, then places a live `civil.sanitary_lift_station` calculation sheet block onto sheet C-503.
@@ -1779,9 +2207,38 @@ export default defineScript({
 });
 ```
 
+## Review a multi-zone CFD loop
+
+Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.
+
+Run it: `npm run example -- interzone-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/interzone-exchange.ts`](../../packages/bim-script/examples/interzone-exchange.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Illustrative loop only. Confirm both paths and the protected zone exports before review.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    firstSpace: { type: "text", label: "First space", default: "sp-214" },
+    firstCase: { type: "text", label: "First thermal case", default: "example-a" },
+    nextSpace: { type: "text", label: "Next space", default: "sp-217" },
+    nextCase: { type: "text", label: "Next thermal case", default: "example-b" },
+  },
+  run(ctx, { firstSpace, firstCase, nextSpace, nextCase }) {
+    ctx.report("Review the entire closed supply loop", thermal.planInterzoneExchange(ctx, {
+      rooms: [{ spaceId: firstSpace, caseId: firstCase }, { spaceId: nextSpace, caseId: nextCase }],
+      maxCellM: 0.75, start: 0, intervals: 1, substeps: 900,
+    }));
+  },
+});
+```
+
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -1797,6 +2254,8 @@ export default defineScript({
   parameters: {
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
+    withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
+    withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
@@ -1805,13 +2264,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, withLiveJets, withRadiation, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      ctx.report("Input", "Select a rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, withLiveJets, withRadiation, withTerminals,
     }));
   },
 });
@@ -6412,6 +6871,337 @@ export default defineScript({
 });
 ```
 
+## Hydronic pipe sizing, pump head (TDH), BHP & live calc sheet
+
+Sizes a closed-loop chilled water index circuit (ASHRAE Fundamentals Ch. 22 & Crane TP-410) with mechanical.hydronicPumpHead, reports TDH, BHP, motor kW, and NEMA motor HP, and places a live mech.hydronic_pump_head calculation block on a new sheet via mechanical.placeHydronicPumpHeadBlock.
+
+Run it: `npm run example -- hydronic-pump-head`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hydronic-pump-head.ts`](../../packages/bim-script/examples/hydronic-pump-head.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- hydronic-pump-head
+ * Sizes a closed-loop chilled water index circuit (ASHRAE Fundamentals Ch. 22 / Crane TP-410),
+ * compares 44 F water against 30% propylene glycol at 40 F, checks an elevation-derated open
+ * cooling-tower circuit for NPSHa cavitation margin, and places a live calculation block on a sheet.
+ */
+import { defineScript, documents, mechanical, units, type HydronicPumpHeadSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Size a closed-loop chilled water index circuit and place a live hydronic pump head calculation block on a new sheet." },
+  reads: { levels: true, kinds: ["sheet"], calc: ["mech.hydronic_pump_head"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-601", maxLength: 20 },
+  },
+  run(ctx, params) {
+    const chwSpec: HydronicPumpHeadSpec = {
+      mark: "CHWP-1 Index Circuit",
+      fluidType: "water",
+      glycolPct: 0,
+      tempF: 44,
+      pipeMaterial: "steel_sch40",
+      pumpEfficiency: 0.75,
+      motorEfficiency: 0.9,
+      safetyFactorPct: 10,
+      segments: [
+        {
+          id: "S1",
+          label: "Chiller plant supply & return main",
+          flowGpm: 120,
+          length: units.ft(160),
+          nominalSizeIn: 3,
+          fittings: [
+            { type: "elbow_90_lr", count: 4 },
+            { type: "gate_valve", count: 2 },
+            { type: "swing_check_valve", count: 1 },
+            { type: "y_strainer", count: 1 },
+          ],
+          equipmentDropFt: 14,
+          equipmentLabel: "Chiller evaporator",
+        },
+        {
+          id: "S2",
+          label: "AHU-1 index branch",
+          loadBtuh: 180_000,
+          deltaTF: 12,
+          length: units.ft(120),
+          nominalSizeIn: 2,
+          pipeMaterial: "copper_type_l",
+          fittings: [
+            { type: "tee_branch", count: 2 },
+            { type: "elbow_90_std", count: 4 },
+            { type: "ball_valve", count: 2 },
+            { type: "balancing_valve", count: 1 },
+          ],
+          equipmentDropFt: 18,
+          equipmentLabel: "AHU-1 cooling coil + control valve",
+        },
+      ],
+    };
+
+    const chw = mechanical.hydronicPumpHead(ctx, chwSpec);
+    if (!chw.ok) throw new Error(chw.reason);
+    const val = (run: typeof chw.run, key: string) => run.values.find((v) => v.key === key)?.value ?? null;
+    ctx.report("Closed-loop chilled water (44 F)", {
+      tdhCalcFt: val(chw.run, "tdh_calculated_ft"),
+      tdhDesignFt: val(chw.run, "tdh_design_ft"),
+      bhp: val(chw.run, "bhp"),
+      motorKw: val(chw.run, "motor_input_kw"),
+      nemaMotorHp: val(chw.run, "recommended_motor_hp"),
+      status: val(chw.run, "status"),
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HYDRONIC PUMP HEAD SCHEDULE" });
+    mechanical.placeHydronicPumpHeadBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, chwSpec, {
+      title: "HYDRONIC PUMP HEAD — CHWP-1 INDEX CIRCUIT",
+    });
+    ctx.label("Hydronic pump head calculation");
+  },
+});
+```
+
+## Commercial chiller plant sizing, IPLV/NPLV & ASHRAE 90.1-2022 compliance
+
+Sizes a 1,000-ton N+1 water-cooled centrifugal plant (Path B VSD 4-point AHRI 550/590 IPLV) and a 300-ton 2x67% air-cooled chiller plant (Path A EER) via mechanical.chillerPlantSizing (mech.chiller_plant), verifies ASHRAE 90.1-2022 Table 6.8.1-3 compliance, CHW/CW hydronics, heat rejection and electrical demand, and places live calculation blocks on a mechanical sheet with mechanical.chillerPlantBlock.
+
+Run it: `npm run example -- chiller-plant-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/chiller-plant-sizing.ts`](../../packages/bim-script/examples/chiller-plant-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Ch. 43 / AHRI 550/590 / ASHRAE 90.1-2022 Table 6.8.1-3 commercial
+ * chiller plant sizing (`mech.chiller_plant`) via `mechanical.chillerPlantSizing`
+ * and `mechanical.chillerPlantBlock`, placing live calculation blocks on a
+ * mechanical schedule sheet (`M-506`).
+ *
+ * Run it: `npm run example -- chiller-plant-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "M-506", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Commercial chiller plant sizing & ASHRAE 90.1-2022 compliance");
+    ctx.note({
+      publicNote:
+        "Size a 1,000-ton N+1 water-cooled centrifugal chiller plant (Path B VSD 4-point IPLV) and a 300-ton 2x67% air-cooled chiller plant (Path A EER), check ASHRAE 90.1-2022 Table 6.8.1-3 compliance, compute CHW/CW hydronics and electrical demand, and place live calculation blocks on a mechanical sheet.",
+    });
+
+    const centralPlantSpec = {
+      design_cooling_tons: 1000,
+      diversity_factor: 1.0,
+      redundancy: "N+1" as const,
+      chiller_count: 3,
+      chiller_type: "water_cooled_centrifugal" as const,
+      compliance_path: "path_b" as const,
+      kw_per_ton_100: 0.56,
+      kw_per_ton_75: 0.44,
+      kw_per_ton_50: 0.34,
+      kw_per_ton_25: 0.28,
+      chw_supply_f: 44,
+      chw_return_f: 56,
+      glycol_pct: 0,
+      cw_entering_f: 85,
+      cw_leaving_f: 95,
+      power_factor: 0.92,
+      voltage_v: 480,
+    };
+
+    const airCooledSpec = {
+      design_cooling_tons: 300,
+      redundancy: "2x67%" as const,
+      chiller_type: "air_cooled_with_condenser" as const,
+      compliance_path: "path_a" as const,
+      full_load_eer: 10.4,
+      iplv_eer: 14.8,
+      chw_supply_f: 44,
+      chw_return_f: 54,
+      glycol_pct: 0,
+      ambient_db_f: 95,
+    };
+
+    const central = mechanical.chillerPlantSizing(ctx, centralPlantSpec);
+    const airCooled = mechanical.chillerPlantSizing(ctx, airCooledSpec);
+    const checked = ctx.calcs().find((c) => c.id === "mech.chiller_plant")?.references.count ?? 0;
+
+    ctx.report("Central Water-Cooled Centrifugal Plant (1,000 ton N+1, Path B)", {
+      passes: central.passes,
+      fl_kw_per_ton: central.detail.fullLoadKwPerTon,
+      iplv_kw_per_ton: central.detail.iplvKwPerTon,
+      limit_fl: central.detail.limit.flLimit,
+      limit_iplv: central.detail.limit.iplvLimit,
+      per_chiller_tons: central.detail.perChillerTons,
+      firm_tons: central.detail.firmCapacityTons,
+      peak_kw: central.detail.peakKw,
+      peak_kva: central.detail.peakKva,
+      peak_amps_3ph: central.detail.peakAmps3Ph,
+      plant_chw_gpm: central.detail.plantChwGpm,
+      plant_cw_gpm: central.detail.plantCwGpm,
+      reference_cases: checked,
+    });
+
+    ctx.report("Annex Air-Cooled Chiller Plant (300 ton 2x67%, Path A)", {
+      passes: airCooled.passes,
+      fl_eer: airCooled.detail.fullLoadEer,
+      iplv_eer: airCooled.detail.iplvEer,
+      per_chiller_tons: airCooled.detail.perChillerTons,
+      firm_tons: airCooled.detail.firmCapacityTons,
+      plant_chw_gpm: airCooled.detail.plantChwGpm,
+      plant_cw_gpm: airCooled.detail.plantCwGpm,
+    });
+
+    const centralBlock = mechanical.chillerPlantBlock({ ...centralPlantSpec, mark: "CH-1/2/3 Central Plant" });
+    const annexBlock = mechanical.chillerPlantBlock({ ...airCooledSpec, mark: "ACCH-1/2 Annex Plant" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CHILLER PLANT SIZING & 90.1-2022 COMPLIANCE" });
+
+    documents.placeCalcBlock(ctx, sheet, centralBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: centralBlock.title,
+      options: centralBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, annexBlock.template, { x: units.mm(25), y: units.mm(245) }, {
+      title: annexBlock.title,
+      options: annexBlock.options,
+    });
+  },
+});
+```
+
+## Active and passive chilled beam condensation margin and sizing
+
+Runs ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam sizing via mechanical.chilledBeamSizing on synthetic office and lab zones: ASHRAE Ch. 1 room and DOAS psychrometrics at elevation, DOAS latent decoupling and resulting steady-state dew point under latent deficit, entering water condensation safety margin, sensible split, induced air discharge comfort, hydronic chilled-water flow per beam, and linear beam count, then places a live mech.chilled_beam_sizing calc block on sheet M-509 via mechanical.chilledBeamBlock.
+
+Run it: `npm run example -- chilled-beam-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/chilled-beam-sizing.ts`](../../packages/bim-script/examples/chilled-beam-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam cooling sizing,
+ * induced air balance, DOAS latent decoupling, and dew-point condensation safety
+ * margin (`mech.chilled_beam_sizing`) via `mechanical.chilledBeamSizing` and
+ * `mechanical.chilledBeamBlock`, placing a live calculation block on sheet M-509.
+ *
+ * Demonstrates:
+ * 1. Active chilled beam open-office zone (75 °F / 50% RH, 58 °F EWT, 4×8 ft beams, PASS)
+ * 2. Condensation failure when room humidity rises to 60% RH (60.3 °F DP > 58 °F EWT, FAIL)
+ * 3. Latent-capacity deficit where DOAS cannot handle 6,500 Btu/h latent load (resulting DP 62.3 °F, FAIL)
+ * 4. Passive chilled beam perimeter/lab zone (induction_ratio = 0, separate DOAS, 4×10 ft beams, PASS)
+ *
+ * Run it: `npm run example -- chilled-beam-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-509", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Chilled beam condensation & sizing calculation on sheet M-509");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE / REHVA Guidebook No. 5 active and passive chilled beam sizing via mechanical.chilledBeamSizing on synthetic office and lab cases, and place the live calculation block on sheet M-509.",
+    });
+
+    const officeSpec = {
+      mark: "ACB-1",
+      mode: "active" as const,
+      room_db_f: 75,
+      room_rh_pct: 50,
+      elevation_ft: 0,
+      space_sensible_btuh: 12_000,
+      space_latent_btuh: 2_400,
+      primary_air_cfm: 250,
+      primary_air_db_f: 55,
+      primary_air_dp_f: 46,
+      induction_ratio: 4.0,
+      nozzle_static_in_wg: 0.5,
+      ewt_f: 58,
+      water_delta_t_f: 4,
+      min_condensation_margin_f: 2.0,
+      beam_length_ft: 8,
+      beam_count: 4,
+    };
+
+    const activeOffice = mechanical.chilledBeamSizing(ctx, officeSpec);
+    const condensationFail = mechanical.chilledBeamSizing(ctx, {
+      ...officeSpec,
+      mark: "ACB-2",
+      room_rh_pct: 60,
+    });
+    const latentDeficit = mechanical.chilledBeamSizing(ctx, {
+      ...officeSpec,
+      mark: "ACB-3",
+      space_latent_btuh: 6_500,
+    });
+    const passiveLab = mechanical.chilledBeamSizing(ctx, {
+      mark: "PCB-1",
+      mode: "passive",
+      room_db_f: 75,
+      room_rh_pct: 50,
+      elevation_ft: 0,
+      space_sensible_btuh: 6_000,
+      space_latent_btuh: 1_200,
+      primary_air_cfm: 120,
+      primary_air_db_f: 60,
+      primary_air_dp_f: 48,
+      induction_ratio: 0,
+      ewt_f: 58,
+      water_delta_t_f: 4,
+      min_condensation_margin_f: 2.0,
+      beam_length_ft: 10,
+      beam_count: 4,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "mech.chilled_beam_sizing")?.references.count ?? 0;
+    ctx.report("Chilled beam sizing (ASHRAE / REHVA)", {
+      activeOffice: {
+        status: activeOffice.status,
+        roomDpF: Math.round(activeOffice.detail.roomDpF * 100) / 100,
+        condensationMarginF: Math.round(activeOffice.detail.condensationMarginF * 100) / 100,
+        qCoilReqBtuh: Math.round(activeOffice.detail.qCoilReqBtuh),
+        totalSupplyCfm: activeOffice.detail.totalSupplyCfm,
+        dischargeDbF: activeOffice.detail.dischargeDbF !== null ? Math.round(activeOffice.detail.dischargeDbF * 100) / 100 : null,
+        totalChwGpm: Math.round(activeOffice.detail.totalChwGpm * 1000) / 1000,
+        beamChwGpm: Math.round(activeOffice.detail.beamChwGpm * 1000) / 1000,
+        utilizationPct: activeOffice.detail.beamUtilizationPct !== null ? Math.round(activeOffice.detail.beamUtilizationPct * 100) / 100 : null,
+      },
+      condensationFail: {
+        status: condensationFail.status,
+        roomDpF: Math.round(condensationFail.detail.roomDpF * 100) / 100,
+        condensationRisk: condensationFail.detail.condensationRisk,
+        condensationMarginF: Math.round(condensationFail.detail.condensationMarginF * 100) / 100,
+      },
+      latentDeficit: {
+        status: latentDeficit.status,
+        latentBalancePass: latentDeficit.detail.latentBalancePass,
+        latentSurplusBtuh: Math.round(latentDeficit.detail.latentSurplusBtuh),
+        resultingRoomDpF: latentDeficit.detail.resultingRoomDpF !== null ? Math.round(latentDeficit.detail.resultingRoomDpF * 100) / 100 : null,
+        secondaryCondensationRisk: latentDeficit.detail.secondaryCondensationRisk,
+      },
+      passiveLab: {
+        status: passiveLab.status,
+        qCoilReqBtuh: Math.round(passiveLab.detail.qCoilReqBtuh),
+        requiredBeamCount: passiveLab.detail.requiredBeamCount,
+        dischargeDbF: passiveLab.detail.dischargeDbF !== null ? Math.round(passiveLab.detail.dischargeDbF * 100) / 100 : null,
+        totalChwGpm: Math.round(passiveLab.detail.totalChwGpm * 1000) / 1000,
+      },
+      reference_cases: refCount,
+    });
+
+    const block = mechanical.chilledBeamBlock(officeSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet || "M-509", name: "CHILLED BEAM SIZING (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
 ## Longitudinal seam flat patterns for rolled round duct
 
 Saves a shop cut list for a 300 mm inside diameter duct with two full joints and a shorter end piece. Reports the neutral diameter and stock limits, then requests a true-size DXF per mark. Illustrative inputs only.
@@ -7307,6 +8097,58 @@ export default defineScript({
     if (open.length !== 5) throw new Error(`Expected five open ends (the trunk's two and three tap stubs), found ${open.length}.`);
     ctx.report("Flat-top trunk", { sizes, topOfDuctMm: Math.round(tops[0]!), reducers: made.map((f) => ({ id: f.id, flat: f.flat })), openEnds: open.length });
     ctx.label("Supply trunk stepping down three sizes, flat on top, taps on one side");
+  },
+});
+```
+
+## Opposed pipe branches on one cross
+
+Routes a 2" gas main and a 4" sprinkler main, each with two branches of different sizes leaving opposite sides at one point. The second branch turns the first one's tee into a cross, reported with both openings.
+
+Run it: `npm run example -- opposed-pipe-branches`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/opposed-pipe-branches.ts`](../../packages/bim-script/examples/opposed-pipe-branches.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Two pipe branches leaving opposite sides of a main at one point (#418).
+ *
+ * Route the first with `routes.branch`, then the second from the same point
+ * to the other side. The tee becomes the fitting that takes both: a cross on
+ * water, fuel gas and sprinkler mains, and a double sanitary fitting or double
+ * wye on drains (see `dwv-fitting-rules`). Either branch can come first, and
+ * the two can be different sizes. A service with no such fitting refuses the
+ * second branch and says why.
+ *
+ * Run it: `npm run example -- opposed-pipe-branches`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Join two opposed branches to a gas main and a sprinkler main, each pair on one cross." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const steel = (inches: number) => routes.pipe(units.in(inches), "black_steel");
+
+    const pair = (id: string, y: number, system: { id: string; kind: "natural_gas" | "fire_protection_wet"; name: string }, mainIn: number, northIn: number, southIn: number) => {
+      const base = { level, domain: "pipe" as const, system, height: ft(9) };
+      const main = routes.along(ctx, { ...base, id: `${id}-main`, size: steel(mainIn), points: [at(0, y), at(20, y)] });
+      const trunk = main.segment(1);
+      routes.branch(ctx, { ...base, id: `${id}-north`, trunk, size: steel(northIn), points: [at(10, y), at(10, y + 6)] });
+      // Same point, other side: the tee becomes a cross.
+      routes.branch(ctx, { ...base, id: `${id}-south`, trunk, size: steel(southIn), points: [at(10, y), at(10, y - 6)] });
+      return routes.hostedOn(ctx, trunk);
+    };
+
+    const gas = pair("opposed-gas", 0, { id: ctx.id("opposed-gas"), kind: "natural_gas", name: "Opposed gas branches" }, 2, 1, 0.75);
+    const wet = pair("opposed-wet", 20, { id: ctx.id("opposed-wet"), kind: "fire_protection_wet", name: "Opposed sprinkler branches" }, 4, 2, 1.5);
+    ctx.report("One fitting on each main", { gas, wet });
+    ctx.label("Opposed pipe branches on one cross");
   },
 });
 ```
@@ -11773,6 +12615,84 @@ export default defineScript({
 });
 ```
 
+## Check where equipment's connectors land, then pipe it
+
+Four synthetic pits whose depth is set where they are placed. Two inlets follow the depth and are piped. The third is at a fixed height, so in a shallow pit it is under the base, and the fourth points along the wall it is on. checks.clashReport lists both as connector-misplaced, with the distance or the direction to give, and the script leaves them unpiped.
+
+Run it: `npm run example -- equipment-connector-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/equipment-connector-check.ts`](../../packages/bim-script/examples/equipment-connector-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check where equipment's connectors land at the size it is placed, then pipe it.
+ *
+ * A type can be right at its catalogue size and wrong once it is resized. Here
+ * the pit's depth is set where it is placed. An inlet written as a fixed height
+ * ends up under a shallow pit; one written as a formula of the depth follows it.
+ *
+ * `checks.clashReport` with `types: ["connectors"]` reports the first as
+ * `connector-misplaced`, with the part, the connector and the distance. Routing
+ * to it is refused, and nothing changes. The same check finds one on the right
+ * face that points along it or into the body, and says which direction to give.
+ * A connector on a face, recessed, or on a stub the part draws is fine.
+ *
+ * Run it: `npm run example -- equipment-connector-check`.
+ */
+import { building, checks, defineScript, equipment, routes, units } from "@permitzip/bim-script";
+
+const { ft, inches } = { ft: units.ft, inches: units.in };
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(2160 + x), y: ft(1500 + y) });
+const FT = 304.8;
+
+/** A synthetic 3 ft square pit. `inlet` is its inlet's height above its top, in mm. */
+const pit = (typeName: string, inlet: number | { formula: string }, direction = [-1, 0, 0]) => ({
+  familyName: "Synthetic pit", typeName, category: "mechanical_equipment", typeParams: [], typeValues: {},
+  instanceParams: [{ name: "depth", label: "Depth", kind: "length", default: 4 * FT }],
+  connectors: [{ id: "in", label: "Inlet", domain: "pipe", systemKind: "sanitary", position: [-1.5 * FT, 0, inlet], direction, shape: "round", diameter: 101.6, flowDirection: "in" }],
+  geometry: [{ kind: "box", center: [0, 0, { formula: "0 - depth / 2" }], size: [3 * FT, 3 * FT, { param: "depth" }] }],
+  symbol: [{ kind: "rect", center: [0, 0], size: [3 * FT, 3 * FT] }], tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "example" },
+});
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Place four pits, check their inlets at the depth placed, and pipe the ones that are right." },
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting"] },
+  parameters: { depth: { type: "quantity", kind: "length", unit: "ft", default: units.ft(2), min: units.ft(1), max: units.ft(8), label: "Pit depth" } },
+  run(ctx, { depth: deep }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Synthetic pits",
+      types: [
+        { typeId: "example.pit-fixed", definition: pit("Inlet at a fixed height", -3 * FT) },
+        { typeId: "example.pit-follows", definition: pit("Inlet follows the depth", { formula: "0 - depth / 2" }) },
+        // On its face, but pointing along the wall.
+        { typeId: "example.pit-sideways", definition: pit("Inlet along the wall", { formula: "0 - depth / 2" }, [0, 1, 0]) },
+      ],
+    } as never);
+    const depth = units.in_(deep, "mm");
+    const place = (n: number, type: string, x: number, rotationDeg = 0) =>
+      equipment.place(ctx, { id: `connector-check-${n}`, type, level, at: at(x, 0), rotationDeg, mark: `SP-${n}`, values: { depth } });
+    const pits = [place(1, "example.pit-follows", 0), place(2, "example.pit-follows", 12, 90), place(3, "example.pit-fixed", 24), place(4, "example.pit-sideways", 36)];
+
+    const found = checks.clashReport(ctx, { scope: "touched", types: ["connectors"], onlyRules: ["connector-misplaced"], detail: "full" });
+    const wrong = new Set((found.findings ?? []).flatMap((f) => f.elementIds));
+    ctx.report("connectors to correct", (found.findings ?? []).map((f) => f.message));
+
+    const pipe = { level, domain: "pipe", system: { id: "connector-check-san", kind: "sanitary", name: "Drain (pit demo)" }, size: routes.pipe(inches(4), "pvc") } as const;
+    const middle = units.mm(-depth / 2);
+    const ends = [[at(-1.5, 0), at(-6, 0)], [at(12, -1.5), at(12, -6)], [at(22.5, 0), at(18, 0)]] as const;
+    pits.forEach((placed, i) => {
+      const points = ends[i];
+      if (!points || wrong.has(placed.id)) return;
+      routes.along(ctx, { ...pipe, id: `connector-check-run${i + 1}`, height: i === 2 ? ft(-3) : middle, from: placed.connector("in"), points });
+    });
+    ctx.report("piped", pits.filter((p) => !wrong.has(p.id)).map((p) => p.id));
+  },
+});
+```
+
 ## Join horizontal branches at, below and above a main
 
 A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.
@@ -11826,6 +12746,59 @@ export default defineScript({
       branch: b.what,
       bends: ctx.model.ofKind("run_fitting").filter((f) => f.id.startsWith(`hb-join-${i + 1}`) && f.fittingType === "elbow").map((f) => `${Math.round(f.angleDeg ?? 90)}°`),
     })));
+  },
+});
+```
+
+## Tie new branches into a vertical stack
+
+A 4 in. sanitary stack with three 2 in. branches: one drawn from its centreline, one from its face, and one already drawn up to the centreline and joined with routes.connectInto, which cuts that pipe back for the fitting. Reports each takeoff and its height.
+
+Run it: `npm run example -- stack-tie-ins`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stack-tie-ins.ts`](../../packages/bim-script/examples/stack-tie-ins.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * New branches into a vertical stack: which point to give, and how close they
+ * may sit.
+ *
+ * A branch is measured from the stack's centreline. A point on the stack's
+ * face is the same branch when it leaves straight out from that centre. A pipe
+ * already drawn up to the centreline joins too: its own end is cut back to make
+ * room for the fitting, and nothing else moves.
+ *
+ * Fittings keep their real lengths. Two too close together, or one too near the
+ * bend at the foot, are refused with both heights and the spacing they need.
+ *
+ * Run it: `npm run example -- stack-tie-ins`.
+ */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const X = 2120 * 304.8;
+const Y = 1400 * 304.8;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (xMm: number, yFt: number) => ({ x: mm(X + xMm), y: mm(Y + yFt * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Tie three sanitary branches into one stack: from its centre, from its face and from a pipe drawn to its centre." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "stack-tie-ins-san", kind: "sanitary", name: "Sanitary (stack demo)" } as const;
+    const pipe = (inches: number) => ({ level, domain: "pipe", system, size: routes.pipe(units.in(inches), "pvc") }) as const;
+    const stack = routes.along(ctx, { ...pipe(4), id: "tie-stack", height: ft(12), points: [at(0, 0), { ...at(0, 0), height: ft(1) }] });
+
+    const od = routes.reviewBasis(ctx, { members: [stack.segment(1)] }).members[0]?.outsideDiameterMm;
+    if (!od) throw new Error("The stack needs a listed outside diameter to draw from its face.");
+    routes.branch(ctx, { ...pipe(2), id: "tie-centre", trunk: stack.segment(1), height: ft(4), points: [at(0, 0), at(0, 6)] });
+    routes.branch(ctx, { ...pipe(2), id: "tie-face", trunk: stack.segment(1), height: ft(6), points: [at(od / 2, 0), at(6 * 304.8, 0)] });
+    const drawn = routes.along(ctx, { ...pipe(2), id: "tie-drawn", height: ft(8), points: [at(0, 6), at(0, 0)] });
+    routes.connectInto(ctx, { id: "tie-join", from: [{ elementId: drawn.segment(1), port: "end" }], into: stack.segment(1) });
+
+    ctx.report("takeoffs on the stack", ctx.model.ofKind("run_fitting").filter((f) => f.host?.segmentId === stack.segment(1)).map((f) => ({ fitting: f.label, heightFt: Math.round(((12 * 304.8 - (f.host?.s ?? 0)) / 304.8) * 100) / 100 })));
   },
 });
 ```
@@ -16279,6 +17252,130 @@ export default defineScript({
 });
 ```
 
+## Saturated steam & condensate return pipe sizing (ASHRAE Ch. 22)
+
+Sizes low-pressure and high-pressure saturated steam mains, a counterflow riser from thermal load (MBH), flash steam across a trap, and dry-gravity Sch 80 condensate return via mechanical.steamPipeSizing, checks an undersized 2 in. pipe (FAIL), and places live mech.steam_pipe_sizing calculation blocks on sheet M-504.
+
+Run it: `npm run example -- steam-pipe-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steam-pipe-sizing.ts`](../../packages/bim-script/examples/steam-pipe-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—Fundamentals Ch. 22 saturated steam supply and condensate
+ * return pipe sizing (`mech.steam_pipe_sizing`) via `mechanical.steamPipeSizing`
+ * and `mechanical.steamPipeSizingBlock`, placing live calculation blocks on a
+ * new mechanical calculation sheet.
+ *
+ * Demonstrates:
+ * 1. 15 psig low-pressure 2,500 lb/hr steam main auto-sizing (ASME B36.10M Sch 40).
+ * 2. 100 psig 8,000 lb/hr steam main with 5 psig dry-gravity Sch 80 condensate
+ *    return and adiabatic flash steam calculation.
+ * 3. 5 psig counterflow riser converted from 150 MBH thermal load under the
+ *    2,000 fpm ASHRAE Table 16 counterflow limit.
+ * 4. Undersized 2 in. Sch 40 check (FAIL) showing velocity and pressure-drop diagnostics.
+ *
+ * Run it: `npm run example -- steam-pipe-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "M-504", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Saturated steam & condensate pipe sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Size saturated steam supply and condensate return piping per ASHRAE Ch. 22 and ASME B36.10M via mechanical.steamPipeSizing and place live calculation blocks on a new sheet.",
+    });
+
+    const lpMainSpec = {
+      inlet_psig: 15,
+      steam_lb_hr: 2500,
+      schedule: "sch40" as const,
+      service: "main" as const,
+      equiv_length_ft: 150,
+    };
+    const lpMain = mechanical.steamPipeSizing(ctx, lpMainSpec);
+
+    const hpMainReturnSpec = {
+      inlet_psig: 100,
+      steam_lb_hr: 8000,
+      schedule: "sch40" as const,
+      service: "main" as const,
+      equiv_length_ft: 300,
+      return_type: "dry_gravity" as const,
+      return_schedule: "sch80" as const,
+      trap_downstream_psig: 5,
+      return_dp_grade_psi_per_100ft: 0.125 as const,
+    };
+    const hpMainReturn = mechanical.steamPipeSizing(ctx, hpMainReturnSpec);
+
+    const counterflowRiser = mechanical.steamPipeSizing(ctx, {
+      inlet_psig: 5,
+      load_mbh: 150,
+      schedule: "sch40",
+      service: "riser_counterflow",
+      equiv_length_ft: 60,
+    });
+
+    const undersizedCheck = mechanical.steamPipeSizing(ctx, {
+      inlet_psig: 15,
+      steam_lb_hr: 2500,
+      schedule: "sch40",
+      service: "main",
+      nominal_pipe_in: 2,
+      equiv_length_ft: 200,
+    });
+
+    const checked = ctx.calcs().find((c) => c.id === "mech.steam_pipe_sizing")?.references.count ?? 0;
+
+    ctx.report("Saturated steam & condensate pipe sizing (ASHRAE Ch. 22)", {
+      lp_main: {
+        passes: lpMain.passes,
+        nominal_pipe_in: lpMain.nominalPipeIn,
+        velocity_fpm: Math.round(lpMain.detail.supply.velocityFpm),
+        dp_babcock_psi_per_100ft: Number(lpMain.detail.supply.dpBabcockPsiPer100Ft.toFixed(4)),
+        dp_darcy_psi_per_100ft: Number(lpMain.detail.supply.dpDarcyPsiPer100Ft.toFixed(4)),
+        outlet_psig: Number(lpMain.detail.supply.outletPsig.toFixed(3)),
+      },
+      hp_main_with_return: {
+        passes: hpMainReturn.passes,
+        supply_pipe_in: hpMainReturn.nominalPipeIn,
+        return_pipe_in: hpMainReturn.returnNominalPipeIn,
+        flash_steam_pct: hpMainReturn.detail.flash ? Number(hpMainReturn.detail.flash.flashFractionPct.toFixed(2)) : null,
+        flash_steam_cfm: hpMainReturn.detail.flash ? Number(hpMainReturn.detail.flash.flashSteamCfm.toFixed(1)) : null,
+      },
+      counterflow_riser: {
+        passes: counterflowRiser.passes,
+        steam_lb_hr: Number(counterflowRiser.detail.steamLbHr.toFixed(2)),
+        nominal_pipe_in: counterflowRiser.nominalPipeIn,
+        velocity_fpm: Math.round(counterflowRiser.detail.supply.velocityFpm),
+      },
+      undersized_check: {
+        passes: undersizedCheck.passes,
+        velocity_fpm: Math.round(undersizedCheck.detail.supply.velocityFpm),
+        outlet_psig: Number(undersizedCheck.detail.supply.outletPsig.toFixed(2)),
+      },
+      reference_cases: checked,
+    });
+
+    const lpBlock = mechanical.steamPipeSizingBlock({ ...lpMainSpec, mark: "LP-STM-1 (15 psig)" });
+    const hpBlock = mechanical.steamPipeSizingBlock({ ...hpMainReturnSpec, mark: "HP-STM-1 + SCR-1" });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEAM & CONDENSATE PIPE SIZING (ASHRAE CH. 22)" });
+    documents.placeCalcBlock(ctx, sheet, lpBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: lpBlock.title,
+      options: lpBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, hpBlock.template, { x: units.mm(25), y: units.mm(185) }, {
+      title: hpBlock.title,
+      options: hpBlock.options,
+    });
+  },
+});
+```
+
 ## Pipe square to a turned unit
 
 Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.
@@ -16584,8 +17681,24 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    // Only for handoff.action === "useSnapshot". Substitute handoff.snapshot
+    // and keep the original comparison pins and decisions. Inspect before naming.
+    ctx.report("Preview the retained snapshot", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, snapshot: "my-retained-copy", includeDependencies: true,
+      choices: [{ id: "screen", action: "adopt" }],
+    }));
+    ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
+    ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, markReviewed: true,
+    }));
+    ctx.report("Preview stopping personal tracking", branches.reconcileModel(ctx, destination, {
+      source, destination: 12, unlink: true,
+    }));
+    ctx.report("Review conflicts first", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, focus: "conflicts", offset: 0, limit: 10,
+    }));
     ctx.report("Example review branch request", branches.reconcileModel(ctx, destination, {
-      source, revision: 7, destination: 12, name: "Survey review",
+      source, revision: 7, destination: 12, name: "Survey review", includeDependencies: true,
       choices: [
         { id: "datum", action: "keep", target: "level-1" },
         { id: "screen", action: "adopt" },
@@ -17094,6 +18207,238 @@ export default defineScript({
       subjectId: tank.id, title: "EXPANSION TANK", options: { hotF: 140, maxPressurePsi: 125, prechargePsi: 65 },
     });
     ctx.label("Expansion tank checked against its water heater");
+  },
+});
+```
+
+## Size a domestic water booster pump system (ASPE / IPC)
+
+Sizes a 10-story triplex 50/50/50 domestic cold water booster package and a WSFU-derived duplex 100/100 package per ASPE Vol. 2 Ch. 5 and IPC 604.3/604.8, reporting TDH, PRV zoning, NEMA motor HP, NPSHa cavitation margin, and hydropneumatic tank volume, and places the live calculation block on sheet P-511.
+
+Run it: `npm run example -- booster-pump-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/booster-pump-sizing.ts`](../../packages/bim-script/examples/booster-pump-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- booster-pump-sizing
+ * Sizes a domestic water booster pump system per ASPE Vol. 2 Ch. 5 and IPC 604.3 / 604.8,
+ * comparing a 10-story triplex 50/50/50 tower package against a WSFU-derived duplex 100/100
+ * low-rise package, then places the live calculation block on a plumbing sheet.
+ */
+import { defineScript, documents, plumbing, units, type BoosterPumpSizingSpec } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-511", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size domestic water booster pump packages per ASPE Vol. 2 Ch. 5 and IPC 604.3/604.8, and place the live calculation block on a plumbing sheet.",
+    });
+
+    const towerSpec: BoosterPumpSizingSpec = {
+      mark: "BP-1",
+      design_flow_gpm: 180,
+      min_suction_psi: 45,
+      max_suction_psi: 60,
+      pump_elevation_ft: 0,
+      suction_friction_loss_psi: 2,
+      highest_fixture_elevation_ft: 110,
+      min_fixture_residual_psi: 25,
+      meter_loss_psi: 6,
+      rpz_loss_psi: 12,
+      piping_friction_loss_psi: 15,
+      safety_margin_psi: 5,
+      lowest_fixture_elevation_ft: 0,
+      max_allowed_pressure_psi: 80,
+      arrangement: "triplex_50_50_50",
+      pump_efficiency: 0.7,
+      motor_efficiency: 0.9,
+      site_elevation_ft: 0,
+      water_temp_f: 60,
+      npshr_ft: 10,
+      npsh_margin_ft: 2,
+      min_cycle_minutes: 4,
+      low_flow_shutdown_gpm: 25,
+      cut_in_psi: 111,
+      cut_out_psi: 126,
+      precharge_psi: 109,
+    };
+
+    const lowRiseSpec: BoosterPumpSizingSpec = {
+      mark: "BP-2",
+      total_wsfu: 300,
+      system_type: "flush_valve",
+      min_suction_psi: 40,
+      max_suction_psi: 45,
+      highest_fixture_elevation_ft: 50,
+      min_fixture_residual_psi: 25,
+      meter_loss_psi: 4,
+      rpz_loss_psi: 10,
+      piping_friction_loss_psi: 8,
+      lowest_fixture_elevation_ft: 0,
+      arrangement: "duplex_100_100",
+    };
+
+    const tower = plumbing.boosterPumpSizing(ctx, towerSpec);
+    const lowRise = plumbing.boosterPumpSizing(ctx, lowRiseSpec);
+
+    ctx.report("Tower booster package (BP-1, triplex 50/50/50)", {
+      status: tower.status,
+      designFlowGpm: tower.detail.designFlowGpm,
+      requiredDischargePsi: tower.detail.requiredDischargePsi,
+      boostPsi: tower.detail.boostPsi,
+      tdhFt: tower.detail.tdhFt,
+      maxStaticLowestPsi: tower.detail.maxStaticLowestPsi,
+      prvRequired: tower.detail.prvRequired,
+      pumpFlowGpm: tower.detail.pumpFlowGpm,
+      firmCapacityGpm: tower.detail.firmCapacityGpm,
+      bhpPerPump: tower.detail.bhpPerPump,
+      selectedMotorHp: tower.detail.selectedMotorHp,
+      motorInputKwPerPump: tower.detail.motorInputKwPerPump,
+      npshaFt: tower.detail.npshaFt,
+      cavitationOk: tower.detail.cavitationOk,
+      tankDrawdownGal: tower.detail.tankDrawdownGal,
+      tankTotalGal: tower.detail.tankTotalGal,
+    });
+
+    ctx.report("Low-rise booster package (BP-2, 300 WSFU duplex 100/100)", {
+      status: lowRise.status,
+      designFlowGpm: lowRise.detail.designFlowGpm,
+      tdhFt: lowRise.detail.tdhFt,
+      prvRequired: lowRise.detail.prvRequired,
+      selectedMotorHp: lowRise.detail.selectedMotorHp,
+      cavitationOk: lowRise.detail.cavitationOk,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "DOMESTIC WATER BOOSTER PUMP SIZING",
+      discipline: "plumbing",
+    });
+
+    const block = plumbing.boosterPumpSizingBlock(towerSpec);
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: mm(25), y: mm(25) }, {
+      title: "DOMESTIC WATER BOOSTER PUMP SIZING - BP-1",
+      options: block.options,
+    });
+
+    ctx.label("Domestic water booster pump sizing calculation placed on sheet");
+  },
+});
+```
+
+## Domestic water PRV station, cavitation check & PDI-WH 201 water hammer arrester
+
+Sizes a commercial office parallel 1/3 + 2/3 PRV bank and PDI-WH 201 Size B water hammer arrester for a 110 psi street main alongside a 210 psi hillside two-stage PRV verification, placing both live calculation blocks on plumbing sheet P-508.
+
+Run it: `npm run example -- prv-water-hammer-study`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/prv-water-hammer-study.ts`](../../packages/bim-script/examples/prv-water-hammer-study.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- prv-water-hammer-study
+ * Evaluates a commercial office domestic water PRV station (110 psi street main
+ * reduced to 60 psi, parallel 1/3 + 2/3 staging, PDI-WH 201 Size B arrester)
+ * alongside a 210 psi hillside high-pressure check requiring two-stage reduction,
+ * and places both live calculation blocks on plumbing sheet P-508.
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["plumbing.prv_water_hammer"] },
+  parameters: {
+    sheet: { type: "text", label: "Sheet number for the PRV & water hammer study", default: "P-508", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size the commercial domestic water PRV station (parallel 1/3 + 2/3 bank) and PDI-WH 201 water hammer arrester per ASPE Vol. 2 and IPC §604.8/§604.9, verify cavitation safety on a high-pressure hillside service, and place both live blocks on sheet P-508.",
+    });
+
+    const officeSpec = {
+      stationLabel: "PRV-1 Commercial Office Main",
+      basis: "IPC 2021 §604.8/§604.9/§607.3 & ASPE Vol. 2",
+      inletStatic: units.of("pressure", 110, "psi"),
+      inletResidual: units.of("pressure", 95, "psi"),
+      outletSetpoint: units.of("pressure", 60, "psi"),
+      peakFlow: units.of("flow_liquid", 45, "gpm"),
+      lowFlow: units.of("flow_liquid", 4.5, "gpm"),
+      waterTemp: units.of("temperature", 60, "degF"),
+      pipeMaterial: "copper_l" as const,
+      branchDiameter: units.in(2),
+      fixtureUnitsWsfu: 28,
+      branchLength: units.ft(20),
+      arresterProvided: true,
+      arresterDistance: units.ft(12),
+    };
+
+    const hillsideSpec = {
+      stationLabel: "PRV-2 Hillside Two-Stage Service",
+      basis: "Two-stage series PRV check for 210 psi street main",
+      inletStatic: units.of("pressure", 210, "psi"),
+      inletResidual: units.of("pressure", 190, "psi"),
+      outletSetpoint: units.of("pressure", 55, "psi"),
+      peakFlow: units.of("flow_liquid", 25, "gpm"),
+      lowFlow: units.of("flow_liquid", 5, "gpm"),
+      waterTemp: units.of("temperature", 60, "degF"),
+      pipeMaterial: "copper_k" as const,
+      branchDiameter: units.in(1.5),
+      fixtureUnitsWsfu: 18,
+      twoStageProvided: true,
+      arresterProvided: true,
+      arresterDistance: units.ft(10),
+    };
+
+    const officeRes = plumbing.prvWaterHammer(ctx, officeSpec);
+    if (!officeRes.ok) throw new Error(officeRes.reason);
+    const hillsideRes = plumbing.prvWaterHammer(ctx, hillsideSpec);
+    if (!hillsideRes.ok) throw new Error(hillsideRes.reason);
+
+    const pick = (values: readonly { readonly key: string; readonly value: unknown }[]) =>
+      Object.fromEntries(values.map((v) => [v.key, v.value]));
+
+    ctx.report("PRV-1 Commercial Office", pick(officeRes.run.values));
+    ctx.report("PRV-2 Hillside Two-Stage", pick(hillsideRes.run.values));
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "PRV STATION & WATER HAMMER",
+      discipline: "plumbing",
+    });
+
+    const officeBlock = plumbing.prvWaterHammerBlock({ ...officeSpec, mark: "PRV-1" });
+    const hillsideBlock = plumbing.prvWaterHammerBlock({ ...hillsideSpec, mark: "PRV-2" });
+
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      officeBlock.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { title: "PRV-1 COMMERCIAL OFFICE MAIN (PARALLEL 1/3 + 2/3)", options: officeBlock.options },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      hillsideBlock.template,
+      { x: units.mm(420), y: units.mm(25) },
+      { title: "PRV-2 HILLSIDE HIGH-PRESSURE SERVICE (TWO-STAGE)", options: hillsideBlock.options },
+    );
+
+    const layout = documents.inspectSheetLayout(ctx, sheet);
+    ctx.report("Sheet layout", {
+      sheetNumber: params.sheet,
+      items: layout.items.length,
+      overlaps: layout.overlaps.length,
+      outOfBounds: layout.outOfBounds.length,
+    });
+    ctx.label(`PRV station and water hammer sizing on ${params.sheet}`);
   },
 });
 ```
@@ -19602,7 +20947,7 @@ export default defineScript({
 
 ## Publish or withdraw a showcase release
 
-Inspect hosted releases as the model owner or update a listed company cover with permission. Save a private walk with an optional drawing set, set a cover from an uploaded PNG or a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
+Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
 
 Run it: `npm run example -- showcase-release`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/showcase-release.ts`](../../packages/bim-script/examples/showcase-release.ts).
 
@@ -26330,6 +27675,55 @@ export default defineScript({
 });
 ```
 
+## Give one overflow nozzle a 5 in. connection without editing its type
+
+Two overflow nozzles of one generic type through a parapet. One takes the type's 4 in. connection; the other states its own 5 in. connection and 8 in. projection, and a 5 in. leader joins it. As sheet P-167 shows.
+
+Run it: `npm run example -- overflow-nozzle-size`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/overflow-nozzle-size.ts`](../../packages/bim-script/examples/overflow-nozzle-size.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Give one overflow nozzle a 5 in. connection without editing its type.
+ *
+ * Two nozzles of the same generic type go through a parapet. The first takes
+ * the type's 4 in. connection. The second states its own connection and
+ * projection, so a 5 in. leader joins it. Nothing about the type or the first
+ * nozzle changes. Overflow height, flow and flashing aren't checked.
+ *
+ * To change a nozzle already placed, set `own_connection_size` (mm) on it with
+ * `set_parameters`, scope "instance"; null goes back to the type's.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- overflow-nozzle-size`.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Two overflow nozzles of one type, 4 in. and 5 in., each with a leader its own size." });
+    const level = building.level(ctx, { name: "Roof overflow study", elevation: ft(440), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, thickness: inch(10), height: inch(42) });
+    const overflow = { id: "nozzle-overflow", kind: "storm", name: "Overflow storm (study)" } as const;
+    const nozzle = (along: number, mark: string, size: number, own: { connection?: ReturnType<typeof inch>; projection?: ReturnType<typeof inch> }) => {
+      const placed = plumbing.placeRoofScupper(ctx, { level, wall, along: ft(along), outside: { x: ft(along), y: ft(-10) }, kind: "nozzle", height: inch(20), mark, ...own });
+      routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(size), "cast_iron"), system: overflow, to: placed.leader, points: [{ x: ft(along), y: ft(8) }, { x: ft(along), y: ft(5 / 12) }] });
+      return placed.id;
+    };
+    const asType = nozzle(5, "DN-1", 4, {});
+    const own = nozzle(14, "DN-2", 5, { connection: inch(5), projection: inch(8) });
+    ctx.report("Nozzles", { asType, own });
+    ctx.label("Overflow nozzles, 4 in. and 5 in., of one type");
+  },
+});
+```
+
 ## A roof drain's storm outlet, an overflow scupper and a downspout nozzle
 
 A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.
@@ -26595,24 +27989,26 @@ export default defineScript({
 
 ## One-page site summary for Parcel B-1 (G-011)
 
-Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.
+Prints zoning fit, yield, cost, embodied carbon (A1–A3), optional side-by-side design options and an optional design risk block for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.
 
 Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-summary-sheet.ts`](../../packages/bim-script/examples/site-summary-sheet.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * A one-page site summary for Parcel B-1: zoning fit, yield, cost, embodied carbon (A1 to A3)
- * and optional side-by-side design options, each figure with its source and state, as on
- * Showcase sheet G-011. Every zoning control is stated with its source. Floors outside the
- * parcel prevent a parcel FAR comparison. The pro forma and carbon assumptions are
- * PLACEHOLDERS and stay in the script (never stored in the model). Amounts print as
- * "withheld" unless you turn showAmounts on. When includeCarbon is false, site carbon reads
- * "not estimated". Turn includeOptions on to print a separate unverified A1–A3 comparison.
- * It counts slab area only, so changing the glass leaves that estimate unchanged.
- * Turn metric on for m²/m/kgCO2e/m² display, or refresh on to
- * update an existing sheet in place. The page gives no verdict. Print Proof checks the page
- * and gives its print hash; issue for decision via the drawing-set flow (purpose: "decision").
+ * A one-page site summary for Parcel B-1: zoning fit, yield, cost, embodied carbon (A1 to A3),
+ * optional side-by-side design options and an optional design risk block (`checks.riskReport`),
+ * each figure with its source and state, as on Showcase sheet G-011. Every zoning control is
+ * stated with its source. Floors outside the parcel prevent a parcel FAR comparison. The pro
+ * forma and carbon assumptions are PLACEHOLDERS and stay in the script (never stored in the
+ * model). Amounts print as "withheld" unless you turn showAmounts on. When includeCarbon is
+ * false, site carbon reads "not estimated". Turn includeOptions on to print a separate unverified
+ * A1–A3 comparison (it counts slab area only, so changing the glass leaves that estimate unchanged).
+ * Turn includeRisk on to add the optional Design Risk block (counts by source, unlocated findings,
+ * highest-density rooms/levels side by side, no score). Turn metric on for m²/m/kgCO2e/m²/100 m²
+ * display, or refresh on to update an existing sheet in place. The page gives no verdict. Print
+ * Proof checks the page and gives its print hash; issue for decision via the drawing-set flow
+ * (purpose: "decision").
  *
  * npm run example -- site-summary-sheet --showcase
  */
@@ -26666,14 +28062,15 @@ export default defineScript({
   reads: { all: true },
   parameters: {
     showAmounts: { type: "boolean", label: "Print the cost amounts", default: false },
-    metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m²)", default: false },
+    metric: { type: "boolean", label: "Metric display (m², m, kgCO2e/m², 100 m²)", default: false },
     includeOptions: { type: "boolean", label: "Compare glazing options using an illustrative slab factor", default: false },
     includeCarbon: { type: "boolean", label: "Include illustrative A1–A3 embodied carbon", default: false },
+    includeRisk: { type: "boolean", label: "Include optional design risk block (clashes and open questions)", default: false },
     refresh: { type: "boolean", label: "Refresh existing sheet in place", default: false },
   },
-  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, refresh }) {
+  run(ctx, { showAmounts, metric, includeCarbon, includeOptions, includeRisk, refresh }) {
     ctx.label("One-page site summary for Parcel B-1");
-    ctx.note({ publicNote: "Print zoning fit, yield, cost and carbon for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
+    ctx.note({ publicNote: "Print zoning fit, yield, cost, carbon and optional design risk for Parcel B-1 on one sheet, each figure with its source and state, and proof the page." });
     const options = includeOptions ? checks.compareOptions(ctx, {
       options: [{
         scenario: { id: "triple-glazing", label: "Triple glazing", kind: "alternative" },
@@ -26695,6 +28092,7 @@ export default defineScript({
       units: metric ? "metric" : "imperial",
       refresh,
       ...(includeCarbon ? { carbon: illustrativeCarbon } : {}),
+      ...(includeRisk ? { risk: true } : {}),
     });
     ctx.report("Blocks", page.blocks.map((b) => ({ block: b.name, state: b.state, rows: b.rows.map((r) => `${r.label}: ${r.value} (${r.state})`) })));
     const proof = documents.proofSheet(ctx, page.sheetId);
@@ -26882,6 +28280,52 @@ export default defineScript({
       `${audit.counts.tagged} of ${audit.counts.rows} scheduled doors tagged; ${audit.counts.scheduledNotTagged} not found on a placed plan, ${audit.counts.taggedNotScheduled} tag(s) with no row, ${audit.counts.duplicateMarks} duplicate mark(s)`,
       audit,
     );
+  },
+});
+```
+
+## Review a schedule against the model
+
+Three doors on a door schedule. documents.reviewSchedules finds a stored 90 minutes that prints as 45, and a door with no rating, and counts the cells that agree. Showcase sheet G-038 shows the same review, with a door whose own rating differs from its type's.
+
+Run it: `npm run example -- schedule-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-review.ts`](../../packages/bim-script/examples/schedule-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does the door schedule say what the model stores? Three doors on one schedule. D-1's "45 min" prints as its rating.
+ * D-2 says "90 min", but it also carries 0.75 hours, and the rating column prefers the number: it prints 45-minute.
+ * D-3 has no rating at all. The review tells the lost value from the missing one. It reports and changes nothing.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Clear of the Showcase building and of the other examples.
+const pt = (x: number, y: number) => ({ x: units.ft(2300 + x), y: units.ft(1700 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review a door schedule against the model");
+    ctx.note({ publicNote: "Hold each printed schedule cell against the value its door stores." });
+    const level = building.level(ctx, { name: "Schedule Review Level", elevation: units.ft(0) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(30, 0)], thickness: units.in(8), height: units.ft(10) });
+    const door = (along: number, mark: string, fireRating?: string) =>
+      building.door(ctx, { wall: wall.element(1), along: units.ft(along), width: units.in(36), mark, ...(fireRating ? { fireRating } : {}) });
+    door(5, "D-1", "45 min");
+    const d2 = door(15, "D-2", "90 min");
+    ctx.edit({ type: "set_element_values", elementIds: [d2], values: { "arch.fire_resistance": 0.75 } });
+    door(25, "D-3");
+    const schedule = documents.schedule(ctx, {
+      name: "Sample schedule review doors", classes: ["arch.door"], levels: ["Schedule Review Level"], sort: ["mark"],
+      columns: ["mark", "width", { id: "rating", kind: "field", path: "fire_rating", heading: "RATING" }],
+    });
+    const sheet = documents.sheet(ctx, { number: "A-956", name: "SCHEDULE REVIEW SAMPLE", discipline: "architecture" });
+    documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
+    // Leave both options out to review every list schedule in the model.
+    const review = documents.reviewSchedules(ctx, { schedule });
+    ctx.report(`${review.counts.not_printed} stored value(s) not printed; ${review.counts.not_stored} column(s) with nothing stored for some doors`, review);
   },
 });
 ```
@@ -29123,16 +30567,17 @@ export default defineScript({
           typeId: "mep4.return-grille",
           definition: {
             familyName: "Synthetic return grille",
-            typeName: "Neck up (turned over for floor)",
+            typeName: "Side neck (turned over for floor)",
             category: "air_terminal",
             typeParams: [],
             typeValues: {},
             instanceParams: [],
             connectors: [
-              // Drawn with neck up (+Z) on top; turned_over flips (x, y, z) -> (x, -y, -z) so neck faces down (-Z), or west via offset.
+              // Turning over lifts the body above the floor. The side neck stays on its east face at +300 mm.
               { id: "neck", label: "Return neck", domain: "duct", systemKind: "return_air", flowDirection: "out", position: [200, 0, -300], direction: [1, 0, 0], shape: "rect", width: 300, height: 200 },
             ],
-            ...box([400, 400, 600]),
+            geometry: [{ kind: "box", center: [0, 0, -300], size: [400, 400, 600] }],
+            symbol: [{ kind: "rect", center: [0, 0], size: [400, 400] }],
             tagFields: ["mark"],
             source: { kind: "builtin", libraryVersion: "example" },
           },
@@ -37895,7 +39340,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.
+Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -37905,8 +39350,19 @@ Run it: `npm run example -- model-access`, or paste it to an assistant connected
 // With no model yet, start directly at bim_script_reference({ search: "model-access" }).
 // Send the reported arguments to bim_run_script. Review any proposed change
 // and use bim_apply_output with its apply_with.args only after approval.
-// Keep the same requestId and values for a creation retry. Check status again
-// on the returned Main id before changing or removing company access.
+// Run forkStatus on the original Main. To ask for an independent copy, set
+// action to requestFork with modelAccess.grantId and the current revision.
+// Use forkRequests with modelId "new" for your incoming and outgoing requests.
+// Read modelAccess.requests and check modelAccess.moreRequests.
+// Check forkStatus again. The recipient can cancelForkRequest from forkRequest.
+// The owner can approveForkRequest or declineForkRequest from shares[].forkRequest.
+// Use the pending request's requestId and revision for each of those actions.
+// After approval the recipient still needs to fork with permissionId and a fresh
+// requestId. Keep the same requestId and values for a creation or fork retry.
+// Run forkStatus again on your copy to read modelAccess.upstream. Compare the
+// original revision and latest Main head. Neither model changes in this check.
+// Owners use outgoing on Main. Recipients use inbox with modelId "new".
+// Choose an invitationId from that account's response. Never paste an invitation link.
 import { branches, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -37920,10 +39376,38 @@ export default defineScript({
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "share", label: "Change or remove company access" },
+        { value: "invite", label: "Invite one person to this model" },
+        { value: "outgoing", label: "Check invitations sent for this model" },
+        { value: "cancelInvite", label: "Cancel a pending invitation" },
+        { value: "inbox", label: "List invitations to my account" },
+        { value: "answerInvite", label: "Accept or decline an invitation" },
+        { value: "forkRequests", label: "List my incoming and outgoing fork requests" },
+        { value: "forkStatus", label: "Check fork requests, permission or upstream changes" },
+        { value: "requestFork", label: "Ask the owner to allow a fork" },
+        { value: "cancelForkRequest", label: "Cancel my fork request" },
+        { value: "approveForkRequest", label: "Approve a fork request for this revision" },
+        { value: "declineForkRequest", label: "Decline a fork request" },
+        { value: "allowFork", label: "Allow a person to keep an independent copy" },
+        { value: "stopFork", label: "Stop future forks for this person" },
+        { value: "fork", label: "Make a private copy in My models" },
       ],
     },
     modelId: { type: "text", label: "Main model id or new", default: "new", maxLength: 120 },
-    requestId: { type: "text", label: "Unique creation request UUID", default: "", maxLength: 36 },
+    email: { type: "text", label: "Email of the person to invite", default: "", maxLength: 254 },
+    role: {
+      type: "choice", label: "Access after acceptance", default: "view",
+      choices: [{ value: "view", label: "View" }, { value: "edit", label: "Edit" }],
+    },
+    invitationId: { type: "text", label: "Invitation UUID from inbox or outgoing", default: "", maxLength: 36 },
+    answer: {
+      type: "choice", label: "Reply to this invitation", default: "choose",
+      choices: [{ value: "choose", label: "Choose a reply" }, { value: "accept", label: "Accept" }, { value: "decline", label: "Decline" }],
+    },
+    requestId: { type: "text", label: "Pending request UUID, or a fresh UUID for a new copy or model", default: "", maxLength: 36 },
+    revision: { type: "number", label: "Main, request or permission revision from forkStatus", default: -1 },
+    recipientId: { type: "text", label: "Recipient ID from forkStatus", default: "", maxLength: 120 },
+    grantId: { type: "text", label: "Direct share ID from forkStatus", default: "", maxLength: 120 },
+    permissionId: { type: "text", label: "Fork permission UUID for a recipient copy or stop", default: "", maxLength: 36 },
     name: { type: "text", label: "New model name", default: "Sample building", maxLength: 120 },
     sample: { type: "boolean", label: "Start with a sample building", default: false },
     organization: { type: "text", label: "Company UUID from status", default: "", maxLength: 36 },
@@ -37936,7 +39420,8 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant }) {
+  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+    email, role, invitationId, answer }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
     if (action === "create") {
@@ -37948,6 +39433,28 @@ export default defineScript({
     } else if (action === "share") {
       if (previous !== "none" && previous !== "view" && previous !== "edit") throw new Error("Check current access.");
       ctx.report(label, branches.modelAccess(ctx, { action, organization, previous, grant }, modelId));
+    } else if (action === "invite") {
+      if (role !== "view" && role !== "edit") throw new Error("Choose view or edit for this person.");
+      ctx.report(label, branches.modelAccess(ctx, { action, email, role }, modelId));
+    } else if (action === "cancelInvite") {
+      ctx.report(label, branches.modelAccess(ctx, { action, invitationId }, modelId));
+    } else if (action === "answerInvite") {
+      if (answer !== "accept" && answer !== "decline") throw new Error("Choose whether to accept or decline this invitation.");
+      ctx.report(label, branches.modelAccess(ctx, { action, invitationId, answer }, modelId));
+    } else if (action === "forkStatus" || action === "forkRequests" || action === "inbox" || action === "outgoing") {
+      ctx.report(label, branches.modelAccess(ctx, { action }, modelId));
+    } else if (action === "requestFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, grantId, revision }, modelId));
+    } else if (action === "cancelForkRequest" || action === "approveForkRequest" || action === "declineForkRequest") {
+      ctx.report(label, branches.modelAccess(ctx, { action, requestId, revision }, modelId));
+    } else if (action === "allowFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision }, modelId));
+    } else if (action === "stopFork") {
+      ctx.report(label, branches.modelAccess(ctx, { action, recipientId, grantId, revision, permissionId }, modelId));
+    } else if (action === "fork") {
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, name, requestId, revision, ...(permissionId ? { permissionId } : {}),
+      }, modelId));
     } else {
       ctx.report(label, branches.modelAccess(ctx, { action: "status" }, modelId));
     }
@@ -38126,7 +39633,7 @@ export default defineScript({
 
 ## Branch approval rule
 
-Reports whether agent work on this model's branches asks a person at each step (step "inspect"), or, for the model's owner on Main, sets it (step "set"): "none" lets edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests land without a per-step approval; "each_step" asks, as on Main. Main always asks.
+Inspect the model’s branch approval rule or set it as the owner on Main. The default each_step requires confirmation. The none option permits unattended edits, branch-to-branch merges, rebases and comments on the branch’s own pull requests. The none_including_merges option also permits authorized proposals and approvals into Main subject to merge protections.
 
 Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-approval-rule.ts`](../../packages/bim-script/examples/branch-approval-rule.ts).
 
@@ -38137,10 +39644,11 @@ Run it: `npm run example -- branch-approval-rule`, or paste it to an assistant c
  * By default a person approves every step. On Main a model manager may
  * enable unattended agent work for all authorized editors on all verified
  * development branches. This includes edits of any size, deletes, merges
- * into the active development branch and rebases. The preview then says
- * `lands_without_approval`. Main still requires a person’s approval.
- * Sign-offs and locks, library writes, file exports, `branches.proposeMerge`
- * and `branches.close` ask every time whatever the rule.
+ * into the active development branch and rebases. Only `none_including_merges`
+ * also permits explicit merge proposals and approvals from the current open
+ * development branch into Main. Agents still need merge access and must
+ * satisfy required reviews, protections and revision checks. The hosted
+ * preview reports `lands_without_approval`. Direct edits to Main always ask.
  *
  * Step "inspect" (the default) reports the rule. Step "set" is for the model's
  * owner, on Main: it previews setting the rule to `approvals`, a person
@@ -38169,15 +39677,21 @@ export default defineScript({
       type: "choice", label: "Branches", default: "each_step",
       choices: [
         { value: "each_step", label: "Ask a person at each step (default)" },
-        { value: "none", label: "Allow unattended edits, deletes, merges and rebases on all eligible development branches" },
+        { value: "none", label: "Allow unattended work on eligible development branches" },
+        { value: "none_including_merges", label: "Also allow unattended merge proposals and approvals into Main" },
       ],
     },
   },
   run(ctx, { step, approvals }) {
-    const rule = approvals === "none" ? "none" : "each_step";
+    const meanings = {
+      each_step: "Ask for approval at each step",
+      none: "Allow unattended work on eligible development branches",
+      none_including_merges: "Allow unattended development branch work and authorized merge proposals and approvals into Main",
+    };
     if (step === "set") {
+      const rule = approvals === "none" || approvals === "none_including_merges" ? approvals : "each_step";
       branches.setApprovals(ctx, { approvals: rule });
-      ctx.label(rule === "none" ? "Allow unattended work on all eligible development branches" : "Branches: ask at each step");
+      ctx.label(meanings[rule]);
       return;
     }
     const current = branches.approvals(ctx);
@@ -38185,9 +39699,7 @@ export default defineScript({
       approvals: current,
       on: branches.current(ctx)?.name ?? "Main",
       scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
-      meaning: current === "none"
-        ? "Unattended agent work is enabled on eligible development branches, including deletes, merges and rebases. Main always asks."
-        : "Every agent result on a branch asks a person, as on Main.",
+      meaning: meanings[current],
     });
   },
 });
@@ -38204,7 +39716,8 @@ Run it: `npm run example -- branch-review-rules`, or paste it to an assistant co
  * Automatic branch review submissions and updates (#4417).
  *
  * By default every `branches.proposeMerge` asks a person for confirmation,
- * even if unattended edits were enabled via `branches.setApprovals`. On Main
+ * including under `none`. The separate `none_including_merges` mode permits
+ * authorized explicit proposals and approvals into Main. On Main
  * a model manager can set an independent rule listing source branch names or
  * glob patterns (`*` and `?`) that may submit and update merge reviews
  * automatically.
@@ -38218,7 +39731,7 @@ Run it: `npm run example -- branch-review-rules`, or paste it to an assistant co
  * Main all stay strictly enforced.
  *
  * Step "inspect" (the default) reports Main's rule. Step "set" configures
- * `patterns` (comma-separated, or blank to restore asking every time) on Main.
+ * `patterns` (comma-separated, or blank to clear patterns) on Main.
  *
  * Read-only start: npm run example -- branch-review-rules
  */
@@ -38240,7 +39753,7 @@ export default defineScript({
     },
     patterns: {
       type: "text",
-      label: "Branch names or patterns (comma-separated; blank asks every time)",
+      label: "Branch names or patterns (comma-separated; blank clears patterns)",
       default: "agent/*, option-*",
     },
   },
@@ -38254,7 +39767,7 @@ export default defineScript({
       ctx.label(
         parsed.length > 0
           ? `Allow automatic review submissions for ${parsed.join(", ")}`
-          : "Require confirmation for every branch review submission",
+          : "Clear automatic review submission patterns",
       );
       return;
     }
@@ -38267,7 +39780,7 @@ export default defineScript({
       editApprovals: branches.approvals(ctx),
       meaning: rules.autoSubmitBranches.length > 0
         ? `Matching open development branches (${rules.autoSubmitBranches.join(", ")}) may submit and update reviews automatically. Approving or landing a merge still requires a separate decision.`
-        : "Every review submission asks for confirmation (default).",
+        : "No automatic submissions by branch name. Check the branch approval rule for explicit proposals into Main.",
     });
   },
 });
@@ -38732,6 +40245,39 @@ export default defineScript({
     ctx.report("Option sheet", { sheet: number, branch: label, revision, ...(tie.tied ? { savedVersion: tie.versionId, savedName: tie.name } : { notTied: tie.why }) });
     ctx.report("Areas", documents.scheduleRows(ctx, areas).rows.map(({ display }) => display));
     ctx.label(tie.tied ? `Option ${label} on draft review sheet ${number}, tied to its saved version` : `Draft review sheet ${number}, not tied to a saved option`);
+  },
+});
+```
+
+## Check which branches are ahead or behind
+
+Reports current branch and parent revisions, divergence and ended parents. No edits.
+
+Run it: `npm run example -- branch-status`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-status.ts`](../../packages/bim-script/examples/branch-status.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check branch revisions before deciding whether to rebase. On Showcase, see G-712.
+ * To check another page, set reads.branchStatus to up to 16 branch ids from branches.list.
+ * Read-only: npm run example -- branch-status
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { branchStatus: true },
+  notes: { publicNote: "Compare each branch to its own parent using current revisions." },
+  run(ctx) {
+    const all = branches.list(ctx);
+    const rows = branches.status(ctx);
+    if (!rows) {
+      ctx.report("Branch revisions", "Status unavailable on this host.");
+      return;
+    }
+    ctx.report("Branch revisions", {
+      rows: rows.map(row => ({ name: all.find(b => b.id === row.branchId)?.name, ...row })),
+      remaining: all.filter(b => !rows.some(row => row.branchId === b.id)).map(b => b.id),
+    });
   },
 });
 ```
@@ -40925,19 +42471,21 @@ export default defineScript({
 });
 ```
 
-## 3 in. drain at its least slope
+## 3 in. and 8 in. drains at their least slope
 
-A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, with the project's code basis and minimum slopes.
+A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, and an 8 in. drain at 1/16 beside one at the usual 1/8, with the project's code basis and minimum slopes.
 
 Run it: `npm run example -- drain-least-slope`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drain-least-slope.ts`](../../packages/bim-script/examples/drain-least-slope.ts).
 
 ```ts
 /**
- * A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows for 3 to 6 in. pipe.
+ * Sanitary drains at the least fall IPC Table 704.1 allows: 1/8 in. per ft for 3 to 6 in. pipe, 1/16 from 8 in. up.
  *
  * The run is refused where the project asks for more: its own `minSlopes`
- * (`plumbing.configureCodeRules`), a code basis naming the UPC (708.1: 1/4 at 3 in.), or a grease
- * waste system (IPC 704.1: 1/4 at any size). With no `slope`, a 3 in. drain is drawn at 1/4.
+ * (`plumbing.configureCodeRules`), a code basis naming the UPC (708.1: 1/4 at 3 in., 1/8 at 8 in.), or a
+ * grease waste system (IPC 704.1: 1/4 at any size). Storm and condensate drains stay at 1/8 or steeper.
+ * With no `slope`, a 3 in. drain is drawn at 1/4 and an 8 in. one at 1/8. The model check
+ * `large-drain-flat-slope` notes an 8 in. or larger drain laid flatter than 1/8: check the local code.
  */
 import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
 
@@ -40946,19 +42494,21 @@ export default defineScript({
   reads: { levels: true, kinds: ["run_segment", "service_catalog"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Two 3 in. drains side by side: one at the 1/8 in. per ft minimum, one at the usual 1/4." });
+    ctx.note({ publicNote: "Two 3 in. drains: one at the 1/8 in. per ft minimum, one at the usual 1/4. Two 8 in. drains: one at the 1/16 minimum, one at the usual 1/8. Check that the local code allows 1/16." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const rules = plumbing.getCodeRules(ctx);
-    const drain = (y: number, slope?: { rise: ReturnType<typeof units.in>; per: ReturnType<typeof units.ft> }) =>
+    const drain = (inches: number, y: number, slope?: { rise: ReturnType<typeof units.in>; per: ReturnType<typeof units.ft> }) =>
       routes.along(ctx, {
-        level, domain: "pipe", size: routes.pipe(units.in(3), "pvc"),
+        level, domain: "pipe", size: routes.pipe(units.in(inches), "pvc"),
         system: { id: "least-slope-demo", kind: "sanitary", name: "Least slope demo" },
         points: [{ x: units.ft(700), y: units.ft(y) }, { x: units.ft(712), y: units.ft(y) }],
         height: units.ft(-1), flow: "with_points", ...(slope ? { slope } : {}),
       });
-    const flat = drain(720, { rise: units.in(0.125), per: units.ft(1) });
-    const usual = drain(724);
-    ctx.report("Drain slopes", { codeBasis: rules.codeBasis, minSlopes: rules.drainage.minSlopes, atMinimum: flat.segment(1), atUsualSlope: usual.segment(1) });
+    const flat = drain(3, 720, { rise: units.in(0.125), per: units.ft(1) });
+    const usual = drain(3, 724);
+    const largeFlat = drain(8, 730, { rise: units.in(0.0625), per: units.ft(1) });
+    const largeUsual = drain(8, 736);
+    ctx.report("Drain slopes", { codeBasis: rules.codeBasis, minSlopes: rules.drainage.minSlopes, atMinimum: flat.segment(1), atUsualSlope: usual.segment(1), largeAtMinimum: largeFlat.segment(1), largeAtUsualSlope: largeUsual.segment(1) });
   },
 });
 ```
@@ -41017,6 +42567,51 @@ export default defineScript({
     ctx.report("Straight in", straight.options.map((o) => ({ angleDeg: o.angleDeg, bends: o.bends })));
     ctx.report("Heading 67.5 degrees below east", headed.options.map((o) => ({ angleDeg: o.angleDeg, turnDeg: o.turnDeg })));
     ctx.report("No route", none.refused.map((x) => x.reason));
+  },
+});
+```
+
+## A line code on one run
+
+Synthetic drains: a condensate system that prints CD by itself, and one run of a sanitary system labelled CD while the system's other run still prints SAN. A reset option puts the system's code back.
+
+Run it: `npm run example -- run-line-codes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/run-line-codes.ts`](../../packages/bim-script/examples/run-line-codes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic drains: a condensate system prints CD by itself; one leg of a sanitary system is labelled CD, then reset. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Synthetic pipes that show line codes. A label does not make a pipe a condensate drain." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    label: { type: "text", label: "Code to print on the selected leg", default: "CD" },
+    reset: { type: "boolean", label: "Go back to the system's code", default: false },
+  },
+  run(ctx, { label, reset }) {
+    const level = building.level(ctx, { name: "Synthetic line codes", elevation: ft(120), buildingStory: false });
+    const pipe = (id: string, y: number, system: { id: string; kind: string; name: string }) => routes.along(ctx, {
+      id, level, domain: "pipe", system, size: routes.pipe(units.in(2), "pvc"), height: ft(8),
+      slope: { rise: units.in(0.25), per: ft(1) }, flow: "with_points", points: [{ x: ft(5000), y: ft(5000 + y) }, { x: ft(5030), y: ft(5000 + y) }] });
+
+    // 1. The usual way: condensate on a condensate system. Nothing to set.
+    const own = pipe("example-code-condensate", 0, { id: "example-code-cd", kind: "condensate", name: "Synthetic condensate" });
+
+    // 2. Two runs on one sanitary system. Only the first is labelled; it stays on the sanitary system.
+    const sanitary = { id: "example-code-san", kind: "sanitary", name: "Synthetic sanitary" };
+    const leg = pipe("example-code-leg", 6, sanitary);
+    const other = pipe("example-code-other", 12, sanitary);
+    routes.setLineCode(ctx, { handle: leg, lineCode: label });
+    if (reset) routes.setLineCode(ctx, { handle: leg, lineCode: null });
+
+    for (const [name, run] of [["Condensate system", own], ["Labelled leg", leg], ["Other sanitary run", other]] as const) {
+      const code = routes.lineCode(ctx, run.segment(1));
+      ctx.report(name, { printed: code.printed, own: code.own, system: code.systemName });
+    }
   },
 });
 ```
@@ -41388,6 +42983,106 @@ export default defineScript({
     documents.place(ctx, sheet, everything, { x: units.mm(500), y: units.mm(200) });
 
     ctx.label("The plumbing plan marks FD-1 and L-1; the coordination plan marks LP-1 too");
+  },
+});
+```
+
+## Draw one greyed element in full ink in one view
+
+Two electrical devices on a mechanical plan, both grey because of the plan's discipline. documents.elementInk says so, clearing halftoneElements changes nothing, and fullInkElements puts CO-1 alone in full ink. See Showcase FP-613.
+
+Run it: `npm run example -- full-ink-element`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/full-ink-element.ts`](../../packages/bim-script/examples/full-ink-element.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Draw one greyed element in full ink in one view.
+ *
+ * A discipline plan prints other trades' work grey. `halftoneElements: []`
+ * doesn't undo that: it only ends the greys the view lists by id.
+ *
+ * - `documents.elementInk` says whether a view greys an element and which rule
+ *   does: the view's list, a group or phase, a category or the discipline.
+ * - `fullInkElements: [id]` draws that element in full ink in that view. Its
+ *   own discipline, the other elements and every other view stay as they were.
+ * - `fullInkElements: []` hands it back to the view's normal rules.
+ *
+ * Run it: `npm run example -- full-ink-element`.
+ */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: ft(2260 + x), y: ft(1600 + y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Print one electrical device in full ink on a mechanical plan, and leave the others grey." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const panel = (id: string, mark: string, x: number) => equipment.place(ctx, { id, level, type: "builtin:panelboard-125-208-1ph@3", at: at(x, 5), height: units.in(48), mark, discipline: "electrical" }).id;
+    const co = panel("full-ink-co", "CO-1", 4);
+    const other = panel("full-ink-other", "LP-1", 10);
+    const plan = documents.planView(ctx, { id: "full-ink-plan", level, name: "Mechanical Plan, Full Ink Example", discipline: "mechanical", scale: 48, crop: { from: at(0, 0), to: at(14, 10) } });
+
+    const before = documents.elementInk(ctx, plan, co);
+    documents.setView(ctx, plan, { halftoneElements: [] });
+    const cleared = documents.elementInk(ctx, plan, co);
+    documents.setView(ctx, plan, { fullInkElements: [co] });
+    ctx.report("CO-1 on the mechanical plan", {
+      before, afterClearingTheGreyList: cleared, afterFullInk: documents.elementInk(ctx, plan, co),
+      listed: documents.viewSettings(ctx, plan).fullInkElementIds,
+    });
+    ctx.report("LP-1, left alone", documents.elementInk(ctx, plan, other));
+  },
+});
+```
+
+## Stagger or hide door and window marks
+
+One wall with three doors and a window, printed twice on a sheet: with every mark where the plan puts it, and with the door marks staggered 4 mm apart and the window's mark left off. The doors, the window and their stored marks are the same in both.
+
+Run it: `npm run example -- stagger-door-window-marks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stagger-door-window-marks.ts`](../../packages/bim-script/examples/stagger-door-window-marks.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- stagger-door-window-marks
+ * A wall with three doors and a window close together. On one plan their marks are staggered and the window's is
+ * left off. The other plan prints every mark where it always did.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-951", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw one wall twice: with its door and window marks as printed, and with them staggered and one hidden." });
+    const level = building.level(ctx, { name: "Mark study", elevation: ft(400), buildingStory: false });
+    const wall = building.wall(ctx, { level, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, height: ft(10), thickness: mm(150) });
+    const doors = [3, 6, 9].map((at, i) => building.door(ctx, { wall, along: ft(at), width: ft(2.5), height: ft(7), mark: `STORE-10${i + 1}` }));
+    const window = building.window(ctx, { wall, along: ft(14), width: ft(4), height: ft(4), sill: ft(3), mark: "WINDOW-A" });
+
+    const crop = { from: { x: ft(-2), y: ft(-6) }, to: { x: ft(22), y: ft(6) } };
+    const asPrinted = documents.planView(ctx, { level, name: "Marks as printed", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, asPrinted, crop);
+    const staggered = documents.planView(ctx, { level, name: "Marks staggered", scale: 48, discipline: "architecture" });
+    documents.setCrop(ctx, staggered, crop);
+    // Each mark further along moves 4 mm further on paper. The doors and their marks in the schedule don't change.
+    documents.placeOpeningMark(ctx, { view: staggered, openings: doors, stagger: mm(-4) });
+    documents.placeOpeningMark(ctx, { view: staggered, openings: window, hidden: true });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DOOR AND WINDOW MARKS" });
+    documents.place(ctx, sheet, asPrinted, { x: mm(220), y: mm(130) });
+    documents.place(ctx, sheet, staggered, { x: mm(220), y: mm(280) });
+
+    ctx.report("Marks", { doors: doors.length, asPrinted, staggered });
+    ctx.label("Door and window marks, staggered on one plan");
   },
 });
 ```
@@ -44382,6 +46077,139 @@ export default defineScript({
 });
 ```
 
+## Commercial heating boiler plant sizing (ASHRAE Ch. 32 & 90.1-2022)
+
+Runs mech.boiler_sizing via mechanical.boilerSizing on three heating systems (1,200 MBH office 2x67% gas condensing HW, 2,400 MBH Denver 5,280 ft hospital N+1 with 4%/1,000 ft NFPA 54 derating, and an 800 MBH high-return-temp condensing & short-cycling warning case with 30% glycol), then places live calculation blocks on a new sheet M-505 via mechanical.boilerSizingBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- boiler-plant-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/boiler-plant-sizing.ts`](../../packages/bim-script/examples/boiler-plant-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—HVAC Systems and Equipment Ch. 32 & ASHRAE 90.1-2022
+ * Table 6.8.1-6 commercial heating boiler plant sizing (`mech.boiler_sizing`)
+ * via `mechanical.boilerSizing` and `mechanical.boilerSizingBlock`, plus live
+ * calculation blocks placed on a new mechanical calculation sheet.
+ *
+ * Demonstrates:
+ * 1. 1,200 MBH office 2x67% gas condensing HW plant at 160/120 °F (PASS).
+ * 2. 2,400 MBH hospital N+1 (3 boilers) at 5,280 ft Denver altitude with
+ *    4%/1,000 ft NFPA 54 / IFGC derating, 1.10 pickup, and 300 MBH DHW (PASS).
+ * 3. 800 MBH high-return-temp (150 °F > 130 °F dew point) condensing plant
+ *    with 30% glycol and part-load short-cycling warning.
+ *
+ * Run it: `npm run example -- boiler-plant-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-505", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Commercial heating boiler plant sizing on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 32 & 90.1-2022 Table 6.8.1-6 boiler plant sizing (2x67% condensing office plant, 5,280 ft Denver N+1 hospital plant, and high-return-temp condensing/short-cycling warning case) and place live calculation blocks on a new sheet.",
+    });
+
+    const officeInputs = {
+      design_load_mbh: 1200,
+      piping_pickup_factor: 1.0,
+      redundancy: "2x67%" as const,
+      boiler_type: "gas_condensing_hw" as const,
+      thermal_efficiency: 0.94,
+      supply_water_temp_f: 160,
+      return_water_temp_f: 120,
+      elevation_ft: 0,
+      turndown_ratio: 10,
+      min_building_load_mbh: 120,
+    };
+
+    const denverHospitalInputs = {
+      design_load_mbh: 2400,
+      piping_pickup_factor: 1.1,
+      dhw_indirect_load_mbh: 300,
+      redundancy: "N+1" as const,
+      boiler_count: 3,
+      boiler_type: "gas_non_condensing_hw" as const,
+      thermal_efficiency: 0.85,
+      supply_water_temp_f: 180,
+      return_water_temp_f: 150,
+      elevation_ft: 5280,
+      altitude_derate_pct_per_1000ft: 4,
+      turndown_ratio: 5,
+      min_building_load_mbh: 350,
+    };
+
+    const warningInputs = {
+      design_load_mbh: 800,
+      redundancy: "N+1" as const,
+      boiler_count: 2,
+      boiler_type: "gas_condensing_hw" as const,
+      thermal_efficiency: 0.92,
+      supply_water_temp_f: 170,
+      return_water_temp_f: 150,
+      glycol_pct: 30,
+      turndown_ratio: 5,
+      min_building_load_mbh: 100,
+    };
+
+    const office = mechanical.boilerSizing(ctx, officeInputs);
+    const denver = mechanical.boilerSizing(ctx, denverHospitalInputs);
+    const warning = mechanical.boilerSizing(ctx, warningInputs);
+    const refCount = ctx.calcs().find((c) => c.id === "mech.boiler_sizing")?.references.count ?? 0;
+
+    ctx.report("Office 2x67% gas condensing HW plant (1,200 MBH)", {
+      passes: office.passes,
+      efficiency_check: office.efficiencyCheck,
+      per_boiler_output_mbh: office.detail.perBoilerOutputMbh,
+      installed_capacity_mbh: office.detail.installedCapacityMbh,
+      firm_capacity_mbh: office.detail.firmCapacityMbh,
+      plant_gas_cfh: office.detail.plantGasCfh,
+      per_boiler_gpm: office.detail.perBoilerFlowGpm,
+      plant_condensate_gph: office.detail.plantCondensateGph,
+      plant_turndown: office.detail.plantEffectiveTurndown,
+      reference_cases: refCount,
+    });
+
+    ctx.report("Denver 5,280 ft hospital N+1 plant (2,400 MBH + 300 DHW)", {
+      passes: denver.passes,
+      gross_output_mbh: denver.detail.grossOutputMbh,
+      altitude_derate_factor: denver.detail.altitudeDerateFactor,
+      per_boiler_site_input_mbh: denver.detail.perBoilerSiteInputMbh,
+      per_boiler_sea_level_input_mbh: denver.detail.perBoilerSeaLevelInputMbh,
+      plant_sea_level_input_mbh: denver.detail.plantSeaLevelInputMbh,
+      per_boiler_gpm: denver.detail.perBoilerFlowGpm,
+    });
+
+    ctx.report("High return-temp condensing & short-cycling warning case", {
+      condensing_risk: warning.detail.condensingRisk,
+      short_cycling_risk: warning.detail.shortCyclingRisk,
+      per_boiler_gpm_30pct_glycol: warning.detail.perBoilerFlowGpm,
+      warnings: warning.calculation.ok
+        ? warning.calculation.run.issues.filter((i) => i.severity === "warning").map((i) => i.message)
+        : [],
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "HEATING BOILER PLANT SIZING (ASHRAE CH. 32)" });
+    const officeBlock = mechanical.boilerSizingBlock({ ...officeInputs, mark: "Office 2x67% Condensing HW" });
+    const denverBlock = mechanical.boilerSizingBlock({ ...denverHospitalInputs, mark: "Denver Hospital N+1 (5,280 ft)" });
+
+    documents.placeCalcBlock(ctx, sheet, officeBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: officeBlock.title,
+      options: officeBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, denverBlock.template, { x: units.mm(240), y: units.mm(20) }, {
+      title: denverBlock.title,
+      options: denverBlock.options,
+    });
+  },
+});
+```
+
 ## Discard a branch's changes to some elements
 
 On a branch of Showcase, delete the E-001 review wall, rename its view and add a level, then discard those changes: the wall comes back with its original id, the view takes Main's name and the new level is removed, in one step. Refused on Main and for ids on neither side.
@@ -47037,10 +48865,17 @@ export default defineScript({
   reads: { calc: ["civil.detention_routing"] },
   parameters: {},
   run(ctx) {
-    ctx.label("Detention volume closure and unsupported storage range");
+    ctx.label("Detention storm timing, volume closure and unsupported storage range");
     const common = { area: 2.5, rainfallIn: 4.5, curveNumber: 86, tcMin: 15 };
     const bounded = civil.detentionRouting(ctx, {
       ...common,
+      basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 92, area_ft2: 6500 }, { stage_ft: 94, area_ft2: 9500 }, { stage_ft: 96, area_ft2: 13000 }] },
+      outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }],
+    });
+    // The same pond when a storm falls over a day, not in one burst. Don't compare the two peaks as before and after.
+    const timed = civil.detentionRouting(ctx, {
+      area: common.area, curveNumber: common.curveNumber, tcMin: common.tcMin,
+      storm: { durationMin: 24 * 60, returnPeriodYr: 10 },
       basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 92, area_ft2: 6500 }, { stage_ft: 94, area_ft2: 9500 }, { stage_ft: 96, area_ft2: 13000 }] },
       outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }],
     });
@@ -47065,6 +48900,9 @@ export default defineScript({
     ctx.report("Shifted chamber numerical control", shiftedChamber.ok
       ? { ok: true, values: shiftedChamber.run.values }
       : { ok: false, reason: shiftedChamber.reason });
+    ctx.report("Storm that falls over a day", timed.ok
+      ? { ok: true, values: timed.run.values.map(({ key, value, unit }) => ({ key, value, unit })), steps: timed.run.steps.map((step) => step.detail) }
+      : { ok: false, reason: timed.reason });
   },
 });
 ```
@@ -50012,7 +51850,7 @@ export default defineScript({
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
-      method: "ASD", asce7, revision: "Layout 1",
+      method: "ASD", asce7, revision: "Layout 1", lateral_brace: { percent: 2, source: SAMPLE }, deflection: [{ cases: ["S"], limit_over: 360, source: SAMPLE }],
       joints: [{ id: "A", x_in: 0, y_in: 0 }, { id: "B", x_in: 144, y_in: 0 }, { id: "C", x_in: 288, y_in: 0 }, { id: "D", x_in: 72, y_in: 36 }, { id: "E", x_in: 144, y_in: 72 }, { id: "F", x_in: 216, y_in: 36 }],
       lumber: { chord: lumber("2x6"), web: lumber("2x4", { weak_axis: { unbraced_length_in: 41, ke: 1 } }) },
       members: [
@@ -50040,7 +51878,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
@@ -50600,7 +52438,7 @@ export default defineScript({
 
 ## Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)
 
-Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.
+Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: a south eave beam and north wall with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Traces the eave beam reactions through timber posts to a strip footing. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.
 
 Run it: `npm run example -- wood-roof-framing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-roof-framing.ts`](../../packages/bim-script/examples/wood-roof-framing.ts).
 
@@ -50649,13 +52487,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -50686,6 +52530,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -55770,6 +57627,74 @@ export default defineScript({
 });
 ```
 
+## Solid timber post with wind on both axes (NDS)
+
+Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.
+
+Run it: `npm run example -- wood-timber-post`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-timber-post.ts`](../../packages/bim-script/examples/wood-timber-post.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Checks a solid timber post with struct.wood_beam_column under gravity load
+ * and wind on both axes, by allowable stress design.
+ *
+ * The loads and design values are round SAMPLE numbers. A timber's values come
+ * from Table 4D of the NDS Supplement, by species, grade and classification:
+ * state yours. Check any result before it is used.
+ *
+ * Run it: `npm run example -- wood-timber-post`.
+ */
+import { defineScript, structural, type ScriptContext } from "@permitzip/bim-script";
+
+const POST = {
+  mark: "P-1",
+  method: "ASD",
+  values: {
+    id: "sample-post", family: "timber", species: "SAMPLE", grade: "No. 1, posts and timbers",
+    fb_psi: 1200, fv_psi: 170, fc_psi: 1000, fc_perp_psi: 600, e_psi: 1_600_000, emin_psi: 580_000,
+    source: { document: "SAMPLE values", edition: "2018", table: "SAMPLE" },
+  },
+  thickness_in: 5.5,
+  depth_in: 5.5,
+  length_in: 120,
+  ke: 1,
+  weak_axis: { unbraced_length_in: 120, ke: 1 },
+  axial: [{ case: "D", lb: 5000 }, { case: "S", lb: 8000 }],
+  side_load: [{ case: "W", plf: 40 }],
+  weak_side_load: [{ case: "W", plf: 20 }],
+  weak_axis_fb_psi: 1200,
+  load_source: "SAMPLE loads",
+  eccentricity_in: { strong: 0, weak: 0 },
+  compression_edge: "continuously_braced",
+  side_deflection: { limit: 180, wind_share: 0.42, source: "SAMPLE limit" },
+  bears_on: { top: "designed_elsewhere", bottom: "designed_elsewhere" },
+};
+
+/** A model with no Codes of Record gets SAMPLE ones, so the example runs. */
+function record(ctx: ScriptContext, family: "nds" | "asce7", instrument: string, edition: string): void {
+  const key = `code_of_record.structural.${family}`;
+  if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === key)) return;
+  ctx.edit({
+    type: "record_determination", determinationId: `det-code-structural-${family}-sample`, subject: { kind: "model" }, key, title: `Structural Code of Record: ${instrument} ${edition} (SAMPLE)`, value: `${instrument} ${edition}`,
+    inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+    reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+  });
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    record(ctx, "nds", "NDS", "2018");
+    record(ctx, "asce7", "ASCE 7", "2016");
+    const post = structural.checkWoodColumn(ctx, POST);
+    ctx.report("Timber post", { status: post.status, governing: post.governing, maxUtilisation: post.maxUtilisation, problems: post.problems });
+  },
+});
+```
+
 ## Storm network
 
 Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
@@ -56418,12 +58343,13 @@ export default defineScript({
       ],
     });
     const inlet = civil.inletCapacity(ctx, { placement: "on_grade", inletType: "combo", flowCfs: 2.25, longitudinalSlope: 0.015, crossSlope: 0.02, maxSpread: ft(8) });
-    const storm = civil.designStorm(ctx, { durationMin: 24 * 60, stepMin: 15, returnPeriodYr: 10 });
+    const designStorm = { durationMin: 24 * 60, returnPeriodYr: 10 };
+    const storm = civil.designStorm(ctx, designStorm);
     const rainfallIn = storm.ok ? storm.run.values.find((v) => v.key === "total_depth_in")?.value : undefined;
     if (typeof rainfallIn !== "number") throw new Error("Design storm returned no rainfall depth.");
     const detention = civil.detentionRouting(ctx, {
       area: 1.5,
-      rainfallIn,
+      storm: designStorm,
       curveNumber: 83,
       tcMin: 10,
       basin: {
@@ -57484,7 +59410,7 @@ export default defineScript({
       textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "TR-55 DETENTION ROUTING (MODIFIED PULS)", bold: true }] },
-        { runs: [{ text: `10-YR 24-HR DEPTH: ${rainfallIn.toFixed(2)} IN | 1.50 AC | CN=83 | Tc=10 MIN` }] },
+        { runs: [{ text: `10-YR 24-HR STORM, TIMED: ${rainfallIn.toFixed(2)} IN | 1.50 AC | CN=83 | Tc=10 MIN` }] },
         { runs: [{ text: `Q_in = ${detVal("peak_inflow_cfs").toFixed(2)} CFS | Q_out = ${detVal("peak_outflow_cfs").toFixed(2)} CFS | STAGE = ${detVal("peak_stage_ft").toFixed(2)}'` }] },
         { runs: [{ text: "OUTLET: 8\" ORIFICE (94.00') + 4.0' WEIR (97.20')." }] },
       ],
@@ -60178,7 +62104,7 @@ export default defineScript({
 
 ## NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)
 
-Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
+Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 synthetic timber, ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
 
 Run it: `npm run example -- nds-timber-column`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/nds-timber-column.ts`](../../packages/bim-script/examples/nds-timber-column.ts).
 
@@ -60191,9 +62117,9 @@ Run it: `npm run example -- nds-timber-column`, or paste it to an assistant conn
  * a live calculation block placed on a new structural sheet.
  *
  * Demonstrates:
- * 1. Sawn 6x6 (5.5 x 5.5 in) DF-Larch No. 1 interior post under ASD snow load -> PASS
+ * 1. Sawn 6x6 (5.5 x 5.5 in) sample timber interior post under ASD snow load -> PASS
  * 2. Glulam 6.75 x 12 in 24F-V4 DF beam-column with strong-axis wind moment -> PASS
- * 3. LRFD 5.5 x 5.5 in SP No. 2 exterior wet-service column under combined load -> FAIL
+ * 3. LRFD 5.5 x 5.5 in sample timber exterior wet-service column under combined load -> FAIL
  * 4. Excessive slenderness 4x4 (3.5 x 3.5 in) post at 16 ft (le/d = 54.86 > 50) -> FAIL
  *
  * Run it: `npm run example -- nds-timber-column`
@@ -60214,7 +62140,8 @@ export default defineScript({
     const sawnPost = structural.ndsTimberColumnCheck(ctx, {
       mark: "TC-1",
       design_basis: "ASD",
-      preset: "df_larch_no1",
+      member_type: "sawn_lumber", Fc_psi: 1500, E_min_psi: 620_000, Fc_perp_psi: 625,
+      design_value_source: "Synthetic hand-check inputs for a solid timber",
       b_in: 5.5,
       d_in: 5.5,
       lx_ft: 10,
@@ -60242,7 +62169,8 @@ export default defineScript({
     const lrfdWetFail = structural.ndsTimberColumnCheck(ctx, {
       mark: "TC-3-EXT",
       design_basis: "LRFD",
-      preset: "sp_no2",
+      member_type: "sawn_lumber", Fc_psi: 1120, Fb_psi: 1000, E_min_psi: 459_000,
+      design_value_source: "Synthetic timber values already adjusted for moisture",
       b_in: 5.5,
       d_in: 5.5,
       lx_ft: 14,
@@ -60251,7 +62179,7 @@ export default defineScript({
       Mx_kip_ft: 2.5,
       My_kip_ft: 1.0,
       lambda: 0.8,
-      wet_service: true,
+      wet_service: true, CM: 1,
     });
 
     const slenderFail = structural.ndsTimberColumnCheck(ctx, {
@@ -60471,6 +62399,131 @@ export default defineScript({
       title: sp2Block.title,
       textSize: units.mm(2.6),
       options: sp2Block.options,
+    });
+  },
+});
+```
+
+## Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2)
+
+Runs plumbing.water_heater_sizing via plumbing.waterHeaterSizing for an office building (ASHRAE Ch. 50 Table 7 fixture count + condensing gas), a hotel with N+1 redundancy and 160 °F -> 120 °F mixing valve dilution (ASSE 1017 scald warning), and an electric resistance fixed-tank check with recirculation piping heat loss and 480 V 3-phase amps, then places live calculation blocks on a plumbing sheet via plumbing.placeWaterHeaterSizing.
+
+Run it: `npm run example -- plumbing-water-heater-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plumbing-water-heater-sizing.ts`](../../packages/bim-script/examples/plumbing-water-heater-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook — HVAC Applications Ch. 50 Table 7 & ASPE PEDH Vol. 2
+ * commercial domestic hot water (DHW) heater recovery & storage tank sizing
+ * (`plumbing.water_heater_sizing`) via `plumbing.waterHeaterSizing` and
+ * `plumbing.placeWaterHeaterSizing`.
+ *
+ * Demonstrates:
+ * 1. Office building ASHRAE Table 7 fixture count with condensing gas heater.
+ * 2. Hotel peak shower demand with N+1 redundancy and 160 °F -> 120 °F mixing
+ *    valve dilution (ASSE 1017 scald-control warning).
+ * 3. Electric resistance fixed-tank check with recirculation piping heat loss
+ *    and 480 V 3-phase full-load current.
+ * 4. Placing live calculation blocks on a plumbing calculation sheet.
+ *
+ * Run it: `npm run example -- plumbing-water-heater-sizing`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Sheet number for live DHW sizing blocks", default: "P-510", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Size commercial DHW heaters and place live sizing blocks");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 50 / ASPE Vol. 2 commercial DHW heater & storage tank sizing for an office building, a hotel with N+1 redundancy and mixing dilution, and an electric tank with recirculation loss, then place live calculation blocks on a plumbing sheet.",
+    });
+
+    const officeSpec = {
+      buildingType: "office" as const,
+      fixtures: [
+        { fixtureType: "lavatory_public" as const, quantity: 20 },
+        { fixtureType: "kitchen_sink" as const, quantity: 2 },
+        { fixtureType: "service_sink" as const, quantity: 2 },
+        { fixtureType: "shower" as const, quantity: 2 },
+      ],
+      coldWaterTempF: 50,
+      storageTempF: 140,
+      usableStorageFraction: 0.7,
+      fuelType: "gas_condensing" as const,
+      redundancy: "N" as const,
+    };
+    const office = plumbing.waterHeaterSizing(ctx, officeSpec);
+
+    const hotelSpec = {
+      buildingType: "hotel" as const,
+      fixtures: [
+        { fixtureType: "shower" as const, quantity: 40 },
+        { fixtureType: "lavatory_private" as const, quantity: 40 },
+        { fixtureType: "lavatory_public" as const, quantity: 4 },
+        { fixtureType: "service_sink" as const, quantity: 2 },
+        { fixtureType: "kitchen_sink" as const, quantity: 2 },
+        { fixtureType: "dishwasher" as const, quantity: 1 },
+      ],
+      coldWaterTempF: 50,
+      storageTempF: 160,
+      deliveryTempF: 120,
+      usableStorageFraction: 0.7,
+      fuelType: "gas_condensing" as const,
+      redundancy: "N+1" as const,
+      activeUnits: 2,
+    };
+    const hotel = plumbing.waterHeaterSizing(ctx, hotelSpec);
+
+    const electricCheck = plumbing.waterHeaterSizing(ctx, {
+      peakDemandGph: 150,
+      durationHours: 1,
+      storageTankGal: 100,
+      usableStorageFraction: 0.7,
+      coldWaterTempF: 50,
+      storageTempF: 140,
+      recirculationLossBtuh: 12000,
+      fuelType: "electric_resistance",
+      voltageV: 480,
+      phase: 3,
+      proposed: { storageGal: 100, inputKw: 24 },
+    });
+
+    ctx.report("Commercial DHW water heater sizing", {
+      office: {
+        probableMaxGph: office.detail.probableMaxDemandGph,
+        storageGal: office.detail.requiredStorageGal,
+        recoveryGph: office.detail.requiredRecoveryGph,
+        inputMbh: office.detail.totalInputMbh,
+        gasCfh: office.detail.gasInputCfh,
+      },
+      hotel: {
+        probableMaxGph: hotel.detail.probableMaxDemandGph,
+        hotWaterFraction: hotel.detail.hotWaterFraction,
+        storageDemandGph: hotel.detail.storageDemandGph,
+        storageGal: hotel.detail.requiredStorageGal,
+        units: hotel.detail.redundancy.totalUnits,
+        perUnitInputMbh: hotel.detail.redundancy.perUnitInputMbh,
+        warnings: hotel.warnings,
+      },
+      electricCheck: {
+        requiredRecoveryGph: electricCheck.detail.requiredRecoveryGph,
+        totalInputKw: electricCheck.detail.totalInputKw,
+        electricAmps: electricCheck.detail.electricAmps,
+        pass: electricCheck.pass,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DHW WATER HEATER SIZING" });
+    plumbing.placeWaterHeaterSizing(ctx, sheet, { x: units.mm(25), y: units.mm(20) }, officeSpec, {
+      mark: "WH-1 (Office)",
+    });
+    plumbing.placeWaterHeaterSizing(ctx, sheet, { x: units.mm(440), y: units.mm(20) }, hotelSpec, {
+      mark: "WH-2A/B/C (Hotel N+1)",
     });
   },
 });
@@ -61192,6 +63245,361 @@ export default defineScript({
       const next = documents.sheet(ctx, { number: `${sheet_number}.${page}`, name: `Load Calculation Report, Rooms ${page}` });
       mechanical.placeLoadReport(ctx, next, { section: "rooms", page, at: { x: units.mm(45), y: units.mm(45) } });
     }
+  },
+});
+```
+
+## Cooling tower thermal duty, water balance & ASHRAE 90.1 fan power check
+
+Runs mech.cooling_tower_sizing via mechanical.coolingTowerSizing on a 500-ton 2-cell N+1 cooling tower: heat rejection (CTI nominal tons), range, approach, thermal effectiveness, condenser water GPM, evaporation/drift/blowdown/make-up water mass balance and pipe sizing at 5 COC, TDS water chemistry check, ASHRAE 90.1-2022 Table 6.8.1-7 fan gpm/hp check, and cold-water basin draindown check, then places the live calculation block via mechanical.coolingTowerBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- cooling-tower-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cooling-tower-sizing.ts`](../../packages/bim-script/examples/cooling-tower-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Handbook—HVAC Systems & Equipment Ch. 40 cooling tower thermal duty,
+ * circulation flow, water mass balance (evaporation, drift, blowdown, make-up
+ * water & pipe size), water chemistry TDS check, ASHRAE 90.1-2022 Table 6.8.1-7
+ * fan gpm/hp check, and cold-water basin draindown check
+ * (`mech.cooling_tower_sizing`) via `mechanical.coolingTowerSizing` and
+ * `mechanical.coolingTowerBlock`, placed as a live calculation block on a new
+ * sheet.
+ *
+ * Run it: `npm run example -- cooling-tower-sizing`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "M-490", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Cooling tower thermal duty, water balance & ASHRAE 90.1 fan check on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Ch. 40 cooling tower thermal duty, water mass balance, TDS chemistry, ASHRAE 90.1 Table 6.8.1-7 fan efficiency, and basin draindown sizing via mechanical.coolingTowerSizing, and place live calculation blocks on a new mechanical sheet.",
+    });
+
+    const plantTower = {
+      chiller_tons: 500,
+      ewt_f: 95,
+      lwt_f: 85,
+      wet_bulb_f: 78,
+      cells: 2,
+      redundancy: "n_plus_1" as const,
+      evap_latent_fraction: 0.85,
+      drift_rate_pct: 0.005,
+      cycles_of_concentration: 5.0,
+      makeup_tds_ppm: 250,
+      max_basin_tds_ppm: 1500,
+      peak_hours_per_day: 10,
+      tower_type: "open_axial" as const,
+      fan_hp_total: 30,
+      piping_draindown_gal: 600,
+      basin_volume_gal: 2500,
+    };
+
+    const result = mechanical.coolingTowerSizing(ctx, plantTower);
+    const checked = ctx.calcs().find((c) => c.id === "mech.cooling_tower_sizing")?.references.count ?? 0;
+
+    ctx.report("Cooling tower sizing (CT-1, 500-ton 2-cell N+1)", {
+      passes: result.passes,
+      heat_rejection_btuh: result.detail.heatRejectionBtuh,
+      cti_nominal_tons: result.detail.ctiNominalTons,
+      range_f: result.detail.rangeF,
+      approach_f: result.detail.approachF,
+      effectiveness_pct: result.detail.effectivenessPct,
+      design_flow_gpm: result.detail.designFlowGpm,
+      installed_cells: result.detail.installedCells,
+      flow_per_cell_gpm: result.detail.flowPerCellGpm,
+      evaporation_gpm: result.detail.evaporationGpm,
+      drift_gpm: result.detail.driftGpm,
+      blowdown_gpm: result.detail.blowdownGpm,
+      makeup_gpm: result.detail.makeupGpm,
+      makeup_gpd: result.detail.makeupGpd,
+      recommended_makeup_pipe_in: result.detail.recommendedMakeupPipeIn,
+      fan_gpm_per_hp: result.detail.fanGpmPerHp,
+      fan_power_pass: result.detail.fanPowerPass,
+      water_chemistry_pass: result.detail.waterChemistryPass,
+      basin_pass: result.detail.basinPass,
+      reference_cases: checked,
+    });
+
+    const block = mechanical.coolingTowerBlock({ ...plantTower, mark: "CT-1 (500-Ton Plant)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COOLING TOWER SIZING & WATER BALANCE" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+## ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1 fan system power limitation
+
+Runs mech.ashrae901_fan_power via mechanical.ashrae901FanPower for a 20,000 CFM VAV AHU (Option 2 BHP with Table 6.5.3.1-2 credits for fully ducted return, MERV 13 filtration, and 70% ERV) and a 12,000 CFM CV AHU (Option 1 motor nameplate HP with NEMA MG 1 motor efficiency defaults), computing per-fan shaft BHP, electrical input power kW_e, specific fan power W/CFM, utilization, margin, and PASS/FAIL status, then places live calculation blocks on sheet M-503 via mechanical.ashrae901FanPowerBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- ashrae901-fan-power`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ashrae901-fan-power.ts`](../../packages/bim-script/examples/ashrae901-fan-power.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ANSI/ASHRAE/IES Standard 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1 fan system
+ * power limitation and pressure drop allowance (`mech.ashrae901_fan_power`) via
+ * `mechanical.ashrae901FanPower` and `mechanical.ashrae901FanPowerBlock`, plus
+ * live calculation blocks placed on a new sheet.
+ *
+ * Run it: `npm run example -- ashrae901-fan-power`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "M-503", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASHRAE 90.1-2022 fan system power limitation on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ASHRAE 90.1-2022 §6.5.3.1 / IECC 2021 §C403.8.1 fan system power limitation checks via mechanical.ashrae901FanPower for a VAV AHU (Option 2 BHP with MERV 13, fully ducted return, and 70% ERV) and a CV AHU (Option 1 Nameplate HP), then place live calculation blocks on a new sheet.",
+    });
+
+    const vavAhuSpec = {
+      system_name: "AHU-1",
+      standard: "ashrae_90_1_2022" as const,
+      system_type: "variable_volume" as const,
+      compliance_option: "option2_bhp" as const,
+      design_supply_cfm: 20_000,
+      pressure_drop_adjustments: [
+        { kind: "fully_ducted_return_or_exhaust" as const, cfm_d: 18_000 },
+        { kind: "particulate_filtration_merv13_15" as const },
+        { kind: "energy_recovery_device" as const, erv_effectiveness: 0.7, airstreams: 2 as const, cfm_d: 6_000 },
+      ],
+      fans: [
+        {
+          name: "SF-1",
+          role: "supply" as const,
+          airflow_cfm: 20_000,
+          total_static_pressure_inwg: 4.5,
+          fan_total_efficiency: 0.72,
+          drive_type: "direct" as const,
+          nameplate_hp: 25,
+          motor_efficiency: 0.936,
+          has_vfd: true,
+          vfd_efficiency: 0.97,
+        },
+        {
+          name: "RF-1",
+          role: "return" as const,
+          airflow_cfm: 18_000,
+          total_static_pressure_inwg: 1.8,
+          fan_total_efficiency: 0.68,
+          drive_type: "belt" as const,
+          nameplate_hp: 10,
+          motor_efficiency: 0.917,
+          has_vfd: true,
+          vfd_efficiency: 0.97,
+        },
+      ],
+    };
+
+    const vavCheck = mechanical.ashrae901FanPower(ctx, vavAhuSpec);
+    const refCount = ctx.calcs().find((c) => c.id === "mech.ashrae901_fan_power")?.references.count ?? 0;
+
+    ctx.report("AHU-1 VAV Option 2 BHP (ASHRAE 90.1-2022 §6.5.3.1)", {
+      status: vavCheck.status,
+      passes: vavCheck.passes,
+      base_allowable_bhp: vavCheck.detail.baseAllowableHp,
+      adjustment_a_bhp: vavCheck.detail.appliedAdjustmentABhp,
+      allowable_bhp: vavCheck.allowableHp,
+      actual_bhp: vavCheck.actualHp,
+      utilization: vavCheck.utilization,
+      margin_bhp: vavCheck.detail.marginHp,
+      total_kw_e: vavCheck.detail.totalElectricalKw,
+      w_per_cfm: vavCheck.detail.wPerCfm,
+      reference_cases: refCount,
+    });
+
+    const cvAhuSpec = {
+      system_name: "RTU-2",
+      standard: "iecc_2021" as const,
+      system_type: "constant_volume" as const,
+      compliance_option: "option1_nameplate_hp" as const,
+      design_supply_cfm: 12_000,
+      fans: [
+        { name: "SF-2", role: "supply" as const, airflow_cfm: 12_000, nameplate_hp: 10, bhp: 8.6, has_vfd: false },
+        { name: "EF-2", role: "exhaust" as const, airflow_cfm: 3_000, nameplate_hp: 3, bhp: 2.2, has_vfd: false },
+      ],
+    };
+
+    const cvCheck = mechanical.ashrae901FanPower(ctx, cvAhuSpec);
+    ctx.report("RTU-2 CV Option 1 Nameplate HP (IECC 2021 §C403.8.1)", {
+      status: cvCheck.status,
+      passes: cvCheck.passes,
+      allowable_hp: cvCheck.allowableHp,
+      actual_hp: cvCheck.actualHp,
+      utilization: cvCheck.utilization,
+      total_kw_e: cvCheck.detail.totalElectricalKw,
+      w_per_cfm: cvCheck.detail.wPerCfm,
+    });
+
+    const vavBlock = mechanical.ashrae901FanPowerBlock({ ...vavAhuSpec, mark: "AHU-1 (20,000 CFM VAV)" });
+    const cvBlock = mechanical.ashrae901FanPowerBlock({ ...cvAhuSpec, mark: "RTU-2 (12,000 CFM CV)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ASHRAE 90.1 FAN POWER LIMITATION" });
+    documents.placeCalcBlock(ctx, sheet, vavBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: vavBlock.title,
+      options: vavBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, cvBlock.template, { x: units.mm(25), y: units.mm(230) }, {
+      title: cvBlock.title,
+      options: cvBlock.options,
+    });
+  },
+});
+```
+
+## Laboratory fume hood exhaust, VAV diversity, makeup air & rooftop stack plume rise (ANSI Z9.5 / NFPA 45)
+
+Runs mech.lab_fume_hood_exhaust via mechanical.labFumeHoodExhaust for a Research Chemistry VAV lab (LAB-1: 6 x 6 ft high-performance low-flow hoods @ 80 fpm, 0.75 VAV sash diversity, -10% negative offset, 12 ft rooftop stack) and a High-Plume Dilution Stack lab (LAB-2: 4 x 6 ft standard VAV hoods @ 100 fpm, -15% containment offset, 2,000 cfm rooftop bypass dilution fan keeping unoccupied turndown stack exit velocity >= 3,000 fpm), then places both live calculation blocks side-by-side on mechanical sheet M-505 via mechanical.labFumeHoodExhaustBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- lab-fume-hood-exhaust`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/lab-fume-hood-exhaust.ts`](../../packages/bim-script/examples/lab-fume-hood-exhaust.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ANSI/ASSP Z9.5 / NFPA 45 / ASHRAE Laboratory Design Guide / IMC §510
+ * laboratory fume hood exhaust, VAV sash diversity, room negative
+ * pressurization makeup air offset, hazardous exhaust header duct velocity,
+ * rooftop exhaust stack exit velocity & Briggs momentum plume rise via
+ * `mechanical.labFumeHoodExhaust` and `mechanical.labFumeHoodExhaustBlock`.
+ *
+ * Places two side-by-side live calculation blocks on mechanical sheet `M-505`:
+ * 1. `LAB-1` — Research Chemistry VAV Lab (6 x 6 ft high-performance low-flow
+ *    hoods @ 80 fpm, 0.75 sash diversity, -10% negative offset, 12 ft stack).
+ * 2. `LAB-2` — High-Plume Dilution Stack Lab (4 x 6 ft standard VAV hoods @
+ *    100 fpm, 0.80 diversity, -15% containment offset, 2,000 cfm rooftop bypass
+ *    dilution fan maintaining >= 3,000 fpm exit velocity at unoccupied turndown).
+ *
+ * Run it: `npm run example -- lab-fume-hood-exhaust`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["mech.lab_fume_hood_exhaust"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-505", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Laboratory fume hood exhaust & rooftop stack plume blocks on sheet M-505");
+    ctx.note({
+      publicNote:
+        "Size ANSI/ASSP Z9.5 / NFPA 45 / IMC §510 chemical fume hood exhaust, VAV sash diversity, negative room pressurization makeup air, and rooftop exhaust stack plume rise for LAB-1 (Research Chemistry VAV) and LAB-2 (High-Plume Dilution Stack), and place both live calculation blocks side-by-side on mechanical sheet M-505.",
+    });
+
+    const labOneSpec = {
+      mark: "LAB-1",
+      labName: "Research Chemistry VAV Lab",
+      basis: "ANSI/ASSP Z9.5-2022, NFPA 45, ASHRAE Lab Design Guide (2nd Ed.), IMC §510",
+      hoodGroups: [
+        {
+          label: "6 ft High-Performance VAV Hoods",
+          hoodType: "high_performance_low_flow" as const,
+          hoodCount: 6,
+          nominalWidthFt: 6,
+          designSashHeightIn: 18,
+          minSashHeightIn: 2,
+          faceVelocityFpm: 80,
+        },
+      ],
+      diversityFactor: 0.75,
+      auxGeneralExhaustCfm: 0,
+      labAreaSf: 2400,
+      ceilingHeightFt: 10,
+      minOccupiedAch: 6,
+      minUnoccupiedAch: 4,
+      roomPressureMode: "negative_standard" as const,
+      minMakeupOffsetCfm: 100,
+      headerDuctDiameterIn: 18,
+      stackHeightAboveRoofFt: 12,
+      stackDiameterIn: 12.5,
+      bypassDilutionAirCfm: 0,
+      designWindMph: 10,
+      fanTotalStaticPressureInWc: 4.0,
+      fanEfficiency: 0.65,
+      heatingDeltaTF: 55,
+      coolingDeltaTF: 20,
+    };
+
+    const labTwoSpec = {
+      mark: "LAB-2",
+      labName: "Synthetic Organic Lab — High-Plume Dilution Stack",
+      basis: "Containment negative offset (-15%) with 2,000 cfm rooftop high-plume bypass dilution fan",
+      hoodGroups: [
+        {
+          label: "6 ft Standard VAV Hoods",
+          hoodType: "standard_vav" as const,
+          hoodCount: 4,
+          nominalWidthFt: 6,
+          designSashHeightIn: 18,
+          minSashHeightIn: 2,
+          faceVelocityFpm: 100,
+        },
+      ],
+      diversityFactor: 0.8,
+      auxGeneralExhaustCfm: 300,
+      labAreaSf: 2000,
+      ceilingHeightFt: 10,
+      minOccupiedAch: 6,
+      minUnoccupiedAch: 4,
+      roomPressureMode: "negative_containment" as const,
+      headerDuctDiameterIn: 18,
+      stackHeightAboveRoofFt: 12,
+      stackDiameterIn: 14,
+      bypassDilutionAirCfm: 2000,
+      designWindMph: 10,
+      fanTotalStaticPressureInWc: 4.5,
+      fanEfficiency: 0.68,
+      heatingDeltaTF: 55,
+      coolingDeltaTF: 20,
+    };
+
+    const resOne = mechanical.labFumeHoodExhaust(ctx, labOneSpec);
+    const resTwo = mechanical.labFumeHoodExhaust(ctx, labTwoSpec);
+
+    const pick = (res: typeof resOne) =>
+      res.ok ? Object.fromEntries(res.run.values.map((v) => [v.key, v.value])) : { error: res.reason };
+
+    ctx.report("Lab fume hood exhaust summary", {
+      lab_one_research_vav: pick(resOne),
+      lab_two_high_plume_dilution: pick(resTwo),
+    });
+
+    const blockOne = mechanical.labFumeHoodExhaustBlock(labOneSpec);
+    const blockTwo = mechanical.labFumeHoodExhaustBlock(labTwoSpec);
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "LAB FUME HOOD EXHAUST & STACK PLUME",
+      discipline: "mechanical",
+    });
+
+    // Side-by-side layout on ANSI D sheet (914 x 610 mm) with clean non-overlapping margins.
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      blockOne.template,
+      { x: units.mm(20), y: units.mm(20) },
+      { title: blockOne.title, options: blockOne.options, graphics: { maxWidthMm: 375 } },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      blockTwo.template,
+      { x: units.mm(410), y: units.mm(20) },
+      { title: blockTwo.title, options: blockTwo.options, graphics: { maxWidthMm: 375 } },
+    );
   },
 });
 ```
@@ -65921,6 +68329,79 @@ export default defineScript({
 });
 ```
 
+## DHW recirculation loop heat loss, circulator sizing & velocity check
+
+Calculates cylindrical radial heat loss, ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4 pipe insulation compliance, required circulator flow (gpm), Hazen–Williams index-circuit friction head loss and TDH, copper erosion-corrosion velocity, pump power, and annual standby energy loss for a 4-story hotel copper DHW loop via `plumbing.dhwRecirculationLoop`, then places the live calculation block via `plumbing.dhwRecirculationLoopBlock` on sheet P-509.
+
+Run it: `npm run example -- dhw-recirculation-loop`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/dhw-recirculation-loop.ts`](../../packages/bim-script/examples/dhw-recirculation-loop.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- dhw-recirculation-loop
+ * Sizes a 4-story hotel copper domestic hot water (DHW) recirculation loop per
+ * ASPE Vol. 2 / ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4, verifies copper
+ * erosion-corrosion velocity and pump TDH, and places a live calculation block
+ * on sheet P-509.
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["plumbing.dhw_recirculation_loop"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-509", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Calculate ASPE Vol. 2 / ASHRAE 90.1-2022 DHW recirculation loop cylindrical heat loss, circulator flow and TDH, pipe insulation compliance, and copper erosion-corrosion velocity, then place the live calculation block on sheet " +
+        params.sheet +
+        ".",
+    });
+
+    const loopSpec = {
+      loopName: "4-Story Hotel DHW Loop A",
+      basis: "ASPE Vol. 2 / ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4",
+      supplyTemp: units.of("temperature", 140, "degF"),
+      allowableDeltaTF: 10,
+      fittingAllowancePct: 30,
+      staticBalancingLoss: ft(5),
+      pumpEfficiency: 0.45,
+      operatingHoursPerDay: 24,
+      segments: [
+        { id: "S-MAIN", nominalSizeIn: 2 as const, length: ft(250), pipeMaterial: "copper_l" as const, insulationThicknessIn: 1.5 as const, insulationK: 0.27, ambientTemp: 70, segmentRole: "supply_main" as const },
+        { id: "S-RISER", nominalSizeIn: 1.25 as const, length: ft(150), pipeMaterial: "copper_l" as const, insulationThicknessIn: 1 as const, insulationK: 0.27, ambientTemp: 70, segmentRole: "supply_riser" as const },
+        { id: "R-RISER", nominalSizeIn: 0.75 as const, length: ft(150), pipeMaterial: "copper_l" as const, insulationThicknessIn: 1 as const, insulationK: 0.27, ambientTemp: 70, segmentRole: "return_riser" as const },
+        { id: "R-MAIN", nominalSizeIn: 0.75 as const, length: ft(250), pipeMaterial: "copper_l" as const, insulationThicknessIn: 1 as const, insulationK: 0.27, ambientTemp: 70, segmentRole: "return_main" as const },
+      ],
+    };
+
+    const res = plumbing.dhwRecirculationLoop(ctx, loopSpec);
+    if (!res.ok) throw new Error(res.reason);
+    const val = (key: string) => res.run.values.find((v) => v.key === key)?.value;
+    ctx.report("DHW Recirculation Loop Summary", {
+      status: val("status"),
+      totalHeatLossBtuh: val("total_heat_loss_btuh"),
+      requiredPumpGpm: val("required_pump_gpm"),
+      totalDynamicHeadFt: val("total_dynamic_head_ft"),
+      governingReturnVelocityFps: val("governing_return_velocity_fps"),
+      insulationCompliant: val("insulation_compliant"),
+      velocityCompliant: val("velocity_compliant"),
+      pumpInputW: val("pump_input_w"),
+      annualStandbyLossMmbtu: val("annual_standby_loss_mmbtu"),
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DHW RECIRCULATION LOOP CALCULATION" });
+    const block = plumbing.dhwRecirculationLoopBlock({ ...loopSpec, mark: "RP-1" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: mm(25), y: mm(25) }, { options: block.options });
+    ctx.label(`DHW recirculation loop calculation placed on ${params.sheet}`);
+  },
+});
+```
+
 ## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
@@ -68486,7 +70967,7 @@ export default defineScript({
 
 ## Structural keys: reactions, studs, moment ends, reference TOS
 
-Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.
+Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated. A 5 in. concrete slab is stated to be on metal deck: it stays a slab and prints one note for its bars, its deck and its span.
 
 Run it: `npm run example -- structural-annotation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-annotation.ts`](../../packages/bim-script/examples/structural-annotation.ts).
 
@@ -68500,7 +70981,8 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
  * `building.annotateBeam` enters what the beam key prints: reactions in kips at the physical start and end, a stud
  * count, a typed grade note, and which ends are moment connections (a filled triangle at that end only).
  * `building.annotateColumn` enters the base plate and a typed grade note after it; the footing prints its own key.
- * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans.
+ * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans. It refuses an
+ * ordinary slab until `as` says what the slab is: `slab_on_deck` keeps a concrete slab and prints one note for both.
  *
  * Nothing here is calculated. A reaction, stud count or grade note that is not entered prints nothing. A camber of 0
  * stays in the model and prints nothing; a camber above zero prints `C=3/4"`. The top of steel prints as an offset
@@ -68526,7 +71008,10 @@ export default defineScript({
     building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"', gradeNote: "65 KSI" });
     const deck = building.floor(ctx, { level, points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 0 });
     building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
-    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
+    const slab = building.floor(ctx, { level, points: [p(40, 0), p(70, 0), p(70, 20), p(40, 20)], thickness: units.in(5), material: "architecture.concrete_slab" });
+    building.annotateSlab(ctx, slab, { barSize: "#4", barSpacing: units.in(12), barDirection: "EW", barLayer: "top" });
+    building.annotateDeck(ctx, slab, { as: "slab_on_deck", spanDirectionDeg: 90, profile: "1.5VL", gauge: "20", reference: "S0.02" });
+    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, slab, view: plan });
     ctx.label("Annotate framing plan");
   },
 });
@@ -71762,7 +74247,7 @@ export default defineScript({
 
 ## Staged timber frame: posts on posts and posts on beams
 
-A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam names the transfer beam and warns you to check it and the bearing seat. Pass loadPathStudy: true to give U-5 a catalogued W8x31 section and read struct.load_path as U-5's dead weight splits across mid-span of B-S into TF-1 and TF-2. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.
+A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.
 
 Run it: `npm run example -- timber-post-and-beam-stages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/timber-post-and-beam-stages.ts`](../../packages/bim-script/examples/timber-post-and-beam-stages.ts).
 
@@ -74206,6 +76691,7 @@ Run it: `npm run example -- building-code-review`, or paste it to an assistant c
  * Check a small open parking garage and its stair tower against the building code
  * (IBC 2021 1011 stairs, 1015 guards, 406 parking garages): every result is a fail,
  * a pass with its measurement, or unverified when the model lacks what the check needs.
+ * A column left standing in the first flight is named too: that check is plain geometry, with no code section.
  * Then the project raises the garage clear height to 8'-2" for a van-accessible route
  * (ADA 2010 502.5) with checks.configureRules, and the same check reads the new limit.
  * Run locally with `npm run example -- building-code-review`.
@@ -74274,6 +76760,8 @@ export default defineScript({
     }));
     stair(p1, p2, 18);
     stair(p2, p3, 16);
+    // A column left standing in the first flight.
+    building.column(ctx, { level: p1, topLevel: p2, at: at(68, 5), section: "W8X31", width: inch(8), depth: inch(8) });
 
     const review = () => checks.buildingCode(ctx, { ids, status: ["fail", "unverified"] });
     const brief = (r: ReturnType<typeof review>) => ({
@@ -74282,6 +76770,7 @@ export default defineScript({
     });
     const before = review();
     ctx.report("Building code, as the IBC 2021 limits stand", brief(before));
+    ctx.report("Walls and columns standing in the stairs", checks.buildingCode(ctx, { ids, rules: ["architecture.stair_blocked"], status: ["fail"] }).items.map((i) => i.message));
     ctx.report("Openness of each garage tier", checks.buildingCode(ctx, { ids, rules: ["architecture.garage_openness"] }).items
       .map((i) => ({ tier: i.subject, status: i.status, ...i.values })));
 
@@ -77655,6 +80144,499 @@ export default defineScript({
 });
 ```
 
+## Thermal expansion tank sizing for potable DHW and closed-loop glycol hydronics
+
+Sizes a potable domestic hot water expansion tank (IPC 607.3) and a 30% propylene glycol closed-loop chilled-water expansion tank (ASHRAE Ch. 13) via plumbing.expansionTankSizing, then places both live plumbing.expansion_tank_sizing calculation blocks on a new sheet via plumbing.expansionTankSizingBlock.
+
+Run it: `npm run example -- expansion-tank-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/expansion-tank-sizing.ts`](../../packages/bim-script/examples/expansion-tank-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- expansion-tank-sizing
+ * Sizes thermal expansion tanks for both potable domestic hot water (IPC §607.3)
+ * and a 30% propylene glycol closed-loop chilled-water system (ASHRAE Ch. 13),
+ * then prints both live `plumbing.expansion_tank_sizing` blocks on a new sheet.
+ */
+import { defineScript, documents, plumbing, units, type ExpansionTankSizingSpec } from "@permitzip/bim-script";
+
+const { mm } = { mm: units.mm };
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-168", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size potable DHW (IPC 607.3) and 30% propylene glycol chilled-water (ASHRAE Ch. 13) thermal expansion tanks and place live calculation blocks on a sheet.",
+    });
+
+    const dhwSpec: ExpansionTankSizingSpec = {
+      system_mode: "potable_dhw",
+      heater_volume_gal: 100,
+      piping_volume_gal: 10,
+      t_min_f: 50,
+      t_max_f: 140,
+      p_fill_psig: 60,
+      p_max_psig: 135,
+      relief_valve_psig: 150,
+      selected_tank_gal: 5.0,
+      selected_acceptance_gal: 3.0,
+    };
+
+    const chwSpec: ExpansionTankSizingSpec = {
+      system_mode: "hydronic_closed",
+      system_volume_gal: 800,
+      fluid: "propylene_glycol",
+      glycol_pct: 30,
+      t_min_f: 42,
+      t_max_f: 95,
+      pipe_material: "copper",
+      tank_type: "diaphragm_bladder",
+      static_height_ft: 40,
+      p_fill_psig: 22,
+      p_max_psig: 65,
+      relief_valve_psig: 75,
+      selected_tank_gal: 25,
+    };
+
+    const dhw = plumbing.expansionTankSizing(ctx, dhwSpec);
+    const chw = plumbing.expansionTankSizing(ctx, chwSpec);
+
+    ctx.report("Potable DHW expansion tank (ET-DHW-1)", {
+      systemVolumeGal: dhw.detail.systemVolumeGal,
+      netExpansionGal: round2(dhw.detail.netExpansionGal),
+      acceptanceFactor: round2(dhw.detail.acceptanceFactor),
+      requiredTankGal: round2(dhw.detail.requiredTankGal),
+      prechargePsig: dhw.detail.recommendedPrechargePsig,
+      reliefValveStatus: dhw.reliefValveStatus,
+      passes: dhw.passes,
+    });
+
+    ctx.report("Chilled-water 30% PG expansion tank (ET-CHW-1)", {
+      systemVolumeGal: chw.detail.systemVolumeGal,
+      glycolMultiplierVsWater: round2(chw.detail.glycolExpansionMultiplier),
+      netExpansionGal: round2(chw.detail.netExpansionGal),
+      acceptanceFactor: round2(chw.detail.acceptanceFactor),
+      requiredTankGal: round2(chw.detail.requiredTankGal),
+      reliefValveStatus: chw.reliefValveStatus,
+      passes: chw.passes,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "THERMAL EXPANSION TANK SIZING" });
+    const dhwBlock = plumbing.expansionTankSizingBlock({ ...dhwSpec, mark: "ET-DHW-1" });
+    const chwBlock = plumbing.expansionTankSizingBlock({ ...chwSpec, mark: "ET-CHW-1" });
+
+    documents.placeCalcBlock(ctx, sheet, dhwBlock.template, { x: mm(20), y: mm(20) }, {
+      title: dhwBlock.title,
+      options: dhwBlock.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, chwBlock.template, { x: mm(225), y: mm(20) }, {
+      title: chwBlock.title,
+      options: chwBlock.options,
+    });
+
+    ctx.label("Thermal expansion tank sizing blocks placed");
+  },
+});
+```
+
+## Size NFPA 99-2024 medical gas and vacuum copper tube piping
+
+Evaluates four healthcare medical gas and vacuum distribution cases (O2 main riser with ASPE clinical zone diversity, high-pressure N2 Type K surgical boom feeder, Medical Vacuum branch with SCFM-to-ACFM expansion, and an undersized 1/2 in O2 branch refusal) and places live plumbing.medgas_pipe_sizing calculation blocks on sheet P-506.
+
+Run it: `npm run example -- medgas-pipe-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/medgas-pipe-sizing.ts`](../../packages/bim-script/examples/medgas-pipe-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * NFPA 99-2024 medical gas & vacuum copper tube sizing (`plumbing.medgas_pipe_sizing`).
+ *
+ * Evaluates four synthetic healthcare distribution cases (Oxygen main riser with
+ * ASPE clinical zone diversity, high-pressure Nitrogen Type K surgical boom feeder,
+ * Medical Vacuum patient-wing branch with SCFM -> ACFM line expansion, and an
+ * undersized 1/2" Oxygen branch refusal) and places live calculation blocks on
+ * sheet P-506.
+ *
+ * Run: npm run example -- medgas-pipe-sizing
+ */
+import { defineScript, documents, plumbing, units, type MedgasPipeSizingSpec } from "@permitzip/bim-script";
+
+const O2_RISER_SPEC: MedgasPipeSizingSpec = {
+  mark: "O2-MAIN-1",
+  service: "oxygen",
+  tube_type: "type_l",
+  zones: [
+    { label: "OR Suite", space_type: "operating_room", outlet_count: 4, flow_per_outlet_lpm: 50 },
+    { label: "ICU Wing", space_type: "icu_ccu", outlet_count: 12, flow_per_outlet_lpm: 30 },
+    { label: "Patient Wing", space_type: "patient_room", outlet_count: 30, flow_per_outlet_lpm: 20 },
+  ],
+  actual_length_ft: 300,
+  fitting_allowance_factor: 1.5,
+  provided_nominal_in: 1,
+};
+
+const N2_BOOM_SPEC: MedgasPipeSizingSpec = {
+  mark: "N2-OR-BOOM",
+  service: "nitrogen",
+  tube_type: "type_k",
+  design_flow_scfm: 45,
+  actual_length_ft: 200,
+  fitting_allowance_factor: 1.5,
+};
+
+const VAC_BRANCH_SPEC: MedgasPipeSizingSpec = {
+  mark: "VAC-EAST-3F",
+  service: "medical_vacuum",
+  tube_type: "type_l",
+  zones: [{ label: "3F Patient Rooms", space_type: "patient_room", outlet_count: 40, flow_per_outlet_scfm: 1.0 }],
+  actual_length_ft: 250,
+  fitting_allowance_factor: 1.5,
+};
+
+const UNDERSIZED_O2_SPEC: MedgasPipeSizingSpec = {
+  mark: "O2-BR-UNDERSIZED",
+  service: "oxygen",
+  tube_type: "type_l",
+  design_flow_scfm: 30,
+  actual_length_ft: 100,
+  fitting_allowance_factor: 1.5,
+  provided_nominal_in: 0.5,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["plumbing.medgas_pipe_sizing"] },
+  parameters: {
+    sheet: { type: "text", default: "P-506", label: "Target sheet number" },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote: "Size NFPA 99-2024 medical gas and vacuum copper tube distribution runs and place live calculation blocks on P-506.",
+    });
+
+    const o2 = plumbing.medgasPipeSizing(ctx, O2_RISER_SPEC);
+    const n2 = plumbing.medgasPipeSizing(ctx, N2_BOOM_SPEC);
+    const vac = plumbing.medgasPipeSizing(ctx, VAC_BRANCH_SPEC);
+    const fail = plumbing.medgasPipeSizing(ctx, UNDERSIZED_O2_SPEC);
+
+    ctx.report("NFPA 99-2024 medical gas sizing", {
+      o2Main: {
+        status: o2.status,
+        designScfm: Math.round(o2.detail.designFlowScfm * 100) / 100,
+        recommended: o2.detail.recommendedNominalLabel,
+        evaluated: o2.detail.evaluatedNominalLabel,
+        lossPsi: Math.round(o2.detail.lossPsi * 1000) / 1000,
+      },
+      n2Boom: {
+        status: n2.status,
+        recommended: n2.detail.recommendedNominalLabel,
+        lossPsi: Math.round(n2.detail.lossPsi * 1000) / 1000,
+        velocityFpm: Math.round(n2.detail.velocityFpm * 10) / 10,
+      },
+      medVac: {
+        status: vac.status,
+        designScfm: Math.round(vac.detail.designFlowScfm * 100) / 100,
+        designAcfm: Math.round(vac.detail.designFlowAcfm * 100) / 100,
+        recommended: vac.detail.recommendedNominalLabel,
+        lossInHg: Math.round(vac.detail.lossInHg * 1000) / 1000,
+      },
+      undersizedO2: {
+        status: fail.status,
+        evaluated: fail.detail.evaluatedNominalLabel,
+        recommended: fail.detail.recommendedNominalLabel,
+        failedChecks: fail.detail.failedChecks,
+      },
+    });
+
+    const existing = ctx.model.ofKind("sheet").find((s) => s.kind === "sheet" && s.number === params.sheet);
+    const sheet = existing?.id ?? documents.sheet(ctx, {
+      number: params.sheet,
+      name: "MEDICAL GAS & VACUUM PIPE SIZING (NFPA 99-2024)",
+      discipline: "plumbing",
+    });
+
+    const o2Block = plumbing.medgasPipeSizingBlock(O2_RISER_SPEC);
+    const vacBlock = plumbing.medgasPipeSizingBlock(VAC_BRANCH_SPEC);
+
+    documents.placeCalcBlock(ctx, sheet, o2Block.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: "O2 MAIN RISER — NFPA 99-2024 (TYPE L)",
+      options: o2Block.options,
+      textSize: units.mm(1.8),
+    });
+    documents.placeCalcBlock(ctx, sheet, vacBlock.template, { x: units.mm(420), y: units.mm(25) }, {
+      title: "MEDICAL VACUUM BRANCH — NFPA 99-2024 (TYPE L)",
+      options: vacBlock.options,
+      textSize: units.mm(1.8),
+    });
+
+    ctx.label("Place NFPA 99-2024 medical gas & vacuum pipe sizing blocks on P-506");
+  },
+});
+```
+
+## IPC §712 commercial sump & sewage ejector pit sizing, duplex pump TDH, and cycle time
+
+Sizes a commercial basement duplex sewage ejector basin (60 DFU, 3 in. Sch 40 PVC, 48 in. pit) and an ASME A17.1 duplex elevator pit clear-water sump (2 elevators at 50 gpm each, 2.5 in. Sch 40 steel, 36 in. pit), then places live IPC §712 calculation sheet blocks on sheet P-510.
+
+Run it: `npm run example -- sump-ejector-pump-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sump-ejector-pump-sizing.ts`](../../packages/bim-script/examples/sump-ejector-pump-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- sump-ejector-pump-sizing
+ * Sizes a commercial basement duplex sewage ejector basin (60 DFU, 3" Sch 40 PVC,
+ * 48" pit) and an ASME A17.1 duplex elevator pit clear-water sump (2 elevators @
+ * 50 gpm each, 2.5" Sch 40 steel, 36" pit) per IPC 2021 §712 & ASPE Vol. 2, and
+ * places live calculation sheet blocks on sheet P-510.
+ */
+import { defineScript, documents, plumbing, units, type SumpEjectorPumpSpec } from "@permitzip/bim-script";
+
+const SEWAGE_EJECTOR_SE1: SumpEjectorPumpSpec = {
+  service_type: "sewage_ejector",
+  drainage_fixture_units_dfu: 60,
+  pump_arrangement: "duplex",
+  discharge_pipe_in: 3,
+  discharge_material: "sch40_pvc",
+  static_lift_ft: 18,
+  discharge_length_ft: 65,
+  minor_loss_k_total: 5.0,
+  pit_diameter_in: 48,
+  inlet_invert_below_rim_ft: 3.0,
+  drawdown_depth_ft: 1.5,
+  bottom_dead_depth_ft: 1.0,
+};
+
+const ELEVATOR_SUMP_SP1: SumpEjectorPumpSpec = {
+  service_type: "clear_water_sump",
+  elevator_pit_count: 2,
+  pump_arrangement: "duplex",
+  pump_design_gpm: 100,
+  discharge_pipe_in: 2.5,
+  discharge_material: "sch40_steel",
+  static_lift_ft: 22,
+  discharge_length_ft: 80,
+  minor_loss_k_total: 5.0,
+  pit_diameter_in: 36,
+  inlet_invert_below_rim_ft: 2.0,
+  drawdown_depth_ft: 2.0,
+  bottom_dead_depth_ft: 1.0,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.sump_ejector_pump"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the plumbing calc sheet", default: "P-510", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.note({
+      publicNote:
+        "Size commercial duplex sewage ejector SE-1 (60 DFU) and duplex elevator pit sump SP-1 (2 elevators per ASME A17.1) under IPC 2021 §712 & ASPE Vol. 2 and place live calc blocks on sheet P-510.",
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "SUMP & SEWAGE EJECTOR CALCULATIONS",
+      discipline: "plumbing",
+    });
+
+    const se1 = plumbing.sumpEjectorPumpBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "SE-1",
+      inputs: SEWAGE_EJECTOR_SE1,
+      textSize: units.mm(2.2),
+    });
+
+    const sp1 = plumbing.sumpEjectorPumpBlock(ctx, {
+      sheet,
+      at: { x: units.mm(465), y: units.mm(25) },
+      mark: "SP-1",
+      inputs: ELEVATOR_SUMP_SP1,
+      textSize: units.mm(2.2),
+    });
+
+    ctx.report("SE-1 Duplex Sewage Ejector", {
+      status: se1.result.status,
+      peakInflowGpm: se1.result.peakInflowGpm,
+      pumpDesignGpm: se1.result.pumpDesignGpm,
+      velocityFps: se1.result.dischargeVelocityFps,
+      tdhFt: se1.result.tdhFt,
+      motorHp: se1.result.motorHp,
+      workingVolumeGal: se1.result.workingVolumeGal,
+      startsPerHr: se1.result.worstCaseStartsPerHr,
+      minRunTimeMin: se1.result.minRunTimeMin,
+      detentionMin: se1.result.detentionMin,
+      itemId: se1.itemId,
+    });
+
+    ctx.report("SP-1 Elevator Pit Sump", {
+      status: sp1.result.status,
+      peakInflowGpm: sp1.result.peakInflowGpm,
+      pumpDesignGpm: sp1.result.pumpDesignGpm,
+      velocityFps: sp1.result.dischargeVelocityFps,
+      tdhFt: sp1.result.tdhFt,
+      motorHp: sp1.result.motorHp,
+      workingVolumeGal: sp1.result.workingVolumeGal,
+      startsPerHr: sp1.result.worstCaseStartsPerHr,
+      minRunTimeMin: sp1.result.minRunTimeMin,
+      itemId: sp1.itemId,
+    });
+
+    ctx.label(`Sump & sewage ejector sizing blocks placed on ${params.sheet}`);
+  },
+});
+```
+
+## IPC 1003.4 sand and oil interceptor sizing with side-by-side live sheet blocks
+
+Sizes sand and oil separators per IPC 1003.4, ASPE Vol. 2, and API 421 Stokes' Law for an auto repair garage, an undersized car wash bay, a hydraulic elevator pit, and a shallow service bay, then places two side-by-side live calculation blocks (OI-1 and OI-2) on sheet P-515 with a Provenance Storybook note.
+
+Run it: `npm run example -- oil-interceptor-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/oil-interceptor-sizing.ts`](../../packages/bim-script/examples/oil-interceptor-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * IPC §1003.4 / ASPE Vol. 2 / API Publication 421 sand and oil interceptor
+ * sizing via `plumbing.oilInterceptor` and `plumbing.oilInterceptorBlock`,
+ * placing two side-by-side live calculation blocks (`OI-1` Repair Garage and
+ * `OI-2` Automated Car Wash Bay) on a new plumbing sheet.
+ *
+ * Demonstrates:
+ * 1. OI-1 Commercial auto repair garage (2,500 sq ft, 25 gpm, 500 gal, 36 in depth) -> PASS
+ * 2. OI-2 Automated car wash bay (1,200 sq ft, 75 gpm, 25% sediment, 250 gal undersized) -> FAIL
+ * 3. Hydraulic elevator pit (180 gal hydraulic fluid reservoir, 50 gpm, 1,000 gal separator) -> PASS
+ * 4. Shallow 18 in depth & 1.5 in vent code check on 600 sq ft service bay -> FAIL
+ *
+ * Run it: `npm run example -- oil-interceptor-sizing`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["plumbing.oil_interceptor"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "P-515", maxLength: 20 },
+  },
+  run(ctx, params) {
+    const sheetNumber = params.sheet || "P-515";
+    ctx.label("Sand and oil interceptor sizing blocks (OI-1 and OI-2) on a new plumbing sheet");
+    ctx.note({
+      publicNote:
+        "Size sand and oil interceptors per IPC 1003.4, ASPE Vol. 2, and API 421 Stokes' Law via plumbing.oilInterceptor, and place two side-by-side live calculation sheet blocks (OI-1 Repair Garage PASS and OI-2 Car Wash Bay FAIL) on sheet " +
+        sheetNumber +
+        ".",
+    });
+
+    const repairGarageInputs = {
+      service_mode: "repair_garage" as const,
+      drained_area_sqft: 2500,
+      design_flow_gpm: 25,
+      oil_sg: 0.85,
+      water_temp_f: 60,
+      droplet_diameter_microns: 150,
+      provided_volume_gal: 500,
+      liquid_depth_in: 36,
+      water_seal_in: 18,
+      vent_diameter_in: 2,
+    };
+
+    const carWashInputs = {
+      service_mode: "car_wash" as const,
+      drained_area_sqft: 1200,
+      design_flow_gpm: 75,
+      sediment_storage_pct: 25,
+      provided_volume_gal: 250,
+      liquid_depth_in: 24,
+      width_ft: 2.0,
+      water_seal_in: 18,
+      vent_diameter_in: 2,
+    };
+
+    const elevatorPit = plumbing.oilInterceptor(ctx, {
+      service_mode: "hydraulic_elevator",
+      elevator_oil_reservoir_gal: 180,
+      design_flow_gpm: 50,
+      provided_volume_gal: 1000,
+      provided_oil_storage_gal: 250,
+      liquid_depth_in: 48,
+      water_seal_in: 18,
+      vent_diameter_in: 2,
+    });
+
+    const shallowBay = plumbing.oilInterceptor(ctx, {
+      service_mode: "repair_garage",
+      drained_area_sqft: 600,
+      design_flow_gpm: 10,
+      provided_volume_gal: 250,
+      liquid_depth_in: 18,
+      water_seal_in: 18,
+      vent_diameter_in: 1.5,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "SAND & OIL INTERCEPTOR SIZING",
+      discipline: "plumbing",
+    });
+
+    const oi1 = plumbing.oilInterceptorBlock(ctx, {
+      sheet,
+      at: { x: units.mm(25), y: units.mm(25) },
+      mark: "OI-1 Repair Garage",
+      inputs: repairGarageInputs,
+    });
+
+    const oi2 = plumbing.oilInterceptorBlock(ctx, {
+      sheet,
+      at: { x: units.mm(445), y: units.mm(25) },
+      mark: "OI-2 Car Wash Bay",
+      inputs: carWashInputs,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "plumbing.oil_interceptor")?.references.count ?? 0;
+
+    ctx.report("Sand and oil interceptor summary", {
+      sheet: sheetNumber,
+      reference_cases: refCount,
+      oi1_repair_garage: {
+        itemId: oi1.itemId,
+        status: oi1.result.status,
+        ipcMinVolumeGal: oi1.result.ipcMinVolumeGal,
+        requiredVolumeGal: oi1.result.requiredVolumeGal,
+        actualRetentionMin: oi1.result.actualRetentionMin,
+        stokesRiseVelocityFpm: oi1.result.stokesRiseVelocityFpm,
+        recommendedStandardSizeGal: oi1.result.recommendedStandardSizeGal,
+      },
+      oi2_car_wash_bay: {
+        itemId: oi2.itemId,
+        status: oi2.result.status,
+        requiredVolumeGal: oi2.result.requiredVolumeGal,
+        actualRetentionMin: oi2.result.actualRetentionMin,
+        horizontalVelocityFpm: oi2.result.horizontalVelocityFpm,
+        recommendedStandardSizeGal: oi2.result.recommendedStandardSizeGal,
+      },
+      elevator_pit: {
+        status: elevatorPit.status,
+        providedOilStorageGal: elevatorPit.providedOilStorageGal,
+        requiredOilStorageGal: elevatorPit.requiredOilStorageGal,
+        actualRetentionMin: elevatorPit.actualRetentionMin,
+      },
+      shallow_bay_edge: {
+        status: shallowBay.status,
+        depthOk: shallowBay.checks.depthOk,
+        ventOk: shallowBay.checks.ventOk,
+      },
+    });
+  },
+});
+```
+
 ## Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)
 
 Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.
@@ -77757,6 +80739,691 @@ export default defineScript({
         evaluatedTankGal: ant2.result.evaluatedTankGal,
         actualContactTimeMin: ant2.result.actualContactTimeMin,
         estimatedEffluentPh: ant2.result.estimatedEffluentPh,
+      },
+    });
+  },
+});
+```
+
+## ASHRAE 90.1 / AHRI 1060 ERV psychrometric sizing and sheet block
+
+Sizes a 3,000 cfm desiccant enthalpy wheel (ERV-1) across summer and winter design conditions in Climate Zone 4A, checks ASHRAE 90.1-2022 §6.5.6.1 mandatory recovery and minimum ERR, verifies winter frost threshold and preheat, balances core airway static fan penalty against recovered capacity, and places a live calculation block on sheet M-507.
+
+Run it: `npm run example -- erv-psychrometric-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/erv-psychrometric-sizing.ts`](../../packages/bim-script/examples/erv-psychrometric-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE 90.1-2022 §6.5.6.1 / AHRI 1060 ERV psychrometric sizing and live
+ * calculation sheet block on sheet M-507.
+ *
+ * Evaluates a 3,000 cfm 100% outdoor-air desiccant enthalpy wheel (ERV-1)
+ * under dual-season summer and winter design conditions in Climate Zone 4A,
+ * checks mandatory ASHRAE 90.1-2022 Table 6.5.6.1-1 applicability and minimum
+ * enthalpy recovery ratio, verifies winter exhaust frost threshold and preheat
+ * requirements, balances core static fan power penalty against recovered
+ * cooling capacity, and places a live calculation block on sheet M-507.
+ *
+ * Run it: `npm run example -- erv-psychrometric-sizing`.
+ */
+import { defineScript, documents, mechanical, units, type ErvPsychrometricSizingSpec } from "@permitzip/bim-script";
+
+const ERV_SPEC: ErvPsychrometricSizingSpec = {
+  mark: "ERV-1",
+  device_type: "enthalpy_wheel",
+  oa_cfm: 3000,
+  ea_cfm: 3000,
+  supply_cfm: 3000,
+  elevation_ft: 0,
+  sensible_effectiveness: 0.75,
+  latent_effectiveness: 0.7,
+  eatr_pct: 2,
+  oacf: 1.02,
+  climate_zone: "4A",
+  operating_hours_per_year: 3500,
+  cooling: { oa_db_f: 95, oa_wb_f: 75, ea_db_f: 75, ea_rh_pct: 50 },
+  heating: { oa_db_f: 10, oa_rh_pct: 70, ea_db_f: 70, ea_rh_pct: 35 },
+  oa_pd_inwg: 0.75,
+  ea_pd_inwg: 0.75,
+  fan_efficiency: 0.65,
+  motor_efficiency: 0.9,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.erv_psychrometric_sizing"], kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  notes: {
+    publicNote: "Size ERV-1 across summer and winter design conditions and place its live ASHRAE 90.1 / AHRI 1060 calculation sheet block on M-507.",
+  },
+  run(ctx) {
+    const sized = mechanical.ervPsychrometricSizing(ctx, ERV_SPEC);
+    const block = mechanical.ervPsychrometricBlock(ERV_SPEC);
+
+    const sheet = documents.sheet(ctx, {
+      number: "M-507",
+      name: "ERV PSYCHROMETRIC SIZING & RECOVERY",
+      discipline: "mechanical",
+    });
+
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { options: block.options },
+    );
+
+    ctx.report("ERV-1 psychrometric sizing", {
+      sheet: "M-507",
+      status: sized.status,
+      coolingRecoveredTons: sized.detail.cooling ? Number(sized.detail.cooling.total_tons.toFixed(2)) : null,
+      coolingErrNetPct: sized.detail.cooling ? Number((sized.detail.cooling.err_net * 100).toFixed(1)) : null,
+      heatingRecoveredMbh: sized.detail.heating ? Number(sized.detail.heating.total_mbh.toFixed(2)) : null,
+      frostRisk: sized.detail.frost.frost_risk,
+      preheatMbh: Number(sized.detail.frost.preheat_mbh.toFixed(2)),
+      fanPenaltyKw: Number(sized.detail.fan_balance.fan_penalty_kw.toFixed(3)),
+      recoveryCop: Number(sized.detail.fan_balance.recovery_cop.toFixed(1)),
+      codeCompliance: sized.detail.code_check.status,
+    });
+  },
+});
+```
+
+## Commercial kitchen exhaust hood, grease duct & makeup air
+
+Sizes a 12-ft Type I wall canopy medium-duty cookline hood and a 14-ft heavy-duty single-island charbroiler hood per IMC 2021 Table 507.12.1 / NFPA 96 / ASHRAE Applications Ch. 34, checks grease duct transport velocity (>= 500 fpm IMC §506.3.4) and 85% tempered makeup air balance, flags the ASHRAE 90.1-2022 §6.5.7.1 > 5,000 cfm DCKV trigger, and places a live mech.kitchen_hood_exhaust block on sheet M-510.
+
+Run it: `npm run example -- kitchen-hood-exhaust`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/kitchen-hood-exhaust.ts`](../../packages/bim-script/examples/kitchen-hood-exhaust.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- kitchen-hood-exhaust
+ * Sizes a 12-ft Type I wall-mounted canopy medium-duty cookline hood (IMC 2021
+ * §507 / NFPA 96 / ASHRAE Applications Ch. 34), checks grease duct
+ * transport velocity (18x16 in. at 1,800 fpm >= 500 fpm IMC §506.3.4 floor),
+ * balances 85% tempered makeup air, and places the live calculation block on
+ * sheet M-510. Also checks a 14-ft single-island heavy-duty charbroiler hood
+ * triggering the ASHRAE 90.1-2022 §6.5.7.1 > 5,000 cfm DCKV advisory.
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Commercial kitchen hood exhaust, grease duct velocity, and makeup air calculation on sheet M-510." },
+  reads: { kinds: ["sheet"], calc: ["mech.kitchen_hood_exhaust"] },
+  parameters: {},
+  run(ctx) {
+    const mainLine = {
+      hoodName: "KH-1 Main Cookline",
+      basis: "12-ft Type I wall canopy over griddles, fryers, and ranges; 18x16 welded steel grease duct; 85% tempered MUA",
+      hoodType: "type_i_wall_canopy" as const,
+      dutyCategory: "medium_duty" as const,
+      hoodLength: units.ft(12),
+      hoodDepth: units.ft(4.5),
+      providedDuctWidth: units.in(18),
+      providedDuctHeight: units.in(16),
+      makeupAirPct: 85,
+      kitchenSpaceTemp: units.of("temperature", 75, "degF"),
+      muaSupplyTemp: units.of("temperature", 65, "degF"),
+      outdoorWinterDb: units.of("temperature", 15, "degF"),
+      outdoorSummerDb: units.of("temperature", 95, "degF"),
+    };
+
+    const mainRes = mechanical.kitchenHoodExhaust(ctx, mainLine);
+    if (!mainRes.ok) throw new Error(mainRes.reason);
+    ctx.report("KH-1 Main Cookline", Object.fromEntries(mainRes.run.values.map((v) => [v.key, v.value])));
+
+    const charbroilerRes = mechanical.kitchenHoodExhaust(ctx, {
+      hoodName: "KH-2 Island Charbroiler",
+      basis: "14-ft Type I single-island heavy-duty charbroiler hood with 1,000 cfm dining transfer air",
+      hoodType: "type_i_single_island",
+      dutyCategory: "heavy_duty",
+      hoodLength: units.ft(14),
+      hoodDepth: units.ft(6),
+      providedDuctWidth: units.in(28),
+      providedDuctHeight: units.in(24),
+      makeupAirPct: 85,
+      transferAirCfm: 1000,
+      kitchenSpaceTemp: 75,
+      muaSupplyTemp: 65,
+      outdoorWinterDb: 10,
+    });
+    if (!charbroilerRes.ok) throw new Error(charbroilerRes.reason);
+    ctx.report("KH-2 Island Charbroiler (ASHRAE 90.1 DCKV)", {
+      ...Object.fromEntries(charbroilerRes.run.values.map((v) => [v.key, v.value])),
+      issues: charbroilerRes.run.issues.map((i) => i.message),
+    });
+
+    const sheet = documents.sheet(ctx, { number: "M-510", name: "Kitchen Hood Exhaust & Makeup Air" });
+    const block = mechanical.kitchenHoodBlock({ ...mainLine, mark: "KH-1" });
+    const blockId = documents.placeCalcBlock(
+      ctx,
+      sheet,
+      block.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { options: block.options },
+    );
+    ctx.report("Sheet M-510 block", { sheet, blockId, template: block.template });
+    ctx.label("Kitchen hood exhaust calculation on sheet M-510");
+  },
+});
+```
+
+## NFPA 92 stairwell pressurization, stack effect and door opening force
+
+Runs NFPA 92-2024 and IBC 2021 §909.20 stairwell pressurization for an 8-story office stair and a 20-story high-rise stair (comparing single-point vs multiple-point injection for winter stack effect and 30 lbf door opening force), records the governing injection decision in Storybook, and places live calculation blocks on sheet M-512.
+
+Run it: `npm run example -- stairwell-pressurization-nfpa92`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stairwell-pressurization-nfpa92.ts`](../../packages/bim-script/examples/stairwell-pressurization-nfpa92.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * NFPA 92-2024 & IBC 2021 §909.20 stairwell smoke-control pressurization,
+ * winter/summer stack effect, door opening force (Eq. 4.4.2.2), and barometric
+ * relief damper sizing via `mechanical.stairwellPressurization`, plus a live
+ * calculation sheet block on sheet M-512.
+ *
+ * Compares an 8-story sprinklered office stairwell (passes with single-point
+ * injection) against a 20-story high-rise stairwell in 0 °F winter conditions
+ * (fails single-point injection due to stack overpressurization > 30 lbf door
+ * opening force, then passes when upgraded to balanced multiple-point injection).
+ *
+ * Run it: `npm run example -- stairwell-pressurization-nfpa92`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"], calc: ["mech.stairwell_pressurization_nfpa92"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new mechanical sheet", default: "M-512", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("NFPA 92 stairwell pressurization calculation on sheet " + params.sheet);
+    ctx.note({
+      publicNote:
+        "Evaluated NFPA 92-2024 and IBC 2021 §909.20 stairwell pressurization airflow, stack-effect pressure gradient, door opening force, and barometric relief sizing for Stair A (8-story office) and Stair B (20-story high-rise) and placed live calculation blocks on sheet " +
+        params.sheet +
+        ".",
+    });
+
+    const officeSpec = {
+      stairName: "Stair A (8-Story Office)",
+      basis: "NFPA 92-2024 / IBC 2021 §909.20 winter design (15 °F outdoor, 70 °F indoor, sprinklered)",
+      stories: 8,
+      floorToFloor: units.ft(12),
+      sprinklered: true,
+      pressureBasis: "ibc_stair" as const,
+      stairDoorsPerFloor: 1,
+      doorWidth: units.in(36),
+      doorHeight: units.in(84),
+      doorCloserForceLbf: 12,
+      doorHandleSetback: units.in(3),
+      crackGap: units.in(0.125),
+      wallLeakageClass: "average" as const,
+      stairWallPerimeter: units.ft(44),
+      openDoorsCount: 1,
+      outdoorTemp: units.of("temperature", 15, "degF"),
+      indoorTemp: units.of("temperature", 70, "degF"),
+      maxDoorForceLbf: 30,
+      multipleInjection: false,
+    };
+
+    const office = mechanical.stairwellPressurization(ctx, officeSpec);
+    if (!office.ok) throw new Error(office.reason);
+
+    const highRiseSingleSpec = {
+      stairName: "Stair B (20-Story High-Rise, Single Injection)",
+      basis: "NFPA 92-2024 winter stack check (0 °F outdoor, 240 ft shaft, single injection)",
+      stories: 20,
+      floorToFloor: units.ft(12),
+      sprinklered: true,
+      pressureBasis: "ibc_stair" as const,
+      openDoorsCount: 1,
+      outdoorTemp: units.of("temperature", 0, "degF"),
+      indoorTemp: units.of("temperature", 70, "degF"),
+      multipleInjection: false,
+    };
+    const highRiseSingle = mechanical.stairwellPressurization(ctx, highRiseSingleSpec);
+    if (!highRiseSingle.ok) throw new Error(highRiseSingle.reason);
+
+    const highRiseMultiSpec = {
+      ...highRiseSingleSpec,
+      stairName: "Stair B (20-Story High-Rise, Multi-Injection)",
+      basis: "NFPA 92-2024 winter stack check (0 °F outdoor, 240 ft shaft, 7 balanced injection zones)",
+      multipleInjection: true,
+    };
+    const highRiseMulti = mechanical.stairwellPressurization(ctx, highRiseMultiSpec);
+    if (!highRiseMulti.ok) throw new Error(highRiseMulti.reason);
+
+    const val = (run: typeof office.run, key: string) => run.values.find((v) => v.key === key)?.value ?? null;
+
+    ctx.decisions.record({
+      subject: { kind: "model" },
+      key: "stair_b_pressurization_injection_strategy",
+      value: "multiple_injection_every_3_floors",
+      reasoning:
+        "Single-point injection at 0 °F produced peak ΔP " +
+        String(val(highRiseSingle.run, "peak_dp_inwc")) +
+        " in. w.g. and door opening force " +
+        String(val(highRiseSingle.run, "actual_door_force_lbf")) +
+        " lbf (> 30 lbf IBC §1010.1.3 limit). Balanced multiple injection reduced peak ΔP to " +
+        String(val(highRiseMulti.run, "peak_dp_inwc")) +
+        " in. w.g. and door force to " +
+        String(val(highRiseMulti.run, "actual_door_force_lbf")) +
+        " lbf.",
+      publicNote: "Selected multiple-point stairwell pressurization injection for 20-story high-rise to stay below 30 lbf door opening force.",
+      decidedBy: "Mechanical Engineer (NFPA 92 Example)",
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "STAIRWELL PRESSURIZATION (NFPA 92 / IBC 909.20)",
+      discipline: "mechanical",
+    });
+
+    const officeBlock = mechanical.stairwellPressurizationBlock({
+      ...officeSpec,
+      mark: "STAIR A (8-STORY)",
+    });
+    const highRiseBlock = mechanical.stairwellPressurizationBlock({
+      ...highRiseMultiSpec,
+      mark: "STAIR B (20-STORY MULTI-INJ)",
+    });
+
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      officeBlock.template,
+      { x: units.mm(25), y: units.mm(25) },
+      { title: "STAIR A — 8-STORY OFFICE PRESSURIZATION (NFPA 92)", options: officeBlock.options },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      highRiseBlock.template,
+      { x: units.mm(430), y: units.mm(25) },
+      { title: "STAIR B — 20-STORY HIGH-RISE MULTI-INJECTION (NFPA 92)", options: highRiseBlock.options },
+    );
+
+    const layout = documents.inspectSheetLayout(ctx, sheet);
+
+    ctx.report("Stairwell pressurization (NFPA 92-2024)", {
+      stairA_office: {
+        status: val(office.run, "status"),
+        peakDpInWc: val(office.run, "peak_dp_inwc"),
+        doorForceLbf: val(office.run, "actual_door_force_lbf"),
+        requiredSupplyCfm: val(office.run, "required_supply_cfm"),
+      },
+      stairB_singleInjection: {
+        status: val(highRiseSingle.run, "status"),
+        peakDpInWc: val(highRiseSingle.run, "peak_dp_inwc"),
+        doorForceLbf: val(highRiseSingle.run, "actual_door_force_lbf"),
+        reliefDamperAreaSf: val(highRiseSingle.run, "relief_damper_area_sf"),
+      },
+      stairB_multiInjection: {
+        status: val(highRiseMulti.run, "status"),
+        injectionZones: val(highRiseMulti.run, "injection_zones"),
+        peakDpInWc: val(highRiseMulti.run, "peak_dp_inwc"),
+        doorForceLbf: val(highRiseMulti.run, "actual_door_force_lbf"),
+        requiredSupplyCfm: val(highRiseMulti.run, "required_supply_cfm"),
+      },
+      sheetLayout: {
+        sheetNumber: params.sheet,
+        overlaps: layout.overlaps.length,
+        outOfBounds: layout.outOfBounds.length,
+      },
+    });
+  },
+});
+```
+
+## ASHRAE 15 refrigerant RCL & chiller machinery room emergency exhaust
+
+Evaluates ASHRAE 15-2022 & ASHRAE 34-2022 occupied-space VRF refrigerant concentration limits (commercial R-410A, 50% derated institutional R-410A, and Group A2L R-454B EDVC with mitigation advisory) and sizes R-514A centrifugal chiller machinery room emergency purge exhaust (100 * sqrt(G)), continuous normal ventilation, and makeup louver free area, placing live calculation blocks on sheet M-513.
+
+Run it: `npm run example -- ashrae15-refrigerant-rcl`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ashrae15-refrigerant-rcl.ts`](../../packages/bim-script/examples/ashrae15-refrigerant-rcl.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASHRAE Standard 15-2022 & ASHRAE Standard 34-2022 VRF occupied-space
+ * Refrigerant Concentration Limit (RCL / EDVC) checks and chiller machinery
+ * room emergency exhaust ventilation sizing, placed as live calculation sheet
+ * blocks on sheet M-513.
+ *
+ * Demonstrates:
+ * 1. Commercial VRF office room (R-410A, 45 lb in 2,000 ft3 -> M_max = 52 lb, PASS)
+ * 2. Institutional hospital patient room with 50% RCL derating (R-410A, 45 lb -> M_max = 26 lb, FAIL)
+ * 3. A2L R-454B VRF guestroom (32 lb in 1,800 ft3 -> synthetic Mdef = 10 lb, EDVC = 9.70 lb, FAIL + A2L mitigation advisory)
+ * 4. Centrifugal chiller machinery room (R-514A B1, G = 900 lb -> Q_emerg = 3,000 cfm, Q_normal = 600 cfm, PASS)
+ *
+ * Run it: `npm run example -- ashrae15-refrigerant-rcl`
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["mech.ashrae15_refrigerant_rcl"], kinds: ["sheet"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "M-513", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("ASHRAE 15 refrigerant RCL & machinery room ventilation on sheet " + params.sheet);
+    ctx.note({
+      publicNote:
+        "Run ASHRAE Standard 15-2022 & Standard 34-2022 VRF occupied-space RCL/EDVC checks (commercial R-410A, institutional 50% derated R-410A, and A2L R-454B) plus R-514A chiller machinery room emergency purge exhaust sizing, and place live calculation blocks on sheet " +
+        params.sheet +
+        ".",
+    });
+
+    const val = (
+      values: readonly { key: string; value: string | number | boolean | null }[],
+      key: string,
+    ) => values.find((v) => v.key === key)?.value ?? null;
+
+    // 1. Commercial VRF office room (R-410A, PASS)
+    const commercialSpec = {
+      application: "occupied_space" as const,
+      spaceName: "Office 101",
+      systemName: "VRF-1",
+      basis: "ASHRAE 15-2022 §7.2 commercial VRF RCL check (synthetic)",
+      refrigerant: "R-410A",
+      occupancyClass: "commercial" as const,
+      totalChargeLb: 45,
+      roomArea: units.of("area", 200, "ft2"),
+      ceilingHeight: units.ft(10),
+    };
+    const commercial = mechanical.ashrae15RefrigerantRcl(ctx, commercialSpec);
+    if (!commercial.ok) throw new Error(commercial.reason);
+
+    // 2. Same circuit in institutional hospital patient room (50% derating -> FAIL)
+    const institutional = mechanical.ashrae15RefrigerantRcl(ctx, {
+      ...commercialSpec,
+      spaceName: "Patient Room 204",
+      occupancyClass: "institutional",
+      basis: "ASHRAE 15-2022 §7.2.1 institutional 50% RCL derating (synthetic)",
+    });
+    if (!institutional.ok) throw new Error(institutional.reason);
+
+    // 3. A2L R-454B hotel bedroom (EDVC + mitigation advisory -> FAIL)
+    const a2l = mechanical.ashrae15RefrigerantRcl(ctx, {
+      application: "occupied_space",
+      spaceName: "Guestroom 312",
+      systemName: "VRF-A2L-2",
+      basis: "ASHRAE 15-2022 §7.6 A2L VRF EDVC check (synthetic)",
+      refrigerant: "R-454B",
+      a2lMdefLb: 10, // Synthetic input, verify adopted table value on a project.
+      occupancyClass: "residential",
+      totalChargeLb: 32,
+      effectiveVolume: units.of("volume", 1800, "ft3"),
+    });
+    if (!a2l.ok) throw new Error(a2l.reason);
+
+    // 4. Centrifugal chiller machinery room emergency exhaust (R-514A B1 -> PASS)
+    const machinerySpec = {
+      application: "machinery_room" as const,
+      spaceName: "Chiller Room B101",
+      systemName: "CH-1 (R-514A)",
+      basis: "ASHRAE 15-2022 §8.11.5 emergency exhaust & IMC §1106.4.2 normal exhaust (synthetic)",
+      refrigerant: "R-514A",
+      largestSystemChargeLb: 900,
+      roomArea: units.of("area", 1200, "ft2"),
+      ceilingHeight: units.ft(16),
+      providedEmergencyExhaustCfm: 3200,
+      providedNormalExhaustCfm: 650,
+    };
+    const machinery = mechanical.ashrae15RefrigerantRcl(ctx, machinerySpec);
+    if (!machinery.ok) throw new Error(machinery.reason);
+
+    ctx.report("ASHRAE 15 / 34 refrigerant safety summary", {
+      commercial_office: {
+        status: val(commercial.run.values, "status"),
+        maxChargeLb: val(commercial.run.values, "max_charge_lb"),
+        utilization: val(commercial.run.values, "rcl_utilization"),
+      },
+      institutional_patient_room: {
+        status: val(institutional.run.values, "status"),
+        occupancyFactor: val(institutional.run.values, "occupancy_factor"),
+        maxChargeLb: val(institutional.run.values, "max_charge_lb"),
+        minVolumeCf: val(institutional.run.values, "min_volume_cf"),
+      },
+      a2l_guestroom: {
+        status: val(a2l.run.values, "status"),
+        edvcLb: val(a2l.run.values, "edvc_lb"),
+        mitigationRequired: val(a2l.run.values, "mitigation_required"),
+      },
+      machinery_room: {
+        status: val(machinery.run.values, "status"),
+        emergencyExhaustCfm: val(machinery.run.values, "emergency_exhaust_cfm"),
+        normalExhaustCfm: val(machinery.run.values, "normal_exhaust_cfm"),
+        louverFreeAreaSf: val(machinery.run.values, "makeup_louver_free_area_sf"),
+      },
+    });
+
+    // Place live calculation blocks side-by-side on sheet M-513 with generous margins (zero overlap).
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "ASHRAE 15 REFRIGERANT RCL & MACHINERY ROOM VENTILATION",
+      discipline: "mechanical",
+    });
+
+    const vrfBlock = mechanical.ashrae15RefrigerantRclBlock({
+      ...commercialSpec,
+      mark: "VRF-1",
+    });
+    const chillerBlock = mechanical.ashrae15RefrigerantRclBlock({
+      ...machinerySpec,
+      mark: "CH-1",
+    });
+
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      vrfBlock.template,
+      { x: units.mm(25), y: units.mm(25) },
+      {
+        title: "ASHRAE 15 VRF OCCUPIED SPACE RCL CHECK — VRF-1",
+        options: vrfBlock.options,
+        textSize: units.mm(2.0),
+      },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      chillerBlock.template,
+      { x: units.mm(440), y: units.mm(25) },
+      {
+        title: "ASHRAE 15 MACHINERY ROOM EMERGENCY EXHAUST — CH-1",
+        options: chillerBlock.options,
+        textSize: units.mm(2.0),
+      },
+    );
+  },
+});
+```
+
+## ASPE / CAGI compressed air receiver, compressor, dryer & header sizing
+
+Sizes ASME compressed air receiver tanks (pump-down surge storage vs compressor control cycling floor), checks compressor duty-cycle SCFM and specific BHP, adds heatless desiccant dryer purge air, and verifies distribution header velocity and Harris friction loss via plumbing.compressedAirReceiver, placing side-by-side live CA-1 (PASS) and CA-2 (FAIL) calculation blocks on sheet P-513.
+
+Run it: `npm run example -- compressed-air-receiver-sizing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/compressed-air-receiver-sizing.ts`](../../packages/bim-script/examples/compressed-air-receiver-sizing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASPE Vol. 3 Ch. 4 & CAGI compressed air receiver tank storage volume,
+ * compressor duty-cycle SCFM / BHP, refrigerated/desiccant dryer sizing, and
+ * distribution header velocity & Harris friction loss sizing via
+ * `plumbing.compressedAirReceiver` and `plumbing.compressedAirReceiverBlock`
+ * (`plumbing.compressed_air_receiver`, v1.0.0).
+ *
+ * Places two side-by-side live calculation blocks on sheet `P-513`:
+ * - `CA-1`: Lab instrument air with heatless desiccant dryer (15% purge) -> PASS
+ * - `CA-2`: Undersized shop receiver, overloaded compressor & 1.5 in header -> FAIL
+ * Also reports a surge-governed VSD benchmark and a 5,000 ft high-altitude benchmark.
+ *
+ * Run it: `npm run example -- compressed-air-receiver-sizing`
+ */
+import { defineScript, documents, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.compressed_air_receiver"] },
+  parameters: {
+    sheet: {
+      type: "text",
+      label: "Number of the new plumbing compressed air calc sheet",
+      default: "P-513",
+      maxLength: 20,
+    },
+  },
+  run(ctx, params) {
+    ctx.label("ASPE / CAGI compressed air receiver & header calc sheet (CA-1 & CA-2)");
+    ctx.note({
+      publicNote:
+        "Size compressed air receiver tanks, check compressor duty cycle and BHP, account for heatless desiccant dryer purge air, and verify distribution header velocity and Harris friction loss via plumbing.compressedAirReceiver, placing side-by-side live CA-1 (Lab Instrument Air PASS) and CA-2 (Undersized Shop Receiver & Header FAIL) calculation blocks on sheet P-513.",
+    });
+
+    const ca1Inputs = {
+      mark: "CA-1",
+      average_demand_scfm: 80,
+      peak_demand_scfm: 140,
+      leakage_allowance_fraction: 0.1,
+      future_growth_factor: 1.15,
+      duty_cycle_fraction: 0.7,
+      max_duty_cycle_fraction: 0.8,
+      dryer_type: "desiccant_heatless" as const,
+      control_mode: "load_unload" as const,
+      receiver_pressure_psig: 120,
+      min_system_pressure_psig: 95,
+      atmospheric_pressure_psia: 14.7,
+      storage_time_min: 2.0,
+      provided_receiver_gal: 660,
+      distribution_pipe_id_in: 2.067,
+      equivalent_length_ft: 250,
+      air_temperature_f: 68,
+    };
+
+    const ca2Inputs = {
+      mark: "CA-2",
+      average_demand_scfm: 130,
+      peak_demand_scfm: 260,
+      compressor_capacity_scfm: 180,
+      leakage_allowance_fraction: 0.1,
+      future_growth_factor: 1.15,
+      duty_cycle_fraction: 0.7,
+      max_duty_cycle_fraction: 0.8,
+      dryer_type: "refrigerated" as const,
+      control_mode: "load_unload" as const,
+      receiver_pressure_psig: 115,
+      min_system_pressure_psig: 95,
+      atmospheric_pressure_psia: 14.7,
+      storage_time_min: 2.0,
+      provided_receiver_gal: 400,
+      distribution_pipe_id_in: 1.61,
+      equivalent_length_ft: 350,
+      air_temperature_f: 80,
+    };
+
+    const surgeBenchmark = plumbing.compressedAirReceiver(ctx, {
+      mark: "CA-SURGE",
+      peak_demand_scfm: 320,
+      compressor_capacity_scfm: 150,
+      leakage_allowance_fraction: 0,
+      future_growth_factor: 1.0,
+      dryer_type: "refrigerated",
+      control_mode: "vsd",
+      receiver_pressure_psig: 125,
+      min_system_pressure_psig: 95,
+      storage_time_min: 2.5,
+      provided_receiver_gal: 2100,
+      distribution_pipe_id_in: 3.068,
+      equivalent_length_ft: 400,
+      air_temperature_f: 75,
+    });
+
+    const altitudeBenchmark = plumbing.compressedAirReceiver(ctx, {
+      mark: "CA-ALT",
+      average_demand_scfm: 60,
+      peak_demand_scfm: 95,
+      leakage_allowance_fraction: 0.08,
+      future_growth_factor: 1.1,
+      dryer_type: "refrigerated",
+      control_mode: "modulating",
+      receiver_pressure_psig: 100,
+      min_system_pressure_psig: 85,
+      atmospheric_pressure_psia: 12.2,
+      storage_time_min: 1.5,
+      distribution_pipe_id_in: 2.067,
+      equivalent_length_ft: 200,
+      air_temperature_f: 95,
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: params.sheet,
+      name: "COMPRESSED AIR RECEIVER & HEADER SIZING",
+      discipline: "plumbing",
+    });
+
+    const placed1 = plumbing.compressedAirReceiverBlock(ctx, {
+      sheet,
+      at: { x: units.mm(22), y: units.mm(22) },
+      mark: "CA-1",
+      title: "CA-1 LAB INSTRUMENT AIR (HEATLESS DESICCANT DRYER) - PASS",
+      inputs: ca1Inputs,
+      textSize: units.mm(2.0),
+    });
+
+    const placed2 = plumbing.compressedAirReceiverBlock(ctx, {
+      sheet,
+      at: { x: units.mm(425), y: units.mm(22) },
+      mark: "CA-2",
+      title: "CA-2 SHOP AIR (UNDERSIZED RECEIVER & HEADER) - FAIL",
+      inputs: ca2Inputs,
+      textSize: units.mm(2.0),
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "plumbing.compressed_air_receiver")?.references.count ?? 0;
+
+    ctx.report("Compressed air receiver sizing summary", {
+      sheet: params.sheet,
+      reference_cases: refCount,
+      ca1_lab_instrument_air: {
+        itemId: placed1.itemId,
+        status: placed1.result.status,
+        design_peak_scfm: placed1.result.designPeakScfm,
+        dryer_purge_scfm: placed1.result.dryerPurgeScfm,
+        required_compressor_scfm: placed1.result.requiredCompressorScfm,
+        required_receiver_gal: placed1.result.requiredReceiverGal,
+        recommended_receiver_gal: placed1.result.recommendedReceiverGal,
+        header_velocity_fps: placed1.result.headerVelocityFps,
+        header_friction_psi: placed1.result.headerFrictionPsi,
+        estimated_bhp: placed1.result.estimatedCompressorBhp,
+      },
+      ca2_undersized_shop_air: {
+        itemId: placed2.itemId,
+        status: placed2.result.status,
+        actual_duty_cycle: placed2.result.actualDutyCycleFraction,
+        required_receiver_gal: placed2.result.requiredReceiverGal,
+        provided_receiver_gal: placed2.result.providedReceiverGal,
+        header_velocity_fps: placed2.result.headerVelocityFps,
+        header_friction_psi: placed2.result.headerFrictionPsi,
+        failed_checks: placed2.result.failedChecks,
+      },
+      surge_vsd_benchmark: {
+        status: surgeBenchmark.status,
+        governing_basis: surgeBenchmark.governingReceiverBasis,
+        required_receiver_gal: surgeBenchmark.requiredReceiverGal,
+        recommended_receiver_gal: surgeBenchmark.recommendedReceiverGal,
+      },
+      high_altitude_benchmark: {
+        status: altitudeBenchmark.status,
+        required_receiver_gal: altitudeBenchmark.requiredReceiverGal,
+        recommended_receiver_gal: altitudeBenchmark.recommendedReceiverGal,
+        header_acfm: altitudeBenchmark.headerAcfm,
       },
     });
   },

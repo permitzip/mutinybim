@@ -12,6 +12,8 @@ import { serviceNeighbours } from "../connections/links";
 import type { ValidationIssue } from "../validate";
 import { draftElements, elementValues, isLiveElement } from "../store";
 import { asConnectionId, asElementId, type BimElement, type ElementId, type ModelElementBase, type ModelState } from "../types";
+import { projectAssetRecordRefs, remapProjectAssetRefs } from "../materials/record-refs";
+import { reconciliationAsset } from "./reconciliation-materials";
 import { mergeTargetLocks } from "./merge-locks";
 import { recordRefs } from "./merge-deps";
 import { mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
@@ -80,6 +82,9 @@ function signature(el: BimElement, all: Map<string, BimElement>) {
 
 type Signature = ReturnType<typeof signature>;
 function buckets(s: Signature, search: boolean) {
+  // Identical catalog names do not establish shared definitions or grant permission to
+  // change every local user. Only an accepted mapping may update an existing asset.
+  if (s.el.kind === "service_catalog") return [];
   const keys: string[] = [];
   if (s.datum !== undefined) keys.push("datum/" + s.datum);
   if (s.label) keys.push("name/" + s.label);
@@ -157,7 +162,9 @@ function rewrite(el: BimElement, lookup: (id: ElementId) => ElementId): BimEleme
   const refs = new Set([...requiredMergeIds(el), ...recordRefs(el)]);
   function visit(v: unknown, k: string, parent: string): unknown {
     // Parameter names are user-defined, even when they look like reference fields.
-    // recordRefs already accounts for typed material and layer-set dependencies.
+    // Project material keys, parts and catalog entries are remapped by their own schema.
+    if (el.kind === "service_catalog" && k === "entry" &&
+        (el.entry?.type === "material" || el.entry?.type === "material_layer_set")) return v;
     if (typeof v === "object" && (k === "values" || k === "typeValues" || k === "authoredRev")) return v;
     if (typeof v === "string" && (referenceField.test(k) || parent === "served" || (k === "id" && parent === "subject")) && k !== "classId") return lookup(asElementId(v));
     if (Array.isArray(v)) return v.map(item => visit(item, k, parent));
@@ -172,7 +179,8 @@ const allowed = new Set(["wall", "slab", "opening", "grid", "column", "beam", "r
   "sheet", "sheet_set", "viewport", "tag", "dimension", "drawing_item", "reference_plane", "mounting_plane"]);
 
 export function reconciliationRefs(el: BimElement, model: ModelState) {
-  const ids = new Set<ElementId>();
+  // A dangling project key must not accidentally bind to a same-named destination asset.
+  const ids = new Set(projectAssetRecordRefs(el));
   rewrite(el, id => {
     if (id !== el.id && Object.hasOwn(model.elements, id)) ids.add(id);
     return id;
@@ -180,13 +188,68 @@ export function reconciliationRefs(el: BimElement, model: ModelState) {
   return [...ids];
 }
 
-export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
-  return withModelStatePacks(local, () => planInDestination(local, incoming, choices));
+/** Only resolve sources already visible to the caller. No mapping grants access.
+ * Baselines belong to individual objects and may span many upstream revisions. */
+export function reconciliationBaselines(local: ModelState, accessible: readonly string[]) {
+  const names = new Map<string, string>(accessible.map(id => [hash([local.modelId, id]), id]));
+  const result = new Map<string, { earliest: number; latest: number; objects: number }>();
+  for (const el of elementValues(local.elements)) {
+    if (!isLiveElement(el)) continue;
+    for (const m of (el as Tracked).reconciliation ?? []) {
+      const name = names.get(m.source);
+      if (!name) continue;
+      const pin = result.get(name) ?? { earliest: m.revision, latest: m.revision, objects: 0 };
+      pin.earliest = Math.min(pin.earliest, m.revision);
+      pin.latest = Math.max(pin.latest, m.revision);
+      pin.objects++;
+      result.set(name, pin);
+    }
+  }
+  return result;
 }
 
-function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[]) {
-  if (local.modelId === incoming.modelId) throw Error("Choose an independent model.");
-  const source = hash([local.modelId, incoming.modelId]);
+/** The host may attest the immutable snapshot that created an independent copy.
+ * This selects a correspondence namespace, never a branch parent or a permission. */
+export interface ReconciliationOrigin {
+  readonly modelId: string;
+  readonly revision: number;
+}
+
+/** Server-attested destination r0. Never accept a client-supplied model as the baseline. */
+export interface ReconciliationForkBase extends ReconciliationOrigin {
+  readonly snapshot: ModelState;
+}
+
+// Connections live outside element records. Compare actual endpoints, independent
+// of connection IDs or orientation. A changed route needs a separate review.
+function connectionSignatures(model: Pick<ModelState, "connections">) {
+  const index = new Map<ElementId, string[]>();
+  for (const { a, b } of model.connections) {
+    const key = [canonicalJson(a), canonicalJson(b)].sort().join("|");
+    for (const side of [a, b]) {
+      const entries = index.get(side.elementId) ?? [];
+      entries.push(key);
+      index.set(side.elementId, entries);
+    }
+  }
+  return new Map([...index].map(([id, links]) => [id, hash(links.sort())] as const));
+}
+
+export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[],
+  origin?: ReconciliationOrigin, forkBase?: ReconciliationForkBase) {
+  if (origin && (incoming.revision !== 0 || !origin.modelId || origin.modelId === incoming.modelId ||
+      !Number.isSafeInteger(origin.revision) || origin.revision < 0)) throw Error("Only an original fork snapshot can represent an upstream revision.");
+  const identity = origin ?? incoming;
+  if (forkBase && (forkBase.modelId !== identity.modelId || forkBase.snapshot.modelId !== local.modelId ||
+      forkBase.snapshot.revision !== 0 || !Number.isSafeInteger(forkBase.revision) || forkBase.revision < 0 ||
+      forkBase.revision > identity.revision)) throw Error("Choose a source at or after the verified destination fork revision.");
+  return withModelStatePacks(local, () => planInDestination(local, incoming, choices, identity, forkBase));
+}
+
+function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], identity: ReconciliationOrigin,
+  forkBase?: ReconciliationForkBase) {
+  if (local.modelId === incoming.modelId || local.modelId === identity.modelId) throw Error("Choose an independent model.");
+  const source = hash([local.modelId, identity.modelId]);
   const objects = elementValues(incoming.elements).filter(isLiveElement);
   const current: Tracked[] = elementValues(local.elements).filter(isLiveElement);
   const decisions = new Map(choices.map(c => [c.id, c]));
@@ -204,8 +267,22 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       else affected.set(ref, [el.id]);
     }
   }
+  // A fork preserves stable element IDs. Keep these correspondences transient:
+  // explicit accepted mappings win, and a new object cannot claim an inherited
+  // target just because it occupies the old location of a moved object.
+  const inherited = new Map<ElementId, BimElement>();
+  const initialLinks = forkBase && connectionSignatures(forkBase.snapshot);
+  const localLinks = connectionSignatures(local);
+  const incomingLinks = connectionSignatures(incoming);
+  if (forkBase) for (const original of elementValues(forkBase.snapshot.elements)) {
+    if (!isLiveElement(original) || mapped.has(original.id)) continue;
+    inherited.set(original.id, original);
+    const here = local.elements[original.id];
+    if (isLiveElement(here)) mapped.set(original.id, here);
+  }
   const candidates = reconciliationCandidates(current, objects);
   const ids = new Map<ElementId, ElementId>();
+  const assetNames = new Map<ElementId, string>();
   const peers = new Map<string, Set<ElementId>>();
   for (const { a, b } of incoming.connections) for (const [from, to] of [[a, b], [b, a]] as const) {
     const ends = peers.get(from.elementId) ?? new Set<ElementId>();
@@ -213,58 +290,112 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     peers.set(from.elementId, ends);
   }
   const taken = new Set<string>();
+  const keptRoutes = new Set<ElementId>();
   const rows = objects.map((el, i) => {
-    const match = candidates[i];
-    if (!match) throw Error("Missing correspondence.");
+    const candidate = candidates[i];
+    if (!candidate) throw Error("Missing correspondence.");
     const prev = mapped.get(el.id);
-    const base = prev?.reconciliation?.find(m => m.source === source && m.object === el.id);
+    const original = inherited.get(el.id);
+    const match = !forkBase || prev ? candidate : {
+      ...candidate, candidates: candidate.candidates.filter(id => !inherited.has(id)),
+      target: candidate.target && inherited.has(candidate.target) ? undefined : candidate.target,
+    };
+    const initial = original && stamp(original);
+    const base = initial && forkBase ? { revision: forkBase.revision, local: initial, incoming: initial,
+      localLinks: initialLinks?.get(el.id) ?? "", incomingLinks: initialLinks?.get(el.id) ?? "" }
+      : prev?.reconciliation?.find(m => m.source === source && m.object === el.id);
     const choice = decisions.get(el.id);
     decisions.delete(el.id);
     const selected = choice?.target;
     if (selected != null && !match.candidates.some(c => c === selected) && selected !== prev?.id) throw Error("Choose a listed candidate.");
     if (prev && selected !== undefined && selected !== prev.id) throw Error("An accepted mapping cannot be redirected.");
-    const target = prev?.id ?? (selected === undefined ? match.target : selected ? asElementId(selected) : undefined);
+    const target = original ? original.id : prev?.id ?? (selected === undefined ? match.target : selected ? asElementId(selected) : undefined);
     const destination: Tracked | undefined = target ? local.elements[target] : undefined;
     const ambiguous = !target && selected === undefined && (match.crowded || match.candidates.length > 0);
     const action = choice?.action ?? "defer";
-    const changed = base && base.incoming !== stamp(el);
-    const edited = base && prev && base.local !== stamp(prev);
-    const state = base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
+    // Missing pins predate graph tracking. An empty pin explicitly means no links.
+    const legacyRoute = base && (base.incomingLinks === undefined || base.localLinks === undefined) &&
+      (incomingLinks.has(el.id) || !!(prev && localLinks.has(prev.id)));
+    const connectionsChanged = base && base.incomingLinks !== undefined && base.incomingLinks !== (incomingLinks.get(el.id) ?? "");
+    const connectionsEdited = base && prev && base.localLinks !== undefined && base.localLinks !== (localLinks.get(prev.id) ?? "");
+    const changed = base && (connectionsChanged || base.incoming !== stamp(el));
+    const edited = base && (!prev || connectionsEdited || base.local !== stamp(prev));
+    const invalidForkTarget = original && (!prev || original.kind !== prev.kind || original.kind !== el.kind);
+    const state = legacyRoute && !changed ? "match" : base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
       : ambiguous ? "ambiguous" : target ? "match" : "new";
-    const out = target ?? asElementId("rc-" + hash([source, el.id]).slice(7, 39));
-    const blocked = (!allowed.has(el.kind) && !surfaceFaceRow(el.kind)) || !!(base && incoming.revision < base.revision) ||
+    const asset = reconciliationAsset(el);
+    const previous = asset && reconciliationAsset(destination);
+    const digest = target ? "" : hash([source, el.id]).slice(7, 39);
+    const name = previous?.entry.id ?? "project.rc_" + digest;
+    const out = target ?? (asset ? asset.recordId(name) : asElementId("rc-" + digest));
+    const unsafe = !!invalidForkTarget ||
+      (!asset && !allowed.has(el.kind) && !surfaceFaceRow(el.kind)) ||
+      (destination?.kind === "service_catalog" && !asset) || (!!asset && !!target && previous?.entry.type !== asset.entry.type) ||
+      !!(base && identity.revision < base.revision) ||
       (!target && Object.hasOwn(local.elements, out)) || !!destination?.reconciliation?.some(m => m.source === source && m.object !== el.id);
+    const keepOnly = !unsafe && !!(legacyRoute || connectionsChanged || (connectionsEdited && changed));
+    const blocked = unsafe || keepOnly;
     if (action !== "defer") {
-      if (blocked || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
+      if (unsafe || (keepOnly && action !== "keep") || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
       if (taken.has(out)) throw Error("Two source objects cannot claim " + out);
+      if (keepOnly) keptRoutes.add(el.id);
       taken.add(out);
       ids.set(el.id, out);
     }
     if (prev && !blocked && !changed) ids.set(el.id, prev.id);
+    if (asset && ids.has(el.id)) assetNames.set(el.id, name);
     const title = String(field(el, "title") ?? (el.kind === "sheet" ? field(el, "name") : "") ?? "");
     const dependencies = [...new Set([...reconciliationRefs(el, incoming), ...(peers.get(el.id) ?? [])])];
     const differences = destination && state !== "accepted" ? compareModelSnapshots(
       { [out]: destination }, { [out]: el }, { ids: [out], maxFieldsPerElement: 12 }
     ).modified[0]?.fields ?? [] : [];
     return { differences, id: el.id, kind: el.kind, label: [match.label, title].filter(Boolean).join(" · "), state, action, target, candidates: match.candidates,
-      blocked, baseline: base?.revision, dependencies, impacts: affected.get(out) ?? [],
+      blocked, ...(keepOnly && { keepOnly: true }), baseline: base?.revision, ...(original && { inherited: true }), dependencies, impacts: affected.get(out) ?? [],
+      warning: invalidForkTarget ? "An inherited object was deleted or replaced. Resolve it before adopting."
+        : legacyRoute ? "Previous connection history is unknown. Verify both endpoints before keeping local routing."
+        : connectionsChanged ? "Upstream connections changed. Resolve the route locally and keep it, or defer."
+        : connectionsEdited ? "Local connections changed. Check the affected route before adopting."
+        : undefined,
       caution: /superseded|owner.?s? (?:concept|changes)/i.test(title) ? "Reference drawing. Confirm design authority." : undefined };
   });
   if (decisions.size) throw Error("Source selection changed.");
   const writes: MergeWrite[] = [];
   const missing = new Set<string>();
-  const adopted = new Set<string>();
+  const decisionsToWrite = rows.filter(r => r.action !== "defer" && r.state !== "accepted" && r.state !== "local edits");
+  const adopted = new Set(decisionsToWrite.filter(r => r.action === "adopt").map(r => r.id));
+  const connectionKeys = (c: ModelState["connections"][number]) => [canonicalJson(c.a), canonicalJson(c.b)].sort().join("|");
+  const existing = new Set(local.connections.map(connectionKeys));
+  const occupied = new Map(local.connections.map(c => [c.id, connectionKeys(c)]));
+  const problems: string[] = [];
+  const add = incoming.connections.flatMap(c => {
+    if (!adopted.has(c.a.elementId) && !adopted.has(c.b.elementId)) return [];
+    const a = ids.get(c.a.elementId), b = ids.get(c.b.elementId);
+    if (!a || !b) { missing.add(!a ? c.a.elementId : c.b.elementId); return []; }
+    const ends = { a: { ...c.a, elementId: a }, b: { ...c.b, elementId: b } };
+    const id = asConnectionId("rc-" + hash([source, c.id]).slice(7, 39));
+    const proposed = { id, ...ends };
+    if (existing.has(connectionKeys(proposed))) return [];
+    if (keptRoutes.has(c.a.elementId) || keptRoutes.has(c.b.elementId)) {
+      problems.push("Cannot add a link to a route kept for manual resolution. Defer connection " + c.id + ".");
+      return [];
+    }
+    if (occupied.has(id)) problems.push("Resolve the moved connection " + c.id + " before adopting.");
+    return [proposed];
+  });
+  // Fingerprint the actual destination graph after the proposed links. Otherwise
+  // replay would interpret each newly adopted connection as an independent edit.
+  const landedLinks = add.length ? connectionSignatures({ connections: [...local.connections, ...add] }) : localLinks;
   const changes: BimElement[] = [];
-  for (const row of rows) {
-    if (row.action === "defer" || row.state === "accepted" || row.state === "local edits") continue;
+  for (const row of decisionsToWrite) {
     const el = incoming.elements[row.id];
     const id = ids.get(row.id);
     if (!el || !id) throw Error("Resolve the source selection first.");
     const old: Tracked | undefined = local.elements[id];
     const take = row.action === "adopt";
     if (take) {
-      adopted.add(el.id);
       for (const dep of row.dependencies) if (!ids.has(dep)) missing.add(dep);
+      // An ordinary element occupying a reserved record ID is not a valid material.
+      for (const dep of projectAssetRecordRefs(el)) if (!assetNames.has(dep)) missing.add(dep);
     }
     const next = take ? rewrite(el, ref => {
       if (!Object.hasOwn(incoming.elements, ref)) return ref;
@@ -272,16 +403,18 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       return ids.get(ref) ?? ref;
     }) : old;
     if (!next) throw Error("Choose an existing record to keep.");
-    const record = { ...next, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
-    const baseline = { source, object: el.id, revision: incoming.revision, incoming: stamp(el), local: stamp(record) };
+    const asset = assetNames.get(el.id);
+    const rebound = take ? remapProjectAssetRefs(next, assetNames) : next;
+    const resolved = take && asset && rebound.kind === "service_catalog"
+      ? { ...rebound, entry: { ...rebound.entry, id: asset } } : rebound;
+    const record = { ...resolved, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
+    const baseline = { source, object: el.id, revision: identity.revision, incoming: stamp(el), local: stamp(record),
+      incomingLinks: incomingLinks.get(el.id) ?? "", localLinks: landedLinks.get(id) ?? "" };
     const tracked: Tracked = { ...record, reconciliation: [...(old?.reconciliation ?? []).filter(m => m.source !== source), baseline] };
     if (take) changes.push(tracked);
     writes.push({ elementId: id, record: tracked });
   }
-  const connectionKeys = (c: ModelState["connections"][number]) => [canonicalJson(c.a), canonicalJson(c.b)].sort().join("|");
-  const existing = new Set(local.connections.map(connectionKeys));
-  const occupied = new Map(local.connections.map(c => [c.id, connectionKeys(c)]));
-  const problems = resolvedJointConflicts(id => local.elements[id] ?? null, writes).conflicts.map(c => c.words);
+  for (const issue of resolvedJointConflicts(id => local.elements[id] ?? null, writes).conflicts) problems.push(issue.words);
   if (!missing.size && writes.length) {
     for (const hit of mergeTargetLocks(local, writes)) problems.push(hit.words);
     // A kept endpoint can strand either the old service link or its replacement.
@@ -299,35 +432,54 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     }
     for (const issue of issues) problems.push(issue.message);
   }
-  const add = incoming.connections.flatMap(c => {
-    if (!adopted.has(c.a.elementId) && !adopted.has(c.b.elementId)) return [];
-    const a = ids.get(c.a.elementId), b = ids.get(c.b.elementId);
-    if (!a || !b) { missing.add(!a ? c.a.elementId : c.b.elementId); return []; }
-    const ends = { a: { ...c.a, elementId: a }, b: { ...c.b, elementId: b } };
-    const id = asConnectionId("rc-" + hash([source, c.id]).slice(7, 39));
-    const proposed = { id, ...ends };
-    if (existing.has(connectionKeys(proposed))) return [];
-    if (occupied.has(id)) problems.push("Resolve the moved connection " + c.id + " before adopting.");
-    return [proposed];
-  });
   const removed = [...mapped].filter(([id]) => !isLiveElement(incoming.elements[id])).map(([, el]) => el.id);
   return { rows, writes, add, changes, missing: [...missing], problems, removed };
 }
 
+interface ImpactBounds {
+  readonly ids: ReadonlySet<ElementId>;
+  readonly boxes: readonly PlanBox[];
+}
+
+function collectBounds(model: ModelState, ids: ReadonlySet<ElementId>, boxes: PlanBox[]) {
+  for (const id of ids) {
+    const el = model.elements[id];
+    const box = el && isLiveElement(el) && elementPlanBox(model, el);
+    if (box) boxes.push(box);
+  }
+}
+
+/** Before decisions, check only reviewed correspondences. Resolve bounds in each model's
+ * own type and host graph, then traverse sibling references using destination IDs only. */
+export function reconciliationImpactScope(local: ModelState, incoming: ModelState,
+  plan: ReturnType<typeof planReconciliation>, choices: readonly ReconcileChoice[]) {
+  if (choices.length) return { kind: "adopted" as const, objects: plan.changes.length, changes: plan.changes };
+  const ids = new Set(plan.removed);
+  const sourceIds = new Set<ElementId>();
+  for (const row of plan.rows) {
+    if (!row.target || (row.state !== "updated" && row.state !== "conflict")) continue;
+    ids.add(row.target);
+    sourceIds.add(row.id);
+  }
+  const boxes: PlanBox[] = [];
+  withModelStatePacks(local, () => collectBounds(local, ids, boxes));
+  withModelStatePacks(incoming, () => collectBounds(incoming, sourceIds, boxes));
+  return { kind: "mapped" as const, objects: ids.size, changes: { ids, boxes } };
+}
+
 /** Plan overlap is a coordination hint, never proof of a clash or a reason to edit a sibling. */
-export function reconciliationImpact(model: ModelState, changes: readonly BimElement[]) {
+export function reconciliationImpact(model: ModelState, changes: readonly BimElement[] | ImpactBounds) {
   return withModelStatePacks(model, () => impactInBranch(model, changes));
 }
 
-function impactInBranch(model: ModelState, changes: readonly BimElement[]) {
+function impactInBranch(model: ModelState, changes: readonly BimElement[] | ImpactBounds) {
   const reverse = new Map<ElementId, ElementId[]>();
-  const affected = new Set(changes.map(el => el.id));
-  const boxes: PlanBox[] = [];
-  for (const change of changes) {
-    for (const el of [model.elements[change.id], change]) if (el) {
-      const box = elementPlanBox(model, el);
-      if (box) boxes.push(box);
-    }
+  const affected = "ids" in changes ? changes.ids : new Set(changes.map(el => el.id));
+  const boxes = "boxes" in changes ? [...changes.boxes] : [];
+  collectBounds(model, affected, boxes);
+  if (!("ids" in changes)) for (const change of changes) {
+    const box = elementPlanBox(model, change);
+    if (box) boxes.push(box);
   }
   const nearby = new Set<ElementId>();
   for (const el of elementValues(model.elements)) {

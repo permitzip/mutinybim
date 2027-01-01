@@ -4,7 +4,7 @@ import { placedTagFilter } from "../annotation/keynotes";
 import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "./annotation-window";
 import { ceilingInSection, sectionFrame, slabSectionCuts, crossing, sectionGridOffsets } from "./section-cuts";
 import { disciplineTone, elementHeightRange, viewElementDisplay, organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, otherLevelFloors, drawnOffTheirLevel, screenedFloorUnderlay, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
-export { disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+export { elementInkIn, type ElementInk, type ElementInkRule, disciplineTone, viewElementDisplay, leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, pitchText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
 import { activePackSet, modelInForce, withDefaultModelStatePacks, withModelInForce, withModelStatePacks } from "../packs/scope";
@@ -52,7 +52,7 @@ import { anchorOf } from "../model";
 import { noteAlignColumnFor, noteAlignGroupColumns, noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
 import { textMaskReach } from "./printed-text";
 import { registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
-import { systemLineCode } from "../routing/service-line-code";
+import { runLineCode } from "../routing/service-line-code";
 import { evaluateChart } from "../charts/evaluate";
 import type { ChartReads } from "../charts/contract";
 import { chartReadsChange, chartViewPrimitives } from "../charts/view";
@@ -128,7 +128,7 @@ import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphi
 import type { RoomLabelFormat, SheetRevision } from "../documents";
 import type { RunFitting, RunPoint } from "../routing/types";
 import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
-import { PartLabelIndex, autoPartMark, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
+import { PartLabelIndex, autoPartMark, drawPartClearancesBatch, drawPartSymbol, drawRiseDropSymbol, drawRunFitting, drawRunSegment, drawsCentreline, isSingleLineRun, partPlanOutline, type BatchedClearanceZone, type PartLabelBox, type RiseDropSymbolOptions, type TextDrawStyle, type UnresolvedPartMark } from "./runs";
 import { boxAround, boxCorners, halfInModel, pageAxes, pageBoxInWindow, pageCornersInModel, pageIsSquare, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel, type PlacedClearance } from "../part-model/clearance";
@@ -141,7 +141,7 @@ import { collectRiserSpine } from "../routing/run-direction";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { draftingItemShown, insulationHiddenInView } from "../view-categories";
 export { draftingItemShown } from "../view-categories";
-import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, halftoneById, hatchedById, hiddenById } from "../categories/element";
+import { elementCategoryChain, elementIsEmbedded, elementLook, elementViewCategory, fullInkById, halftoneById, hatchedById, hiddenById } from "../categories/element";
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
@@ -1208,6 +1208,9 @@ export function openingMarksShown(view: Pick<ViewElement, "props">): boolean {
   return generatedTagsShown(view) && categoryLook(view, "opening_tags").visible;
 }
 
+/** A move right and up on the page (paper mm) as the model distance that prints it, on a plan at `scale` turned `turnDeg`. */
+export const paperMoveInModel = (move: Vec2, scale: number, turnDeg: number): Vec2 => pageAxes(turnDeg).from({ x: move.x * scale, y: move.y * scale });
+
 /**
  * Whether a plan prints the labels it makes itself, the same for the printed and the live plan: not with the view's tags
  * off, and not on an element this view already tags (a tag on another view says nothing here).
@@ -1219,6 +1222,7 @@ export function planGeneratedLabels(model: Pick<ModelState, "elements">, view: P
     /** A label among an element's plan graphics. */
     label: (el: BimElement, look?: Pick<CategoryLook, "halftone">): boolean => {
       const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
+      if (view.props?.openingMarks?.[el.id]?.hidden) return false;
       return (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
     },
     /** An element's plan key, with its leader and box. */
@@ -1640,7 +1644,7 @@ function drawPlan(
   const gridHeads = planGridHeads(model, view, p, shownAs, candidates);
   // Inline codes still print when automatic sizes and part marks are switched off.
   const hasPartLabels = candidates.some((el) => {
-    if (el.kind === "run_segment") return view.props?.showLineCodes !== false && !!systemLineCode(model.elements, el.systemId);
+    if (el.kind === "run_segment") return view.props?.showLineCodes !== false && !!runLineCode(model.elements, el);
     if (el.kind !== "part") return false;
     const t = model.elements[el.typeId];
     const displayMark = autoPartMark(model, el, view.props?.typeMarkFallback);
@@ -1690,7 +1694,8 @@ function drawPlan(
     const shown = shownAs(el);
     if (!shown.visible) continue;
     const baseTone = planElementTone(model, view, el, look, shown.halftone);
-    const tone: Tone = isUnderlayBelow ? "screened" : baseTone;
+    const fullInk = fullInkById(view.props, el.id);
+    const tone: Tone = isUnderlayBelow && !fullInk ? "screened" : baseTone;
     p.dash = shown.dashed ? PHASE_DASH : patternDash(look);
     const category = elementViewCategory(model.elements, el);
     const projectionPen = (pen: Pen): Pen => look.lineWeights.projection ?? pen;
@@ -1706,7 +1711,7 @@ function drawPlan(
       return (a, b, pen, dash, color) => (dash !== INSULATION_DASH ? drawn(a, b, pen, dash, color) : runInsulationHidden(view) ? undefined : (body ? pending.push({ a, b, pen: display.pen("insulation", "projection", pen), tone: lineTone, dash, owner: el.id, category }) : lineIn(p, a, b, display.pen("insulation", "projection", pen), lineTone, dash)));
     };
     // Looking up, the runs below the ceiling print screened.
-    const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
+    const line = lineToned(ceiling && el.kind === "run_segment" && !fullInk ? "halftone" : tone);
     const riseSymbol = (el.kind === "run_fitting" || el.kind === "run_segment") && !ceiling && hidesEdges(display.style) ? (symbol: RiseDropSymbolOptions, legId?: string) => {
       // Print Proof omits strokes, but an exposed round rim is a circle.
       if (p.noHiddenLines && symbol.shape !== "round") return;
@@ -1749,7 +1754,7 @@ function drawPlan(
       if (needsBody) bodies.push(el);
       // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
       if (aboveCut?.(el)) continue;
-      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
+      drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, generated.label(el, look), look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"), el.kind === "opening" ? view.props?.openingMarks?.[el.id]?.move : undefined);
       continue;
     }
     if (needsBody) bodies.push(el);
@@ -1770,10 +1775,12 @@ function drawPlan(
         break;
       }
       case "opening": {
-        if (openingTagsShown && !taggedHere.has(el.id)) {
+        const own = view.props?.openingMarks?.[el.id];
+        if (openingTagsShown && !own?.hidden && !taggedHere.has(el.id)) {
           const from = p.prims.length;
-          textIn(p, el.position, el.mark, 2, "middle", tone);
-          for (let i = from; i < p.prims.length; i++) openingMarks.push(i);
+          textIn(p, movedOnPaper(p, el.position, own?.move), el.mark, 2, "middle", tone);
+          // One a person moved stays where they put it.
+          if (!own?.move) for (let i = from; i < p.prims.length; i++) openingMarks.push(i);
         }
         const jamb = scale(openingDirection(el, model.elements), el.width / 2);
         lineIn(p, sub(el.position, jamb), add(el.position, jamb), "thin", tone);
@@ -1921,9 +1928,9 @@ function drawPlan(
           : null;
         const effectiveDetail = look.detailLevel ?? display.detail;
         const showCodes = view.props?.showLineCodes !== false;
-        const sys = systemLine(model, el.systemId);
+        const lineCode = showCodes ? runLineCode(model.elements, el) : undefined;
         const frameRot = frame.rotationDeg ?? 0;
-        const inlineText = showCodes && sys.lineCode
+        const inlineText = lineCode
           ? (at: Vec2, text: string, size: number, rotationDeg: number, gapMm: number, snug: boolean): boolean => {
               if (!labels.reserve(el, at, text, size, rotationDeg, gapMm, snug)) return false;
               let paperDeg = rotationDeg + frameRot;
@@ -1949,12 +1956,12 @@ function drawPlan(
           planJunctions.push(p.toPaper(displayOffset ? add({ x: el.start.x, y: el.start.y }, displayOffset) : { x: el.start.x, y: el.start.y }));
         }
         const segLine = isSingleHorizontal
-          ? lineToned(ceiling ? "halftone" : tone, { group: el.systemId, elevationMm: (reached.get(el.id) ?? floor) + (el.start.z + el.end.z) / 2 })
+          ? lineToned(ceiling && !fullInk ? "halftone" : tone, { group: el.systemId, elevationMm: (reached.get(el.id) ?? floor) + (el.start.z + el.end.z) / 2 })
           : line;
         drawRunSegment(model, el, segLine, label, frame.scale, {
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
-          ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode, inlineText } : {}),
+          ...(lineCode ? { lineCode, inlineText } : {}),
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
           clipBounds: { min: p.min, max: p.max },
           fittingHidden: f => hiddenById(view.props, f.id),
@@ -2265,6 +2272,7 @@ function drawPlanGraphics(
   tone: Tone,
   showLabel: boolean,
   cutPen: Pen,
+  labelMove?: Vec2,
 ): void {
   for (const g of graphics) {
     switch (g.form) {
@@ -2300,9 +2308,10 @@ function drawPlanGraphics(
         placedTextIn(p, g.at, g.text, g.heightMm, g.anchor ?? "start", tone, g.bold === true, g.rotationDeg, g.paperOffsetMm);
         break;
       case "tag_place": {
-        if (g.text === undefined || !showLabel || !inside(p, g.at)) break;
-        p.tags.push({ elementId: el.id, ref: g.ref ?? "insertion", text: g.text, at: p.toPaper(g.at) });
-        placedTextIn(p, g.at, g.text, g.heightMm ?? 2.5, g.anchor ?? "start", tone, g.bold === true, g.rotationDeg, undefined);
+        const at = movedOnPaper(p, g.at, labelMove);
+        if (g.text === undefined || !showLabel || !inside(p, at)) break;
+        p.tags.push({ elementId: el.id, ref: g.ref ?? "insertion", text: g.text, at: p.toPaper(at) });
+        placedTextIn(p, at, g.text, g.heightMm ?? 2.5, g.anchor ?? "start", tone, g.bold === true, g.rotationDeg, undefined);
         break;
       }
     }
@@ -2310,6 +2319,8 @@ function drawPlanGraphics(
 }
 
 /** `textIn`, turned by `rotationDeg` (counter-clockwise in the model) and nudged on paper by `paperOffset`. */
+const movedOnPaper = (p: Pick<Painter, "scale" | "page">, at: Vec2, move: Vec2 | undefined): Vec2 => (move ? add(at, paperMoveInModel(move, p.scale, p.page.turnDeg)) : at);
+
 function placedTextIn(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", tone: Tone, bold: boolean, rotationDeg: number, paperOffset: Vec2 | undefined): void {
   if (!rotationDeg && !paperOffset) {
     textIn(p, at, text, size, anchor, tone, bold);
@@ -3094,10 +3105,10 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
   const stored = view.props?.section;
   if (!stored) return;
-  const { cut, axis, reach, projector, classGraphics, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail);
   const floor = viewFloor(model, view);
-
   const shownAs = organizationDisplay(model, view);
+  const { cut, axis, reach, projector, classGraphics, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail, (el) => !hidden(model, view, el) && shownAs(el).visible);
+
   const levelHeads = drawLevelLines(model, view, p, floor);
   drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen, shownAs);
   const matchesSectionUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
@@ -4061,7 +4072,7 @@ function drawCustomSectionGraphics(p: Painter, el: BimElement, items: readonly S
 /** With no discipline chosen, keep the traditional light building backdrop.
  * Once a discipline is chosen its own work uses the same tone as the live view. */
 function projectedTone(model: ModelState, view: ViewElement, el: BimElement, role: SolidRole, halftone: boolean): Tone {
-  if (halftone || (role === BUILDING_ROLE && !view.props?.discipline)) return "halftone";
+  if (halftone || (role === BUILDING_ROLE && !view.props?.discipline && !fullInkById(view.props, el.id))) return "halftone";
   return toneFor(model, view, el);
 }
 
@@ -4469,12 +4480,13 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     }
     let makeHalftone = look.halftone === true || halftoneById(view.props, item.id);
     // Preserve host-category / discipline halftone when a room/space or underlay element is tagged (so moving a halftoned room label stays halftoned).
-    if (!makeHalftone && item.shape === "tag" && item.tag) {
+    if (fullInkById(view.props, item.id)) makeHalftone = false;
+    else if (!makeHalftone && item.shape === "tag" && item.tag) {
       const host = model.elements[item.tag.elementId];
       if (host) {
         if (host.kind === "space" || host.kind === "room") {
           const roomLook = categoryLook(view, "rooms");
-          if (roomLook.halftone === true || disciplineTone(model.elements, view, host) === "halftone") makeHalftone = true;
+          if (!fullInkById(view.props, host.id) && (roomLook.halftone === true || disciplineTone(model.elements, view, host) === "halftone")) makeHalftone = true;
         } else if (toneFor(model, shown, host) === "halftone") {
           makeHalftone = true;
         }
@@ -5479,6 +5491,8 @@ interface SheetBaseCacheEntry {
   readonly linked3dKey: symbol | undefined;
   readonly sheetId: string;
   readonly modelId: string;
+  /** Drawn from a whole model. A partial read keeps scenes of its own: neither is ever shown for the other. */
+  readonly complete: boolean;
   readonly projectName: string;
   readonly projectNumber: string | undefined;
   readonly firmName: string | undefined;
@@ -5833,11 +5847,11 @@ function buildSheetBaseSceneInScope(
 ): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
-  // A partial read must neither consume a complete scene nor poison its cache.
-  if (opts.traceSources || !completeModel(model)) {
+  if (opts.traceSources) {
     const traced = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
     return { ...traced, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(traced.primitives) };
   }
+  const complete = completeModel(model);
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
   const importedBodies = partGeometryEpoch();
@@ -5849,6 +5863,7 @@ function buildSheetBaseSceneInScope(
       if (
         (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
+        e.complete === complete &&
         (!e.wholeSnapshot || e.wholeSnapshot.has(model)) &&
         !!e.scene.printCapitals === capitals &&
         e.projectName === opts.projectName &&
@@ -5882,6 +5897,7 @@ function buildSheetBaseSceneInScope(
     linked3dKey: sourceKey,
     sheetId,
     modelId: model.modelId,
+    complete,
     projectName: opts.projectName,
     projectNumber: opts.projectNumber,
     firmName: opts.firmName,
@@ -6759,7 +6775,7 @@ function planLabelHits(model: ModelState, rawView: ViewElement, frame: ViewFrame
       const look = elementLook(model, view, el);
       if (!look.visible || !shownAs(el).visible) continue;
       const effectiveDetail = look.detailLevel ?? display.detail;
-      const code = showCodes ? systemLine(model, el.systemId).lineCode : undefined;
+      const code = showCodes ? runLineCode(model.elements, el) : undefined;
       if (!withSize && !code) continue;
       const displayOffset = runOffsets.get(el.id);
       const endOffs = runLayout.endpointOffsets.get(el.id);

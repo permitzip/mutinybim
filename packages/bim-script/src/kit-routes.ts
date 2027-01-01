@@ -2,6 +2,8 @@ import { tracePath, type PathTrace } from "./kit-trace-path";
 import { setSystemProduct } from "./kit-bill-of-materials";
 import { branchOptions, type BranchOptions, type BranchOptionsSpec } from "./kit-branch-options";
 export type { BranchOption, BranchOptions, BranchOptionsSpec } from "./kit-branch-options";
+import { readLineCode, setLineCode, type LineCodeReadout, type LineCodeSpec } from "./kit-line-code";
+export type { LineCodeReadout, LineCodeSpec } from "./kit-line-code";
 export type { PathTrace, PathPiece } from "./kit-trace-path";
 export type {
   AnchorFlag,
@@ -170,7 +172,7 @@ export interface RouteSpec {
   readonly fittings?: RouteFittingsSpec;
   /**
    * Gravity drains and vents: the fall of level legs (`{ rise: units.in(0.25), per: units.ft(1) }` is 1/4 in per foot).
-   * Absent: a drain takes the usual slope for the size (1/4 in. per ft up to 3 in., 1/8 above, or the adopted minimum when steeper); a vent stays level, and so does
+   * Absent: a drain takes the usual slope for the size (1/4 in. per ft up to 3 in., 1/8 above, or the adopted minimum when steeper; sanitary and indirect waste of 8 in. and larger may be given 1/16 under the IPC); a vent stays level, and so does
    * a site drain (`civil.storm`, `civil.sanitary`) or another add-on's own gravity pipe.
    * Given one, they fall as a drain does: into the trunk for a branch, else as `flow` says (a vent: IPC 905.2).
    * Refused on water, gas, duct and conduit, which run as drawn, and on a pumped run.
@@ -1835,6 +1837,23 @@ export const routes = {
       ...(changes.weight !== undefined ? { weight: changes.weight } : {}),
       ...(changes.lineCode !== undefined ? { lineCode: changes.lineCode } : {}),
     });
+  },
+
+  /**
+   * Prints a line code of its own on chosen runs, such as `"CD"` on a
+   * condensate leg drawn on a sanitary system. Only the label changes: the
+   * runs stay on their system, with its slope, sizing and connections, and the
+   * rest of the system prints as before. `null` goes back to the system's
+   * code. Draw condensate on a condensate system where you can: it prints CD by
+   * itself.
+   */
+  setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[] {
+    return setLineCode(ctx, spec);
+  },
+
+  /** What a straight piece prints, whether that is its own code, and the system it is on. */
+  lineCode(ctx: ScriptContext, segmentId: string): LineCodeReadout {
+    return readLineCode(ctx, segmentId);
   },
 };
 
