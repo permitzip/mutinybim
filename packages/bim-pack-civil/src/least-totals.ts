@@ -1,5 +1,5 @@
 import type { Slab } from "@permitzip/bim-kernel";
-import { highestOf, lowestOf, PAD_SHARE, type Reached, type SlabLink } from "./building-floors";
+import { highestOf, lowestOf, oncePer, PAD_SHARE, type Reached, type SlabLink } from "./building-floors";
 
 // The least area a building can have while damaged records hide which of its slabs are floors, pads or roof decks.
 
@@ -95,7 +95,8 @@ export interface Sorting {
  * The least total, over every choice of the slabs that may be in use. That choice sorts the others as main does: what is over a
  * slab in use is a roof deck, and what it serves is a pad. Parts that don't depend on each other are tried apart.
  */
-export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomOf, now, before, leastOf, lostSqFt, totalOf, rounded, keyOf, roundingSqFt }: Sorting): number {
+export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes, roomOf, now, before, leastOf, lostSqFt, totalOf, rounded, keyOf, roundingSqFt }: Sorting): number {
+  const sizesOf = oncePer(sizes);
   const isSettled = ({ isUncovered, mayBeUsed, roof, pad }: SlabLink): boolean => !isUncovered && !mayBeUsed && !roof.may && !(roof.isOpen && roof.needs.length > 0) && pad.hosts.length === 0 && [...roof.needs, ...pad.needs].every(isUsed);
   const open = links.filter((link) => !isSettled(link));
   if (open.length === 0) return before;

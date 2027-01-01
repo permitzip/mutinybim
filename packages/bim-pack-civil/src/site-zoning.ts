@@ -8,6 +8,7 @@ import {
   segmentWithinOutline,
   siteLevelOf,
   polygonBounds,
+  recordSlots,
   type BimElement,
   type ModelState,
   type PartInstance,
@@ -18,7 +19,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
+import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -284,16 +285,6 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
   for (const p of polyA) if (pointInPolygon(p, polyB)) return true;
   for (const p of polyB) if (pointInPolygon(p, polyA)) return true;
   return false;
-}
-
-/** The same test, with its answer for each outline remembered: with a damaged record it is asked again for every repair. */
-function remembered(test: (outline: readonly Vec2[]) => boolean): (outline: readonly Vec2[]) => boolean {
-  const known = new Map<readonly Vec2[], boolean>();
-  return (outline) => {
-    const answer = known.get(outline) ?? test(outline);
-    known.set(outline, answer);
-    return answer;
-  };
 }
 
 /** The same 1 mm boundary allowance as pointInPolygon, over every edge including notches. */
@@ -728,7 +719,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     return Math.max(leastRooms()[sum], addedSqFt > 0 ? roomsApart()[sum] + addedSqFt - LOWER : 0);
   };
   /** A slab's area as a pad, and as a floor: a tiny one isn't counted then. */
-  const areasOf = (slab: Slab): { readonly pad: number; readonly floor: number } => { const pad = measuredAreaSqFt(slab.outline) ?? 0; return { pad, floor: pad > MIN_FLOOR_SQFT ? pad : 0 }; };
+  const areasOf = oncePer((slab: Slab): { readonly pad: number; readonly floor: number } => { const pad = measuredAreaSqFt(slab.outline) ?? 0; return { pad, floor: pad > MIN_FLOOR_SQFT ? pad : 0 }; });
   // Only slabs that were measured above: a damaged one may have no outline at all.
   const slabs = links.length > 0 ? elementsOfKind(model.elements, "slab").filter((slab) => counted.has(slab) || countedPads.has(slab) || linkOf.has(slab)) : [];
   /** A sum of floors or pads, added in the same order as above so that it rounds the same. Without that, a little lower. */
@@ -776,15 +767,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const byRooms = links.length > 0 && groundSlabSqFt > 0 && !isGroundLost ? soundRooms().outlines.reduce((sum, outline) => sum + timesFor(outline), 0) : 0;
     /** What shows that a slab is a floor on the ground, where that matters. It is too little to change how many break it. */
     const here = byRooms > 0 ? 2 ** -20 : 0;
-    const sizes = new Map<Slab, { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes }>();
-    const sizesOf = (slab: Slab): { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes } => {
-      const known = sizes.get(slab);
-      if (known) return known;
+    const sizesOf = oncePer((slab: Slab): { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes } => {
       const one: Sizes = isGroundFloor(slab) && areasOf(slab).floor > 0 ? [timesFor(slab.outline), here] : [0, 0];
-      const found: ReturnType<typeof sizesOf> = { now: counted.has(slab) ? one : [0, 0], asFloor: one, asPad: [0, 0] };
-      sizes.set(slab, found);
-      return found;
-    };
+      return { now: counted.has(slab) ? one : [0, 0], asFloor: one, asPad: [0, 0] };
+    });
     const now = [...counted].reduce<Sizes>(([broken, ground], slab) => [broken + sizesOf(slab).now[0], ground + sizesOf(slab).now[1]], [0, 0]);
     // Only the slabs that break it count, and the others on the ground if rooms can replace them. Of the rest, only whether they are in use.
     const breaking = links.filter(({ slab }) => sizesOf(slab).asFloor[0] + sizesOf(slab).asFloor[1] > 0), near = new Set(breaking), needed = new Set(breaking.flatMap(({ roof, pad, usedWith }) => [...roof.needs, ...pad.needs, ...usedWith]));
@@ -1305,7 +1291,7 @@ export function evaluateSiteStatistics(
     const sbOut = zoneOutlineOf(sb);
     if (!sbOut) continue;
     if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
-    const isOutside = remembered((outline) => reachesOutside(outline, sbOut));
+    const isOutside = oncePer((outline: readonly Vec2[]) => reachesOutside(outline, sbOut));
     envelopes.push(isOutside);
     for (const fp of building.groundFootprints) {
       if (isOutside(fp.outline)) {
@@ -1327,7 +1313,7 @@ export function evaluateSiteStatistics(
     const ezOut = zoneOutlineOf(ez);
     const areaSqFt = ezOut ? outlineAreaMm2(ezOut) / SQMM_PER_SQFT : 0;
     const easementType = strVal(ez.values, SITE_LAYOUT_PARAM.easementType) ?? "public_utility";
-    const conflicts: string[] = [], isCrossedBy = remembered((outline) => ezOut !== null && polygonsOverlap(outline, ezOut));
+    const conflicts: string[] = [], isCrossedBy = oncePer((outline: readonly Vec2[]) => ezOut !== null && polygonsOverlap(outline, ezOut));
     if (ezOut && easementType !== "temporary_construction") {
       for (const fp of building.groundFootprints) {
         if (isCrossedBy(fp.outline)) {
@@ -1720,15 +1706,20 @@ export const SITE_STATISTICS_CALC = defineCalc({
 
 // ── Registered LINT_RULE_POINT: Zoning, Setbacks, Easements & Parking/ADA ────
 
-const SITE_STATS_CACHE = new WeakMap<ModelState["elements"], SiteStatisticsResult>();
-
-function cachedSiteStats(model: ModelState): SiteStatisticsResult {
-  const hit = SITE_STATS_CACHE.get(model.elements);
-  if (hit) return hit;
-  const computed = evaluateSiteStatistics(model);
-  SITE_STATS_CACHE.set(model.elements, computed);
-  return computed;
+/** What `work` gives for a model, worked out once for each revision. A draft still being written is never remembered. */
+function oncePerRevision<T>(work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
+  const known = new WeakMap<ModelState["elements"], { readonly value: T }>();
+  return (model) => {
+    const held = known.get(model.elements) ?? { value: work(model) };
+    if (recordSlots(model.elements)) known.set(model.elements, held);
+    return held.value;
+  };
 }
+
+/** With the limits stored in the model. A check or a schedule asks for them for every zone. */
+export const cachedSiteStats = oncePerRevision((model) => evaluateSiteStatistics(model));
+/** A check asks for it for every vehicle path. */
+export const cachedBuildingGeometry = oncePerRevision((model) => discoverBuildingGeometry(model));
 
 /** What the site statistics read: also what can be over a slab, and the types and materials that decide whether it is. */
 export const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "space", "level", "part", "ceiling", "component", "space_separator", "element_type", "part_type", "service_catalog"] as const;

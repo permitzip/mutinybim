@@ -211,6 +211,16 @@ function withSquareCorner(corners: readonly unknown[], at: number): readonly Vec
 /** True when all of what is left is on one side of the line between the lost corner's neighbours, so a corner far out on that side would go round it. */
 const isBite = (sound: readonly Vec2[], deep: (p: Vec2) => number): boolean => sound.every((p) => deep(p) > -1);
 
+/** What `work` gives for each record or outline, worked out once: with a damaged record it is asked again for every repair. */
+export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T {
+  const known = new Map<K, { readonly value: T }>();
+  return (key) => {
+    const held = known.get(key) ?? { value: work(key) };
+    known.set(key, held);
+    return held.value;
+  };
+}
+
 /** What `read` gives for a stored outline, worked out once: every slab near a damaged outline asks the same of it. Anything but a list is read as an empty one. */
 function oncePerOutline<T>(read: (stored: readonly Vec2[]) => T): (stored: unknown) => T {
   const known = new WeakMap<readonly Vec2[], { readonly value: T }>();

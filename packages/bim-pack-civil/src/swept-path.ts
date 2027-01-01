@@ -27,7 +27,7 @@ import { CIVIL_PACK_ID } from "./ids";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
 import { planBounds, solidsUnderVehicle, SWEPT_PATH_FLUSH_MM, SWEPT_PATH_OVERHEAD_MM, type ModelSolid, type SolidsModel, type SweptSolidCounts, type VehicleRect } from "./swept-path-solids";
 import {
-  discoverBuildingGeometry,
+  cachedBuildingGeometry,
   isZoneOfCivilClass,
   pointInPolygon,
   polygonsOverlap,
@@ -628,7 +628,7 @@ export function solveVehicleSweptPath(
     };
 
     // 1. Building footprints
-    const bldg = discoverBuildingGeometry(options.model);
+    const bldg = cachedBuildingGeometry(options.model);
     for (const fp of bldg.groundFootprints) {
       if (ignore.has(fp.elementId) || seenObstacles.has(fp.elementId) || !nearPath(fp.outline)) continue;
       buildingFootprints++;

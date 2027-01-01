@@ -2340,6 +2340,33 @@ it("counts an upper floor as before when a room or a wall on it reaches impossib
   expect(totalWith({ w: { ...w, end: { x: 1.5e308, y: 1.5e308 } } })).toBe(430.6);
 });
 
+/** Fourteen houses with a patio each, no two the same size, and 80 more slabs with a room. One room lost two corners. */
+function subdivision(easements: number): ModelState {
+  const at = (i: number, across: number, dx: number, dy: number, from: Pt): Pt => [from[0] + dx * (i % across), from[1] + dy * Math.floor(i / across)];
+  const model = build(...Array.from({ length: 14 }, (_, i) => {
+    const [x, y] = at(i, 7, 15_000, 16_000, [-52_000, -47_000]);
+    return [slab(`home${i}`, [x, y], [x + 9_000, y + 8_000]), slab(`patio${i}`, [x + 9_000, y + 1_000], [x + 10_500 + ((i * 941) % 1_297), y + 2_620 + ((i * 307) % 643)])];
+  }).flat(), ...Array.from({ length: 80 }, (_, i) => {
+    const [x, y] = at(i, 10, 10_000, 8_000, [-52_000, -12_000]);
+    return [slab(`aux${i}`, [x, y], [x + 7_500, y + 5_500]), room(`rm${i}`, [x + 250, y + 250], [x + 7_200, y + 5_200])];
+  }).flat(), ...Array.from({ length: easements }, (_, i) => {
+    const [x, y] = at(i, 8, 14_000, 15_000, [-56_000, -52_000]);
+    return zone(`ease${i}`, SITE_LAYOUT_CLASS.easement, [x, y], [x + 1_200, y + 14_000]);
+  }), room("lost", [-50_000, -45_000], [-47_000, -42_000]));
+  return { ...model, elements: Object.assign({ ...model.elements }, { lost: { ...model.elements["lost"], outline: [{ x: -50_000, y: -45_000 }, { x: -47_000, y: -45_000 }, {}, {}] } }) };
+}
+/** Each row or path asks for the same site totals. They take a while to work out with a damaged record, and that has to happen once. */
+it("works the site totals out once for an easement schedule and for all vehicle paths", () => {
+  const model = subdivision(56), timed = <T,>(read: () => T): T => { const start = performance.now(), found = read(); expect(performance.now() - start).toBeLessThan(10_000); return found; };
+  const column = SITE_EASEMENT_SCHEDULE.columns.find((c) => "path" in c && c.path === "civil.easement_status");
+  const states = timed(() => withPackSet(SET, () => openEasements(model).rows().values.get(column?.id ?? "")?.values ?? []));
+  expect(states).toHaveLength(56);
+  for (const state of ["CLEAR", "CHECK SCOPE", "CONFLICT (1)"]) expect(states).toContain(state);
+  const driven = drawRoute(model, [-58_000, -45_000], [58_000, -45_000]), drive = driven.elements["drive"];
+  const paths = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`drive${i}`, { ...drive, id: `drive${i}` }]));
+  expect(timed(() => routeFindings({ ...driven, elements: Object.assign({ ...driven.elements }, paths) }))).toHaveLength(41);
+}, 120_000);
+
 it("counts two easements that were stored with one id", () => {
   const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
   const printed = (model: ModelState) => JSON.stringify(withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })));
