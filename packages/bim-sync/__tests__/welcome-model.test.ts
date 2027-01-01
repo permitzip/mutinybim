@@ -1,6 +1,7 @@
 /** @jest-environment node */
-import { asElementId, asRevision, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, DEFAULT_SETTINGS, freezeElements, type ModelState } from "@permitzip/bim-kernel";
 import { SyncClient, type WelcomeMessage } from "../src";
+import { reuseWelcomeModel } from "../src/welcome-model";
 
 const actor = { id: "reader", name: "Reader", kind: "human" } as const;
 const level = (id: string) => ({
@@ -100,5 +101,45 @@ test("replay a pending prediction on the new confirmed head and resend it once",
     expect(client.view()?.elements.b).toBeUndefined();
     expect(client.pendingCount()).toBe(1);
     expect(send.mock.calls.filter(([raw]) => raw.includes('"type":"command"'))).toHaveLength(1);
+  } finally { client.dispose(); }
+});
+
+test("other settings at the same revision come with a new elements object, as a live change does", () => {
+  // Indexes kept per elements object, such as the barrier check's, also read the settings.
+  const { client, join } = page();
+  try {
+    const first = join();
+    const metric = join({ ...model, settings: { ...DEFAULT_SETTINGS, unitSystem: "metric" } });
+    expect(metric.elements.a).toBe(first.elements.a);
+    expect(metric.elements).not.toBe(first.elements);
+  } finally { client.dispose(); }
+});
+
+const nested = (depth: number) => "[".repeat(depth) + "]".repeat(depth);
+test.each([
+  ["a last field only the new copy has", "1", '1,"note":"new"', false],
+  ["a list and an object", "[]", "{}", false],
+  ["a missing field and null", "1", '1,"note":null', false],
+  ["data too deep to compare", nested(100), nested(100), false],
+  ["ordinary nested data", nested(40), nested(40), true],
+])("compare %s", (_what, held, incoming, same) => {
+  const copy = (value: string): ModelState => ({ ...model, elements: JSON.parse(`{"a":{"id":"a","value":${value}}}`) });
+  const before = copy(held), fresh = copy(incoming), wire = JSON.stringify(fresh);
+  const after = reuseWelcomeModel(before, fresh);
+  expect(after === before).toBe(same);
+  expect(JSON.stringify(after)).toBe(wire);
+});
+
+test("a model handed over in this process is never written to", () => {
+  const { client } = page();
+  const owned = () => ({ ...model, elements: freezeElements({ a: { ...a }, b: { ...b } }) });
+  try {
+    client.opened();
+    client.receiveWelcome({ type: "welcome", model: owned() });
+    client.closed();
+    client.opened();
+    const second = owned();
+    client.receiveWelcome({ type: "welcome", model: second });
+    expect(client.confirmedModel()!.elements).toBe(second.elements);
   } finally { client.dispose(); }
 });

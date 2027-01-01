@@ -35,7 +35,6 @@ export function reuseWelcomeModel(held: ModelState, fresh: ModelState): ModelSta
     else unchanged = false;
     if (unchanged && before?.[i++] !== id) unchanged = false;
   }
-  if (!unchanged) return fresh;
-  const shared = { ...fresh, elements: held.elements };
-  return equal(held, shared) ? held : shared;
+  // All or nothing: indexes kept per `elements` object also read settings and connections.
+  return unchanged && equal(held, { ...fresh, elements: held.elements }) ? held : fresh;
 }
