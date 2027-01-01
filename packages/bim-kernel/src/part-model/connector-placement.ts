@@ -67,6 +67,51 @@ function depthInside(p: readonly number[], b: PlacementBox): number | null {
   return depth;
 }
 
+/** Whether a line from `p` along `d` passes through a solid piece's box further on. */
+function ahead(p: readonly number[], d: readonly number[], b: PlacementBox): boolean {
+  let from = SLACK_MM;
+  let to = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const at = p[i] ?? 0;
+    const step = d[i] ?? 0;
+    const lo = (b.min[i] ?? 0) + SLACK_MM;
+    const hi = (b.max[i] ?? 0) - SLACK_MM;
+    if (Math.abs(step) < 1e-6) {
+      // A line running along a face still runs along the body, so the face counts.
+      if (at < (b.min[i] ?? 0) - SLACK_MM || at > (b.max[i] ?? 0) + SLACK_MM) return false;
+      continue;
+    }
+    const a = (lo - at) / step;
+    const z = (hi - at) / step;
+    from = Math.max(from, Math.min(a, z));
+    to = Math.min(to, Math.max(a, z));
+  }
+  return to > from;
+}
+
+/**
+ * On a piece, with no piece ahead of it: a port on a nozzle or extension, whatever the rest of the part's overall box
+ * reaches to. False without the pieces, where only the overall box is known.
+ */
+function opensIntoClearSpace(c: PlacedConnectorFrame, pieces: readonly PlacementBox[]): boolean {
+  return pieces.some((b) => distanceTo(c.position, b) <= SLACK_MM) && !pieces.some((b) => ahead(c.position, c.direction, b));
+}
+
+/**
+ * How far an opening raised above the part's body stands from the nearest shape, when nothing holds it; 0 otherwise. The
+ * body is the largest piece. Beside or below its top, the open space inside the overall box still counts as the part.
+ * Only for a script's own part: a library or maker's part may place a port on a rough-in it doesn't draw.
+ */
+function unheldAbove(c: ResolvedConnector, pieces: readonly PlacementBox[]): number {
+  const reach = openingReach(c);
+  if (reach === null || !OPENING_DOMAINS.has(c.domain) || pieces.length === 0) return 0;
+  const volume = (b: PlacementBox) => [0, 1, 2].reduce((v, i) => v * Math.max(0, (b.max[i] ?? 0) - (b.min[i] ?? 0)), 1);
+  const body = pieces.reduce((a, b) => (volume(b) > volume(a) ? b : a));
+  if ((c.position[2] ?? 0) <= (body.max[2] ?? 0) + reach + SLACK_MM) return 0;
+  const gap = Math.min(...pieces.map((b) => distanceTo(c.position, b)));
+  return gap > reach + SLACK_MM ? gap : 0;
+}
+
 /**
  * Warnings for one size. `box` is the part's overall box; `pieces` its solid
  * pieces (leave out to check against the overall box only).
@@ -119,7 +164,7 @@ export function connectorPlacementWarnings(size: string, box: PlacementBox, conn
       reach = Math.min(reach, d > 0 ? (hi - v) / d : (lo - v) / d);
       depth += Math.abs(d) * (hi - lo);
     });
-    if (reach > depth / 2) out.push(`${size}: ${c.label} faces into the part (${inch(reach)} in of body ahead of it), so a run would go through it; put it on a face, pointing out.`);
+    if (reach > depth / 2 && !opensIntoClearSpace(c, pieces)) out.push(`${size}: ${c.label} faces into the part (${inch(reach)} in of body ahead of it), so a run would go through it; put it on a face, pointing out.`);
   }
   return out;
 }
@@ -350,6 +395,8 @@ function sizeWarnings(definition: PartTypeDefinition): string[] {
   let faces: ReturnType<typeof facesOf> | undefined;
   return resolveConnectors(definition, {}).flatMap(c => {
     const warnings = connectorPlacementWarnings(definition.typeName, box, [c], pieces);
+    const raised = warnings.length || !solid.known || definition.source.kind !== "script" ? 0 : unheldAbove(c, pieces);
+    if (raised) return [`${definition.typeName}: ${c.label} is above the part's body and ${inch(raised)} in from the nearest shape; draw the extension or nozzle it stands on.`];
     if (!warnings.length) {
       if (faces === undefined) faces = facesOf(definition, {}, solid);
       const wrong = faces && directionProblem(c, pieces, faces.mesh);
@@ -375,11 +422,11 @@ function sizeWarnings(definition: PartTypeDefinition): string[] {
  * How far a connector stands outside the part altogether; 0 on or inside it, null when nobody can say. The open space
  * between a part's pieces counts as the part: a basin's supply is often set beside the shape drawn for it.
  */
-function outsideBody(c: ResolvedConnector, { pieces, box, known }: ReturnType<typeof solidPieces>): number | null {
+function outsideBody(c: ResolvedConnector, { pieces, box, known }: ReturnType<typeof solidPieces>, authored: boolean): number | null {
   const only = pieces.length === 1 ? pieces[0] : undefined;
   // A part with nothing drawn has no body to be outside of.
   if (!known || pieces.length === 0 || ![...box.min, ...box.max].every(Number.isFinite)) return null;
-  return distanceTo(c.position, only ?? box);
+  return Math.max(distanceTo(c.position, only ?? box), authored ? unheldAbove(c, pieces) : 0);
 }
 
 /** Connector placement warnings for every size of a part definition, checked against each size's solid pieces. */
@@ -414,7 +461,7 @@ export function placedConnectorProblems(def: PartTypeDefinition, values: PartVal
     const solid = connectors.length ? solidPieces(def, values) : null;
     const faces = solid && facesOf(def, values, solid);
     found = !solid ? [] : connectors.flatMap((c) => {
-      const off = outsideBody(c, solid) ?? 0;
+      const off = outsideBody(c, solid, def.source.kind === "script") ?? 0;
       const message = off > SLACK_MM
         ? `is ${units === "metric" ? lengthText(off, units) : inch(off) + " in"} outside the part's own body; put it on a face, or draw the stub it stands on`
         : faces && directionProblem(c, solid.pieces, faces.mesh);
@@ -436,7 +483,7 @@ export function placedConnectorProblems(def: PartTypeDefinition, values: PartVal
 export function connectorOffBodyReason(def: PartTypeDefinition, values: PartValues, connectorId: string, units: UnitSystem): string | null {
   const c = resolveConnectors(def, values, connectorId)[0];
   const reach = c && openingReach(c);
-  const off = c && reach ? outsideBody(c, solidPieces(def, values)) : null;
+  const off = c && reach ? outsideBody(c, solidPieces(def, values), def.source.kind === "script") : null;
   if (!c || !reach || off === null || off <= reach + SLACK_MM) return null;
   return `is ${lengthText(off, units)} off the part's own body, so a run joined there would end in the air. In ${def.typeName}, move ${c.label} onto a face, pointing out, or draw the stub it stands on, then route again`;
 }
