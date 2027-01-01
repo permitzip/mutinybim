@@ -100,7 +100,16 @@ export const woodTrussAnalysisInputSchema = z.strictObject({
   v.load_sets.forEach((set, n) => set.loads.forEach((l, k) => {
     if ("on" in l ? !targets.has(l.on) : !joints.has(l.joint)) bad(["load_sets", n, "loads", k], `${"on" in l ? l.on : l.joint} isn't in the truss`);
   }));
-  v.plates.forEach((p, k) => { if (!v.members.find((m) => m.id === p.member)?.joints.includes(p.joint)) bad(["plates", k], `${p.member} doesn't reach ${p.joint}`); });
+  const scheduled = new Set<string>();
+  v.plates.forEach((p, k) => {
+    if (!v.members.find((m) => m.id === p.member)?.joints.includes(p.joint)) bad(["plates", k], `${p.member} doesn't reach ${p.joint}`);
+    const key = JSON.stringify([p.joint, p.member]);
+    if (scheduled.has(key)) bad(["plates", k], `State one plate capacity for ${p.member} at ${p.joint}`);
+    scheduled.add(key);
+  });
+  v.deflection?.forEach((d, k) => {
+    if (new Set(d.cases).size !== d.cases.length) bad(["deflection", k, "cases"], "Count each deflection load case once");
+  });
 });
 export type WoodTrussAnalysisInput = z.input<typeof woodTrussAnalysisInputSchema>;
 export type WoodTrussAnalysisParsed = z.output<typeof woodTrussAnalysisInputSchema>;
@@ -173,9 +182,13 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
     if (top) checks.push({ ...top, key: m.id });
     open.push(...o.open);
     members.push(o.forces);
-    const rows = held && held !== "braced_by_sheathing" ? Math.ceil(longest / held.unbraced_length_in - 1e-6) - 1 : 0;
+    // Each joint is assumed restrained. The longest panel governs the member check,
+    // but every panel that needs intermediate restraint contributes rows.
+    const rows = held && held !== "braced_by_sheathing"
+      ? list.reduce((sum, p) => sum + Math.max(0, Math.ceil(lengthOf(p.bar) / held.unbraced_length_in - 1e-6) - 1), 0)
+      : 0;
     if (held && held !== "braced_by_sheathing" && rows > 0 && o.forces.compressionLb > 1)
-      restraints.push({ member: m.id, lengthIn: longest, unbracedIn: held.unbraced_length_in, rows, compressionLb: o.forces.compressionLb, forceLb: i.lateral_brace ? (i.lateral_brace.percent / 100) * o.forces.compressionLb : null });
+      restraints.push({ member: m.id, lengthIn: o.forces.lengthIn, unbracedIn: held.unbraced_length_in, rows, compressionLb: o.forces.compressionLb, forceLb: i.lateral_brace ? (i.lateral_brace.percent / 100) * o.forces.compressionLb : null });
   }
 
   const every = (of: (r: FrameResponse) => number): number[] => models.flatMap((by) => combos.map((c) => combine(c.factors, Object.fromEntries([...by].map(([k, r]) => [k, of(r)])))));
@@ -231,6 +244,7 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
   for (const s of supports) if (s.upLb > 1) notes.push(`${n0(s.upLb)} lb lifts at ${s.joint}: the tie there is designed separately.`);
   if (i.supports.filter((s) => s.kind === "pin").length > 1) notes.push("More than one support is a pin, so the supports push against each other. Both have to be able to hold that.");
   notes.push("The loads are the ones stated. Unbalanced snow, a load on one panel at a time and handling loads count only where a load set has them.");
+  if (restraints.length) notes.push("The rows are additional restraints between joints. Check that every joint is held sideways.");
   for (const r of restraints) notes.push(`${r.member} is counted on as held sideways every ${n0(r.unbracedIn)} in.: ${r.rows} row${r.rows === 1 ? "" : "s"} of bracing in its ${n0(r.lengthIn)} in. ${r.forceLb === null ? "State lateral_brace for the force on each." : `Each row takes ${n0(r.forceLb)} lb (${n2(i.lateral_brace?.percent ?? 0)}% of ${n0(r.compressionLb)} lb).`} The bracing, and where it hands that force on, is designed apart.`);
   if (i.deflection) {
     const stands = i.supports.map((s) => jointAt.get(s.joint)?.x_in ?? 0).sort((a, b) => a - b);
@@ -238,8 +252,11 @@ export function woodTrussAnalysis(i: WoodTrussAnalysisParsed): Worked<WoodTrussA
     i.deflection.forEach((d, k) => {
       const missing = d.cases.filter((c) => !sets.some((s) => s.by.has(c)));
       if (missing.length) { open.push(`Deflection under ${d.cases.join(" + ")}: no load set has ${missing.join(", ")}.`); return; }
+      const together = sets.filter((s) => d.cases.every((c) => s.by.has(c)));
+      if (!together.length) { open.push(`Deflection under ${d.cases.join(" + ")}: no load set has all those cases together.`); return; }
       let top: { u: number; sag: number; limit: number; joint: string; set: string } | null = null;
-      for (const s of sets) for (const j of i.joints) {
+      for (const s of together) for (const j of i.joints) {
+        if (supported.has(j.id)) continue;
         const right = stands.findIndex((x) => x >= j.x_in - 1e-6);
         const span = (stands[Math.max(1, right)] ?? 0) - (stands[Math.max(1, right) - 1] ?? 0);
         if (right < 0 || j.x_in < (stands[0] ?? 0) - 1e-6 || !(span > 0)) continue;
