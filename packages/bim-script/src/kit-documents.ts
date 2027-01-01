@@ -566,7 +566,7 @@ import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextS
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
-import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
+import { onBaselineAndWorking, onCompleteWorking, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
 import { compareOptions, DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type CompareOptionsSpec, type DesignOptionComparison, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { readDesignOptions } from "@permitzip/bim-pack-thermal";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
@@ -11361,8 +11361,8 @@ export const documents = {
    * each affected viewport, schedule, or sheet note.
    */
   impactedSheets(ctx: ScriptContext, elementIds?: readonly string[]): readonly ImpactedSheet[] {
-    return onWorking(ctx, "documents.impactedSheets", (afterModel) => {
-      const beforeModel = onUneditedInput(ctx, "documents.impactedSheets", (m) => m) ?? afterModel;
+    // The authorized baseline survives staged edits. The unedited-input fast path does not.
+    return onBaselineAndWorking(ctx, "documents.impactedSheets", (beforeModel, afterModel) => {
       if (elementIds && elementIds.length > 0) {
         const synthetic = {
           added: [],

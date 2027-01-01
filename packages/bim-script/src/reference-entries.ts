@@ -8843,10 +8843,10 @@ export default defineScript({
   },
   {
     name: "documents.impactedSheets",
-    summary: "Lists every drawing sheet impacted by the script's staged edits (or a specific list of element ids), with paper-space highlight boxes (mm) for affected viewports, schedules, and sheet notes.",
+    summary: "Compare the authorized model at the start of the script with the staged edits. Lists new, changed and removed sheets with reasons and paper-space highlight boxes (mm) for affected viewports, schedules and sheet notes. Pass element ids to check those records as modified instead. Use reads: { all: true } to cover the entire drawing set.",
     signature: "impactedSheets(ctx: ScriptContext, elementIds?: readonly string[]): readonly { readonly sheetId: string; readonly number: string; readonly name: string; readonly discipline: string; readonly changedElementIds: readonly string[]; readonly reasons: readonly string[]; readonly highlights: readonly { readonly elementId: string; readonly status: \"added\" | \"modified\" | \"removed\"; readonly label: string; readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number }; readonly viewportId?: string }[] }[]",
-    example: layout(`    const sheets = documents.impactedSheets(ctx, ["dc-crah-1"]);\n    ctx.report("Impacted sheets", sheets.map((s) => s.number));`, '{ kinds: ["sheet", "viewport", "part"] }'),
-    topics: ["sheets", "impact", "diff", "redline", "review", "viewport", "schedule"],
+    example: layout(`    const id = documents.sheet(ctx, { number: "G-062", name: "Layout review" });\n    const sheets = documents.impactedSheets(ctx);\n    ctx.report("New sheet", sheets.find((s) => s.sheetId === id)?.reasons);`, '{ all: true }'),
+    topics: ["sheets", "impact", "diff", "redline", "review", "viewport", "schedule", "changed sheets", "staged changes", "new sheets", "affected drawings"],
   },
   {
     name: "documents.codeReferences",
