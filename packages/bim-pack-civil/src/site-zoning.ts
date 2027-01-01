@@ -365,6 +365,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly measuredSlabsWithinParcel: boolean;
   /** A damaged slab may turn a counted floor into a roof deck, so the measured area can be larger than the building's. */
   readonly floorsInDoubt: boolean;
+  /** The same, for a slab on the ground level, which the footprint counts too. */
+  readonly footprintInDoubt: boolean;
   readonly groundFootprints: readonly BuildingFootprintSummary[];
   readonly buildingFootprintSqFt: number;
   readonly totalGfaSqFt: number;
@@ -376,7 +378,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const groundLevel = groundLevelOf(model.elements);
   const groundLevelId = groundLevel?.id;
 
-  const { floors, pads, possibleLowerSlabs } = buildingSlabs(model);
+  const { floors, pads, possibleRoofs = [] } = buildingSlabs(model);
   const isOnGround = (slab: Slab): boolean => {
     const slabLevel = slab.partition?.level;
     return !groundLevel || !slabLevel || slabLevel === groundLevelId || slabLevel.toLowerCase() === groundLevel.name.toLowerCase();
@@ -387,6 +389,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const unmeasured: UnmeasuredOutline[] = [];
   let groundSlabSqFt = 0;
   let allSlabSqFt = 0;
+  const counted = new Set<Slab>();
   // Scope the same contributors that supply GFA without a second model scan.
   let floorsWithinParcel = !!parcel;
   let footprintWithinParcel = !!parcel;
@@ -409,6 +412,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     }
     if (areaSqFt <= 1) continue;
     allSlabSqFt += areaSqFt;
+    counted.add(slab);
     // A previous upper floor can invalidate the floor total while the ground
     // footprints still need checking. Clip each contributing slab at most once.
     if (parcel && (floorsWithinParcel || (isGroundSlab && footprintWithinParcel)) && !containsOutline(parcel, slab.outline)) {
@@ -543,12 +547,13 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const buildingFootprintSqFt = groundSlabSqFt > 0 ? groundSlabSqFt : roomGroundSqFt;
   const totalGfaSqFt = allSlabSqFt > 0 ? allSlabSqFt : roomAllSqFt;
 
-  const floorsInDoubt = !!possibleLowerSlabs?.some((slab) => !inMassingStudy(model.elements, slab));
+  const doubtful = possibleRoofs.filter(({ slab, over }) => counted.has(slab) && over.some((o) => !inMassingStudy(model.elements, o)));
   return {
-    floorsWithinParcel: floorsWithinParcel && !missingFloor && !floorsInDoubt,
+    floorsWithinParcel: floorsWithinParcel && !missingFloor,
     footprintWithinParcel: footprintWithinParcel && !missingFootprint,
     measuredSlabsWithinParcel: groundSlabSqFt > 0 && floorsWithinParcel && footprintWithinParcel,
-    floorsInDoubt,
+    floorsInDoubt: doubtful.length > 0,
+    footprintInDoubt: doubtful.some(({ slab }) => isOnGround(slab)),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
@@ -669,6 +674,10 @@ export interface SiteStatisticsResult {
     readonly floorsWithinParcel: boolean;
     /** Missing floor geometry precludes a positive zoning determination on its quantities. */
     readonly incompleteFloorArea?: true;
+    /** The floor area may count a roof deck, so it can't show that a limit is broken. */
+    readonly floorsInDoubt?: true;
+    /** The building footprint may count one too. */
+    readonly footprintInDoubt?: true;
     readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
@@ -1048,21 +1057,21 @@ export function evaluateSiteStatistics(
   const coverageWithinParcel = building.footprintWithinParcel && building.floorsWithinParcel && pavingWithinParcel;
   const openSpaceAreaConflict = openSpaceOutsideParcel || (dedicatedOpenSpaceSqFt > 0
     ? dedicatedOpenSpaceSqFt > parcelAreaSqFt + 1e-6
-    : !coverageWithinParcel || imperviousExceedsParcel);
+    : !coverageWithinParcel || building.footprintInDoubt || imperviousExceedsParcel);
   // Quantities are model-wide. Selecting a boundary alone cannot assign off-site work to that parcel.
   // A sound, bounded subtotal can prove a violation even if another floor
   // was unreadable. It cannot prove compliance. Don't extend this to guessed
   // room areas or to an off-site or unmeasured parking/paving inventory.
-  // Nor to a subtotal that may count a roof deck as a floor. Loading spaces are counted, not measured, so they don't depend on it.
-  const measuredFloors = building.measuredSlabsWithinParcel && !building.floorsInDoubt;
-  const measuredCoverage = measuredFloors && pavingWithinParcel;
+  const measuredCoverage = building.measuredSlabsWithinParcel && pavingWithinParcel;
+  // A total that may count a roof deck as a floor proves nothing. Loading spaces are counted, not measured, so they don't need it.
+  const floorsKnown = !building.floorsInDoubt, footprintKnown = !building.footprintInDoubt;
   const scope = {
-    far: parcelMeasured && (building.floorsWithinParcel || (!passFar && stated.maxFar !== null && measuredFloors)),
-    impervious: parcelMeasured && !imperviousExceedsParcel && (coverageWithinParcel || (!passImpervious && stated.maxImperviousPct !== null && measuredCoverage)),
-    openSpace: parcelMeasured && (!openSpaceAreaConflict || (!passOpenSpace && stated.minOpenSpacePct !== null && measuredCoverage && !imperviousExceedsParcel && !openSpaceOutsideParcel && !dedicatedOpenSpaceSqFt)),
-    parking: parkingWithinParcel && (building.floorsWithinParcel || (!passParking && stated.parkingRatioPer1000Sf !== null && measuredFloors)),
+    far: parcelMeasured && floorsKnown && (building.floorsWithinParcel || (!passFar && stated.maxFar !== null && building.measuredSlabsWithinParcel)),
+    impervious: parcelMeasured && footprintKnown && !imperviousExceedsParcel && (coverageWithinParcel || (!passImpervious && stated.maxImperviousPct !== null && measuredCoverage)),
+    openSpace: parcelMeasured && (!openSpaceAreaConflict || (!passOpenSpace && stated.minOpenSpacePct !== null && footprintKnown && measuredCoverage && !imperviousExceedsParcel && !openSpaceOutsideParcel && !dedicatedOpenSpaceSqFt)),
+    parking: parkingWithinParcel && floorsKnown && (building.floorsWithinParcel || (!passParking && stated.parkingRatioPer1000Sf !== null && building.measuredSlabsWithinParcel)),
     accessible: parkingWithinParcel,
-    loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && building.measuredSlabsWithinParcel && pavingWithinParcel)),
+    loading: parcelMeasured && (coverageWithinParcel || (!passLoading && declared("requiredLoadingSpaces") !== null && measuredCoverage)),
   };
   // Name every other damaged slab too: a roof, an upper pad, one with too few corners. This comes after the figures, so it changes none.
   for (const slab of elementsOfKind(model.elements, "slab")) {
@@ -1083,6 +1092,8 @@ export function evaluateSiteStatistics(
       hasParcelArea: parcelAreaSqFt > 0,
       floorsWithinParcel: building.floorsWithinParcel,
       ...(floorAreaIsPartial({ unmeasured: [...unmeasured.values()] }) ? { incompleteFloorArea: true } : {}),
+      ...(building.floorsInDoubt ? { floorsInDoubt: true } : {}),
+      ...(building.footprintInDoubt ? { footprintInDoubt: true } : {}),
       coverageWithinParcel,
       parkingWithinParcel,
       // Check the sums before rounding or clamping. Where open space is inferred

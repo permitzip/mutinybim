@@ -58,6 +58,19 @@ describe("site summary blocks", () => {
     expect(block(s.blocks, "yield").rows[0]).toMatchObject({ state: "unverified", value: "Incomplete building geometry" });
   });
 
+  it("withholds the area failures when the floors may include a roof deck, and keeps setbacks and easements", () => {
+    const read = zoning();
+    const failing = { ...read, passFar: false, imperviousBreakdown: { ...read.imperviousBreakdown, passImpervious: false }, setbacks: { ...read.setbacks, passSetbacks: false }, passEasements: false };
+    const results = (more: object) => {
+      const s = siteSummary({ basis: BASIS, zoning: { ...failing, controlBasis: { ...read.controlBasis, incompleteFloorArea: true, ...more } } });
+      return Object.fromEntries(block(s.blocks, "zoning").rows.map((r) => [r.key, r.result]));
+    };
+    const kept = { setbacks: "does_not_meet", easements: "does_not_meet" };
+    expect(results({})).toMatchObject({ far: "does_not_meet", impervious: "does_not_meet", parking: "does_not_meet", ...kept });
+    expect(results({ floorsInDoubt: true })).toMatchObject({ far: null, impervious: "does_not_meet", parking: null, ...kept });
+    expect(results({ floorsInDoubt: true, footprintInDoubt: true })).toMatchObject({ far: null, impervious: null, parking: null, ...kept });
+  });
+
   it("keeps the gross area in yield without judging a parcel by offsite floors", () => {
     const read = zoning();
     const s = siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...read.controlBasis, floorsWithinParcel: false } } });

@@ -40,6 +40,10 @@ export interface SiteSummaryZoningRead {
     readonly parkingWithinParcel: boolean;
     readonly floorsWithinParcel: boolean;
     readonly incompleteFloorArea?: true;
+    /** The floor area may count a roof deck, so it can't show that a limit is broken. */
+    readonly floorsInDoubt?: true;
+    /** The building footprint may count one too. */
+    readonly footprintInDoubt?: true;
     readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
@@ -497,9 +501,11 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   ];
   if (basis.incompleteFloorArea) {
     // ADA reads the parking inventory independently. Keep violations that
-    // can already be established from the remaining measurements.
+    // can already be established from the remaining measurements, unless the
+    // measured floors may be too large. Open space has its own flag for that.
+    const doubtful = [...(basis.floorsInDoubt ? ["far", "parking"] : []), ...(basis.footprintInDoubt ? ["impervious"] : [])];
     for (const [index, row] of rows.entries()) {
-      if (row.key === "ada" || row.result === "does_not_meet") continue;
+      if (row.key === "ada" || (row.result === "does_not_meet" && !doubtful.includes(row.key))) continue;
       rows[index] = { ...row, result: null, value: "Incomplete building geometry", state: row.limit === null ? "not_set" : "unverified" };
     }
   }

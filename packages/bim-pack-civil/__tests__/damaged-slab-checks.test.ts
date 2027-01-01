@@ -457,8 +457,8 @@ it("still fails a limit on a lone upper floor with a space on it when the slab b
   const upper = (at: readonly [Pt, Pt]) => ({ type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline: box(...at) }] }) as Command;
   const lot = (at: readonly [Pt, Pt]) => damagedAs(smallLot(FLOOR, slab("upper", [0, 0], [10_000, 5_000], { levelId: "L2" }), upper(at)), "floor", "an empty list");
   expect(outcome(lot([[1_000, 1_000], [9_000, 4_000]]), false).found).toContain("FAR");
-  // Off the slab, the space doesn't show that anyone uses it.
-  expect(outcome(lot([[12_000, 0], [15_000, 3_000]]), false).found).toBe("totals, unread");
+  // Off the slab, the space doesn't show that anyone uses it. Nothing shows a use of the slab below either, so the upper one is still a floor.
+  expect(outcome(lot([[12_000, 0], [15_000, 3_000]]), false).found).toContain("FAR");
 });
 
 it("still fails a limit when nothing is in use at the height of a slab with no corners", () => {
@@ -470,6 +470,35 @@ it("still fails a limit when nothing is in use at the height of a slab with no c
 it("still reports missing loading spaces when a counted floor may be a roof", () => {
   const lot = smallLot(slab("sound", [12_000, 0], [16_000, 5_000]), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }));
   expect(outcome(damagedAs(lot, "floor", "an empty list"), false).found).toBe("loading, totals, unread");
+});
+
+// Each lot breaks five limits with every slab whole, and the damage can't make a counted floor a roof.
+const LOW = slab("low", [0, 0], [5_000, 5_000]), ABOVE = slab("above", [0, 0], [10_000, 5_000], { levelId: "L2" });
+it.each<[string, () => ModelState]>([
+  ["a wall stands on the upper slab", () => damagedAs(smallLot(FLOOR, slab("above", [0, 0], [10_000, 5_000], { offsetMm: 4_000 }), wall("w", { x: 1_000, y: 2_000 }, { x: 9_000, y: 2_000 }, 3_000, 4_000)), "floor", "two corners")],
+  ["the room below isn't at the damaged slab's height", () => damagedAs(smallLot(slab("low", [0, 0], [5_000, 5_000], { offsetMm: -4_000 }), ABOVE, slab("wing", [12_000, 0], [22_000, 5_000]), room("rm", [13_000, 1_000], [21_000, 4_000])), "low", "one corner lost")],
+  ["only a slab too small to count may be a roof", () => damagedAs(smallLot(LOW, slab("wing", [12_000, 0], [22_000, 5_000]), slab("bit", [2_000, 1_000], [2_250, 1_250], { offsetMm: 4_000 })), "low", "one corner lost")],
+])("keeps what the floors break when %s", (_, make) => {
+  expect(outcome(make(), false).found).toMatch(/^FAR, .*parking, loading, unread$/);
+});
+
+it("keeps the footprint failures when only an upper slab may be a roof", () => {
+  const lot = smallLot(FLOOR, room("rm", [500, 500], [4_500, 4_500]), slab("low", [12_000, 0], [17_000, 5_000]), slab("above", [12_000, 0], [17_000, 5_000], { levelId: "L2" }));
+  expect(outcome(damagedAs(lot, "low", "an empty list"), false).found).toBe("impervious, open space, loading, totals, unread");
+});
+
+it.each(["one corner lost", "an empty list"] as const)("fails no limit for an upper slab when the slab below is in use and has %s", (how) => {
+  const sound = smallLot(LOW, ABOVE, room("rm", [500, 500], [4_500, 4_500]), slab("wing", [12_000, 0], [13_000, 1_000]));
+  const { lot: parcel } = sound.elements;
+  if (parcel?.kind !== "zone") throw new Error("Missing parcel");
+  const roomy: ModelState = { ...sound, elements: { ...sound.elements, lot: { ...parcel, values: { ...parcel.values, [SITE_LAYOUT_PARAM.maxFar]: 0.06 } } } };
+  expect(outcome(roomy, false).found).not.toContain("FAR");
+  expect(outcome(damagedAs(roomy, "low", how), false).found).not.toContain("FAR");
+});
+
+it("still reports missing loading spaces when a room gives the ground floor", () => {
+  const lot = smallLot(LOW, ABOVE, room("rm", [500, 500], [4_500, 4_500]));
+  expect(outcome(damagedAs(lot, "low", "two corners"), false).found).toBe("loading, totals, unread");
 });
 
 it("stops when the space that shows an upper floor has no outline, rather than pass a limit", () => {
