@@ -18,6 +18,14 @@ const invite = { action: "invite", email: "engineer@example.test", role: "view" 
 const cancel = { action: "cancelInvite", invitationId } as const;
 const answer = { action: "answerInvite", invitationId, answer: "accept" } as const;
 const permissionId = "40000000-1111-4000-8000-000000000003";
+const grantId = "40000000-1111-4000-8000-000000000005";
+const requestFork = { action: "requestFork", grantId, revision: 7 } as const;
+const reply = { requestId, revision: 7 };
+const decisions = [
+  { action: "approveForkRequest", ...reply },
+  { action: "declineForkRequest", ...reply },
+  { action: "cancelForkRequest", ...reply },
+] as const;
 const allowFork = { action: "allowFork", recipientId: "u-12", grantId: "g-34", revision: 7 } as const;
 const stopFork = { ...allowFork, action: "stopFork", permissionId } as const;
 const fork = { action: "fork", name: "Studio copy", requestId, revision: 7 } as const;
@@ -75,10 +83,19 @@ it("rejects ambiguous invitation requests and requires an explicit reply", async
   await expect(preview({ action: "answerInvite", invitationId })).rejects.toThrow(/accept or decline/);
 });
 
+it("prepares the account fork request inbox on new only, without allowing an account override", async () => {
+  const inbox = { action: "forkRequests" } as const;
+  expect(await preview(inbox)).toEqual({ ...await preview({}), report: report("new", inbox) });
+  await expect(preview({ ...inbox, modelId })).rejects.toThrow(/new/);
+  await expect(preview({ ...inbox, modelId: modelId + "~option" })).rejects.toThrow(/new/);
+  expect(modelAccessRequestSchema.safeParse({ ...inbox, owner: grantId }).success).toBe(false);
+});
+
 it("prepares Main-only fork requests without changing a model or reading account data", async () => {
   const status = await preview({});
   for (const request of [
-    { action: "forkStatus" }, allowFork, stopFork, fork, { ...fork, permissionId }, { ...allowFork, revision: 0 },
+    { action: "forkStatus" }, requestFork, { ...requestFork, grantId: "abcdef0123456789abcdef0123456789", revision: 0 },
+    ...decisions, allowFork, stopFork, fork, { ...fork, permissionId }, { ...allowFork, revision: 0 },
   ] as const) {
     expect(await preview({ modelId, ...request })).toEqual({ ...status, report: report(modelId, request) });
     await expect(preview(request)).rejects.toThrow(/Main/);
@@ -91,9 +108,15 @@ it("rejects incomplete or ambiguous fork requests", async () => {
     { action: "forkStatus", recipientId: "u-12" }, { ...allowFork, grantId: "" }, { ...allowFork, recipientId: "mail@example.test" },
     { ...allowFork, permissionId }, { ...stopFork, permissionId: undefined }, { ...stopFork, grantId: "a b" },
     { ...fork, permissionId: "unknown" }, { ...fork, requestId: "retry" }, { ...fork, name: " " },
+    { ...requestFork, grantId: undefined }, { ...requestFork, grantId: "bad id" },
+    { ...requestFork, recipientId: "other" }, { ...requestFork, requestId }, { ...requestFork, approved: true },
+    ...decisions.flatMap(decision => [
+      { ...decision, requestId: "not-a-request" }, { ...decision, requestId: undefined },
+      { ...decision, permissionId }, { ...decision, grantId }, { ...decision, role: "owner" },
+    ]),
     { ...fork, name: "a".repeat(121) }, { ...fork, owner: true },
   ]) expect(modelAccessRequestSchema.safeParse(request).success).toBe(false);
-  for (const request of [allowFork, stopFork, fork]) {
+  for (const request of [requestFork, ...decisions, allowFork, stopFork, fork]) {
     for (const revision of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, "7", undefined]) {
       expect(modelAccessRequestSchema.safeParse({ ...request, revision }).success).toBe(false);
     }
@@ -118,14 +141,19 @@ it("refuses partial sharing, unknown fields, invalid identifiers and mismatched 
 it("finds hosted model access in the first three hits and exposes a typed runnable example", () => {
   for (const query of ["create hosted model", "new model", "list organizations", "share with company",
     "remove company access", "grant edit access", "create sample project", "unshare model",
+    "request fork permission", "request a fork", "ask to fork", "request a copy", "pending fork requests", "fork request inbox", "my fork requests",
+    "approve fork request", "decline fork request", "cancel fork request",
     "fork shared model", "allow fork", "stop fork", "fork status",
     "invite by email", "sent invitations", "my invitations", "accept invitation", "decline invitation", "cancel invitation"]) {
     expect(searchReference(query, 3).map(h => h.name)).toContain("branches.modelAccess");
   }
-  for (const topic of ["branches.modelAccess", "model-access", "host.model-access"]) {
+  for (const topic of ["branches.modelAccess", "model-access", "host.model-access",
+    "forkRequests", "requestFork", "cancelForkRequest", "approveForkRequest", "declineForkRequest"]) {
     expect(referenceTopic(topic)).toMatchObject({ name: "branches.modelAccess" });
   }
   const source = kitExample("model-access")?.source;
   if (!source) throw new Error("Missing model-access");
+  expect(source).toContain("forkRequests");
+  for (const request of [requestFork, ...decisions]) expect(source).toContain(request.action);
   expect(typeCheck(new Map([["/kit/bim-script.d.ts", kitDeclarations()], ["/ex/model-access.ts", source]]))).toEqual([]);
 }, 120_000);
