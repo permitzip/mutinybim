@@ -1450,6 +1450,38 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(found(192.1)).not.toContain("FAR");
   });
 
+  const roomIn = (levelId: string, roomId: string, min: Pt, max: Pt): Command => ({ type: "add_architecture", levelId, walls: [], openings: [], casework: [], rooms: [{ roomId, number: roomId, name: roomId, outline: box(min, max) }] });
+  const suite = (roomId: string): Command => ({ type: "make_spaces_from_rooms", roomIds: [asElementId(roomId)] });
+
+  it("doesn't count a damaged room beside the space it lies in", () => {
+    // Without the deck, the 25 m2 space gives the footprint. The room inside it, 600 mm down, shows the pit in use and adds nothing.
+    const lot = smallLot(level("B", -1_500), slab("pit", [4_000, 0], [7_000, 3_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000]), spaceAt("L1", [5_500, 500], [10_500, 5_500]), room("rm", [6_000, 1_000], [10_000, 5_000]), suite("rm"));
+    const outline = box([6_000, 1_000], [10_000, 5_000]), { rm } = lot.elements;
+    const low = (ring: unknown): ModelState => withLimits({ ...lot, elements: { ...lot.elements, rm: { ...rm, areaSqM: 16, outline: ring, placement: { kind: "area", levelId: "L1", outline, offsetMm: -600 } } as unknown as NonNullable<typeof rm> } }, coverOf(6));
+    expect(outcome(low(outline), false).found).toBe("");
+    expect(outcome(low(outline.map((p, i) => (i === 0 ? {} : p))), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("adds a damaged space to the rooms beside it whatever follows rooms upstairs", () => {
+    // Either the 25 m2 deck counts, or the 20 m2 shop and at least 15 m2 of the space do.
+    const lot = smallLot(level("B", -800), slab("pit", [4_000, 0], [8_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000], { offsetMm: 500 }), spaceAt("L1", [6_000, 3_000], [12_000, 8_000]), room("shop", [15_000, 0], [19_000, 5_000]), roomIn("L2", "upper", [16_000, 0], [17_000, 1_000]), suite("upper"));
+    const lost = withBounds(withLimits(lot, coverOf(5)), "sp", box([6_000, 3_000], [12_000, 8_000]).map((p, i) => (i === 0 ? ({} as Vec2) : p)));
+    expect(outcome(lost, false).found).toMatch(/impervious, open space/);
+  });
+
+  it("adds areas in the same order as the totals it compares with", () => {
+    // The 1,000.05 ft2 house reads 1,000.1 on its own, whether or not the pad beside it counts as a floor.
+    const ft = (x: number, y: number): Pt => [x * 304.8, y * 304.8];
+    const lot = withBounds(smallLot(slab("house", [0, 0], ft(28.25, 35.4)), slab("pad", ft(29, 0), ft(33, 5)), room("rm", ft(1, 1), ft(20, 20)), zone("bay", SITE_LAYOUT_CLASS.parkingBay, ft(29, 10), ft(39, 30)), { type: "set_element_values", elementIds: [asElementId("bay")], values: { [P.stallCount]: 1, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 } }), "lot", box([0, 0], ft(40, 50)));
+    const lost = roomAs(withLimits(lot, { [P.maxFar]: 0.5, [P.maxImperviousPct]: 61, [P.minOpenSpacePct]: 39, [P.parkingRatioPer1000Sf]: 1 }), [{ x: 304.8, y: 304.8 }, {}, {}, {}]);
+    expect(outcome(lost, false).found).toMatch(/^FAR, impervious, open space, parking/);
+  });
+
+  it.each([["no outline", null], ["an empty corner", [{ x: 0, y: 0 }, null, { x: 1_000, y: 1_000 }]]])("doesn't stop at another slab with %s while it sorts the rest", (_, outline) => {
+    const deck = withLimits(smallLot(level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500]), slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), slab("other", [9_000, 0], [14_000, 5_000])), coverOf(5));
+    expect(outcome(bothStoredAs(halfLost(deck, [500, 500], [4_500, 4_500]), "other", outline), false).found).not.toMatch(/impervious|open space/);
+  });
+
   it("keeps a failure whatever happened to a curb nearby", () => {
     const basement = [level("B", -3_000), spaceAt("B", [500, 500], [4_500, 4_500])], curb = slab("site-slab-curb", [-2_000, -2_000], [0, -1_800]);
     const deck = withLimits(smallLot(...basement, slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), room("rm", [10_000, 0], [18_000, 5_000]), curb), coverOf(5));

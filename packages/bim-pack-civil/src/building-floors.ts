@@ -327,6 +327,9 @@ function coverable(pieces: Pieces, stored: unknown): Pieces {
   });
 }
 
+/** True when a damaged outline could have covered some of a whole one. */
+export const mayCoverOutline = (whole: readonly Vec2[], stored: unknown): boolean => mayCover(shapeOf(whole).pieces, stored);
+
 /** True when a damaged outline could have covered more of an area than the smallest overlap. */
 const mayCover = (pieces: Pieces, stored: unknown): boolean => areaOf(coverable(pieces, stored)) > MIN_OVERLAP_MM2;
 
