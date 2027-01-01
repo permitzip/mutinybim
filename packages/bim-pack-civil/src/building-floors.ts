@@ -1171,7 +1171,9 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const shownBy = maybeUsed.get(s) ?? [];
     if (!hidden || s.damaged || (used.has(s) && shownBy.length === 0)) continue;
     const isUsed = (o: Floor): boolean => isUsedWithout(o, s);
-    const roof = [...(shownBy.length > 0 && readOr(() => isRoof(s, isUsed), false) ? shownBy : []), ...mayRoof(s, lostUnder(s))];
+    // A damaged roof over it can't be seen now, but it may cover it for sure once repaired.
+    const isBare = shownBy.length > 0 && (s.raisedMm > FLOOR_STEP_MM || !isSurelyCovered(s)) && readOr(() => isRoof(s, isUsed), false);
+    const roof = [...(isBare ? shownBy : []), ...mayRoof(s, lostUnder(s))];
     if (roof.length > 0) inDoubt.push({ slab: s.slab, maybe: "roof", because: [...new Set([...shownBy, ...roof])] });
     else if (!pad) {
       const may = padMaybe(s);

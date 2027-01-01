@@ -1913,3 +1913,15 @@ it.each<[string, Pt]>([["at the origin", [0, 0]], ["in survey coordinates", [500
   const lost = box(at(0, 0), at(4_000, 4_000)).with(3, {} as Vec2);
   expect(outcome(bothStoredAs(lot, "house", lost), false).found).toMatch(/^FAR, parking/);
 });
+
+it("keeps the conflicts of a deck that a damaged roof surely covers, also beside a damaged room", () => {
+  const ell = [[0, 0], [4_000, 0], [4_000, 3_000], [10_000, 3_000], [10_000, 6_000], [0, 6_000]].map(([x = 0, y = 0]) => ({ x, y })), over = box([0, 0], [10_000, 8_000]);
+  const plan = smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 }, { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([4_100, 100], [6_900, 2_900]) }] },
+    slab("pit", [4_000, 0], [7_000, 3_000], { levelId: "B" }), slab("deck", [4_000, 0], [7_000, 3_000]), slab("top", [0, 0], [10_000, 8_000], { offsetMm: 3_000 }), room("rm", [0, 0], [10_000, 6_000]),
+    zone("ease", SITE_LAYOUT_CLASS.easement, [4_500, 1_000], [6_500, 2_000]), zone("yard", SITE_LAYOUT_CLASS.setback, [-5_000, -5_000], [5_000, 8_000]));
+  const withRoom = (model: ModelState, outline: unknown): ModelState => ({ ...model, elements: Object.assign({ ...model.elements }, { rm: { ...model.elements["rm"], outline } }) });
+  const sound = withRoom(store(plan, "top", () => ({ role: "roof" })), ell), roomLost = withRoom(sound, ell.with(2, {} as Vec2));
+  for (const model of [sound, roomLost, bothStoredAs(roomLost, "top", over.with(3, {} as Vec2))]) expect(outcome(model).found).toMatch(/setback, easement.*check: setback, check: easement/);
+  // A roof that may have left the deck open still leaves them in doubt.
+  expect(outcome(bothStoredAs(roomLost, "top", over.with(1, {} as Vec2))).found).not.toMatch(/setback|easement/);
+});
