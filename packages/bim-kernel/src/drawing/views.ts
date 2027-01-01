@@ -2807,11 +2807,12 @@ interface LabelCover {
   coveringRuns(): PartLabelIndex | undefined;
 }
 
-const labelCovers = new WeakMap<ModelState["elements"], WeakMap<ViewElement, LabelCover>>();
+// A model keeps its views alive. Retain obstacles for only the most recent plans.
+const labelCovers = new WeakMap<ModelState["elements"], Map<ViewElement, LabelCover>>();
 
 function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists): LabelCover {
   let byView = labelCovers.get(model.elements);
-  if (!byView) labelCovers.set(model.elements, (byView = new WeakMap()));
+  if (!byView) labelCovers.set(model.elements, (byView = new Map<ViewElement, LabelCover>()));
   const cached = byView.get(view);
   if (cached) return cached;
 
@@ -2953,6 +2954,8 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
       return boxes;
     },
   };
+  const oldest = byView.keys().next();
+  if (byView.size >= 8 && !oldest.done) byView.delete(oldest.value);
   byView.set(view, cover);
   return cover;
 }
@@ -5975,6 +5978,16 @@ function buildSheetBaseSceneInScope(
     perSheet.delete(oldest.value);
   }
   return scene;
+}
+
+/** Can a print reuse this scene for its history after clearing the selected
+ * revision tables? A sheet list, for example, can read another sheet.
+ * As for carrying a drawing across an edit, check both versions of each
+ * changed record. A missing or decorated cache entry means draw again. */
+export function unaffectedBySheetRevisions(model: ModelState, sheetId: string, scene: SheetScene, cleared: ModelState, changed: readonly string[]): boolean {
+  const entry = sheetBaseCache.get(model.elements)?.get(sheetId)?.find(e => e.scene === scene);
+  return !!entry && withModelStatePacks(model, () => changed.every(id =>
+    !entry.dependsOn(id, model.elements[id], model.elements) && !entry.dependsOn(id, cleared.elements[id], cleared.elements)));
 }
 
 /** The sheet as drawn and printed: border, viewports at scale with titles, sheet notes and linework, title block, plus optional review markups. */
