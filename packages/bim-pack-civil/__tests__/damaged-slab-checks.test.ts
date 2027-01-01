@@ -4,11 +4,13 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, fieldProviderRegistry, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
 import { buildingSlabs, mayLieWithin } from "../src/building-floors";
 import { CIVIL_FIELD_PROVIDER } from "../src/fields";
+import { SITE_EASEMENT_SCHEDULE } from "../src/schedules";
 
 const SET = PackSet.create([CIVIL_PACK]);
 type Pt = readonly [number, number];
@@ -1779,3 +1781,44 @@ it("finishes when a parapet with no start stands in line with walls beside a dam
   expect(areas(broken)).toMatchObject({ floor: 50 });
   expect(outcome(broken, false).found).toContain("totals");
 });
+
+it("fails an undamaged lot that is over its cover limit by a hair", () => {
+  const P = SITE_LAYOUT_PARAM;
+  const lot = withBounds(build(
+    { type: "set_element_values", elementIds: [asElementId("lot")], values: { [P.maxFar]: 1, [P.maxImperviousPct]: 50, [P.minOpenSpacePct]: 50, [P.parkingRatioPer1000Sf]: 0, [P.requiredLoadingSpaces]: 0 } },
+    zone("paved", SITE_LAYOUT_CLASS.pavementArea, [0, 0], [9_983, 10_009]),
+  ), "lot", box([0, 0], [10_139, 19_710]));
+  expect(outcome(lot, false).found).toMatch(/impervious, open space/);
+});
+
+/** A deck over a basement whose space lost two corners, so that the deck may be a roof. An easement crosses it. */
+const overBasement = (): ModelState => withBounds(build(
+  { type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 },
+  { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([500, 500], [4_500, 4_500]) }] },
+  slab("pit", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [2_000, 1_000], [4_000, 3_000]),
+), "sp", box([500, 500], [4_500, 4_500]).slice(0, 2));
+
+it("finishes with a damaged space among 33,000 others", () => {
+  const lost = overBasement(), { sp } = lost.elements;
+  const others = Object.fromEntries(Array.from({ length: 33_000 }, (_, i) => {
+    const x = 10_000 + (i % 200) * 2_000, y = Math.floor(i / 200) * 2_000;
+    return [`s${i}`, { ...sp, id: asElementId(`s${i}`), bounds: { kind: "outline", outline: box([x, y], [x + 1_900, y + 1_900]) } }];
+  }));
+  const many = { ...lost, elements: { ...lost.elements, ...others } } as unknown as ModelState;
+  expect(statistics(many).easements[0]?.conflictIdsInDoubt).toEqual(["deck"]);
+});
+
+it("updates an open easement schedule when a roof is added over a slab in doubt", () => withPackSet(SET, () => {
+  const before = overBasement();
+  const roof = { type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2", placement: { kind: "area", outline: box([0, 0], [5_000, 5_000]) }, size: { thicknessMm: 250 }, values: { "architecture.roof_form": "flat" } } as Command;
+  const after = withUpgradePolicy(() => true, () => run(before, roof));
+  const open = (model: ModelState) => openSchedule(model, SITE_EASEMENT_SCHEDULE, { viewId: "v", registry: fieldProviderRegistry(), revision: model.revision });
+  const status = (session: ReturnType<typeof open>) => {
+    const column = SITE_EASEMENT_SCHEDULE.columns.find((c) => "path" in c && c.path === "civil.easement_status");
+    return column ? session.rows().values.get(column.id)?.values : undefined;
+  };
+  const live = open(before);
+  expect(status(live)).toEqual(["CHECK SCOPE"]);
+  live.apply({ model: after, revision: after.revision, changedIds: ["roof"], removedIds: [] });
+  expect(status(live)).toEqual(["CONFLICT (1)"]);
+}));
