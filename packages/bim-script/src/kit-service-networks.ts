@@ -496,7 +496,7 @@ function workOf(ctx: ScriptContext, model: ModelState, spec: NetworkRoutesSpec, 
   // Measure the proposed geometry against the original obstacles, excluding the original network.
   const neighborhood = (box: Aabb): Neighborhood => {
     const around = aroundOf(ctx, model, pieces, box, clearMm);
-    const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(wall) ? [[id, wall.id as string] as const] : []; }));
+    const rated = new Map(around.hosts.flatMap((id) => { const h = elements[id], wall = h && isWoodFramingSet(h) ? elements[cutBoxesOf(elements, h).wallId ?? ""] : undefined; return wall && isRatedWall(elements, wall) ? [[id, wall.id as string] as const] : []; }));
     // The next step can cross a wall just outside this placement even if both ends are clear.
     const barriers = barriersOf(elements, box);
     const barriersTo = (to: P3) => containsPoint(box, to) ? barriers : barriersOf(elements, aabbOfPoints([box.min, box.max, to]));
