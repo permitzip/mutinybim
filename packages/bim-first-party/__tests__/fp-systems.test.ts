@@ -100,6 +100,9 @@ test("a supply marked on one system says nothing about the other", () => {
   expect(marked?.report?.audit.supplyCurve).toMatchObject({ systemId: "auxiliary", marginPsi: expect.any(Number) });
   expect(plain?.report?.audit.supplyCurve).toBeUndefined();
   expect(plain?.report?.entryPsi).toBe(review(m).rows[0]?.report?.entryPsi);
+  expect(form(supplied).grid.rows[0]?.at(-1)).toBe("Q^1.852 within 100.000 gpm test");
+  const limited = apply(m, fpSupplyCommand(m, "auxiliary", { staticPsi: 80, residualPsi: 40, residualGpm: 1, source: "Synthetic B" }));
+  expect(form(limited).grid.rows[0]?.slice(-2)).toEqual(["Unknown", "Q^1.852 above 1.000 gpm test"]);
 });
 
 test("a stale, partial, repeated, empty, sparse or getter selection refuses before a digest or a solve", () => {
