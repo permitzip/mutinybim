@@ -36,6 +36,7 @@ const refresh = () => act(async () => { fireEvent.focus(window) })
 
 beforeEach(() => {
   mockRead.mockReset()
+  mockCompany.read.mockReset()
   jest.useFakeTimers()
 })
 afterEach(() => { jest.useRealTimers() })
@@ -84,7 +85,8 @@ it('uses one private read for the live ribbon and 5D without any company books',
   expect(mockCompany.read).not.toHaveBeenCalled()
 })
 
-it('can leave and reselect a private book, then hides it immediately on an account change', async () => {
+it.each(['pending', 'ready'])('can leave and reselect a private book with the company list %s, then hides it on account change', async (company) => {
+  if (company === 'pending') mockCompany.list.mockReturnValueOnce(new Promise(() => {}))
   HTMLElement.prototype.scrollIntoView ??= () => undefined
   HTMLElement.prototype.hasPointerCapture ??= () => false
   mockRead.mockResolvedValueOnce(answer({ revision: 'one', book: sample(300) }))
@@ -108,8 +110,45 @@ it('can leave and reselect a private book, then hides it immediately on an accou
   expect(screen.getByTestId('price-with-total')).toHaveTextContent('$225.00')
   expect(mockRead).toHaveBeenCalledTimes(1)
   ui.rerender(view('second'))
-  expect(screen.getByRole('status')).toHaveTextContent('Loading estimate')
+  expect(screen.getByText('Loading estimate…')).toHaveAttribute('role', 'status')
   expect(screen.queryByTestId('price-with-table')).toBeNull()
   expect(screen.queryByText(/Wall estimate/)).toBeNull()
   expect(mockRead).toHaveBeenCalledTimes(2)
+})
+
+it.each(['__linked__', '__not_priced__', 'book:company'])('keeps company book %s distinct from the private and quantities choices', async (id) => {
+  HTMLElement.prototype.scrollIntoView ??= () => undefined
+  HTMLElement.prototype.hasPointerCapture ??= () => false
+  const book = {
+    id, name: 'Company rates', basis: 'estimate', currency: 'USD', effectiveDate: '2026-12-01', notes: null,
+    owner: { organizationId: 'org', name: 'Test Co' }, mine: true, sharedOnProjects: [], updatedAt: '2026-12-01T00:00:00Z',
+  }
+  mockCompany.list.mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify({ companies: [], books: [book], canWrite: false }) })
+  const retry = id === 'book:company'
+  if (retry) mockCompany.read.mockRejectedValueOnce(new Error('Retry this company'))
+  mockCompany.read.mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify({ book, rates: [], readerCompany: book.owner }) })
+  mockRead.mockResolvedValueOnce(answer({ revision: 'one', book: sample(300) }))
+  const store = new ModelStore()
+  const model = threeOffices()
+  store.publish(model, null)
+  render(
+    <LinkedEstimateProvider store={store} scope="sample" branch="copy" opening={false}>
+      <PriceWith projectId="test" model={model} />
+    </LinkedEstimateProvider>,
+  )
+  expect(await screen.findByTestId('price-with-total')).toHaveTextContent('$225.00')
+  fireEvent.keyDown(screen.getByTestId('price-with-select'), { key: 'ArrowDown' })
+  const errors = retry ? jest.spyOn(console, 'error').mockImplementation(() => {}) : null
+  try {
+    fireEvent.click(await screen.findByRole('option', { name: 'Company rates (your company)' }))
+    if (retry) {
+      expect(await screen.findByText('Retry this company')).toBeVisible()
+      expect(errors).toHaveBeenCalledWith('[PriceWith] loading the price book failed', expect.any(Error))
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    }
+  } finally {
+    errors?.mockRestore()
+  }
+  expect(await screen.findByTestId('price-with-pin-baseline')).toBeVisible()
+  expect(screen.queryByText(/Private linked estimate/)).toBeNull()
 })
