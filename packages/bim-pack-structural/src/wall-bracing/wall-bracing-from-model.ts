@@ -114,7 +114,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
   const outside = (code: string, message: string) => {
     covered = false;
     if (elsewhere.length) find("error", code, elsewhere.length < settings.lines.length ? `${message}. Still braced by the tables, or designed where nothing here checks it: ${elsewhere.join(", ")}` : message);
-    else find("info", code, `${message}. Every line here is designed in a lateral system`);
+    else find("info", code, `${message}. Every line here names a lateral system. Check each design below`);
   };
   if (b.wind.mph >= MAX_WIND_MPH) outside("wind-scope", `${b.wind.mph} mph: R602.10 bracing is for ultimate wind speeds under ${MAX_WIND_MPH} mph. Design the walls (structural.lateralSystem)`);
   if (b.seismic.sdc === "E") outside("sdc-scope", "Seismic Design Category E is outside R602.10: design the walls (R301.2.2)");
@@ -129,7 +129,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
   const floorsOver = (s: WallBracingStory) => (s.supports === "roof" ? 0 : s.supports === "roof_1_floor" ? 1 : 2);
   for (const [i, lo] of rising.entries()) { const up = rising[i + 1]; if (up && floorsOver(lo.s) <= floorsOver(up.s)) find("error", "story-order", `Story ${lo.s.level} is below ${up.s.level} and doesn't carry more floors than it: check what each supports`, [lo.s.level, up.s.level]); }
   if (b.alsoDesigned) find("info", "also-designed", `Lateral system ${b.alsoDesigned.lateral} checks these walls too, for the whole load by itself (${b.alsoDesigned.source}). Neither check takes credit for the other`, [b.alsoDesigned.lateral]);
-  if ((b.wideRooms?.length ?? 0) > 1 && b.dwelling.kind === "detached") find("warning", "wide-rooms", `${b.wideRooms?.length} rooms are stated with lines over 25 ft apart. Table R602.10.1.3 allows for a single room`);
+  if (isSdcD(b.seismic.sdc) && (b.wideRooms?.length ?? 0) > 1 && b.dwelling.kind === "detached") find("warning", "wide-rooms", `${b.wideRooms?.length} rooms are stated with lines over 25 ft apart. Table R602.10.1.3 allows for a single room`);
   if (!b.upliftPath) find("warning", "uplift-path", "Say how roof uplift is resisted: Table R602.10.3(1) holds only with an uplift load path by R602.3.5 (R602.10.2.1)");
 
   const laid: Laid[] = [];
@@ -202,11 +202,17 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
     if (!covered) return none();
     if (isSdcD(b.seismic.sdc) && spacingFt > limit.unadjusted + 0.01) {
       const wide = [1, -1].flatMap((side) => beside.filter((o) => o.gap * side > 1).sort((p, q) => p.gap * side - q.gap * side).slice(0, 1)).filter((o) => Math.abs(o.gap) / FT > limit.unadjusted + 0.01).map((o) => o.id);
-      const rooms = (id?: string) => (b.wideRooms ?? []).filter((r) => r.lines.includes(l.spec.id) && (id === undefined || (id !== l.spec.id && r.lines.includes(id))));
-      const open = (wide.length ? wide : [undefined]).filter((id) => !rooms(id).some((r) => r.areaSqFt <= WIDE_ROOM_SQFT));
-      if (open.length) {
-        const big = open.flatMap((id) => rooms(id))[0];
-        say("error", "spacing-room", `the next line${open[0] ? `, ${open.join(" and ")},` : ""} is over ${limit.unadjusted} ft away. In SDC D0 to D2 that is only for a single room of ${WIDE_ROOM_SQFT} sq ft at most (Table R602.10.1.3)${big ? `, and the room stated is ${big.areaSqFt} sq ft` : ". State it in basis.wideRooms, or add a line between them"}`);
+      if (!wide.length) {
+        say("error", "spacing-room", "without a parallel line in the model, the room and its spacing cannot be verified. State both braced wall lines or provide a design");
+        return none();
+      }
+      for (const id of wide) {
+        const matches = (b.wideRooms ?? []).filter(r => id !== l.spec.id && r.lines.includes(l.spec.id) && r.lines.includes(id));
+        const room = matches[0];
+        if (matches.length === 1 && room && room.areaSqFt <= WIDE_ROOM_SQFT) continue;
+        const problem = matches.length > 1 ? "more than one room was stated between these lines"
+          : room ? `the stated room is ${room.areaSqFt} sq ft` : "the room between these lines is missing from basis.wideRooms";
+        say("error", "spacing-room", `the next line, ${id}, is over ${limit.unadjusted} ft away. In SDC D0 to D2 that requires a single room of ${WIDE_ROOM_SQFT} sq ft at most (Table R602.10.1.3). Here ${problem}. Verify the room or add a line between them`);
         return none();
       }
     }

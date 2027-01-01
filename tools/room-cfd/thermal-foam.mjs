@@ -10,7 +10,8 @@ import { boxMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mes
 
 import { occupiedCells, sampleOccupied } from "./occupied-sampling.mjs";
 import { faceAxis, patches } from "./room-faces.mjs";
-import { compilePorts, operatingPorts, portDictionary, portMonitors, portVelocity, terminalBudget } from "./terminal-ports.mjs";
+import { apertureBands, fittedCore, runApertures } from "./dynamic-openings.mjs";
+import { compilePorts, portGeometry, operatingPorts, portDictionary, portMonitors, portVelocity, terminalBudget } from "./terminal-ports.mjs";
 import { velocityCells } from "./openfoam.mjs";
 import { verifyRans } from "./jet-rans.mjs";
 import { prepareJets } from "./live-jet.mjs";
@@ -87,23 +88,29 @@ export function integrateHeat(text, areas, start, dt, steps) {
 
 // A uniform core with geometrically expanding layers at every wall. The block
 // uses explicit cell fractions. Use the same widths for storage and initial p.
-function graded(mesh, dims, layers) {
+function graded(mesh, dims, layers, openings, terminals, maxCellM) {
   const grid = roomExchangeGrid(dims, mesh.counts, layers);
   if ("refused" in grid) throw Error(grid.refused);
   const { counts } = grid;
   const zones = [];
   const widths = dims.map((length,i) => {
     const core = mesh.counts[i];
-    if (!layers) return Array(core).fill(length/core);
-    const t = Math.min(length/6, length/core, 0.12);
+    if (!layers && !openings) return Array(core).fill(length/core);
+    const t = layers ? Math.min(length/6, length/core, 0.12) : 0;
     const ratio = layers === 4 ? 2 : 1.6;
     const wall = Array.from({length:layers},(_,j) => t*ratio**j*(ratio-1)/(ratio**layers-1));
     const expansion = ratio**(layers-1);
+    if (openings) {
+      const segments = fittedCore(openings,terminals,i,t,length-t,core,maxCellM);
+      const coreZones = segments.map(s=>"("+s.length+" "+s.cells+" 1)").join(" ");
+      zones.push(layers ? "(("+t+" "+layers+" "+expansion+") "+coreZones+" ("+t+" "+layers+" "+1/expansion+"))" : "("+coreZones+")");
+      return [...wall,...segments.flatMap(s=>Array(s.cells).fill(s.length/s.cells)),...wall.reverse()];
+    }
     zones.push(`((${t} ${layers} ${expansion}) (${length-2*t} ${core} 1) (${t} ${layers} ${1/expansion}))`);
     return [...wall,...Array(core).fill((length-2*t)/core),...wall.reverse()];
   });
   let blockMeshDict = mesh.blockMeshDict;
-  if (layers) {
+  if (layers || openings) {
     const original = "("+mesh.counts.join(" ")+") simpleGrading (1 1 1)";
     if (!blockMeshDict.includes(original)) throw Error("Unknown box grid.");
     blockMeshDict = blockMeshDict.replace(original,"("+counts.join(" ")+") simpleGrading ("+zones.join(" ")+")");
@@ -120,11 +127,18 @@ function graded(mesh, dims, layers) {
   return { counts, volumes, centres, widths, blockMeshDict };
 }
 
-export function checkTerminals(terminals,mesh,jets,model) {
-  if (terminals===undefined && jets===undefined) return;
+function casePorts(terminals,openings,dims,widths) {
+  const mechanical = compilePorts(terminals,dims,widths);
+  if (!openings) return mechanical;
+  const closed = apertureBands(openings).map(b=>({...b,flowM3s:0,kind:"exhaust"}));
+  return portGeometry([...mechanical,...closed],dims,widths);
+}
+
+export function checkTerminals(terminals,mesh,jets,model,openings,maxCellM) {
+  if (terminals===undefined && jets===undefined && !openings) return;
   for (const layers of [4,6]) {
-    const {widths} = graded(mesh,mesh.dimensionsM,layers);
-    prepareJets(jets,compilePorts(terminals,mesh.dimensionsM,widths),widths,300,model);
+    const {widths} = graded(mesh,mesh.dimensionsM,layers,openings,terminals,maxCellM);
+    prepareJets(jets,casePorts(terminals,openings,mesh.dimensionsM,widths),widths,300,model);
   }
 }
 
@@ -138,17 +152,18 @@ export function temperatureCells(text, cells) {
 }
 
 /** One serial worker per room. A trial always starts from the accepted checkpoint. */
-export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = false, layers = 0, terminals, jets, occupied, originM = [0,0,0] }, signal) {
+export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = false, layers = 0, terminals, openings, jets, occupied, originM = [0,0,0] }, signal) {
   if (process.env.WM_PROJECT_VERSION !== "14") throw Error("Source the OpenFOAM Foundation 14 environment.");
   if (!Array.isArray(dimensionsM) || dimensionsM.length !== 3 ||
       !temperature(initialK)) throw Error("Check the room dimensions and air temperature.");
   const dims = [...dimensionsM];
   const { mesh, refused } = boxMesh({ spaceId: "air", maxCellM, maxCells: ROOM_EXCHANGE_CELL_LIMIT },[0,0,0],dims);
   if (!mesh) throw Error(refused);
-  const grid = graded(mesh,dims,layers);
+  if (openings && jets) throw Error("Request a laminar opening study.");
+  const grid = graded(mesh,dims,layers,openings,terminals,maxCellM);
   const probes = occupied === undefined ? undefined : occupiedCells(occupied,grid.widths,originM,dims);
   const areas = Object.freeze(Object.fromEntries(patches.map((p,i) => [p,product(dims)/dims[faceAxis(i)]])));
-  const {ports,rans,operate} = prepareJets(jets,compilePorts(terminals,dims,grid.widths),grid.widths,initialK);
+  const {ports,rans,operate} = prepareJets(jets,casePorts(terminals,openings,dims,grid.widths),grid.widths,initialK);
   if (symmetry && ports.length) throw Error("No terminals on the reference cavity.");
   const solidAreas = {...areas};
   for (const port of ports) solidAreas[port.patch] -= port.areaM2;
@@ -185,7 +200,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
   }
 
   let start = 0, airK = initialK, pending, busy = false;
-  async function trial({ temperatureK, internalW, durationS, steps, hvac, transferK }) {
+  async function trial({ temperatureK, internalW, durationS, steps, hvac, transferK, openingFlow }) {
     if (busy) throw Error("One trial at a time.");
     pending = undefined;
     if (!Number.isSafeInteger(durationS) || durationS < 1 || durationS > 3600 ||
@@ -196,7 +211,11 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
     if (end > 172800) throw Error("Limit a study to 48 hours.");
     if (rans && !operate && hvac !== undefined) throw Error("A live flow cannot reuse fixed-flow jet observations.");
     const liveJet = operate?.(hvac);
-    let operating = liveJet?.ports ?? operatingPorts(ports,hvac);
+    let operating = liveJet?.ports ?? operatingPorts(openings ? ports.filter(p=>!p.band) : ports,hvac);
+    if (Boolean(openings)!==Boolean(openingFlow) || (openings && transferK!==undefined)) {
+      throw Error("Check opening conditions for this interval.");
+    }
+    if (openings) operating = runApertures([...operating,...ports.filter(p=>p.band)],openingFlow);
     if (transferK !== undefined) {
       if (rans || hvac !== undefined || !temperature(transferK) || ports.length !== 2 ||
           !ports.some(p => p.kind === "return")) throw Error("Check interzone transfer conditions.");
@@ -221,7 +240,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
       const source = start ? (await readFile(file,"utf8")).split("boundaryField")[0]+bc :
         field("T","temperature",initialK,bc);
       await writeFile(file,source);
-      if (hvac !== undefined) {
+      if (hvac !== undefined || openings) {
         // Replace the boundary values on every retry. Preserve the exact
         // accepted interior velocity field, including on a restart.
         const replace = async (name,bc) => {
@@ -264,7 +283,7 @@ export async function thermalRoom({ dimensionsM, maxCellM, initialK, symmetry = 
       const courant = [...log.matchAll(/Courant Number mean: .*? max: (\S+)/g)].map(m => Number(m[1]));
       if (!courant.length || !courant.every(Number.isFinite)) throw Error("Missing Courant history.");
       pending = Object.freeze({start,end,meanK,energyJ,storageJ,residualJ,...(ventilation && {ventilation}),
-        ...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo:Math.max(...courant)});
+        ...(openingFlow && {openings:openingFlow}),...(samples && {occupied:samples}),...(jetValidation && {jetValidation}),maxCo:Math.max(...courant)});
       return pending;
     } finally {
       busy = false;

@@ -1021,6 +1021,18 @@ If filing fails, check **All files** before retrying. Apply the migration
 `20261231000000_upload_folders.sql` to enable folders. Older databases still
 show the flat list.
 
+In the editor, expand **Files** under **Drawings** or search for a file by
+name. Open a PDF up to 32 MiB by clicking it, dragging it onto the tab strip
+or canvas, or following `/m/<model>?pdf=<upload-id>`. Other files download.
+Use the folder controls or drag to move files and folders. Dropping a local
+file into a folder uploads it with that folder's audience. Root uploads are
+shared with all readers. Moving a file preserves its audience and ID.
+
+PDF markups live on the current branch. In a model script, use
+`markups.listPdf(ctx, { assetRef: id })` to find the same review questions
+by upload ID. Use `markups.addPdf`, `markups.updatePdf` and `markups.removePdf`
+to edit them. Match the content digest and page before overlaying a region.
+
 To organize uploaded files, call `bim_script_reference({topic:"upload-folders"})`.
 The hosted script lists the same uploads and folders as **Files**. Run it
 on Main, since the result applies to all branches.
@@ -1270,7 +1282,12 @@ runner's slice, output and time budgets also apply. Use the editor for larger
 drawings. Upload and download work for every supported file type.
 
 Trusted automation can import `modelFiles` from `@permitzip/bim-script/model-files`.
-Call `modelFiles(origin, modelId, token)` with the scoped file grant, then
+Call `modelFiles(origin, modelId, token).tree(0)` for the same catalog the
+editor uses. Follow `nextPage` until null. Each folder and file has a
+`parentId` (null at the root). Files have a `canOpenPdf` flag. File grants
+can read the catalog. Folder edits use the hosted script above.
+
+The same client also offers
 `list(page)`, `metadata(id)`, `upload(name, blob)` or `download(id)`. The last
 returns a streaming Response. Run this code on the client. The sealed script
 receives only the parsed drawing and its reference. Keep credentials, storage

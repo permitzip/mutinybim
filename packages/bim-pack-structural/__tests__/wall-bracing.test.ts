@@ -206,6 +206,9 @@ describe("a house's braced wall lines", () => {
     const stated = await at([room(720)]);
     expect(stated.findings.filter((f) => f.severity === "error")).toEqual([]);
     expect(stated.lines.find((l) => l.id === "W")!.requiredFt).toBeGreaterThan(0);
+    expect(rooms(await at([room(900)]))).toEqual([]);
+    expect(rooms(await at([room(720), room(901, ["W", "E"])]))).toEqual(["W", "E"]);
+    expect(rooms(await at([room(720, ["W", "W"])]))).toEqual(["W", "E"]);
     expect(rooms(await at([room(901)]))).toEqual(["W", "E"]);
     expect(rooms(await at([room(720, ["S", "W"])]))).toEqual(["W", "E"]);
     expect(rooms(await at(undefined, "C"))).toEqual([]);
@@ -219,7 +222,7 @@ describe("a house's braced wall lines", () => {
     };
     const scope = (r: ReturnType<typeof read>) => r.findings.find((f) => f.code === "wind-scope")!;
     const every = await all({});
-    expect(scope(every)).toMatchObject({ severity: "info", message: expect.stringMatching(/Every line here is designed/) });
+    expect(scope(every)).toMatchObject({ severity: "info", message: expect.stringMatching(/Every line here names a lateral system/) });
     // The design itself is still looked at: this one names a system that isn't there.
     expect([every.complete, every.findings.filter((f) => f.severity === "error").map((f) => f.code)]).toEqual([false, Array(4).fill("design-missing")]);
     // One line braced by the tables, or designed where nothing here can check it, and it is an error again.

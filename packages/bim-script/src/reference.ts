@@ -263,14 +263,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions handed off to modeled beams or columns. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.",
-    topics: ["structural", "wood", "gravity", "load path", "load transfer", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
+    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
+    topics: ["structural", "wood", "gravity", "load path", "load transfer", "carrying beam", "beam pocket", "timber post", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
   },
   {
     name: "structural.gravityTransferOf",
-    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
+    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
     topics: ["structural", "gravity", "load path", "reactions", "foundation reactions", "equilibrium", "schedule", "findings", "proposals", "verified", "geometric", "stale"],
     signature: "gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -1070,7 +1070,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodEngineering",
-    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
+    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
     topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "residential"],
     signature: "checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo",
     example: kitExampleSource("wood-engineering-checks"),
@@ -1084,9 +1084,9 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.trussFabricationSchedule",
-    summary: "Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
-    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
-    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }",
+    summary: "Export cut, plate and bracing CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The bracing schedule lists the rows the lumber check counts on, with where they go and the force on each where the analysis states lateral_brace. State stock ({ longest_in, source }) in the input to be told which cuts are longer than any stick you can get. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
+    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "bracing schedule", "lateral brace", "stock length", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
+    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string }",
     example: kitExampleSource("wood-engineering-checks"),
   },
   {
@@ -1390,9 +1390,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOutdoorAir with terminals for a live outdoor-air system.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
@@ -1541,9 +1541,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling has priority by default. For staged runs set the unit parameter `dehumidification_priority` to `humidity` to hold minimum outdoor air during eligible drying calls, or `economizer` for the default. Read `summary.stagedUnits.units[].dehumidificationPriority` for units with both subcooling and free cooling. A humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
     topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "occupied hours", "operating schedule", "hours above humidity setpoint", "runEnergyPlus"],
-    searchPhrases: ["does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
+    searchPhrases: ["dehumidification_priority", "humidity priority", "economizer priority", "drying before free cooling", "does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
     example: kitExampleSource("staged-unit-run"),
   },
@@ -3355,6 +3355,15 @@ export interface ProofSetReport {
   readonly findings: readonly SetProofFinding[];
   readonly totalFindings: number;
 }
+export type ScheduleReviewKind = "not_printed" | "differs_from_type" | "not_stored" | "empty_column";
+export interface ReviewSchedulesReport {
+  /** Cells per schedule: checked against a stored value, agreeing with it, unchecked (nothing to hold them against), and blank with nothing stored. */
+  readonly schedules: readonly { readonly scheduleId: string; readonly scheduleName: string; readonly rows: number; readonly checked: number; readonly agree: number; readonly unchecked: number; readonly blank: number }[];
+  readonly counts: Readonly<Record<ScheduleReviewKind, number>>;
+  /** printed and stored are "" for a blank cell and for nothing stored. */
+  readonly findings: readonly { readonly kind: ScheduleReviewKind; readonly scheduleId: string; readonly scheduleName: string; readonly column: string; readonly path: string; readonly elementIds: readonly string[]; readonly printed: string; readonly stored: string; readonly message: string }[];
+  readonly totalFindings: number;
+}
 /** One line of a drawing index. A line with no title or revision is not compared on it. */
 export interface SheetIndexEntry { readonly number: string; readonly title?: string; readonly revision?: string }
 export type SheetIndexFindingKind = "not_in_set" | "not_in_index" | "title_differs" | "revision_differs" | "number_format";
@@ -4003,6 +4012,57 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type FirePumpNfpa20Status = "PASS" | "FAIL";
+export type FirePumpNfpa20DriverType = "electric" | "diesel";
+export type FirePumpNfpa20SuctionSource = "direct" | "flow_test";
+export type FirePumpNfpa20RatedFlowGpm = 25 | 50 | 100 | 150 | 200 | 250 | 300 | 400 | 450 | 500 | 750 | 1000 | 1250 | 1500 | 2000 | 2500 | 3000 | 3500 | 4000 | 4500 | 5000;
+export interface FirePumpNfpa20FlowTestSpec { readonly static_psi: number; readonly residual_psi: number; readonly test_flow_gpm: number }
+export interface FirePumpNfpa20Spec {
+  readonly mark?: string; readonly demand_flow_gpm: number; readonly demand_pressure_psi: number;
+  readonly suction_static_psi?: number; readonly suction_residual_psi?: number; readonly flow_test?: FirePumpNfpa20FlowTestSpec;
+  readonly rated_flow_gpm?: FirePumpNfpa20RatedFlowGpm; readonly rated_pressure_psi?: number; readonly max_operating_pct?: number;
+  readonly churn_factor?: number; readonly overload_factor?: number; readonly churn_pressure_psi?: number; readonly overload_pressure_psi?: number;
+  readonly component_rating_psi?: number; readonly min_suction_150_psi?: number; readonly suction_pipe_in?: number;
+  readonly driver_type?: FirePumpNfpa20DriverType; readonly driver_hp?: number;
+  readonly pump_efficiency_rated?: number; readonly pump_efficiency_overload?: number;
+  readonly service_factor?: number; readonly voltage_v?: number; readonly motor_efficiency?: number; readonly power_factor?: number; readonly lra_multiplier?: number;
+  readonly elevation_ft?: number; readonly ambient_temp_f?: number; readonly fire_pump_start_offset_psi?: number;
+}
+export interface FirePumpNfpa20PipeTableRow {
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly suctionIn: number; readonly dischargeIn: number;
+  readonly reliefValveIn: number; readonly reliefDischargeIn: number; readonly meterDeviceIn: number;
+  readonly hoseValveCount: number; readonly hoseValveSizeIn: number; readonly testHeaderSupplyIn: number;
+}
+export interface FirePumpNfpa20CurveCoefficients { readonly a: number; readonly b: number; readonly c: number }
+export interface FirePumpNfpa20Result {
+  readonly mark: string | null; readonly status: FirePumpNfpa20Status; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly demandFlowGpm: number; readonly demandPressurePsi: number; readonly suctionSource: FirePumpNfpa20SuctionSource;
+  readonly suctionStaticPsi: number; readonly suctionResidualPsi: number; readonly suctionPressure150Psi: number;
+  readonly minSuction150Psi: number; readonly suctionPositiveOk: boolean; readonly netBoostRequiredPsi: number;
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly ratedFlowAutoSelected: boolean;
+  readonly operatingPct: number; readonly maxOperatingPct: number; readonly operatingPointOk: boolean; readonly operatingWithinTarget: boolean;
+  readonly ratedPressurePsi: number; readonly ratedPressureAutoSelected: boolean;
+  readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
+  readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
+  readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
+  readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
+  readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
+  readonly bhpAt100: number; readonly bhpAt150: number; readonly bhpPeak: number; readonly peakBhpPoint: "100%" | "150%";
+  readonly requiredDriverHp: number; readonly selectedDriverHp: number; readonly driverHpAutoSelected: boolean; readonly driverCapacityOk: boolean;
+  readonly serviceFactor: number | null; readonly voltageV: number | null; readonly motorEfficiency: number | null;
+  readonly powerFactor: number | null; readonly lraMultiplier: number | null;
+  readonly fullLoadAmps: number | null; readonly lockedRotorAmps: number | null; readonly minFeederAmpacityA: number | null;
+  readonly elevationFt: number | null; readonly ambientTempF: number | null;
+  readonly elevationDeratePct: number | null; readonly temperatureDeratePct: number | null; readonly totalDeratePct: number | null; readonly dieselDerateFactor: number | null;
+  readonly fuelUsableGal: number | null; readonly fuelExpansionGal: number | null; readonly fuelSumpGal: number | null; readonly minFuelTankGal: number | null;
+  readonly tableRow: FirePumpNfpa20PipeTableRow; readonly selectedSuctionPipeIn: number; readonly suctionPipeIdIn: number;
+  readonly suctionVelocity150Fps: number; readonly suctionSizeOk: boolean; readonly suctionVelocityOk: boolean;
+  readonly jockeyFlowGpm: number; readonly jockeyHeadPsi: number; readonly jockeyStopPsi: number; readonly jockeyStartPsi: number;
+  readonly firePumpStartPsi: number; readonly firePumpStartOffsetPsi: number; readonly firePumpStartMarginPsi: number;
+}
+export interface FirePumpNfpa20CheckResult { readonly calc: "plumbing.fire_pump_nfpa20"; readonly status: FirePumpNfpa20Status; readonly detail: FirePumpNfpa20Result; readonly calculation: RunResult }
+export interface FirePumpNfpa20BlockResult { readonly template: "plumbing.fire_pump_nfpa20"; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
@@ -6121,16 +6181,24 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
 /** Values for host.model-access. On create, supply both organization and grant or neither.
- * For forks, read forkStatus on Main first. Only the owner can omit permissionId when making a copy.
+ * Read forkStatus on source Main. Use its grantId and revision to request a fork.
+ * On "new" use forkRequests for your incoming and outgoing requests. Check forkStatus on the source Main.
+ * Use forkRequest.requestId and forkRequest.revision to cancel, approve or decline a pending request.
+ * A copy is a separate action. Only the owner can omit permissionId when making a copy.
  * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
   | { action: "inbox" }
+  | { action: "forkRequests" }
   | { action: "outgoing" }
   | { action: "invite"; email: string; role: "view" | "edit" }
   | { action: "cancelInvite"; invitationId: string }
   | { action: "answerInvite"; invitationId: string; answer: "accept" | "decline" }
   | { action: "forkStatus" }
+  | { action: "requestFork"; grantId: string; revision: number }
+  | { action: "cancelForkRequest"; requestId: string; revision: number }
+  | { action: "approveForkRequest"; requestId: string; revision: number }
+  | { action: "declineForkRequest"; requestId: string; revision: number }
   | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
   | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
@@ -6154,6 +6222,7 @@ export interface VariantPin { lineageId: string; versionId: string; revision: nu
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
 /** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
 export interface ReconciliationRequest {
+  readonly snapshot?: string;
   readonly markReviewed?: boolean;
   readonly unlink?: boolean;
   readonly includeDependencies?: boolean;
@@ -10278,8 +10347,10 @@ export interface ViewChanges {
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
   hideElements?: readonly string[];
-  /** Replaces the element ids drawn halftone (greyed) in this view only; [] puts them back in ink. A hidden element stays hidden. */
+  /** Replaces the element ids drawn halftone (greyed) in this view only; [] ends those greys and no others. A hidden element stays hidden. */
   halftoneElements?: readonly string[];
+  /** Replaces the element ids drawn in full ink in this view only, over its discipline, category, group and phase greys and halftoneElements; [] goes back to the normal rules. A hidden element stays hidden. */
+  fullInkElements?: readonly string[];
   /** Replaces the element ids whose seen faces this view hatches (3D views, sections, elevations), so they read in black and white print; [] clears them. A hidden element stays hidden. */
   hatchedElements?: readonly string[];
   /** Saved installed-status filter on this view (#2291): filters elements by recorded status on the date (YYYY-MM-DD) in both drawings and the live editor, and prints monochrome hatches by status unless hatch is false. Pass null to clear. */
@@ -10645,6 +10716,136 @@ export interface AnnualDaylightStudySpec {
   readonly thresholds?: AnnualDaylightThresholdsSpec;
   readonly gridSpacing?: Measure | number; readonly workplaneHeight?: Measure | number;
 }
+export type HarmonicSystemType = "3ph_4w_wye" | "3ph_3w" | "1ph_2w";
+export type HarmonicLoadPreset = "vfd_6_pulse" | "vfd_12_pulse" | "vfd_18_pulse" | "smps_data_center" | "linear";
+export type VoltageLimitTierId = "lte_1kv" | "gt_1kv_lte_69kv" | "gt_69kv_lte_161kv" | "gt_161kv";
+export type IscIlTierId = "lt_20" | "20_to_50" | "50_to_100" | "100_to_1000" | "gte_1000";
+export type HarmonicBandId = "3_to_10" | "11_to_16" | "17_to_22" | "23_to_34" | "35_to_50" | "gt_50";
+export type KRatingTier = "K-1" | "K-4" | "K-13" | "K-20" | "K-30" | "K-40" | "> K-40";
+export interface CurrentHarmonicEntry {
+  readonly order: number;
+  readonly amps?: number;
+  readonly pct_of_fundamental?: number;
+}
+export interface VoltageHarmonicEntry {
+  readonly order: number;
+  readonly volts?: number;
+  readonly pct_of_fundamental?: number;
+}
+export interface HarmonicDistortionCheckSpec {
+  readonly bus_voltage_v: number;
+  readonly max_demand_load_current_a: number;
+  readonly short_circuit_current_a: number;
+  readonly fundamental_current_a?: number;
+  readonly fundamental_voltage_v?: number;
+  readonly system_type?: HarmonicSystemType;
+  readonly load_preset?: HarmonicLoadPreset;
+  readonly current_harmonics?: readonly CurrentHarmonicEntry[];
+  readonly voltage_harmonics?: readonly VoltageHarmonicEntry[];
+  readonly eddy_current_loss_factor?: number;
+  readonly transformer_kva?: number;
+}
+export interface VoltageDistortionTier {
+  readonly id: VoltageLimitTierId;
+  readonly label: string;
+  readonly individualLimitPct: number;
+  readonly thdLimitPct: number;
+}
+export interface CurrentDistortionTier {
+  readonly id: IscIlTierId;
+  readonly label: string;
+  readonly oddLimitsPct: Readonly<{
+    readonly "3_to_10": number;
+    readonly "11_to_16": number;
+    readonly "17_to_22": number;
+    readonly "23_to_34": number;
+    readonly "35_to_50": number;
+  }>;
+  readonly tddLimitPct: number;
+}
+export interface VoltageHarmonicCheckRow {
+  readonly order: number;
+  readonly volts: number;
+  readonly pctOfFundamental: number;
+  readonly limitPct: number;
+  readonly pass: boolean;
+}
+export interface CurrentHarmonicCheckRow {
+  readonly order: number;
+  readonly parity: "odd" | "even";
+  readonly triplen: boolean;
+  readonly band: HarmonicBandId;
+  readonly amps: number;
+  readonly pctOfFundamental: number;
+  readonly pctOfIl: number;
+  readonly limitPct: number | null;
+  readonly pass: boolean | null;
+}
+export interface HarmonicDistortionResult {
+  readonly busVoltageV: number;
+  readonly busVoltageKv: number;
+  readonly fundamentalVoltageV: number;
+  readonly maxDemandLoadCurrentA: number;
+  readonly shortCircuitCurrentA: number;
+  readonly fundamentalCurrentA: number;
+  readonly fundamentalDefaultedToIl: boolean;
+  readonly systemType: HarmonicSystemType;
+  readonly spectrumSource: "preset" | "explicit";
+  readonly loadPreset: HarmonicLoadPreset | null;
+  readonly voltageTier: VoltageDistortionTier;
+  readonly voltageChecked: boolean;
+  readonly voltageRmsV: number | null;
+  readonly thdVPct: number | null;
+  readonly maxIndividualVoltagePct: number | null;
+  readonly voltageIndividualPass: boolean | null;
+  readonly voltageThdPass: boolean | null;
+  readonly voltageStatus: "pass" | "fail" | "not_checked";
+  readonly voltageHarmonics: readonly VoltageHarmonicCheckRow[];
+  readonly iscIlRatio: number;
+  readonly currentTier: CurrentDistortionTier;
+  readonly currentTable2Applicable: boolean;
+  readonly harmonicCurrentRmsA: number;
+  readonly phaseRmsCurrentA: number;
+  readonly tddPct: number;
+  readonly thdIPct: number;
+  readonly tddPass: boolean | null;
+  readonly currentIndividualPass: boolean | null;
+  readonly failingCurrentHarmonicOrders: readonly number[];
+  readonly currentStatus: "pass" | "fail" | "not_applicable";
+  readonly currentHarmonics: readonly CurrentHarmonicCheckRow[];
+  readonly kFactor: number;
+  readonly harmonicLossFactorFhl: number;
+  readonly recommendedKRating: KRatingTier;
+  readonly eddyCurrentLossFactor: number;
+  readonly iMaxPu: number;
+  readonly transformerRatedKva: number | null;
+  readonly transformerDeratedKva: number | null;
+  readonly loadApparentKva: number;
+  readonly transformerLoadingPctOfDerated: number | null;
+  readonly transformerStatus: "pass" | "fail" | "not_checked";
+  readonly triplenHarmonicRmsA: number;
+  readonly triplenNeutralCurrentA: number | null;
+  readonly neutralToPhasePct: number | null;
+  readonly neutralOversizingRequired: boolean;
+  readonly status: "pass" | "fail";
+  readonly governingLimit: string;
+}
+export interface HarmonicDistortionCheckResult {
+  readonly calc: "electrical.harmonic_distortion_ieee519";
+  readonly status: "pass" | "fail";
+  readonly governingLimit: string;
+  readonly detail: HarmonicDistortionResult;
+  readonly calculation: RunResult;
+}
+export interface HarmonicDistortionBlockSpec extends HarmonicDistortionCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface HarmonicDistortionBlockOptions {
+  readonly template: "electrical.harmonic_distortion_ieee519";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export type AnnualDaylightNoteCode = "time_zone_assumed" | "time_zone_from_epw" | "epw_site_mismatch" | "partial_year_weather";
 export interface AnnualDaylightWeatherSummary {
   readonly format: "epw" | "hourly"; readonly source: string; readonly location: string;
@@ -10694,6 +10895,212 @@ export interface AnnualDaylightStudyResult {
   readonly notes: readonly { readonly code: AnnualDaylightNoteCode; readonly message: string }[];
   readonly elapsedMs: number;
 }
+export type GeneratorDuty = "standby" | "prime";
+export type GeneratorFuel = "diesel" | "natural_gas";
+export type GeneratorAspiration = "turbocharged" | "naturally_aspirated";
+export type GeneratorFuelLoadBasis = "operating" | "full_load";
+export type GeneratorGoverningCriterion = "running_kw" | "peak_starting_kw" | "harmonic_kva" | "voltage_dip";
+export type NemaCodeLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "J" | "K" | "L" | "M" | "N" | "P" | "R" | "S" | "T" | "U" | "V";
+export type MotorStartingMethod = "across_the_line" | "wye_delta" | "autotransformer_65" | "soft_starter" | "vfd";
+export interface GeneratorXdSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface GeneratorResistiveLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "resistive_lighting";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+}
+export interface GeneratorGeneralLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "general_kva";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+}
+export interface GeneratorUpsLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "ups_nonlinear";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+  readonly harmonic_oversize_factor?: number;
+}
+export interface GeneratorMotorLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "motor";
+  readonly hp?: number;
+  readonly running_kw?: number;
+  readonly motor_efficiency?: number;
+  readonly running_pf?: number;
+  readonly nema_code_letter?: NemaCodeLetter;
+  readonly lra_kva_per_hp?: number;
+  readonly starting_method?: MotorStartingMethod;
+  readonly starting_kva_multiplier?: number;
+  readonly starting_pf?: number;
+  readonly harmonic_oversize_factor?: number;
+}
+export type GeneratorLoadSpec =
+  | GeneratorResistiveLoadSpec
+  | GeneratorGeneralLoadSpec
+  | GeneratorUpsLoadSpec
+  | GeneratorMotorLoadSpec;
+export interface GeneratorStepSpec {
+  readonly label?: string;
+  readonly loads: readonly GeneratorLoadSpec[];
+}
+export interface GeneratorSizingSpec {
+  readonly voltage_v: number;
+  readonly phases?: 1 | 3;
+  readonly duty?: GeneratorDuty;
+  readonly fuel?: GeneratorFuel;
+  readonly aspiration?: GeneratorAspiration;
+  readonly rated_pf?: number;
+  readonly max_voltage_dip_pct?: number;
+  readonly max_freq_dip_pct?: number;
+  readonly xd_double_prime_pu?: number | GeneratorXdSourcedInput;
+  readonly altitude_ft?: number;
+  readonly ambient_temp_f?: number;
+  readonly spare_capacity_pct?: number;
+  readonly selected_gen_kw?: number;
+  readonly selected_gen_skva?: number;
+  readonly runtime_hours?: number;
+  readonly fuel_load_basis?: GeneratorFuelLoadBasis;
+  readonly tank_unusable_margin_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly steps: readonly GeneratorStepSpec[];
+}
+export interface GeneratorLoadResult {
+  readonly id: string;
+  readonly label: string;
+  readonly loadKind: "resistive_lighting" | "motor" | "ups_nonlinear" | "general_kva";
+  readonly hp: number | null;
+  readonly runningKw: number;
+  readonly runningKvar: number;
+  readonly runningKva: number;
+  readonly runningPf: number;
+  readonly startingKw: number;
+  readonly startingKvar: number;
+  readonly startingKva: number;
+  readonly startingPf: number;
+  readonly harmonicOversizeFactor: number;
+  readonly harmonicExtraKva: number;
+  readonly nemaCodeLetter: NemaCodeLetter | null;
+  readonly lraKvaPerHp: number | null;
+  readonly startingMethod: MotorStartingMethod | null;
+  readonly startingMultiplier: number | null;
+}
+export interface GeneratorStepResult {
+  readonly stepNumber: number;
+  readonly label: string;
+  readonly loads: readonly GeneratorLoadResult[];
+  readonly stepRunningKw: number;
+  readonly stepRunningKvar: number;
+  readonly cumulativeRunningKw: number;
+  readonly cumulativeRunningKvar: number;
+  readonly cumulativeRunningKva: number;
+  readonly cumulativePf: number;
+  readonly cumulativeThermalKva: number;
+  readonly stepAddedStartKw: number;
+  readonly stepAddedStartKvar: number;
+  readonly stepAddedStartKva: number;
+  readonly stepPeakKw: number;
+  readonly stepPeakKvar: number;
+  readonly stepPeakSkva: number;
+  readonly voltageDipPct: number;
+  readonly voltageDipPass: boolean;
+  readonly estFreqDipPct: number;
+  readonly freqDipPass: boolean;
+}
+export interface GeneratorFuelResult {
+  readonly fuel: GeneratorFuel;
+  readonly runtimeHours: number | null;
+  readonly fuelLoadBasis: GeneratorFuelLoadBasis;
+  readonly operatingLoadKw: number;
+  readonly fullLoadKw: number;
+  readonly operatingFuelRateGph: number | null;
+  readonly fullLoadFuelRateGph: number | null;
+  readonly operatingFuelRateScfh: number | null;
+  readonly fullLoadFuelRateScfh: number | null;
+  readonly requiredUsableFuelGal: number | null;
+  readonly tankUnusableMarginPct: number | null;
+  readonly requiredGrossTankGal: number | null;
+  readonly totalGasVolumeScf: number | null;
+  readonly selectedTankGal: number | null;
+  readonly fuelTankPass: boolean | null;
+}
+export interface GeneratorSizingResult {
+  readonly voltageV: number;
+  readonly phases: 1 | 3;
+  readonly duty: GeneratorDuty;
+  readonly fuel: GeneratorFuel;
+  readonly aspiration: GeneratorAspiration;
+  readonly ratedPf: number;
+  readonly maxVoltageDipPct: number;
+  readonly maxFreqDipPct: number;
+  readonly xdDoublePrimePu: number;
+  readonly xdSource: string;
+  readonly xdDefaulted: boolean;
+  readonly altitudeFt: number;
+  readonly ambientTempF: number;
+  readonly altitudeDeratePct: number;
+  readonly altitudeFactor: number;
+  readonly ambientDeratePct: number;
+  readonly ambientFactor: number;
+  readonly siteDerateFactor: number;
+  readonly spareCapacityPct: number;
+  readonly totalRunningKw: number;
+  readonly totalRunningKvar: number;
+  readonly totalRunningKva: number;
+  readonly overallRunningPf: number;
+  readonly totalThermalKva: number;
+  readonly peakStartingKw: number;
+  readonly peakStepAddedSkva: number;
+  readonly peakTotalSkva: number;
+  readonly requiredSiteKw: number;
+  readonly requiredSiteKva: number;
+  readonly requiredSkva: number;
+  readonly requiredGenKvaForDip: number;
+  readonly requiredNameplateKw: number;
+  readonly requiredNameplateKva: number;
+  readonly governingCriterion: GeneratorGoverningCriterion;
+  readonly runningAmps: number;
+  readonly requiredGenAmps: number;
+  readonly selectedGenKw: number | null;
+  readonly selectedGenNameplateKva: number | null;
+  readonly selectedGenSiteDeratedKw: number | null;
+  readonly selectedGenSiteDeratedKva: number | null;
+  readonly selectedGenEffectiveSkva: number | null;
+  readonly maxVoltageDipActualPct: number;
+  readonly maxFreqDipActualPct: number;
+  readonly kwPass: boolean | null;
+  readonly kvaPass: boolean | null;
+  readonly voltageDipPass: boolean | null;
+  readonly freqDipPass: boolean | null;
+  readonly selectedGenPass: boolean | null;
+  readonly fuelSizing: GeneratorFuelResult;
+  readonly passes: boolean | null;
+  readonly steps: readonly GeneratorStepResult[];
+}
+export interface GeneratorSizingCheckResult {
+  readonly calc: "electrical.generator_sizing";
+  readonly passes: boolean | null;
+  readonly governingCriterion: GeneratorGoverningCriterion;
+  readonly detail: GeneratorSizingResult;
+  readonly calculation: RunResult;
+}
+export interface GeneratorSizingBlockSpec extends GeneratorSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface GeneratorSizingBlockOptions {
+  readonly template: "electrical.generator_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface TransformerCandidatesSpec {
   /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
   readonly panel: string | PlacedPart;
@@ -10733,7 +11140,456 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 };
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
+export interface TransformerSizingSpec {
+  readonly kva: number;
+  readonly phases?: 1 | 3;
+  readonly primaryVoltageV: number;
+  readonly secondaryVoltageV: number;
+  readonly protectionMethod?: "primary_only" | "primary_and_secondary";
+  readonly conductorMaterial?: "copper" | "aluminum";
+  readonly insulationTempC?: 60 | 75 | 90;
+  readonly primaryContinuousFactor?: number;
+  readonly primaryConductorSets?: number;
+  readonly secondaryConductorSets?: number;
+  readonly impedancePct?: number;
+  readonly necEdition?: "2020" | "2023";
+}
+export interface TransformerSizingBlockSpec extends TransformerSizingSpec {
+  readonly mark?: string;
+}
+export interface TransformerSizingBlock {
+  readonly template: "electrical.transformer_sizing";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type PowerFactorCapacitorStatus = "PASS" | "FAIL";
+export type PowerFactorDirection = "lagging" | "unity" | "leading";
+export type ShortCircuitSource = "short_circuit_mva" | "available_fault_ka" | "transformer_kva" | "none";
+
+/** Inputs for electrical.powerFactorCapacitor and electrical.powerFactorCapacitorBlock (IEEE Std 1036-2020 & NEC 2023 Art. 460). */
+export interface PowerFactorCapacitorSpec {
+  readonly mark?: string;
+  readonly basis?: string;
+  readonly realPowerKw: number;
+  readonly existingPf: number;
+  readonly targetPf: number;
+  readonly systemVoltageV: number;
+  readonly frequencyHz?: 50 | 60;
+  readonly transformerKva?: number;
+  readonly transformerZPct?: number;
+  readonly shortCircuitMva?: number;
+  readonly availableFaultKa?: number;
+  readonly nonlinearLoadPct?: number;
+  readonly detuningReactorPct?: number;
+  readonly providedKvar?: number;
+}
+
+/** Structured result detail from electrical.power_factor_capacitor. */
+export interface PowerFactorCapacitorDetail {
+  readonly mark: string | null;
+  readonly basis: string | null;
+  readonly status: PowerFactorCapacitorStatus;
+  readonly failedChecks: readonly string[];
+  readonly realPowerKw: number;
+  readonly existingPf: number;
+  readonly targetPf: number;
+  readonly systemVoltageV: number;
+  readonly frequencyHz: 50 | 60;
+  readonly existingReactiveKvar: number;
+  readonly targetReactiveKvar: number;
+  readonly requiredKvar: number;
+  readonly selectionMode: "standard_bank" | "override";
+  readonly selectedKvar: number;
+  readonly remainingReactiveKvar: number;
+  readonly actualPf: number;
+  readonly pfDirection: PowerFactorDirection;
+  readonly isLeading: boolean;
+  readonly targetPfMet: boolean;
+  readonly apparentPowerBeforeKva: number;
+  readonly apparentPowerAfterKva: number;
+  readonly releasedCapacityKva: number;
+  readonly releasedCapacityPct: number;
+  readonly lineCurrentBeforeA: number;
+  readonly lineCurrentAfterA: number;
+  readonly currentReductionA: number;
+  readonly feederLossReductionPct: number;
+  readonly shortCircuitSource: ShortCircuitSource;
+  readonly shortCircuitMva: number | null;
+  readonly transformerKva: number | null;
+  readonly transformerZPct: number;
+  readonly nonlinearLoadPct: number;
+  readonly detuningReactorPct: number;
+  readonly parallelResonanceOrder: number | null;
+  readonly detunedParallelResonanceOrder: number | null;
+  readonly nearestCharacteristicHarmonic: number | null;
+  readonly nearestHarmonicDelta: number | null;
+  readonly nearCharacteristicHarmonic: boolean;
+  readonly detuningRequired: boolean;
+  readonly harmonicResonanceHazard: boolean;
+  readonly seriesTunedOrder: number | null;
+  readonly seriesTunedFrequencyHz: number | null;
+  readonly capacitorVoltageV: number;
+  readonly recommendedCapVoltageV: number;
+  readonly installedCanKvar: number;
+  readonly busVoltageRisePct: number | null;
+  readonly voltageRiseWarning: boolean;
+  readonly ratedCapacitorCurrentA: number;
+  readonly minConductorAmpacityA: number;
+  readonly minOcpdA: number;
+  readonly advisoryMaxOcpdA: number;
+  readonly standardOcpdA: number | null;
+  readonly advisory150OcpdA: number | null;
+  readonly minDisconnectA: number;
+  readonly standardDisconnectA: number | null;
+  readonly dischargeMaxVoltageV: number;
+  readonly dischargeMaxTimeMin: number;
+  readonly dischargeClause: "460.6(A)" | "460.28(A)";
+}
+
+/** Result returned by electrical.powerFactorCapacitor. */
+export interface PowerFactorCapacitorResult {
+  readonly calc: "electrical.power_factor_capacitor";
+  readonly status: PowerFactorCapacitorStatus;
+  readonly detail: PowerFactorCapacitorDetail;
+  readonly calculation: RunResult;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PowerFactorCapacitorBlock {
+  readonly template: "electrical.power_factor_capacitor";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
+export type SolarPvInterconnectionMethod = "120_pct_opposite_end" | "sum_of_breakers" | "supply_side_tap";
+export type SolarPvStatus = "PASS" | "FAIL";
+export type SolarPvInterconnectionStatus = "PASS" | "FAIL" | "NOT_EVALUATED";
+export interface SolarPvSizingSpec {
+  readonly mark?: string;
+  readonly module_pmax_w: number; readonly module_voc_v: number; readonly module_vmp_v: number;
+  readonly module_isc_a: number; readonly module_imp_a: number;
+  readonly voc_temp_coeff_pct_per_c: number; readonly vmp_temp_coeff_pct_per_c?: number;
+  readonly module_max_series_fuse_a?: number;
+  readonly min_ambient_temp_c: number; readonly max_ambient_temp_c: number; readonly cell_temp_rise_c?: number;
+  readonly inverter_max_dc_v: number; readonly mppt_min_v: number; readonly mppt_max_v: number;
+  readonly inverter_ac_kw: number; readonly inverter_ac_voltage_v: number; readonly inverter_phases: 1 | 3;
+  readonly inverter_max_ac_output_a?: number; readonly inverter_count?: number;
+  readonly modules_per_string: number; readonly parallel_strings_per_inverter: number;
+  readonly panel_busbar_rating_a?: number; readonly main_breaker_rating_a?: number;
+  readonly service_rating_a?: number; readonly interconnection_method?: SolarPvInterconnectionMethod;
+}
+export interface SolarPvResult {
+  readonly status: SolarPvStatus; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly vocColdV: number; readonly stringVocMaxV: number; readonly inverterMaxDcV: number; readonly maxModulesPerString: number; readonly stringVocOk: boolean;
+  readonly cellTempHotC: number; readonly vmpHotV: number; readonly stringVmpHotV: number; readonly mpptMinV: number; readonly minModulesPerString: number; readonly stringMpptMinOk: boolean;
+  readonly vmpColdV: number; readonly stringVmpColdV: number; readonly mpptMaxV: number; readonly stringMpptMaxOk: boolean; readonly stringWindowFeasible: boolean;
+  readonly modulesPerString: number; readonly parallelStringsPerInverter: number; readonly inverterCount: number; readonly totalModules: number;
+  readonly dcCapacityKw: number; readonly acCapacityKw: number; readonly dcAcRatio: number;
+  readonly stringMaxCurrentA: number; readonly stringMinAmpacityA: number; readonly stringOcpdA: number | null;
+  readonly stringFusingRequired: boolean; readonly moduleMaxSeriesFuseA: number | null; readonly stringFuseOk: boolean;
+  readonly combinedDcMaxCurrentA: number; readonly combinedDcMinAmpacityA: number; readonly combinedDcOcpdA: number | null;
+  readonly inverterAcOutputA: number; readonly inverterAcMinAmpacityA: number; readonly inverterAcOcpdA: number | null;
+  readonly totalAcOutputA: number; readonly pvAcMinAmpacityA: number; readonly pvAcOcpdA: number | null;
+  readonly interconnectionMethod: SolarPvInterconnectionMethod | null; readonly interconnectionStatus: SolarPvInterconnectionStatus;
+  readonly panelBusbarRatingA: number | null; readonly mainBreakerRatingA: number | null; readonly serviceRatingA: number | null;
+  readonly busbarLimitA: number | null; readonly combinedOcpdA: number | null; readonly maxPvBreakerA: number | null;
+  readonly busbarUtilization: number | null; readonly interconnectionOk: boolean | null;
+}
+export interface SolarPvSizingResult { readonly calc: "electrical.solar_pv_nec690"; readonly status: SolarPvStatus; readonly detail: SolarPvResult; readonly calculation: RunResult }
+export interface SolarPvSizingBlockResult { readonly template: "electrical.solar_pv_nec690"; readonly options: Readonly<Record<string, string | number>> }
+export type EvseServiceVoltage = 208 | 240 | 480;
+export type EvsePhase = 1 | 3;
+export type EvseChargerLevel = "level_2_ac" | "dc_fast";
+export type EvseEmsMode = "none" | "static_setpoint" | "dynamic_load_management";
+export type EvseConduitType = "emt" | "pvc40" | "pvc80";
+export type EvseComplianceStatus = "PASS" | "FAIL";
+export interface EvseEmsNec625Spec {
+  readonly mark?: string;
+  readonly service_voltage_v: EvseServiceVoltage;
+  readonly phase: EvsePhase;
+  readonly level: EvseChargerLevel;
+  readonly charger_count: number;
+  readonly charger_output_amps?: number;
+  readonly charger_power_kw?: number;
+  readonly efficiency_pct?: number;
+  readonly power_factor?: number;
+  readonly power_sharing_ratio?: number;
+  readonly ems_mode?: EvseEmsMode;
+  readonly ems_setpoint_amps?: number;
+  readonly min_guaranteed_amps?: number;
+  readonly existing_service_amps?: number;
+  readonly existing_peak_demand_amps?: number;
+  readonly service_reserve_pct?: number;
+  readonly feeder_length_ft?: number;
+  readonly branch_length_ft?: number;
+  readonly conduit?: EvseConduitType;
+  readonly dwell_hours?: number;
+  readonly ev_efficiency_mi_per_kwh?: number;
+}
+export interface EvseEmsNec625BlockSpec extends EvseEmsNec625Spec { readonly title?: string }
+export interface EvseConductorSelection {
+  readonly sets: number;
+  readonly size: string;
+  readonly label: string;
+  readonly ampacityPerSetA: number;
+  readonly totalAmpacityA: number;
+  readonly egcSize: string;
+  readonly egcLabel: string;
+  readonly ampacityOk: boolean;
+}
+export interface EvseEmsNec625Result {
+  readonly status: EvseComplianceStatus;
+  readonly overallPass: boolean;
+  readonly failedChecks: readonly string[];
+  readonly mark: string | null;
+  readonly serviceVoltageV: EvseServiceVoltage;
+  readonly voltageToGroundV: number;
+  readonly phase: EvsePhase;
+  readonly level: EvseChargerLevel;
+  readonly emsMode: EvseEmsMode;
+  readonly conduit: EvseConduitType;
+  readonly chargerCount: number;
+  readonly powerSharingRatio: number;
+  readonly branchCircuitCount: number;
+  readonly efficiencyPct: number;
+  readonly powerFactor: number;
+  readonly chargerInputAmps: number;
+  readonly chargerNameplateKva: number;
+  readonly chargerNecDemandVa: number;
+  readonly branchMinAmpacityA: number;
+  readonly branchOcpdA: number;
+  readonly branchConductor: EvseConductorSelection;
+  readonly branchVoltageDropV: number;
+  readonly branchVoltageDropPct: number;
+  readonly unmanagedFeederKva: number;
+  readonly unmanagedFeederAmps: number;
+  readonly unmanagedMinAmpacityA: number;
+  readonly unmanagedOcpdA: number;
+  readonly managedFeederKva: number;
+  readonly managedFeederAmps: number;
+  readonly managedMinAmpacityA: number;
+  readonly managedOcpdA: number;
+  readonly feederCapacitySavingsPct: number;
+  readonly feederOcpdSavingsPct: number;
+  readonly feederConductor: EvseConductorSelection;
+  readonly feederVoltageDropV: number;
+  readonly feederVoltageDropPct: number;
+  readonly totalVoltageDropPct: number;
+  readonly existingServiceAmps: number | null;
+  readonly existingPeakDemandAmps: number | null;
+  readonly serviceReservePct: number;
+  readonly usableServiceAmps: number | null;
+  readonly availableEvseAmpacityA: number | null;
+  readonly recommendedEmsSetpointA: number | null;
+  readonly minGuaranteedAmps: number;
+  readonly minAmpsPerCharger: number;
+  readonly effectiveKwPerChargerAtPeak: number;
+  readonly milesPerHourAdded: number;
+  readonly kwhDeliveredInDwell: number;
+  readonly dwellHours: number;
+  readonly evEfficiencyMiPerKwh: number;
+  readonly feederLengthFt: number;
+  readonly branchLengthFt: number;
+  readonly branchOcpdOk: boolean;
+  readonly feederAmpacityOk: boolean;
+  readonly serviceHeadroomOk: boolean | null;
+  readonly j1772MinCurrentOk: boolean;
+  readonly minGuaranteedCurrentOk: boolean;
+  readonly voltageDropOk: boolean;
+  readonly disconnectRequired: boolean;
+  readonly emsRequired: boolean;
+  readonly serviceUpgradeRequired: boolean;
+}
+export interface EvseEmsNec625CheckResult {
+  readonly calc: "electrical.evse_ems_nec625";
+  readonly status: EvseComplianceStatus;
+  readonly detail: EvseEmsNec625Result;
+  readonly calculation: RunResult;
+}
+export interface EvseEmsNec625BlockResult {
+  readonly template: "electrical.evse_ems_nec625";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type CableTrayType = "ladder" | "ventilated_trough" | "solid_bottom" | "ventilated_channel";
+export type CableTrayCategory =
+  | "multiconductor_4_0_and_larger"
+  | "multiconductor_smaller_than_4_0"
+  | "control_signal"
+  | "single_conductor_1_0_to_4_0"
+  | "single_conductor_250_to_900_kcmil"
+  | "single_conductor_1000_kcmil_and_larger";
+export type CableVoltageClass = "power_600v" | "mv_over_2000v" | "control_signal";
+export type NemaLoadClass =
+  | "8A" | "8B" | "8C"
+  | "12A" | "12B" | "12C"
+  | "16A" | "16B" | "16C"
+  | "20A" | "20B" | "20C";
+export interface CableTrayCableEntrySpec {
+  readonly label: string;
+  readonly cable_category: CableTrayCategory;
+  readonly count: number;
+  readonly outer_diameter_in?: number;
+  readonly cross_section_in2?: number;
+  readonly weight_lb_per_ft: number;
+  readonly voltage_class?: CableVoltageClass;
+}
+export interface CableTrayNec392Spec {
+  readonly mark?: string;
+  readonly tray_type: CableTrayType;
+  readonly tray_width_in?: number;
+  readonly tray_depth_in?: number;
+  readonly covered_unventilated?: boolean;
+  readonly maintained_spacing?: boolean;
+  readonly barrier_installed?: boolean;
+  readonly future_spare_pct?: number;
+  readonly support_span_ft?: number;
+  readonly specified_nema_load_class?: NemaLoadClass;
+  readonly cables: readonly CableTrayCableEntrySpec[];
+}
+export interface CableTrayCableOutput {
+  readonly label: string;
+  readonly cableCategory: CableTrayCategory;
+  readonly categoryLabel: string;
+  readonly voltageClass: CableVoltageClass;
+  readonly count: number;
+  readonly outerDiameterIn: number;
+  readonly areaPerCableIn2: number;
+  readonly totalDiameterIn: number;
+  readonly totalAreaIn2: number;
+  readonly weightPerCableLbPerFt: number;
+  readonly totalWeightLbPerFt: number;
+}
+export interface CableTrayFillOutput {
+  readonly trayWidthIn: number;
+  readonly ruleId: string;
+  readonly ruleLabel: string;
+  readonly ruleClause: string;
+  readonly formulaSummary: string;
+  readonly trayTypePermitted: boolean;
+  readonly sumLargeDiametersIn: number;
+  readonly allowableDiameterLimitIn: number | null;
+  readonly sumSmallAreaIn2: number;
+  readonly totalCableAreaIn2: number;
+  readonly allowableAreaIn2: number | null;
+  readonly remainingAllowableAreaIn2: number | null;
+  readonly effectiveCombinedAreaIn2: number | null;
+  readonly diameterDeductionFactor: number | null;
+  readonly diameterFillRatio: number;
+  readonly areaFillRatio: number;
+  readonly fillRatio: number;
+  readonly fillUtilizationPct: number;
+  readonly spareCapacityPct: number;
+  readonly fillOk: boolean;
+  readonly spareCapacityOk: boolean;
+}
+export interface CableTrayAmpacityOutput {
+  readonly baseFactor: number;
+  readonly coverDeratingFactor: number;
+  readonly adjustmentFactor: number;
+  readonly coveredUnventilated: boolean;
+  readonly maintainedSpacing: boolean;
+  readonly basis: string;
+  readonly clause: string;
+}
+export interface CableTrayVoltageSeparationOutput {
+  readonly voltageClassesPresent: readonly CableVoltageClass[];
+  readonly barrierRequired: boolean;
+  readonly barrierInstalled: boolean | null;
+  readonly voltageSeparationOk: boolean;
+  readonly advisory: string;
+  readonly clause: string;
+}
+export interface CableTrayStructuralOutput {
+  readonly supportSpanFt: number;
+  readonly totalCableWeightLbPerFt: number;
+  readonly requiredSpanClassFt: number | null;
+  readonly requiredNemaLoadClass: NemaLoadClass | null;
+  readonly requiredWorkingLoadLbPerFt: number | null;
+  readonly requiredDestructionLoadLbPerFt: number | null;
+  readonly specifiedNemaLoadClass: NemaLoadClass | null;
+  readonly specifiedWorkingLoadLbPerFt: number | null;
+  readonly safetyFactor: number;
+  readonly loadUtilizationPct: number | null;
+  readonly structuralLoadOk: boolean;
+  readonly advisory: string;
+}
+export interface CableTrayNec392Result {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly mark: string | null;
+  readonly trayType: CableTrayType;
+  readonly trayTypeLabel: string;
+  readonly trayWidthIn: number;
+  readonly trayWidthAutoSized: boolean;
+  readonly trayDepthIn: number;
+  readonly effectiveDepthIn: number;
+  readonly futureSparePct: number;
+  readonly totalCableCount: number;
+  readonly recommendedTrayWidthIn: number | null;
+  readonly fillUtilizationPct: number;
+  readonly spareCapacityPct: number;
+  readonly ampacityAdjustmentFactor: number;
+  readonly totalCableWeightLbPerFt: number;
+  readonly requiredNemaLoadClass: NemaLoadClass | null;
+  readonly barrierRequired: boolean;
+  readonly compliance: {
+    readonly fillOk: boolean;
+    readonly spareCapacityOk: boolean;
+    readonly voltageSeparationOk: boolean;
+    readonly structuralLoadOk: boolean;
+    readonly overallPass: boolean;
+  };
+  readonly cables: readonly CableTrayCableOutput[];
+  readonly fill: CableTrayFillOutput;
+  readonly ampacity: CableTrayAmpacityOutput;
+  readonly voltageSeparation: CableTrayVoltageSeparationOutput;
+  readonly structural: CableTrayStructuralOutput;
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CableTrayNec392BlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CableTrayNec392Spec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CableTrayNec392BlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.cable_tray_nec392";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CableTrayNec392Result;
+}
+export type ElectricalSelectiveSystemClass = "emergency_700" | "standby_701" | "cops_708" | "healthcare_517" | "general_industrial";
+export type ElectricalSelectiveDeviceType = "fuse_class_j" | "fuse_class_rk1" | "fuse_class_l" | "fuse_class_rk5" | "mccb_thermal_magnetic" | "mccb_electronic_lsig" | "iccb_power_breaker";
+export interface ElectricalSelectiveCoordinationSpec {
+  readonly systemClass: ElectricalSelectiveSystemClass;
+  readonly availableFaultKa: number;
+  readonly systemVoltageV?: number;
+  readonly upstreamDeviceType: ElectricalSelectiveDeviceType;
+  readonly upstreamRatingA: number;
+  readonly downstreamDeviceType: ElectricalSelectiveDeviceType;
+  readonly downstreamRatingA: number;
+  readonly upstreamInstantaneousEnabled?: boolean;
+  readonly upstreamInstantaneousPickupMult?: number;
+  readonly upstreamShortTimePickupMult?: number;
+  readonly upstreamShortTimeDelayS?: number;
+  readonly downstreamInstantaneousPickupMult?: number;
+  readonly downstreamClearingTimeS?: number;
+  readonly requiredCtiS?: number;
+  readonly targetCoordinationTimeS?: number;
+  readonly upstreamMark?: string;
+  readonly downstreamMark?: string;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type ElectricalSelectiveCoordinationBlockSpec = ElectricalSelectiveCoordinationSpec;
+export interface ElectricalSelectiveCoordinationBlock {
+  readonly template: "electrical.selective_coordination";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
@@ -11942,6 +12798,8 @@ export interface RunSpacingFinding { readonly kind: RunSpacingFindingKind; reado
 export interface RunSupportSpacing {
   readonly segmentId: string;
   readonly segmentLengthMm: number;
+  /** All placed supports on this named run were outside the filter. Its spacing could not be checked. */
+  readonly supportsFilteredOut?: true;
   readonly supportCount: number;
   readonly supports: readonly RunSupportStation[];
   readonly gaps: readonly RunSupportGap[];
@@ -11961,6 +12819,8 @@ export interface AnchorPointSet {
   readonly beamZoneMm: number;
   readonly minSlabCoverMm: number;
   readonly runSpacing: readonly RunSupportSpacing[];
+  /** With maxSpacing or maxEndDistance: runs with no supports at all, not named in maxSpacingByRun. Up to ten ids, longest first. */
+  readonly runsNotChecked?: { readonly count: number; readonly runIds: readonly string[] };
 }
 /** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
 export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone" | "minSlabCover"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
@@ -16376,6 +17236,19 @@ export interface CommentMarkupSpec {
   readonly color?: string; readonly widthMm?: number; readonly author?: string; readonly status?: MarkupStatus;
   readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
 }
+/** The runs to label: straight pieces, a run this script drew, or the connected run holding one piece. Give one of the three. */
+export interface LineCodeSpec {
+  readonly segments?: readonly string[]; readonly handle?: RouteHandle; readonly run?: string;
+  /** Up to 12 characters. null: the system's code again. "": print none. */
+  readonly lineCode: string | null;
+}
+export interface LineCodeReadout {
+  /** What drawings print, or null for no code. */
+  readonly printed: string | null;
+  /** The piece's own code: null when it has none, "" when it prints none. */
+  readonly own: string | null;
+  readonly systemCode: string | null; readonly systemId: string; readonly systemName: string; readonly systemKind: string;
+}
 /** What routes.legalAngles needs: the run's domain, and its system and size when known. */
 export interface RunAngleConstraintsInput {
   readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"]; readonly systemKind?: string; readonly size?: RunSize;
@@ -16459,13 +17332,18 @@ export interface ViewSettingsReport {
   };
   readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray"; readonly cutFill: "solid" | "material"; readonly embeddedBeyond: boolean;
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
-  readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
+  readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly fullInkElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
   readonly installStatusFilter: ViewInstallStatusFilter | null;
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
 }
 export interface StandardNoteSetSummary {
   readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure" | "civil";
   readonly title: string; readonly codeBasis: string; readonly noteCount: number; readonly firstNote: string;
+}
+/** What decides an element's tone in a view (documents.elementInk). A null tone with rule "hidden": the view doesn't show it. */
+export interface ElementInk {
+  readonly tone: "ink" | "halftone" | null;
+  readonly rule: "full_ink" | "halftone_elements" | "group_or_phase" | "install_status" | "category" | "discipline" | "default" | "hidden";
 }
 /** excludeNumbers: 1-based numbers of the set's notes to leave out. */
 export interface FormatStandardNoteOptions { readonly title?: string; readonly extraNotes?: readonly string[]; readonly excludeNumbers?: readonly number[] }
@@ -16716,12 +17594,221 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+export type NemaMotorCodeLetter =
+  | "A"
+  | "B"
+  | "C"
+  | "D"
+  | "E"
+  | "F"
+  | "G"
+  | "H"
+  | "J"
+  | "K"
+  | "L"
+  | "M"
+  | "N"
+  | "P"
+  | "R"
+  | "S"
+  | "T"
+  | "U"
+  | "V";
+export type MotorStarterType =
+  | "dol"
+  | "part_winding"
+  | "autotransformer_80"
+  | "autotransformer_65"
+  | "soft_starter"
+  | "wye_delta"
+  | "autotransformer_50"
+  | "vfd";
+export interface MotorStartingVdSpec {
+  readonly motor_hp: number;
+  readonly system_voltage_v: number;
+  readonly nema_code_letter?: NemaMotorCodeLetter;
+  readonly motor_fla_a?: number;
+  readonly lra_multiplier?: number;
+  readonly locked_rotor_amps?: number;
+  readonly starting_pf?: number;
+  readonly starter_type?: MotorStarterType;
+  readonly current_limit_pct?: number;
+  readonly vfd_current_factor?: number;
+  readonly transformer_kva: number;
+  readonly transformer_z_pct?: number;
+  readonly transformer_xr_ratio?: number;
+  readonly utility_fault_mva?: number;
+  readonly utility_xr_ratio?: number;
+  readonly pre_existing_load_kva?: number;
+  readonly pre_existing_load_pf?: number;
+  readonly feeder_length_ft?: number;
+  readonly feeder_r_ohm_per_kft?: number;
+  readonly feeder_x_ohm_per_kft?: number;
+  readonly parallel_sets?: number;
+  readonly shared_lighting_bus?: boolean;
+  readonly max_bus_dip_pct?: number;
+  readonly max_terminal_dip_pct?: number;
+  readonly min_starting_torque_ratio?: number;
+  readonly motor_label?: string;
+}
+export interface MotorStartingImpedanceSummary {
+  readonly rOhm: number;
+  readonly xOhm: number;
+  readonly zOhm: number;
+}
+export interface MotorStarterComparisonRow {
+  readonly starterType: MotorStarterType;
+  readonly label: string;
+  readonly lineCurrentFactor: number;
+  readonly torqueFactor: number;
+  readonly startingPf: number;
+  readonly startingKvaRated: number;
+  readonly startingCurrentRatedA: number;
+  readonly actualStartingCurrentA: number;
+  readonly startingKvaActual: number;
+  readonly busVoltagePu: number;
+  readonly busVoltageDipPct: number;
+  readonly incrementalBusDipPct: number;
+  readonly terminalVoltagePu: number;
+  readonly terminalVoltagePct: number;
+  readonly terminalVoltageDipPct: number;
+  readonly effectiveTorqueRatio: number;
+  readonly kvaBaseBusDipPct: number;
+  readonly busDipPass: boolean;
+  readonly terminalDipPass: boolean;
+  readonly torquePass: boolean;
+  readonly status: "PASS" | "FAIL";
+}
+export interface MotorStartingVdResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly motorFlaA: number;
+  readonly lockedRotorKva: number;
+  readonly lockedRotorAmps: number;
+  readonly lraToFlaRatio: number;
+  readonly starterType: MotorStarterType;
+  readonly startingKvaRated: number;
+  readonly startingCurrentRatedA: number;
+  readonly actualStartingCurrentA: number;
+  readonly busVoltageDipPct: number;
+  readonly incrementalBusDipPct: number;
+  readonly terminalVoltageDipPct: number;
+  readonly terminalVoltagePct: number;
+  readonly effectiveTorqueRatio: number;
+  readonly kvaBaseBusDipPct: number;
+  readonly recommendedStarter: MotorStarterType | null;
+  readonly limits: {
+    readonly sharedLightingBus: boolean;
+    readonly maxBusDipPct: number;
+    readonly maxTerminalDipPct: number;
+    readonly minTerminalVoltagePct: number;
+    readonly minStartingTorqueRatio: number | null;
+  };
+  readonly impedances: {
+    readonly utility: MotorStartingImpedanceSummary;
+    readonly transformer: MotorStartingImpedanceSummary;
+    readonly sourceTotal: MotorStartingImpedanceSummary;
+    readonly feeder: MotorStartingImpedanceSummary;
+    readonly motorStarting: MotorStartingImpedanceSummary;
+    readonly transformerScKva: number;
+    readonly preExistingLoadKva: number;
+    readonly preStartBusVoltagePu: number;
+  };
+  readonly starterComparison: readonly MotorStarterComparisonRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface MotorStartingVdBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: MotorStartingVdSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface MotorStartingVdBlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.motor_starting_vd";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: MotorStartingVdResult;
+}
 export interface RecordLoadScenarioDraftOptions {
   readonly decidedBy: string;
   readonly determinationId?: string;
   readonly publicNote?: string;
   readonly privateNote?: string;
   readonly confidence?: "high" | "medium" | "low";
+}
+
+export type LightningLocationClass = "surrounded_taller" | "surrounded_equal" | "isolated" | "hilltop";
+export type LightningConstructionClass =
+  | "steel_frame_metal_roof"
+  | "reinforced_concrete"
+  | "masonry_combustible_roof"
+  | "wood_frame_metal_roof"
+  | "wood_frame_combustible_roof";
+export type LightningContentsClass =
+  | "low_value_nonflammable"
+  | "standard"
+  | "high_value_combustible"
+  | "exceptional_or_hazardous";
+export type LightningOccupancyClass = "unoccupied" | "normally_occupied" | "difficult_to_evacuate";
+export type LightningConsequenceClass =
+  | "continuity_not_required"
+  | "continuity_required"
+  | "environmental_hazard";
+export type LightningSystemClass = "class_i" | "class_ii";
+export type LightningConductorMaterial = "copper" | "aluminum";
+
+/** Inputs for electrical.lightningNfpa780 (NFPA 780-2023 Annex L & Ch. 4). */
+export interface LightningNfpa780Spec {
+  readonly structureName?: string;
+  readonly basis?: string;
+  /** Length Measure (e.g. units.ft(200)) or positive number in feet. */
+  readonly length: Measure | number;
+  /** Length Measure (e.g. units.ft(120)) or positive number in feet. */
+  readonly width: Measure | number;
+  /** Length Measure (e.g. units.ft(40)) or positive number in feet. */
+  readonly height: Measure | number;
+  readonly flashDensityNg: number;
+  readonly locationClass?: LightningLocationClass;
+  readonly locationFactorC1?: number;
+  readonly constructionClass?: LightningConstructionClass;
+  readonly constructionFactorC2?: number;
+  readonly contentsClass?: LightningContentsClass;
+  readonly contentsFactorC3?: number;
+  readonly occupancyClass?: LightningOccupancyClass;
+  readonly occupancyFactorC4?: number;
+  readonly consequenceClass?: LightningConsequenceClass;
+  readonly consequenceFactorC5?: number;
+  readonly hazardousContents?: boolean;
+  readonly lpsProvided?: boolean;
+  readonly systemClass?: LightningSystemClass;
+  readonly conductorMaterial?: LightningConductorMaterial;
+  readonly conductorSizeCmil?: number;
+  readonly downConductorsProvided?: number;
+  /** Length Measure (e.g. units.in(12)) or positive number in inches. */
+  readonly airTerminalHeight?: Measure | number;
+  /** Length Measure (e.g. units.ft(20)) or positive number in feet. */
+  readonly perimeterTerminalSpacing?: Measure | number;
+  /** Length Measure (e.g. units.ft(45)) or positive number in feet. */
+  readonly midRoofTerminalSpacing?: Measure | number;
+  /** Length Measure (e.g. units.ft(1.5)) or non-negative number in feet. */
+  readonly edgeSetback?: Measure | number;
+  readonly spdProvided?: boolean;
+  readonly potentialEqualizationBonded?: boolean;
+}
+
+/** Inputs for electrical.lightningNfpa780Block: same as LightningNfpa780Spec plus optional sheet title mark. */
+export interface LightningNfpa780BlockSpec extends LightningNfpa780Spec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface LightningNfpa780Block {
+  readonly template: "electrical.lightning_nfpa780";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 /** Chapter 9 fill is separate from the current-carrying screen. Neither verifies final ampacity. */
 /** One currency. Per-metre material rates include no waste. Labor is on installed length. */
@@ -16920,6 +18007,100 @@ export interface WirewayFillSpec {
   readonly targetPct?: number;
 }
 
+export type ElectrodeConfig = "VCB" | "VCBB" | "HCB" | "VOA" | "HOA";
+export type ArcFlashEquipmentClass = "lv_panelboard_shallow" | "lv_panelboard_deep" | "lv_mcc" | "lv_switchgear" | "cable_junction_box" | "mv_switchgear_5kv" | "mv_mcc_5kv" | "mv_switchgear_15kv" | "mv_mcc_15kv" | "open_air";
+export type ArcRatingDecision = "verify_reduced_duration" | "assess_task" | "match_incident_energy";
+export type ArcFlashProjectStatus = "not_set" | "verify_reduced_duration" | "within" | "exceeded";
+export type EnclosureType = "typical" | "shallow" | "open_air";
+export interface ArcFlashEnclosureDetail {
+  readonly type: EnclosureType;
+  readonly heightMm: number | null;
+  readonly widthMm: number | null;
+  readonly depthMm: number | null;
+  readonly heightCapped: boolean;
+  readonly widthCapped: boolean;
+  readonly height1In: number | null;
+  readonly width1In: number | null;
+  readonly eesIn: number | null;
+  readonly cf: number;
+  readonly source: "explicit" | "table_8_default" | "open_air";
+}
+export interface ArcFlashCaseResult {
+  readonly arcingCurrentKa: number;
+  readonly arcDurationMs: number;
+  readonly incidentEnergyJCm2: number;
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly afbIn: number;
+  readonly afbFt: number;
+}
+export interface ArcFlashIeee1584Detail {
+  readonly equipmentLabel: string | null;
+  readonly equipmentClass: ArcFlashEquipmentClass | null;
+  readonly vOcKv: number;
+  readonly iBfKa: number;
+  readonly electrodeConfig: ElectrodeConfig;
+  readonly gapMm: number;
+  readonly gapSource: "explicit" | "table_8_default";
+  readonly workingDistanceMm: number;
+  readonly workingDistanceSource: "explicit" | "table_8_default";
+  readonly enclosure: ArcFlashEnclosureDetail;
+  readonly iArc600Ka: number;
+  readonly iArc2700Ka: number | null;
+  readonly iArc14300Ka: number | null;
+  readonly varCf: number;
+  readonly reducedDurationAssumedSame: boolean;
+  readonly nominal: ArcFlashCaseResult;
+  readonly reduced: ArcFlashCaseResult;
+  readonly governingCase: "nominal" | "reduced";
+  readonly governing: ArcFlashCaseResult;
+  readonly boundaryCase: "nominal" | "reduced";
+  readonly boundary: ArcFlashCaseResult;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+  readonly exceeds40Cal: boolean;
+  readonly limitCalCm2: number | null;
+  readonly projectLimitStatus: ArcFlashProjectStatus;
+}
+export interface ArcFlashIeee1584Spec {
+  readonly equipment_label?: string;
+  readonly v_oc_kv: number;
+  readonly i_bf_ka: number;
+  readonly electrode_config: ElectrodeConfig;
+  readonly equipment_class?: ArcFlashEquipmentClass;
+  readonly gap_mm?: number;
+  readonly working_distance_mm?: number;
+  readonly enclosure_height_mm?: number;
+  readonly enclosure_width_mm?: number;
+  readonly enclosure_depth_mm?: number;
+  readonly arc_duration_ms: number;
+  readonly reduced_arc_duration_ms?: number;
+  readonly transformer_kva?: number;
+  readonly max_incident_energy_cal_cm2?: number;
+}
+export interface ArcFlashIeee1584Result {
+  readonly calc: "electrical.arc_flash_ieee1584";
+  readonly projectLimitStatus: ArcFlashProjectStatus;
+  readonly exceeds40Cal: boolean;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+  readonly boundaryCase: "nominal" | "reduced";
+  readonly governingCase: "nominal" | "reduced";
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly detail: ArcFlashIeee1584Detail;
+  readonly calculation: RunResult;
+}
+export interface ArcFlashIeee1584BlockSpec extends ArcFlashIeee1584Spec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ArcFlashIeee1584BlockOptions {
+  readonly template: "electrical.arc_flash_ieee1584";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;
@@ -16938,6 +18119,112 @@ export interface BoxFillSpec {
   /** Left out, the project's recorded electrical code decides. */
   readonly necEdition?: "2020" | "2023";
 }
+export type GroundGridBodyWeight = "50kg" | "70kg";
+export type GroundGridConductorMaterial = "copper_annealed" | "copper_clad_steel_40" | "copper_clad_steel_30";
+export type GroundGridStatus = "PASS" | "FAIL";
+/** Inputs for IEEE Std 80-2013 AC substation and commercial grounding grid evaluation (electrical.groundGridIeee80 / electrical.groundGridIeee80Block). */
+export interface GroundGridIeee80Spec {
+  readonly mark?: string;
+  readonly lx_m: number;
+  readonly ly_m: number;
+  readonly d_m: number;
+  readonly h_m: number;
+  readonly n_rods?: number;
+  readonly lr_m?: number;
+  readonly rho_ohm_m: number;
+  readonly rho_s_ohm_m?: number;
+  readonly hs_m?: number;
+  readonly if_a: number;
+  readonly sf?: number;
+  readonly df?: number;
+  readonly xr_ratio?: number;
+  readonly freq_hz?: 50 | 60;
+  readonly tf_s: number;
+  readonly cp?: number;
+  readonly body_weight?: GroundGridBodyWeight;
+  readonly conductor_material?: GroundGridConductorMaterial;
+  readonly d_cond_mm?: number;
+  readonly cond_area_mm2?: number;
+  readonly ta_c?: number;
+}
+export interface GroundGridIeee80Result {
+  readonly mark: string | null;
+  readonly status: GroundGridStatus;
+  readonly failedChecks: readonly string[];
+  readonly advisories: readonly string[];
+  readonly lxM: number;
+  readonly lyM: number;
+  readonly dM: number;
+  readonly hM: number;
+  readonly areaM2: number;
+  readonly perimeterM: number;
+  readonly nxConductors: number;
+  readonly nyConductors: number;
+  readonly lcM: number;
+  readonly nRods: number;
+  readonly lrSingleM: number;
+  readonly lrTotalM: number;
+  readonly ltM: number;
+  readonly rhoOhmM: number;
+  readonly rhoSOhmM: number;
+  readonly effectiveSurfaceRhoOhmM: number;
+  readonly hsM: number;
+  readonly cs: number;
+  readonly bodyWeight: GroundGridBodyWeight;
+  readonly kBody: number;
+  readonly tfS: number;
+  readonly etouchV: number;
+  readonly estepV: number;
+  readonly ifA: number;
+  readonly sf: number;
+  readonly cp: number;
+  readonly df: number;
+  readonly dfSource: "given" | "xr_ratio" | "default";
+  readonly xrRatio: number | null;
+  readonly freqHz: 50 | 60;
+  readonly taOffsetS: number | null;
+  readonly igA: number;
+  readonly conductorMaterial: GroundGridConductorMaterial;
+  readonly conductorMaterialLabel: string;
+  readonly taC: number;
+  readonly dCondMm: number;
+  readonly condAreaMm2: number;
+  readonly amm2Min: number;
+  readonly conductorUtilization: number;
+  readonly conductorOk: boolean;
+  readonly rgOhm: number;
+  readonly gprV: number;
+  readonly na: number;
+  readonly nb: number;
+  readonly nc: number;
+  readonly nd: number;
+  readonly nEffective: number;
+  readonly kii: number;
+  readonly kh: number;
+  readonly km: number;
+  readonly ki: number;
+  readonly lmM: number;
+  readonly emV: number;
+  readonly touchUtilization: number;
+  readonly touchOk: boolean;
+  readonly ks: number;
+  readonly lsM: number;
+  readonly esV: number;
+  readonly stepUtilization: number;
+  readonly stepOk: boolean;
+  readonly gprExceedsEtouch: boolean;
+  readonly rgExceeds5Ohm: boolean;
+}
+export interface GroundGridIeee80CheckResult {
+  readonly calc: "electrical.ground_grid_ieee80";
+  readonly status: GroundGridStatus;
+  readonly detail: GroundGridIeee80Result;
+  readonly calculation: RunResult;
+}
+export interface GroundGridIeee80BlockResult {
+  readonly template: "electrical.ground_grid_ieee80";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 /** Defaults: id disc-<equipment id>, mark SD-<equipment mark>, a non-fused NEMA 3R/1 switch for ratingA (30 A), 900 mm to the side of the equipment at its height. */
 export interface InsertDisconnectSpec {
   readonly disconnectId?: string; readonly mark?: string; readonly typeId?: string; readonly fused?: boolean;
@@ -16951,6 +18238,146 @@ export interface InsertDisconnectResult {
   readonly disconnectId: string; readonly mark: string; readonly typeId: string; readonly upstreamLinkId: string | null; readonly downstreamLinkId: string;
   /** The unit moved off a shared circuit, or the switch's fuses or breaker differ from the rating. */
   readonly notes: readonly string[];
+}
+export type LpdCodeEdition = "ashrae_90_1_2022" | "ashrae_90_1_2019" | "iecc_2021";
+export type LpdBuildingType = "office" | "retail" | "school_university" | "hospital" | "healthcare_clinic" | "warehouse" | "manufacturing" | "hotel_motel" | "dining_cafeteria" | "multifamily" | "gymnasium" | "library" | "parking_garage" | "workshop" | "automotive_facility" | "convention_center" | "courthouse" | "fire_station" | "museum" | "religious_building";
+export type LpdSpaceType = "office_enclosed" | "office_open_plan" | "conference_meeting" | "corridor" | "lobby" | "restroom" | "mechanical_electrical_room" | "stairway" | "classroom_lecture" | "dining_cafeteria" | "kitchen_food_prep" | "storage_active" | "storage_inactive" | "retail_sales_area" | "exam_treatment_room" | "patient_room" | "laboratory" | "workshop" | "warehouse_fine_material" | "warehouse_medium_bulky" | "loading_dock_interior" | "lounge_breakroom" | "copy_print_room" | "server_room_data" | "gymnasium_playing" | "parking_garage_area";
+export type LpdAdditionalAllowanceCategory = "retail_display" | "decorative" | "videoconferencing" | "rcr_adjustment" | "other";
+export interface LpdFixtureSpec {
+  readonly label: string; readonly count: number; readonly wattsEach: number;
+}
+export interface LpdAllowanceOverrideSpec {
+  readonly value: number; readonly source: string;
+}
+export interface LpdAdditionalAllowanceSpec {
+  readonly value: number; readonly source: string; readonly category: LpdAdditionalAllowanceCategory;
+}
+export interface LpdSpaceSpec {
+  readonly id: string; readonly name: string; readonly spaceType: LpdSpaceType; readonly area: Measure | number;
+  readonly connectedWatts?: number; readonly fixtures?: readonly LpdFixtureSpec[];
+  readonly allowanceOverride?: LpdAllowanceOverrideSpec; readonly rcr?: number;
+  readonly additionalAllowance?: LpdAdditionalAllowanceSpec;
+}
+export interface LpdPafCreditSpec {
+  readonly spaceId: string; readonly factor: number; readonly controlType: string; readonly source: string;
+  readonly controlledWatts?: number;
+}
+export interface LpdComplianceSpec {
+  readonly edition: LpdCodeEdition; readonly method: "building_area" | "space_by_space"; readonly projectName?: string;
+  readonly buildingType?: LpdBuildingType; readonly area?: Measure | number; readonly connectedWatts?: number;
+  readonly fixtures?: readonly LpdFixtureSpec[]; readonly allowanceOverride?: LpdAllowanceOverrideSpec;
+  readonly spaces?: readonly LpdSpaceSpec[]; readonly pafCredits?: readonly LpdPafCreditSpec[];
+}
+export interface LpdComplianceBlockSpec extends LpdComplianceSpec {
+  readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly id?: string; readonly title?: string; readonly caption?: string; readonly textSize?: Measure;
+}
+export type BatterySystemMode = "dc_stationary" | "ac_ups";
+export type BatteryChemistry = "vlra_agm" | "vla_flooded" | "nicd" | "lithium_lfp";
+export type BatteryUpsStatus = "PASS" | "FAIL";
+export interface BatteryDutyPeriodSpec {
+  readonly duration_min: number;
+  readonly load_a: number;
+}
+export interface BatteryUpsIeee485Spec {
+  readonly mark?: string;
+  readonly mode: BatterySystemMode;
+  readonly chemistry: BatteryChemistry;
+  readonly nominal_v?: number;
+  readonly dc_bus_v?: number;
+  readonly ups_load_kw?: number;
+  readonly ups_load_pf?: number;
+  readonly inverter_efficiency?: number;
+  readonly load_a?: number;
+  readonly load_kw?: number;
+  readonly runtime_min?: number;
+  readonly periods?: readonly BatteryDutyPeriodSpec[];
+  readonly min_system_v?: number;
+  readonly max_system_v?: number;
+  readonly eod_v_per_cell?: number;
+  readonly float_v_per_cell?: number;
+  readonly ambient_temp_f?: number;
+  readonly design_margin?: number;
+  readonly aging_factor?: number;
+  readonly recharge_hours?: number;
+  readonly recharge_efficiency_factor?: number;
+  readonly continuous_dc_load_a?: number;
+  readonly parallel_strings?: number;
+  readonly provided_ah_per_string?: number;
+}
+export interface BatteryDutySectionResult {
+  readonly section: number;
+  readonly durationMin: number;
+  readonly cumulativeMin: number;
+  readonly loadA: number;
+  readonly rawAhCumulative: number;
+  readonly uncorrectedAh: number;
+}
+export interface BatteryUpsIeee485Result {
+  readonly status: BatteryUpsStatus;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly mark: string | null;
+  readonly mode: BatterySystemMode;
+  readonly chemistry: BatteryChemistry;
+  readonly chemistryLabel: string;
+  readonly governingStandard: string;
+  readonly nominalV: number;
+  readonly minSystemV: number;
+  readonly maxSystemV: number;
+  readonly eodVPerCell: number;
+  readonly floatVPerCell: number;
+  readonly nCellsMin: number;
+  readonly nCellsMax: number;
+  readonly nCellsSelected: number;
+  readonly windowConflict: boolean;
+  readonly floatBusV: number;
+  readonly eodBusV: number;
+  readonly upsLoadKw: number | null;
+  readonly upsLoadKva: number | null;
+  readonly upsLoadPf: number | null;
+  readonly inverterEfficiency: number | null;
+  readonly peukertK: number;
+  readonly totalDurationMin: number;
+  readonly iDcA: number;
+  readonly ahRaw: number;
+  readonly governingSection: number;
+  readonly sections: readonly BatteryDutySectionResult[];
+  readonly ahUncorrected: number;
+  readonly ambientTempF: number;
+  readonly ktFactor: number;
+  readonly designMargin: number;
+  readonly agingFactor: number;
+  readonly combinedDeratingFactor: number;
+  readonly ahRequired: number;
+  readonly parallelStrings: number;
+  readonly parallelStringsWarning: boolean;
+  readonly ahPerStringRequired: number;
+  readonly recommendedAhPerString: number;
+  readonly providedAhPerString: number | null;
+  readonly providedAhTotal: number | null;
+  readonly capacityUtilization: number | null;
+  readonly capacityOk: boolean;
+  readonly rechargeHours: number;
+  readonly rechargeEfficiencyFactor: number;
+  readonly continuousDcLoadA: number;
+  readonly chargerAmpsMin: number;
+  readonly chargerStandardA: number;
+  readonly heatRejectionWatts: number;
+  readonly heatRejectionBtuh: number;
+  readonly emitsHydrogen: boolean;
+  readonly qVentCfm: number;
+  readonly ventilationBasis: string;
+}
+export interface BatteryUpsIeee485CheckResult {
+  readonly calc: "electrical.battery_ups_ieee485";
+  readonly status: BatteryUpsStatus;
+  readonly detail: BatteryUpsIeee485Result;
+  readonly calculation: RunResult;
+}
+export interface BatteryUpsIeee485BlockResult {
+  readonly template: "electrical.battery_ups_ieee485";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
 /** Fall per horizontal run. The source identifies the design detail or the adopted criterion. */
@@ -17046,6 +18473,236 @@ export interface OutfallAuditSummary {
 export interface OutfallReport {
   readonly ok: boolean; readonly outfalls: readonly OutfallAuditSummary[]; readonly totalBranches: number;
   readonly findingCount: number; readonly findings: readonly OutfallReportFinding[]; readonly issues: readonly string[];
+}
+export type WaterHeaterBuildingType = "apartment" | "club" | "gymnasium" | "hospital" | "hotel" | "industrial" | "office" | "school" | "restaurant_full" | "restaurant_fast";
+export type WaterHeaterFixtureType = "lavatory_private" | "lavatory_public" | "shower" | "kitchen_sink" | "pantry_sink" | "service_sink" | "mop_basin" | "dishwasher" | "clothes_washer" | "bathtub" | "foot_basin" | "pot_sink" | "pre_rinse_spray" | "custom";
+export type WaterHeaterFuelType = "gas_condensing" | "gas_non_condensing" | "electric_resistance" | "heat_pump" | "steam_or_boiler_indirect";
+export type WaterHeaterRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type WaterHeaterDemandMode = "fixture_count" | "direct_peak" | "demand_profile";
+export type WaterHeaterSizingMode = "balanced" | "fixed_storage" | "fixed_recovery";
+export interface WaterHeaterFixtureSpec {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly quantity: number;
+  readonly label?: string;
+  readonly gphEach?: number;
+}
+export interface WaterHeaterDemandIntervalSpec {
+  readonly label?: string;
+  readonly durationHours: number;
+  readonly demandGph: number;
+}
+export interface WaterHeaterProposedSpec {
+  readonly storageGal?: number;
+  readonly recoveryGph?: number;
+  readonly inputMbh?: number;
+  readonly inputKw?: number;
+}
+export interface WaterHeaterSizingSpec {
+  readonly buildingType?: WaterHeaterBuildingType;
+  readonly fixtures?: readonly WaterHeaterFixtureSpec[];
+  readonly peakDemandGph?: number;
+  readonly demandProfile?: readonly WaterHeaterDemandIntervalSpec[];
+  readonly durationHours?: number;
+  readonly demandFactor?: number;
+  readonly storageFactor?: number;
+  readonly usableStorageFraction?: number;
+  readonly storageTankGal?: number;
+  readonly heaterRecoveryGph?: number;
+  readonly coldWaterTempF?: number;
+  readonly storageTempF?: number;
+  readonly deliveryTempF?: number;
+  readonly recirculationLossBtuh?: number;
+  readonly standbyLossBtuh?: number;
+  readonly standbyLossPct?: number;
+  readonly fuelType?: WaterHeaterFuelType;
+  readonly efficiency?: number;
+  readonly cop?: number;
+  readonly gasHeatingValueBtuPerCf?: number;
+  readonly voltageV?: number;
+  readonly phase?: 1 | 3;
+  readonly powerFactor?: number;
+  readonly redundancy?: WaterHeaterRedundancy;
+  readonly activeUnits?: number;
+  readonly proposed?: WaterHeaterProposedSpec;
+}
+export interface WaterHeaterFixtureLine {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly label: string;
+  readonly quantity: number;
+  readonly gphEach: number;
+  readonly gphTotal: number;
+  readonly source: "ashrae_table_7" | "user_override";
+}
+export interface WaterHeaterProfileIntervalResult {
+  readonly index: number;
+  readonly label: string;
+  readonly durationHours: number;
+  readonly rawDemandGph: number;
+  readonly storageDemandGph: number;
+  readonly storageVolumeGal: number;
+}
+export interface WaterHeaterRedundancyBreakdown {
+  readonly arrangement: WaterHeaterRedundancy;
+  readonly totalUnits: number;
+  readonly activeUnits: number;
+  readonly standbyUnits: number;
+  readonly perUnitShare: number;
+  readonly totalInstalledFactor: number;
+  readonly firmCapacityPct: number;
+  readonly perUnitRecoveryGph: number;
+  readonly perUnitStorageGal: number;
+  readonly perUnitOutputMbh: number;
+  readonly perUnitInputMbh: number;
+  readonly perUnitInputKw: number;
+  readonly perUnitGasCfh: number | null;
+  readonly perUnitElectricAmps: number | null;
+  readonly totalInstalledInputMbh: number;
+  readonly totalInstalledInputKw: number;
+}
+export interface WaterHeaterProposedCheck {
+  readonly proposedStorageGal: number | null;
+  readonly proposedUsableStorageGal: number | null;
+  readonly proposedRecoveryGph: number | null;
+  readonly proposedRecoveryDerivedFromInput: boolean;
+  readonly proposedInputMbh: number | null;
+  readonly proposedInputKw: number | null;
+  readonly proposedFirstHourGal: number | null;
+  readonly proposedPeakPeriodDeliveryGal: number | null;
+  readonly requiredPeakPeriodDemandGal: number;
+  readonly firstHourUtilization: number | null;
+  readonly firstHourPass: boolean | null;
+  readonly recoveryUtilization: number | null;
+  readonly recoveryPass: boolean | null;
+  readonly storageUtilization: number | null;
+  readonly storagePass: boolean | null;
+  readonly inputUtilization: number | null;
+  readonly inputPass: boolean | null;
+  readonly pass: boolean;
+}
+export interface WaterHeaterSizingResult {
+  readonly demandMode: WaterHeaterDemandMode;
+  readonly sizingMode: WaterHeaterSizingMode;
+  readonly buildingType: WaterHeaterBuildingType | null;
+  readonly buildingLabel: string | null;
+  readonly fixtures: readonly WaterHeaterFixtureLine[];
+  readonly demandProfile: readonly WaterHeaterProfileIntervalResult[];
+  readonly governingWindowLabel: string;
+  readonly durationHours: number;
+  readonly grossDemandGph: number;
+  readonly demandFactor: number;
+  readonly demandFactorSource: string;
+  readonly storageFactor: number | null;
+  readonly storageFactorSource: string | null;
+  readonly probableMaxDemandGph: number;
+  readonly coldWaterTempF: number;
+  readonly storageTempF: number;
+  readonly deliveryTempF: number | null;
+  readonly tempRiseF: number;
+  readonly hotWaterFraction: number;
+  readonly storageDemandGph: number;
+  readonly usableStorageFraction: number;
+  readonly requiredStorageGal: number;
+  readonly usableStorageGal: number;
+  readonly requiredRecoveryGph: number;
+  readonly firstHourDeliveryGal: number;
+  readonly recoveryOutputBtuh: number;
+  readonly recirculationLossBtuh: number;
+  readonly standbyLossBtuh: number;
+  readonly standbyLossPct: number | null;
+  readonly totalOutputBtuh: number;
+  readonly totalOutputMbh: number;
+  readonly totalOutputKw: number;
+  readonly fuelType: WaterHeaterFuelType;
+  readonly fuelLabel: string;
+  readonly efficiencyOrCop: number;
+  readonly isHeatPumpCop: boolean;
+  readonly factorSource: string;
+  readonly totalInputBtuh: number;
+  readonly totalInputMbh: number;
+  readonly totalInputKw: number;
+  readonly gasHeatingValueBtuPerCf: number;
+  readonly gasInputCfh: number | null;
+  readonly voltageV: number | null;
+  readonly phase: 1 | 3 | null;
+  readonly powerFactor: number | null;
+  readonly electricAmps: number | null;
+  readonly redundancy: WaterHeaterRedundancyBreakdown;
+  readonly proposedCheck: WaterHeaterProposedCheck | null;
+  readonly pass: boolean | null;
+}
+export interface WaterHeaterSizingReport {
+  readonly calc: "plumbing.water_heater_sizing";
+  readonly pass: boolean | null;
+  readonly detail: WaterHeaterSizingResult;
+  readonly warnings: readonly string[];
+  readonly errors: readonly string[];
+  readonly calculation: RunResult;
+}
+export interface PlaceWaterHeaterSizingOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
+}
+export type MedgasServiceId = "oxygen" | "medical_air" | "nitrous_oxide" | "carbon_dioxide" | "nitrogen" | "instrument_air" | "medical_vacuum" | "wagd";
+export type MedgasTubeType = "type_l" | "type_k";
+export type MedgasSegmentRole = "main_or_branch" | "drop";
+export type MedgasSpaceType = "operating_room" | "icu_ccu" | "recovery_pacu" | "patient_room" | "emergency_trauma" | "exam_treatment";
+export type AstmB819NominalIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type MedgasServiceMode = "pressure" | "vacuum";
+export type MedgasStatus = "PASS" | "FAIL";
+export interface MedgasZoneSpec {
+  readonly label?: string; readonly space_type: MedgasSpaceType; readonly outlet_count: number;
+  readonly flow_per_outlet_lpm?: number; readonly flow_per_outlet_scfm?: number; readonly diversity_factor?: number;
+}
+export interface MedgasPipeSizingSpec {
+  readonly mark?: string; readonly service: MedgasServiceId; readonly tube_type?: MedgasTubeType; readonly segment_role?: MedgasSegmentRole;
+  readonly design_flow_scfm?: number; readonly zones?: readonly MedgasZoneSpec[];
+  readonly actual_length_ft?: number; readonly fitting_allowance_factor?: number; readonly equiv_length_ft?: number;
+  readonly operating_pressure_psig?: number; readonly operating_vacuum_in_hg?: number;
+  readonly allowable_loss_psi?: number; readonly allowable_loss_in_hg?: number; readonly max_velocity_fpm?: number;
+  readonly provided_nominal_in?: AstmB819NominalIn; readonly temperature_f?: number; readonly barometric_in_hg?: number;
+}
+export interface MedgasZoneSummary {
+  readonly label: string; readonly spaceType: MedgasSpaceType; readonly outletCount: number;
+  readonly flowPerOutletScfm: number; readonly flowPerOutletLpm: number; readonly connectedScfm: number;
+  readonly diversityFactor: number; readonly diversitySource: "override" | "aspe_schedule"; readonly designScfm: number;
+}
+export interface MedgasTubeCandidate {
+  readonly nominalIn: AstmB819NominalIn; readonly nominalLabel: string; readonly insideDiameterIn: number;
+  readonly velocityFpm: number; readonly reynolds: number; readonly frictionFactor: number;
+  readonly lossPsi: number; readonly lossInHg: number; readonly lossPrimary: number;
+  readonly lossUtilization: number; readonly velocityUtilization: number; readonly choked: boolean;
+  readonly meetsMinSize: boolean; readonly meetsLoss: boolean; readonly meetsVelocity: boolean; readonly compliant: boolean;
+}
+export interface MedgasPipeSizingDetail {
+  readonly mark: string | null; readonly service: MedgasServiceId; readonly serviceSymbol: string; readonly serviceLabel: string;
+  readonly mode: MedgasServiceMode; readonly colorCode: string; readonly operatingBandLabel: string;
+  readonly tubeType: MedgasTubeType; readonly segmentRole: MedgasSegmentRole;
+  readonly specificGravity: number; readonly dynamicViscosityCp: number; readonly temperatureF: number; readonly barometricInHg: number;
+  readonly operatingPressurePsig: number | null; readonly operatingVacuumInHg: number | null;
+  readonly operatingAbsPsia: number; readonly operatingAbsInHg: number; readonly operatingDensityLbFt3: number;
+  readonly allowableLossPsi: number | null; readonly allowableLossInHg: number | null; readonly allowableLossPrimary: number;
+  readonly lossUnit: "psi" | "inHg"; readonly maxVelocityFpm: number;
+  readonly minCodeNominalIn: AstmB819NominalIn; readonly minCodeNominalLabel: string;
+  readonly actualLengthFt: number | null; readonly fittingAllowanceFactor: number | null; readonly equivLengthFt: number;
+  readonly zones: readonly MedgasZoneSummary[]; readonly totalOutlets: number;
+  readonly connectedFlowScfm: number; readonly designFlowScfm: number; readonly effectiveDiversity: number; readonly designFlowAcfm: number;
+  readonly providedNominalIn: AstmB819NominalIn | null; readonly recommendedNominalIn: AstmB819NominalIn | null; readonly recommendedNominalLabel: string | null;
+  readonly evaluatedNominalIn: AstmB819NominalIn; readonly evaluatedNominalLabel: string; readonly insideDiameterIn: number;
+  readonly velocityFpm: number; readonly reynolds: number; readonly frictionFactor: number;
+  readonly lossPsi: number; readonly lossInHg: number; readonly lossPrimary: number;
+  readonly lossUtilization: number; readonly velocityUtilization: number;
+  readonly terminalPressurePsig: number | null; readonly terminalVacuumInHg: number | null;
+  readonly choked: boolean; readonly tubePressureRatingOk: boolean;
+  readonly meetsMinSize: boolean; readonly meetsLoss: boolean; readonly meetsVelocity: boolean;
+  readonly status: MedgasStatus; readonly failedChecks: readonly string[]; readonly candidates: readonly MedgasTubeCandidate[];
+}
+export interface MedgasPipeSizingResult {
+  readonly calc: "plumbing.medgas_pipe_sizing"; readonly status: MedgasStatus; readonly detail: MedgasPipeSizingDetail; readonly calculation: RunResult;
+}
+export interface MedgasPipeSizingBlockResult {
+  readonly template: "plumbing.medgas_pipe_sizing"; readonly options: Readonly<Record<string, string | number>>;
 }
 /** A row of the person's fixture table: from this occupant load up, this many of each group (wc, lavatory, or their own). */
 export interface FixtureTableRow { readonly fromOccupants: number; readonly required: Readonly<Record<string, number>> }
@@ -17213,6 +18870,120 @@ export interface IrrigationThrow {
 export type IrrigationFeed = "connected" | "other_valve" | "no_valve" | "loose" | "not_reached" | "not_checked";
 export type IrrigationUnknown = "flow" | "radius" | "arc" | "pressure" | "emitter_flow" | "emitter_spacing";
 
+export type RainwaterMonthName = "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun" | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec";
+export type RainwaterRoofSurface = "metal_standing_seam" | "membrane_tpo_epdm" | "asphalt_shingle" | "gravel_ballasted" | "green_roof";
+export interface RainwaterHarvestingSpec {
+  readonly catchment_area_sf: number;
+  readonly roof_surface?: RainwaterRoofSurface;
+  readonly runoff_coeff?: number;
+  readonly filter_efficiency?: number;
+  readonly first_flush_gal_per_1000sf?: number;
+  readonly storm_events_per_month?: number | readonly number[];
+  readonly monthly_rainfall_in: readonly number[];
+  readonly monthly_demand_gal?: readonly number[];
+  readonly toilet_urinal_gpd?: number;
+  readonly cooling_tower_makeup_gpd?: number;
+  readonly irrigation_monthly_gal?: readonly number[];
+  readonly operating_days_per_month?: number;
+  readonly cistern_capacity_gal?: number;
+  readonly drought_reserve_days?: number;
+  readonly usable_fraction?: number;
+  readonly initial_storage_fraction?: number;
+  readonly target_potable_offset_pct?: number;
+  readonly makeup_supply_gpm?: number;
+}
+export interface RainwaterMonthlyBalanceRow {
+  readonly month: RainwaterMonthName;
+  readonly rainfallIn: number;
+  readonly stormEvents: number;
+  readonly grossHarvestGal: number;
+  readonly firstFlushDivertedGal: number;
+  readonly inflowGal: number;
+  readonly demandGal: number;
+  readonly startStorageGal: number;
+  readonly rainwaterUsedGal: number;
+  readonly potableMakeupGal: number;
+  readonly overflowGal: number;
+  readonly endStorageGal: number;
+}
+export interface RainwaterComplianceNote {
+  readonly code: string;
+  readonly topic: string;
+  readonly requirement: string;
+}
+export interface RainwaterHarvestingDetail {
+  readonly catchmentAreaSf: number;
+  readonly roofSurface: RainwaterRoofSurface | null;
+  readonly roofSurfaceLabel: string;
+  readonly runoffCoeff: number;
+  readonly runoffCoeffSource: "explicit" | "roof_surface";
+  readonly filterEfficiency: number;
+  readonly firstFlushGalPer1000Sf: number;
+  readonly firstFlushGal: number;
+  readonly operatingDaysPerMonth: number;
+  readonly demandMode: "monthly_array" | "structured_end_uses";
+  readonly hasIndoorFlushing: boolean;
+  readonly hasCoolingTower: boolean;
+  readonly hasIrrigation: boolean;
+  readonly cisternSizingMode: "provided" | "auto_sized";
+  readonly providedCisternGal: number | null;
+  readonly droughtReserveDays: number;
+  readonly usableFraction: number;
+  readonly droughtReserveNetGal: number;
+  readonly massCurveNetGal: number;
+  readonly recommendedNetGal: number;
+  readonly recommendedCisternGal: number;
+  readonly activeCisternGal: number;
+  readonly usableStorageGal: number;
+  readonly initialStorageFraction: number;
+  readonly year1EndStorageGal: number;
+  readonly year2StartStorageGal: number;
+  readonly year2EndStorageGal: number;
+  readonly periodicStartStorageGal: number;
+  readonly periodicEndStorageGal: number;
+  readonly annualRainfallIn: number;
+  readonly annualGrossHarvestGal: number;
+  readonly annualFirstFlushDivertedGal: number;
+  readonly annualYieldGal: number;
+  readonly annualDemandGal: number;
+  readonly annualRainwaterUsedGal: number;
+  readonly annualPotableMakeupGal: number;
+  readonly annualOverflowGal: number;
+  readonly potableOffsetPct: number;
+  readonly captureEfficiencyPct: number;
+  readonly peakDeficitMonth: RainwaterMonthName | "None";
+  readonly peakDeficitGal: number;
+  readonly peakOverflowMonth: RainwaterMonthName | "None";
+  readonly peakOverflowGal: number;
+  readonly targetPotableOffsetPct: number | null;
+  readonly offsetTargetPass: boolean | null;
+  readonly peakMonthDemandGal: number;
+  readonly requiredMakeupGpm: number;
+  readonly makeupSupplyGpm: number | null;
+  readonly makeupSupplyPass: boolean | null;
+  readonly pass: boolean;
+  readonly months: readonly RainwaterMonthlyBalanceRow[];
+  readonly complianceNotes: readonly RainwaterComplianceNote[];
+}
+export interface RainwaterHarvestingResult {
+  readonly calc: "plumbing.rainwater_harvesting";
+  readonly pass: boolean;
+  readonly potableOffsetPct: number;
+  readonly captureEfficiencyPct: number;
+  readonly recommendedCisternGal: number;
+  readonly activeCisternGal: number;
+  readonly detail: RainwaterHarvestingDetail;
+  readonly calculation: RunResult;
+}
+export interface RainwaterHarvestingBlockSpec extends RainwaterHarvestingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface RainwaterHarvestingBlockOptions {
+  readonly template: "plumbing.rainwater_harvesting";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface WaterFlowTestSpec {
   readonly staticPsi: number; readonly residualPsi: number; readonly testGpm: number;
   readonly elevationFt?: number; readonly safetyMarginPsi?: number; readonly testedAt?: string; readonly location?: string;
@@ -17540,6 +19311,252 @@ export type IndirectWasteReview = {
   readonly outsideDiameter: Measure; readonly diameterSource: "catalog" | "supplied";
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
+
+export type ExpansionTankSystemMode = "potable_dhw" | "hydronic_closed";
+export type ExpansionTankFluid = "water" | "propylene_glycol" | "ethylene_glycol";
+export type ExpansionTankPipeMaterial = "steel" | "copper" | "none";
+export type ExpansionTankType = "diaphragm_bladder" | "plain_steel";
+export type ExpansionTankReliefStatus = "ok" | "tight_margin" | "fail" | "not_checked";
+export interface ExpansionTankSizingSpec {
+  readonly system_mode: ExpansionTankSystemMode;
+  readonly system_volume_gal?: number;
+  readonly heater_volume_gal?: number;
+  readonly piping_volume_gal?: number;
+  readonly fluid?: ExpansionTankFluid;
+  readonly glycol_pct?: number;
+  readonly t_min_f: number;
+  readonly t_max_f: number;
+  readonly pipe_material?: ExpansionTankPipeMaterial;
+  readonly tank_type?: ExpansionTankType;
+  readonly p_fill_psig?: number;
+  readonly p_max_psig: number;
+  readonly static_height_ft?: number;
+  readonly min_top_psig?: number;
+  readonly relief_valve_psig?: number;
+  readonly relief_elevation_diff_ft?: number;
+  readonly elevation_ft?: number;
+  readonly safety_factor_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly selected_acceptance_gal?: number;
+}
+export interface ExpansionTankSizingDetail {
+  readonly systemMode: ExpansionTankSystemMode;
+  readonly fluid: ExpansionTankFluid;
+  readonly glycolPct: number;
+  readonly pipeMaterial: ExpansionTankPipeMaterial;
+  readonly tankType: ExpansionTankType;
+  readonly systemVolumeGal: number;
+  readonly heaterVolumeGal: number | null;
+  readonly pipingVolumeGal: number | null;
+  readonly tMinF: number;
+  readonly tMaxF: number;
+  readonly deltaTF: number;
+  readonly densityMinLbFt3: number;
+  readonly densityMaxLbFt3: number;
+  readonly specificVolumeMinFt3Lb: number;
+  readonly specificVolumeMaxFt3Lb: number;
+  readonly fluidExpansionFraction: number;
+  readonly waterReferenceExpansionFraction: number;
+  readonly glycolExpansionMultiplier: number;
+  readonly pipeAlphaPerF: number;
+  readonly pipeExpansionFraction: number;
+  readonly netExpansionFraction: number;
+  readonly netExpansionGal: number;
+  readonly elevationFt: number;
+  readonly atmosphericPressurePsia: number;
+  readonly staticHeightFt: number | null;
+  readonly minTopPsig: number | null;
+  readonly staticHeadPsig: number | null;
+  readonly minFillFromStaticPsig: number | null;
+  readonly fillPressureComputedFromStatic: boolean;
+  readonly staticHeadPass: boolean | null;
+  readonly pFillPsig: number;
+  readonly pMaxPsig: number;
+  readonly pFillPsia: number;
+  readonly pMaxPsia: number;
+  readonly recommendedPrechargePsig: number;
+  readonly baseAcceptanceFactor: number;
+  readonly acceptanceFactor: number;
+  readonly plainSteelAirAllowanceGal: number;
+  readonly safetyFactorPct: number;
+  readonly requiredAcceptanceGal: number;
+  readonly requiredTankGalUnfactored: number;
+  readonly requiredTankGal: number;
+  readonly reliefValvePsig: number | null;
+  readonly reliefElevationDiffFt: number;
+  readonly reliefElevationPressurePsig: number;
+  readonly pressureAtReliefValvePsig: number;
+  readonly maxAllowableAtTankPsig: number | null;
+  readonly reliefValveMarginPct: number | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly reliefValvePass: boolean | null;
+  readonly selectedTankGal: number | null;
+  readonly selectedAcceptanceGal: number | null;
+  readonly tankVolumeUtilization: number | null;
+  readonly acceptanceUtilization: number | null;
+  readonly tankVolumePass: boolean | null;
+  readonly acceptanceVolumePass: boolean | null;
+  readonly passes: boolean | null;
+}
+export interface ExpansionTankSizingResult {
+  readonly calc: "plumbing.expansion_tank_sizing";
+  readonly passes: boolean | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly detail: ExpansionTankSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface ExpansionTankSizingBlockSpec extends ExpansionTankSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ExpansionTankSizingBlockOptions {
+  readonly template: "plumbing.expansion_tank_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type BoosterSystemType = "flush_valve" | "flush_tank";
+export type BoosterArrangement = "simplex" | "duplex_50_50" | "duplex_100_100" | "triplex_50_50_50" | "triplex_33_33_33";
+export type BoosterSizingStatus = "PASS" | "REVIEW";
+export interface BoosterPumpSizingSpec {
+  readonly mark?: string;
+  readonly design_flow_gpm?: number;
+  readonly total_wsfu?: number;
+  readonly system_type?: BoosterSystemType;
+  readonly min_suction_psi: number;
+  readonly max_suction_psi?: number;
+  readonly pump_elevation_ft?: number;
+  readonly suction_friction_loss_psi?: number;
+  readonly highest_fixture_elevation_ft: number;
+  readonly min_fixture_residual_psi?: number;
+  readonly meter_loss_psi?: number;
+  readonly rpz_loss_psi?: number;
+  readonly piping_friction_loss_psi?: number;
+  readonly safety_margin_psi?: number;
+  readonly lowest_fixture_elevation_ft?: number;
+  readonly max_allowed_pressure_psi?: number;
+  readonly arrangement?: BoosterArrangement;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly service_factor_margin?: number;
+  readonly site_elevation_ft?: number;
+  readonly water_temp_f?: number;
+  readonly npshr_ft?: number;
+  readonly npsh_margin_ft?: number;
+  readonly min_cycle_minutes?: number;
+  readonly low_flow_shutdown_gpm?: number;
+  readonly cut_in_psi?: number;
+  readonly cut_out_psi?: number;
+  readonly precharge_psi?: number;
+}
+export interface BoosterPumpSizingDetail {
+  readonly mark: string | null;
+  readonly status: BoosterSizingStatus;
+  readonly flowSource: "explicit_gpm" | "hunter_wsfu";
+  readonly totalWsfu: number | null;
+  readonly systemType: BoosterSystemType | null;
+  readonly designFlowGpm: number;
+  readonly minSuctionPsi: number;
+  readonly maxSuctionPsi: number;
+  readonly pumpElevationFt: number;
+  readonly suctionFrictionLossPsi: number;
+  readonly minSuctionAtPumpPsi: number;
+  readonly highestFixtureElevationFt: number;
+  readonly staticHeadPsi: number;
+  readonly minFixtureResidualPsi: number;
+  readonly meterLossPsi: number;
+  readonly rpzLossPsi: number;
+  readonly pipingFrictionLossPsi: number;
+  readonly safetyMarginPsi: number;
+  readonly requiredDischargePsi: number;
+  readonly boostRequired: boolean;
+  readonly boostPsi: number;
+  readonly tdhFt: number;
+  readonly lowestFixtureElevationFt: number;
+  readonly maxAllowedPressurePsi: number;
+  readonly maxStaticLowestPsi: number;
+  readonly overpressurePsi: number;
+  readonly prvRequired: boolean;
+  readonly prvThresholdElevationFt: number | null;
+  readonly pressureZoneRecommendation: string;
+  readonly arrangement: BoosterArrangement;
+  readonly arrangementLabel: string;
+  readonly totalPumps: number;
+  readonly dutyPumps: number;
+  readonly standbyPumps: number;
+  readonly pumpFlowGpm: number;
+  readonly firmCapacityGpm: number;
+  readonly pumpEfficiency: number;
+  readonly motorEfficiency: number;
+  readonly serviceFactorMargin: number;
+  readonly whpPerPump: number;
+  readonly bhpPerPump: number;
+  readonly requiredMotorHp: number;
+  readonly selectedMotorHp: number | null;
+  readonly motorInputKwPerPump: number;
+  readonly totalDutyKw: number;
+  readonly siteElevationFt: number;
+  readonly waterTempF: number;
+  readonly atmosphericPressurePsi: number;
+  readonly vaporPressurePsi: number;
+  readonly npshaFt: number;
+  readonly npshrFt: number;
+  readonly npshMarginRequiredFt: number;
+  readonly cavitationMarginFt: number;
+  readonly cavitationOk: boolean;
+  readonly minCycleMinutes: number;
+  readonly tankCycleFlowGpm: number;
+  readonly cutInPsi: number;
+  readonly cutOutPsi: number;
+  readonly prechargePsi: number;
+  readonly tankAcceptanceFactor: number;
+  readonly tankDrawdownGal: number;
+  readonly tankTotalGal: number;
+  readonly warnings: readonly string[];
+}
+export interface BoosterPumpSizingRun {
+  readonly calc: "plumbing.booster_pump_sizing";
+  readonly status: BoosterSizingStatus;
+  readonly detail: BoosterPumpSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface BoosterPumpSizingBlockResult {
+  readonly template: "plumbing.booster_pump_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type PrvWaterHammerPipeMaterial = "copper_l" | "copper_k" | "sch40_steel" | "pex" | "cpvc";
+
+/** Inputs for plumbing.prvWaterHammer (ASPE / IPC §604.8, §604.9, §607.3 & PDI-WH 201). */
+export interface PrvWaterHammerSpec {
+  readonly stationLabel?: string;
+  readonly basis?: string;
+  readonly inletStatic: Measure | number;
+  readonly inletResidual: Measure | number;
+  readonly outletSetpoint?: Measure | number;
+  readonly peakFlow: Measure | number;
+  readonly lowFlow?: Measure | number;
+  readonly waterTemp?: Measure | number;
+  readonly pipeMaterial: PrvWaterHammerPipeMaterial;
+  readonly branchDiameter: Measure | number;
+  readonly fixtureUnitsWsfu?: number;
+  readonly quickClosingFixtureCount?: number;
+  readonly branchLength?: Measure | number;
+  readonly closureTimeS?: number;
+  readonly maxTransient?: Measure | number;
+  readonly twoStageProvided?: boolean;
+  readonly arresterProvided?: boolean;
+  readonly arresterDistance?: Measure | number;
+}
+
+/** Inputs for plumbing.prvWaterHammerBlock: same as PrvWaterHammerSpec plus optional sheet title mark. */
+export interface PrvWaterHammerBlockSpec extends PrvWaterHammerSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PrvWaterHammerBlock {
+  readonly template: "plumbing.prv_water_hammer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 
 export interface ExpansionTankSpec {
   readonly tank: string;
@@ -18004,6 +20021,427 @@ export interface FireHydraulicsBlockResult {
   readonly options: Readonly<Record<string, string>>;
   readonly result: FireHydraulicsResult;
 }
+export type CompressedAirDryerType = "refrigerated" | "desiccant_heatless" | "none";
+export type CompressedAirControlMode = "load_unload" | "modulating" | "vsd";
+export type CompressedAirStatus = "PASS" | "FAIL";
+export interface CompressedAirReceiverSpec {
+  readonly mark?: string;
+  readonly peak_demand_scfm?: number;
+  readonly average_demand_scfm?: number;
+  readonly compressor_capacity_scfm?: number;
+  readonly duty_cycle_fraction?: number;
+  readonly max_duty_cycle_fraction?: number;
+  readonly leakage_allowance_fraction?: number;
+  readonly future_growth_factor?: number;
+  readonly dryer_type?: CompressedAirDryerType;
+  readonly dryer_purge_fraction?: number;
+  readonly control_mode?: CompressedAirControlMode;
+  readonly gal_per_scfm_override?: number;
+  readonly receiver_pressure_psig?: number;
+  readonly min_system_pressure_psig?: number;
+  readonly atmospheric_pressure_psia?: number;
+  readonly storage_time_min?: number;
+  readonly provided_receiver_gal?: number;
+  readonly distribution_pipe_id_in: number;
+  readonly equivalent_length_ft: number;
+  readonly air_temperature_f?: number;
+  readonly max_velocity_fps?: number;
+  readonly max_friction_loss_psi?: number;
+}
+export interface CompressedAirReceiverChecksOutput {
+  readonly dutyCycleOk: boolean;
+  readonly receiverVolumeOk: boolean;
+  readonly headerVelocityOk: boolean;
+  readonly headerFrictionOk: boolean;
+}
+export interface CompressedAirReceiverResult {
+  readonly runKey: string;
+  readonly status: CompressedAirStatus;
+  readonly pass: boolean;
+  readonly mark: string | null;
+  readonly demandMode: "average_and_peak" | "peak_burst_with_compressor";
+  readonly designAverageScfm: number | null;
+  readonly designPeakScfm: number;
+  readonly dryerType: CompressedAirDryerType;
+  readonly dryerPurgeScfm: number;
+  readonly dryerRatedScfm: number;
+  readonly requiredCompressorScfm: number;
+  readonly effectiveCompressorScfm: number;
+  readonly netCompressorScfm: number;
+  readonly actualDutyCycleFraction: number | null;
+  readonly surgeDeficitScfm: number;
+  readonly controlMode: CompressedAirControlMode;
+  readonly galPerScfmFactor: number;
+  readonly surgeReceiverCuft: number;
+  readonly surgeReceiverGal: number;
+  readonly controlFloorReceiverGal: number;
+  readonly requiredReceiverCuft: number;
+  readonly requiredReceiverGal: number;
+  readonly governingReceiverBasis: "surge_storage" | "control_cycling_floor";
+  readonly recommendedReceiverGal: number | null;
+  readonly parallelTanksRecommended: number;
+  readonly providedReceiverGal: number | null;
+  readonly evaluatedReceiverGal: number;
+  readonly receiverUtilization: number;
+  readonly headerAcfm: number;
+  readonly headerVelocityFps: number;
+  readonly maxVelocityFps: number;
+  readonly headerFrictionPsi: number;
+  readonly maxFrictionLossPsi: number;
+  readonly compressionRatio: number;
+  readonly specificScfmPerBhp: number;
+  readonly estimatedCompressorBhp: number;
+  readonly checks: CompressedAirReceiverChecksOutput;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CompressedAirReceiverBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CompressedAirReceiverSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CompressedAirReceiverBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.compressed_air_receiver";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CompressedAirReceiverResult;
+}
+
+export type SumpServiceType = "sewage_ejector" | "clear_water_sump";
+export type SumpPumpArrangement = "simplex" | "duplex";
+export type SumpDischargePipeIn = 1.5 | 2 | 2.5 | 3 | 4 | 6;
+export type SumpDischargeMaterial = "sch40_pvc" | "cast_iron" | "sch40_steel" | "copper_l";
+export interface SumpEjectorPumpSpec {
+  readonly service_type: SumpServiceType;
+  readonly inflow_gpm?: number;
+  readonly drainage_fixture_units_dfu?: number;
+  readonly subsoil_area_sf?: number;
+  readonly subsoil_rate_gpm_per_1000sf?: number;
+  readonly elevator_pit_count?: number;
+  readonly average_inflow_gpm?: number;
+  readonly pump_arrangement?: SumpPumpArrangement;
+  readonly pump_design_gpm?: number;
+  readonly serves_water_closet?: boolean;
+  readonly is_grinder_pump?: boolean;
+  readonly discharge_pipe_in: SumpDischargePipeIn;
+  readonly discharge_material?: SumpDischargeMaterial;
+  readonly static_lift_ft: number;
+  readonly discharge_length_ft: number;
+  readonly minor_loss_k_total?: number;
+  readonly pit_diameter_in?: number;
+  readonly inlet_invert_below_rim_ft: number;
+  readonly drawdown_depth_ft?: number;
+  readonly bottom_dead_depth_ft?: number;
+  readonly alarm_clearance_ft?: number;
+  readonly max_starts_per_hour?: number;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_check_valve?: boolean;
+  readonly has_isolation_valve?: boolean;
+  readonly has_gas_tight_cover?: boolean;
+  readonly has_dedicated_vent?: boolean;
+  readonly has_high_water_alarm?: boolean;
+}
+export interface SumpComplianceCheckOutput {
+  readonly code: string;
+  readonly label: string;
+  readonly citation: string;
+  readonly required: string;
+  readonly actual: string;
+  readonly status: "PASS" | "FAIL" | "WARN";
+  readonly message: string;
+}
+export interface SumpEjectorPumpResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceType: SumpServiceType;
+  readonly pumpArrangement: SumpPumpArrangement;
+  readonly peakInflowGpm: number;
+  readonly averageInflowGpm: number;
+  readonly pumpDesignGpm: number;
+  readonly dischargeVelocityFps: number;
+  readonly frictionLossFt: number;
+  readonly minorLossFt: number;
+  readonly tdhFt: number;
+  readonly hydraulicBhp: number;
+  readonly motorHp: number;
+  readonly electricalKw: number;
+  readonly pitDiameterIn: number;
+  readonly pitAreaSqft: number;
+  readonly workingVolumeGal: number;
+  readonly minWorkingVolumeGal: number;
+  readonly minWorkingVolumeSimplexGal: number;
+  readonly minWorkingVolumeDuplexGal: number;
+  readonly totalPitDepthFt: number;
+  readonly minCycleTimeSimplexMin: number;
+  readonly minCycleTimeDuplexMin: number;
+  readonly worstCaseStartsSimplexPerHr: number;
+  readonly worstCaseStartsDuplexPerHr: number;
+  readonly worstCaseStartsPerHr: number;
+  readonly minRunTimeMin: number;
+  readonly detentionMin: number;
+  readonly checks: readonly SumpComplianceCheckOutput[];
+  readonly failures: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface SumpEjectorPumpBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: SumpEjectorPumpSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export type OilInterceptorServiceMode =
+  | "parking_garage"
+  | "repair_garage"
+  | "car_wash"
+  | "hydraulic_elevator"
+  | "industrial_wash_bay"
+  | "custom";
+export interface OilInterceptorSpec {
+  readonly service_mode?: OilInterceptorServiceMode;
+  readonly drained_area_sqft?: number;
+  readonly design_flow_gpm?: number;
+  readonly floor_drain_count?: number;
+  readonly floor_drain_gpm_each?: number;
+  readonly hose_station_count?: number;
+  readonly hose_station_gpm_each?: number;
+  readonly additional_flow_gpm?: number;
+  readonly elevator_oil_reservoir_gal?: number;
+  readonly oil_sg?: number;
+  readonly water_temp_f?: number;
+  readonly droplet_diameter_microns?: number;
+  readonly turbulence_factor?: number;
+  readonly min_retention_min?: number;
+  readonly sediment_storage_pct?: number;
+  readonly min_oil_storage_pct?: number;
+  readonly provided_volume_gal?: number;
+  readonly provided_oil_storage_gal?: number;
+  readonly liquid_depth_in?: number;
+  readonly water_seal_in?: number;
+  readonly vent_diameter_in?: number;
+  readonly length_ft?: number;
+  readonly width_ft?: number;
+  readonly surface_area_ft2?: number;
+  readonly aspect_ratio_l_to_w?: number;
+  readonly coalescing_plate_pack?: boolean;
+  readonly coalescing_area_factor?: number;
+}
+export interface OilInterceptorCheckRow {
+  readonly key: string;
+  readonly label: string;
+  readonly provided: string;
+  readonly required: string;
+  readonly pass: boolean;
+  readonly basis: string;
+}
+export interface OilInterceptorChecks {
+  readonly volumeOk: boolean;
+  readonly depthOk: boolean;
+  readonly waterSealOk: boolean;
+  readonly retentionOk: boolean;
+  readonly stokesSurfaceOk: boolean;
+  readonly horizontalVelocityOk: boolean;
+  readonly oilStorageOk: boolean;
+  readonly ventOk: boolean;
+  readonly overallPass: boolean;
+}
+export interface OilInterceptorResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceMode: OilInterceptorServiceMode;
+  readonly serviceLabel: string;
+  readonly flowSource: "explicit" | "derived";
+  readonly designFlowGpm: number;
+  readonly designFlowCfm: number;
+  readonly drainedAreaSqft: number;
+  readonly ipcMinVolumeFt3: number;
+  readonly ipcMinVolumeGal: number;
+  readonly stokesRiseVelocityFpm: number;
+  readonly requiredSurfaceAreaFt2: number;
+  readonly providedSurfaceAreaFt2: number;
+  readonly horizontalVelocityFpm: number;
+  readonly maxHorizontalVelocityFpm: number;
+  readonly effectiveLiquidVolumeGal: number;
+  readonly actualRetentionMin: number;
+  readonly requiredVolumeGal: number;
+  readonly governingVolumeBasis: "ipc_area" | "retention_time" | "stokes_surface" | "elevator_oil_reservoir";
+  readonly recommendedStandardSizeGal: number;
+  readonly volumeAutoSelected: boolean;
+  readonly evaluatedVolumeGal: number;
+  readonly requiredOilStorageGal: number;
+  readonly providedOilStorageGal: number;
+  readonly checks: OilInterceptorChecks;
+  readonly checkRows: readonly OilInterceptorCheckRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface OilInterceptorBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: OilInterceptorSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface SumpEjectorPumpBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.sump_ejector_pump";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: SumpEjectorPumpResult;
+}
+export interface OilInterceptorBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.oil_interceptor";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: OilInterceptorResult;
+}
+
+export type NacWireAwg = "18" | "16" | "14" | "12" | "10";
+export type NacCircuitClass = "class_b" | "class_a";
+export type NacCalculationMethod = "point_to_point" | "lumped_end_of_line";
+export type NacFeedDirection = "outgoing_feed" | "return_feed";
+export type NacComplianceStatus = "PASS" | "FAIL";
+export interface NacSegmentSpec {
+  readonly label: string;
+  readonly distance_from_prev_ft: number;
+  readonly appliance_count?: number;
+  readonly current_per_appliance_a: number;
+}
+export interface NacVoltageDropSpec {
+  readonly mark?: string;
+  readonly circuit_class?: NacCircuitClass;
+  readonly method?: NacCalculationMethod;
+  readonly wire_awg?: NacWireAwg;
+  readonly ambient_temp_c?: number;
+  readonly panel_nominal_v?: number;
+  readonly panel_battery_min_v?: number;
+  readonly min_appliance_operating_v?: number;
+  readonly max_vd_pct?: number;
+  readonly panel_nac_rating_a?: number;
+  readonly spare_current_margin_pct?: number;
+  readonly segments?: readonly NacSegmentSpec[];
+  readonly total_run_ft?: number;
+  readonly total_alarm_current_a?: number;
+  readonly return_leg_ft?: number;
+  readonly standby_current_a?: number;
+  readonly other_alarm_current_a?: number;
+  readonly standby_hours?: number;
+  readonly alarm_minutes?: number;
+  readonly battery_safety_factor?: number;
+  readonly provided_battery_ah?: number;
+}
+export interface NacSegmentOutput {
+  readonly index: number;
+  readonly label: string;
+  readonly distanceFt: number;
+  readonly cumulativeDistanceFt: number;
+  readonly applianceCount: number;
+  readonly currentPerApplianceA: number;
+  readonly localCurrentA: number;
+  readonly cumulativeCurrentA: number;
+  readonly segmentVdV: number;
+  readonly cumulativeVdV: number;
+  readonly nodeVoltageV: number;
+  readonly nodeVoltageOk: boolean;
+}
+export interface NacWireOptionOutput {
+  readonly awg: NacWireAwg;
+  readonly resistanceOhmPerKft: number;
+  readonly worstCaseVdV: number;
+  readonly voltageDropPct: number;
+  readonly eolVoltageV: number;
+  readonly passes: boolean;
+}
+export interface NacBatterySizingOutput {
+  readonly standbyCurrentA: number;
+  readonly nacAlarmCurrentA: number;
+  readonly otherAlarmCurrentA: number;
+  readonly totalSystemAlarmCurrentA: number;
+  readonly standbyHours: number;
+  readonly alarmMinutes: number;
+  readonly batterySafetyFactor: number;
+  readonly standbyAh: number;
+  readonly alarmAh: number;
+  readonly subtotalAh: number;
+  readonly requiredBatteryAh: number;
+  readonly selectedBatteryAh: number | null;
+  readonly providedBatteryAh: number | null;
+  readonly batteryCapacityOk: boolean;
+}
+export interface NacComplianceFlagsOutput {
+  readonly eolVoltageOk: boolean;
+  readonly voltageDropPctOk: boolean;
+  readonly circuitCurrentOk: boolean;
+  readonly spareMarginOk: boolean;
+  readonly batteryCapacityOk: boolean;
+  readonly overallPass: boolean;
+}
+export interface NacVoltageDropResult {
+  readonly runKey: string;
+  readonly calc: "electrical.nac_voltage_drop";
+  readonly status: NacComplianceStatus;
+  readonly mark: string | null;
+  readonly circuitClass: NacCircuitClass;
+  readonly method: NacCalculationMethod;
+  readonly wireAwg: NacWireAwg;
+  readonly ambientTempC: number;
+  readonly resistanceOhmPerKft: number;
+  readonly panelNominalV: number;
+  readonly panelBatteryMinV: number;
+  readonly minApplianceOperatingV: number;
+  readonly maxAllowedVdV: number;
+  readonly maxVdPct: number;
+  readonly panelNacRatingA: number;
+  readonly spareCurrentMarginPct: number;
+  readonly usableCircuitLimitA: number;
+  readonly totalAppliances: number | null;
+  readonly totalAlarmCurrentA: number;
+  readonly circuitUtilizationPct: number;
+  readonly totalRunFt: number;
+  readonly returnLegFt: number | null;
+  readonly effectiveFaultLoopFt: number;
+  readonly forwardVdV: number;
+  readonly reverseVdV: number | null;
+  readonly governingFeedDirection: NacFeedDirection;
+  readonly worstCaseVdV: number;
+  readonly voltageDropPct: number;
+  readonly eolVoltageV: number;
+  readonly voltageMarginV: number;
+  readonly recommendedWireAwg: NacWireAwg | null;
+  readonly wireOptions: readonly NacWireOptionOutput[];
+  readonly segments: readonly NacSegmentOutput[];
+  readonly reverseSegments: readonly NacSegmentOutput[];
+  readonly battery: NacBatterySizingOutput;
+  readonly compliance: NacComplianceFlagsOutput;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface NacVoltageDropBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: NacVoltageDropSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface NacVoltageDropBlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.nac_voltage_drop";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: NacVoltageDropResult;
+}
 
 export interface HotWaterLoopSpec {
   /** The water heater. */
@@ -18036,6 +20474,56 @@ export interface HotWaterLoopReview {
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
+}
+
+export type DhwRecircNominalSizeIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type DhwRecircPipeMaterial = "copper_l" | "copper_k" | "pex" | "cpvc" | "stainless";
+export type DhwRecircInsulationThicknessIn = 0 | 0.5 | 1 | 1.5 | 2;
+export type DhwRecircSegmentRole = "supply_main" | "supply_riser" | "return_main" | "return_riser";
+
+/** One straight pipe segment in the DHW recirculation index circuit (1-12 segments). */
+export interface DhwRecircSegmentSpec {
+  readonly id: string;
+  readonly nominalSizeIn: DhwRecircNominalSizeIn;
+  /** Length Measure (e.g. units.ft(250)) or finite number in ft. */
+  readonly length: Measure | number;
+  readonly pipeMaterial: DhwRecircPipeMaterial;
+  readonly insulationThicknessIn: DhwRecircInsulationThicknessIn;
+  readonly insulationK?: number;
+  /** Temperature Measure or finite number in degF (default 70). */
+  readonly ambientTemp?: Measure | number;
+  readonly segmentRole?: DhwRecircSegmentRole;
+}
+
+/** Inputs for plumbing.dhwRecirculationLoop (ASPE Vol. 2 / ASHRAE 90.1 / IECC C404.4). */
+export interface DhwRecircSpec {
+  readonly loopName?: string;
+  readonly basis?: string;
+  /** Temperature Measure or finite number in degF (default 140). */
+  readonly supplyTemp?: Measure | number;
+  readonly allowableDeltaTF?: number;
+  readonly fittingAllowancePct?: number;
+  /** Length Measure or finite number in ft w.c. (default 5). */
+  readonly staticBalancingLoss?: Measure | number;
+  readonly pumpEfficiency?: number;
+  readonly operatingHoursPerDay?: number;
+  readonly returnPipeSizeIn?: DhwRecircNominalSizeIn;
+  readonly returnPipeMaterial?: DhwRecircPipeMaterial;
+  readonly providedPumpGpm?: number;
+  /** Length Measure or finite number in ft w.c. */
+  readonly providedPumpHead?: Measure | number;
+  readonly segments: readonly DhwRecircSegmentSpec[];
+}
+
+/** Inputs for plumbing.dhwRecirculationLoopBlock: same as DhwRecircSpec plus optional sheet mark. */
+export interface DhwRecircBlockSpec extends DhwRecircSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface DhwRecircBlock {
+  readonly template: "plumbing.dhw_recirculation_loop";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 export interface TrapArmSpec {
@@ -19603,7 +22091,702 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type Ashrae621OccupancyCategory =
+  | "office_space"
+  | "conference_meeting"
+  | "reception_areas"
+  | "lobby_main_entry"
+  | "corridor"
+  | "classroom_ages_9_plus"
+  | "lecture_classroom"
+  | "computer_lab"
+  | "library"
+  | "retail_sales"
+  | "restaurant_dining"
+  | "cafeteria_fast_food"
+  | "kitchen_cooking"
+  | "gymnasium_sports_arena"
+  | "health_club_aerobics"
+  | "hotel_bedroom_living"
+  | "auditorium_seating"
+  | "museum_galleries"
+  | "warehouse_storage"
+  | "shipping_receiving"
+  | "science_lab"
+  | "medical_exam_room"
+  | "multipurpose_assembly"
+  | "break_room"
+  | "electrical_mechanical_room"
+  | "telephone_data_entry";
+
+export type Ashrae621AirDistribution =
+  | "ceiling_cool_supply"
+  | "ceiling_warm_supply_low_deltaT"
+  | "ceiling_warm_supply_high_deltaT_ceiling_return"
+  | "floor_cool_supply_ceiling_return"
+  | "floor_warm_supply_floor_return"
+  | "makeup_supply_opposite_exhaust"
+  | "makeup_supply_near_exhaust";
+
+export type Ashrae621SystemType = "single_zone" | "dedicated_100_oa" | "multi_zone_recirculating";
+
+export type Ashrae621EvMethod = "appendix_a" | "simplified" | "simplified_table_6_5";
+
+export interface Ashrae621CustomRatesSpec {
+  readonly rpCfmPerPerson: number;
+  readonly raCfmPerSqft: number;
+  readonly source: string;
+  readonly airClass?: 1 | 2 | 3 | 4;
+}
+
+export interface Ashrae621VrpZoneSpec {
+  readonly zoneId: string;
+  readonly name: string;
+  readonly occupancyCategory?: Ashrae621OccupancyCategory;
+  readonly customRates?: Ashrae621CustomRatesSpec;
+  readonly areaFt2: number;
+  readonly occupants?: number;
+  readonly occupantSource?: "explicit" | "table_default";
+  readonly airDistribution?: Ashrae621AirDistribution;
+  readonly ezOverride?: number;
+  readonly ezSource?: string;
+  readonly primaryAirflowVpzCfm?: number;
+  readonly primaryAirFractionEp?: number;
+  readonly secondaryRecirculationEr?: number;
+}
+
+export interface Ashrae621VrpSpec {
+  readonly systemType: Ashrae621SystemType;
+  readonly systemLabel?: string;
+  readonly evMethod?: Ashrae621EvMethod;
+  readonly systemPopulation?: number;
+  readonly occupantDiversityD?: number;
+  readonly systemPrimaryAirflowVpsCfm?: number;
+  readonly designOaIntakeCfm?: number;
+  readonly zones: readonly Ashrae621VrpZoneSpec[];
+}
+
+export interface Ashrae621VrpBlockSpec extends Ashrae621VrpSpec {
+  readonly mark?: string;
+}
+
+export interface Ashrae621VrpBlock {
+  readonly template: "mech.ashrae621_vrp";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type CoolingTowerType = "open_axial" | "open_centrifugal" | "closed_axial";
+export type CoolingTowerRedundancy = "none" | "n_plus_1";
+
+/** Inputs for mechanical.coolingTowerSizing (mech.cooling_tower_sizing). */
+export interface CoolingTowerSizingSpec {
+  readonly chiller_tons?: number;
+  readonly heat_rejection_btuh_per_ton?: number;
+  readonly heat_rejection_btuh?: number;
+  readonly heat_rejection_mbtuh?: number;
+  readonly ewt_f: number;
+  readonly lwt_f: number;
+  readonly wet_bulb_f: number;
+  readonly flow_gpm?: number;
+  readonly cells?: number;
+  readonly redundancy?: CoolingTowerRedundancy;
+  readonly evap_latent_fraction?: number;
+  readonly drift_rate_pct?: number;
+  readonly cycles_of_concentration?: number;
+  readonly makeup_tds_ppm?: number;
+  readonly max_basin_tds_ppm?: number;
+  readonly peak_hours_per_day?: number;
+  readonly tower_type?: CoolingTowerType;
+  readonly fan_hp_total?: number;
+  readonly piping_draindown_gal?: number;
+  readonly basin_volume_gal?: number;
+  readonly basin_surge_minutes?: number;
+}
+
+/** Structured detail returned by mechanical.coolingTowerSizing. */
+export interface CoolingTowerSizingDetail {
+  readonly capacityMode: "chiller_tons" | "heat_rejection_btuh" | "heat_rejection_mbtuh";
+  readonly chillerTons: number | null;
+  readonly heatRejectionBtuhPerTon: number | null;
+  readonly heatRejectionBtuh: number;
+  readonly heatRejectionMbtuh: number;
+  readonly ctiNominalTons: number;
+  readonly ewtF: number;
+  readonly lwtF: number;
+  readonly wetBulbF: number;
+  readonly rangeF: number;
+  readonly approachF: number;
+  readonly effectivenessPct: number;
+  readonly thermalFlowGpm: number;
+  readonly designFlowGpm: number;
+  readonly flowDeviationPct: number | null;
+  readonly dutyCells: number;
+  readonly standbyCells: number;
+  readonly installedCells: number;
+  readonly redundancy: CoolingTowerRedundancy;
+  readonly flowPerCellGpm: number;
+  readonly heatRejectionPerCellBtuh: number;
+  readonly evapLatentFraction: number;
+  readonly evaporationGpm: number;
+  readonly evaporationConservativeGpm: number;
+  readonly driftRatePct: number;
+  readonly driftGpm: number;
+  readonly targetCoc: number;
+  readonly effectiveCoc: number;
+  readonly maxDriftLimitedCoc: number | null;
+  readonly driftLimited: boolean;
+  readonly blowdownGpm: number;
+  readonly makeupGpm: number;
+  readonly makeupGph: number;
+  readonly peakHoursPerDay: number;
+  readonly makeupGpd: number;
+  readonly recommendedMakeupPipeIn: number;
+  readonly makeupPipeVelocityFps: number;
+  readonly makeupTdsPpm: number | null;
+  readonly maxBasinTdsPpm: number | null;
+  readonly maxTdsCoc: number | null;
+  readonly basinTdsPpm: number | null;
+  readonly waterChemistryPass: boolean | null;
+  readonly towerType: CoolingTowerType;
+  readonly fanHpTotal: number | null;
+  readonly fanGpmPerHp: number | null;
+  readonly ashrae901MinGpmPerHp: number;
+  readonly fanPowerPass: boolean | null;
+  readonly basinSurgeMinutes: number;
+  readonly basinOperatingReserveGal: number;
+  readonly pipingDraindownGal: number | null;
+  readonly requiredBasinVolumeGal: number;
+  readonly basinVolumeGal: number | null;
+  readonly basinMarginGal: number | null;
+  readonly basinPass: boolean | null;
+  readonly passes: boolean;
+}
+
+/** Return value of mechanical.coolingTowerSizing. */
+export interface CoolingTowerSizingResult {
+  readonly calc: "mech.cooling_tower_sizing";
+  readonly passes: boolean;
+  readonly detail: CoolingTowerSizingDetail;
+  readonly calculation: RunResult;
+}
+
+/** Inputs for mechanical.coolingTowerBlock, ready for documents.placeCalcBlock. */
+export interface CoolingTowerBlockSpec extends CoolingTowerSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+
+/** Template, title, and flat options returned by mechanical.coolingTowerBlock. */
+export interface CoolingTowerBlockOptions {
+  readonly template: "mech.cooling_tower_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type ChillerType = "air_cooled_with_condenser" | "water_cooled_positive_displacement" | "water_cooled_centrifugal";
+export type ChillerRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type ChillerCompliancePath = "path_a" | "path_b";
+export type ChillerRatingBasis = "IPLV" | "NPLV";
+export type ChillerEfficiencyInputMode = "direct_kw_per_ton" | "direct_eer" | "four_point_kw_per_ton" | "four_point_eer";
+export interface ChillerPlantSizingSpec {
+  readonly design_cooling_tons?: number;
+  readonly design_cooling_mbh?: number;
+  readonly diversity_factor?: number;
+  readonly redundancy?: ChillerRedundancy;
+  readonly chiller_count?: number;
+  readonly per_chiller_tons?: number;
+  readonly chiller_type: ChillerType;
+  readonly compliance_path?: ChillerCompliancePath;
+  readonly full_load_kw_per_ton?: number;
+  readonly iplv_kw_per_ton?: number;
+  readonly full_load_eer?: number;
+  readonly iplv_eer?: number;
+  readonly kw_per_ton_100?: number;
+  readonly kw_per_ton_75?: number;
+  readonly kw_per_ton_50?: number;
+  readonly kw_per_ton_25?: number;
+  readonly eer_100?: number;
+  readonly eer_75?: number;
+  readonly eer_50?: number;
+  readonly eer_25?: number;
+  readonly chw_supply_f?: number;
+  readonly chw_return_f?: number;
+  readonly glycol_pct?: number;
+  readonly cw_entering_f?: number;
+  readonly cw_leaving_f?: number;
+  readonly ambient_db_f?: number;
+  readonly power_factor?: number;
+  readonly voltage_v?: number;
+}
+export interface ChillerPlantAshrae901Limit {
+  readonly chillerType: ChillerType;
+  readonly capacityBracket: string;
+  readonly compliancePath: ChillerCompliancePath;
+  readonly metric: "eer" | "kw_per_ton";
+  readonly flLimit: number;
+  readonly iplvLimit: number;
+}
+export interface ChillerPlantGlycolProperties {
+  readonly glycolPct: number;
+  readonly specificGravity: number;
+  readonly specificHeatBtuLbF: number;
+  readonly fluidFactor: number;
+}
+export interface ChillerPlantDetail {
+  readonly grossDesignTons: number;
+  readonly grossDesignMbh: number;
+  readonly diversityFactor: number;
+  readonly netDesignTons: number;
+  readonly netDesignMbh: number;
+  readonly redundancy: ChillerRedundancy;
+  readonly activeChillers: number;
+  readonly standbyChillers: number;
+  readonly totalChillers: number;
+  readonly perChillerTons: number;
+  readonly installedCapacityTons: number;
+  readonly firmCapacityTons: number;
+  readonly firmCapacityRatio: number;
+  readonly installedCapacityRatio: number;
+  readonly capacityAdequate: boolean;
+  readonly chillerType: ChillerType;
+  readonly compliancePath: ChillerCompliancePath;
+  readonly efficiencyInputMode: ChillerEfficiencyInputMode;
+  readonly ratingBasis: ChillerRatingBasis;
+  readonly fullLoadKwPerTon: number;
+  readonly iplvKwPerTon: number;
+  readonly fullLoadEer: number;
+  readonly iplvEer: number;
+  readonly fullLoadCop: number;
+  readonly iplvCop: number;
+  readonly partLoadPointsKwPerTon: { readonly load100: number; readonly load75: number; readonly load50: number; readonly load25: number } | null;
+  readonly limit: ChillerPlantAshrae901Limit;
+  readonly flPasses: boolean;
+  readonly iplvPasses: boolean;
+  readonly passes: boolean;
+  readonly perChillerKw: number;
+  readonly peakKw: number;
+  readonly installedKw: number;
+  readonly powerFactor: number | null;
+  readonly voltageV: number | null;
+  readonly perChillerKva: number | null;
+  readonly peakKva: number | null;
+  readonly perChillerAmps3Ph: number | null;
+  readonly peakAmps3Ph: number | null;
+  readonly chwSupplyF: number;
+  readonly chwReturnF: number;
+  readonly chwDeltaTF: number;
+  readonly glycol: ChillerPlantGlycolProperties;
+  readonly chwGpmPerTon: number;
+  readonly perChillerChwGpm: number;
+  readonly plantChwGpm: number;
+  readonly heatRejBtuhPerTon: number;
+  readonly perChillerHeatRejMbh: number;
+  readonly plantHeatRejMbh: number;
+  readonly cwEnteringF: number | null;
+  readonly cwLeavingF: number | null;
+  readonly cwDeltaTF: number | null;
+  readonly cwGpmPerTon: number | null;
+  readonly perChillerCwGpm: number | null;
+  readonly plantCwGpm: number | null;
+  readonly ambientDbF: number | null;
+  readonly highAmbientDerateApplies: boolean;
+}
+export interface ChillerPlantSizingResult {
+  readonly calc: "mech.chiller_plant";
+  readonly passes: boolean;
+  readonly flPasses: boolean;
+  readonly iplvPasses: boolean;
+  readonly ratingBasis: ChillerRatingBasis;
+  readonly detail: ChillerPlantDetail;
+  readonly calculation: RunResult;
+}
+export interface ChillerPlantBlockSpec extends ChillerPlantSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ChillerPlantBlockOptions {
+  readonly template: "mech.chiller_plant";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type BoilerType = "gas_condensing_hw" | "gas_non_condensing_hw" | "gas_steam" | "oil_hw" | "electric_hw";
+export type PlantRedundancyMode = "N" | "N+1" | "2x67%" | "3x50%" | "custom";
+export type BoilerEfficiencyMetric = "AFUE" | "Et" | "Ec" | "N/A";
+export type BoilerEfficiencyCheckStatus = "PASS" | "FAIL" | "N/A";
+export interface BoilerSizingSpec {
+  readonly design_load_mbh: number;
+  readonly piping_pickup_factor?: number;
+  readonly dhw_indirect_load_mbh?: number;
+  readonly snowmelt_load_mbh?: number;
+  readonly redundancy?: PlantRedundancyMode;
+  readonly boiler_count?: number;
+  readonly per_boiler_output_mbh?: number;
+  readonly boiler_type: BoilerType;
+  readonly thermal_efficiency?: number;
+  readonly elevation_ft?: number;
+  readonly altitude_derate_pct_per_1000ft?: number;
+  readonly supply_water_temp_f?: number;
+  readonly return_water_temp_f?: number;
+  readonly delta_t_f?: number;
+  readonly glycol_pct?: number;
+  readonly fluid_sg?: number;
+  readonly fluid_cp?: number;
+  readonly steam_pressure_psig?: number;
+  readonly steam_hfg_btu_lb?: number;
+  readonly gas_hhv_btu_cf?: number;
+  readonly oil_hhv_btu_gal?: number;
+  readonly voltage?: number;
+  readonly turndown_ratio?: number;
+  readonly min_building_load_mbh?: number;
+}
+export interface BoilerSizingDetail {
+  readonly boilerType: BoilerType;
+  readonly boilerTypeLabel: string;
+  readonly redundancy: PlantRedundancyMode;
+  readonly designLoadMbh: number;
+  readonly pipingPickupFactor: number;
+  readonly dhwIndirectLoadMbh: number;
+  readonly snowmeltLoadMbh: number;
+  readonly totalNetLoadMbh: number;
+  readonly grossOutputMbh: number;
+  readonly activeBoilers: number;
+  readonly standbyBoilers: number;
+  readonly totalBoilers: number;
+  readonly perBoilerOutputMbh: number;
+  readonly perBoilerOutputSpecified: boolean;
+  readonly installedCapacityMbh: number;
+  readonly firmCapacityMbh: number;
+  readonly installedCoverageRatio: number;
+  readonly firmCoverageRatio: number;
+  readonly capacityPass: boolean;
+  readonly thermalEfficiency: number;
+  readonly thermalEfficiencyDefaulted: boolean;
+  readonly minEfficiencyRequired: number | null;
+  readonly efficiencyMetric: BoilerEfficiencyMetric;
+  readonly efficiencyBracket: string;
+  readonly efficiencyCheck: BoilerEfficiencyCheckStatus;
+  readonly elevationFt: number;
+  readonly altitudeDeratePctPer1000Ft: number;
+  readonly altitudeDerateFactor: number;
+  readonly perBoilerSiteInputMbh: number;
+  readonly perBoilerSeaLevelInputMbh: number;
+  readonly plantSiteInputMbh: number;
+  readonly plantSeaLevelInputMbh: number;
+  readonly perBoilerBhp: number;
+  readonly plantInstalledBhp: number;
+  readonly gasHhvBtuCf: number | null;
+  readonly perBoilerGasCfh: number | null;
+  readonly plantGasCfh: number | null;
+  readonly oilHhvBtuGal: number | null;
+  readonly perBoilerOilGph: number | null;
+  readonly plantOilGph: number | null;
+  readonly perBoilerElectricKw: number | null;
+  readonly plantElectricKw: number | null;
+  readonly voltageV: number | null;
+  readonly perBoilerAmps3Ph: number | null;
+  readonly plantAmps3Ph: number | null;
+  readonly supplyWaterTempF: number | null;
+  readonly returnWaterTempF: number | null;
+  readonly deltaTF: number | null;
+  readonly glycolPct: number | null;
+  readonly fluidSg: number | null;
+  readonly fluidCp: number | null;
+  readonly perBoilerFlowGpm: number | null;
+  readonly plantDesignFlowGpm: number | null;
+  readonly plantInstalledFlowGpm: number | null;
+  readonly condensingRisk: boolean | null;
+  readonly steamPressurePsig: number | null;
+  readonly steamHfgBtuLb: number | null;
+  readonly perBoilerSteamLbHr: number | null;
+  readonly plantDesignSteamLbHr: number | null;
+  readonly perBoilerCondensateGph: number | null;
+  readonly plantCondensateGph: number | null;
+  readonly turndownRatio: number;
+  readonly turndownDefaulted: boolean;
+  readonly minSingleBoilerOutputMbh: number;
+  readonly plantEffectiveTurndown: number;
+  readonly minBuildingLoadMbh: number | null;
+  readonly shortCyclingRisk: boolean | null;
+  readonly passes: boolean;
+}
+export interface BoilerSizingCheckResult {
+  readonly calc: "mech.boiler_sizing";
+  readonly passes: boolean;
+  readonly efficiencyCheck: BoilerEfficiencyCheckStatus;
+  readonly detail: BoilerSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface BoilerSizingBlockSpec extends BoilerSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface BoilerSizingBlockOptions {
+  readonly template: "mech.boiler_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type ErvDeviceType = "enthalpy_wheel" | "enthalpy_core" | "sensible_plate" | "heat_pipe" | "runaround_loop";
+export type AshraeClimateZone =
+  | "0A" | "0B" | "1A" | "1B" | "2A" | "2B"
+  | "3A" | "3B" | "3C" | "4A" | "4B" | "4C"
+  | "5A" | "5B" | "5C" | "6A" | "6B" | "7" | "8";
+export type ErvCodeComplianceStatus = "PASS" | "FAIL" | "NOT_REQUIRED" | "NOT_EVALUATED";
+export type ErvOverallStatus = ErvCodeComplianceStatus;
+export interface ErvSeasonConditionSpec {
+  readonly oa_db_f: number; readonly oa_wb_f?: number; readonly oa_rh_pct?: number;
+  readonly ea_db_f: number; readonly ea_wb_f?: number; readonly ea_rh_pct?: number;
+}
+export interface ErvPsychrometricSizingSpec {
+  readonly mark?: string; readonly device_type: ErvDeviceType;
+  readonly oa_cfm: number; readonly ea_cfm?: number; readonly supply_cfm?: number;
+  readonly elevation_ft?: number;
+  readonly sensible_effectiveness: number; readonly latent_effectiveness?: number;
+  readonly eatr_pct?: number; readonly oacf?: number;
+  readonly cooling?: ErvSeasonConditionSpec; readonly heating?: ErvSeasonConditionSpec;
+  readonly climate_zone?: AshraeClimateZone; readonly operating_hours_per_year?: number;
+  readonly min_err_override?: number; readonly frost_threshold_f?: number;
+  readonly oa_pd_inwg?: number; readonly ea_pd_inwg?: number;
+  readonly fan_efficiency?: number; readonly motor_efficiency?: number;
+}
+export interface ErvAirStateIp {
+  readonly db_f: number; readonly wb_f: number; readonly dp_f: number; readonly rh_pct: number;
+  readonly w_lb_lb: number; readonly w_gr_lb: number; readonly h_btu_lb: number;
+  readonly rho_da_lb_ft3: number; readonly rho_moist_lb_ft3: number; readonly v_ft3_lb: number;
+}
+export interface ErvSeasonResult {
+  readonly season: "cooling" | "heating";
+  readonly oa: ErvAirStateIp; readonly ea: ErvAirStateIp; readonly sa: ErvAirStateIp; readonly la: ErvAirStateIp;
+  readonly oa_mass_lb_hr: number; readonly ea_mass_lb_hr: number; readonly mass_flow_ratio_cmin_cmax: number;
+  readonly sensible_factor_ip: number; readonly total_factor_ip: number;
+  readonly err_apparent: number; readonly err_net: number;
+  readonly sensible_mbh: number; readonly latent_mbh: number; readonly total_mbh: number;
+  readonly total_tons: number; readonly total_kw_th: number;
+  readonly unrecovered_oa_mbh: number; readonly coil_load_reduction_pct: number | null; readonly exhaust_condensate_lb_hr: number;
+}
+export interface ErvFrostResult {
+  readonly evaluated: boolean; readonly frost_threshold_f: number;
+  readonly la_db_f: number | null; readonly ea_dp_f: number | null;
+  readonly exhaust_condensation: boolean; readonly frost_risk: boolean;
+  readonly frost_free_oa_db_f: number | null; readonly preheat_mbh: number;
+  readonly mitigation_options: readonly string[];
+}
+export interface ErvCodeCheckResult {
+  readonly evaluated: boolean; readonly climate_zone: AshraeClimateZone | null;
+  readonly operating_hours_per_year: number; readonly table: "Table 6.5.6.1-1" | "Table 6.5.6.1-2" | null;
+  readonly oa_fraction_pct: number; readonly oa_band_label: string | null;
+  readonly threshold_cfm: number | null; readonly recovery_required: boolean | null;
+  readonly required_min_err: number | null; readonly governing_err: number;
+  readonly governing_season: "cooling" | "heating"; readonly status: ErvCodeComplianceStatus;
+}
+export interface ErvFanBalanceResult {
+  readonly oa_pd_inwg: number; readonly ea_pd_inwg: number;
+  readonly fan_efficiency: number; readonly motor_efficiency: number;
+  readonly oa_fan_penalty_kw: number; readonly ea_fan_penalty_kw: number; readonly fan_penalty_kw: number;
+  readonly peak_recovered_kw_th: number; readonly peak_recovered_tons: number; readonly recovery_cop: number;
+}
+export interface ErvPsychrometricSizingDetail {
+  readonly mark: string | null; readonly device_type: ErvDeviceType; readonly device_label: string;
+  readonly oa_cfm: number; readonly ea_cfm: number; readonly supply_cfm: number;
+  readonly oa_fraction_pct: number; readonly net_oa_cfm: number; readonly intake_oa_cfm: number;
+  readonly elevation_ft: number; readonly barometric_pressure_psia: number; readonly barometric_pressure_pa: number;
+  readonly sensible_effectiveness: number; readonly latent_effectiveness: number;
+  readonly eatr_pct: number; readonly oacf: number;
+  readonly cooling: ErvSeasonResult | null; readonly heating: ErvSeasonResult | null;
+  readonly frost: ErvFrostResult; readonly code_check: ErvCodeCheckResult; readonly fan_balance: ErvFanBalanceResult;
+  readonly status: ErvOverallStatus; readonly failed_checks: readonly string[];
+}
+export interface ErvPsychrometricSizingResult {
+  readonly calc: "mech.erv_psychrometric_sizing";
+  readonly status: ErvOverallStatus;
+  readonly detail: ErvPsychrometricSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface ErvPsychrometricBlockResult {
+  readonly template: "mech.erv_psychrometric_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
+
+export type Ashrae901FanSystemType = "constant_volume" | "variable_volume";
+export type Ashrae901FanComplianceOption = "option1_nameplate_hp" | "option2_bhp";
+export type Ashrae901FanPowerStandard = "ashrae_90_1_2022" | "iecc_2021";
+export type Ashrae901FanRole = "supply" | "return" | "relief" | "exhaust" | "series_fan_powered_box";
+export type Ashrae901FanDriveType = "direct" | "belt";
+export type Ashrae901FanPowerStatus = "PASS" | "FAIL" | "NOT_CHECKED";
+export type Ashrae901PressureDropAdjustmentKind =
+  | "fully_ducted_return_or_exhaust"
+  | "return_exhaust_airflow_control"
+  | "exhaust_filters_scrubbers_particulate"
+  | "particulate_filtration_merv9_12"
+  | "particulate_filtration_merv13_15"
+  | "particulate_filtration_merv16_hepa"
+  | "carbon_gas_phase_filtration"
+  | "biosafety_cabinet_or_fume_hood"
+  | "energy_recovery_device"
+  | "coil_runaround_loop"
+  | "evaporative_humidifier_cooler"
+  | "sound_attenuation_section"
+  | "deduction_systems_without_central_heating"
+  | "deduction_systems_without_central_cooling"
+  | "deduction_systems_with_electric_resistance_heat";
+export interface Ashrae901PressureDropAdjustmentSpec {
+  readonly kind: Ashrae901PressureDropAdjustmentKind;
+  readonly cfm_d?: number;
+  readonly label?: string;
+  readonly laboratory_high_plume?: boolean;
+  readonly pressure_drop_inwg?: number;
+  readonly clean_filter_pd_inwg?: number;
+  readonly erv_effectiveness?: number;
+  readonly airstreams?: 1 | 2;
+}
+export interface Ashrae901FanSpec {
+  readonly name: string;
+  readonly role: Ashrae901FanRole;
+  readonly airflow_cfm: number;
+  readonly total_static_pressure_inwg?: number;
+  readonly bhp?: number;
+  readonly nameplate_hp?: number;
+  readonly fan_total_efficiency?: number;
+  readonly drive_type?: Ashrae901FanDriveType;
+  readonly drive_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_vfd?: boolean;
+  readonly vfd_efficiency?: number;
+}
+export interface Ashrae901FanPowerSpec {
+  readonly system_name?: string;
+  readonly standard?: Ashrae901FanPowerStandard;
+  readonly system_type: Ashrae901FanSystemType;
+  readonly compliance_option: Ashrae901FanComplianceOption;
+  readonly design_supply_cfm: number;
+  readonly pressure_drop_adjustments?: readonly Ashrae901PressureDropAdjustmentSpec[];
+  readonly fans?: readonly Ashrae901FanSpec[];
+}
+export interface Ashrae901PressureDropAdjustmentRow {
+  readonly index: number;
+  readonly kind: Ashrae901PressureDropAdjustmentKind;
+  readonly label: string;
+  readonly pdPerAirstreamInWg: number;
+  readonly airstreams: number;
+  readonly effectivePdInWg: number;
+  readonly cfmD: number;
+  readonly cfmDDefaulted: boolean;
+  readonly adjustmentBhp: number;
+  readonly isDeduction: boolean;
+  readonly basis: string;
+}
+export interface Ashrae901FanPowerFanRow {
+  readonly index: number;
+  readonly name: string;
+  readonly role: Ashrae901FanRole;
+  readonly airflowCfm: number;
+  readonly totalStaticPressureInWg: number | null;
+  readonly fanTotalEfficiency: number | null;
+  readonly driveType: Ashrae901FanDriveType;
+  readonly driveEfficiency: number;
+  readonly driveEfficiencyDefaulted: boolean;
+  readonly bhp: number | null;
+  readonly bhpSource: "explicit" | "calculated" | "not_given";
+  readonly nameplateHp: number | null;
+  readonly motorEfficiency: number | null;
+  readonly motorEfficiencySource: "explicit" | "nema_premium_default" | "fractional_default" | "not_applicable";
+  readonly motorReferenceHp: number | null;
+  readonly hasVfd: boolean;
+  readonly vfdEfficiency: number;
+  readonly electricalKw: number | null;
+}
+export interface Ashrae901FanPowerDetail {
+  readonly systemName: string | null;
+  readonly standard: Ashrae901FanPowerStandard;
+  readonly systemType: Ashrae901FanSystemType;
+  readonly complianceOption: Ashrae901FanComplianceOption;
+  readonly designSupplyCfm: number;
+  readonly baseFactor: number;
+  readonly baseAllowableHp: number;
+  readonly positiveCreditBhp: number;
+  readonly deductionBhp: number;
+  readonly computedAdjustmentABhp: number;
+  readonly appliedAdjustmentABhp: number;
+  readonly allowableHp: number;
+  readonly adjustments: readonly Ashrae901PressureDropAdjustmentRow[];
+  readonly fans: readonly Ashrae901FanPowerFanRow[];
+  readonly totalBhp: number | null;
+  readonly totalNameplateHp: number | null;
+  readonly actualHp: number | null;
+  readonly totalElectricalKw: number | null;
+  readonly wPerCfm: number | null;
+  readonly utilization: number | null;
+  readonly marginHp: number | null;
+  readonly passes: boolean | null;
+  readonly status: Ashrae901FanPowerStatus;
+  readonly smallSystemExempt: boolean | null;
+}
+export interface Ashrae901FanPowerResult {
+  readonly calc: "mech.ashrae901_fan_power";
+  readonly passes: boolean | null;
+  readonly status: Ashrae901FanPowerStatus;
+  readonly allowableHp: number;
+  readonly actualHp: number | null;
+  readonly utilization: number | null;
+  readonly detail: Ashrae901FanPowerDetail;
+  readonly calculation: RunResult;
+}
+export interface Ashrae901FanPowerBlockSpec extends Ashrae901FanPowerSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface Ashrae901FanPowerBlockOptions {
+  readonly template: "mech.ashrae901_fan_power";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type HydronicGlycolType = "ethylene" | "propylene";
+export type HydronicGlycolBasis = "volume" | "weight";
+export type HydronicGlycolApplication = "chilled_water" | "heating_water" | "condenser_water" | "snowmelt" | "heat_recovery";
+export type HydronicGlycolProtectionMode = "freeze" | "burst";
+export type HydronicGlycolStatus = "PASS" | "WARN" | "FAIL";
+export type HydronicFreezeCheckStatus = "not_checked" | "pass" | "warn" | "fail";
+export interface HydronicGlycolDeratingSpec {
+  readonly mark?: string; readonly glycol_type: HydronicGlycolType; readonly concentration_pct: number;
+  readonly concentration_basis?: HydronicGlycolBasis; readonly mean_fluid_temp_f: number;
+  readonly load_btuh?: number; readonly load_mbh?: number; readonly delta_t_f: number;
+  readonly base_water_head_ft?: number; readonly pump_efficiency?: number; readonly min_ambient_f?: number;
+  readonly safety_margin_f?: number; readonly protection_mode?: HydronicGlycolProtectionMode;
+  readonly cold_start_temp_f?: number; readonly system_volume_gal?: number; readonly application?: HydronicGlycolApplication;
+}
+export interface HydronicColdStartCheck {
+  readonly tempF: number; readonly frozen: boolean; readonly sg: number; readonly muCp: number; readonly nuCst: number;
+  readonly waterRefTempF: number; readonly waterRefNuCst: number; readonly headFactor: number; readonly glycolHeadFt: number | null;
+  readonly etaCorrection: number; readonly etaGlycol: number; readonly bhpGlycol: number | null; readonly bhpRatio: number; readonly bhpIncreasePct: number;
+}
+export interface HydronicGlycolCharge {
+  readonly systemVolumeGal: number; readonly pureGlycolGal: number; readonly deionizedWaterGal: number;
+  readonly drums55Gal: number; readonly drums55GalExact: number; readonly expansionFactorVsWater: number;
+}
+export interface HydronicGlycolDeratingDetail {
+  readonly mark: string | null; readonly application: HydronicGlycolApplication; readonly glycolType: HydronicGlycolType;
+  readonly concentrationBasis: HydronicGlycolBasis; readonly concentrationInputPct: number; readonly concentrationVolPct: number; readonly concentrationWtPct: number;
+  readonly meanFluidTempF: number; readonly waterRefTempF: number; readonly loadBtuh: number; readonly loadMbh: number; readonly deltaTF: number;
+  readonly freezePointF: number; readonly burstPointF: number; readonly sg: number; readonly cpBtuLbF: number;
+  readonly muCp: number; readonly nuCst: number; readonly kBtuHrFtF: number; readonly prandtl: number; readonly waterRefNuCst: number;
+  readonly waterFluidFactor: number; readonly glycolFluidFactor: number; readonly gpmWater: number; readonly gpmGlycol: number; readonly flowRatio: number;
+  readonly tubesideHeatTransferRatio: number; readonly coilCapacityFactor: number; readonly coilCapacityDeratePct: number;
+  readonly effectiveCoilCapacityBtuh: number; readonly requiredCoilOversizeFactor: number;
+  readonly headFactor: number; readonly baseWaterHeadFt: number | null; readonly glycolHeadFt: number | null;
+  readonly pumpEfficiencyWater: number; readonly etaCorrection: number; readonly pumpEfficiencyGlycol: number;
+  readonly bhpWater: number | null; readonly bhpGlycol: number | null; readonly bhpRatio: number; readonly bhpIncreasePct: number;
+  readonly coldStart: HydronicColdStartCheck | null; readonly charge: HydronicGlycolCharge | null;
+  readonly minAmbientF: number | null; readonly safetyMarginF: number; readonly protectionMode: HydronicGlycolProtectionMode;
+  readonly freezeMarginF: number | null; readonly burstMarginF: number | null; readonly freezeCheckStatus: HydronicFreezeCheckStatus;
+  readonly operatingAboveFreeze: boolean; readonly lowInhibitorWarning: boolean; readonly highConcentrationWarning: boolean;
+  readonly status: HydronicGlycolStatus; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+}
+export interface HydronicGlycolDeratingResult {
+  readonly calc: "mech.hydronic_glycol_derating"; readonly status: HydronicGlycolStatus;
+  readonly detail: HydronicGlycolDeratingDetail; readonly calculation: RunResult;
+}
+export interface HydronicGlycolBlockResult {
+  readonly template: "mech.hydronic_glycol_derating"; readonly options: Readonly<Record<string, string | number>>;
+}
 
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
 export interface DryerExhaustSpec {
@@ -19638,6 +22821,53 @@ export interface DryerExhaustSpec {
   readonly piecesDiameter?: Measure;
   /** Between the dryer and the exhaust duct. 0 for none. Leave it out if it is flexible duct at the start of route. */
   readonly transitionDuct?: Measure;
+}
+
+/** Supported ISO 14644-1 cleanroom classes for mechanical.cleanroomIso14644. */
+export type CleanroomIsoClass = 5 | 6 | 7 | 8;
+
+/** Inputs for mechanical.cleanroomIso14644 (ISO 14644-1 / IEST-RP-CC012 / ASHRAE Ch. 19). */
+export interface CleanroomIso14644Spec {
+  readonly roomName?: string;
+  readonly basis?: string;
+  readonly isoClass: CleanroomIsoClass;
+  /** Area Measure (e.g. units.of("area", 1200, "ft2")) or finite number in ft2. */
+  readonly floorArea: Measure | number;
+  /** Length Measure (e.g. units.ft(10)) or finite number in ft. */
+  readonly ceilingHeight: Measure | number;
+  readonly targetAch?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly processExhaust?: Measure | number;
+  readonly occupants?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm/person. */
+  readonly oaPerPerson?: Measure | number;
+  /** Pressure Measure (e.g. units.of("pressure", 12.5, "Pa")) or finite number in in. w.g. */
+  readonly targetPressureDiff?: Measure | number;
+  readonly doorCount?: number;
+  /** Length Measure or finite number in ft. */
+  readonly doorPerimeterCrack?: Measure | number;
+  /** Length Measure (e.g. units.in(0.125)) or finite number in inches. */
+  readonly doorCrackWidth?: Measure | number;
+  /** Velocity Measure or finite number in fpm. */
+  readonly filterFaceVelocity?: Measure | number;
+  /** Area Measure or finite number in ft2. */
+  readonly ffuModuleArea?: Measure | number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly providedSupply?: Measure | number;
+  readonly providedFfuCount?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly providedMakeupAir?: Measure | number;
+}
+
+/** Inputs for mechanical.cleanroomIso14644Block: same as CleanroomIso14644Spec plus optional sheet title mark. */
+export interface CleanroomIso14644BlockSpec extends CleanroomIso14644Spec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CleanroomIso14644Block {
+  readonly template: "mech.cleanroom_iso14644";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 /** One envelope layer ordered from interior to exterior, for mechanical.condensationRisk. */
@@ -19789,12 +23019,535 @@ export interface DataCenterCoolingSpec {
 export interface DataCenterCoolingBlockSpec extends DataCenterCoolingSpec {
   readonly mark?: string;
 }
+export type KitchenHoodType =
+  | "type_i_wall_canopy"
+  | "type_i_single_island"
+  | "type_i_double_island"
+  | "type_i_eyebrow"
+  | "type_i_backshelf"
+  | "type_ii_condensate_heat";
+
+export type KitchenCookingDuty =
+  | "light_duty"
+  | "medium_duty"
+  | "heavy_duty"
+  | "extra_heavy_duty";
+
+/** Inputs for mechanical.kitchenHoodExhaust (IMC 2021 §506–§508 / NFPA 96 / ASHRAE Ch. 34). */
+export interface KitchenHoodExhaustSpec {
+  readonly hoodName?: string;
+  readonly basis?: string;
+  readonly hoodType: KitchenHoodType;
+  readonly dutyCategory: KitchenCookingDuty;
+  /** Length Measure (e.g. units.ft(12)) or finite number in ft. */
+  readonly hoodLength: Measure | number;
+  /** Length Measure (e.g. units.ft(4.5)) or finite number in ft. */
+  readonly hoodDepth: Measure | number;
+  readonly sidePanels?: boolean;
+  readonly listedExhaustCfmPerFt?: number;
+  readonly providedExhaustCfm?: number;
+  /** Length Measure (e.g. units.in(18)) or finite number in inches. */
+  readonly providedDuctWidth?: Measure | number;
+  /** Length Measure (e.g. units.in(16)) or finite number in inches. */
+  readonly providedDuctHeight?: Measure | number;
+  /** Length Measure (e.g. units.in(20)) or finite number in inches. */
+  readonly providedDuctDia?: Measure | number;
+  readonly makeupAirPct?: number;
+  readonly transferAirCfm?: number;
+  readonly directMuaCfm?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly kitchenSpaceTemp?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly muaSupplyTemp?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly outdoorWinterDb?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly outdoorSummerDb?: Measure | number;
+}
+
+/** Inputs for mechanical.kitchenHoodBlock: same as KitchenHoodExhaustSpec plus optional sheet title mark. */
+export interface KitchenHoodBlockSpec extends KitchenHoodExhaustSpec {
+  readonly mark?: string;
+}
+export type Ashrae34SafetyGroup = "A1" | "A2L" | "A2" | "A3" | "B1" | "B2L" | "B2" | "B3";
+export type Ashrae15Application = "occupied_space" | "machinery_room";
+export type Ashrae15OccupancyClass = "commercial" | "institutional" | "public_assembly" | "residential" | "industrial";
+
+/** Inputs for mechanical.ashrae15RefrigerantRcl (ASHRAE 15-2022 & ASHRAE 34-2022). */
+export interface Ashrae15RefrigerantRclSpec {
+  readonly application?: Ashrae15Application;
+  readonly spaceName?: string;
+  readonly systemName?: string;
+  readonly basis?: string;
+  readonly refrigerant: string;
+  readonly customRclLbPerKcf?: number;
+  readonly safetyGroup?: Ashrae34SafetyGroup;
+  readonly customLflLbPerKcf?: number;
+  /** ASHRAE 15 §7.6 adopted Table 7-1 charge for this dispersal volume and installation. */
+  readonly a2lMdefLb?: number;
+  /** Optional adopted Table 7-3 factor. Defaults to Addendum h. */
+  readonly a2lLflFactor?: number;
+  readonly occupancyClass?: Ashrae15OccupancyClass;
+  readonly totalChargeLb?: number;
+  readonly largestSystemChargeLb?: number;
+  readonly roomArea?: Measure | number;
+  readonly ceilingHeight?: Measure | number;
+  readonly effectiveVolume?: Measure | number;
+  readonly connectedVolume?: Measure | number;
+  readonly ductedPlenumVolume?: Measure | number;
+  readonly ductedSystem?: boolean;
+  readonly occupantCount?: number;
+  readonly providedEmergencyExhaustCfm?: number;
+  readonly providedNormalExhaustCfm?: number;
+  readonly maxLouverVelocityFpm?: number;
+}
+
+/** Inputs for mechanical.ashrae15RefrigerantRclBlock: same as Ashrae15RefrigerantRclSpec plus optional sheet title mark. */
+export interface Ashrae15RefrigerantRclBlockSpec extends Ashrae15RefrigerantRclSpec {
+  readonly mark?: string;
+}
 
 /** Live calculation sheet block payload ready for documents.placeCalcBlock. */
 export interface DataCenterCoolingBlock {
   readonly template: "mech.data_center_cooling";
   readonly title: string;
   readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type HydronicFluidType = "water" | "propylene_glycol" | "ethylene_glycol";
+export type HydronicPipeMaterial = "steel_sch40" | "copper_type_l" | "copper_type_k" | "pvc_sch80" | "hdpe_sdr11";
+export type HydronicStandardFittingType =
+  | "elbow_90_std"
+  | "elbow_90_lr"
+  | "elbow_45"
+  | "tee_through"
+  | "tee_branch"
+  | "gate_valve"
+  | "globe_valve"
+  | "ball_valve"
+  | "butterfly_valve"
+  | "swing_check_valve"
+  | "y_strainer"
+  | "balancing_valve"
+  | "sudden_enlargement"
+  | "sudden_contraction";
+
+export type HydronicFittingSpec =
+  | { readonly type: HydronicStandardFittingType; readonly count: number; readonly beta?: number }
+  | { readonly type?: "custom"; readonly label: string; readonly k: number; readonly count: number };
+
+export interface HydronicSegmentSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly flowGpm?: Measure | number;
+  readonly loadBtuh?: Measure | number;
+  readonly deltaTF?: Measure | number;
+  readonly length: Measure | number;
+  readonly nominalSizeIn: Measure | number;
+  readonly pipeMaterial?: HydronicPipeMaterial;
+  readonly fittings?: readonly HydronicFittingSpec[];
+  readonly equipmentDropFt?: Measure | number;
+  readonly equipmentDropPsi?: Measure | number;
+  readonly equipmentLabel?: string;
+  readonly maxVelocityFps?: number;
+  readonly maxHeadLossFtPer100Ft?: number;
+}
+
+export interface HydronicSuctionSpec {
+  readonly elevation?: Measure | number;
+  readonly staticHead: Measure | number;
+  readonly surfaceGaugePressurePsi?: Measure | number;
+  readonly frictionLoss?: Measure | number;
+  readonly npshr?: Measure | number;
+  readonly safetyMargin?: Measure | number;
+}
+
+export interface HydronicPumpHeadSpec {
+  readonly mark?: string;
+  readonly fluidType?: HydronicFluidType;
+  readonly glycolPct?: number;
+  readonly tempF: Measure | number;
+  readonly pipeMaterial?: HydronicPipeMaterial;
+  readonly pumpFlowGpm?: Measure | number;
+  readonly staticHeadFt?: Measure | number;
+  readonly safetyFactorPct?: number;
+  readonly pumpEfficiency?: number;
+  readonly motorEfficiency?: number;
+  readonly maxVelocityFps?: number;
+  readonly maxHeadLossFtPer100Ft?: number;
+  readonly suction?: HydronicSuctionSpec;
+  readonly segments: readonly HydronicSegmentSpec[];
+}
+
+export interface HydronicPumpHeadBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly textSize?: Measure;
+}
+export type SteamPipeSchedule = "sch40" | "sch80";
+export type SteamPressureRegime = "low_pressure" | "medium_pressure" | "high_pressure";
+export type SteamServiceType = "main" | "branch" | "riser_upflow" | "riser_counterflow";
+export type CondensateReturnType = "dry_gravity" | "wet_gravity" | "vacuum" | "pumped_condensate";
+export type SteamReturnDpGrade = 0.0625 | 0.125 | 0.25 | 0.5;
+export interface SteamPipeSizingSpec {
+  readonly inlet_psig: number;
+  readonly barometric_psia?: number;
+  readonly steam_lb_hr?: number;
+  readonly load_mbh?: number;
+  readonly schedule?: SteamPipeSchedule;
+  readonly service?: SteamServiceType;
+  readonly nominal_pipe_in?: number;
+  readonly equiv_length_ft?: number;
+  readonly fittings_pct?: number;
+  readonly max_velocity_fpm?: number;
+  readonly max_dp_psi_per_100ft?: number;
+  readonly max_total_dp_psi?: number;
+  readonly return_type?: CondensateReturnType;
+  readonly return_schedule?: SteamPipeSchedule;
+  readonly trap_downstream_psig?: number;
+  readonly return_dp_grade_psi_per_100ft?: SteamReturnDpGrade;
+  readonly return_nominal_pipe_in?: number;
+  readonly max_return_velocity_fps?: number;
+}
+export interface SaturatedSteamProperties {
+  readonly pressurePsig: number;
+  readonly pressurePsia: number;
+  readonly saturationTempF: number;
+  readonly specificVolumeVgFt3Lb: number;
+  readonly densityVaporLbFt3: number;
+  readonly specificVolumeVfFt3Lb: number;
+  readonly densityLiquidLbFt3: number;
+  readonly enthalpyLiquidHfBtuLb: number;
+  readonly latentHeatHfgBtuLb: number;
+  readonly enthalpyVaporHgBtuLb: number;
+  readonly viscosityVaporLbFtS: number;
+  readonly viscosityLiquidLbFtS: number;
+}
+export interface FlashSteamResult {
+  readonly downstreamPsig: number;
+  readonly downstreamPsia: number;
+  readonly downstreamSaturationTempF: number;
+  readonly flashFractionPct: number;
+  readonly flashSteamLbHr: number;
+  readonly flashSteamCfm: number;
+  readonly liquidCondensateLbHr: number;
+  readonly liquidCondensateGpm: number;
+}
+export interface CondensateReturnResult {
+  readonly returnType: CondensateReturnType;
+  readonly schedule: SteamPipeSchedule;
+  readonly mode: "auto_size" | "check";
+  readonly nominalPipeIn: number;
+  readonly nominalPipeLabel: string;
+  readonly internalDiameterIn: number;
+  readonly condensateMassLbHr: number;
+  readonly condensateGpm: number;
+  readonly dpGradePsiPer100Ft: SteamReturnDpGrade | null;
+  readonly tableCapacityLbHr: number | null;
+  readonly tableUtilization: number | null;
+  readonly liquidVelocityFps: number | null;
+  readonly maxLiquidVelocityFps: number | null;
+  readonly dpPsiPer100Ft: number | null;
+  readonly flashVelocityFpm: number | null;
+  readonly maxFlashVelocityFpm: number | null;
+  readonly passes: boolean;
+}
+export interface SteamPipeSizingDetail {
+  readonly mode: "auto_size" | "check";
+  readonly regime: SteamPressureRegime;
+  readonly service: SteamServiceType;
+  readonly schedule: SteamPipeSchedule;
+  readonly steam: SaturatedSteamProperties;
+  readonly loadSource: "steam_lb_hr" | "load_mbh";
+  readonly steamLbHr: number;
+  readonly loadMbh: number;
+  readonly steamVolumetricFlowCfm: number;
+  readonly baseEquivLengthFt: number;
+  readonly fittingsPct: number;
+  readonly totalEquivLengthFt: number;
+  readonly maxVelocityFpm: number;
+  readonly maxDpPsiPer100Ft: number;
+  readonly maxTotalDpPsi: number | null;
+  readonly supply: {
+    readonly nominalPipeIn: number;
+    readonly nominalPipeLabel: string;
+    readonly internalDiameterIn: number;
+    readonly velocityFpm: number;
+    readonly velocityFps: number;
+    readonly dpBabcockPsiPer100Ft: number;
+    readonly dpDarcyPsiPer100Ft: number;
+    readonly reynoldsNumber: number;
+    readonly darcyFrictionFactor: number;
+    readonly totalDpPsi: number;
+    readonly totalDpDarcyPsi: number;
+    readonly outletPsig: number;
+    readonly velocityUtilization: number;
+    readonly dpUtilization: number;
+    readonly velocityPasses: boolean;
+    readonly dpRatePasses: boolean;
+    readonly totalDpPasses: boolean;
+    readonly outletPressurePasses: boolean;
+    readonly passes: boolean;
+  };
+  readonly flash: FlashSteamResult | null;
+  readonly condensateReturn: CondensateReturnResult | null;
+  readonly passes: boolean;
+}
+export interface SteamPipeSizingResult {
+  readonly calc: "mech.steam_pipe_sizing";
+  readonly passes: boolean;
+  readonly nominalPipeIn: number;
+  readonly returnNominalPipeIn: number | null;
+  readonly detail: SteamPipeSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface SteamPipeSizingBlockSpec extends SteamPipeSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SteamPipeSizingBlockOptions {
+  readonly template: "mech.steam_pipe_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type ChilledBeamMode = "active" | "passive";
+export type ChilledBeamCondensationRisk = "safe" | "below_margin" | "condensing";
+export type ChilledBeamStatus = "PASS" | "FAIL";
+
+/** Inputs for mechanical.chilledBeamSizing and mechanical.chilledBeamBlock. */
+export interface ChilledBeamSizingSpec {
+  readonly mark?: string;
+  readonly mode: ChilledBeamMode;
+  readonly room_db_f: number;
+  readonly room_rh_pct: number;
+  readonly elevation_ft?: number;
+  readonly space_sensible_btuh: number;
+  readonly space_latent_btuh: number;
+  readonly primary_air_cfm?: number;
+  readonly primary_air_db_f?: number;
+  readonly primary_air_dp_f?: number;
+  readonly primary_air_wb_f?: number;
+  readonly primary_air_w_gr_lb?: number;
+  readonly induction_ratio?: number;
+  readonly nozzle_static_in_wg?: number;
+  readonly ewt_f: number;
+  readonly water_delta_t_f?: number;
+  readonly min_condensation_margin_f?: number;
+  readonly beam_rated_sensible_btuh_per_ft?: number;
+  readonly beam_length_ft?: number;
+  readonly beam_count?: number;
+  readonly space_heating_btuh?: number;
+  readonly heating_ewt_f?: number;
+  readonly heating_water_delta_t_f?: number;
+  readonly heating_room_db_f?: number;
+  readonly beam_rated_heating_btuh_per_ft?: number;
+}
+
+export interface ChilledBeamHeatingDetail {
+  readonly spaceHeatingBtuh: number;
+  readonly heatingRoomDbF: number;
+  readonly heatingEwtF: number;
+  readonly heatingLwtF: number;
+  readonly heatingMwtF: number;
+  readonly heatingWaterDeltaTF: number;
+  readonly dtHeatingWaterRoomF: number;
+  readonly ratedHeatingBtuhPerFt: number;
+  readonly effectiveHeatingBtuhPerFt: number;
+  readonly installedHeatingCapacityBtuh: number;
+  readonly heatingUtilizationPct: number | null;
+  readonly heatingHwGpm: number;
+  readonly heatingBeamGpm: number;
+  readonly heatingPass: boolean;
+  readonly stratificationWarning: boolean;
+}
+
+export interface ChilledBeamDetail {
+  readonly mark: string | null;
+  readonly mode: ChilledBeamMode;
+  readonly status: ChilledBeamStatus;
+  readonly elevationFt: number;
+  readonly barometricPressurePa: number;
+  readonly altitudeFactor: number;
+  readonly sensibleFactorIp: number;
+  readonly latentFactorGrIp: number;
+  readonly latentFactorKlbIp: number;
+  readonly roomDbF: number;
+  readonly roomRhPct: number;
+  readonly roomWbF: number;
+  readonly roomDpF: number;
+  readonly wRoomGrLb: number;
+  readonly primaryAirCfm: number;
+  readonly primaryAirDbF: number | null;
+  readonly primaryAirDpF: number | null;
+  readonly primaryAirWbF: number | null;
+  readonly wPaGrLb: number | null;
+  readonly spaceLatentBtuh: number;
+  readonly qLatentPaBtuh: number;
+  readonly latentSurplusBtuh: number;
+  readonly latentBalancePass: boolean;
+  readonly resultingRoomWGrLb: number | null;
+  readonly resultingRoomDpF: number | null;
+  readonly resultingRoomRhPct: number | null;
+  readonly secondaryCondensationRisk: boolean;
+  readonly ewtF: number;
+  readonly minCondensationMarginF: number;
+  readonly condensationMarginF: number;
+  readonly condensationRisk: ChilledBeamCondensationRisk;
+  readonly condensationPass: boolean;
+  readonly spaceSensibleBtuh: number;
+  readonly qSensiblePaBtuh: number;
+  readonly qCoilReqBtuh: number;
+  readonly inductionRatio: number;
+  readonly inducedAirCfm: number;
+  readonly totalSupplyCfm: number;
+  readonly dischargeDbF: number | null;
+  readonly dischargeComfortOk: boolean;
+  readonly nozzleStaticInWg: number | null;
+  readonly waterDeltaTF: number;
+  readonly lwtF: number;
+  readonly mwtF: number;
+  readonly dtRoomWaterF: number;
+  readonly ratedSensibleBtuhPerFt: number;
+  readonly effectiveSensibleBtuhPerFt: number;
+  readonly requiredBeamFt: number;
+  readonly beamLengthFt: number;
+  readonly requiredBeamCount: number;
+  readonly providedBeamCount: number;
+  readonly beamCountAutoSized: boolean;
+  readonly providedBeamFt: number;
+  readonly installedCoilCapacityBtuh: number;
+  readonly beamUtilizationPct: number | null;
+  readonly beamSizingPass: boolean;
+  readonly totalChwGpm: number;
+  readonly beamChwGpm: number;
+  readonly heating: ChilledBeamHeatingDetail | null;
+  readonly failedChecks: readonly string[];
+  readonly advisories: readonly string[];
+}
+
+export interface ChilledBeamSizingResult {
+  readonly calc: "mech.chilled_beam_sizing";
+  readonly status: ChilledBeamStatus;
+  readonly detail: ChilledBeamDetail;
+  readonly calculation: RunResult;
+}
+
+export interface ChilledBeamBlockResult {
+  readonly template: "mech.chilled_beam_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface KitchenHoodBlock {
+  readonly template: "mech.kitchen_hood_exhaust";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+/** ASHRAE Smoke Control Table 4.1 stairwell enclosure wall tightness class. */
+export type StairwellWallLeakageClass = "tight" | "average" | "loose";
+
+/** Inputs for mechanical.stairwellPressurization (NFPA 92-2024 / IBC 2021 §909.20). */
+export interface StairwellPressurizationSpec {
+  readonly stairName?: string;
+  readonly basis?: string;
+  readonly stories: number;
+  readonly floorToFloor?: Measure | number;
+  readonly sprinklered?: boolean;
+  readonly stairDoorsPerFloor?: number;
+  readonly doorWidth?: Measure | number;
+  readonly doorHeight?: Measure | number;
+  readonly doorCloserForceLbf?: number;
+  readonly doorHandleSetback?: Measure | number;
+  readonly crackGap?: Measure | number;
+  readonly wallLeakageClass?: StairwellWallLeakageClass;
+  readonly wallLeakageRatio?: number;
+  readonly stairWallPerimeter?: Measure | number;
+  readonly openDoorsCount?: number;
+  readonly outdoorTemp?: Measure | number;
+  readonly indoorTemp?: Measure | number;
+  readonly targetMinDpInWc?: number;
+  readonly pressureBasis?: "nfpa92_barrier" | "ibc_stair";
+  readonly maxDoorForceLbf?: number;
+  readonly providedSupplyCfm?: number;
+  readonly multipleInjection?: boolean;
+  readonly openDoorVelocityMinFpm?: number;
+  readonly safetyFactorPct?: number;
+}
+
+/** Inputs for mechanical.stairwellPressurizationBlock: same as StairwellPressurizationSpec plus optional sheet title mark. */
+export interface StairwellPressurizationBlockSpec extends StairwellPressurizationSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface StairwellPressurizationBlock {
+  readonly template: "mech.stairwell_pressurization_nfpa92";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export interface Ashrae15RefrigerantRclBlock {
+  readonly template: "mech.ashrae15_refrigerant_rcl";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type LabHoodType = "standard_vav" | "high_performance_low_flow" | "cav_bypass" | "walk_in";
+export type LabRoomPressureMode = "negative_standard" | "negative_containment" | "custom";
+
+/** One group of identical chemical fume hoods inside a laboratory. */
+export interface LabHoodGroupSpec {
+  readonly label?: string;
+  readonly hoodType: LabHoodType;
+  readonly hoodCount: number;
+  readonly nominalWidthFt: number;
+  readonly clearSashWidthFt?: number;
+  readonly interiorDepthFt?: number;
+  readonly designSashHeightIn?: number;
+  readonly minSashHeightIn?: number;
+  readonly faceVelocityFpm?: number;
+}
+
+/** Inputs for mechanical.labFumeHoodExhaust (ANSI/ASSP Z9.5 / NFPA 45 / ASHRAE Lab Guide / IMC 510). */
+export interface LabFumeHoodExhaustSpec {
+  readonly mark?: string;
+  readonly labName?: string;
+  readonly basis?: string;
+  readonly hoodGroups?: readonly LabHoodGroupSpec[];
+  readonly hoodType?: LabHoodType;
+  readonly hoodCount?: number;
+  readonly nominalWidthFt?: number;
+  readonly clearSashWidthFt?: number;
+  readonly interiorDepthFt?: number;
+  readonly designSashHeightIn?: number;
+  readonly minSashHeightIn?: number;
+  readonly faceVelocityFpm?: number;
+  readonly diversityFactor?: number;
+  readonly auxGeneralExhaustCfm?: number;
+  readonly labAreaSf: number;
+  readonly ceilingHeightFt?: number;
+  readonly minOccupiedAch?: number;
+  readonly minUnoccupiedAch?: number;
+  readonly roomPressureMode?: LabRoomPressureMode;
+  readonly minMakeupOffsetCfm?: number;
+  readonly customOffsetPct?: number;
+  readonly suppliedMakeupCfm?: number;
+  readonly headerDuctDiameterIn?: number;
+  readonly targetDuctVelocityFpm?: number;
+  readonly stackHeightAboveRoofFt?: number;
+  readonly stackDiameterIn?: number;
+  readonly bypassDilutionAirCfm?: number;
+  readonly designWindMph?: number;
+  readonly fanTotalStaticPressureInWc?: number;
+  readonly fanEfficiency?: number;
+  readonly heatingDeltaTF?: number;
+  readonly coolingDeltaTF?: number;
+  readonly coolingEnthalpyDeltaBtuLb?: number;
+}
+
+/** Inputs for mechanical.labFumeHoodExhaustBlock: same as LabFumeHoodExhaustSpec plus optional block title. */
+export interface LabFumeHoodExhaustBlockSpec extends LabFumeHoodExhaustSpec {
+  readonly title?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface LabFumeHoodExhaustBlock {
+  readonly template: "mech.lab_fume_hood_exhaust";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 export interface DuctAcousticsSpec {
@@ -22199,6 +25952,84 @@ export interface PoolFeatureSpec {
   /** Outward from the side. Each is a flat top, this deep under water, and deeper than the one before. */
   readonly treads: readonly { readonly run: Measure; readonly depth: Measure }[];
   readonly material?: string;
+}
+
+/** The unit a figure was logged in. "ftUS" is the US survey foot. */
+export type SoilLogUnit = "m" | "ft" | "ftUS";
+
+/** A boring as it was logged. Lengths stay plain numbers in the log's own unit, so nothing is rounded on the way in. */
+export interface SoilBoringLog {
+  readonly name: string;
+  /** Degrees from vertical. Only 0 is handled. */
+  readonly tiltDeg: number;
+  readonly collar: {
+    readonly elevation: number;
+    readonly unit: SoilLogUnit;
+    /** The datum of the elevation, or "project" for heights above project zero. */
+    readonly datum: string;
+    /** Needed when the site is in another datum: what to add, and where the figure came from. */
+    readonly conversion?: { readonly to: string; readonly add: number; readonly unit: SoilLogUnit; readonly source: string };
+  };
+  /** The unit of every depth below. Depths run down from the collar. */
+  readonly depthUnit: SoilLogUnit;
+  readonly totalDepth: number;
+  /** A stretch no layer covers stays a gap. */
+  readonly layers: readonly { readonly top: number; readonly bottom: number; readonly description: string; readonly code?: string }[];
+  readonly samples: readonly { readonly id: string; readonly type?: string; readonly top: number; readonly bottom?: number; readonly result?: string }[];
+  /** Every reading. A null depth means the hole was checked and no water was seen. */
+  readonly water: readonly { readonly depth: number | null; readonly date: string; readonly method: string; readonly note?: string }[];
+  readonly stopped: { readonly reason: "target_depth" | "refusal" | "obstruction" | "other" | "not_recorded"; readonly note?: string };
+  readonly source: { readonly document: string; readonly page?: string; readonly loggedBy?: string };
+}
+
+/** One boring, for civil.soilBoring. */
+export interface SoilBoringSpec {
+  readonly id?: string;
+  readonly level: string;
+  /** The collar in plan. */
+  readonly at: PlanPoint;
+  readonly log: SoilBoringLog;
+}
+
+/** A corrected log, for civil.reviseSoilBoring. */
+export interface ReviseSoilBoringSpec {
+  /** The boring's id. */
+  readonly boring: string;
+  /** The whole log, which takes the place of the old one. */
+  readonly log: SoilBoringLog;
+}
+
+/** The text of a DIGGS file, for civil.readDiggs. */
+export interface ReadDiggsSpec {
+  readonly diggs: string;
+  /** Named in each log's source. */
+  readonly fileName?: string;
+  /** What a person has settled about a hole, by the borehole's id in the file. */
+  readonly holes?: Readonly<Record<string, {
+    /** Used in place of the collar in the file. */
+    readonly collar?: SoilBoringLog["collar"];
+    /** The person knows the hole is vertical, and the file doesn't show it. A hole the file shows as sloped stays refused. */
+    readonly vertical?: true;
+    /** One set of layers by its id, when the file describes the hole more than once. */
+    readonly system?: string;
+  }>>;
+}
+
+export interface DiggsBoringsReport {
+  readonly borings: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly line: number;
+    /** As written, with the coordinate system the file names. It isn't turned into model coordinates. */
+    readonly position: { readonly coordinates: string; readonly crs: string | null; readonly line: number } | null;
+    /** For civil.soilBoring. Null when something stops it, and problems says what. */
+    readonly log: SoilBoringLog | null;
+    readonly problems: readonly string[];
+  }[];
+  /** What was left out or couldn't be settled. Show these to whoever places the borings. */
+  readonly notes: readonly { readonly line: number; readonly message: string }[];
+  /** Every element with no use here, as "parent/element". */
+  readonly notRead: readonly { readonly element: string; readonly lines: readonly number[] }[];
 }
 
 /** One pool, for civil.pool. */
@@ -26429,6 +30260,7 @@ export interface RoomExchangeSpec {
   readonly withTerminals?: boolean;
   readonly withRadiation?: boolean;
   readonly withOutdoorAir?: boolean;
+  readonly withOpenings?: boolean;
   readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
@@ -26737,6 +30569,8 @@ export interface CompiledStagedUnit {
   readonly scheduled: boolean;
   readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
+  /** Which call wins when the unit can both economize and subcool. Absent if those calls cannot compete. */
+  readonly dehumidificationPriority?: "humidity" | "economizer";
   readonly outdoorAirNeedM3PerS: number | null;
   /** Optional settings nobody states, and what the run did instead. */
   readonly gaps: readonly string[];
@@ -27799,6 +31633,8 @@ export interface DesignValueCarbon {
   readonly unfactoredShare: number;
   readonly unfactored: readonly EmbodiedCarbonUnfactored[];
   readonly factorsUsed: readonly EmbodiedCarbonFactorRef[];
+  /** Changed elements that were there before the job, so add no carbon. Absent when there are none. */
+  readonly existingElementCount?: number;
 }
 export interface DesignValueMaintenanceCost {
   readonly currency: string;

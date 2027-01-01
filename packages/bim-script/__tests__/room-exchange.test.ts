@@ -96,3 +96,16 @@ it("plans outdoor air with terminals and leaves the node binding to the operator
   expect(thermal.planRoomExchange(ctx, { ...spec, withOutdoorAir: true })).toHaveProperty("refused");
   expect(() => thermal.planRoomExchange(ctx, { ...request, ...{ outdoorNode: "script" } })).toThrow(/outdoorNode/);
 });
+
+it("requests a pressure-driven case without taking opening schedules from the script", () => {
+  const request = { ...spec, withOpenings: true };
+  const plan = thermal.planRoomExchange(ctx, request);
+  expect(plan).toMatchObject({ spec: request, review: expect.arrayContaining([expect.stringContaining("free-area")]) });
+  expect(JSON.stringify(plan)).not.toContain("closed, passive");
+  expect(thermal.planRoomExchange(ctx, { ...request, withTerminals: true })).toHaveProperty("spec");
+  expect(thermal.planRoomExchange(ctx, { ...request, withTerminals: true, withOutdoorAir: true })).toHaveProperty("spec");
+  for (const option of [{ withRadiation: true }, { withLiveJets: true }]) {
+    expect(thermal.planRoomExchange(ctx, { ...request, withTerminals: true, ...option })).toHaveProperty("refused");
+  }
+  expect(() => thermal.planRoomExchange(ctx, { ...request, ...{ openings: [] } })).toThrow(/openings/);
+});

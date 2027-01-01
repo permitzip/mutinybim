@@ -4822,6 +4822,92 @@ test("hosted model access starts with an empty account, requires approval and ne
   }
 }, 120_000);
 
+test("a shared editor can carry decisions through a retained snapshot only while the original link holds", async () => {
+  if (!app) throw Error("Missing host");
+  const email = "designer@example.test";
+  const owner = await signUp("studio@example.test", "Studio");
+  const recipient = await signUp(email, "Designer");
+  const source = await makeModel(owner, "Survey");
+  const model_id = await makeModel(owner, "Design");
+  for (const modelId of [source, model_id]) {
+    await shareByInvitation(base, dataDir, { owner, recipient, modelId, email, role: "edit" });
+  }
+  const [share] = await app.db.sharesOf(source);
+  if (!share) throw Error("Missing share");
+  const token = await signInAssistant(recipient);
+  let revoke = false;
+  const approve = async () => {
+    if (revoke) expect((await post("/models/" + source + "/share/" + share.user_id + "/delete", {}, owner)).status).toBe(200);
+    return "accept" as const;
+  };
+  let client = await connect(token, approve);
+  const script = { key: "host.reconciliation", version: "1" };
+  const values = { source, revision: 0, destination: 0, name: "Review datum", "keep.level-1": true };
+  const preview = (extra: Body = {}) => call(client, "bim_run_script", { model_id, script, values: { ...values, ...extra } });
+  const apply = (result: Body) => call(client, "bim_apply_output", (result.apply_with as { args: Body }).args);
+  try {
+    const host = await app.models.host(model_id);
+    expect(await preview()).toMatchObject({ status: "reported", reconciliation: { handoff: { action: "requestPermission" } } });
+    const access = { key: "host.model-access", version: "1" };
+    const fork = (values: Body) => call(client, "bim_run_script", { model_id: source, script: access, values });
+    const ask = { action: "requestFork", grantId: share.grant_id, revision: 0 };
+    expect(await fork({ action: "forkStatus" })).toMatchObject({ modelAccess: {
+      requestsAvailable: true, grantId: share.grant_id, forkRequest: null,
+    } });
+    expect(await fork({ ...ask, revision: 1 })).toMatchObject({ status: "refused" });
+    const first = await fork(ask);
+    expect(first.status).toBe("previewed");
+    const sent = await apply(first);
+    expect(sent).toMatchObject({ status: "saved", modelAccess: { state: "pending" } });
+    const { requestId } = sent.modelAccess as { requestId: string };
+    const answer = { action: "approveForkRequest", requestId, revision: 0 };
+    expect(await fork(answer)).toMatchObject({ status: "refused" });
+    expect(await fork(ask)).toMatchObject({ status: "refused" });
+    const reviewer = await connect(await signInAssistant(owner), () => "accept");
+    try {
+      const inspect = (values: Body, model_id = source) => call(reviewer, "bim_run_script", { model_id, script: access, values });
+      expect(await inspect({ action: "forkRequests" }, "new")).toMatchObject({ status: "reported",
+        modelAccess: { requests: [{ direction: "incoming", modelId: source, requestId, revision: 0 }] } });
+      expect(await inspect({ action: "forkStatus" })).toMatchObject({ modelAccess: {
+        shares: [{ forkRequest: { requestId, state: "pending" } }],
+      } });
+      const accept = await inspect(answer);
+      expect(accept.status).toBe("previewed");
+      const save = (result: Body) => call(reviewer, "bim_apply_output", (result.apply_with as { args: Body }).args);
+      expect(await apply(await fork({ ...answer, action: "cancelForkRequest" }))).toMatchObject({ status: "saved" });
+      expect(await save(accept)).toMatchObject({ status: "refused" });
+      expect(await apply(first)).toMatchObject({ status: "refused" });
+      const retry = await apply(await fork(ask));
+      const latest = (retry.modelAccess as { requestId: string }).requestId;
+      expect(await save(await inspect({ ...answer, requestId: latest }))).toMatchObject({
+        status: "saved", modelAccess: { state: "approved" },
+      });
+    } finally { await reviewer.close(); }
+    expect(await preview()).toMatchObject({ status: "reported", reconciliation: { canStage: false, handoff: { action: "fork" } } });
+    const status = await fork({ action: "forkStatus" });
+    const { permissionId } = (status.modelAccess as { permission: { permissionId: string } }).permission;
+    const pending = await fork({ action: "fork", permissionId, revision: 0, name: "Survey snapshot", requestId: "172b380c-884d-46cf-a18d-425cc075342c" });
+    const saved = await apply(pending);
+    expect(saved).toMatchObject({ status: "saved" });
+    const snapshot = (saved.modelAccess as { modelId: string }).modelId;
+    expect(await preview()).toMatchObject({ status: "reported", reconciliation: { canStage: false, handoff: { action: "useSnapshot", snapshot } } });
+    expect(await preview({ snapshot, revision: 1 })).toMatchObject({ status: "refused" });
+    const plan = await preview({ snapshot });
+    expect(plan).toMatchObject({ status: "previewed", reconciliation: { canStage: true, snapshot, upstream: { modelId: source, revision: 0 } } });
+    expect(await host.registry.list(model_id)).toHaveLength(0);
+    await client.close();
+    client = await connect(token, approve);
+    expect(await apply(plan)).toMatchObject({ status: "saved", source, model_id });
+    expect(await apply(plan)).toMatchObject({ status: "refused" });
+    const next = await preview({ snapshot, name: "Another review" });
+    revoke = true;
+    expect(await apply(next)).toMatchObject({ status: "refused" });
+    expect(await preview({ snapshot })).toMatchObject({ status: "refused" });
+    expect(await host.registry.list(model_id)).toHaveLength(1);
+    expect((await app.models.head(model_id)).revision).toBe(0);
+  } finally { await client.close(); }
+}, 90_000);
+
 test("headless reconciliation pins both models and stages only an approved destination branch", async () => {
   if (!app) throw Error("Missing host");
   const owner = await signUp("review@example.test", "Reviewer");

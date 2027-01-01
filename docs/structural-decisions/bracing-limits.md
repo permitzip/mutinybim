@@ -15,7 +15,7 @@ R602.10 and Table R602.10.1.3 are cited from memory of the published 2021 IRC an
 
 | Check | Where | Expected | Result |
 | --- | --- | --- | --- |
-| Lines 30 ft apart, SDC D1 | `wall-bracing`, "in SDC D1, lines 30 ft apart" | Refused with nothing stated, with 901 sq ft, and with the wrong pair of lines. Worked out with 720 sq ft | As expected |
+| Lines 30 ft apart, SDC D1 | `wall-bracing`, "in SDC D1, lines 30 ft apart" | Refused with nothing stated, with 901 sq ft, a repeated pair, competing areas or the wrong pair of lines. Worked out with 720 or 900 sq ft | As expected |
 | The same lines in SDC C, and lines 24 ft apart in D1 | Same | Nothing said | As expected |
 | 150 mph wind | "outside the tables with every line designed" | A note with four lateral systems named, an error with three | As expected |
 

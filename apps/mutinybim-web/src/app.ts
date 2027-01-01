@@ -5,6 +5,7 @@
  * and an optional quote link.
  * One Node process, no framework; see README.md.
  */
+import { decideForkRequest, describeRequest, forkRequestForm, forkRequestsFor, isForkDecision, recipientForkStatus } from "./fork-request-actions";
 import { forkUpdates, type ForkUpdate } from "./fork-permissions";
 import { mainDrawing } from "./model-file-store";
 import { renderCover } from "./showcase-render";
@@ -16,6 +17,7 @@ import { bookingAsk } from "./booking-contract";
 import { googleCalendar } from "./booking-google";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
+import { catalogPage, visibleFolders } from "./upload-catalog";
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
 import { reconciliationSources, hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole, prepareUnlink, unlinkRequest } from "./reconciliation";
@@ -1033,14 +1035,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null, start?: string | null): Promise<{ status: number; body: string }> {
-    const [own, shared, linked, pending, inbox, invitations, usage, early, directory, permissions] = await Promise.all([
+    const [own, shared, linked, pending, inbox, invitations, usage, early, directory, permissions, requests] = await Promise.all([
       db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
       // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
       user.email_confirmed_at ? db.invitations.inbox(user.email) : Promise.resolve([]),
       uploads?.usage(user.id),
       invitationStatus(options.earlyAccess, user.id),
       db.organizations.read(user.id),
-      listForks(user.id),
+      listForks(user.id), sharedFork ? forkRequestsFor(db, user.id) : null,
     ]);
     const offer = early?.state === "invite" && (user.email_confirmed_at || mailer) ? options.earlyAccess?.offer : undefined;
     let notice: Flash = null;
@@ -1060,7 +1062,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       console.error("[mutinybim-web] fork origins unavailable");
       return new Map<string, ForkUpdate>();
     }) : new Map<string, ForkUpdate>();
-    return { status, body: modelsPage(config, user, { models: own, shared, directory, upstream,
+    return { status, body: modelsPage(config, user, { models: own, shared, directory, upstream, forkRequests: requests ?? [],
       forkable: new Map(permissions?.filter(pin => pin.recipientId === user.id).map(pin => [pin.modelId, pin.revision])), flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
   }
 
@@ -1106,15 +1108,23 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (action !== "fork") {
         if (!matching || !db.forks || source.is_template) throw new Refusal(404, "Fork permissions are unavailable.");
         const describe = (pin?: typeof permission) => pin ? { permissionId: pin.id, revision: pin.revision } : null;
+        if (isForkDecision(request)) {
+          return await decideForkRequest(db, user, source, request, matching,
+            async () => (await summaryOf(modelId)).revision, apply, recheck, previousPermission);
+        }
         if (action === "forkStatus") {
+          const requests = await forkRequestsFor(db, user.id);
           const revision = (await summaryOf(modelId)).revision;
-          const status = { action, modelId, name: source.name, revision, access };
+          const status = { action, modelId, name: source.name, revision, access, requestsAvailable: requests !== null };
           if (!owner) {
+            const direct = await recipientForkStatus(db, user.id, source, requests);
             const current = await reachableModel(user, modelId);
             if (current.model.owner_id !== source.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
-            return { ...status, permission: describe(permission) };
+            return { ...status, ...direct, permission: describe(permission) };
           }
+          const byGrant = new Map(requests?.filter(r => r.modelId === modelId && r.ownerId === user.id).map(r => [r.grantId, r]));
           const shares = (await db.sharesOf(modelId)).map(({ user_id: recipientId, grant_id: grantId, email }) => ({
+            forkRequest: describeRequest(byGrant.get(grantId)),
             recipientId, grantId, email, permission: describe(matching.find(pin => pin.grantId === grantId)),
           }));
           const upstream = (await upstreamFor(user.id, modelId)).get(modelId) ?? null;
@@ -1303,8 +1313,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
       const permissions = await listForks(user.id);
       const pin = permissions?.find(item => item.recipientId === user.id && item.modelId === model.id);
-      const revision = pin ? await summaryOf(model.id).then(row => row.revision).catch(() => null) : null;
+      const requests = permissions && !model.is_template ? await forkRequestsFor(db, user.id) : null;
+      const direct = await recipientForkStatus(db, user.id, model, requests);
+      const revision = pin || direct ? await summaryOf(model.id).then(row => row.revision).catch(() => null) : null;
+      const current = await reachableModel(user, model.id);
+      if (current.model.owner_id !== model.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
       return sharePage(config, user, model, [], { ...options, access, companyCovers,
+        ...(direct && { directFork: { ...direct, revision } }),
         mayFork: permissions ? !!pin && pin.revision === revision : undefined, mail: mailer !== null });
     }
     const [shares, offer, invitations, teams, accepted, answered, shareEvents, files, directory] = await Promise.all([
@@ -1315,7 +1330,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ]);
     const permissions = shares.length && !model.is_template ? await listForks(user.id) : null;
     const previous = permissions && db.forks ? await db.forks.previous(user.id, model.id).catch(() => null) : null;
+    const requests = permissions ? await forkRequestsFor(db, user.id) : null;
     const forkOptions = permissions ? {
+      requests: requests?.filter(r => r.modelId === model.id && r.ownerId === user.id),
       previous,
       revision: await summaryOf(model.id).then(summary => summary.revision).catch(() => null),
       permissions: permissions.filter(pin => pin.ownerId === user.id && pin.modelId === model.id),
@@ -1969,6 +1986,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       if (method === "GET" && !id) {
         if (!uploads) throw new Refusal(404, NO_FILE);
+        if (url.searchParams.get("tree") === "1") {
+          const page = uploadPage(url);
+          const folders = await visibleFolders(uploads, model, access.access);
+          const result = await catalogPage(uploads, model, access.access, folders ?? [], page);
+          if ((await grant())?.access !== access.access) throw new Refusal(404, NO_FILE);
+          return json(res, 200, { ...result, canEdit: result.canEdit && !!folders && !signed });
+        }
         const files = await uploads.list(model, access.access, uploadPage(url));
         const after = await grant();
         if (!after || (after.access === "view" && files.some(f => f.audience === "editors"))) throw new Refusal(404, NO_FILE);
@@ -2061,9 +2085,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!parsed.success) throw new Refusal(400, "Check the source revision and selection.");
       const actor = { id: user.id, name: user.display_name, kind: "human" as const };
       try {
-        const reply = await reconcileModels(models, db, actor, destination, parsed.data, async () => {
+        const reply = await reconcileModels(models, db, actor, destination, parsed.data, async id => {
           // Reading a shared model alone does not confer permission to retain it.
-          const source = await liveFileGrant(req, user, db.accessTo(user.id, parsed.data.source));
+          const source = await liveFileGrant(req, user, db.accessTo(user.id, id));
           const to = await grant();
           return reconciliationRole(source?.access, to?.access);
         });
@@ -2992,6 +3016,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
     }
 
+    const requestRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-request$/);
+    if (user && method === "POST" && requestRoute?.[1]) {
+      const modelId = requestRoute[1];
+      if (!sharedFork) throw new Refusal(404, NOT_YOURS);
+      const form = await readForm(req);
+      await forkAction(user, modelId, forkRequestForm(form), true, async () => {
+        if ((await sessionUser(req))?.id !== user.id) throw new Refusal(404, NOT_YOURS);
+      }, form.get("previous_request"));
+      return redirect(res, `/models/${modelId}/share`);
+    }
     const forkPermissionRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-permission$/);
     if (user && method === "POST" && forkPermissionRoute?.[1]) {
       const model = await ownModel(user, forkPermissionRoute[1]);

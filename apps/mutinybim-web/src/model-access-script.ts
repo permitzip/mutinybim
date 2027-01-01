@@ -7,6 +7,7 @@ import { approvalIoFromRequest, type ApprovalGate } from "@permitzip/bim-mcp";
 import { modelAccessIdSchema, modelAccessRequestSchema, modelAccessScriptRef as script, type ModelAccessRequest } from "@permitzip/bim-script";
 import { requiredPermissions, type StandingPermission } from "./assistant-permissions";
 import type { UserRow } from "./db";
+import { isForkDecision } from "./fork-request-actions";
 import { ModelAccessRefusal, type modelAccessActions } from "./model-access-actions";
 
 export const modelAccessHelp = 'To check model slots, create or fork a model, check upstream changes or manage invitations, fork permissions or company access, use bim_script_reference({search:"model-access"}).';
@@ -31,7 +32,15 @@ const help = {
   answerInvite: { tool: "bim_run_script", args: { script, model_id: "new", values: {
     action: "answerInvite", invitationId: "<inbox invitation ID>", answer: "accept",
   } } },
+  forkRequests: { tool: "bim_run_script", args: { script, model_id: "new", values: { action: "forkRequests" } } },
   forkStatus: { tool: "bim_run_script", args: { script, model_id: "<Main model ID>", values: { action: "forkStatus" } } },
+  requestFork: { tool: "bim_run_script", args: { script, model_id: "<shared model ID>", values: {
+    action: "requestFork", grantId: "<your direct grant ID>", revision: 12,
+  } } },
+  ...Object.fromEntries(["approveForkRequest", "declineForkRequest", "cancelForkRequest"].map(action =>
+    [action, { tool: "bim_run_script", args: { script, model_id: "<Main model ID>", values: {
+      action, requestId: "<pending request ID>", revision: 12,
+    } } }])),
   allowFork: { tool: "bim_run_script", args: { script, model_id: "<owned model ID>", values: {
     action: "allowFork", recipientId: "<recipient ID>", grantId: "<share grant ID>", revision: 12,
   } } },
@@ -48,7 +57,8 @@ const help = {
     'To invite one person, choose view or edit on Main. Viewers can only invite others to view. The owner can read outgoing and cancelInvite using the invitationId from modelAccess.invitations.',
     'The recipient signs in with the invited address and reads inbox on "new". Check the model, inviter, role and expiry in modelAccess.invitations. Use its invitationId to answerInvite with accept or decline. Never supply an invitation link.',
     'Read forkStatus on Main first. Replace 12 with the actual revision. The owner can choose an accepted direct share from modelAccess.shares and allowFork at the current revision. To stopFork use that share’s permissionId and revision from permission. If Main advanced, stop the old permission before allowing the current revision.',
-    'To fork your own model, omit permissionId. For a shared model, use modelAccess.permission.permissionId. If permission is missing or its revision differs from Main, ask the owner to allow the current revision. Keep the same requestId on retries. The copy is independent and will not sync with Main.',
+    'Check forkRequests on "new" for incoming and outgoing requests (first 100, pending first). Use forkStatus on each model for details. For a direct personal share use requestFork with modelAccess.grantId and current revision. Check requestsAvailable and forkRequest first. The owner sees pending requests on My models and in forkStatus under shares[].forkRequest. Use approveForkRequest or declineForkRequest with the returned requestId and revision. The requester can cancelForkRequest. Approval permits a separate fork and never creates a copy. Only current Main can be approved.',
+    'To fork your own model, omit permissionId. For a shared model, use modelAccess.permission.permissionId. If permission is missing or its revision differs from Main, request permission for the current revision. Keep the same requestId on retries. The copy is independent. With shared edit access, repeat host.reconciliation on the original source and destination. Use handoff.snapshot to preview the same choices against the retained revision. Updates are manual.',
     'To check upstream changes, run forkStatus on your copy. While the original personal share remains, modelAccess.upstream gives the source modelId, name, pinned revision, current Main head and revisionsSinceFork. A null upstream means no visible link. A null head means the latest revision is unknown. This count does not track which changes you have reconciled.',
     'Personal invitations, replies, changes to fork permission and making a copy always need your approval.',
     "Send apply_with.args unchanged to bim_apply_output. With standingApproval true, apply without asking again. Otherwise show the person the preview first. If asked to retry after approval, send those same arguments.",
@@ -123,9 +133,9 @@ interface Options {
   readonly previews: ReturnType<typeof modelAccessPreviews>;
 }
 
-type Inspection = Extract<ModelAccessRequest, { action: "status" | "forkStatus" | "inbox" | "outgoing" }>;
+type Inspection = Extract<ModelAccessRequest, { action: "status" | "forkStatus" | "forkRequests" | "inbox" | "outgoing" }>;
 function inspection(values: ModelAccessRequest): values is Inspection {
-  return values.action === "status" || values.action === "forkStatus" || values.action === "inbox" || values.action === "outgoing";
+  return values.action === "status" || values.action === "forkStatus" || values.action === "forkRequests" || values.action === "inbox" || values.action === "outgoing";
 }
 
 function describeChange(values: Exclude<ModelAccessRequest, Inspection>,
@@ -155,6 +165,25 @@ function describeChange(values: Exclude<ModelAccessRequest, Inspection>,
         ...details, `Recipient: ${JSON.stringify(modelAccess.email)}.`,
         send ? "Sending replaces a pending invitation to this address. The recipient must accept before gaining access. Fork permission is separate."
           : "The recipient can no longer use this invitation. Existing access stays unchanged.",
+      ],
+    };
+  }
+  if (isForkDecision(values)) {
+    const summary = {
+      requestFork: "Ask the owner for permission to fork this revision",
+      approveForkRequest: "Approve the request to fork this revision",
+      declineForkRequest: "Decline the request to fork this revision",
+      cancelForkRequest: "Cancel your request to fork this revision",
+    }[values.action];
+    return {
+      target: ["fork-request", model, modelAccess.grantId],
+      summary,
+      reasons: [
+        `Model ${JSON.stringify(modelAccess.name)} (${model}), Main revision ${values.revision}.`,
+        ...(modelAccess.email ? ["Recipient " + JSON.stringify(modelAccess.email) + "."] : []),
+        values.action === "requestFork" ? "The owner will see this request in My models. You will still need to create the copy after approval."
+          : values.action === "approveForkRequest" ? "The recipient can keep independent copies even if sharing ends. You retain the original."
+          : "This closes the pending request. Existing permissions and copies stay unchanged.",
       ],
     };
   }
@@ -210,9 +239,9 @@ export function modelAccessScript(options: Options) {
     if (name === "bim_check_output") return reply({ status: "ok", ok: true, findings: [], ...help });
     const model = parsed.data.model_id;
     const values: ModelAccessRequest = parsed.data.values ?? { action: "status" };
-    const needsAccount = values.action === "create" || values.action === "inbox" || values.action === "answerInvite";
+    const needsAccount = values.action === "create" || values.action === "forkRequests" || values.action === "inbox" || values.action === "answerInvite";
     if (!model || (values.action !== "status" && needsAccount !== (model === "new"))) {
-      return refuse('Use model_id "new" for creation, your invitation inbox or replies. Use the native Main model ID to fork it or manage access.');
+      return refuse('Use model_id "new" for creation, fork requests, your invitation inbox or replies. Use the native Main model ID to fork it or manage access.');
     }
     if (apply && inspection(values)) return refuse("This request is read-only. Use bim_run_script.");
     const required = requiredPermissions(values);
@@ -251,7 +280,7 @@ export function modelAccessScript(options: Options) {
       }
       if (!version) {
         // Invitations and copies use account approval. The host rechecks access separately.
-        const onModel = values.action === "share" || values.action === "allowFork" || values.action === "stopFork";
+        const onModel = values.action === "share" || values.action === "approveForkRequest" || values.action === "declineForkRequest" || values.action === "allowFork" || values.action === "stopFork";
         const decision = await approvals.decide(extra, {
           tool: "bim_apply_output", projectId, ...(onModel && { modelId: model }), summary, reasons,
           tier: "ask_every_time", previewBinding: hash,
@@ -272,7 +301,8 @@ export function modelAccessScript(options: Options) {
       }
       writing = true;
       const saved = await run(person, model, values, true, recheck,
-        typeof current.previousPermission === "string" ? current.previousPermission : null);
+        typeof current.previousRequest === "string" ? current.previousRequest :
+          typeof current.previousPermission === "string" ? current.previousPermission : null);
       await recheck();
       return reply({ status: "saved", modelAccess: saved, ...(version && { standingApproval: true }) });
     } catch (err) {
@@ -291,7 +321,7 @@ export function modelAccessScript(options: Options) {
     if (name === "bim_script_reference") {
       // Leave example lookups to the kit so its runnable preparation script stays available.
       const lookup = z.strictObject({ topic: z.string().optional(), search: z.string().optional() }).safeParse(args);
-      if (lookup.success && /^(?:host\.)?(?:model[- ](?:access|slots?|limits?)|(?:create|share|unshare|fork)(?: a)?(?: new)? model|company access|(?:allow|stop)[- ]?fork|fork(?:[- ]?(?:status|permissions?|origin|updates))?|upstream(?:[- ]?(?:status|changes|revision))?|revisions since fork|inbox|outgoing|(?:(?:model|answer|cancel|accept|decline)[- ]?)?invit(?:e|ation)s?)$/i.test(
+      if (lookup.success && /^(?:host\.)?(?:model[- ](?:access|slots?|limits?)|(?:create|share|unshare|fork)(?: a)?(?: new)? model|company access|(?:allow|stop|request)[- ]?fork|(?:(?:approve|decline|cancel)[- ]?)?fork[- ]?requests?|fork(?:[- ]?(?:status|permissions?|origin|updates))?|upstream(?:[- ]?(?:status|changes|revision))?|revisions since fork|inbox|outgoing|(?:(?:model|answer|cancel|accept|decline)[- ]?)?invit(?:e|ation)s?)$/i.test(
         lookup.data.search ?? lookup.data.topic ?? "",
       )) return Promise.resolve(reply(help));
     }
