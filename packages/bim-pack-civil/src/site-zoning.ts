@@ -781,19 +781,23 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const countedIds = new Set<string>([...counted].map((slab) => slab.id));
     const byOthers = groundFootprints.reduce((sum, { elementId, outline }) => sum + (countedIds.has(elementId) ? 0 : timesFor(outline)), 0);
     // There can be many easements, so each gets a short search. Cut short, it may find too few.
-    return byOthers + leastTotal({
+    const least = leastTotal({
       maxSteps: 2_000, links: [...breaking, ...others], isUsed, now, before: now[0], sizesOf, roomOf: () => [], leastOf: () => undefined, lostSqFt: 0, roundingSqFt: 0,
       totalOf: (broken, ground) => [here > 0 && ground === 0 ? byRooms : broken, 0], rounded: (broken) => broken, keyOf: (_, ground) => String(ground > 0),
     });
+    // Cut short, the search also counts what shows the slabs there.
+    return byOthers + Math.max(0, least - here * links.length);
   };
   const leastBroken = (timesBroken: (outline: readonly Vec2[]) => number): number => Math.round(leastSumOf(timesBroken));
   const leastCrossed = (areas: readonly (readonly Vec2[])[]): number => {
     // Each area is shared out over all that could lie in it. So it never counts for more than one, however many do.
-    const could = new Set([...groundFootprints.map(({ outline }) => outline), ...links.flatMap(({ slab }) => (isGroundFloor(slab) ? [slab.outline] : [])), ...soundRooms().outlines]);
-    const shares = new Map<readonly Vec2[], number>();
+    const could = [...groundFootprints.map(({ outline }) => outline), ...links.flatMap(({ slab }) => (isGroundFloor(slab) && !counted.has(slab) ? [slab.outline] : [])), ...(groundSlabSqFt > 0 ? soundRooms().outlines : [])];
+    const times = new Map<readonly Vec2[], number>(), shares = new Map<readonly Vec2[], number>();
+    for (const outline of could) times.set(outline, (times.get(outline) ?? 0) + 1);
     for (const area of areas) {
-      const across = [...could].filter((outline) => readOr(() => polygonsOverlap(outline, area), false));
-      for (const outline of across) shares.set(outline, (shares.get(outline) ?? 0) + 1 / across.length);
+      const across = [...times].filter(([outline]) => readOr(() => polygonsOverlap(outline, area), false));
+      const all = across.reduce((sum, [, count]) => sum + count, 0);
+      for (const [outline] of across) shares.set(outline, (shares.get(outline) ?? 0) + 1 / all);
     }
     return Math.ceil(leastSumOf((outline) => shares.get(outline) ?? 0) - 1e-6);
   };

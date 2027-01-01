@@ -2135,6 +2135,25 @@ describe("a conflict that one slab or another always makes", () => {
     expect(lastRow(lost)).toBe(lastRow(on));
   });
 
+  it("counts two rooms with the same stored outline as two", () => {
+    const at = box([0, 0], [6_000, 6_000]);
+    const plan = build({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -1_500 } as Command, { type: "create_space", spaces: [{ spaceId: "store", number: "S", name: "store", levelId: "B", outline: at }] } as Command,
+      slab("base", [0, 0], [6_000, 6_000], { levelId: "B", offsetMm: 800 }), slab("left", [-2_000, 0], [0, 2_000]), slab("right", [6_000, 0], [8_000, 2_000]), room("r", [10_000, 0], [15_000, 5_000]), room("r2", [16_000, 0], [21_000, 5_000]),
+      zone("a", SITE_LAYOUT_CLASS.easement, [-2_000, 0], [-500, 2_000]), zone("b", SITE_LAYOUT_CLASS.easement, [6_500, 0], [8_000, 2_000]), zone("c", SITE_LAYOUT_CLASS.easement, [11_000, 0], [12_000, 5_000]));
+    const r = plan.elements["r"], lost = withBounds({ ...plan, elements: Object.assign({ ...plan.elements }, { r2: { ...plan.elements["r2"], outline: r?.kind === "room" ? r.outline : [] } }) }, "store", at.slice(0, 2));
+    expect(lastRow(lost)).toContain("1 easement, 1 not certain");
+    expect(lastRow(structuredClone(lost))).toBe(lastRow(lost));
+  });
+
+  it("isn't certain because the search was cut short", () => {
+    const rows = Array.from({ length: 18 }, (_, i) => [slab(`hut${i}`, [3_000 * i - 40_000, 6_000], [3_000 * i - 38_000, 8_000]), slab(`step${i}`, [3_000 * i - 38_000, 6_000], [3_000 * i - 37_000, 7_000])]).flat();
+    const plan = build(slab("base", [-50_000, -4_000], [-42_000, 0]), slab("pad", [-50_000, 0], [-48_000, 2_000]), room("rm", [-50_000, -4_000], [-42_000, 0]), room("other", [-49_500, 3_000], [-48_000, 4_000]), ease("ease", -50_000, -48_000), slab("shop", [0, -5_000], [5_000, 0]), slab("shop2", [5_000, -5_000], [10_000, 0]), room("shops", [0, -5_000], [10_000, 0]), ...rows);
+    const zoned = withBounds(plan, "ease", box([-50_000, 1_000], [-48_000, 4_000]));
+    const lost = { ...zoned, elements: Object.assign({ ...zoned.elements }, { rm: { ...zoned.elements["rm"], outline: box([-50_000, -4_000], [-42_000, 0]).slice(0, 2) } }) };
+    expect(outcome(zoned).found).not.toMatch(/easement/);
+    expect(outcome(lost).found).not.toMatch(/easement/);
+  });
+
   it("stays a failure when a room takes the place of the last slab and breaks it too", () => {
     const at = box([500, 500], [6_500, 4_500]), yards = (toX: number) => [ease("ease", -1_000, toX), zone("yard", SITE_LAYOUT_CLASS.setback, [-4_000, 2_000], [22_000, 9_000])];
     const lot = (shop: Command, toX: number) => smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 } as Command, { type: "create_space", spaces: [{ spaceId: "store", number: "S", name: "store", levelId: "B", outline: at }] } as Command,
@@ -2166,6 +2185,43 @@ it("finishes when a wall round a floor is stored far too long or too thick", () 
     expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: Object.assign({ ...plan.elements }, { w1: { ...plan.elements["w1"], ...change } }) }).totalGfaSqFt)).toBe(484.4);
     expect(performance.now() - start).toBeLessThan(1_500);
   }
+});
+
+it("reads a wall whose place is stored as text as it always did", () => {
+  const plan = build(slab("low", [0, 0], [5_000, 5_000]), slab("deck", [1_100, 500], [1_900, 1_500], { offsetMm: 3_000 }), wall("over", { x: 1, y: 1_000 }, { x: 9_001, y: 1_000 }, 3_000, 3_000));
+  // The wall shows the deck in use. Text and numbers add up to another place, but to the same answer.
+  for (const x of [1, "1"]) {
+    const model = { ...plan, elements: Object.assign({ ...plan.elements }, { over: { ...plan.elements["over"], start: { x, y: 1_000 } } }) };
+    expect(withPackSet(SET, () => evaluateSiteStatistics(model).totalGfaSqFt)).toBe(277.7);
+  }
+});
+
+it("finishes on two slabs under a damaged room beside a damaged wall", () => {
+  const sides = box([0, 0], [6_000, 6_000]), walls = sides.map((a, i) => wall(`w${i}`, a, sides[(i + 1) % 4] ?? a, 3_000));
+  const plan = build(slab("a", [500, 500], [1_500, 1_500]), slab("b", [2_000, 500], [3_500, 1_500]), room("rm", [0, 0], [6_000, 6_000]), ...walls);
+  for (const change of [{ thickness: 1e8 }, { end: { x: -1e9, y: 1e9 } }]) {
+    const start = performance.now();
+    expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: Object.assign({ ...plan.elements }, { rm: { ...plan.elements["rm"], outline: [...sides.slice(0, 3), {}] }, w1: { ...plan.elements["w1"], ...change } }) }).totalGfaSqFt)).toBe(26.9);
+    expect(performance.now() - start).toBeLessThan(1_500);
+  }
+  // Nor does a slab as long as such a wall take long, when it is the only one that is left.
+  const only = bothStoredAs(bothStoredAs(build(slab("a", [0, 0], [5_000, 5_000]), slab("b", [1_000, 500], [2_000, 1_500]), wall("w", { x: 0, y: 0 }, { x: 5_000, y: 0 }, 3_000)), "b", []), "a", box([0, 0], [1e20, 5_000]));
+  const start = performance.now();
+  withPackSet(SET, () => evaluateSiteStatistics({ ...only, elements: Object.assign({ ...only.elements }, { w: { ...only.elements["w"], end: { x: 1e20, y: 0 } } }) }));
+  expect(performance.now() - start).toBeLessThan(1_500);
+});
+
+it("takes no longer than it has to over many detailed buildings without damage", () => {
+  const n = 400, curve = (x: number, wide: number) => [...box([x, 0], [x + wide, 5_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: x - 500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (5_000 * (n - i - 1)) / n }))];
+  const plan = build(slab("a", [0, 0], [5_000, 5_000]), room("r", [0, 0], [5_000, 5_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  // The small room shows each slab in use, so its curved one isn't looked at.
+  for (const kind of ["slab", "small", "large"]) for (let i = 0; i < 30; i++) {
+    const x = i * 9_000, outline = kind === "slab" ? curve(x, 7_000) : kind === "small" ? box([x + 5_100, 100], [x + 6_900, 4_900]) : curve(x, 5_000);
+    els[kind + i] = kind === "slab" ? { ...a, id: kind + i, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } } : { ...r, id: kind + i, number: kind + i, outline };
+  }
+  const start = performance.now();
+  withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }));
+  expect(performance.now() - start).toBeLessThan(1_500);
 });
 
 it("takes no long time over a slab and a room with the same detailed curve", () => {

@@ -485,8 +485,9 @@ function* wallPoints(wall: StoreyWall, box?: { readonly min: Vec2; readonly max:
 /** True when a wall's centreline runs over the slab, not only along its edge. */
 function runsOver(wall: StoreyWall, outline: readonly Vec2[]): boolean {
   let inside = 0;
-  const box = polygonBounds(outline);
-  if (box) for (const p of wallPoints(wall, box)) {
+  // What isn't a number can still be added to one, so such a wall is checked all along.
+  const box = hasCoordinates(wall.a) && hasCoordinates(wall.b) ? polygonBounds(outline) : null;
+  for (const p of wallPoints(wall, box ?? undefined)) {
     if (pointInOutline(p, outline) && distanceToOutline(p, outline) > EDGE_MM && ++inside > 1) return true;
   }
   return false;
@@ -1058,8 +1059,6 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const { elements } = model;
   // A damaged room, space or wall stops this, unless there is only one slab to sort: that one is a floor anyway.
   const alone = slabs.length === 1;
-  // With more, the walls sort them as they always did.
-  const traced = alone ? withoutDamagedWalls(elements) : elements;
   const uses: Use[] = [];
   const read = (add: () => void, atMm: () => number): void => {
     if (!alone) add();
@@ -1102,6 +1101,15 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     }, baseMm);
   }
 
+  let sound: readonly [Elements, readonly StoreyWall[]] | undefined;
+  /** The walls that can be traced, and a copy of the elements with no others. */
+  const soundWalls = (): readonly [Elements, readonly StoreyWall[]] => {
+    if (!sound) {
+      const kept = withoutDamagedWalls(elements);
+      sound = [kept, walls.filter((w) => kept[w.id] !== undefined)];
+    }
+    return sound;
+  };
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   const used = new Set<Floor>();
   /** Slabs in use only by rooms and spaces that lost a corner, which may not have reached them. */
@@ -1109,19 +1117,21 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   /** Slabs in use only by damaged rooms and spaces, which may have reached them or surely did. */
   const onlyBy = new Set<Floor>();
   for (const s of slabs) {
-    const standing = walls.filter((w) => near(w.baseMm, s.topMm));
     // With fewer than three sound corners there is no middle to look from.
     if (s.outline.length < 3) continue;
-    const inUse = rooms.filter((r) => near(r.floorMm, s.topMm) && overlaps(s, r));
-    const walled = (): boolean => standing.some((w) => runsOver(w, s.outline)) || walledIn(traced, middleOf(s), standing);
-    // Beside a damaged room, a wall that can't be read shows no use. It mustn't stop the calculation.
-    if (inUse.some((r) => !r.damaged) || (inUse.length > 0 ? readOr(walled, false) : walled())) used.add(s);
-    else if (inUse.length > 0) {
-      const by = inUse.flatMap((r) => r.damaged?.el ?? []);
-      used.add(s);
-      onlyBy.add(s);
-      if (inUse.every((r) => r.damaged && mayMiss(s, r.damaged.stored))) maybeUsed.set(s, by);
-    }
+    const isOn = (r: RoomFloor): boolean => near(r.floorMm, s.topMm) && overlaps(s, r);
+    const isWalled = (from: Elements, among: readonly StoreyWall[]): boolean => {
+      const standing = among.filter((w) => near(w.baseMm, s.topMm));
+      return standing.some((w) => runsOver(w, s.outline)) || walledIn(from, middleOf(s), standing);
+    };
+    // The first room or wall that shows a use is enough.
+    const first = rooms.find(isOn);
+    if (first || (alone ? isWalled(...soundWalls()) : isWalled(elements, walls))) used.add(s);
+    // Only if that room is damaged, look for something sound. A wall that can't be read shows no use then. It mustn't stop the calculation.
+    if (!first?.damaged || rooms.some((r) => !r.damaged && isOn(r)) || readOr(() => isWalled(...soundWalls()), false)) continue;
+    const by = rooms.flatMap((r) => (r.damaged && isOn(r) ? [r.damaged] : []));
+    onlyBy.add(s);
+    if (by.every(({ stored }) => mayMiss(s, stored))) maybeUsed.set(s, by.map(({ el }) => el));
   }
 
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
