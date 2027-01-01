@@ -37,6 +37,7 @@ export const SITE_LAYOUT_CLASS = {
 
   // Landscaping beds (outlined zones)
   landscapeBed: "civil.landscape_bed",
+  irrigationZone: "civil.irrigation_zone",
 
   // Point-placed site layout, E&SC & landscaping elements (3D/2D parts)
   adaCurbRamp: "civil.ada_curb_ramp",
@@ -63,6 +64,7 @@ export const SITE_LAYOUT_ZONE_CLASSES: readonly SiteLayoutClassId[] = [
   SITE_LAYOUT_CLASS.escStockpile,
   SITE_LAYOUT_CLASS.escSeedingZone,
   SITE_LAYOUT_CLASS.landscapeBed,
+  SITE_LAYOUT_CLASS.irrigationZone,
 ];
 
 /** Part-backed site furnishings, E&SC BMP structures, and plantings. */
@@ -88,6 +90,7 @@ export const CIVIL_SITE_ZONE_PURPOSES: readonly ZonePurposeDef[] = [
   { id: SITE_LAYOUT_CLASS.escLod, label: "Limit of disturbance (LOD)", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_ESC_LOD" } },
   { id: SITE_LAYOUT_CLASS.escStockpile, label: "Topsoil stockpile", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_ESC_STOCKPILE" } },
   { id: SITE_LAYOUT_CLASS.escSeedingZone, label: "E&SC seeding / mulch zone", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_ESC_SEEDING" } },
+  { id: SITE_LAYOUT_CLASS.irrigationZone, label: "Irrigation zone", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_IRRIGATION_ZONE" } },
   { id: SITE_LAYOUT_CLASS.landscapeBed, label: "Landscape bed", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_LANDSCAPE_BED" } },
 ];
 
@@ -118,6 +121,13 @@ export const SITE_LAYOUT_PARAM = {
   frontSetbackFt: "civil.front_setback_ft",
   sideSetbackFt: "civil.side_setback_ft",
   rearSetbackFt: "civil.rear_setback_ft",
+  frontSetbackMm: "civil.front_setback_mm",
+  sideSetbackMm: "civil.side_setback_mm",
+  rearSetbackMm: "civil.rear_setback_mm",
+  heightCapMm: "civil.height_cap_mm",
+  heightCapBasis: "civil.height_cap_basis",
+  maxLotCoveragePct: "civil.max_lot_coverage_pct",
+  recordedLotAreaMm2: "civil.recorded_lot_area_mm2",
   siteParcelRecordId: "civil.site_parcel_record_id",
 
   // Easement
@@ -185,6 +195,7 @@ export const CIVIL_SITE_LAYOUT_CLASSES: readonly PackClass[] = [
   { id: SITE_LAYOUT_CLASS.escLod, label: "Limit of disturbance (LOD)", discipline: "civil", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_ESC_LOD" }, recognize: byClassOrPurpose(SITE_LAYOUT_CLASS.escLod), description: "E&SC Limit of Disturbance boundary defining total disturbed acreage" },
   { id: SITE_LAYOUT_CLASS.escStockpile, label: "Topsoil stockpile", discipline: "civil", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_ESC_STOCKPILE" }, recognize: byClassOrPurpose(SITE_LAYOUT_CLASS.escStockpile), description: "Temporary topsoil stockpile area (TS) during construction clearing and grading" },
   { id: SITE_LAYOUT_CLASS.escSeedingZone, label: "E&SC seeding / mulch zone", discipline: "civil", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_ESC_SEEDING" }, recognize: byClassOrPurpose(SITE_LAYOUT_CLASS.escSeedingZone), description: "Temporary or permanent seeding and mulching stabilization zone (TS/PS/MU)" },
+  { id: SITE_LAYOUT_CLASS.irrigationZone, label: "Irrigation zone", discipline: "civil", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_IRRIGATION_ZONE" }, recognize: byClassOrPurpose(SITE_LAYOUT_CLASS.irrigationZone), description: "Area served by irrigation devices, independent of zoning open-space calculations" },
   { id: SITE_LAYOUT_CLASS.landscapeBed, label: "Landscape bed", discipline: "civil", ifc: { entity: "IfcSpatialZone", predefinedType: "USERDEFINED", objectType: "SITE_LANDSCAPE_BED" }, recognize: byClassOrPurpose(SITE_LAYOUT_CLASS.landscapeBed), description: "Interior parking, peripheral parking, street buffer, or foundation landscape bed" },
   { id: SITE_LAYOUT_CLASS.adaCurbRamp, label: "ADA curb ramp", discipline: "civil", ifc: { entity: "IfcGeographicElement", predefinedType: "USERDEFINED", objectType: "SITE_ADA_CURB_RAMP" }, recognize: byPartClass(SITE_LAYOUT_CLASS.adaCurbRamp), description: "Accessible curb ramp with detectable warning surface" },
   { id: SITE_LAYOUT_CLASS.dumpsterEnclosure, label: "Dumpster enclosure", discipline: "civil", ifc: { entity: "IfcGeographicElement", predefinedType: "USERDEFINED", objectType: "SITE_DUMPSTER_ENCLOSURE" }, recognize: byPartClass(SITE_LAYOUT_CLASS.dumpsterEnclosure), description: "Screened refuse dumpster pad and masonry/steel enclosure" },
@@ -209,9 +220,16 @@ export const CIVIL_SITE_LAYOUT_PARAMETER_SETS: readonly PackParameterSet[] = [
       { key: SITE_LAYOUT_PARAM.iteLandUseCode, label: "ITE land use code", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "text", group: "Zoning", description: "ITE Trip Generation 11th Ed. land use code (e.g. 710, 820, 110, 150, 932)" },
       { key: SITE_LAYOUT_PARAM.parkingRatioPer1000Sf, label: "Parking ratio (/1,000 SF)", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "quantity", kind: "dimensionless", unit: "1", group: "Zoning", description: "Required parking stalls per 1,000 SF of gross floor area" },
       { key: SITE_LAYOUT_PARAM.requiredLoadingSpaces, label: "Required loading spaces", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "quantity", kind: "dimensionless", unit: "1", group: "Zoning", description: "Minimum off-street loading spaces required by zoning" },
-      { key: SITE_LAYOUT_PARAM.frontSetbackFt, label: "Front setback (ft)", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "ft", group: "Zoning", description: "Required front yard building setback in feet" },
-      { key: SITE_LAYOUT_PARAM.sideSetbackFt, label: "Side setback (ft)", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "ft", group: "Zoning", description: "Required side yard building setback in feet" },
-      { key: SITE_LAYOUT_PARAM.rearSetbackFt, label: "Rear setback (ft)", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "ft", group: "Zoning", description: "Required rear yard building setback in feet" },
+      { key: SITE_LAYOUT_PARAM.frontSetbackFt, label: "Front setback (ft)", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "ft", group: "Zoning", description: "Required front yard building setback in feet (legacy)" },
+      { key: SITE_LAYOUT_PARAM.sideSetbackFt, label: "Side setback (ft)", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "ft", group: "Zoning", description: "Required side yard building setback in feet (legacy)" },
+      { key: SITE_LAYOUT_PARAM.rearSetbackFt, label: "Rear setback (ft)", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "ft", group: "Zoning", description: "Required rear yard building setback in feet (legacy)" },
+      { key: SITE_LAYOUT_PARAM.frontSetbackMm, label: "Front setback", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "mm", group: "Zoning", description: "Required front yard building setback (unit-neutral length stored in mm)" },
+      { key: SITE_LAYOUT_PARAM.sideSetbackMm, label: "Side setback", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "mm", group: "Zoning", description: "Required side yard building setback (unit-neutral length stored in mm)" },
+      { key: SITE_LAYOUT_PARAM.rearSetbackMm, label: "Rear setback", classes: [SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.setback], valueType: "quantity", kind: "length", unit: "mm", group: "Zoning", description: "Required rear yard building setback (unit-neutral length stored in mm)" },
+      { key: SITE_LAYOUT_PARAM.heightCapMm, label: "Height cap", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "quantity", kind: "length", unit: "mm", group: "Zoning", description: "Maximum permitted building height (unit-neutral length stored in mm)" },
+      { key: SITE_LAYOUT_PARAM.heightCapBasis, label: "Height measurement basis", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "text", group: "Zoning", description: "Datum or basis from which the height cap is measured (e.g. grade, datum, or ordinance definition)" },
+      { key: SITE_LAYOUT_PARAM.maxLotCoveragePct, label: "Max lot coverage (%)", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "quantity", kind: "dimensionless", unit: "1", group: "Zoning", description: "Maximum permitted building lot coverage percentage (0–100)" },
+      { key: SITE_LAYOUT_PARAM.recordedLotAreaMm2, label: "Recorded lot area", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "quantity", kind: "area", unit: "mm2", group: "Zoning", description: "Deed or plat recorded lot area (unit-neutral area stored in mm²)" },
       { key: SITE_LAYOUT_PARAM.siteParcelRecordId, label: "Intent parcel record", classes: [SITE_LAYOUT_CLASS.parcel], valueType: "text", group: "Zoning", description: "Optional id of a pre-design site.parcel intent record" },
     ],
   },

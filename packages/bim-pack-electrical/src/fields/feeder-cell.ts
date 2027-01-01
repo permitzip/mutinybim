@@ -1,6 +1,6 @@
 import { parseConductorSize } from "@permitzip/bim-calc";
 import { catalogKey, type BimElement, type Command } from "@permitzip/bim-kernel";
-import { feederTypeOf, feederTypeSchema, racewayText, type FeederRaceway, type FeederTypeEntry } from "../catalog/feeder-types";
+import { feederSizeToken, feederTypeOf, feederTypeSchema, racewayText, type FeederRaceway, type FeederTypeEntry } from "../catalog/feeder-types";
 import { scheduleConductorText } from "./electrical-resolver";
 import { feederTypeByMark } from "./feeder-types";
 
@@ -38,9 +38,9 @@ function readConductors(entry: FeederTypeEntry, text: string): Conductors | stri
   let neutral = false;
   let ground = false;
   for (const extra of extras) {
-    const [, extraSize, role] = /^#([^#]+?)\s+([NG])$/i.exec(extra) ?? [];
+    const [, extraSize, role] = /^#([^#]+?)\s+(N|G|EGC|SSBJ)$/i.exec(extra) ?? [];
     const size = extraSize === undefined ? null : parseConductorSize(extraSize);
-    if (!role || !size) return "Use #4/0 N for a separate neutral or #4 G for the ground.";
+    if (!role || !size) return "Use #4/0 N for a neutral, #4 G or #4 EGC for a ground, or #4 SSBJ for a bonding jumper.";
     if (role.toUpperCase() === "N") {
       if (neutral || folded) return "The conductor count already includes a neutral. Specify it only once.";
       neutral = true;
@@ -49,6 +49,9 @@ function readConductors(entry: FeederTypeEntry, text: string): Conductors | stri
       if (ground) return "Specify the ground only once.";
       ground = true;
       next.groundSize = size;
+      if (role.toUpperCase() === "SSBJ") next.groundRole = "ssbj";
+      else if (role.toUpperCase() === "EGC") next.groundRole = "egc";
+      else if (old.groundRole === "ssbj") return "Specify EGC or SSBJ explicitly when editing a bonding jumper.";
     }
   }
   if (!folded && !neutral && next.neutralSize === phaseSize) {
@@ -64,6 +67,9 @@ function readRaceway(text: string, old: FeederRaceway | null): FeederRaceway | n
   const [, tradeSize, raceway] = /^(\d+(?:[- ]\d+\/[1-9]\d*|\/[1-9]\d*|\.\d+)?)(?:\s*["″]\s*|\s+in\.?\s+|\s+)(.+)$/i.exec(text) ?? [];
   if (!tradeSize || !raceway || !Number.parseFloat(tradeSize) || /^in\.?$/i.test(raceway)) return RACEWAY_HINT;
   const name = raceway.trim();
+  // On a missing type or invalid denominator the optional fraction can
+  // backtrack, leaving "1/2" as the purported raceway of a "2 1/2" size.
+  if (/^\d+\s*\//.test(name)) return RACEWAY_HINT;
   const pvc = /^pvc\s*(?:sch(?:edule)?\.?\s*)?(40|80)$/i.exec(name);
   const type = pvc ? `pvc${pvc[1]}` : /^emt$/i.test(name) ? "emt" : /^rmc$/i.test(name) ? "RMC" : name;
   return { tradeSize, type: old && old.type.toLowerCase() === type.toLowerCase() ? old.type : type };
@@ -112,13 +118,16 @@ export function feederCellEdit(elements: Readonly<Record<string, BimElement>>, m
         return save({ conductors: { ...c, sets } });
       } };
     case "ground":
-      return { rawValue: c.groundSize ? `#${c.groundSize}` : "", command(draft) {
+      return { rawValue: c.groundSize ? `#${feederSizeToken(c.groundSize)}` : "", command(draft) {
         const conductors = { ...c };
         if (draft.trim()) {
           const size = parseConductorSize(draft);
           if (!size) return "Enter a ground size such as #4 or clear to remove.";
           conductors.groundSize = size;
-        } else delete conductors.groundSize;
+        } else {
+          delete conductors.groundSize;
+          delete conductors.groundRole;
+        }
         return save({ conductors });
       } };
     case "conductors":

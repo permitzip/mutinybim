@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export * from "./gains/motor-heat-balance";
+export * from "./gains/rack-heat-balance";
 export * from "./annual-charts";
 export * from "./design-day-chart";
 export * from "./airflow/room-boundaries";
@@ -49,6 +50,7 @@ export * from "./solver/design-day-comparison";
 export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
 export * from "./airflow/supply-layouts";
+export * from "./airflow/joint-placement";
 export * from "./solver/unit-peak";
 export * from "./load-record";
 export * from "./saved-loads";
@@ -71,13 +73,19 @@ export * from "./staged-unit-record";
 export * from "./epjson/glazed-wall";
 export * from "./design-air";
 export * from "./design-options";
+export * from "./design-option-carbon";
+export * from "./design-option-maintenance";
 export * from "./design-option-sheet";
 export * from "./design-value";
 export * from "./design-value-sheet";
+export * from "./design-value-metrics";
+export * from "./carbon-metrics";
 export * from "./velocity-slice";
 export { tracerFramePeaks, tracerPassageCells, tracerPassagesKeys, type TracerPassagesInput, encodeTracerRuns, tracerBand, tracerVolumeBands, tracerVolumeInputKeys, VOLUME_THRESHOLDS, type TracerVolumeInput } from "./tracer-volume";
 export * from "./velocity-playback";
 export * from "./measured-energy";
+export * from "./measured-energy-record";
 export * from "./measured-energy-sheet";
+export * from "./measured-energy-metrics";
 export * from "./energy-performance";
 export * from "./pv-system";

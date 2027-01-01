@@ -12,7 +12,9 @@ import {
   bcfFindingInputsSchema,
   type BcfFindingInput,
   type SurfaceCoverageConfirmation,
+  metricSectionsProblem,
   metricSetProblem,
+  metricsPackageSeriesIntact,
   acceptGhostsCommand,
   commandIssueMessage,
   commandSchema,
@@ -29,10 +31,12 @@ import {
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
+  isLiveElement,
   linkedDetailImpacts,
   missingInputsOf,
   modelSetupHostPacks,
   proposersFor,
+  settledRequest,
   recordsDescribing,
   readActiveCodeAdoptions,
   runProposer,
@@ -55,12 +59,14 @@ import {
   type ProposerAnswer,
   type ProposerRequest,
   type RankedAnswer,
+  type ReviewDelegationLookup,
   type StorybookEntry,
   type StorybookIndex,
   type StorybookIndexOptions,
 } from "@permitzip/bim-kernel";
 import { exportRecordEvidenceIds } from "@permitzip/bim-kernel/formats";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { policyForModel, withModelPolicy } from "@permitzip/bim-kernel/policy";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
 import { activeLintRules, ruleSettingsEntryProblem } from "@permitzip/bim-lint";
 import { CalcModelKey } from "./calc-model-key";
@@ -69,6 +75,7 @@ import type { ScriptDefinition } from "./define";
 import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
+  MAX_SCRIPT_COORDINATION_ACTIONS,
   MAX_SCRIPT_EXPORTS,
   acceptsRecordEvidence,
   RECORD_EVIDENCE_SCOPE_ERROR,
@@ -92,6 +99,7 @@ import {
   pngExportOptionsSchema,
   type ScriptPngExportOptions,
   type ScriptAnalysisRequest,
+  type ScriptCoordinationAction,
   SHOWCASE_ALONE,
   type ShowcaseRequest,
   type ScriptBranchAction,
@@ -397,9 +405,13 @@ export interface RunScriptInput {
    * words stand.
    */
   readonly carriedAddOns?: readonly ScriptAddOn[];
+  /**
+   * Trusted-host callback for confirming delegated deliverable review responses against
+   * host-owned approval records. Never serialized or exposed to script code; omitted by default
+   * so scripts cannot verify delegations on their own.
+   */
+  readonly reviewDelegationLookup?: ReviewDelegationLookup;
 }
-
-/** Words for the first-party trades a slice's add-ons leave out ("" when it names them all, or names none). */
 function missingTradesWords(slice: ModelSlice): string {
   if (!slice.addOns) return "";
   const missing = FIRST_PARTY_PACK_IDS.filter((id) => !slice.addOns?.some((a) => a.id === id)).map((id) => firstPartyPackName(id) ?? id);
@@ -543,6 +555,15 @@ const GRAPH_RECORD_KINDS: ReadonlySet<string> = new Set(["determination", "rule"
  * working copy, so a refused step fails the run with the step and the
  * kernel's reason, and later steps see earlier ones.
  */
+/** What a script asked a proposer, read once. A list with something in it that isn't an id is refused in plain words. */
+function settledProposal(asked: ProposerRequest): ProposerRequest {
+  try {
+    return settledRequest(asked);
+  } catch (error) {
+    throw new ScriptRunError(`ctx.propose: ${error instanceof Error ? error.message : String(error)}.`);
+  }
+}
+
 export async function runScript(definition: ScriptDefinition, input: RunScriptInput): Promise<ScriptOutput> {
   const kind = definition.manifest.kind;
   const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.seedRevision ?? input.slice.revision };
@@ -578,6 +599,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let branchAction: ScriptBranchAction | null = null;
+  const coordinationActions: ScriptCoordinationAction[] = [];
   const coverageConfirmations: SurfaceCoverageConfirmation[] = [];
   const BRANCH_MIXED_ERROR = "Create, switch, merge or close a branch in its own script first, then run your edit script on that branch.";
   let label = "";
@@ -609,7 +631,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let trial: { restore(): void; committedAt?: number } | undefined;
   const snapshot = () => {
     const model = working;
-    const queues = [steps, renders, refreshCrops, exportsList, analysesList, showcases].map(items => ({ items, length: items.length }));
+    const queues = [steps, renders, refreshCrops, exportsList, analysesList, showcases, coordinationActions].map(items => ({ items, length: items.length }));
     // Overflow can replace earlier entries with a notice, so length alone cannot restore reports.
     const savedReports = reports.slice();
     const sets = [touched, modifiedOrDeleted, deletedModelIds, recordedInRun, reportKeys(ctx)].map(set => ({ set, saved: [...set] }));
@@ -949,6 +971,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         if (pts.some((p) => !p || typeof p.name !== "string" || typeof p.code !== "string" || ![p.x, p.y, p.z].every((v) => typeof v === "number" && Number.isFinite(v)))) {
           throw new ScriptRunError("ctx.export points: each point needs a name, a code and a finite x, y and z in model millimetres.");
         }
+        if (pts.some((p) => p.anchorType !== undefined && (typeof p.anchorType !== "string" || !p.anchorType.trim() || p.anchorType.trim().length > 80 || /[\r\n]/.test(p.anchorType)))) {
+          throw new ScriptRunError("ctx.export points: anchorType must be 1 to 80 characters without line breaks.");
+        }
+        if (pts.some((p) => p.embedmentMm !== undefined && (typeof p.embedmentMm !== "number" || !Number.isFinite(p.embedmentMm) || p.embedmentMm <= 0))) {
+          throw new ScriptRunError("ctx.export points: embedmentMm must be a finite length greater than zero.");
+        }
       }
       if (request.zones !== undefined) {
         const zones = request.zones;
@@ -1001,6 +1029,22 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const problem = withPackSet(input.packs, () => metricSetProblem(request.metrics));
         if (problem) throw new ScriptRunError(`ctx.export metrics: ${problem}.`);
       }
+      if (target === "metrics-series-json" && scope.kind !== "model") throw new ScriptRunError("A metrics milestone series export requires model scope.");
+      if (target === "metrics-series-json" && request.metricsSeries === undefined) {
+        throw new ScriptRunError('A metrics milestone series export needs its series: ctx.export({ target: "metrics-series-json", scope: { kind: "model" }, metricsSeries }).');
+      }
+      if (request.metricsSeries !== undefined) {
+        if (target !== "metrics-series-json") throw new ScriptRunError('ctx.export metricsSeries is for target "metrics-series-json" only.');
+        if (!metricsPackageSeriesIntact(request.metricsSeries)) throw new ScriptRunError("ctx.export metricsSeries: the metrics milestone series failed integrity checks.");
+        if (request.metricsSeries.modelId !== working.modelId) {
+          throw new ScriptRunError(`ctx.export metricsSeries: the series belongs to model "${request.metricsSeries.modelId}", not "${working.modelId}".`);
+        }
+      }
+      if (request.metricSections !== undefined) {
+        if (target !== "metrics-json") throw new ScriptRunError('ctx.export metricSections is for target "metrics-json" only.');
+        const problem = withPackSet(input.packs, () => metricSectionsProblem(request.metricSections));
+        if (problem) throw new ScriptRunError(`ctx.export metricSections: ${problem}.`);
+      }
       if (target === "bcf" && findings === undefined && !input.slice.complete && !input.slice.reads.all) {
         const plans = bcfTopicPlans(working, request.questions === undefined ? {} : { questions: request.questions });
         checkBcfReferences(input.slice, working, plans, "ctx.export (bcf)");
@@ -1008,7 +1052,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       if (request.schema !== undefined) {
         if (target !== "ifc" || (request.schema !== "IFC4" && request.schema !== "IFC4X3_ADD2")) throw new ScriptRunError("Use schema IFC4 or IFC4X3_ADD2 with an IFC export.");
-        if (request.schema === "IFC4" && cleanScope.kind !== "model") throw new ScriptRunError("IFC4 requires the whole model.");
+        if (request.schema === "IFC4" && cleanScope.kind !== "model" && cleanScope.kind !== "level") throw new ScriptRunError("IFC4 requires the whole model or one level.");
       }
       if (request.include4d !== undefined) {
         if (typeof request.include4d !== "boolean") throw new ScriptRunError("ctx.export include4d is true or false.");
@@ -1060,12 +1104,20 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
         ...(request.zip === true ? { zip: true } : {}),
         ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
-        ...(request.points !== undefined ? { points: request.points.map(({ name, code, x, y, z }) => ({ name, code, x, y, z })) } : {}),
+        ...(request.points !== undefined ? {
+          points: request.points.map(({ name, code, x, y, z, anchorType, embedmentMm }) => ({
+            name, code, x, y, z,
+            ...(anchorType !== undefined ? { anchorType: anchorType.trim() } : {}),
+            ...(embedmentMm !== undefined ? { embedmentMm } : {}),
+          })),
+        } : {}),
         ...(request.columns !== undefined ? { columns: request.columns } : {}),
         ...(request.zones !== undefined ? { zones: request.zones.map(scriptSiteZoneCopy) } : {}),
         ...(request.questions !== undefined ? { questions: request.questions.map((q) => q.trim()) } : {}),
         ...(findings !== undefined ? { findings: structuredClone(findings) } : {}),
         ...(request.metrics !== undefined ? { metrics: structuredClone(request.metrics) } : {}),
+        ...(request.metricsSeries !== undefined ? { metricsSeries: structuredClone(request.metricsSeries) } : {}),
+        ...(request.metricSections !== undefined ? { metricSections: structuredClone(request.metricSections) } : {}),
         ...(options !== undefined ? { options: structuredClone(options) } : {}),
         ...(render ? { render } : {}),
         ...(image ? { image } : {}),
@@ -1092,7 +1144,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({
         id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel || c.readsGivenModel === true,
         // Keep both levels of the registered summary private to the registry.
-        references: { count: c.references?.count ?? 0, kinds: { ...c.references?.kinds } },
+        references: { count: c.references?.count ?? 0, kinds: { ...c.references?.kinds }, ...(c.references?.edges ? { edges: c.references.edges } : {}) },
       }));
     },
     calc(asked) {
@@ -1163,17 +1215,38 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet(), input.carriedAddOns)) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
         throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
       }
-      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
-        complete: input.slice.complete === true && !input.slice.areaOnly,
-        holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
-      }));
+      const policy = policyForModel(input.slice.policy, working.modelId);
+      const out: unknown = withModelPolicy(working.modelId, policy, () =>
+        withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
+          complete: input.slice.complete === true && !input.slice.areaOnly,
+          holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+          ...(policy !== undefined ? { policy } : {}),
+        })),
+      );
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;
     },
     proposers() {
       return withPackSet(input.packs, () => proposersFor(working)).map((p) => ({ id: p.id, label: p.label, hosts: p.hosts }));
     },
-    propose(proposerId, request) {
+    propose(proposerId, asked) {
+      const request = settledProposal(asked);
+      const proposer = withPackSet(input.packs, () => proposersFor(working).find((p) => p.id === proposerId));
+      // A room this run drew can still have the model's own walls, doors and outlets in it, so that is no exception.
+      const unread = (proposer?.modelKinds ?? []).filter((k) => !sliceHoldsAll(input.slice, k));
+      if (proposer && unread.length > 0) {
+        throw new ScriptReadError(input.slice.areaOnly
+          ? `${proposer.label} can't be proposed from one level or zone. Run again without that filter.`
+          : `${proposer.label} can't be proposed from part of the model. Add ${unread.map((k) => `"${k}"`).join(", ")} to reads.kinds and run the script again.`);
+      }
+      // One the script names but doesn't hold would drop out of the answer, and the rest would still pass.
+      const absent = request.roomIds.filter((id) => { const el = Object.hasOwn(working.elements, id) ? working.elements[id] : undefined; return !el || !isLiveElement(el); });
+      if (proposer && absent.length > 0) {
+        const named = `${absent.slice(0, 5).join(", ")}${absent.length > 5 ? ` and ${absent.length - 5} more` : ""}`;
+        throw new ScriptReadError(input.slice.complete || input.slice.reads.all
+          ? `${proposer.label} can't be proposed for ${named}: the model has no such element.`
+          : `${proposer.label} can't be proposed for ${named}: this script didn't read ${absent.length === 1 ? "it" : "them"}, or the model doesn't have ${absent.length === 1 ? "it" : "them"}. Add the id to reads.ids, or its kind to reads.kinds, and run the script again.`);
+      }
       const answer = withPackSet(input.packs, () => runProposer(working, proposerId, request));
       if ("refused" in answer) throw new ScriptRunError(answer.refused);
       return answer;
@@ -1380,6 +1453,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
+    reviewDelegationLookup: input.reviewDelegationLookup,
     queuedRenderCount: () => renders.length,
     queueAutoCrop(request, crop, savedExport) {
       const index = renders.length;
@@ -1409,6 +1483,14 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw new ScriptBuildError("A script can emit at most one branch action per run. Create, switch, rebase, or merge a branch in separate scripts.");
       }
       branchAction = action;
+    },
+    recordCoordinationAction(action) {
+      readsOnly("Coordination actions");
+      if (branchAction !== null) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
+      if (coordinationActions.length >= MAX_SCRIPT_COORDINATION_ACTIONS) {
+        throw new ScriptBuildError(`A script can emit at most ${MAX_SCRIPT_COORDINATION_ACTIONS} coordination actions per run.`);
+      }
+      coordinationActions.push(action);
     },
     recordCoverageConfirmation(confirmation) {
       readsOnly("Coverage confirmations");
@@ -1446,11 +1528,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const renderPart = renders.length > 0 ? { renders } : {};
   const exportPart = exportsList.length > 0 ? { exports: exportsList } : {};
   const analysesPart = analysesList.length > 0 ? { analyses: analysesList } : {};
+  const coordinationPart = coordinationActions.length > 0 ? { coordinationActions } : {};
   const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
   const showcase = showcases[0];
   if (showcase) {
-    if (steps.length || branchAction || renders.length || exportsList.length || analysesList.length || reviewActions) {
+    if (steps.length || branchAction || renders.length || exportsList.length || analysesList.length || coordinationActions.length || reviewActions) {
       throw withReports(new ScriptBuildError(SHOWCASE_ALONE), reports);
     }
     return { kind: "edits", label: `Showcase release · ${showcase.action}`, steps: 0, batches: [], showcase, ...report, ...publicNotePart };
@@ -1501,16 +1584,18 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     return { kind: "part_types", types, ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart };
   }
   if (steps.length === 0) {
-    if (reports.length === 0 && renders.length === 0 && exportsList.length === 0 && analysesList.length === 0) throw new ScriptRunError("The script made no edits. To see values, images, exports, or simulations without editing, call ctx.report, markups.renderSheet, documents.exportModel, or ctx.analyze.");
+    if (reports.length === 0 && renders.length === 0 && exportsList.length === 0 && analysesList.length === 0 && coordinationActions.length === 0) throw new ScriptRunError("The script made no edits. To see values, images, exports, or simulations without editing, call ctx.report, markups.renderSheet, documents.exportModel, or ctx.analyze.");
     const defaultLabel =
-      analysesList.length > 0
+      coordinationActions.length > 0
+        ? coordinationActionsLabel(coordinationActions)
+        : analysesList.length > 0
         ? `Requested ${analysesList.length} external analysis run${analysesList.length === 1 ? "" : "s"}`
         : exportsList.length > 0
           ? `Requested ${exportsList.length} file export${exportsList.length === 1 ? "" : "s"}`
           : renders.length > 0
             ? "Rendered sheet/view images"
             : "Nothing changed: reports only";
-    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...analysesPart, ...publicNotePart, ...actionPart };
+    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...analysesPart, ...coordinationPart, ...publicNotePart, ...actionPart };
   }
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
@@ -1589,11 +1674,28 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     ...renderPart,
     ...exportPart,
     ...analysesPart,
+    ...coordinationPart,
     ...actionPart,
     ...decisionImpactsPart,
     ...detailImpactsPart,
     ...publicNotePart,
   };
+}
+
+function coordinationActionsLabel(actions: readonly ScriptCoordinationAction[]): string {
+  const [first] = actions;
+  if (actions.length === 1 && first) {
+    switch (first.action) {
+      case "claim_work": return `Claim work: ${first.summary}`.slice(0, 160);
+      case "release_work": return `${first.status === "paused" ? "Pause" : first.status === "completed" ? "Complete" : "Release"} assignment ${first.assignmentId}`.slice(0, 160);
+      case "record_dependency": return `Record dependency on ${first.elementId}`.slice(0, 160);
+      case "remove_dependency": return `Resolve dependency ${first.dependencyId}`.slice(0, 160);
+      case "acknowledge_notices": return `Acknowledge coordination notices through #${first.upToSeq}`;
+      case "propose_question_resolution": return `Propose resolution for ${first.questionNumber ?? first.questionId}`.slice(0, 160);
+      case "confirm_question_resolution": return `${first.decision === "confirm" ? "Confirm" : "Reject"} question resolution ${first.proposalId}`.slice(0, 160);
+    }
+  }
+  return `Coordinate across branches (${actions.length} actions)`;
 }
 
 /** The report that stands in for those past the run's limit. */

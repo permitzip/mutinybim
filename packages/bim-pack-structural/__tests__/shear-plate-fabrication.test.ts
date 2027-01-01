@@ -120,6 +120,16 @@ describe("what it refuses", () => {
   const levelId = asElementId("L1"), other = (id: string, x0: number, y0: number, x1: number, y1: number): Command => ({
     type: "create_element", elementId: asElementId(id), levelId, kind: "beam", classId: "struct.beam_steel", placement: { kind: "line", start: { x: x0, y: y0 }, end: { x: x1, y: y1 } }, baseOffsetMm: TOP, values: { "struct.section": "W12X26", mark: "B2" },
   });
+  it("checks secondary members in the final frame, excluding a demolished beam", () => {
+    const frame = shearPlateFrame({ more: [other("b2", 0, 3000, 4000, 3000)] });
+    const secondary = frame.elements.b2;
+    if (secondary?.kind !== "beam") throw new Error("missing secondary beam");
+    expect(refused(frame, REQUEST)).toMatch(/b2 meets bm/);
+    const demolished = { ...secondary, phaseCreated: asElementId("phase-existing"), phaseDemolished: asElementId("phase-new") };
+    const after = { ...frame, elements: { ...frame.elements, b2: demolished } };
+    expect(beamNc1(made(after))).toEqual(beamNc1(made(model)));
+  });
+
   it.each<[string, FrameOptions, RegExp]>([
     ["a grade that contradicts the model", { beamValues: { "struct.grade": "A572 Gr.50" } }, /A572 Gr\.50 in the model and A992/],
     ["a camber it would leave off", { beamValues: { "struct.camber": 25 } }, /struct\.camber/],

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { thermalCategory } from "../epjson/thermal-mass";
 import { designHumidity } from "../design-air";
 import {
   extractModelAnalyticalBoundaries,
@@ -19,7 +20,7 @@ import {
   type SpaceAnalyticalBoundaries,
   type Vec2,
 } from "@permitzip/bim-kernel";
-import { DEFAULT_DESIGN_CONDITIONS, DEFAULT_DOOR_U_SI, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
+import { DEFAULT_DESIGN_CONDITIONS, DEFAULT_DOOR_U_SI, DEFAULT_SITE_COORDINATES, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
 import { glazedWallFenestration, storefrontFenestration, usableShgc } from "../epjson/glazed-wall";
 import { plenumGeometry } from "../epjson/return-plenum";
 import { personSensibleW } from "../gain-inputs";
@@ -269,7 +270,7 @@ function surfaceUValueSi(surface: AnalyticalSurface): number {
   if (layered !== null && layered !== undefined && layered > 0) {
     return layered;
   }
-  return DEFAULT_U_SI[surface.category] ?? 0.4;
+  return DEFAULT_U_SI[thermalCategory(surface)] ?? 0.4;
 }
 
 interface GlassArea {
@@ -643,7 +644,7 @@ export interface EvaluatedAnalyticalDesignDay {
 export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDesignDayOptions): EvaluatedAnalyticalDesignDay {
   const site = siteOf(options.model);
   const barometricPa = siteBarometricPressurePa(site);
-  const latDeg = site.location?.latitudeDeg ?? 39.7392;
+  const latDeg = site.location?.latitudeDeg ?? DEFAULT_SITE_COORDINATES.latitudeDeg;
   const indoorCoolC = options.indoorCoolingTempC ?? 23.9;
   const indoorHeatC = options.indoorHeatingTempC ?? 21.1;
   const indoorRh = options.indoorRelativeHumidity ?? 0.5;

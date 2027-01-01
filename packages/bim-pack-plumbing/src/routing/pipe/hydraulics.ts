@@ -1,5 +1,5 @@
 import { pipeRootElevationMm, pipeStationMm } from "./pressure-path";
-import { fittingFamily, slopeMeets, connectionTypeOf, connectorRoleOf, paramValue, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
+import { isDoubleBranch, fittingFamily, slopeMeets, connectionTypeOf, connectorRoleOf, livePartType, paramValue, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isHydronicReturnKind, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
 import type { BimElement, ElementId, ModelState, PartInstance, MepSystem, RunFitting, RunSegment, RunSize } from "@permitzip/bim-kernel";
 import { ipcTables } from "@permitzip/bim-calc";
 import { fixtureLoad } from "../../load-points/fixture-load";
@@ -316,6 +316,8 @@ export interface WaterReport extends ReportBase {
   readonly pass: boolean | null;
   /** Why this report can't pass the system, in words. A failure still stands: each of these could only make it worse. */
   readonly unverified?: readonly string[];
+  /** Why the velocities, or the pipe and fitting friction, may be higher than shown, in words: neither can pass a limit then. */
+  readonly tooLow?: { readonly velocity: readonly string[]; readonly friction: readonly string[] };
   /** The system's other unconnected runs that serve something, when it was asked for as a whole; the report itself is the governing run. */
   readonly otherRuns?: readonly WaterRunSummary[];
   readonly totalFixtureUnits: number;
@@ -521,7 +523,10 @@ function wholeWaterReport(elements: Elements, system: MepSystem, options: PipeHy
   if (serving.length === 1) return governing;
   const unsolved = serving.flatMap(({ report }) => (report.kind === "not_calculated" ? [report.reason] : []));
   const reasons = [...new Set(water.flatMap((w) => w.unverified ?? []).concat(unsolved))];
-  if (serving.some((run) => run.report.kind === "water" && !run.sourced)) reasons.push(`${system.name} is drawn in ${serving.length} unconnected runs, and not every one starts at a water source; connect them, or give each its meter or heater`);
+  // A run nothing drawn feeds may be fed through another, which would then carry its flow too.
+  const unfed = serving.some((run) => run.report.kind === "water" && !run.sourced) ? [`${system.name} is drawn in ${serving.length} unconnected runs, and not every one starts at a water source; connect them, or give each its meter or heater`] : [];
+  reasons.push(...unfed);
+  const tooLow = tooLowOf(water.flatMap((w) => w.tooLow?.velocity ?? []).concat(unsolved, unfed), water.flatMap((w) => w.tooLow?.friction ?? []));
   const warned = new Set<string>();
   const warnings = [...water.flatMap((w) => w.warnings), ...reasons.map((message): PipeWarning => ({ elementId: null, message }))].filter((w) => {
     const key = `${w.elementId}|${w.message}`;
@@ -532,11 +537,19 @@ function wholeWaterReport(elements: Elements, system: MepSystem, options: PipeHy
     warnings,
     pass: governing.pass === true && reasons.length > 0 ? null : governing.pass,
     ...(reasons.length > 0 ? { unverified: reasons } : {}),
+    ...(tooLow ? { tooLow } : {}),
     otherRuns: others.map((w): WaterRunSummary => {
       const top = [...w.segments].sort((a, c) => c.velocityFps - a.velocityFps)[0];
       return { rootLabel: w.rootLabel, memberIds: w.memberIds, critical: w.critical, pass: w.pass, fastest: top ? { elementId: top.elementId, label: top.label, gpm: top.gpm, velocityFps: top.velocityFps } : null };
     }),
   };
+}
+
+/** `WaterReport.tooLow`: a flow that is too low makes the friction too low as well. Undefined when nothing is. */
+function tooLowOf(flow: readonly string[], friction: readonly string[]): WaterReport["tooLow"] {
+  const velocity = [...new Set(flow)];
+  const all = [...new Set([...friction, ...velocity])];
+  return all.length > 0 ? { velocity, friction: all } : undefined;
 }
 
 /** Read a component's report and its per-node quantities without a second fixture lookup. */
@@ -627,15 +640,14 @@ export function fixtureNameOf(elements: Elements, n: RunGraphNode): string | nul
   const el = elements[n];
   if (el?.kind === "load_point") {
     const attached = el.attachedPartId ? elements[el.attachedPartId] : undefined;
-    const type = attached?.kind === "part" ? elements[attached.typeId] : undefined;
-    if (type?.kind === "part_type") return type.definition.familyName;
+    const type = attached?.kind === "part" ? livePartType(elements, attached) : undefined;
+    if (type) return type.definition.familyName;
     return connectionTypeOf(elements, el.connectionType)?.description ?? null;
   }
   if (!n.includes("#")) return null;
   const part = elements[idOf(n)];
   if (part?.kind !== "part") return null;
-  const type = elements[part.typeId];
-  return type?.kind === "part_type" ? type.definition.familyName : null;
+  return livePartType(elements, part)?.definition.familyName ?? null;
 }
 
 /**
@@ -712,15 +724,15 @@ const NON_CONSUMING_TEXT_RE =
 const NON_CONSUMING_MARK_RE = /^(ET|MTR|RPZ|DCVA|PVB|PRV|RP|BP|BT|TMV|WS|CN|FCO|WCO|CO|VTR|GR|ST|GM|GI|WHA|BV|CV|GV|SOV|STR)(?:[-_\s]|\d|$)/i;
 
 function partStarterCode(elements: Elements, part: PartInstance): string {
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return "";
+  const type = livePartType(elements, part);
+  if (!type) return "";
   const raw = paramValue(type.definition, part.values, "default_connection_type") ?? type.definition.typeValues.default_connection_type;
   return typeof raw === "string" ? raw.trim().toUpperCase() : "";
 }
 
 function isWaterMeterPart(elements: Elements, part: PartInstance): boolean {
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return false;
+  const type = livePartType(elements, part);
+  if (!type) return false;
   const src = paramValue(type.definition, part.values, "plumbing_source");
   if (src === "water_meter") return true;
   if (partStarterCode(elements, part) === "MTR") return true;
@@ -729,8 +741,8 @@ function isWaterMeterPart(elements: Elements, part: PartInstance): boolean {
 }
 
 function isWaterBackflowOrServicePart(elements: Elements, part: PartInstance): boolean {
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return false;
+  const type = livePartType(elements, part);
+  if (!type) return false;
   const starter = partStarterCode(elements, part);
   if (starter === "RPZ" || starter === "DCVA" || starter === "PVB" || starter === "PRV" || starter === "BP") return true;
   const text = `${part.typeId} ${type.definition.familyName} ${type.definition.typeName}`;
@@ -746,8 +758,8 @@ function isWaterBackflowOrServicePart(elements: Elements, part: PartInstance): b
 export function isNonConsumingPlumbingAccessory(elements: Elements, part: PartInstance, connectorId?: string): boolean {
   if (connectorId !== undefined && connectorRoleOf(elements, part, connectorId) !== "load") return true;
   if (isWaterMeterPart(elements, part) || isWaterBackflowOrServicePart(elements, part)) return true;
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return false;
+  const type = livePartType(elements, part);
+  if (!type) return false;
   const def = type.definition;
   if (paramValue(def, part.values, "expansion_tank") === true || paramValue(def, part.values, "non_consuming") === true) return true;
   const starter = partStarterCode(elements, part);
@@ -763,7 +775,7 @@ export function isNonConsumingPlumbingAccessory(elements: Elements, part: PartIn
   return false;
 }
 
-/** Pick the root source node of a domestic water or DHWR walk without mistaking a coupler's cold inlet or inline accessory for the source. */
+/** Pick the root source node of a water walk without mistaking a coupler's cold inlet or inline accessory for the source. */
 function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], system: MepSystem): RunGraphNode | undefined {
   const partNodes = nodes.filter((n) => {
     const hash = n.indexOf("#");
@@ -772,8 +784,8 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
     // Only the discharge of a return check appears in the cold component. It
     // feeds back into the service, so neither outlet nor source inference applies.
     const part = elements[n.slice(0, hash)];
-    const type = part?.kind === "part" ? elements[part.typeId] : undefined;
-    if (type?.kind !== "part_type") return true;
+    const type = part?.kind === "part" ? livePartType(elements, part) : undefined;
+    if (!type) return true;
     const connectors = type.definition.connectors;
     if (!connectors.some((c) => c.domain === "pipe" && c.systemKind === "domestic_hot_water_return" && c.flowDirection === "in")) return true;
     const pipes = connectors.filter((c) => c.domain === "pipe");
@@ -790,8 +802,8 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
       const hash = n.indexOf("#");
       const p = elements[n.slice(0, hash)];
       if (p?.kind !== "part") return false;
-      const type = elements[p.typeId];
-      if (type?.kind !== "part_type") return false;
+      const type = livePartType(elements, p);
+      if (!type) return false;
       const portId = n.slice(hash + 1);
       const c = type.definition.connectors.find((x) => x.id === portId);
       return c?.flowDirection === "out" || portId === "out" || portId === "hw";
@@ -799,13 +811,17 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
     return out ?? matches[0];
   };
 
+  // Every coil's return port points out, into the pipe, so the outlet rules below would start the count at a coil. The
+  // plant is the port the water comes back into. With no plant there is no source: a coil never stands in for one.
+  if (isHydronicReturnKind(system.systemKind)) return partNodes.find((n) => isSourceNode(elements, n));
+
   if (system.systemKind === "domestic_hot_water_return") {
     const pumpOut = partNodes.find((n) => {
       const hash = n.indexOf("#");
       const p = elements[n.slice(0, hash)];
       if (p?.kind !== "part" || !isRecircPumpPart(elements, p)) return false;
-      const type = elements[p.typeId];
-      if (type?.kind !== "part_type") return false;
+      const type = livePartType(elements, p);
+      if (!type) return false;
       const c = type.definition.connectors.find((x) => x.id === n.slice(hash + 1));
       return c?.flowDirection === "out";
     });
@@ -814,8 +830,8 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
       const hash = n.indexOf("#");
       const p = elements[n.slice(0, hash)];
       if (p?.kind !== "part") return false;
-      const type = elements[p.typeId];
-      if (type?.kind !== "part_type") return false;
+      const type = livePartType(elements, p);
+      if (!type) return false;
       const portId = n.slice(hash + 1);
       const c = type.definition.connectors.find((x) => x.id === portId);
       return c?.systemKind === "domestic_hot_water_return" && (connectorRoleOf(elements, p, portId) === "source" || isHeaterInlet(elements, p, "cw") || type.definition.category === "mechanical_equipment");
@@ -835,8 +851,8 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
       const hash = n.indexOf("#");
       const p = elements[n.slice(0, hash)];
       if (p?.kind !== "part") return false;
-      const type = elements[p.typeId];
-      if (type?.kind !== "part_type") return false;
+      const type = livePartType(elements, p);
+      if (!type) return false;
       const isWh =
         paramValue(type.definition, p.values, "heater_kind") !== undefined ||
         paramValue(type.definition, p.values, "plumbing_source") === "water_heater" ||
@@ -863,8 +879,8 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
     if ((partNodesByPart.get(pId) ?? 0) > 1) return false;
     const p = elements[pId];
     if (p?.kind !== "part" || isHeaterInlet(elements, p, n.slice(hash + 1))) return false;
-    const type = elements[p.typeId];
-    if (type?.kind !== "part_type") return false;
+    const type = livePartType(elements, p);
+    if (!type) return false;
     const c = type.definition.connectors.find((x) => x.id === n.slice(hash + 1));
     return c?.flowDirection === "out";
   });
@@ -1166,7 +1182,10 @@ export function waterDemandBasis(elements: Elements, system: MepSystem, design =
     if (ownTable) return interpolateTable(table, units) ?? 0;
     return curveTable ? interpolateTable(curveTable, units) ?? 0 : hunterStyleGpm(units);
   };
-  return { demandMethod, table, selectedCurveId, usedCurveId, curveTable, effectiveCurveLabel, toFlow };
+  // Past its last point a curve or table is read as flat, so the flow there is only the least it can be. Null when nothing ends (gpm loads, the fit).
+  const points = ownTable ? table : curveTable;
+  const maxUnits = points && points.length > 0 ? Math.max(...points.map((p) => p.x)) : null;
+  return { demandMethod, table, selectedCurveId, usedCurveId, curveTable, effectiveCurveLabel, toFlow, maxUnits };
 }
 
 function pressureWalk(
@@ -1186,7 +1205,7 @@ function pressureWalk(
   const isDhwr = system.systemKind === "domestic_hot_water_return";
   const hot = system.systemKind === "domestic_hot_water" || isDhwr;
   const tempF = design.waterTempF ?? (hot ? PIPE_DESIGN_DEFAULTS.hotWaterTempF : PIPE_DESIGN_DEFAULTS.waterTempF);
-  const { demandMethod, table, selectedCurveId, usedCurveId, curveTable, effectiveCurveLabel, toFlow } = waterDemandBasis(elements, system, design);
+  const { demandMethod, table, selectedCurveId, usedCurveId, curveTable, effectiveCurveLabel, toFlow, maxUnits } = waterDemandBasis(elements, system, design);
   if (demandMethod === "table" && table.length === 0 && !curveTable) warnings.push({ elementId: null, message: `${system.name} is set to use the demand table, but it is empty; the Hunter-curve-style fit is used instead (${VERIFY})` });
   if (service === "water" && !isDhwr && demandMethod !== "flow_is_gpm") {
     if (table.length > 0 && usedCurveId === "firm" && design.demandCurve && design.demandCurve !== "firm") warnings.push({ elementId: null, message: `${demandCurveLabelOf(design.demandCurve)} is stored but not used: ${system.name} is set to use its own demand table. Clear one of them` });
@@ -1305,6 +1324,8 @@ function pressureWalk(
   const gasSegs: Array<Omit<GasSegmentResult, "designDropInWc" | "ok">> = [];
   const fits: FittingLossResult[] = [];
   const missingLoss: string[] = [];
+  /** Those of `missingLoss` that belong in the pipe and fitting friction, not in a meter's or backflow preventer's drop. */
+  const missingFriction: string[] = [];
   const deviceLosses: DeviceLossResult[] = [];
   const endDeviceLoss = new Map<string, number>();
   const ends: FixtureEnd[] = [];
@@ -1468,6 +1489,7 @@ function pressureWalk(
             } else if (rf.family.loss === "coefficient_required") {
               const message = rf.family.name + " loss is omitted. Supply a verified coefficient for the selected setting before relying on the pressure check.";
               if (!missingLoss.includes(message)) missingLoss.push(message);
+              missingFriction.push(message);
               warnings.push({ elementId: hosted.id, message });
             }
             remaining = Math.max(0, remaining - e.q);
@@ -1532,13 +1554,21 @@ function pressureWalk(
       const flow = flowOf(effectiveLoad(n), ceilingOf(n));
       const paths: Array<FittingLossResult["paths"][number]> = [];
       if (f.host) {
-        const port = f.ports[0];
-        const v = port ? coefficient(ctx, system, rf, f, "branch", port.size) : null;
-        if (v && port) {
-          const fl = fittingLoss(ctx, v.c, port.size, flow, zoneIn0);
+        const double = isDoubleBranch(f);
+        for (const port of double ? f.ports : f.ports.slice(0, 1)) {
+          const v = coefficient(ctx, system, rf, f, "branch", port.size);
+          if (!v) continue;
+          // Each side of a double fitting carries only its own branch, through its own opening.
+          const side = double ? kids.find((k) => idOf(k) === port.link?.elementId) : undefined;
+          if (double && !side) continue;
+          const fl = fittingLoss(ctx, v.c, port.size, side ? flowOf(exitLoad(side, n), ceilingOf(side)) : flow, zoneIn0);
           paths.push({ role: "branch", k: r(v.c, 4), equivalentLengthFt: r(fl.equivalentLengthFt, 2), loss: r(fl.loss, 5), source: v.sourceLabel, verify: v.verify });
-          p -= fl.loss;
-          len += fl.equivalentLengthFt;
+          if (side) {
+            childStart.set(side, start - fl.loss);
+            childLength.set(side, len0 + fl.equivalentLengthFt);
+          }
+          p = Math.min(p, start - fl.loss);
+          len = Math.max(len, len0 + fl.equivalentLengthFt);
         }
         const main = mainPaths.get(f.id);
         if (main) paths.push({ role: "main", k: r(main.k, 4), equivalentLengthFt: r(main.le, 2), loss: r(main.loss, 5), source: main.source, verify: main.verify });
@@ -1560,6 +1590,7 @@ function pressureWalk(
           } else if (rf.family.loss === "coefficient_required") {
             const message = rf.family.name + " loss is omitted. Supply a verified bend coefficient before relying on the pressure check.";
             if (!missingLoss.includes(message)) missingLoss.push(message);
+            missingFriction.push(message);
             warnings.push({ elementId: f.id, message });
           }
         }
@@ -1666,6 +1697,17 @@ function pressureWalk(
 
   // Missing fixture loads affect supply pressure. Return loops have their own flow and pump checks.
   const unverified = isDhwr ? missingLoss : [...missingLoss, ...new Set(unknownLoads)];
+  // Loads that are missing or past the curve leave the flow itself too low, and with it every velocity and friction loss.
+  const flowTooLow = isDhwr ? [] : [...unknownLoads];
+  // The root carries the most, so it is past the curve's end when any pipe is. Fixtures that can't draw the held flow even all at once cap it: that flow is known.
+  const peakUnits = effectiveLoad(walk.root);
+  if (capFlows && maxUnits !== null && peakUnits > maxUnits + 1e-9 && peak >= ctx.toFlow(peakUnits) - 1e-9) {
+    const message = `${system.name} carries ${r(peakUnits, 2)} WSFU, past the last point (${r(maxUnits, 2)} WSFU) of ${usedCurveId === "firm" ? "its own demand table" : effectiveCurveLabel}. The flow is held at ${r(peak, 1)} gpm there, so the real flow, pressure loss and velocity can be higher. Use a demand curve or table that covers the load`;
+    warnings.push({ elementId: null, message });
+    unverified.push(message);
+    flowTooLow.push(message);
+  }
+  const tooLow = tooLowOf(flowTooLow, missingFriction);
   let dhwrSummary: DhwrLoopSummary | undefined;
   if (isDhwr && dhwrDesign) {
     const segFrictionPsi = segs.reduce((sum, s) => sum + s.frictionPsi, 0);
@@ -1753,6 +1795,7 @@ function pressureWalk(
     minFixturePsi: minPsi,
     pass: unverified.length > 0 && pressurePass ? null : pressurePass,
     ...(unverified.length > 0 ? { unverified } : {}),
+    ...(tooLow ? { tooLow } : {}),
     totalFixtureUnits: r(effectiveLoad(walk.root), 2),
     peakGpm: r(peak, 3),
     ...(flowTestResult ? { flowTest: flowTestResult } : {}),

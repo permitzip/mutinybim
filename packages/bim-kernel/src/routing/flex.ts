@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
+import { connectorOffBodyReason } from "../part-model/connector-placement";
 import { finish, refuse, type ExecuteResult } from "../command-core";
-import { TrackedReader, requireKind } from "../model";
+import { TrackedReader, requireKind, requireLivePartType } from "../model";
 import { draftElements } from "../store";
 import { asElementId, type ElementId, type ModelState } from "../types";
 import { flexCurve, flexLengthMm } from "./flex-path";
@@ -69,13 +70,15 @@ function routeFlex(model: ModelState, cmd: FlexCommand): ExecuteResult {
   if (!from) refuse("element_not_found", `${runLabel(working, fromEl)} has no end called ${cmd.from.port}`, [fromEl.id]);
   if (from.link) refuse("already_exists", `That end of ${runLabel(working, fromEl)} is already connected`, [fromEl.id]);
   const part = requireKind(reader.get(asElementId(cmd.to.partId)), "part");
-  const type = requireKind(reader.get(part.typeId), "part_type");
   const name = partLabelOf(working, part);
+  const type = requireLivePartType(reader.get(part.typeId), `routing flex to ${name}`);
   const neck = partConnector(part, type, cmd.to.connectorId);
   if (!neck) refuse("element_not_found", `${name} has no connector ${cmd.to.connectorId}`, [part.id]);
   const neckName = `${name}'s ${neck.connector.label.toLowerCase()}`;
   if (part.links?.[cmd.to.connectorId]) refuse("already_exists", `${neckName} is already connected`, [part.id]);
   if (neck.connector.domain !== FLEX_DOMAIN) refuse("profile_incompatible", `${neckName} isn't a duct connection`, [part.id]);
+  const offBody = connectorOffBodyReason(type.definition, part.values, cmd.to.connectorId, unitSystemOf(model));
+  if (offBody) refuse("unsupported_geometry", `${neckName} ${offBody}`, [part.id]);
   const system = working[fromEl.systemId];
   if (system?.kind !== "mep_system") refuse("element_not_found", `${runLabel(working, fromEl)} has no system`, [fromEl.id]);
   if (neck.connector.systemKind !== system.systemKind) refuse("profile_incompatible", `${neckName} is ${systemRules(neck.connector.systemKind).label.toLowerCase()}; this duct is ${system.name}`, [part.id]);

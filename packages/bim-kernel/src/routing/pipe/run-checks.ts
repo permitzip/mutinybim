@@ -3,7 +3,7 @@ import { defineExtensionPoint } from "../../packs/contract";
 import { activePackSet } from "../../packs/scope";
 import type { BimElement, ElementId, ModelSettings } from "../../types";
 import { straightPiece } from "../fittings/geometry";
-import { fittingFamily, resolveFitting } from "../fittings/library";
+import { familyMismatch, fittingFamily, resolveFitting, type FittingFamily } from "../fittings/library";
 import { segmentAxis } from "../geometry";
 import { runLabel } from "../run-label";
 import type { MepSystem, RunFitting, RunSegment } from "../types";
@@ -63,7 +63,8 @@ export function leastSlopeFor(elements: Elements, system: SlopedSystem, nominalI
 /**
  * The fall (in/ft) a gravity run is drawn at when none is given: 1/4 in. per ft up to 3 in. and 1/8 above, or the
  * least allowed when that is steeper. A 3 in. drain may lie at 1/8, but it is drawn at 1/4 unless asked, so it
- * still meets the smaller arms opposite it on a double fitting. A system with its own `slopes` is drawn at those.
+ * still meets the smaller arms opposite it on a double fitting. An 8 in. drain may lie at 1/16, but
+ * only when asked. A system with its own `slopes` is drawn at those.
  */
 export function usualSlopeFor(elements: Elements, system: SlopedSystem, nominalIn: number): number {
   return pipeSlopeRule(id => elements[id], system, nominalIn).usual;
@@ -242,6 +243,10 @@ export function hostedPipeIssues(elements: Elements, seg: RunSegment, issues: Ru
   const layout = hostedPipeLayout(elements, seg);
   const spans = layout.spans.map((s) => ({ id: s.id, lo: s.s - s.half, hi: s.s + s.half, name: s.name }));
   const segName = runLabel(elements, seg);
+  // On a stack a height says more than a distance along it: which of two like takeoffs is meant, and where one would fit.
+  const axis = segmentAxis(seg);
+  const upright = isVerticalLeg(axis);
+  const heightAt = (s: number) => `a height of ${lengthText(seg.start.z + axis.z * s, units)}`;
   let plan: HostedSlidePlan | null = null;
   for (const s of spans) {
     if (s.lo < layout.lo - SPAN_TOL || s.hi > layout.hi + SPAN_TOL) {
@@ -253,7 +258,9 @@ export function hostedPipeIssues(elements: Elements, seg: RunSegment, issues: Ru
         : plan.ok
           ? `Slide it (${s.id}) along`
           : `Sliding won't help: the fittings on this pipe need ${lengthText(plan.needMm, units, { round: "up" })} of it and it has ${lengthText(plan.haveMm, units)} between its end fittings. Make the pipe longer, or move a branch (${s.id}) off it`;
-      issues.push({ code: "outside_host", message: `The ${s.name} needs ${lengthText(s.hi - s.lo, units, { round: "up" })} of straight ${segName}; it runs into the fitting at the ${which}. ${fix}`, elementIds: [s.id, seg.id] });
+      const end = upright && elements[seg.links[which]?.elementId ?? ""];
+      const at = end && (end.kind === "run_fitting" || end.kind === "run_segment") ? `, the ${runLabel(elements, end)}` : "";
+      issues.push({ code: "outside_host", message: `The ${s.name} needs ${lengthText(s.hi - s.lo, units, { round: "up" })} of straight ${segName}; it runs into the fitting at the ${which}${at}. ${fix}${slide && upright ? `, at ${heightAt(slide.toS)}` : ""}`, elementIds: [s.id, seg.id] });
     }
   }
   spans.sort((a, b) => a.lo - b.lo);
@@ -262,7 +269,9 @@ export function hostedPipeIssues(elements: Elements, seg: RunSegment, issues: Ru
     const b = spans[i];
     if (a && b && b.lo < a.hi - SPAN_TOL) {
       const double = doubleHint(elements, seg, a.id, b.id, units);
-      issues.push({ code: "tap_spacing", message: `The ${a.name} and the ${b.name} overlap on the ${segName} by ${lengthText(a.hi - b.lo, units)}; move one along${double}`, elementIds: [a.id, b.id] });
+      const named = upright ? `The ${a.name} at ${heightAt((a.lo + a.hi) / 2)} and the ${b.name} at ${heightAt((b.lo + b.hi) / 2)}` : `The ${a.name} and the ${b.name}`;
+      const apart = upright ? `. Their centres need at least ${lengthText((a.hi - a.lo + b.hi - b.lo) / 2, units, { round: "up" })} between them` : "";
+      issues.push({ code: "tap_spacing", message: `${named} overlap on the ${segName} by ${lengthText(a.hi - b.lo, units)}${apart}; move one along${double}`, elementIds: [a.id, b.id] });
     }
   }
 }
@@ -282,7 +291,8 @@ function doubleHint(elements: Elements, seg: RunSegment, aId: string, bId: strin
   if (!opposite) return "";
   const system = systemOf(elements, a);
   const single = resolveFitting(system, a)?.family;
-  const double = single ? doubleFamiliesOf(single.id)[0] : undefined;
+  const fits = (f: FittingFamily) => !familyMismatch(f, { fittingType: a.fittingType, domain: "pipe", sizes: [...a.ports, ...b.ports].map((p) => p.size), ...(system ? { systemKind: system.systemKind } : {}), ...(a.angleDeg !== undefined ? { angleDeg: a.angleDeg } : {}), main: seg.size });
+  const double = single ? doubleFamiliesOf(single.id).find(fits) : undefined;
   if (!double) return "";
   return `, or bring both branches into it at the same ${riser ? "height" : "point"} (they are ${lengthText(Math.abs(a.host.s - b.host.s), units)} apart) and one ${double.name.toLowerCase()} takes both`;
 }

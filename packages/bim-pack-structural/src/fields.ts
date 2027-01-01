@@ -1,12 +1,13 @@
 import { beamSizeComponents, fineLengthText, columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState } from "@permitzip/bim-kernel";
-import { elementTypeValue } from "@permitzip/bim-pack/runtime";
+import { activePackSet, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
 import { foundationPart, laidFootingFamily } from "./foundation-layout/footing-links";
 import { readFootingButts } from "./footing-butt";
 import { outlineExtent, readFootingOutline, readFootingSteps, perimeter, polygonArea } from "./footing-outline";
 import { drawnFootingThicknessMm, pedestalHeightMm, pedestalIsRound, pileLengthMm, precastSectionOf } from "./bodies";
 import { beamDepthMm, beamLabelOf, STRUCT_KEYS, frameSupportsOf, memberSectionOf, sectionNameOf, type FrameSupports, type FrameFooting } from "./frame";
-import { hasFootingReaction, LOAD_PATH_READ_KINDS, pedestalFootings, supportBearings, structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
+import { foundationCandidates, hasFootingReaction, LOAD_PATH_READ_KINDS, pedestalFootings, supportBearings, structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
+import { evaluateBeamServiceability, STRUCTURAL_SERVICEABILITY_POLICY_DEPS, STRUCTURAL_SERVICEABILITY_READ_KINDS } from "./serviceability";
 import { SLAB_TYPE_FIELDS } from "./slab-types";
 import { FOUNDATION_INSTANCE_FIELDS, FOUNDATION_TYPE_FIELDS } from "./foundation-types";
 
@@ -30,8 +31,8 @@ const deflectionRatio = (span: Quantity<"length">, deflection: Quantity<"length"
   return ratio > 9999 ? ">L/9999" : `L/${ratio}`;
 };
 
-const READS_TYPE = { elementKinds: ["element_type"] } as const;
-const READS_PEDESTAL = { elementKinds: ["level", "column", "component", "element_type"] } as const;
+const READS_TYPE = { elementKinds: ["element_type", "part_type"] } as const;
+const READS_PEDESTAL = { elementKinds: ["level", "column", "component", "element_type", "part_type", "organization"] } as const;
 // One index per support set, reused for every pedestal schedule row.
 const foundationRows = new WeakMap<FrameSupports, {
   byId: ReadonlyMap<string, FrameFooting>;
@@ -44,19 +45,38 @@ function foundationIndex(elements: Elements) {
   if (hit) return hit;
   const byId = new Map(supports.footings.map(f => [f.id, f]));
   const columns = new Map<string, string[]>();
+  const pads = new Map<string, string>(pedestalFootings(supports.footings, { elements }));
+  const columnResolvedPads = new Map<string, Set<string>>();
   for (const [id, on] of supportBearings(supports)) {
     if (on?.kind !== "pedestal") continue;
+    const col = supports.columnById.get(id);
     const row = columns.get(on.id) ?? [];
-    row.push(supports.columnById.get(id)?.label ?? id);
+    row.push(col?.label ?? id);
     columns.set(on.id, row);
+    if (col) {
+      for (const pad of foundationCandidates(supports.footings, col, { elements })) {
+        let set = columnResolvedPads.get(on.id);
+        if (!set) columnResolvedPads.set(on.id, (set = new Set<string>()));
+        set.add(pad.id);
+      }
+    }
+  }
+  for (const [pedId, padIds] of columnResolvedPads) {
+    if (padIds.size === 1) {
+      const [onlyPad] = padIds;
+      if (onlyPad) pads.set(pedId, onlyPad);
+    } else {
+      pads.delete(pedId);
+    }
   }
   for (const names of columns.values()) names.sort();
-  const index = { byId, columns, pads: pedestalFootings(supports.footings) };
+  const index = { byId, columns, pads };
   foundationRows.set(supports, index);
   return index;
 }
 const pedestalSupport = (els: Elements, el: BimElement) => foundationIndex(els).byId.get(el.id);
 const READS_FRAME = { elementKinds: LOAD_PATH_READ_KINDS } as const;
+const READS_SERVICEABILITY = { elementKinds: STRUCTURAL_SERVICEABILITY_READ_KINDS, policy: STRUCTURAL_SERVICEABILITY_POLICY_DEPS } as const;
 
 interface LoadPathIndex {
   readonly beams: ReadonlyMap<string, BeamLoadResult>;
@@ -64,13 +84,19 @@ interface LoadPathIndex {
   readonly footings: ReadonlyMap<string, FootingLoadResult>;
 }
 
-const loadPathCache = new WeakMap<Elements, Map<number, LoadPathIndex>>();
+const loadPathCache = new WeakMap<Elements, WeakMap<object, Map<number, LoadPathIndex>>>();
 
 function loadPathFor(elements: Elements, connectorToleranceMm = DEFAULT_SETTINGS.connectorToleranceMm): LoadPathIndex {
-  let byTolerance = loadPathCache.get(elements);
+  const packSet = activePackSet();
+  let bySet = loadPathCache.get(elements);
+  if (!bySet) {
+    bySet = new WeakMap();
+    loadPathCache.set(elements, bySet);
+  }
+  let byTolerance = bySet.get(packSet);
   if (!byTolerance) {
     byTolerance = new Map();
-    loadPathCache.set(elements, byTolerance);
+    bySet.set(packSet, byTolerance);
   }
   const hit = byTolerance.get(connectorToleranceMm);
   if (hit) return hit;
@@ -300,6 +326,59 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       read: (el, ctx) => {
         const b = loadPathFor(ctx.elements, ctx.connectorToleranceMm).beams.get(el.id);
         return b?.maxLiveDeflection === undefined ? null : deflectionRatio(b.span, b.maxLiveDeflection);
+      },
+    },
+    {
+      path: "serviceability_status",
+      label: "Serviceability status",
+      classes: ["struct.beam"],
+      valueType: "text",
+      writer: locked("Evaluated against the firm/project struct.deflection_limits policy table, design limits, and explicit member criteria."),
+      group: "Serviceability",
+      deps: READS_SERVICEABILITY,
+      read: (el, ctx) => evaluateBeamServiceability(ctx.elements, el, ctx.policy, ctx.connectorToleranceMm).statusLabel,
+    },
+    {
+      path: "serviceability_utilization",
+      label: "Serviceability utilization",
+      classes: ["struct.beam"],
+      valueType: "quantity",
+      kind: "dimensionless",
+      unit: "1",
+      writer: locked("Computed as actual deflection divided by governing allowable deflection from firm/project policy."),
+      group: "Serviceability",
+      deps: READS_SERVICEABILITY,
+      read: (el, ctx) => {
+        const ev = evaluateBeamServiceability(ctx.elements, el, ctx.policy, ctx.connectorToleranceMm);
+        return ev.governing ? finite(Number(ev.governing.utilization.toFixed(4))) : null;
+      },
+    },
+    {
+      path: "serviceability_allowable_deflection",
+      label: "Allowable deflection",
+      classes: ["struct.beam"],
+      valueType: "quantity",
+      kind: "length",
+      unit: "in",
+      writer: locked("Governing allowable deflection resolved from firm/project policy criteria."),
+      group: "Serviceability",
+      deps: READS_SERVICEABILITY,
+      read: (el, ctx) => {
+        const ev = evaluateBeamServiceability(ctx.elements, el, ctx.policy, ctx.connectorToleranceMm);
+        return ev.governing ? finite(ev.governing.allowableDeflectionIn) : null;
+      },
+    },
+    {
+      path: "serviceability_governing_criterion",
+      label: "Governing serviceability criterion",
+      classes: ["struct.beam"],
+      valueType: "text",
+      writer: locked("Governing deflection limit criterion and policy source."),
+      group: "Serviceability",
+      deps: READS_SERVICEABILITY,
+      read: (el, ctx) => {
+        const ev = evaluateBeamServiceability(ctx.elements, el, ctx.policy, ctx.connectorToleranceMm);
+        return ev.governing ? ev.governing.source : ev.reason;
       },
     },
 

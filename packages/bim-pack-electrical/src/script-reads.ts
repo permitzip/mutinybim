@@ -3,7 +3,7 @@ import { branchWireSettingsCommand, branchWireSettingsSchema, readBranchWireSett
 import { branchWireForVoltageDrop } from "./circuiting/branch-wire";
 import { electricalLinkDesign } from "./catalog/feeder-types";
 import { deviceSupplyLink, SUPPLY_FROM_HOST_KEY } from "./connections/host-supply";
-import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
+import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, demandProfileUnreadFields, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, elementsOfKind, linkAdapterId, linkServing, serviceLinkName, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
@@ -11,7 +11,7 @@ import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } f
 import { electricalNodeDisplayReport, electricalNodeSizingReport, electricalRulesById, hasRegisteredElectricalRules } from "./fields/rules-registry";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { loadClasses } from "./catalog/load-classes";
-import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
+import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, unreadFieldsText, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
 import { transformerCandidates } from "./calc/transformer-candidates";
 import { electricalCheck, nodesBelow } from "./connections/check";
@@ -30,7 +30,8 @@ import { planCircuitTemplate } from "./connections/templates";
 import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { DaylightStudyError, evaluateDaylightStudy } from "./photometrics/daylight-study";
-import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
+import { AnnualDaylightStudyError, evaluateAnnualDaylightStudy } from "./photometrics/annual-daylight";
+import { ELECTRICAL_TOOL_ARGS, electricalInputIssues as issuesIn, type ElectricalPackRead } from "./agent-tools";
 import { LOAD_SCENARIO_KINDS, loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
 import { readRacewayProduct } from "./conduit/manufactured";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
@@ -69,7 +70,7 @@ const occupancy = z.enum(NEC_LIGHTING_OCCUPANCIES as [LightingOccupancy, ...Ligh
 const method = z.enum(NEC_DEMAND_METHODS).optional().describe("standard (default): Article 220 Part III by load class. dwelling_standard: Article 220 Part III dwelling method (220.52-220.55; unverified, every result says so). dwelling_optional: optional method for one dwelling unit (220.82; unverified, every result says so).");
 
 const profile = z.union([z.string().min(1).max(80), z.record(z.string(), z.unknown())]).optional().describe("A demand profile to calculate under instead of a registered method: the name of one saved in the model (a demand_profile catalog record), or the profile itself: a whole profile (schema 2: loadUnit VA, lines, citations), or one derived from a registered profile ({ id, label, version, base: \"nec-2023\", overrides: [{ line, rule, reason }] }). Checked before use; refused in words when it can't be evaluated. See bim_script_reference({ topic: \"demand profiles\" }).");
-const facts = z.record(z.string().regex(DEMAND_FACT_NAME).max(DEMAND_PROFILE_LIMITS.key), z.number().nonnegative()).optional().describe("Facts about the node that the profile declares, each in the profile's unit for it: { floor_area: 250, small_appliance_circuits: 3 }. Only with a profile, or with method dwelling_standard or dwelling_optional.");
+const facts = z.record(z.string().regex(DEMAND_FACT_NAME).max(DEMAND_PROFILE_LIMITS.key), z.number().nonnegative()).optional().describe("Facts about the node that the profile declares, each in the profile's unit for it: { floor_area: 250, small_appliance_circuits: 3 }. Only with a profile, or with method dwelling_standard or dwelling_optional. A name it doesn't read is refused.");
 
 /** Which rule set of the resolved edition a read runs under: a registered one by occupancy and method, or a profile given with the read. */
 export interface ElectricalDemandChoice {
@@ -92,7 +93,17 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
       if (typeof id === "string" && hasRegisteredElectricalRules(id)) throw new DemandProfileError(`"${id}" is a registered rule set. Give the profile an id of its own (firm.my-method), or pass the registered method without a profile.`);
       // Typed, not checked: the registry checks a profile when it resolves it, and refuses a bad one in words.
       const inline: object = choice.profile;
-      return electricalRulesForProfile(nec, inline as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+      const fields = demandProfileUnreadFields(inline);
+      const misspelled = fields.length > 0 ? unreadFieldsText(typeof id === "string" ? id : "given", fields) : null;
+      try {
+        const rules = electricalRulesForProfile(nec, inline as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+        if (!misspelled) return rules;
+      } catch (error) {
+        // A misspelled name is often why the profile can't be used: say both.
+        if (error instanceof DemandProfileError && misspelled) throw new DemandProfileError(`${error.message} ${misspelled}`);
+        throw error;
+      }
+      throw new DemandProfileError(misspelled);
     }
     const entry = savedProfile(model, choice.profile);
     // Facts given with the read win over the panel's own, which win over the ones saved with the profile.
@@ -225,15 +236,15 @@ function resolveRules(model: Pick<ModelState, "elements">, nec: (typeof NEC_EDIT
   return { rules: CONNECTED_LOAD_ONLY, edition: null, source: "connected_only", note: null };
 }
 
-const LOADS_INPUT = z.object({ panel: z.string().min(1).max(200), nec_edition: edition, occupancy, method, profile, facts, scenarios: loadScenariosSchema.optional() });
-const CHECK_INPUT = z.object({ panel: z.string().min(1).max(200).optional().describe("Check only this panel (mark, panel name or id) and everything it feeds; absent: the whole model."), nec_edition: edition, occupancy, method, profile, facts });
-const CATALOG_INPUT = z.object({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles", "load_classes"]).optional() });
-const REBALANCE_INPUT = z.object({ panel: z.string().min(1).max(200), keep_circuits: z.array(z.string().min(1)).max(200).optional(), max_moves: z.number().int().min(1).max(84).optional() });
-const TEMPLATE_INPUT = z.object({
+const LOADS_INPUT = z.strictObject({ panel: z.string().min(1).max(200), nec_edition: edition, occupancy, method, profile, facts, scenarios: loadScenariosSchema.optional() });
+const CHECK_INPUT = z.strictObject({ panel: z.string().min(1).max(200).optional().describe("Check only this panel (mark, panel name or id) and everything it feeds; absent: the whole model."), nec_edition: edition, occupancy, method, profile, facts });
+const CATALOG_INPUT = z.strictObject({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles", "load_classes"]).optional() });
+const REBALANCE_INPUT = z.strictObject({ panel: z.string().min(1).max(200), keep_circuits: z.array(z.string().min(1)).max(200).optional(), max_moves: z.number().int().min(1).max(84).optional() });
+const TEMPLATE_INPUT = z.strictObject({
   template: z.string().min(1).max(200),
-  units: z.array(z.object({ panel: z.string().min(1).max(200), rooms: z.array(z.string().min(1)).min(1).max(100), label: z.string().max(120).optional() })).min(1).max(200),
+  units: z.array(z.strictObject({ panel: z.string().min(1).max(200), rooms: z.array(z.string().min(1)).min(1).max(100), label: z.string().max(120).optional() })).min(1).max(200),
 });
-const FEEDER_INPUT = z.object({
+const FEEDER_INPUT = z.strictObject({
   panel: z.string().min(1).max(200),
   nec_edition: edition,
   occupancy,
@@ -244,8 +255,6 @@ const FEEDER_INPUT = z.object({
   material: ELECTRICAL_TOOL_ARGS.bim_electrical_catalog.material,
   conduit: ELECTRICAL_TOOL_ARGS.bim_electrical_catalog.conduit,
 });
-
-const issuesIn = (error: z.ZodError) => ({ refused: `Those inputs don't fit: ${error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}` });
 
 /** The connection types, feeder types and room templates the model holds. */
 export function electricalCatalog(model: ModelState, kind: "all" | "connection_types" | "feeder_types" | "templates" | "demand_profiles" | "load_classes" = "all") {
@@ -396,7 +405,7 @@ function panelLoads(model: ModelState, panelId: string, parsed: { readonly data:
   const codeNote = outsideNec
     ? `Advisory comparison for ${report.name} under ${report.rules.label}. ${notTheRecordedCode(outsideNec)}`
     : r.note;
-  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(codeNote ? [codeNote] : [])];
+  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(codeNote ? [codeNote] : []), ...(report.rules.unread ? [report.rules.unread] : [])];
   if (notes.length === 0) return report;
   return {
     ...report,
@@ -405,6 +414,12 @@ function panelLoads(model: ModelState, panelId: string, parsed: { readonly data:
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used } } : {}),
     ...(codeNote ? { codeNote } : {}),
   };
+}
+
+/** What an answer says beside its numbers: the edition it used, and the fields of a saved profile nothing reads. */
+function answerNote(note: string | null, rules: { readonly unread?: string }): { readonly note?: string } {
+  const says = [note, rules.unread].filter(Boolean).join(" ");
+  return says ? { note: says } : {};
 }
 
 /** An explicit method applies throughout. Otherwise each node makes its own choice. */
@@ -433,7 +448,7 @@ function checkRead(model: ModelState, input: unknown) {
     items: items.map((i) => ({ severity: i.severity, says: i.message, elementIds: i.elementIds })),
     ...(scoped ? { scope: { panel: parsed.data.panel, nodes: scoped.map((id) => engine.loads(model, id)?.info.name ?? id) } } : {}),
     rules: { id: r.rules.id, label, placeholder: r.rules.placeholder },
-    ...(r.note ? { note: r.note } : {}),
+    ...answerNote(r.note, r.rules),
   };
 }
 
@@ -494,7 +509,7 @@ function feederRead(model: ModelState, input: unknown) {
     ...out,
     rules: { id: rules.id, label: rules.label, placeholder: rules.placeholder },
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used, says: own.says } } : {}),
-    ...(r.note ? { note: r.note } : {}),
+    ...answerNote(r.note, rules),
   };
 }
 
@@ -527,7 +542,7 @@ export function transformerCandidatesRead(model: ModelState, input: unknown, sco
   if (!report) return { refused: `${data.panel} has no load report.` };
   const out = transformerCandidates(model, panelId, report, { ...(data.type_ids ? { typeIds: data.type_ids } : {}), ...(sourceId ? { sourceId } : {}) });
   if ("refused" in out) return out;
-  return { ...out, rules: { id: report.rules.id, label: report.rules.label, placeholder: report.rules.placeholder }, ...(r.note ? { note: r.note } : {}) };
+  return { ...out, rules: { id: report.rules.id, label: report.rules.label, placeholder: report.rules.placeholder }, ...answerNote(r.note, report.rules) };
 }
 
 const RADIANCE_EXPORT_INPUT = z
@@ -583,6 +598,71 @@ function daylightStudyRead(model: ModelState, input: unknown, scope?: PackReadSc
     return evaluateDaylightStudy(model, parsed.data);
   } catch (error) {
     if (error instanceof DaylightStudyError) return { refused: error.message };
+    throw error;
+  }
+}
+
+const ANNUAL_DAYLIGHT_STUDY_INPUT = z
+  .object({
+    rooms: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
+    level: z.string().trim().min(1).max(120).optional(),
+    epw: z.string().min(1).max(5_000_000).optional(),
+    hourly: z
+      .array(
+        z
+          .object({
+            month: z.number().int().min(1).max(12),
+            day: z.number().int().min(1).max(31),
+            hour: z.number().int().min(0).max(24),
+            dniWm2: z.number().finite().min(0),
+            dhiWm2: z.number().finite().min(0),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20_000)
+      .optional(),
+    source: z.string().trim().min(1).max(240).optional(),
+    location: z.string().trim().min(1).max(240).optional(),
+    site: z
+      .object({
+        latitudeDeg: z.number().finite().min(-90).max(90),
+        longitudeDeg: z.number().finite().min(-180).max(180),
+        trueNorthDeg: z.number().finite().optional(),
+        tzOffsetHours: z.number().finite().min(-12).max(14).optional(),
+      })
+      .strict()
+      .optional(),
+    occupiedHours: z
+      .object({
+        start: z.number().int().min(0).max(23),
+        end: z.number().int().min(1).max(24),
+      })
+      .strict()
+      .optional(),
+    thresholds: z
+      .object({
+        targetLux: z.number().finite().positive().optional(),
+        targetFraction: z.number().finite().gt(0).lte(1).optional(),
+        aseLux: z.number().finite().positive().optional(),
+        aseHours: z.number().finite().min(0).optional(),
+      })
+      .strict()
+      .optional(),
+    workplaneMm: z.number().finite().optional(),
+    gridMm: z.number().finite().optional(),
+  })
+  .strict();
+
+/** Climate-based annual daylight metrics (sDA, ASE, mean occupied illuminance) from caller-supplied EPW or hourly DNI/DHI sky data. */
+function annualDaylightStudyRead(model: ModelState, input: unknown, scope?: PackReadScope) {
+  if (!scope?.complete) return { refused: "An annual daylight study reads every wall, window, roof and room around: use reads: { all: true }, without a level or zone." };
+  const parsed = ANNUAL_DAYLIGHT_STUDY_INPUT.safeParse(input ?? {});
+  if (!parsed.success) return issuesIn(parsed.error);
+  try {
+    return evaluateAnnualDaylightStudy(model, parsed.data);
+  } catch (error) {
+    if (error instanceof AnnualDaylightStudyError) return { refused: error.message };
     throw error;
   }
 }
@@ -838,4 +918,5 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.luminaire_source_evidence", label: "The distribution and aiming used by selected native luminaires", run: luminaireSourceRead },
   { id: "electrical.export_radiance", label: "Export LBNL Radiance .rad, .ies, and .pts scene files from the model", run: radianceExportRead },
   { id: "electrical.daylight_study", label: "Daylight factor and illuminance per room under an overcast or sunny sky, with the rooms not checked and why", run: daylightStudyRead },
+  { id: "electrical.annual_daylight_study", label: "Climate-based annual daylight study (sDA, ASE, occupied illuminance per IES LM-83) from caller-supplied EPW or hourly DNI/DHI sky data", run: annualDaylightStudyRead },
 ];
