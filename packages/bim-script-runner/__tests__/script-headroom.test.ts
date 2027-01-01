@@ -111,6 +111,15 @@ describe("script child startup headroom and lazy kit namespaces", () => {
     expect(result).toMatchObject({ ok: false, code: "cap_output" });
   }, 60_000);
 
+  it.each(["PartBuilder.connector", "PartBuilder.box"])("keeps %s runnable without loading unrelated kit namespaces", async (name) => {
+    const source = hostKit.KIT_ENTRIES.find((entry) => entry.name === name)?.example ?? "";
+    // Named imports read every getter, even for names the script never uses.
+    const names = /^import\s*\{([^}]+)\}/.exec(source)?.[1]?.split(",").map((item) => item.trim()).sort();
+    expect(names).toEqual(["defineScript", "parts", "units"]);
+    const result = await runner.run({ source, scriptHash: "sha256:part-example-" + name, values: {}, slice: EMPTY });
+    expect(result).toMatchObject({ ok: true, output: { kind: "part_types", types: [{ typeId: "acme.box.24" }] } });
+  }, 60_000);
+
   it("still enforces ctx-first namespace guards when a namespace loads lazily", async () => {
     const source = [
       'import { defineScript, building } from "@permitzip/bim-script";',
