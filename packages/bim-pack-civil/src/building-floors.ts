@@ -30,6 +30,7 @@ import {
   type Vec2,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
+import { containsOutline } from "./site-containment";
 
 type Elements = ModelState["elements"];
 
@@ -265,10 +266,44 @@ function holdsAt(elements: Elements, slab: Slab, p: Vec2): boolean | "unknown" {
   return holes.every((hole) => isWholeOutline(hole)) ? true : "unknown";
 }
 
-/** True when a damaged outline can have held a point. */
-function mayHold(p: Vec2, stored: unknown): boolean {
+/** True when a damaged outline can have held a point, or come this close to it. */
+function mayHold(p: Vec2, stored: unknown, withinMm = SAME_HEIGHT_MM): boolean {
   const limits = limitsOf(stored);
-  return !limits || limits.lines.every((line) => line(p) >= -SAME_HEIGHT_MM) || pointInOutline(p, limits.left.outline) || distanceToOutline(p, limits.left.outline) <= SAME_HEIGHT_MM;
+  return !limits || limits.lines.every((line) => line(p) >= -withinMm) || pointInOutline(p, limits.left.outline) || distanceToOutline(p, limits.left.outline) <= withinMm;
+}
+
+/** A room that lies in a space can be this far over its edge, mm. */
+const INSIDE_MM = 1;
+
+/** True when a side runs through a whole outline, not only along its edge. */
+function runsThrough([a, b]: readonly [Vec2, Vec2], outline: readonly Vec2[]): boolean {
+  const at = (t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const cuts = outline.flatMap((p, i) => {
+    const q = outline[(i + 1) % outline.length] ?? p, turn = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
+    const t = ((p.x - a.x) * (q.y - p.y) - (p.y - a.y) * (q.x - p.x)) / turn;
+    return t > 0 && t < 1 ? [t] : [];
+  });
+  const stops = [0, ...cuts.toSorted((s, t) => s - t), 1];
+  return stops.slice(1).some((to, i) => { const p = at(((stops[i] ?? 0) + to) / 2); return pointInOutline(p, outline) && distanceToOutline(p, outline) > INSIDE_MM; });
+}
+
+/** True when one outline can lie wholly in another, whatever corners either lost: the sides that are left show where it can't. */
+export function mayLieWithin(inner: unknown, outer: unknown): boolean {
+  const cornersOf = (stored: unknown) => (Array.isArray(stored) ? Array.from<unknown>(stored) : []).map((c) => (hasCoordinates(c) ? c : undefined));
+  // Where a list with no gap lost its corners isn't known, so none of its sides is either.
+  const sidesOf = (corners: readonly (Vec2 | undefined)[]) => corners.length < 3 ? [] : corners.flatMap((a, i): (readonly [Vec2, Vec2])[] => { const b = corners[(i + 1) % corners.length]; return a && b ? [[a, b]] : []; });
+  const room = cornersOf(inner), space = cornersOf(outer), points = room.filter((p) => p !== undefined), around = space.filter((p) => p !== undefined);
+  if (around.length === space.length && space.length > 2) return points.every((p) => pointInOutline(p, around) || distanceToOutline(p, around) <= INSIDE_MM) && sidesOf(room).every((side) => containsOutline(around, side));
+  return points.every((p) => mayHold(p, outer, INSIDE_MM)) && (points.length < room.length || points.length < 3 || !sidesOf(space).some((side) => runsThrough(side, points)));
+}
+
+/** The highest a damaged slab's top can be at a point, above its level: a slope starts from its low edge, which the lost corner can have put further back. */
+function highestTopAt(slab: Slab, p: Vec2): number {
+  const sound = withSoundCorners(slab), [first] = sound.outline;
+  if (!slopeOf(slab)) return slabTopAt(sound, p);
+  if (!first) return Infinity;
+  const reach = (limitsOf(slab.outline)?.lines ?? []).reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), siteAround(first));
+  return slabTopAt({ ...sound, outline: [...sound.outline, ...reach] }, p);
 }
 
 /** True when a damaged slab was over the middle of `s` wherever its lost corner was. */
@@ -291,7 +326,7 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   };
   // A slope rises from its low edge. The lost corner can only have put that edge further back, and the slope over the point higher.
   const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopAt(withSoundCorners(slab), p) > s.topMm + REST_MM;
-  return readOr(() => holdsAt(elements, slab, p) === true && (!slopeOf(slab) || isOver()) && isIn(), false);
+  return readOr(() => holdsAt(elements, slab, p) === true && isOver() && isIn(), false);
 }
 
 /** Where an outline that lost one corner can have been: in what is left of it, or where every line is zero or more, in mm. */
@@ -344,9 +379,6 @@ function coverable(pieces: Pieces, stored: unknown): Pieces {
     return [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...limits.left.pieces.map((q) => clipTo(behind, q))];
   });
 }
-
-/** True when a damaged outline could have covered some of a whole one. */
-export const mayCoverOutline = (whole: readonly Vec2[], stored: unknown): boolean => mayCover(shapeOf(whole).pieces, stored);
 
 /** True when a damaged outline could have covered more of an area than the smallest overlap. */
 const mayCover = (pieces: Pieces, stored: unknown): boolean => areaOf(coverable(pieces, stored)) > MIN_OVERLAP_MM2;
@@ -860,7 +892,8 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   };
   const sort = (): BuildingSlabs => sortSlabs(model, slabs, shapeless);
   const unsorted = (): BuildingSlabs => {
-    const because = lower();
+    // A damaged slab isn't measured, so how it is sorted doesn't matter.
+    const because = only.damaged ? [] : lower();
     return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }] } : { inDoubt: [] }) };
   };
   const result: BuildingSlabs = slabs.length > 1 ? sort() : { ...(readOr(sort, undefined) ?? unsorted()), floors: [only.slab], pads: [] };
@@ -1004,13 +1037,13 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   };
   /** True when a damaged slab can be high enough to cover `s`, and may hold its middle, or covers it now by an older placement. */
   const mayBeOver = (slab: Slab, s: Floor): boolean => readOr(() => {
-    const highestMm = slopeOf(slab) ? Infinity : (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(withSoundCorners(slab)).highMm;
-    return !(highestMm <= s.topMm + REST_MM) && ((holdsAt(elements, slab, middleOf(s)) !== false && mayHold(middleOf(s), slab.outline)) || coveredBy(s, (el) => el === slab));
+    const p = middleOf(s), highestMm = (elementLevel(elements, slab)?.elevationMm ?? NaN) + highestTopAt(slab, p);
+    return !(highestMm <= s.topMm + REST_MM) && ((holdsAt(elements, slab, p) !== false && mayHold(p, slab.outline)) || coveredBy(s, (el) => el === slab));
   }, true);
   /** True when `s` is covered however the damaged slabs over it were, also if one of them doesn't cover it now. */
   const isSurelyCovered = (s: Floor): boolean => {
-    const sure = overhead.filter((slab) => stillCovers(elements, slab, s)), unsure = new Set<BimElement>(overhead.filter((slab) => !sure.includes(slab)));
-    return sure.some((slab) => readOr(() => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(withSoundCorners(slab)).lowMm > s.topMm + REST_MM, false)) || readOr(() => coveredBy(s, (el) => isLiveElement(el) && !unsure.has(el)), false);
+    const damaged = new Set<BimElement>(overhead);
+    return overhead.some((slab) => stillCovers(elements, slab, s)) || readOr(() => coveredBy(s, (el) => isLiveElement(el) && !damaged.has(el)), false);
   };
   /** The damaged records that hide whether `s` is a roof deck. */
   const mayRoof = (s: Floor, lostUnder: readonly Slab[]): (Slab | Room | Space)[] => {

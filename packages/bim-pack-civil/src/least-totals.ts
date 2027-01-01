@@ -97,10 +97,11 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
   const stateOf = (slab: Slab, chosen: Chosen): boolean | undefined => isUsed(slab) || (mayUse.has(slab) ? chosen.get(slab) : false);
   const isAnyUsed = (needs: readonly Slab[], chosen: Chosen): boolean => needs.some((s) => stateOf(s, chosen) === true);
   const isRoofFor = ({ roof }: SlabLink, chosen: Chosen): boolean => roof.isSure || (!roof.isOpen && isAnyUsed(roof.needs, chosen));
-  /** The slabs whose use still has to be chosen before this one can be sorted. */
+  /** The slabs whose use still has to be chosen before this one can be sorted: also its own, if others are in use with it. */
   const waitsFor = (link: SlabLink, chosen: Chosen): readonly Slab[] => {
-    if (stateOf(link.slab, chosen) === true || isRoofFor(link, chosen)) return [];
-    return [link.roof.needs, link.pad.needs].flatMap((needs) => (isAnyUsed(needs, chosen) ? [] : needs.filter((s) => stateOf(s, chosen) === undefined)));
+    const isInUse = stateOf(link.slab, chosen), own = isInUse === undefined && link.usedWith.length > 0 ? [link.slab] : [];
+    if (isInUse === true || isRoofFor(link, chosen)) return own;
+    return [own, link.roof.needs, link.pad.needs].flatMap((needs) => (isAnyUsed(needs, chosen) ? [] : needs.filter((s) => stateOf(s, chosen) === undefined)));
   };
   const canBeHosted = (link: SlabLink, chosen: Chosen): boolean => link.pad.hosts.length > 0 && stateOf(link.slab, chosen) !== true && !isRoofFor(link, chosen) && !isAnyUsed(link.pad.needs, chosen);
 

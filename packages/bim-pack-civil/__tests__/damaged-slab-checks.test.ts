@@ -7,7 +7,7 @@
 import { DEFAULT_SETTINGS, asElementId, commandSchema, executeCommand, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { PackSet, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
-import { buildingSlabs } from "../src/building-floors";
+import { buildingSlabs, mayLieWithin } from "../src/building-floors";
 import { CIVIL_FIELD_PROVIDER } from "../src/fields";
 
 const SET = PackSet.create([CIVIL_PACK]);
@@ -1501,6 +1501,57 @@ describe("a failure that a slab in doubt can't undo", () => {
     const sound = withLimits(store(smallLot(level("B", -3_000), slab("pit", [0, 0], [4_000, 4_000], { levelId: "B" }), spaceAt("B", [100, 100], [3_900, 3_900]), slab("deck", [0, 0], [4_000, 4_000]), room("rm", [5_000, 0], [13_000, 5_000]), top), "top", () => ({ role: "roof" })), coverOf(5));
     expect(outcome(sound, false).found).toMatch(/impervious, open space/);
     expect(outcome(store(sound, "top", (el) => { const outline = el.outline.with(lost, {} as Vec2); return { outline, placement: { ...el.placement, outline } }; }), false).found).toMatch(/impervious, open space/);
+  });
+
+  it("counts a room in a damaged space by its outline, which can be less than its stored area", () => {
+    // The 500 ft2 room is stored as 46.46 m2, which reads 500.1.
+    const start: Pt = [6_000, 3_000], end: Pt = [15_291, 8_000];
+    const lot = withBounds(smallLot(level("B", -800), slab("pit", [4_000, 0], [7_400, 4_800], { levelId: "B" }), slab("deck", [0, 0], [5_000, 11_000], { offsetMm: 500 }), spaceAt("L1", start, end), room("rm", start, end), suite("rm"), ...study("pit"), ...bay(1, [18_000, 0], [21_048, 6_096])), "lot", box([0, 0], [30_480, 15_240]));
+    const { rm } = lot.elements;
+    if (rm?.kind !== "room") throw new Error("no room");
+    const raised = { ...rm, placement: { kind: "area", levelId: "L1", outline: rm.outline, offsetMm: 300 } } as unknown as typeof rm;
+    const sound = withLimits({ ...lot, elements: { ...lot.elements, rm: raised } }, { [P.maxImperviousPct]: 14, [P.minOpenSpacePct]: 86, [P.maxFar]: 0.1, [P.parkingRatioPer1000Sf]: 2 });
+    for (const model of [sound, withBounds(sound, "sp", box(start, end).with(0, {} as Vec2))]) expect(outcome(model, false).found).not.toMatch(/FAR|impervious|open space|parking/);
+  });
+
+  it("knows that a room with a side across a notch isn't in the space round it", () => {
+    const lot = smallLot(level("B", -1_500), slab("pit", [4_000, 0], [7_000, 3_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000]), spaceAt("L1", [5_500, 500], [10_500, 5_500]), room("rm", [6_000, 1_000], [10_000, 5_000]), suite("rm"));
+    const notched = ([[5_500, 500], [10_500, 500], [10_500, 5_500], [9_000, 5_500], [9_000, 3_500], [8_000, 3_500], [8_000, 5_500], [5_500, 5_500]] as const).map(([x, y]): Vec2 => ({ x, y }));
+    const placed = (ring: Vec2[], outline: readonly Vec2[]): ModelState => {
+      const model = withLimits(withBounds(lot, "sp", ring), { [P.maxImperviousPct]: 6, [P.minOpenSpacePct]: 94 }), { rm } = model.elements;
+      return { ...model, elements: { ...model.elements, rm: { ...rm, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: -600 } } as unknown as NonNullable<typeof rm> } };
+    };
+    const whole = box([6_000, 1_000], [10_000, 5_000]);
+    for (const outline of [whole, whole.with(0, {} as Vec2)]) expect(outcome(placed(notched, outline), false).found).toMatch(/impervious, open space/);
+    // The other way round: the sides of the notch that are left run through a whole room.
+    expect(mayLieWithin(whole, notched.with(0, {} as Vec2))).toBe(false);
+    expect(mayLieWithin(box([6_000, 1_000], [10_000, 3_000]), notched.with(0, {} as Vec2))).toBe(true);
+    // Without the notch it can lie in the space, and then adds nothing.
+    expect(outcome(placed(box([5_500, 500], [10_500, 5_500]), whole.with(0, {} as Vec2)), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("measures a sloped topping over the middle of the deck", () => {
+    const sloped = (model: ModelState, mm: number, rise: number, directionDeg: number) => store(model, "site-slab-top", (el) => ({ thickness: mm, placement: { ...el.placement, offsetMm: mm, slope: { rise, directionDeg } } }));
+    const cellar = [level("B", -3_000), slab("pit", [0, 0], [4_000, 4_000], { levelId: "B" }), spaceAt("B", [100, 100], [3_900, 3_900]), slab("deck", [0, 0], [4_000, 4_000]), slab("site-slab-top", [0, 0], [5_000, 5_000])], lost = box([0, 0], [5_000, 5_000]).with(2, {} as Vec2);
+    // At its low edge it is 25 mm up, over the middle of the deck at least 75 mm. So it surely covers the deck.
+    const sure = sloped(withLimits(smallLot(...cellar, zone("ease", SITE_LAYOUT_CLASS.easement, [200, 200], [1_500, 1_500])), { [P.maxFar]: 0.05, [P.maxImperviousPct]: 3, [P.minOpenSpacePct]: 97 }), 25, 0.025, 0);
+    expect(outcome(withBounds(bothStoredAs(sure, "site-slab-top", lost), "sp", []), false).found).toMatch(/FAR.*impervious.*open space.*easement/);
+    // This one is less than 50 mm up there wherever its lost corner was.
+    const never = sloped(withLimits(smallLot(...cellar, room("rm", [5_000, 0], [13_000, 5_000])), coverOf(5)), 20, 0.007, 45);
+    for (const model of [never, bothStoredAs(never, "site-slab-top", lost)]) expect(outcome(model, false).found).toMatch(/impervious, open space/);
+  });
+
+  it("takes two slabs that a damaged space shows in use together", () => {
+    const lot = smallLot(slab("tower", [0, 0], [10_000, 10_000]), room("shop", [100, 100], [9_000, 9_000]), slab("base", [10_000, 0], [15_000, 4_000], { offsetMm: -800 }), slab("plinth", [10_000, 0], [15_000, 4_000], { offsetMm: 800 }), spaceAt("L1", [10_100, 100], [14_900, 3_900]), ...study("tower"), ...bay(1, [17_000, 0], [20_000, 5_000]));
+    const sound = withLimits(lot, { [P.maxFar]: 0.07, [P.parkingRatioPer1000Sf]: 3 });
+    for (const model of [sound, withBounds(sound, "sp", [])]) expect(outcome(model, false).found).toMatch(/FAR.*parking/);
+  });
+
+  it("doesn't stop when the only readable slab is damaged and a wall has no end", () => {
+    const lot = smallLot(slab("base", [0, 0], [6_000, 5_000], { offsetMm: -800 }), slab("pit", [0, 0], [6_000, 5_000], { offsetMm: -2_500 }), ...box([0, 0], [6_000, 5_000]).map((p, i, ring) => wall(`w-${i}`, p, ring[(i + 1) % 4] ?? p, 3_500)), wall("w", { x: 3_000, y: 0 }, { x: 3_000, y: 5_000 }, 3_000));
+    const lost = bothStoredAs(bothStoredAs(lot, "base", box([0, 0], [6_000, 5_000]).with(1, null as never)), "pit", box([0, 0], [6_000, 5_000]).slice(0, 2));
+    const broken = { ...lost, elements: { ...lost.elements, w: { ...lost.elements["w"], end: null } } } as unknown as ModelState;
+    expect(outcome(broken, false).found).toMatch(/unread/);
   });
 
   it("keeps a failure whatever happened to a curb nearby", () => {

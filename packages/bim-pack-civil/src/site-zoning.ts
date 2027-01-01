@@ -7,8 +7,6 @@ import {
   outlineAreaMm2,
   segmentWithinOutline,
   siteLevelOf,
-  distanceToOutline,
-  pointInOutline,
   polygonBounds,
   type BimElement,
   type ModelState,
@@ -20,7 +18,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, mayCoverOutline, readOr, type FloorInDoubt } from "./building-floors";
+import { buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, mayLieWithin, readOr, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -586,30 +584,38 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   // The same areas in another order can round the other way.
   const LOWER = 1e-6;
   type RoomSums = { readonly gfaSqFt: number; readonly groundSqFt: number };
-  /** What the rooms and spaces give without any slab, without some of them, and with one changed. Nothing for sure when one can't be read. */
-  const roomsWithout = (left: ReadonlySet<BimElement>, changed?: Room | Space): RoomSums => readOr(() => discoverBuildingGeometry({
-    elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed && id === changed.id ? changed : el]]))),
+  /** What the rooms and spaces give without any slab, without some of them, and with others changed. Nothing for sure when one can't be read. */
+  const roomsWithout = (left: ReadonlySet<BimElement>, changed: ReadonlyMap<string, Room | Space> = new Map<string, Room | Space>()): RoomSums => readOr(() => discoverBuildingGeometry({
+    elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed.get(id) ?? el]]))),
   }).roomSums, { gfaSqFt: 0, groundSqFt: 0 });
   const damaged = new Set<BimElement>(damagedRooms.map(({ el }) => el));
   const linking = readOr(() => elementsOfKind(model.elements, "space").filter((sp) => sp.bounds.kind === "rooms"), []);
   const drawn = readOr(() => elementsOfKind(model.elements, "space").filter((sp) => sp.bounds.kind === "outline"), []);
+  const followersOf = (room: Room): readonly Space[] => linking.filter((sp) => sp.bounds.kind === "rooms" && sp.bounds.roomIds.includes(room.id));
+  /** True when a room with a space of its own can lie in this drawn one on its level. Then the drawn space is at least as large. */
+  const canBeIn = (room: Room, space: Space): boolean => readOr(() => space.bounds.kind === "outline" && mayLieWithin(room.outline, space.bounds.outline) && followersOf(room).some((sp) => sp.levelId === space.levelId), true);
+  const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => followersOf(room).some((sp) => ancestorsOf(model.elements, sp).includes(space)), true);
   /** True when a room adds nothing once all is repaired: it follows a space of its own, and lies in a drawn one or in a suite. */
-  const mayLieIn = (room: Room, space: Space): boolean => readOr(() => {
-    if (space.bounds.kind !== "outline") return false;
-    const { outline } = space.bounds, whole = isWholeOutline(outline), corners = room.outline.filter(hasCoordinates);
-    return linking.some((sp) => sp.bounds.kind === "rooms" && sp.bounds.roomIds.includes(room.id) && (ancestorsOf(model.elements, sp).includes(space)
-      || (sp.levelId === space.levelId && (whole ? corners.every((p) => pointInOutline(p, outline) || distanceToOutline(p, outline) <= 1) : !isWholeOutline(room.outline) || mayCoverOutline(room.outline, outline)))));
-  }, true);
+  const mayLieIn = (room: Room, space: Space): boolean => canBeIn(room, space) || isSuiteOf(space, room);
   const once = <T>(read: () => T): (() => T) => {
     let known: { readonly value: T } | undefined;
     return () => (known ??= { value: read() }).value;
   };
   const soundRooms = once(() => roomsWithout(damaged));
-  /** The same without the rooms that may lie in a damaged space: those may add nothing of their own. */
-  const roomsApart = once(() => {
-    const inside = linking.length === 0 ? [] : elementsOfKind(model.elements, "room").filter((room) => !damaged.has(room) && drawn.some((space) => damaged.has(space) && mayLieIn(room, space)));
-    return inside.length > 0 ? roomsWithout(new Set([...damaged, ...inside])) : soundRooms();
+  /** The sound rooms that may add nothing of their own, because they may lie in a damaged space. */
+  const inside = once(() => (linking.length === 0 ? [] : elementsOfKind(model.elements, "room").flatMap((room) => {
+    const spaces = damaged.has(room) ? [] : drawn.filter((space) => damaged.has(space) && mayLieIn(room, space));
+    return spaces.length > 0 ? [{ room, isHeld: spaces.every((space) => canBeIn(room, space)) }] : [];
+  })));
+  /** The least that the sound rooms and the damaged spaces round them add: such a space holds the drawn area of a room in it, which can be less than its stored area. */
+  const leastRooms = once((): RoomSums => {
+    if (inside().length === 0) return soundRooms();
+    const drawnOnly = inside().flatMap(({ room, isHeld }) => (isHeld && typeof room.areaSqM === "number" ? [[room.id, { ...room, areaSqM: Math.min(room.areaSqM, readOr(() => outlineAreaMm2(room.outline), 0) / 1e6) }] as const] : []));
+    const { gfaSqFt, groundSqFt } = roomsWithout(new Set([...damaged, ...inside().flatMap(({ room, isHeld }) => (isHeld ? [] : [room]))]), new Map(drawnOnly));
+    return { gfaSqFt: Math.max(0, gfaSqFt - LOWER), groundSqFt: Math.max(0, groundSqFt - LOWER) };
   });
+  /** The same without any room that may lie in a damaged space. */
+  const roomsApart = once(() => (inside().length > 0 ? roomsWithout(new Set([...damaged, ...inside().map(({ room }) => room)])) : soundRooms()));
   const added = new Map<BimElement, (areaMm2: number) => RoomSums>();
   /** What a damaged room or space adds once repaired, if its outline has this area: tried with a square away from everything. */
   const addsOf = (el: Room | Space, areaMm2: number): RoomSums => {
@@ -617,7 +623,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       const square = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x = 0, y = 0]) => ({ x: 1e8 + x * 10_000, y: 1e8 + y * 10_000 }));
       const whole = el.kind === "room" ? { ...el, outline: square } : readOr(() => el.bounds.kind, "none") === "outline" ? { ...el, bounds: { kind: "outline" as const, outline: square } } : undefined;
       if (!whole || (el.kind === "room" && drawn.some((space) => mayLieIn(el, space)))) return () => ({ gfaSqFt: 0, groundSqFt: 0 });
-      const tried = roomsWithout(new Set([...damaged].filter((other) => other !== el)), whole), sound = soundRooms();
+      const tried = roomsWithout(new Set([...damaged].filter((other) => other !== el)), new Map([[el.id, whole]])), sound = soundRooms();
       // A room's stored area counts whatever its outline is.
       const ownSqFt = el.kind === "room" && typeof el.areaSqM === "number" && el.areaSqM > 0 ? el.areaSqM * 10.763910416709722 : undefined;
       return (leastMm2: number): RoomSums => ({ gfaSqFt: tried.gfaSqFt > sound.gfaSqFt ? ownSqFt ?? leastMm2 / SQMM_PER_SQFT : 0, groundSqFt: tried.groundSqFt > sound.groundSqFt ? ownSqFt ?? leastMm2 / SQMM_PER_SQFT : 0 });
@@ -634,7 +640,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   /** What the rooms and spaces give when no slab is a floor: those that are whole, and the least that the damaged ones add. */
   const roomsSqFt = (sum: keyof RoomSums, roomSqFt: number): number => {
     const addedSqFt = Math.max(roomSqFt, damagedRooms.reduce((all, { el, leastMm2: areaMm2 }) => all + addsOf(el, areaMm2)[sum], 0));
-    return Math.max(soundRooms()[sum], addedSqFt > 0 ? roomsApart()[sum] + addedSqFt - LOWER : 0);
+    return Math.max(leastRooms()[sum], addedSqFt > 0 ? roomsApart()[sum] + addedSqFt - LOWER : 0);
   };
   /** A slab's area as a pad, and as a floor: a tiny one isn't counted then. */
   const areasOf = (slab: Slab): { readonly pad: number; readonly floor: number } => { const pad = measuredAreaSqFt(slab.outline) ?? 0; return { pad, floor: pad > MIN_FLOOR_SQFT ? pad : 0 }; };
