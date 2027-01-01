@@ -8,6 +8,7 @@ import { asElementId, computeAnalysisInputFingerprint } from "@permitzip/bim-ker
 import { ROOM_EXCHANGE_CELL_LIMIT, roomExchangeGrid } from "../../packages/bim-pack-thermal/src/airflow/room-exchange-grid.ts";
 import { roomMesh } from "../../packages/bim-pack-mechanical/src/airflow/room-mesh.ts";
 import { extractRoomShell } from "../../packages/bim-pack-mechanical/src/airflow/room-shell.ts";
+import { outdoorSensitivity, reviewOutdoorAir } from "./outdoor-air.mjs";
 import { checkLiveCase } from "./live-hvac.mjs";
 import { occupiedRadiation, reviewRadiation } from "./occupied-radiation.mjs";
 import { occupiedPoints } from "./occupied-sampling.mjs";
@@ -25,7 +26,7 @@ export const roomRequest = z.strictObject({
   status:z.literal("review"), revision:z.int().nonnegative(), originM:triple, dimensionsM:triple,
   counts:triple, cells:z.int().positive().max(ROOM_EXCHANGE_CELL_LIMIT), review:z.array(z.string().max(512)).max(12),
   spec:z.strictObject({withTerminals:z.boolean().optional(),withRadiation:z.boolean().optional(),withLiveJets:z.boolean().optional(),
-    spaceId:id,caseId:id,maxCellM:z.number().positive().finite(),start:z.int().min(0).max(1439),
+    withOutdoorAir:z.boolean().optional(),spaceId:id,caseId:id,maxCellM:z.number().positive().finite(),start:z.int().min(0).max(1439),
     intervals:z.int().min(1).max(48),substeps:z.int().min(1).max(1000)}),
 });
 const protocol = {
@@ -61,9 +62,11 @@ export function roomSnapshot(plan,current) {
   if ((spec.withTerminals ?? false) !== (terminals !== undefined)) throw Error("Terminal mode differs from the plan.");
   if ((spec.withLiveJets ?? false) !== Boolean(liveHVAC && jets)) throw Error("Live jet mode differs from the plan.");
   checkLiveCase(liveHVAC,terminals,jets);
+  const outdoorAir = reviewOutdoorAir(spec,liveHVAC,epJSON);
   checkTerminals(terminals,mesh,jets,model);
   const active = liveHVAC ? {terminals,liveHVAC,protocol:{...protocol,version:3,
     scope:"One sensible ideal loads system. Live nodes replace both nominal flows and supply temperature. Research only.",
+    ...(outdoorAir && {outdoorAir}),
     hvac:"Check 0.005 K, 0.00001 kg/s and 0.05 W convergence. Compare CFD and native heat within 5% or 0.1 W."
   }} : terminals === undefined ? {} : {terminals,protocol:{...protocol,version:2,
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
@@ -94,12 +97,13 @@ export function sensitivity(first,second) {
     const terminalFraction = ventilation ? Math.abs(ventilation.netJ-a.air.ventilation.netJ)/
       Math.max(0.05*b.durationS,Math.abs(ventilation.netJ)) : 0;
     if (!!a.envelope.hvac !== !!b.envelope.hvac) throw Error("HVAC configuration changed.");
-    const hvacFraction = b.envelope.hvac ? Math.max(
+    const outdoor = outdoorSensitivity(a.envelope.hvac?.outdoorAir,b.envelope.hvac?.outdoorAir);
+    const hvacFraction = b.envelope.hvac ? Math.max(outdoor.fraction,
       Math.abs(a.envelope.hvac.massFlowKgS-b.envelope.hvac.massFlowKgS)/Math.max(1e-5,b.envelope.hvac.massFlowKgS),
       Math.abs(a.envelope.hvac.sensibleW-b.envelope.hvac.sensibleW)/Math.max(0.05,Math.abs(b.envelope.hvac.sensibleW))) : 0;
     if (!Number.isFinite(hvacFraction+terminalFraction)) throw Error("Incomplete terminal comparison.");
     return {stepId:b.stepId,...(ventilation && {terminalFraction}),...(b.envelope.hvac && {hvacFraction}), faceDeltaJ, heatFraction:delta/Math.max(0.05*b.durationS,total),
-      temperatureK:Math.max(...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
+      temperatureK:Math.max(outdoor.temperatureK,...(b.envelope.hvac ? [Math.abs(a.envelope.hvac.temperatureK-b.envelope.hvac.temperatureK),
         Math.abs(a.envelope.hvac.returnK-b.envelope.hvac.returnK)] : []),Math.abs(b.air.meanK-a.air.meanK),Math.abs(b.envelope.airK-a.envelope.airK),
         ...patches.map(p => Math.abs(b.envelope.faces[p].temperatureK-a.envelope.faces[p].temperatureK)))};
   });
