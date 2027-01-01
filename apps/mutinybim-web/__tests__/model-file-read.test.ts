@@ -9,6 +9,7 @@ import type { InMemoryBranchHost, InMemoryHostSnapshot } from "@permitzip/bim-sy
 import { writeParts } from "../src/model-file-bytes";
 import { readModelFile } from "../src/model-file-read";
 import { ModelStore } from "../src/models";
+import { temporaryStore } from "./support/temporary-store";
 
 /** #2824: a model that saved could not be opened again once its file passed what one string holds. */
 const sam: Actor = { id: "sam", name: "Sam \u201cé\u201d", kind: "human" };
@@ -58,7 +59,7 @@ test("a saved file past what one string holds opens with all of its history, and
   expect((await stat(file)).size).toBeGreaterThan(constants.MAX_STRING_LENGTH);
   await expect(readFile(file, "utf8")).rejects.toThrow();
 
-  const reopened = await new ModelStore(dir).host(modelId);
+  const reopened = await temporaryStore(dir).host(modelId);
   expect(await reopened.snapshot()).toEqual(await host.snapshot());
   expect(await readInsideSavedJson(file, ["host", "main", "head"])).toEqual(await host.main.sequencer.head());
 }, 60_000);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 'use client'
 
-import { ArrowDownRight, ChevronLeft, ChevronRight, Hand, Highlighter, MoveHorizontal, PanelRight, Scan, Square, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowDownRight, ChevronLeft, ChevronRight, Cloud, Hand, Highlighter, MessageSquareText, MoveHorizontal, PanelRight, Scan, Square, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button, Input, NativeSelect } from '@permitzip/bim-ui'
 import type { PdfMarkupStyle } from '@permitzip/bim-kernel'
 import type { useDrawingZoom } from '../views-sheets/drawing-zoom'
@@ -12,12 +12,14 @@ export interface PdfNavigation {
   onPage: (page: number) => void
 }
 
+export type PdfTool = PdfMarkupStyle | 'pan'
+
 interface Props extends PdfNavigation {
   pages: number
   camera: ReturnType<typeof useDrawingZoom>
   fitWidth: () => void
-  tool: PdfMarkupStyle | 'pan'
-  choose: (tool: PdfMarkupStyle | 'pan') => void
+  tool: PdfTool
+  choose: (tool: PdfTool) => void
   editable: boolean
   canEdit: boolean
   showRail: boolean
@@ -26,11 +28,15 @@ interface Props extends PdfNavigation {
 }
 
 const tools = [
-  { type: 'pan', label: 'Pan', Icon: Hand },
-  { type: 'highlight', label: 'Highlight', Icon: Highlighter },
-  { type: 'rect', label: 'Box', Icon: Square },
-  { type: 'arrow', label: 'Arrow', Icon: ArrowDownRight },
+  { type: 'pan', label: 'Pan', key: 'H', Icon: Hand },
+  { type: 'highlight', label: 'Highlight', key: 'M', Icon: Highlighter },
+  { type: 'rect', label: 'Box', key: 'R', Icon: Square },
+  { type: 'cloud', label: 'Cloud', key: 'C', Icon: Cloud },
+  { type: 'arrow', label: 'Arrow', key: 'A', Icon: ArrowDownRight },
+  { type: 'leader', label: 'Leader', key: 'N', Icon: MessageSquareText },
 ] as const
+
+export const toolForKey = (key: string): PdfTool | undefined => tools.find(tool => tool.key === key.toUpperCase())?.type
 
 export function PdfPageTools({ page, pages, onPage, markedPages, camera, fitWidth, tool, choose, editable, canEdit, showRail, toggleRail, count }: Props) {
   function jump(input: HTMLInputElement) {
@@ -59,14 +65,14 @@ export function PdfPageTools({ page, pages, onPage, markedPages, camera, fitWidt
       <Button variant="ghost" size="icon-sm" aria-label="Zoom out" title="Zoom out (−)" onClick={camera.zoomOut} disabled={camera.zoom <= camera.limits.min}><ZoomOut /></Button>
       <Button variant="ghost" size="sm" aria-label="Actual size" title="Actual size (100%)" className="w-14 tabular-nums" onClick={camera.actualSize}>{camera.percent}%</Button>
       <Button variant="ghost" size="icon-sm" aria-label="Zoom in" title="Zoom in (+)" onClick={camera.zoomIn} disabled={camera.zoom >= camera.limits.max}><ZoomIn /></Button>
-      <Button variant="ghost" size="sm" aria-label="Fit page" title="Fit page (F)" onClick={camera.fit}><Scan /><span className="hidden @[1100px]:inline">Fit page</span></Button>
-      <Button variant="ghost" size="sm" aria-label="Fit width" title="Fit width (W)" onClick={fitWidth}><MoveHorizontal /><span className="hidden @[1100px]:inline">Fit width</span></Button>
+      <Button variant="ghost" size="sm" aria-label="Fit page" title="Fit page (F)" onClick={camera.fit}><Scan /><span className="hidden @[1200px]:inline">Fit page</span></Button>
+      <Button variant="ghost" size="sm" aria-label="Fit width" title="Fit width (W)" onClick={fitWidth}><MoveHorizontal /><span className="hidden @[1200px]:inline">Fit width</span></Button>
     </div>
     <div className="flex items-center gap-1" role="group" aria-label="PDF tools">
-      {tools.map(({ type, label, Icon }) => type !== 'pan' && !canEdit ? null :
+      {tools.map(({ type, label, key, Icon }) => type !== 'pan' && !canEdit ? null :
         <Button key={type} variant={tool === type ? 'default' : 'ghost'} size="sm" disabled={type !== 'pan' && !editable}
-          aria-label={label} title={label} aria-pressed={tool === type} onClick={() => choose(type)}>
-          <Icon /><span className="hidden @[820px]:inline">{label}</span>
+          aria-label={label} title={`${label} (${key})`} aria-pressed={tool === type} onClick={() => choose(type)}>
+          <Icon /><span className="hidden @[1060px]:inline">{label}</span>
         </Button>)}
     </div>
     <Button size="sm" variant={showRail ? 'outline' : 'ghost'} className="ml-auto" aria-expanded={showRail} onClick={toggleRail}>

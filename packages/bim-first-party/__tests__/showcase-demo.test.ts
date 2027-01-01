@@ -30,6 +30,7 @@ import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHEAR_PLATE_IDS } from "../src/seed/showcase-shear-plate-fabrication";
+import { STEEL_FRAME_IDS, STEEL_PIECE_IDS } from "../src/seed/showcase-steel-frame-fabrication";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
@@ -1167,7 +1168,7 @@ describe("createShowcaseDemoModel", () => {
     for (const axis of hallAxes) {
       expect(model.elements[`propagation-hall-axis-${axis}`]).toMatchObject({ kind: "grid", label: `H-${axis.slice(2).toUpperCase()}` });
     }
-    expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length + 8); // Warehouse axes on A-1120.
+    expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length + 8 + 5); // Warehouse axes on A-1120, and S-546's five.
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
@@ -2304,6 +2305,7 @@ describe("createShowcaseDemoModel", () => {
       "S-543",
       "S-544",
       "S-545",
+      "S-546",
       "S-601",
       "S-602",
       "S-603",
@@ -2564,13 +2566,13 @@ describe("createShowcaseDemoModel", () => {
           expect(type?.kind === "part_type" ? playInteractions(type.definition).length : 0).toBeGreaterThan(0);
         }
       } else if (sh.number === "G-442") {
-        // The built-in avatars, walking, standing, climbing and flying. Each can be worn while walking.
+        // The built-in avatars, walking, running, standing, climbing and flying. Each can be worn while walking.
         const svg = sceneToSvg(scene);
-        for (const mark of ["AVATAR-1", "AVATAR-2", "AVATAR-3", "AVATAR-4", "AVATAR-5"]) expect(svg).toContain(mark);
+        for (const mark of ["AVATAR-1", "AVATAR-2", "AVATAR-3", "AVATAR-4", "AVATAR-5", "AVATAR-6"]) expect(svg).toContain(mark);
         for (const id of ["worker", "robot", "dragon"]) {
           const part = model.elements[`showcase-avatar-${id}`];
           const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
-          expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", "crouch", "air", "climb", ...(id === "dragon" ? [] : ["use"])]);
+          expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", ...(id === "dragon" ? [] : ["run"]), "crouch", "air", "climb", ...(id === "dragon" ? [] : ["use"])]);
         }
       } else if (sh.number === "G-449") {
         // One part down and raised: its hoses follow both of its bodies.
@@ -4758,7 +4760,9 @@ describe("createShowcaseDemoModel", () => {
     const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2],
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins,
       // G-465's beam only stands over a round duct to show its clearance range; it carries nothing.
-      ROUND_CLEARANCE_BEAM];
+      ROUND_CLEARANCE_BEAM,
+      // S-546's eight short pieces show the shapes a shop drawing can be made of; they carry nothing and rest on nothing.
+      ...STEEL_PIECE_IDS];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
@@ -4798,7 +4802,7 @@ describe("createShowcaseDemoModel", () => {
     }
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(70); // E-207's one + 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one + A-1120's three warehouse columns + G-962's two + S-545's two
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(76); // E-207's one + 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one + A-1120's three warehouse columns + G-962's two + S-545's two + S-546's six
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(45); // E-207's one + 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
@@ -4816,10 +4820,10 @@ describe("createShowcaseDemoModel", () => {
     const strips = frame.beams.flatMap((b) => beamStrips(frame, b));
     expect(strips.length).toBeGreaterThanOrEqual(10);
 
-    // Campus columns bear on pads or the pile cap. The S-506, S-507, S-510, S-533, S-545, A-203, A-204 and G-962 samples and A-1120's warehouse columns have no foundation.
+    // Campus columns bear on pads or the pile cap. The S-506, S-507, S-510, S-533, S-545, S-546, A-203, A-204 and G-962 samples and A-1120's warehouse columns have no foundation.
     // S-508's TP-9 stands on a beam, which footingUnsupportedAll does not follow.
     expect(footingUnsupportedAll(model).flatMap((f) => f.elementIds).sort()).toEqual([
-      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], SHEAR_PLATE_IDS.start, SHEAR_PLATE_IDS.end, POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
+      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], SHEAR_PLATE_IDS.start, SHEAR_PLATE_IDS.end, ...STEEL_FRAME_IDS.filter((id) => id.startsWith("s546-c")), POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
       "a1120-column-b2", "a1120-column-b3", "a1120-column-b4", "a1177-column",
     ].sort());
   });

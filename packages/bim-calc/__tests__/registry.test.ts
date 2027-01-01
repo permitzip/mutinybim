@@ -327,6 +327,8 @@ describe("the catalogue", () => {
       "struct.wood_member",
       // A tie, plate or chord spliced in tension, or a joint in one ply of a built-up beam.
       "struct.wood_member_splice",
+      // Bolts through four or more members, each shear plane on its own.
+      "struct.wood_multiple_shear",
       // Sawn wood roof members, from the roof framing.
       "struct.wood_roof_member",
       "struct.wood_shear_wall",

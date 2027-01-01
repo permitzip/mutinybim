@@ -36,13 +36,34 @@ export const FIREBLOCK_MATERIALS = {
 } as const;
 export type FireblockMaterial = keyof typeof FIREBLOCK_MATERIALS;
 
+/** R302.11.1.2: unfaced glass fiber batts are at least this high, in. */
+export const GLASS_FIBER_MIN_IN = 16;
+
+/** Why a stated material does not close a place yet, or null. `depthMm` is the deepest stud space there; null where it isn't one. */
+export function materialGap(m: FireBlockingScope["material"], depthMm: number | null, say: (mm: number) => string): string | null {
+  if (m.kind === "cellulose") return m.test ? null : "cellulose closes a place only as it was tested for this use (R302.11.1 item 8), and no test is stated";
+  if (m.kind !== "batts") return null;
+  const b = m.batts;
+  if (!b) return "which batts they are, how high and thick, and what holds them in place is not stated (R302.11.1 item 7, R302.11.1.2)";
+  if (b.product !== "unfaced_glass_fiber") return null;
+  if (b.heightIn < GLASS_FIBER_MIN_IN - 1e-6) return `unfaced glass fiber batts are ${say(b.heightIn * 25.4)} high, under the ${say(GLASS_FIBER_MIN_IN * 25.4)} of R302.11.1.2`;
+  if (depthMm !== null && b.thicknessIn * 25.4 < depthMm - 1) return `unfaced glass fiber batts ${say(b.thicknessIn * 25.4)} thick don't fill a stud space ${say(depthMm)} deep (R302.11.1.2)`;
+  return null;
+}
+
 const source = z.string().trim().min(3).max(160);
 const ident = z.string().trim().min(1).max(200);
 const scope = z.strictObject({
   framing: z.array(ident).min(1).max(40),
   /** R302.11 is for buildings of combustible construction under the IRC; a two-family dwelling has cornice rules of its own. */
   dwelling: z.strictObject({ kind: z.enum(["one_family", "two_family", "townhouse"]), source }),
-  material: z.strictObject({ kind: z.enum(Object.keys(FIREBLOCK_MATERIALS) as [FireblockMaterial, ...FireblockMaterial[]]), source }),
+  material: z.strictObject({
+    kind: z.enum(Object.keys(FIREBLOCK_MATERIALS) as [FireblockMaterial, ...FireblockMaterial[]]), source,
+    /** How batts are put in. Unfaced glass fiber fills the whole stud space, at least 16 in. high (R302.11.1.2). */
+    batts: z.strictObject({ product: z.enum(["unfaced_glass_fiber", "mineral_wool", "other_approved"]), heightIn: z.number().positive().max(240), thicknessIn: z.number().positive().max(24), heldBy: z.string().trim().min(3).max(120) }).optional(),
+    /** The test that cellulose was put in by, for this use (item 8). Loose fill needs one too (R302.11.1.3). */
+    test: z.string().trim().min(3).max(160).optional(),
+  }),
   /** The local amendments to R302.11 and R302.12, as the engineer read them ("none", with the ordinance). */
   amendments: z.strictObject({ text: z.string().trim().min(2).max(200), source }).optional(),
   /** The day the set is issued for, to check a listing's last day against. */
@@ -67,7 +88,7 @@ const saved = z.strictObject({ signature: z.string().max(16), count: z.number().
 
 const SCOPE: JsonField<FireBlockingScope> = {
   key: "struct.fire_blocking_scope", max: 6000, label: "Fire blocking scope", property: "Scope", schema: scope,
-  description: "JSON: { framing: [framing set ids], dwelling: { kind: one_family | two_family | townhouse, source }, material: { kind, source }, amendments?: { text, source }, asOf?: YYYY-MM-DD }.",
+  description: "JSON: { framing: [framing set ids], dwelling: { kind: one_family | two_family | townhouse, source }, material: { kind, source, batts?: { product, heightIn, thicknessIn, heldBy }, test? }, amendments?: { text, source }, asOf?: YYYY-MM-DD }.",
 };
 const DECISIONS: JsonField<FireBlockingDecision[]> = {
   key: "struct.fire_blocking_decisions", max: 6000, label: "Fire blocking decisions", property: "Decisions", schema: z.array(decision).max(60),

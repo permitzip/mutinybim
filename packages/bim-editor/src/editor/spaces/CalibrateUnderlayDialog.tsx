@@ -5,12 +5,14 @@ import {
   calibrateReferenceRegionAxes,
   isCalibrated,
   parseDrawingScale,
+  parseLengthText,
   referenceRegionScaleText,
   solveAnisotropicScale,
   type Command,
   type DrawingUnderlay,
   type ReferenceRegion,
   type UnderlayVectorData,
+  type UnitSystem,
   type Vec2,
 } from '@permitzip/bim-kernel'
 import { parseToSI, PROFILE_US_FEET_INCHES } from '@permitzip/bim-units'
@@ -39,6 +41,8 @@ interface Props {
   readonly underlay: DrawingUnderlay | null
   /** Where the first picked point lands in the model (the plan's centre, or the model origin). */
   readonly modelAt: Vec2
+  /** The units the model is shown in: a bare number typed here is in them. */
+  readonly units: UnitSystem
   readonly submit: (command: Command, undoLabel: string) => string | null
   readonly verifiedPage?: {
     readonly value: UnderlayPageInfo
@@ -47,8 +51,18 @@ interface Props {
   }
 }
 
-/** A typed distance in feet and inches (24'-0", 24', 288") as millimetres, or why not. */
-export function distanceMm(text: string): number | string {
+/**
+ * A typed distance as millimetres, or why not. A bare number is in the model's
+ * units: feet (24'-0", 24', 288"), or millimetres in a metric model (7300,
+ * 7.3 m). A written unit always wins.
+ */
+export function distanceMm(text: string, units: UnitSystem): number | string {
+  if (units === 'metric') {
+    if (text.trim() === '') return 'Type the real distance between the two points, such as 7300 or 7.3 m.'
+    const mm = parseLengthText(text, units)
+    if (mm === null) return `"${text}" isn't a length this can read. Try 7300 or 7.3 m.`
+    return mm > 0 ? mm : 'The distance has to be more than zero.'
+  }
   if (text.trim() === '') return 'Type the real distance between the two points, such as 24\'-0".'
   try {
     const mm = parseToSI(text, 'length', PROFILE_US_FEET_INCHES) * 1000
@@ -71,6 +85,12 @@ function rectFromCorners(corners: readonly Vec2[]): { readonly min: Vec2; readon
   }
 }
 
+/** What the boxes show before anyone types, in the model's units. */
+const EXAMPLES: Record<UnitSystem, Readonly<Record<'scale' | 'points' | 'x' | 'y' | 'region', string>>> = {
+  imperial: { scale: `1/8" = 1'-0"`, points: `24'-0"`, x: `10 m or 24'-0"`, y: `10.4 m or 24'-0"`, region: `1 m or 4'-0"` },
+  metric: { scale: '1:100', points: '7300 or 7.3 m', x: '10000 or 10 m', y: '10400 or 10.4 m', region: '1000 or 1 m' },
+}
+
 function formatMmAsMeters(mm: number): string {
   const m = mm / 1000
   return `${Number(m.toFixed(4))} m`
@@ -83,7 +103,11 @@ function formatMmAsMeters(mm: number): string {
  * diagonal check), type the printed scale, or define named mixed-scale regions
  * on a calibrated pinned PDF page.
  */
-export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underlay, modelAt, submit, verifiedPage }: Props) {
+export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underlay, modelAt, units: modelUnits, submit, verifiedPage }: Props) {
+  /** The units the open dialog reads in: a bare number keeps its meaning if the model's units change while it is open. */
+  const [units, setUnits] = useState(modelUnits)
+  if (!open && units !== modelUnits) setUnits(modelUnits)
+  const examples = EXAMPLES[units]
   const { page: loaded } = useUnderlayPageFrom(useEditorHost().data.underlays, projectId, open && !verifiedPage ? underlay : null)
   const page = verifiedPage ? { state: 'ready' as const, value: verifiedPage.value } : loaded
   const pageVectors = verifiedPage?.vectors
@@ -98,7 +122,9 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
   const [diagDistance, setDiagDistance] = useState('')
   const [diagToleranceMm, setDiagToleranceMm] = useState('')
   const [pickTarget, setPickTarget] = useState<AxisPickTarget>('x')
-  const [scale, setScale] = useState(`1/8" = 1'-0"`)
+  /** The printed scale as typed; null until someone types one, so it starts in the model's units. */
+  const [typedScale, setScale] = useState<string | null>(null)
+  const scale = typedScale ?? examples.scale
   const [tab, setTab] = useState<CalibrateTab>('points')
   const [refusal, setRefusal] = useState<string | null>(null)
 
@@ -217,12 +243,12 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
     }
   }
 
-  const parsedDistance = distanceMm(distance)
+  const parsedDistance = distanceMm(distance, units)
   const pointsReason = points.length < 2 ? `Click ${points.length === 0 ? 'two points' : 'the second point'} on the drawing.` : typeof parsedDistance === 'string' ? parsedDistance : null
 
-  const parsedX = distanceMm(xDistance)
-  const parsedY = distanceMm(yDistance)
-  const parsedDiag = useDiagonal ? distanceMm(diagDistance) : null
+  const parsedX = distanceMm(xDistance, units)
+  const parsedY = distanceMm(yDistance, units)
+  const parsedDiag = useDiagonal ? distanceMm(diagDistance, units) : null
   const parsedDiagTol = useDiagonal && diagToleranceMm.trim() !== '' ? Number(diagToleranceMm) : undefined
   const [xA, xB] = xPoints
   const [yA, yB] = yPoints
@@ -263,9 +289,9 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
 
   // Named region live validation via kernel calibrateReferenceRegionAxes
   const regionRect = rectFromCorners(regionCorners)
-  const parsedRegX = distanceMm(regionDistanceX)
-  const parsedRegY = regionStretched ? distanceMm(regionDistanceY) : null
-  const parsedRegDiag = regionUseDiag ? distanceMm(regionDistanceDiag) : null
+  const parsedRegX = distanceMm(regionDistanceX, units)
+  const parsedRegY = regionStretched ? distanceMm(regionDistanceY, units) : null
+  const parsedRegDiag = regionUseDiag ? distanceMm(regionDistanceDiag, units) : null
   const parsedRegDiagTol = regionUseDiag && regionDiagTol.trim() !== '' ? Number(regionDiagTol) : undefined
   const [rxA, rxB] = regionXPoints
   const [ryA, ryB] = regionYPoints
@@ -325,7 +351,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
                         ? regionSolved
                         : null
 
-  const scaleReason = parseDrawingScale(scale) === null ? 'Write the scale as printed, such as 1/8" = 1\'-0" or 1:100.' : null
+  const scaleReason = parseDrawingScale(scale) !== null ? null : units === 'metric' ? 'Write the scale as printed, such as 1:100.' : 'Write the scale as printed, such as 1/8" = 1\'-0" or 1:100.'
   const reason = underlay.locked
     ? `${underlay.source.name} is locked. Unlock it in the Spaces panel to change its scale.`
     : tab === 'points'
@@ -454,7 +480,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
             )}
             <Field data-invalid={points.length >= 2 && typeof parsedDistance === 'string' && distance !== ''}>
               <FieldLabel htmlFor="calibrate-distance">Real distance between the two points</FieldLabel>
-              <Input id="calibrate-distance" placeholder={`24'-0"`} value={distance} onChange={(e) => setDistance(e.target.value)} className="w-40" data-testid="calibrate-distance" />
+              <Input id="calibrate-distance" placeholder={examples.points} value={distance} onChange={(e) => setDistance(e.target.value)} className="w-40" data-testid="calibrate-distance" />
               <FieldDescription>{points.length < 2 ? `${points.length} of 2 points picked. Both ends of a dimension string work best.` : 'Click again to start over.'}</FieldDescription>
               {points.length >= 2 && distance !== '' && typeof parsedDistance === 'string' ? <FieldError>{parsedDistance}</FieldError> : null}
             </Field>
@@ -526,12 +552,12 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field data-invalid={xPoints.length >= 2 && typeof parsedX === 'string' && xDistance !== ''}>
                 <FieldLabel htmlFor="calibrate-distance-x">Horizontal (X) real distance</FieldLabel>
-                <Input id="calibrate-distance-x" placeholder="10 m or 24'-0&quot;" value={xDistance} onChange={(e) => setXDistance(e.target.value)} data-testid="calibrate-distance-x" />
+                <Input id="calibrate-distance-x" placeholder={examples.x} value={xDistance} onChange={(e) => setXDistance(e.target.value)} data-testid="calibrate-distance-x" />
                 {xPoints.length >= 2 && xDistance !== '' && typeof parsedX === 'string' ? <FieldError>{parsedX}</FieldError> : null}
               </Field>
               <Field data-invalid={yPoints.length >= 2 && typeof parsedY === 'string' && yDistance !== ''}>
                 <FieldLabel htmlFor="calibrate-distance-y">Vertical (Y) real distance</FieldLabel>
-                <Input id="calibrate-distance-y" placeholder="10.4 m or 24'-0&quot;" value={yDistance} onChange={(e) => setYDistance(e.target.value)} data-testid="calibrate-distance-y" />
+                <Input id="calibrate-distance-y" placeholder={examples.y} value={yDistance} onChange={(e) => setYDistance(e.target.value)} data-testid="calibrate-distance-y" />
                 {yPoints.length >= 2 && yDistance !== '' && typeof parsedY === 'string' ? <FieldError>{parsedY}</FieldError> : null}
               </Field>
             </div>
@@ -673,7 +699,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
               </Field>
               <Field data-invalid={regionXPoints.length >= 2 && typeof parsedRegX === 'string' && regionDistanceX !== ''}>
                 <FieldLabel htmlFor="dialog-region-distance-x">Known distance inside region (X)</FieldLabel>
-                <Input id="dialog-region-distance-x" placeholder="1 m or 4'-0&quot;" value={regionDistanceX} onChange={(e) => setRegionDistanceX(e.target.value)} data-testid="dialog-region-distance-x" />
+                <Input id="dialog-region-distance-x" placeholder={examples.region} value={regionDistanceX} onChange={(e) => setRegionDistanceX(e.target.value)} data-testid="dialog-region-distance-x" />
                 {regionXPoints.length >= 2 && regionDistanceX !== '' && typeof parsedRegX === 'string' ? <FieldError>{parsedRegX}</FieldError> : null}
               </Field>
             </div>

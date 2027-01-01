@@ -193,28 +193,37 @@ it.each([
   ["set off after standing", (s: number) => Math.max(0, s - 2) * 1.4, false],
   ["crouched", () => 0, true],
 ] as const)("someone who %s out of sight is posed so in the first frame that shows them", (_, walked, crouches) => {
+  const LAST = 240, STRIDE = 80;
+  /** Where each piece of them is from where they are, in the first frame that shows them and those of a stride after it. */
   const drawn = (watched: boolean) => {
     const eye = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
     const pose: WalkPose = { x: 0, y: 0, z: 6, yaw: Math.PI / 2, pitch: 0, eyeHeight: 1.65 };
     const them = avatar({ id: "ben", name: "Ben", pose }, 0);
+    const frames: THREE.Vector3[][] = [];
     // Until its last frame the camera faces them, or the other way.
     if (watched) eye.rotation.y = Math.PI;
     eye.updateMatrixWorld();
-    for (let i = 1; i <= 240; i++) {
+    for (let i = 1; i <= LAST + STRIDE; i++) {
       // The viewer turns the camera and steps the others before it draws, so nothing has read where it points.
-      if (i === 240) eye.rotation.y = Math.PI;
+      if (i === LAST) eye.rotation.y = Math.PI;
       them.target = { ...pose, x: -walked(i / 60), ...(crouches && i > 120 ? { stance: "crouch" as const, eyeHeight: 1.15 } : {}) };
       them.step(1 / 60, eye);
+      if (i < LAST) continue;
+      them.root.updateMatrixWorld(true);
+      const at: THREE.Vector3[] = [];
+      them.root.traverse((part) => { if (part instanceof THREE.Bone) at.push(part.getWorldPosition(new THREE.Vector3()).sub(them.root.position)); });
+      frames.push(at);
     }
-    them.root.updateMatrixWorld(true);
-    const at: THREE.Vector3[] = [];
-    them.root.traverse((part) => { if (part instanceof THREE.Mesh) at.push(part.getWorldPosition(new THREE.Vector3())); });
     them.dispose();
-    return at;
+    return frames;
   };
-  const [seen, watched] = [drawn(false), drawn(true)];
+  const [[seen = []], watched] = [drawn(false), drawn(true)];
+  const off = (at: readonly THREE.Vector3[]) => Math.max(...seen.map((piece, i) => piece.distanceTo(at[i] ?? new THREE.Vector3(Infinity))));
   expect(seen.length).toBeGreaterThan(10);
-  expect(Math.max(...seen.map((at, i) => at.distanceTo(watched[i] ?? new THREE.Vector3(Infinity))))).toBeLessThan(0.01);
+  // Someone going along is somewhere in their stride: nobody saw which foot they set off with.
+  const goes = walked(4) > walked(3);
+  if (goes) expect(Math.min(...watched.map(off))).toBeLessThan(0.03);
+  else expect(off(watched[0] ?? [])).toBeLessThan(0.01);
 });
 
 /** One walker with real play state: a button that springs back, the gate its signal works, and a panel with two switches. */
