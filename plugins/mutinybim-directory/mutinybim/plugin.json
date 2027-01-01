@@ -23,7 +23,7 @@
       "interface": {
         "displayName": "MutinyBIM",
         "shortDescription": "Design and document buildings",
-        "longDescription": "Work with your team in a shared building model. Start from construction drawings, coordinate building systems and check the resulting sheets. Use manufacturer data to model equipment and service access, document code requirements and trace design decisions. MutinyBIM uses its open-source scripting kit to preview changes for your review. After approval, check the saved revision and drawings. File handling, simulations and exports depend on the connected host. You need a MutinyBIM account and project access.",
+        "longDescription": "Work with your team in a shared building model. Start from construction drawings, coordinate building systems and check the resulting sheets. Use manufacturer data to model equipment and service access, document code requirements and trace design decisions. MutinyBIM uses its open-source scripting kit to preview changes for your review. After approval, check the saved revision and drawings. File handling, simulations and exports depend on the connected host. You need a MutinyBIM account and project access. Contributors can use Kernel Lens and Feature QC to review the open-source software. Local development checks require a checkout and development tools.",
         "developerName": "PermitZIP",
         "category": "Productivity",
         "websiteURL": "https://mutinybim.com/",
@@ -99,7 +99,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Initial ChatGPT package for the existing MutinyBIM server. One skill covers drawing sets, manufacturer data, engineering, coordination, code studies and verified revisions."
+        "release_notes": "Hosted MutinyBIM workflows for construction drawings, product data, engineering and design decisions. Includes Kernel Lens and Feature QC for software contributors."
       }
     }
   }

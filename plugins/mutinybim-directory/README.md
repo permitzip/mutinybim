@@ -16,15 +16,22 @@ For lighting, try “Which fixtures still need matching IES files?” For coordi
 
 ## What ships
 
-- [One skill](mutinybim/skills/mutinybim/SKILL.md) covers project selection, design, calculations, drawing review, approval and verification. It looks up current examples through the connected server.
+- [The model workflow](mutinybim/skills/mutinybim/SKILL.md) covers project selection, design, calculations, drawing review, approval and verification. It looks up current examples through the connected server.
+- [Kernel Lens](../../.agents/skills/kernel-lens/SKILL.md) and [Feature QC](../../.agents/skills/feature-qc/SKILL.md) guide software contributions. The model workflow starts an investigation whenever it notices a potential defect. It requests a synthetic regression and a ready-for-review PR when authorized. Delegation, checkout access and GitHub writes depend on the host.
 - [One generated connection](build.mjs) uses the [existing hosted endpoint](../../packages/bim-plugin/mcp.json) and adds ChatGPT's required OAuth settings. The server continues to control permissions, script execution and writes.
 - [The listing](mutinybim/plugin.json) includes prompts, review cases and release details. The icon comes from [the UI package](../../packages/bim-ui/assets/mutiny-icon-512.png).
 
 Keep the [generated cross-client plugin](../../packages/bim-plugin/) and [contributor review plugin](../mutinybim-review/) separate. This directory adds no tools. Keep the skill aligned with the [core workflow](../../packages/bim-plugin/skills/mutinybim/SKILL.md) when the server changes.
 
+## Releasing a change through a pull request
+
+1. Edit the listing or model skill here. For contributor guidance, edit the original Markdown under `.agents/skills/kernel-lens` or `.agents/skills/feature-qc`. CI includes their reference documents and links to scripts in the repo. Keep the archive test in sync when adding or removing a reference.
+2. Open a PR and inspect the **MutinyBIM for ChatGPT** check. Its artifact is a test build. CI takes the major and minor version from the manifest and uses the workflow run number for the patch. A rerun keeps its version.
+3. After merging, use the new main artifact for a private upgrade or a directory submission. Never commit the ZIP. A merge does not update installed accounts or the public listing automatically.
+
 ## Build and test
 
-The [ChatGPT workflow](../../.github/workflows/chatgpt-plugin.yml) tests and builds changes to the directory plugin, core plugin, icon or workflow on pull requests and pushes to main. You can also start it manually. For a release, download the **MutinyBIM-ChatGPT** ZIP from the successful main run in Actions. Upload that file directly in the [OpenAI dashboard](https://platform.openai.com/plugins). Publication stays manual.
+The [ChatGPT workflow](../../.github/workflows/chatgpt-plugin.yml) tests and builds changes to the directory plugin, core plugin, contributor skills, icon or workflow on pull requests and pushes to main. You can also start it manually. For a release, download the **MutinyBIM-ChatGPT** ZIP from the successful main run in Actions. Upload that file directly in the [OpenAI dashboard](https://platform.openai.com/plugins). Publication stays manual.
 
 To reproduce it after `npm ci`, run these commands from the repository root with Node 22, `zip` and `unzip` installed.
 
@@ -33,7 +40,7 @@ node --import tsx --test plugins/mutinybim-directory/build.test.mjs
 node --import tsx plugins/mutinybim-directory/build.mjs
 ```
 
-The build writes a versioned archive in `plugins/mutinybim-directory/dist/`. It validates the portable server configuration, adds the [required ChatGPT OAuth extension](https://developers.openai.com/plugins/deploy/submission#configure-authentication-for-submission) and packages exactly the listing, connection, icon and skill. Check OAuth changes against the [host metadata](https://app.mutinybim.com/.well-known/oauth-authorization-server).
+The build writes a versioned archive in `plugins/mutinybim-directory/dist/`. It validates the portable server configuration, adds the [required ChatGPT OAuth extension](https://developers.openai.com/plugins/deploy/submission#configure-authentication-for-submission) and packages exactly the listing, connection, icon and three skills. Set `PLUGIN_BUILD_NUMBER` to the workflow run number to reproduce a CI version. Check OAuth changes against the [host metadata](https://app.mutinybim.com/.well-known/oauth-authorization-server).
 
 ## Workflow checks
 

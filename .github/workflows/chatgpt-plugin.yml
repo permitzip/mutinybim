@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'plugins/mutinybim-directory/**'
+      - '.agents/skills/kernel-lens/**'
+      - '.agents/skills/feature-qc/**'
       - 'packages/bim-plugin/**'
       - 'packages/bim-ui/assets/mutiny-icon-512.png'
       - '.github/workflows/chatgpt-plugin.yml'
@@ -11,6 +13,8 @@ on:
     branches: [main]
     paths:
       - 'plugins/mutinybim-directory/**'
+      - '.agents/skills/kernel-lens/**'
+      - '.agents/skills/feature-qc/**'
       - 'packages/bim-plugin/**'
       - 'packages/bim-ui/assets/mutiny-icon-512.png'
       - '.github/workflows/chatgpt-plugin.yml'
@@ -23,6 +27,8 @@ jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PLUGIN_BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
         with:
