@@ -19,6 +19,7 @@ import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-mo
 import { TAG_AUDIT } from "../src/seed/showcase-tag-audit";
 import { CAD_REVISION_PAIR_SHOWCASE_SHEET, showcaseCadRevisionPairRows } from "../src/seed/showcase-cad-revision-pair";
 import { SET_PROOF } from "../src/seed/showcase-set-proof";
+import { SCHEDULE_REVIEW } from "../src/seed/showcase-schedule-review";
 import { LINKED_ADVICE_SHOWCASE_SHEET, LINKED_ADVICE_SHOWCASE_TABLE, showcaseLinkedAdviceRows } from "../src/seed/showcase-linked-properties-advice";
 import { IFC_CHOSEN_SHOWCASE_PLAN, IFC_CHOSEN_SHOWCASE_SHEET, IFC_CHOSEN_SHOWCASE_TABLE, showcaseIfcChosenRows } from "../src/seed/showcase-ifc-chosen";
 import { STEEL_DECKS } from "../src/seed/showcase-steel-decks";
@@ -274,6 +275,15 @@ describe("createShowcaseDemoModel", () => {
       expect(sheetProof(sheet, SET_PROOF.sheetId, options).findings).toEqual([]);
       const set = setProof(sheet, { sheetIds: [SET_PROOF.sheetId], projectName: "Showcase" });
       expect(set.findings.map((f) => [f.kind, f.ids[0]])).toEqual([["callout_unresolved", "co-g036-stair"], ["callout_unresolved", "co-g036-removed"]]);
+    }
+  });
+
+  it("prints the G-038 schedule review within ANSI B in both unit systems", () => {
+    for (const sheet of [model, showcaseInUnits(model, "metric")]) {
+      const options = { projectName: "Showcase" };
+      const svg = sceneToSvg(buildSheetSceneFor(sheet, SCHEDULE_REVIEW.sheetId, options));
+      for (const text of ["10 OF 11 CHECKED CELLS AGREE", ">NOT ITS TYPE'S<", ">NOT PRINTED<", ">NOTHING STORED<", ">1.5-HOUR<", ">45-MINUTE<"]) expect(svg).toContain(text);
+      expect(sheetProof(sheet, SCHEDULE_REVIEW.sheetId, options).findings).toEqual([]);
     }
   });
 
@@ -1859,6 +1869,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1177",
       "A-1181",
       "A-1185",
+      "A-1190",
       "A-1260",
       "A-1263",
       "A-151",
@@ -1974,6 +1985,7 @@ describe("createShowcaseDemoModel", () => {
       "G-034",
       "G-035",
       "G-036",
+      "G-038",
       "G-057",
       "G-058",
       "G-059",
@@ -2226,6 +2238,7 @@ describe("createShowcaseDemoModel", () => {
       "P-156",
       "P-157",
       "P-158",
+      "P-159",
       "P-160",
       "P-161",
       "P-162",
@@ -3083,6 +3096,16 @@ describe("createShowcaseDemoModel", () => {
         // Six pieces of furniture and the live list, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("The list has 4 of C-1"));
+      } else if (sh.number === "A-1190") {
+        // The same marks on both plans, but the window's prints on the first only and the doors' step down on the second.
+        const at = (mark: string) => scene.primitives.flatMap((p) => (p.kind === "text" && p.text === mark ? [p.at.y] : [])).sort((x, y) => x - y);
+        const [one, two, three] = ["STORE-101", "STORE-102", "STORE-103"].map(at);
+        expect([one, two, three].map((ys) => ys?.length)).toEqual([2, 2, 2]);
+        expect(two?.[0]).toBeCloseTo(one?.[0] ?? 0, 6);
+        expect((two?.[1] ?? 0) - (one?.[1] ?? 0)).toBeCloseTo(4, 6);
+        expect((three?.[1] ?? 0) - (one?.[1] ?? 0)).toBeCloseTo(8, 6);
+        expect(at("WINDOW-A")).toHaveLength(1);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1191") {
         const printed = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         const count = (word: string) => printed.filter((t) => t === word).length;
@@ -3135,6 +3158,9 @@ describe("createShowcaseDemoModel", () => {
         // Three printed tables: unit types checked against IECC 2021 C403, the open items, and the values for COMcheck.
         expect(scene.primitives.length).toBeGreaterThan(200);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC VALUES TO TYPE INTO COMCHECK");
+      } else if (sh.number === SCHEDULE_REVIEW.number) {
+        // A four-row schedule, its review and a note, no plans.
+        expect(scene.primitives.length).toBeGreaterThan(70);
       } else if (sh.number === "M-306") {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -3274,6 +3300,7 @@ describe("createShowcaseDemoModel", () => {
         // One small section and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p161-equipment-connectors")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+        expect(sheetProof(showcaseInUnits(model, "metric"), sh.id).findings).toEqual([]);
       } else if (sh.number === "P-163") {
         // Two tanks, their drains and a note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p163-drain-direction")).toBe(true);
@@ -3295,6 +3322,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-158") {
         // One small plan and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p158-horizontal-branches")).toBe(true);
+      } else if (sh.number === "P-159") {
+        // One small section and its note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p159-stack-tie-ins")).toBe(true);
       } else if (sh.number === "P-157") {
         // Two plans of one room and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p157-hide-categories")).toBe(true);

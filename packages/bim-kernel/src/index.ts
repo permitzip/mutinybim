@@ -111,6 +111,7 @@ export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
 export * from "./documents/anonymised-facts";
 export * from "./documents/change-summary";
+export * from "./documents/location-density";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
@@ -137,6 +138,7 @@ export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colo
 export * from "./drawing/sheet-proof";
 export * from "./drawing/tag-audit";
 export * from "./drawing/set-proof";
+export * from "./drawing/schedule-review";
 export * from "./drawing/printed-items";
 export * from "./drawing/print-hash";
 export { STANDARD_SHEET_CAP_RATIO, sheetTextFamily, usesCourier } from "./drawing/printed-text";
