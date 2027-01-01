@@ -131,6 +131,29 @@ describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
     // The 16 in. is for unfaced glass fiber alone.
     expect((await state({ kind: "batts", batts: { ...batts, product: "mineral_wool", heightIn: 12 } })).status).toEqual(["blocked"]);
   });
+  it("rejects 5.48 in. of glass fiber in a 5.50 in. stud space", async () => {
+    const short = await state({ kind: "batts", batts: { ...batts, thicknessIn: 5.48 } });
+    expect(short.status).toEqual(["input"]);
+    expect(short.why).toEqual([expect.stringMatching(/^2 places are not closed .*don't fill a stud space/)]);
+  });
+  it("uses the dressed 2x8 depth even when the rounded stud faces are 184.2 mm apart", async () => {
+    let frame = "";
+    const m = await run(house, (ctx) => {
+      const wall = building.wall(ctx, { level: ids.l1!, from: at(0, 24), to: at(16, 24), thickness: inch(7.25), height: inch(108) });
+      frame = structural.frameWall(ctx, { wall, studSize: "2x8", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing" });
+      building.ceiling(ctx, { level: ids.l1!, outline: [at(0, 24), at(16, 24), at(16, 32), at(0, 32)], height: inch(84) });
+    });
+    const framing = [frame];
+    const places = read(await restate(m, { framing })).places.filter((p) => p.kind === "dropped_ceiling");
+    expect(places).toHaveLength(1);
+    const decisions = [{ at: places[0]!.key, do: "block" as const, source: "detail 6/A-501" }];
+    const check = async (thicknessIn: number) => {
+      const material = { kind: "batts" as const, source: "test specification", batts: { ...batts, thicknessIn } };
+      return read(await restate(m, { framing, decisions, material })).places.find((p) => p.key === places[0]!.key)!.status;
+    };
+    expect(await check(7.25)).toBe("blocked");
+    expect(await check(7.249)).toBe("input");
+  });
   it("checks the full stud depth at both ceilings even when they share a single block", async () => {
     const m = await run(house, (ctx) => {
       for (const height of [84, 85]) {
@@ -145,6 +168,7 @@ describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
       return read(await restate(m, { decisions, material })).places.filter(p => p.kind === "dropped_ceiling").map(p => p.status);
     };
     expect(await check(3.5)).toEqual(Array(4).fill("input"));
+    expect(await check(5.48)).toEqual(Array(4).fill("input"));
     expect(await check(5.5)).toEqual(Array(4).fill("blocked"));
   });
   it("takes cellulose only with the test it was put in by", async () => {

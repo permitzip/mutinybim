@@ -276,6 +276,10 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
         const stud = w.read.members.find((m) => m.key === b.key.split(">")[0]);
         blocks.push({ id: derivedId(`${el.id}~${key}`), key, place, wallId: w.read.wallId ?? "", size: stud?.size ?? "2x", lengthMm: b.u1 - b.u0, outline: [world(f, b.u0, b.v0), world(f, b.u1, b.v0), world(f, b.u1, b.v1), world(f, b.u0, b.v1)], z0: base + z0, z1: base + z0 + LUMBER_MM });
       }
+      // Each stud face is rounded to 0.1 mm. Use the exact dressed depth for a
+      // full-width space so that rounding neither admits short batts nor rejects a fit.
+      const dressed = w.read.settings.settings.studSize?.depthMm;
+      if (depth !== null && dressed !== undefined && Math.abs(depth - dressed) <= 0.1 + 1e-6) depth = dressed;
       return { spaces: bays.length, depth };
     };
 
