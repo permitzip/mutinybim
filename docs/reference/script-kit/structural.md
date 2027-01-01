@@ -2906,7 +2906,7 @@ export default defineScript({
 
 ## structural.designRafterTies
 
-Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.
+Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. The collar tie pulls at its own height, read from the framing. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.
 
 ```ts
 designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo
@@ -23749,13 +23749,13 @@ export default defineScript({
 
 ## structural.checkWoodEngineering
 
-Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
+Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.
 
 ```ts
 checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo
 ```
 
-Topics: structural, wood, hole, notch, net section, joist, strength, bolt group, eccentric, off centre, fastener group, Hankinson, across the grain, truss, truss analysis, reactions, plates, NDS, ASD, LRFD, struct.wood_cut_section, struct.wood_fastener_group, struct.wood_truss_analysis, residential
+Topics: structural, wood, hole, notch, net section, joist, strength, bolt group, eccentric, off centre, fastener group, splice, lap, built-up beam, ply joint, Hankinson, across the grain, truss, truss analysis, reactions, plates, NDS, ASD, LRFD, struct.wood_cut_section, struct.wood_fastener_group, struct.wood_member_splice, struct.wood_truss_analysis, residential
 
 <details><summary>Example script</summary>
 
@@ -23769,7 +23769,8 @@ Topics: structural, wood, hole, notch, net section, joist, strength, bolt group,
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -23849,6 +23850,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -23942,7 +23955,8 @@ Topics: structural, wood, engineering check, hole, notch, fastener group, truss 
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24022,6 +24036,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24115,7 +24141,8 @@ Topics: structural, wood, truss, fabrication, cut list, plate schedule, bracing 
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24195,6 +24222,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24288,7 +24327,8 @@ Topics: structural, wood, engineering check, stale, reactions, struct.wood_engin
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24368,6 +24408,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24461,7 +24513,8 @@ Topics: structural, wood, engineering check, list, struct.wood_engineering
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24541,6 +24594,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24634,7 +24699,8 @@ Topics: structural, wood, truss, reactions, load path, gravity, uplift, struct.w
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24714,6 +24780,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -24807,7 +24885,8 @@ Topics: structural, wood, rafter, rafter tie, collar tie, hip, valley, ridge boa
  *    joist at the drain is checked on what is left of it, and saved. Then a
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
- * 3. Four bolts loaded beside their centre: the force on the worst one.
+ * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
+ *    lap of two ceiling joists that hold the rafters' push.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -24887,6 +24966,18 @@ export default defineScript({
       },
     });
     ctx.report("3. Bolts loaded beside their centre", say(bolts));
+    // Two ceiling joists lap over the middle wall and hold the rafters' push as one tie.
+    const nailed = { material: "sawn_or_glulam", thickness_in: 1.5, specific_gravity: 0.5, property_source: SAMPLE };
+    const lap = structural.woodEngineering(ctx, {
+      kind: "member_splice", name: "Ceiling joist lap", revision: "A", level: l1,
+      input: {
+        kind: "lap_tension", fastener: { type: "nail", diameter_in: 0.148, length_in: 3, bending_yield_psi: 90_000, source: SAMPLE }, main: nailed, side: nailed,
+        shear: "single", installation: "face", splitting_prevented: true, service: "dry",
+        fasteners: [0, 3, 6].flatMap((x_in) => [{ x_in, y_in: -1.5 }, { x_in, y_in: 1.5 }]),
+        load_duration_factor: 1.15, load_source: SAMPLE, lap_tension: { tension_lb: 600, piece: { capacity_lb: 3000, source: SAMPLE } },
+      },
+    });
+    ctx.report("3. A lap in tension", say(lap));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({

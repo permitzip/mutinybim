@@ -160,7 +160,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Occupant density tables | 1 |
 | Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
-| Pack reads | 17 |
+| Pack reads | 18 |
 | Parameter sets | 7 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
@@ -246,7 +246,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
 | Calculation sheets | 49 |
-| Calculations | 65 |
+| Calculations | 66 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |

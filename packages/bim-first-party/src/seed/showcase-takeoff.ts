@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ASSET_INTAKE } from "./showcase-asset-intake";
+import { OPENINGS_AT_ENDS } from "./showcase-openings-at-ends";
 import { NOZZLE_SIZE_GROUP } from "./showcase-nozzle-size";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
@@ -242,6 +243,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   GATE_COMPARE_GROUP,
   RUN_PARTS_GROUP,
   "group-g057-hall",
+  OPENINGS_AT_ENDS.groupId,
   NOZZLE_SIZE_GROUP,
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);

@@ -125,6 +125,21 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
       "To share a personal model, supply both organization and grant. To choose a company owner, set ownership to company."),
   z.strictObject({ action: z.literal("share"), ...organizationShare }),
   z.strictObject({ action: z.literal("companyStatus") }),
+  z.strictObject({ action: z.literal("recoveryStatus") }),
+  z.strictObject({
+    action: z.literal("requestRecovery"),
+    organization: z.uuid(),
+    ownerId: modelAccessIdSchema,
+    // Zod counts code points. Use string.length for the editor’s UTF-16 upper bound.
+    reason: z.string().regex(/^[^\p{Cc}\u2028\u2029]*$/u, "Use a single line without control characters.")
+      .trim().min(10).refine(text => text.length <= 500, "Keep the reason within the 500-character input limit."),
+  }),
+  z.strictObject({
+    action: z.literal("decideRecovery"),
+    organization: z.uuid(),
+    requestId: z.uuid(),
+    decision: z.enum(["approve", "decline", "cancel"]),
+  }),
   z.strictObject({ action: z.literal("adoptCompany"), organization: z.uuid() }),
   z.strictObject({ action: z.literal("offerCompany"), organization: z.uuid(), grantId: modelAccessIdSchema, active: z.boolean() }),
   z.strictObject({ action: z.literal("companyShare"), ...organizationShare }),

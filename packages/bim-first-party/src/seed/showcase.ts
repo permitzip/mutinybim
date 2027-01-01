@@ -300,6 +300,7 @@ import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseAreaGround, showcaseAreaGroundNote } from "./showcase-area-ground";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmergencySourceSheet } from "./showcase-emergency-source-ports";
+import { showcaseOpeningsAtEnds, showcaseOpeningsAtEndsSheet } from "./showcase-openings-at-ends";
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
 import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
@@ -5142,7 +5143,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, use companyStatus to check ownership before moving a personal model to a company. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. In model-access, check companyStatus for voluntary transfers. Use recoveryStatus for older models shared for editing at creation. A second owner must approve recovery within seven days. For a shared survey, request a fork. After owner approval, make a copy and preview the same choices with its r0 snapshot." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -9676,6 +9677,9 @@ function buildShowcase(modelId: string): ModelState {
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));
+  // A-1195: openings whose jambs lie on their wall's ends (#485).
+  m = runCmds(m, showcaseOpeningsAtEnds());
+  m = runCmds(m, showcaseOpeningsAtEndsSheet(m));
   // P-148: where the fixtures' supply and drainage units come from (#259).
   m = runCmds(m, showcaseFixtureUnitSources(m));
   // C-143: two flat planting beds against a sloping bank (#256).

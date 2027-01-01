@@ -220,7 +220,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.designRafterTies",
-    summary: "Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.",
+    summary: "Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. The collar tie pulls at its own height, read from the framing. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.",
     topics: ["structural", "wood", "roof framing", "rafter tie", "ceiling joist", "collar tie", "thrust", "ridge board", "uplift", "heel joint", "design", "check", "struct.rafter_ties"],
     signature: "designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo",
     example: kitExampleSource("residential-cross-gable-roof"),
@@ -1105,8 +1105,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodEngineering",
-    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
-    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "residential"],
+    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
+    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "splice", "lap", "built-up beam", "ply joint", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_member_splice", "struct.wood_truss_analysis", "residential"],
     signature: "checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo",
     example: kitExampleSource("wood-engineering-checks"),
   },
@@ -1424,18 +1424,26 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("interzone-exchange"),
   },
   {
+    name: "thermal.proposeRoomStudy",
+    summary: "Propose an in-app CFD run for one saved BIM room. Choose start and intervals for 1–48 consecutive minutes. Request withTurbulence, withHumidity or withSolar for detailed HVAC. Review zone humidity, glazing assumptions and estimated turbulence separately from spatial temperature and velocity. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy.",
+    topics: ["turbulent room airflow", "RANS CFD", "longer CFD simulation", "room study duration", "CFD humidity", "room dew point", "solar heat gain CFD", "solar room study", "midday airflow", "48 minute CFD", "run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results", "fine mesh CFD", "room solver checks", "CFD qualification", "CFD convergence", "review mesh sensitivity", "check CFD stability"],
+    searchPhrases: ["turbulent room airflow", "RANS CFD", "longer CFD simulation", "room study duration", "CFD humidity", "room dew point", "solar heat gain CFD", "solar room study", "midday airflow", "48 minute CFD", "run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results", "fine mesh CFD", "room solver checks", "CFD qualification", "CFD convergence", "review mesh sensitivity", "check CFD stability"],
+    signature: "proposeRoomStudy(ctx: ScriptContext, spec: RoomStudySpec): RoomStudyProposal",
+    example: kitExampleSource("room-study"),
+  },
+  {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "dynamic openings", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Combine withOpenings and withAirLoops under model HVAC for simultaneous doors, windows and native VAV operation. The operator reviews travel, pressure and free area on the shared clock. For angled or obstructed rooms, check both jambs, the clear width along each wall and the connected air volume. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withAirLoops with model HVAC for live air handlers and VAV reheat. Multi-terminal systems with equipment links and VAV paths select this automatically. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. After operator release, open Room CFD in 3D for the temperature cloud on transparent geometry. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "adaptive time step", "adaptive CFD", "Courant number", "CFL limit", "OpenFOAM timestep", "solver stability", "automatic substeps", "BIM HVAC extraction", "model driven HVAC", "automatic HVAC simulation", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "3D CFD", "CFD in the model", "3D airflow overlay", "room CFD in 3D", "3D CFD results", "show solved velocity", "view room field", "temperature arrows", "temperature cloud", "temperature distribution", "transparent room CFD", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "animate doors", "animate windows", "opening motion", "window travel", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD", "mixed mode CFD", "VAV with open windows", "door and window airflow", "simultaneous openings", "air handler and windows", "operable doors HVAC", "natural and mechanical ventilation", "window pressure schedule", "VAV opening loads", "mixed ventilation study", "angled window airflow", "diagonal wall openings", "irregular room ventilation", "door across a recess", "fitted opening study", "VAV in angled room", "diagonal window CFD", "window in sloping plan", "obstructed room airflow", "polygonal room with doors"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "adaptive time step", "adaptive CFD", "Courant number", "CFL limit", "OpenFOAM timestep", "solver stability", "automatic substeps", "BIM HVAC extraction", "model driven HVAC", "automatic HVAC simulation", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "3D CFD", "CFD in the model", "3D airflow overlay", "room CFD in 3D", "3D CFD results", "show solved velocity", "view room field", "temperature arrows", "temperature cloud", "temperature distribution", "transparent room CFD", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "animate doors", "animate windows", "opening motion", "window travel", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD", "mixed mode CFD", "VAV with open windows", "door and window airflow", "simultaneous openings", "air handler and windows", "operable doors HVAC", "natural and mechanical ventilation", "window pressure schedule", "VAV opening loads", "mixed ventilation study", "angled window airflow", "diagonal wall openings", "irregular room ventilation", "door across a recess", "fitted opening study", "VAV in angled room", "diagonal window CFD", "window in sloping plan", "obstructed room airflow", "polygonal room with doors"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
   {
     name: "thermal.roomMesh",
-    summary: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
-    topics: ["room mesh", "blockMesh", "CFD domain"],
-    searchPhrases: ["room mesh", "blockMesh", "CFD domain"],
+    summary: "Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.",
+    topics: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint", "angled room", "diagonal walls", "trapezoid CFD", "skewed room", "non orthogonal room", "angled wall heat", "clipped CFD cells", "polygonal room", "diagonal footprint", "oblique room mesh"],
+    searchPhrases: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint", "angled room", "diagonal walls", "trapezoid CFD", "skewed room", "non orthogonal room", "angled wall heat", "clipped CFD cells", "polygonal room", "diagonal footprint", "oblique room mesh"],
     signature: "roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult",
     example: kitExampleSource("room-mesh"),
   },
@@ -1485,6 +1493,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "energyplus", "epjson", "export", "download", "hvac", "simulation"],
     signature: "exportEpJson(ctx: ScriptContext, spec?: ExportEpJsonSpec): ScriptExportRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });\n  },\n});\n`,
+  },
+  {
+    name: "thermal.roomTerminals",
+    summary: "Map placed diffusers, grilles and supported imported terminals to ceiling, wall and floor CFD boundaries. Trace AHU and VAV links to each outlet and return. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. Read hvac for the equipment, flow and temperature sources. Resolve missing inputs before requesting withModelHVAC. A person reviews the derived case before dispatch.",
+    topics: ["multi-terminal CFD", "live air loops", "VAV box CFD", "air handler connections", "return paths", "multiple diffusers", "sidewall diffuser", "floor register CFD", "imported terminal", "AHU mapping", "BIM terminal mapping", "automatic HVAC inputs", "air handler data", "HVAC input sources", "terminal free area", "room terminals", "map air terminals", "terminal boundary conditions", "diffuser location", "CFD terminal mapping", "return grille airflow", "exhaust grille location", "supply diffuser CFD", "terminal faces", "ceiling terminal mapping", "automatic terminal mapping"],
+    searchPhrases: ["multi-terminal CFD", "live air loops", "VAV box CFD", "air handler connections", "return paths", "multiple diffusers", "sidewall diffuser", "floor register CFD", "imported terminal", "AHU mapping", "BIM terminal mapping", "automatic HVAC inputs", "air handler data", "HVAC input sources", "terminal free area", "room terminals", "map air terminals", "terminal boundary conditions", "diffuser location", "CFD terminal mapping", "return grille airflow", "exhaust grille location", "supply diffuser CFD", "terminal faces", "ceiling terminal mapping", "automatic terminal mapping"],
+    signature: "roomTerminals(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomTerminalsResult",
+    example: kitExampleSource("room-terminals"),
   },
   {
     name: "thermal.diffuserJets",
@@ -4147,7 +4163,7 @@ export interface WoodCheckInfo {
   readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface WoodEngineeringSpec {
-  readonly kind: "cut_section" | "fastener_group" | "truss_analysis" | "truss_fabrication"; readonly name: string;
+  readonly kind: "cut_section" | "fastener_group" | "member_splice" | "truss_analysis" | "truss_fabrication"; readonly name: string;
   /** cut_section: the framing set and the member's key in it. */
   readonly member?: { readonly framing: string; readonly key: string };
   /** The calc's input, without what the model gives: nds, and for a cut the size, the length and the services' cuts. */
@@ -6277,6 +6293,10 @@ export interface BranchCheckoutSpec { readonly target: string }
  * A personal model can have both organization and grant to share it, or neither for private access.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
+ * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
+ * recoveryStatus on Main for the original ownerId, organization and permitted actions. Recovery
+ * needs two distinct confirmed organization owners including the primary owner within seven days.
+ * Requesting or approving attests authority to recover the company work. Admins cannot sign.
  * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
  * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
@@ -6302,6 +6322,9 @@ export type ModelAccessRequest =
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "companyStatus" }
+  | { action: "recoveryStatus" }
+  | { action: "requestRecovery"; organization: string; ownerId: string; reason: string }
+  | { action: "decideRecovery"; organization: string; requestId: string; decision: "approve" | "decline" | "cancel" }
   | { action: "adoptCompany"; organization: string }
   | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "offerCompany"; organization: string; grantId: string; active: boolean }
@@ -30361,11 +30384,30 @@ export type InterzonePlan = { readonly refused: string } | {
   readonly plans: readonly Exclude<RoomExchangePlan, { readonly refused: string }>[];
 };
 
-export interface RoomExchangeSpec {
+export interface RoomStudySpec {
+  readonly spaceId: string;
+  /** Zero-based minute of the reviewed design day or weather period. */
+  readonly start?: number;
+  /** Consecutive one-minute exchanges. Includes all startup transients. */
+  readonly intervals?: number;
+  readonly withTurbulence?: boolean;
+  readonly withHumidity?: boolean;
+  readonly withSolar?: boolean;
+}
+
+export interface RoomExchangeSpec extends RoomStudySpec {
   readonly withTerminals?: boolean;
+  readonly withModelTerminals?: boolean;
+  /** Rebuild equipment, clear areas, temperatures and the energy case on the trusted host. */
+  readonly withModelHVAC?: boolean;
+  /** Resolve the modeled air loops instead of substituting ideal loads. */
+  readonly withAirLoops?: boolean;
+  /** Allow bounded air-step refinement. Defaults on for BIM HVAC. */
+  readonly adaptiveTimeStep?: boolean;
   readonly withRadiation?: boolean;
   readonly withOutdoorAir?: boolean;
   readonly withOpenings?: boolean;
+  readonly playbackFrames?: number;
   readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
@@ -30374,9 +30416,18 @@ export interface RoomExchangeSpec {
   readonly intervals: number;
   readonly substeps: number;
 }
+export type RoomStudyProposal = { readonly refused: string } | {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly spaceId: string;
+  readonly editorFragment: string;
+  readonly plan: RoomExchangePlan;
+};
+
 export type RoomExchangePlan = { readonly refused: string } | {
   readonly status: "review";
   readonly spec: RoomExchangeSpec;
+  readonly modelId?: string;
   readonly revision: number;
   readonly originM: readonly number[];
   readonly dimensionsM: readonly number[];
@@ -30391,6 +30442,8 @@ export interface RoomMeshSpec {
   readonly maxCells: number;
 }
 export interface RoomMeshResult {
+  readonly openingCutsM?: readonly (readonly number[])[];
+  readonly openingMotion?: readonly { elementId: string; operation: string | null }[];
   readonly refused?: string;
   readonly mesh?: {
     readonly spaceId: string;
@@ -30398,7 +30451,16 @@ export interface RoomMeshResult {
     readonly dimensionsM: readonly number[];
     readonly counts: readonly number[];
     readonly cells: number;
-    readonly blockMeshDict: string;
+    readonly blockMeshDict?: string;
+    readonly domain?: {
+      readonly footprintM: readonly (readonly [number, number])[];
+      readonly cutsM: readonly (readonly number[])[];
+      readonly obstructions: readonly {
+        readonly elementId: string;
+        readonly fromM: readonly number[];
+        readonly toM: readonly number[];
+      }[];
+    };
   };
 }
 
@@ -30560,6 +30622,43 @@ export type UnitModeCapacity =
   | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null; /** Why atRating is null. */ readonly outside?: string; readonly notes?: readonly string[] }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
+export interface RoomTerminalsSpec { readonly spaceId: string }
+export interface RoomTerminalFace {
+  readonly id: string;
+  readonly connectorId: string;
+  readonly typeId: string;
+  readonly surfaceId: string;
+  readonly kind: "supply" | "return" | "exhaust";
+  readonly patch: "xMin" | "xMax" | "yMin" | "yMax" | "zMin" | "zMax";
+  readonly flowM3s: number;
+  readonly flowSource: string;
+  /** Nominal contact in metres from the minimum corner of the room, in ascending tangential axis order. */
+  readonly fromM: readonly [number, number];
+  readonly toM: readonly [number, number];
+}
+export interface RoomTerminalsResult {
+  readonly hvac?: {
+    readonly modelId: string;
+    readonly issues: readonly string[];
+    readonly modelTerminals?: readonly {
+      readonly id: string; readonly clearSizeM: readonly [number, number]; readonly temperatureK?: number;
+    }[];
+    readonly sources: readonly {
+      readonly id: string; readonly handlerId?: string; readonly vavId?: string; readonly temperatureSource?: string; readonly openingSource?: string;
+      readonly outdoorM3s?: number; readonly supplyM3s?: number;
+    }[];
+  };
+  readonly refused?: string;
+  readonly mapping?: {
+    readonly spaceId: string;
+    readonly revision: number;
+    readonly faces: readonly RoomTerminalFace[];
+    readonly issues: readonly string[];
+    readonly supplyM3s: number;
+    readonly outletM3s: number;
+  };
+}
+
 export interface DiffuserJetsSpec {
   readonly elementId: string; readonly connectorId: string; readonly typeId: string;
   readonly manufacturer: string; readonly product: string; readonly source: string;
