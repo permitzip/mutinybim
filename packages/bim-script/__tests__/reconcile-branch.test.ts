@@ -40,3 +40,15 @@ test("discovers and type-checks the headless review example", () => {
   if (!source) throw new Error("Missing reconciliation example");
   expect(typeCheck(new Map([["/kit/bim-script.d.ts", kitDeclarations()], ["/ex/reconcile-branch.ts", source]]))).toEqual([]);
 }, 120_000);
+
+test("personal review markers require both pins and exclude object decisions and branches", () => {
+  const pin = { source: "survey", revision: 0, destination: 3, markReviewed: true };
+  expect(reconciliationCall("design", pin).values).toEqual(pin);
+  for (const bad of [{ revision: null }, { destination: undefined }, { name: "Review" }, { "keep.datum": true }])
+    expect(reconciliationValuesSchema.safeParse({ ...pin, ...bad }).success).toBe(false);
+});
+
+test("find synchronization without knowing its name", () => {
+  for (const query of ["upstream synchronization", "list tracked sources", "available model updates", "cross model sync status"])
+    expect(searchReference(query, 3).map(h => h.name)).toContain("branches.reconciliationUpdates");
+});
