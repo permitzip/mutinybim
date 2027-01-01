@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, builtinPartType, portInfo, type Command, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, portInfo, type Command, unitSystemOf, type LengthLabel, type ModelState } from "@permitzip/bim-kernel";
 import { RUN_PARTS_GROUP, RUN_PARTS_STORM_SYSTEM } from "./showcase-run-parts";
 
 /**
@@ -53,8 +53,8 @@ const COLUMNS = [
 ];
 
 /** What each leader does, read back from the model. */
-export function showcaseNozzleElevationRows(model: ModelState): Record<string, string>[] {
-  const inches = (mm: number) => `${Math.round((mm / IN) * 10) / 10}"`;
+export function showcaseNozzleElevationRows(model: ModelState) {
+  const height = (mm: number): LengthLabel => ({ kind: "length", format: "size", mm, units: unitSystemOf(model), prefix: "", suffix: "" });
   return NOZZLE_ELEVATION_SHOWCASE.map(({ id, mark }) => {
     const leader = model.elements[`${id}-leader-s1`];
     const port = portInfo(model.elements, { elementId: asElementId(id), port: "in" });
@@ -63,7 +63,7 @@ export function showcaseNozzleElevationRows(model: ModelState): Record<string, s
     const part = model.elements[id];
     const linked = part?.kind === "part" ? model.elements[part.links?.in?.elementId ?? ""] : undefined;
     return {
-      mark, leader: inches((leader as RunSegment).end.z), nozzle: inches(port.position.z),
+      mark, leader: height(leader.end.z), nozzle: height(port.position.z),
       bends: bends.every((f) => f === "dwv.eighth_bend") ? `${bends.length} at 45°` : `${bends.length} at 90°`,
       joined: linked?.id.startsWith(`${id}-join`) ? "Yes" : "No",
     };
@@ -78,7 +78,7 @@ export function showcaseNozzleElevationSheet(model: ModelState): Command[] {
   return [
     { type: "create_group", groupId: GROUP, name: "Leaders on P-168", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: GROUP },
-    { type: "create_sheet", sheetId: SHEET, number: "P-168", name: "LEADERS JOINED TO LOWER NOZZLES", discipline: "plumbing", group: "Plumbing", sortOrder: 768, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "P-168", name: "ROOF LEADER DROPS", discipline: "plumbing", group: "Plumbing", sortOrder: 768, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_view", viewId: PLAN, name: "Leaders to lower nozzles", viewType: "floor_plan", crop: { min: at(-300, -4_500), max: at(5_100, 700) },
       props: { level: "Level 1", discipline: "plumbing", scale: 48, viewDepthMm: 3_500, showLineCodes: true, detailLevel: "fine", groupDisplay: show },
