@@ -1851,3 +1851,52 @@ it("still sees the walls round a damaged slab when a wall on another level has n
   expect(outcome(lost, false).found).not.toMatch(/FAR/);
   expect(outcome(noEnd, false).found).not.toMatch(/FAR/);
 });
+
+describe("rooms that give the area when no ground slab counts", () => {
+  const P = SITE_LAYOUT_PARAM;
+  const level = (levelId: string, elevationMm: number): Command => ({ type: "create_level", levelId, name: levelId, elevationMm });
+  const spaceAt = (levelId: string, min: Pt, max: Pt): Command => ({ type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId, outline: box(min, max) }] });
+  const withSpace = (roomId: string): Command => ({ type: "make_spaces_from_rooms", roomIds: [asElementId(roomId)] });
+  const study = (...ids: string[]): Command[] => [zone("study", SITE_LAYOUT_CLASS.parcel, [-60_000, -60_000], [60_000, 60_000]), { type: "set_element_values", elementIds: ["study", ...ids].map((id) => asElementId(id)), values: { [P.massingStudy]: "study" } }];
+  const changed = (model: ModelState, id: string, more: object): ModelState => ({ ...model, elements: Object.assign({ ...model.elements }, { [id]: { ...model.elements[id], ...more } }) });
+  /** A room lifted off its level's floor, so that it shows no use of the deck. */
+  const lifted = (model: ModelState, id: string): ModelState => {
+    const el = model.elements[id];
+    return changed(model, id, { placement: { kind: "area", levelId: "L1", outline: el?.kind === "room" ? el.outline : [], offsetMm: 300 } });
+  };
+  /** A ground deck over a low slab, which is a roof if the space next to it was on that slab. */
+  const split = (space: readonly [Pt, Pt], ...more: Command[]): ModelState =>
+    smallLot(level("B", -800), slab("pit", [4_000, 0], [7_400, 4_800], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000], { offsetMm: 500 }), spaceAt("L1", ...space), ...more);
+  const withoutFirst = (model: ModelState, space: readonly [Pt, Pt]): ModelState => withBounds(model, "sp", box(...space).map((p, i) => (i === 0 ? {} : p)) as Vec2[]);
+  const WIDE = [[6_000, 3_000], [11_500, 7_000]] as const;
+
+  it("lets a suite be smaller than a room linked to it", () => {
+    const lot = lifted(split(WIDE, room("rm", [5_800, 2_800], [11_500, 7_000]), withSpace("rm"), ...study("pit")), "rm");
+    const parcel = lot.elements["lot"];
+    const limited = changed(lot, "lot", { values: { ...(parcel?.kind === "zone" ? parcel.values : {}), [P.maxImperviousPct]: 8.33, [P.minOpenSpacePct]: 91.67, [P.parkingRatioPer1000Sf]: 0, [P.requiredLoadingSpaces]: 0 } });
+    const sound = changed(limited, "space:rm", { parentId: "sp" });
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(withoutFirst(sound, WIDE), false).found).not.toMatch(/FAR|impervious|open space/);
+  });
+
+  it("counts the wall between two rooms in a damaged space once", () => {
+    const sound = ["r1", "r2"].reduce(lifted, split(WIDE, room("r1", [6_000, 3_000], [8_850, 7_000]), room("r2", [8_650, 3_000], [11_500, 7_000]), withSpace("r1"), withSpace("r2")));
+    expect(outcome(sound, false).found).not.toMatch(/impervious|open space/);
+    expect(outcome(withoutFirst(sound, WIDE), false).found).not.toMatch(/impervious|open space/);
+  });
+
+  it("counts the stored area of a room that was never drawn", () => {
+    const space = [[6_000, 3_000], [9_000, 7_000]] as const;
+    const sound = changed(split(space, room("rm", [13_000, 0], [21_000, 5_000]), withSpace("rm"), ...study("pit")), "rm", { outline: [], areaSqM: 40 });
+    expect(outcome(withoutFirst(sound, space), false).found).toMatch(/^FAR, impervious, open space/);
+  });
+
+  it("keeps a coverage failure when the damaged slab can only be a roof", () => {
+    const top = [[0, 0], [12_000, 5_000]] as const;
+    const sound = smallLot(level("B", -3_000), slab("basement", ...top, { levelId: "B" }), spaceAt("B", [100, 100], [4_900, 4_900]), slab("deck", [0, 0], [5_000, 5_000]), room("shop", [13_000, 0], [21_000, 5_000]), slab("top", ...top, { offsetMm: 3_000 }));
+    for (const model of [sound, bothStoredAs(sound, "top", box(...top).with(3, { x: 0, y: 1_000 })), outlineLost(sound, "top")]) expect(outcome(model, false).found).toMatch(/impervious, open space/);
+    // A room up there can use it, and then it is a floor of any size.
+    const used = changed(run(sound, room("attic", [500, 500], [4_000, 4_000])), "attic", { placement: { kind: "area", levelId: "L1", outline: box([500, 500], [4_000, 4_000]), offsetMm: 3_000 } });
+    expect(outcome(outlineLost(used, "top"), false).found).not.toMatch(/impervious|open space/);
+  });
+});

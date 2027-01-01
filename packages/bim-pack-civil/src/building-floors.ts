@@ -122,6 +122,12 @@ function shapeOf(stored: readonly Vec2[]): Shape {
   return { outline, areaMm2: outlineAreaMm2(outline), pieces: outline.length >= 3 ? areaConvexPieces(outline) : [] };
 }
 
+/** The area two outlines share, mm². */
+export function sharedAreaMm2(a: readonly Vec2[], b: readonly Vec2[]): number {
+  const [p, q] = [shapeOf(a), shapeOf(b)];
+  return p.pieces.reduce((sum, one) => sum + q.pieces.reduce((all, other) => all + Math.abs(convexIntersectionArea(one, other)), 0), 0);
+}
+
 function overlaps(a: Shape, b: Shape): boolean {
   let shared = 0;
   for (const p of a.pieces) for (const q of b.pieces) {
@@ -568,6 +574,8 @@ export interface BuildingSlabs {
   readonly surelyUsed?: ReadonlySet<Slab>;
   /** Damaged slabs that are floors wherever their lost corner was, and the least area each can have had, mm². */
   readonly leastMm2?: ReadonlyMap<Slab, number>;
+  /** Damaged slabs that are roof decks wherever their lost corner was, so they add no area once repaired. */
+  readonly sureRoofs?: ReadonlySet<Slab>;
 }
 
 /** What `read` gives, or `otherwise` when a damaged record can't be read at all. */
@@ -1103,6 +1111,13 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     return shapeless.length > 0 || others.some((o) => o.topMm < s.topMm - FLOOR_STEP_MM + SAME_HEIGHT_MM || (o.damaged && slopeOf(o.slab))
       || (Math.abs(o.topMm - s.topMm) <= FLOOR_STEP_MM + SAME_HEIGHT_MM && (o.damaged || areaMm2 <= o.areaMm2 * PAD_SHARE + areaNoise(o.outline)))) ? 0 : areaMm2;
   };
+  /** True when a damaged slab is a roof deck wherever its lost corner was: raised over a whole slab it can't have missed, with nothing that can use it. */
+  const isSureRoof = ({ slab, top, to }: Lost): boolean => readOr(() => {
+    const s = slabs.find((o) => o.slab === slab), lowestMm = top.lowestMm();
+    return !!s && s.raisedMm > FLOOR_STEP_MM
+      && slabs.some((o) => !o.damaged && o.topMm < lowestMm - FLOOR_STEP_MM - SAME_HEIGHT_MM && overlaps(o, s) && !mayMiss(o, slab.outline))
+      && uses.every((use) => use.toMm < lowestMm || (!top.mayRise && use.fromMm > lowestMm) || to(use) === false);
+  }, false);
   const perSlab = <T>(of: (s: Floor) => T): ((s: Floor) => T) => {
     const known = new Map<Floor, T>();
     return (s) => {
@@ -1169,5 +1184,5 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const leastMm2 = new Map(inDoubt.length > 0 ? slabs.flatMap((s) => { const areaMm2 = leastFloor(s); return areaMm2 > 0 ? [[s.slab, areaMm2] as const] : []; }) : []);
   const links = !hidden ? [] : slabs.filter((s) => !s.damaged && !isSurelyUsed(s)).map((s) => readOr(() => linkOf(s), { slab: s.slab, because: [...lost.map((o) => o.slab), ...uses.flatMap((use) => use.damaged ?? [])], ...ANYTHING }));
   const damagedRooms = uses.flatMap(({ damaged: el, stored }) => (el ? [{ el, leastMm2: leastAreaOf(stored ?? []) }] : []));
-  return { floors, pads, inDoubt, links, damagedRooms, surelyUsed: new Set(slabs.filter(isSurelyUsed).map((s) => s.slab)), leastMm2 };
+  return { floors, pads, inDoubt, links, damagedRooms, surelyUsed: new Set(slabs.filter(isSurelyUsed).map((s) => s.slab)), leastMm2, sureRoofs: new Set(links.length > 0 ? lost.filter(isSureRoof).map((o) => o.slab) : []) };
 }
