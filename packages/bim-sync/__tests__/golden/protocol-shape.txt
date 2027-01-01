@@ -71,7 +71,9 @@ geometryPartMechanism1 = geometry:part_mechanism_1
 geometryPartSkin1 = geometry:part_skin_1
 geometryPartSkin2 = geometry:part_skin_2
 geometrySolidProgram2 = geometry:solid_program_2
+graphAnswerCheck = graph:answer_check
 graphDeterminations = graph:determinations
+graphicsRunLineCode = graphics:run_line_code
 gridsArc = grids:arc
 historyCoverageRead = history:coverage_read
 historyQuantityDelta = history:quantity_delta
@@ -246,6 +248,7 @@ viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
 viewsReferenceLabels = views:reference_labels
 viewsRoomLabelFormat = views:room_label_format
+viewsRunLabelAside = views:run_label_aside
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -338,6 +341,7 @@ geometry:part_mechanism_1
 geometry:part_skin_1
 geometry:part_skin_2
 geometry:solid_program_2
+graph:answer_check
 graph:determinations
 graph:document_evidence
 graph:requirement_states
@@ -347,6 +351,7 @@ graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
 graphics:link_sweep
+graphics:run_line_code
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -495,6 +500,7 @@ views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
 views:room_label_format
+views:run_label_aside
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -592,6 +598,7 @@ graphics:link_corner_radius
 graphics:link_load_lines
 graphics:link_routing
 graphics:link_sweep
+graphics:run_line_code
 graphics:symbol_scale
 graphics:view_schematic_detail
 grids:arc
@@ -743,6 +750,7 @@ views:profile-band-elevation
 views:range_and_browser
 views:reference_labels
 views:room_label_format
+views:run_label_aside
 views:run_label_moves
 views:site_imagery
 views:surface_colors
