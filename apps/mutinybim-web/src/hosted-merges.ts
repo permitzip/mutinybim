@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  branchApprovalsOf, branchModelId, branchNameMatchesReviewRules, parseBranchModelId, canonicalJson, disciplineLabel, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
+  branchApprovalsOf, branchModelId, branchNameMatchesReviewRules, parseBranchModelId, canonicalJson, disciplineLabel, filterPrivateNotesFor, projectModelForAudience, timedWork, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
   MODEL_SETTINGS_MERGE_ID, summarizeMergeConflicts, type MergeConflictSummary,
 } from "@permitzip/bim-kernel";
 import { ProposalCheckReuse, keptProposalChecks, mergeProposalChecksAsync, proposalChecksNeverRan, type ProposalCheckRunner } from "@permitzip/bim-lint";
@@ -131,6 +131,7 @@ export interface AgentMergePlan {
   readonly checks: PullChecks;
   readonly left: NotDeletedView;
   readonly recordsApproval: boolean;
+  readonly publicDeterminationsOnly: boolean;
 }
 /** Result of executing a gated hosted branch merge via `approveAndMergeForAgent` (#850). */
 export interface AgentMergeOutcome {
@@ -654,7 +655,7 @@ export class HostedMerges {
     targetId: string | null,
     scopes: Scopes,
     prospectiveApproval: boolean,
-  ): Promise<{ readonly allowed: boolean; readonly blockers: readonly string[]; readonly recordsApproval: boolean }> {
+  ): Promise<{ readonly allowed: boolean; readonly blockers: readonly string[]; readonly recordsApproval: boolean; readonly publicDeterminationsOnly: boolean }> {
     const rule = pullRuleFor(this.read().protection, targetId);
     const blockers: string[] = [];
     if (!await this.stillEditable(r.preview.branchId, r.proposedBy, scopes, r)) {
@@ -696,7 +697,7 @@ export class HostedMerges {
     }
     const policy = await this.protection({ ...r, decisions: effectiveDecisions }, owner, targetId, scopes);
     blockers.push(...policy.blockers);
-    return { allowed: blockers.length === 0, blockers, recordsApproval };
+    return { allowed: blockers.length === 0, blockers, recordsApproval, publicDeterminationsOnly: lead !== owner };
   }
 
   /**
@@ -759,6 +760,7 @@ export class HostedMerges {
         checks,
         left: { ...(notDeleted ? { notDeleted } : {}), ...(notDeletedCount ? { notDeletedCount } : {}), ...(checkCutShort ? { checkCutShort } : {}) },
         recordsApproval: policy.recordsApproval,
+        publicDeterminationsOnly: policy.publicDeterminationsOnly,
       };
     });
   }
@@ -1713,7 +1715,8 @@ export class HostedMerges {
         leads: lead === owner ? leads : [{ ref: lead, label: labelOf(lead) }], responsibilities: [], rules: {},
         approvals: (r?.decisions ?? []).filter(d => d.approver_id === lead).map(d => toApprovalRecord(d, labelOf)),
       };
-      let expectedHead: number = (await destination.head()).revision;
+      const reviewedTarget = await destination.head();
+      let expectedHead: number = reviewedTarget.revision;
       const source: MergeApprovalSource = {
         responsibilitiesFor: async () => snapshot,
         proposalFor: async () => {
@@ -1814,7 +1817,17 @@ export class HostedMerges {
           if (!r || !group?.length || group.some(part => !r.preview.parts.some(p => p.deltaDigest === part.deltaDigest))) {
             return Promise.resolve({ ok: false, message: stale().message });
           }
-          return lander.land(input);
+          if (lead === owner) return lander.land(input);
+          // A verified company co-owner reviews the shared record. Keep the
+          // private fields of new determinations on the source branch. Never
+          // project an existing target record (even a tombstone) or a removal.
+          // The sequencer still rejects any attempt to change hidden notes.
+          const writes = input.writes.map(write => {
+            if (write.record?.kind !== "determination" || reviewedTarget.elements[write.elementId]) return write;
+            const record = filterPrivateNotesFor(write.record);
+            return record === write.record ? write : { ...write, record };
+          });
+          return lander.land({ ...input, writes });
         } }),
       })(msg, from);
       return reply.type === "merge_preview_result" && scope.targetId
