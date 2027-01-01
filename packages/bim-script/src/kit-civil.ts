@@ -2424,10 +2424,12 @@ export const civil = {
     });
   },
 
-  /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. */
+  /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. A path to an outfall cannot revisit a structure. */
   hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult {
     const pipes = spec.segments;
     const count = pipes.length;
+    if (!count) throw new ScriptRunError("civil.hec22Hgl: list at least one pipe segment toward the outfall.");
+    const visited = new Set<string>();
     const segments = [];
     let previousEnd: string | undefined;
     for (let i = 0; i < count; i++) {
@@ -2441,8 +2443,13 @@ export const civil = {
       const to = s.to;
       previousEnd = typeof to === "string" ? to.trim() : "";
       if (!previousEnd) throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} needs a nonblank structure ID in 'to'.`);
+      // Only the kit receives both ends. Check the last outlet too, before the solver drops that ID.
+      visited.add(from);
+      if (visited.has(previousEnd)) {
+        throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} returns to "${previousEnd}". Break the loop and list pipes toward the outfall.`);
+      }
       segments.push({
-        struct_id: id,
+        struct_id: from,
         diameter_in: lengthIn(s.diameter, `Segment ${i + 1} diameter`),
         flow_cfs: s.flowCfs,
         length_ft: lengthFt(s.length, `Segment ${i + 1} length`),

@@ -658,7 +658,7 @@ export default defineScript({
 
 ## civil.hec22Hgl
 
-Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace.
+Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. A path to an outfall cannot revisit a structure.
 
 ```ts
 hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult
