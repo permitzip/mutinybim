@@ -36,8 +36,11 @@
  * it most, so this script asks for a second run with more in the rooms.
  *
  * Set `unit_starts` and `unit_stops` to give the unit operating hours. Outside
- * them it runs only on its night setpoints and doesn't dry. A room's humidity
- * rises then, and the whole-day hours above the setpoint count that. The
+ * them the damper closes. To model drying on recirculated air, try
+ * unit_starts: 7, unit_stops: 18, overnight_drying: true. This example
+ * starts drying at 65% RH overnight, releases five points lower and locks
+ * drying out below 40°F outdoors at all hours. Without these two settings
+ * it stops drying after hours and applies no outdoor lockout. The
  * occupied values cover only the hours the unit's own schedule runs it, so read
  * those to see whether it holds the rooms. With no schedule (0 to 24, the
  * default) both are the same.
@@ -77,6 +80,7 @@ export default defineScript({
   notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
+    overnight_drying: { type: "boolean", label: "Dry at 65% RH after hours and lock out drying below 40°F outdoors", default: false },
     drying_first: { type: "boolean", label: "Give drying priority over free cooling", default: false },
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
     enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
@@ -87,7 +91,7 @@ export default defineScript({
     unit_starts: { type: "number", integer: true, label: "Hour the unit starts (0 and 24: it has no schedule)", default: 0, min: 0, max: 23 },
     unit_stops: { type: "number", integer: true, label: "Hour the unit stops", default: 24, min: 1, max: 24 },
   },
-  run(ctx, { drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
+  run(ctx, { overnight_drying, drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
     if (unit_starts >= unit_stops) throw new Error("The unit must start before it stops. For a unit with no schedule use 0 and 24.");
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
@@ -148,7 +152,7 @@ export default defineScript({
 
     // 3. Its sequence of operation: every time and differential the run needs.
     controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
-    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), edly: "300", ehh: String(enthalpy_limit) } });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: String(minimum_on), coff: String(minimum_off), rhsp: String(humidity_setpoint), rhrel: String(humidity_setpoint - 5), ...(overnight_drying ? { urhsp: "65", dryoatmin: "40" } : {}), edly: "300", ehh: String(enthalpy_limit) } });
     ctx.report("Free cooling", sequence.review(ctx, unit).steps.find((s) => s.starter === "economizer")?.text);
 
     // 4. The energy model in whole stages. It throws, and says what is missing, if a setting isn't stated.

@@ -1585,20 +1585,15 @@ export function evaluateVerificationCoverage(
       ...(options.ruleParams ? { rule_overrides: sessionRuleParams(options.ruleParams) } : {}),
     });
     const slice = input && "format" in input ? input : undefined;
-    const partial = !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true));
+    const partial = !!options.partialModel || !!reach?.omitted || (!!slice && (!slice.complete || slice.areaOnly === true));
     const before = scope === "touched" && input ? ("format" in input ? sliceAsModel(input) : input) : undefined;
-    if (scope === "touched" && (!ids || ids.length === 0)) {
-      const engine = new LintEngine(allRules);
-      engine.build(model);
-      return engine.coverage({ config, ids: ["__none__"], partial, ...(onlyRules ? { onlyRules, namedRules: options.onlyRules ?? [] } : {}) });
-    }
     const engine = new LintEngine(allRules);
     engine.build(model);
     return engine.coverage({
       config,
       partial,
       ...(onlyRules ? { onlyRules, namedRules: options.onlyRules ?? [] } : {}),
-      ...(ids && ids.length > 0 ? { ids } : {}),
+      ...(ids ? { ids } : {}),
       ...(options.level ? { level: clashLevelName(model, options.level) } : {}),
       ...(before ? { previous: before } : {}),
       ...(slice ? { readIssue: (el: BimElement, end?: string) => arrivalReadIssue(slice, model, el, end) } : {}),
@@ -1624,7 +1619,8 @@ function* reportSteps(
   const all = yield* scopedClashSteps(model, options, scoped, input, linkedSources, unavailable, hiddenAfter, undefined, undefined, trials);
   yield;
   const verificationCoverage = options.verificationCoverage
-    ? evaluateVerificationCoverage(model, options, scoped, input)
+    // Coverage expands touched ids itself. Expanding an already bounded list would pull in omitted instances.
+    ? evaluateVerificationCoverage(model, options, touchedIds, input)
     : undefined;
   const summarize = (changes?: ClashReport["changes"]) => {
     const base = clashSummary(model, options, all, scoped, reach, input, linkedSources, unavailable, changes);

@@ -30,7 +30,7 @@ import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serv
  */
 
 export const WOOD_MEMBER_CALC_ID = "struct.wood_member";
-export const WOOD_MEMBER_VERSION = "1.2.0";
+export const WOOD_MEMBER_VERSION = "1.3.0";
 
 type Citation = CalcOutput<unknown>["values"][number]["cite"][number];
 
@@ -39,6 +39,7 @@ const feet = (what: string) => z.number(needed(what)).finite().min(0).max(200);
 const caseSchema = z.enum(LOAD_CASES, { error: `Name the load case: ${LOAD_CASES.join(", ")}` });
 const label = z.string().trim().min(1).max(120).optional();
 
+const reaction = z.number().finite().min(-1_000_000).max(1_000_000);
 const loadSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("line"), case: caseSchema, label,
@@ -49,7 +50,12 @@ const loadSchema = z.discriminatedUnion("kind", [
     /** A sloping load: its value at the far end. */
     end_plf: z.number().finite().min(-100_000).max(100_000).optional(),
   }),
-  z.strictObject({ kind: z.literal("point"), case: caseSchema, label, at_ft: feet("where the load sits"), lb: z.number(needed("the point load in pounds, down positive")).finite().min(-1_000_000).max(1_000_000) }),
+  z.strictObject({
+    kind: z.literal("point"), case: caseSchema, label, at_ft: feet("where the load sits"),
+    lb: z.number(needed("the point load in pounds, down positive")).finite().min(-1_000_000).max(1_000_000),
+    /** Signed limits from a member bearing here. lb remains the all-spans reaction. */
+    reaction_range_lb: z.tuple([reaction, reaction]).optional(),
+  }),
 ], { error: "State the load's kind: line or point" });
 
 const supportSchema = z.strictObject({
@@ -122,6 +128,11 @@ export const woodMemberInputSchema = z.strictObject({
   });
   v.loads.forEach((l, k) => {
     const [a, b] = l.kind === "line" ? [l.from_ft ?? 0, l.to_ft ?? v.length_ft] : [l.at_ft, l.at_ft];
+    if (l.kind === "point" && l.reaction_range_lb) {
+      const [low, high] = l.reaction_range_lb;
+      if (l.case !== "L" && l.case !== "Lr" && l.case !== "S") bad(["loads", k, "reaction_range_lb"], "Only live, roof live and snow can have patterned reactions");
+      if (low > l.lb || l.lb > high) bad(["loads", k, "reaction_range_lb"], "The reaction range must contain the all-spans load");
+    }
     if (b > v.length_ft + 1e-9) bad(["loads", k], "This load is past the end of the member");
     if (l.kind === "line" && !(b > a)) bad(["loads", k, "to_ft"], "The load ends before it starts");
   });
@@ -217,6 +228,8 @@ interface Unit {
   readonly optional: number;
   readonly loads: readonly BeamLoad[];
   readonly response: BeamResponse;
+  /** Fraction of a reaction increment present with every upstream span loaded. */
+  readonly fullShare?: number;
 }
 type Active = readonly (readonly [number, Unit])[];
 
@@ -258,7 +271,8 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   const spanOf = (x: number) => { const k = spans.findIndex((s) => x <= s.to + 1e-6); return k < 0 ? spans.length - 1 : k; };
 
   const selfWeightPlf = i.self_weight === "in_loads" ? 0 : "plf" in i.self_weight ? i.self_weight.plf : (i.self_weight.density_pcf * (section?.areaIn2 ?? 0)) / 144;
-  const sets = new Map<string, { case: LoadCase; span: number | null; optional: number; loads: BeamLoad[] }>();
+  const sets = new Map<string, { case: LoadCase; span: number | null; optional: number; loads: BeamLoad[]; fullShare?: number }>();
+  const increments = new Map<string, { case: LoadCase; atIn: number; full: number; range: number }>();
   const put = (c: LoadCase, span: number | null, l: BeamLoad) => {
     const key = `${c}:${span ?? "all"}`;
     const s = sets.get(key) ?? { case: c, span, optional: span === null ? 0 : PATTERNED[c] ?? 0, loads: [] };
@@ -268,7 +282,25 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   if (selfWeightPlf > 0) put("D", null, { kind: "line", fromIn: 0, toIn: L, startPli: selfWeightPlf / 12, endPli: selfWeightPlf / 12 });
   for (const l of i.loads) {
     const patterned = i.pattern_live_load && PATTERNED[l.case] !== undefined;
-    if (l.kind === "point") { if (l.lb !== 0) put(l.case, patterned ? spanOf(l.at_ft * 12) : null, { kind: "point", atIn: Math.min(L, l.at_ft * 12), lb: l.lb }); continue; }
+    if (l.kind === "point") {
+      const atIn = Math.min(L, l.at_ft * 12);
+      if (patterned && l.reaction_range_lb) {
+        // A bearing above can lift while another on this very same span
+        // pushes down. Start at the lower bound and let each influence
+        // choose the entire increment or none. The transfer already
+        // computed partial snow, so don't halve the increment again.
+        const [lo, hi] = l.reaction_range_lb;
+        if (lo !== 0) put(l.case, null, { kind: "point", atIn, lb: lo });
+        if (hi > lo) {
+          const key = `reaction:${l.case}:${atIn}`;
+          const row = increments.get(key) ?? { case: l.case, atIn, full: 0, range: 0 };
+          row.full += l.lb - lo;
+          row.range += hi - lo;
+          increments.set(key, row);
+        }
+      } else if (l.lb !== 0) put(l.case, patterned ? spanOf(atIn) : null, { kind: "point", atIn, lb: l.lb });
+      continue;
+    }
     const [a, b] = [(l.from_ft ?? 0) * 12, Math.min(L, (l.to_ft ?? i.length_ft) * 12)];
     const [wa, wb] = [l.plf / 12, (l.end_plf ?? l.plf) / 12];
     if (wa === 0 && wb === 0) continue;
@@ -278,6 +310,11 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
       const [p, q] = [Math.max(a, s.from), Math.min(b, s.to)];
       if (q - p > 1e-6) put(l.case, k, { kind: "line", fromIn: p, toIn: q, startPli: w(p), endPli: w(q) });
     });
+  }
+  // Loads at the same station have the same unit response. Keep the fraction
+  // needed for all-span reporting apart from the bounds used for design.
+  for (const [key, row] of increments) {
+    sets.set(key, { case: row.case, span: null, optional: 1, fullShare: row.full / row.range, loads: [{ kind: "point", atIn: row.atIn, lb: row.range }] });
   }
   if (sets.size === 0) return { ok: false, missing: ["loads: give the member some load"] };
   const setList = [...sets.values()];
@@ -294,17 +331,21 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   const combinations = loadCombinations({ method: i.method, edition: i.asce7.edition, present, storageLive: i.storage_live_load });
 
   /** The worst of a linear effect under one combination, in one direction, with the patterned loads placed for it. */
-  const worstOf = (factors: LoadCombination["factors"], effect: (u: Unit) => number, sign: 1 | -1): { value: number; active: Active } => {
+  const worstOf = (factors: LoadCombination["factors"], effect: (u: Unit) => number, sign: 1 | -1, fixedLive = 0): { value: number; active: Active } => {
     let value = 0;
     const active: [number, Unit][] = [];
     for (const u of units) {
       const f = factors[u.case];
       if (!f) continue;
-      const e = f * effect(u);
-      const share = sign * e >= 0 ? 1 : 1 - u.optional;
-      if (share === 0) continue;
-      value += share * e;
-      active.push([share * f, u]);
+      const response = effect(u);
+      // Only the transient load can be patterned. A sustained reaction from above
+      // acts at its signed all-spans value, which can lie between its extremes.
+      const fixed = u.case === "L" ? fixedLive : 0;
+      const share = sign * f * response >= 0 ? 1 : 1 - u.optional;
+      const factor = fixed * (u.fullShare ?? 1) + (f - fixed) * share;
+      if (factor === 0) continue;
+      value += factor * response;
+      active.push([factor, u]);
     }
     return { value, active };
   };
@@ -336,7 +377,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   };
 
   /** Search a span for the largest demand over its limit, then close in on the exact place under the loads found. */
-  const search = (span: { from: number; to: number }, combos: readonly LoadCombination[], effect: (u: Unit, x: number, side: -1 | 1) => number, signs: readonly (1 | -1)[], limitOf: (c: LoadCombination, x: number) => number): MemberExtreme => {
+  const search = (span: { from: number; to: number }, combos: readonly LoadCombination[], effect: (u: Unit, x: number, side: -1 | 1) => number, signs: readonly (1 | -1)[], limitOf: (c: LoadCombination, x: number) => number, fixedLive = 0): MemberExtreme => {
     const grid = 36;
     let best: { r: number; c: LoadCombination; sign: 1 | -1; x: number; side: -1 | 1; active: Active; value: number } | null = null;
     const h = (span.to - span.from) / grid;
@@ -346,7 +387,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
         if ((x <= span.from + 1e-6 && side === -1) || (x >= span.to - 1e-6 && side === 1)) continue;
         const at = new Map(units.map((u) => [u, effect(u, x, side)] as const));
         for (const c of combos) for (const sign of signs) {
-          const w = worstOf(c.factors, (u) => at.get(u) ?? 0, sign);
+          const w = worstOf(c.factors, (u) => at.get(u) ?? 0, sign, fixedLive);
           const r = (sign * w.value) / limitOf(c, x);
           if (!best || r > best.r + 1e-12) best = { r, c, sign, x, side, active: w.active, value: w.value };
         }
@@ -436,7 +477,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     spanResults.push({
       name: s.name, overhang: s.overhang, fromFt: s.from / 12, toFt: s.to / 12, positive: pos, negative: neg, shear,
       liveDeflection: liveCombos.length > 0 ? search(s, liveCombos, chord, [1, -1], () => reach / i.live_deflection_limit) : none,
-      totalDeflection: totalCombos.length > 0 ? search(s, totalCombos, chord, [1, -1], () => reach / i.total_deflection_limit) : { ...none, limit: reach / i.total_deflection_limit },
+      totalDeflection: totalCombos.length > 0 ? search(s, totalCombos, chord, [1, -1], () => reach / i.total_deflection_limit, creep * sustained) : { ...none, limit: reach / i.total_deflection_limit },
       windDeflection: wind ? search(s, windCombos, chord, [1, -1], () => reach / wind.limit) : null,
     });
   });
@@ -519,7 +560,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
       if (least.value < -0.5 && (!uplift || -least.value > uplift.lb)) uplift = { lb: -least.value, combination: c.name, pattern: patternWords(least.active) };
     }
     const byCase: Partial<Record<LoadCase, number>> = {};
-    for (const u of units) byCase[u.case] = (byCase[u.case] ?? 0) + reaction(u);
+    for (const u of units) byCase[u.case] = (byCase[u.case] ?? 0) + reaction(u) * (u.fullShare ?? 1);
     if (uplift && !s.hold_down) open.push(`${names[k]} is pulled up ${Math.round(uplift.lb)} lb under ${under(uplift)}, and nothing is stated to hold it. State hold_down with the connection that takes it.`);
     return { name: names[k] ?? "", atFt: s.x / 12, down: down as MemberExtreme, uplift, holdDown: s.hold_down ?? null, byCase };
   });
@@ -535,7 +576,13 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     const w = worstSpan(pick);
     if (!w || w.e.combination === "none") return;
     const p = at(w);
-    checks.push({ key, label: name, utilisation: w.e.utilisation, cite: [cite(clause, detail)], ...say((t) => t`${inch(w.e.value)} in. vs stated L/${limit} = ${inch(w.e.limit)} in. in ${p.where} at ${p.x} ft (${under(w.e)})`) });
+    // Script readback and the printed table carry the check words, not the citation detail.
+    const basis = key === "total_deflection" && present.includes("L")
+      ? i.storage_live_load && i.sustained_live_fraction === undefined
+        ? "; storage share unknown, 0% used"
+        : `; ${Math.round(sustained * 1000) / 10}% of live load sustained`
+      : "";
+    checks.push({ key, label: name, utilisation: w.e.utilisation, cite: [cite(clause, detail)], ...say((t) => t`${inch(w.e.value)} in. vs stated L/${limit} = ${inch(w.e.limit)} in. in ${p.where} at ${p.x} ft (${under(w.e)})${basis}`) });
   };
   deflection("live_deflection", "Deflection under one live, roof live or snow load", (s) => s.liveDeflection, i.live_deflection_limit, joist ? "7.4.5" : "3.5.1", joist ? "bending and shear deflection of an I-joist" : "deflection by engineering mechanics");
   deflection("total_deflection", "Total deflection with creep", (s) => s.totalDeflection, i.total_deflection_limit, "3.5.2", `long-term deflection times the creep factor, plus short-term deflection${present.includes("L") ? `; ${sustained ? `${Math.round(sustained * 1000) / 10}% of` : "none of"} the live load is taken as long-term` : ""}`);

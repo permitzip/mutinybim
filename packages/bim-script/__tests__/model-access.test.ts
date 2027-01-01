@@ -24,6 +24,9 @@ const recoveryStatus = { action: "recoveryStatus" } as const;
 const requestRecovery = {
   action: "requestRecovery", organization, ownerId: "u-12", reason: "The project register identifies our company as owner.",
 } as const;
+const version = "40000000-1111-4000-8000-000000000006";
+const ownerSettings = { action: "ownerSettings", organization, primaryOwnerId: "u-9", ownerRecovery: true, previousVersion: version } as const;
+const recoverCompany = { ...requestRecovery, action: "recoverCompany", settingsVersion: version } as const;
 const decideRecovery = { action: "decideRecovery", organization, requestId, decision: "approve" } as const;
 const adopt = { action: "adoptCompany", organization } as const;
 const offer = { action: "offerCompany", organization, grantId, active: true } as const;
@@ -115,6 +118,34 @@ it("prepares legacy recovery on Main with the original owner and an explicit dec
     expect(modelAccessRequestSchema.parse({ ...requestRecovery, reason: "  " + reason + "  " }))
       .toEqual({ ...requestRecovery, reason });
   }
+});
+
+it("keeps the owner settings and immediate recovery approvals separate and scoped", async () => {
+  const status = await preview({});
+  for (const request of [ownerSettings, { ...ownerSettings, ownerRecovery: false }]) {
+    expect(await preview(request)).toEqual({ ...status, report: report("new", request) });
+    await expect(preview({ modelId, ...request })).rejects.toThrow(/new/);
+  }
+  for (const request of [recoverCompany, { ...recoverCompany, previousRequest: requestId }]) {
+    expect(await preview({ modelId, ...request })).toEqual({ ...status, report: report(modelId, request) });
+    await expect(preview(request)).rejects.toThrow(/Main/);
+    await expect(preview({ modelId: modelId + "~option", ...request })).rejects.toThrow(/Main/);
+  }
+});
+
+it("requires an exact settings version and rejects forged owner and direct recovery inputs", () => {
+  for (const request of [
+    { ...ownerSettings, organization: "studio" }, { ...ownerSettings, primaryOwnerId: "" },
+    { ...ownerSettings, ownerRecovery: "false" }, { ...ownerSettings, ownerRecovery: undefined },
+    { ...ownerSettings, previousVersion: undefined }, { ...ownerSettings, previousVersion: "bad" },
+    { ...ownerSettings, owners: ["u-9"] }, { ...ownerSettings, ownerRecoveryAvailable: true },
+    { ...recoverCompany, settingsVersion: undefined }, { ...recoverCompany, settingsVersion: "bad" },
+    { ...recoverCompany, ownerId: undefined }, { ...recoverCompany, reason: "too short" },
+    { ...recoverCompany, reason: "break\nhere" }, { ...recoverCompany, reason: "a".repeat(501) },
+    { ...recoverCompany, canRecover: true }, { ...recoverCompany, decision: "approve" },
+    { ...recoverCompany, previousRequest: "bad" }, { ...recoverCompany, previousRequest: null },
+    { ...requestRecovery, settingsVersion: version }, { ...decideRecovery, previousRequest: requestId },
+  ]) expect(modelAccessRequestSchema.safeParse(request).success).toBe(false);
 });
 
 it("counts recovery reasons by code point at the minimum and UTF-16 unit at the limit", () => {
@@ -244,7 +275,8 @@ it("finds hosted model access in the first three hits and exposes a typed runnab
   for (const query of ["create hosted model", "new model", "list organizations", "share with company",
     "recover company model", "legacy company recovery", "recover model ownership", "company recovery status",
     "recover former employee model", "request recovery", "approve recovery", "decline recovery", "cancel recovery",
-    "pending recovery requests",
+    "pending recovery requests", "owner settings", "primary owner", "change primary owner", "organization owner settings",
+    "direct company recovery", "owner recovery", "recover company", "single owner recovery",
     "company owned model", "create company model", "create personal model", "company ownership", "who owns this model",
     "list company models", "offer company", "offer my company", "offer organization", "offer partner company",
     "withdraw company offer", "withdraw organization offer", "external partner sharing", "share with another company",
@@ -257,14 +289,14 @@ it("finds hosted model access in the first three hits and exposes a typed runnab
     expect(searchReference(query, 3).map(h => h.name)).toContain("branches.modelAccess");
   }
   for (const topic of ["branches.modelAccess", "model-access", "host.model-access",
-    "recoveryStatus", "requestRecovery", "decideRecovery",
+    "recoveryStatus", "requestRecovery", "decideRecovery", "ownerSettings", "recoverCompany",
     "companyStatus", "adoptCompany", "offerCompany", "companyShare", "personalShare",
     "forkRequests", "requestFork", "cancelForkRequest", "approveForkRequest", "declineForkRequest"]) {
     expect(referenceTopic(topic)).toMatchObject({ name: "branches.modelAccess" });
   }
   const source = kitExample("model-access")?.source;
   if (!source) throw new Error("Missing model-access");
-  for (const request of [recoveryStatus, requestRecovery, decideRecovery]) expect(source).toContain(request.action);
+  for (const request of [recoveryStatus, requestRecovery, decideRecovery, ownerSettings, recoverCompany]) expect(source).toContain(request.action);
   for (const request of [companyStatus, adopt, offer, partner, direct]) expect(source).toContain(request.action);
   expect(source).toContain("ownership");
   expect(source).toContain("forkRequests");

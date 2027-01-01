@@ -156,7 +156,7 @@ function upliftPoint(src: Source, u: RoofUpliftRead, j: UpliftJoint): PlacedPoin
 /** Where a member bears: an end, or `mid`, the count of a support it runs on over between them. */
 function spanEnd(src: Source, n: SpanNode, end: 0 | 1, mid?: number): PlacedPoint {
   const own = unit({ x: n.b.x - n.a.x, y: n.b.y - n.a.y });
-  const res = src.transfer?.result.spans.find((s) => s.id === n.id);
+  const res = src.transfer?.heaviest.spans.find((s) => s.id === n.id);
   const over = mid === undefined ? undefined : res?.between[mid], t = over ? over.station / (Math.hypot(n.b.x - n.a.x, n.b.y - n.a.y) || 1) : 0;
   const at = over ? { x: n.a.x + (n.b.x - n.a.x) * t, y: n.a.y + (n.b.y - n.a.y) * t } : end === 0 ? n.a : n.b;
   const { to, dir } = landing(src, over?.target ?? n.supports[end]);
@@ -178,7 +178,7 @@ function spanEnd(src: Source, n: SpanNode, end: 0 | 1, mid?: number): PlacedPoin
 }
 
 function postEnd(src: Source, n: PostNode, end: "top" | "base"): PlacedPoint {
-  const g = gravity(src, src.transfer?.result.posts.find((p) => p.id === n.id)?.load);
+  const g = gravity(src, src.transfer?.heaviest.posts.find((p) => p.id === n.id)?.load);
   const e = src.transfer?.edges.find((x) => x.from === n.id);
   const to = end === "top" ? { kind: "member", id: "the member it carries", widthIn: null } : { kind: e?.toKind === "foundation" ? "foundation" : e?.toKind ?? "missing", id: e?.to ?? "nothing", widthIn: null };
   const id = `${n.setId}/${n.label}/${end}`;
