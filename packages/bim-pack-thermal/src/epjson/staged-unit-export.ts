@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ElementId, ModelState } from "@permitzip/bim-kernel";
+import { paramValue, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { convert, qty } from "@permitzip/bim-units";
 import { stageControlId, type UnitControlId } from "../unit-controls";
 import { readUnitOperation, unitControl, unitControlNumber, type UnitOperatingMode, type UnitOperation, type UnitValue } from "../unit-operating-model";
@@ -13,7 +13,7 @@ import { conflictWarnings, planRecordIds } from "./unit-operation-plan";
 /**
  * Runs a packaged unit the way its controls do, in one-minute steps: whole
  * compressor stages, each at its own airflow, with minimum run and off times,
- * free cooling first, and subcooling or hot gas reheat called by the room's
+ * free cooling first by default, and subcooling or hot gas reheat called by the room's
  * humidity. It replaces the unit's `AirLoopHVAC:UnitarySystem`, which meets the
  * load exactly with a share of each stage. A run that names no unit never gets
  * here, so its document doesn't change.
@@ -122,6 +122,8 @@ export interface CompiledStagedUnit {
   readonly minimumOnMinutes: number;
   readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
+  /** Which call wins when the unit can both economize and subcool. Absent if those calls cannot compete. */
+  readonly dehumidificationPriority?: "humidity" | "economizer";
   /** Σ of its rooms' design outdoor air, m³/s. Null: a room's isn't known, or the unit brings none in. */
   readonly outdoorAirNeedM3PerS: number | null;
   /** The stages and modes that run just outside their table's airflows. Every hour of theirs is read at its edge. */
@@ -209,6 +211,7 @@ interface Plan {
   readonly coolDiffK: number;
   readonly heatDiffK: number | null;
   readonly stagesUp: readonly { readonly delay: number; readonly diffK: number }[];
+  readonly dehumidificationPriority: CompiledStagedUnit["dehumidificationPriority"];
   readonly humidity: { readonly on: number; readonly off: number } | null;
   readonly economizer: { readonly dryBulbC: number | null; readonly enthalpyJPerKg: number | null; readonly delay: number } | null;
   readonly schedule: string | null;
@@ -335,6 +338,19 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
       dryBulbC: dryBulb === null ? null : toC(dryBulb), enthalpyJPerKg: enthalpy === null ? null : number(controller.economizer_maximum_limit_enthalpy),
     };
   } else if (model.economizer.present === null && controller) gaps.push("It doesn't say whether it has an economizer, so there is no free cooling in the run.");
+  // Reheat alone cannot compete with free cooling. It runs only without a cooling call.
+  let dehumidificationPriority: Plan["dehumidificationPriority"];
+  if (economizer && has("subcooling")) {
+    const choice = paramValue(type.definition, part.values, "dehumidification_priority");
+    if (choice !== undefined && choice !== "humidity" && choice !== "economizer") {
+      say('set dehumidification_priority to "humidity" or "economizer", or omit it for free cooling first.');
+    } else {
+      dehumidificationPriority = choice ?? "economizer";
+      limits.push(choice === "humidity"
+        ? "Drying takes priority. An eligible humidity call holds outdoor air at the mode minimum. Free cooling starts its delay again after release."
+        : `Free cooling takes priority${choice === undefined ? " by default" : ""}. While the damper is fully open for free cooling the unit does not dry.`);
+    }
+  }
   const always = loop.scheduleName === "AlwaysOn";
   const [nightCool, nightHeat] = always ? [null, null] : [optional("unit.unoccupied_cooling_setpoint"), loop.heatingCoilType ? optional("unit.unoccupied_heating_setpoint") : null];
   if (!always && nightCool === null) gaps.push("No night cooling setpoint is stated, so the unit doesn't cool outside its schedule.");
@@ -374,7 +390,7 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
   );
   if (problems.length > 0) return [...new Set(problems)];
   return {
-    loop, equipment, operation, grids, fanOnly, fanCycles, stageFlows, heatFlow, outdoor, minutesOn, minutesOff, coolDiffK, heatDiffK, stagesUp, humidity, economizer,
+    loop, equipment, operation, grids, fanOnly, fanCycles, stageFlows, heatFlow, outdoor, minutesOn, minutesOff, coolDiffK, heatDiffK, stagesUp, humidity, economizer, dehumidificationPriority,
     schedule: always ? null : loop.scheduleName, night: { coolC: nightCool === null ? null : toC(nightCool), heatC: nightHeat === null ? null : toC(nightHeat) },
     used, gaps, limits: [...new Set(limits)],
   };
@@ -601,6 +617,8 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   lines.push(`IF ${room} > ${coolAt}`, `SET ${cool} = 1`, `ELSEIF ${room} <= (${coolAt} - ${round(plan.coolDiffK, 5)})`, `SET ${cool} = 0`, "ENDIF");
   if (heats) lines.push(`IF ${room} < ${heatAt}`, `SET ${heat} = 1`, `ELSEIF ${room} >= (${heatAt} + ${round(plan.heatDiffK ?? 0, 5)})`, `SET ${heat} = 0`, "ENDIF", ...when(`${cool} == 1`, `SET ${heat} = 0`));
 
+  const dryingFirst = plan.dehumidificationPriority === "humidity";
+  const waitForFreeCooling = (delay: number) => when(all(`${open} == 1`, `${openAge} <= ${delay}`), `SET ${want} = 0`);
   // Free cooling: on a cooling call while occupied, while outdoor air is under every limit stated and cooler than the return.
   if (plan.economizer) {
     const returned = sensor("Return", text(doc["Controller:OutdoorAir"]?.[`${loop.name}_OAController`]?.return_air_node_name), "System Node Temperature");
@@ -613,7 +631,9 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
     }
     lines.push(`IF ${all(...conditions)}`, `SET ${open} = 1`, `SET ${openAge} = ${openAge} + 1`, "ELSE", `SET ${open} = 0`, `SET ${openAge} = 0`, "ENDIF");
     // openAge counts this minute, so a delay of 5 lets compressors in on the sixth.
-    lines.push(`SET ${want} = ${cool}`, ...when(all(`${open} == 1`, `${openAge} <= ${delay}`), `SET ${want} = 0`));
+    lines.push(`SET ${want} = ${cool}`);
+    // With drying first, consider the actual stage request before applying the economizer delay.
+    if (!dryingFirst) lines.push(...waitForFreeCooling(delay));
   } else lines.push(`SET ${want} = ${cool}`);
   // Each stage after the first: the one below has served the call for the delay, and the room is still past the stage's differential.
   plan.stagesUp.forEach(({ delay, diffK }, i) => {
@@ -627,8 +647,8 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
     // A unit that publishes subcooling only above stage 1 dries with every stage up to it, whichever stage the temperature calls for.
     const subcools = subcoolingStage(plan.grids);
     const together = subcools > 1;
-    // Released on a heating call and in free cooling, and in stage 2 cooling unless the stages dry together, as well as at its release humidity.
-    const allowed = [`${occupied} == 1`, `${heat} == 0`, `${open} == 0`, ...(together ? [] : [`${want} < 2`])];
+    // Released on a heating call, in priority free cooling and in stage 2 cooling unless the stages dry together, as well as at its release humidity.
+    const allowed = [`${occupied} == 1`, `${heat} == 0`, ...(dryingFirst ? [] : [`${open} == 0`]), ...(together ? [] : [`${want} < 2`])];
     if (stageCount > 1 && !together) allowed.push(any(`${stages[1]?.on} == 0`, `${mode} > 0`));
     if (reheats.length === 0) allowed.push(`${cool} == 1`);
     if (!plan.grids.some((g) => g.mode === "subcooling")) allowed.push(`${cool} == 0`);
@@ -637,6 +657,11 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
     lines.push(`IF ${all(`${humid} >= ${limit}`, ...allowed)}`, `SET ${dry} = 1`, "ELSE", `SET ${dry} = 0`, "ENDIF");
     if (reheats.length > 0) lines.push(...when(all(`${dry} == 1`, `${cool} == 0`), `SET ${want} = ${Math.max(...reheats)}`));
     if (together) lines.push(...when(all(`${dry} == 1`, `${cool} == 1`, `${want} < ${subcools}`), `SET ${want} = ${subcools}`));
+  }
+
+  if (dryingFirst && plan.economizer) {
+    // Use this minute's eligible, latched call. A raw RH comparison misses the release band.
+    lines.push(...when(`${dry} == 1`, `SET ${open} = 0`, `SET ${openAge} = 0`), ...waitForFreeCooling(plan.economizer.delay));
   }
 
   // Compressors: stop from the top down, start from the bottom up, each no sooner than its own minimum time allows.
@@ -750,6 +775,7 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
       const c = unitControl(operation.model, id);
       return c?.text ? [{ id, label: c.label, text: c.text, from: c.from }] : [];
     }),
+    ...(plan.dehumidificationPriority ? { dehumidificationPriority: plan.dehumidificationPriority } : {}),
     scheduled: plan.schedule !== null, minimumOnMinutes: plan.minutesOn, minimumOffMinutes: plan.minutesOff, humiditySetpointPct: plan.humidity?.on ?? null,
     outdoorAirNeedM3PerS: controller && needs.every((v) => v !== null) ? round(needs.reduce((a, v) => a + (v ?? 0), 0), 6) : null,
     airflowHeld: plan.grids.filter((g) => g.airflowHeld).map(({ stage: s, mode: m }) => ({ stage: s, mode: m })),
