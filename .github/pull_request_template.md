@@ -2,6 +2,10 @@
 
 <!-- What a person using MutinyBIM will notice, in a few plain sentences. Link the issue: "Closes #123". -->
 
+<!-- For cross-discipline work, link the parent for context and close only the issue resolved here.
+     Identify the shared synthetic input, the expected invariant and the adverse case.
+     List the callers checked and any remaining gap under Evidence below. -->
+
 ## How it works
 
 <!-- The approach, for reviewers. Name the packages it touches. -->

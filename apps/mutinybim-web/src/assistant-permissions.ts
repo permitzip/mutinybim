@@ -86,6 +86,7 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
   }
 }
 export const selection = z.array(permission).max(permission.options.length);
+export type PdfChoice = { version: string; enabled: boolean };
 export type Choices = { version: string; allowed: Permission[] };
 export type StandingPermission = (user: string, grant: string, actions: Permission[]) => string | undefined;
 
@@ -129,6 +130,13 @@ export class AssistantPermissions {
     db.exec(`CREATE TABLE IF NOT EXISTS choices(
       user TEXT NOT NULL, grant_id TEXT NOT NULL, version TEXT NOT NULL,
       allowed TEXT NOT NULL, PRIMARY KEY(user, grant_id)
+    )`);
+    // PDF files are shared across branches. An account-wide selection or
+    // permission proposal must never authorize uploads to another model.
+    db.exec(`CREATE TABLE IF NOT EXISTS pdf_choices(
+      user TEXT NOT NULL, grant_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      version TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+      PRIMARY KEY(user, grant_id, model_id)
     )`);
     this.opened = db;
     return db;
@@ -194,7 +202,29 @@ export class AssistantPermissions {
     }));
   }
 
+  pdfChoices(user: string, grant: string): ReadonlyMap<string, PdfChoice> {
+    const rows = this.db.prepare("SELECT model_id, version, enabled FROM pdf_choices WHERE user=? AND grant_id=?").all(user, grant);
+    return new Map(rows.map(row => [z.string().parse(row.model_id), { version: z.uuid().parse(row.version), enabled: row.enabled === 1 }]));
+  }
+
+  readonly standingPdf = (user: string, grant: string, model: string): string | undefined => {
+    const row = this.db.prepare("SELECT version FROM pdf_choices WHERE user=? AND grant_id=? AND model_id=? AND enabled=1").get(user, grant, model);
+    return row ? z.uuid().parse(row.version) : undefined;
+  };
+
+  // Keep a version even when disabled. A stale tab cannot restore a revoked
+  // grant and a subsequent opt-in cannot resurrect an older preview.
+  savePdfChoice(user: string, grant: string, model: string, previous: string, enabled: boolean): boolean {
+    if (previous === "initial") return enabled && this.db.prepare(
+      "INSERT OR IGNORE INTO pdf_choices(user, grant_id, model_id, version, enabled) VALUES (?,?,?,?,1)",
+    ).run(user, grant, model, randomUUID()).changes === 1;
+    return this.db.prepare(
+      "UPDATE pdf_choices SET version=?, enabled=? WHERE user=? AND grant_id=? AND model_id=? AND version=? AND enabled<>?",
+    ).run(randomUUID(), Number(enabled), user, grant, model, previous, Number(enabled)).changes === 1;
+  }
+
   forget(user: string, grant: string) {
+    this.db.prepare("DELETE FROM pdf_choices WHERE user=? AND grant_id=?").run(user, grant);
     this.db.prepare("DELETE FROM choices WHERE user=? AND grant_id=?").run(user, grant);
   }
 }

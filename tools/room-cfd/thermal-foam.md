@@ -53,15 +53,40 @@ axis-aligned faces and verify furniture boxes. Scheduled door and window
 bands can follow a diagonal wall. See [fitted openings](dynamic-openings.md#fitted-openings)
 for the surface area and orientation checks.
 
-For fitted model terminals, use at most half the outermost core cell
-and at most 0.24 m per wall band. Keep all jamb, terminal and solid planes.
+For fitted model terminals, begin with at most half the outermost core
+cell and at most 0.24 m per wall band. For turbulent fitted rooms, the
+floor and lid start with the smaller of 60% of the end cell and 0.30 m.
+This gives impinging flows more depth without changing the clear height.
+Keep all jamb, terminal and solid planes.
 For a band of depth b, n layers and total expansion E, set the geometric
 ratio to r = E^(1/(n−1)) and the first width to b(r−1)/(r^n−1).
 E is 2.25 with four layers and 1.5 with six. With 0.5 m end cells this gives
-first widths of about 38 and 32 mm. Applying a large growth ratio at every
+first widths of about 38 and 32 mm horizontally and 48 and 40 mm
+vertically in a turbulent fitted room. Applying a large growth ratio at every
 layer can instead collapse the wall cell and exhaust the air step budget.
 These bands resolve the gradient only to the extent demonstrated by the
 refinement comparison. Check the physical wall treatment independently.
+
+For turbulent rooms on a fitted footprint or with obstructions, the plan
+and the worker bisect each interior terminal span that would otherwise
+occupy one cell. Aligned terminals share the split. Existing interior
+cuts and end spans with wall layers already give multiple faces. Check
+the resulting dense counts against both the cell and playback budgets
+before clipping. Each newly inserted plane crosses the room, so recheck
+the effective depth of every diagonal opening and its Courant number.
+
+On orthogonal fitted grids, smooth the transition from each wall to the
+core. For angled footprints smooth only the floor and ceiling bands.
+Changing a horizontal grid coordinate can leave a sliver of air where
+two grid planes meet a diagonal. Retain the first layer and the number
+of cells throughout the adjustment. Let a be the
+penultimate layer width and s the combined width of the last layer and
+its neighbouring core cell. Set the last layer to b = 2s/(1+√(1+4s/a))
+so b/a = (s−b)/b. Keep the original widths if this would shrink the last
+layer or introduce a larger growth ratio into the following cell.
+This adjustment changes the total wall band depth. Two faces across a
+terminal span are a minimum resolution check. Inspect the actual jet and
+compare both grids and the shorter timestep before design use.
 
 Clipped prisms use corrected surface-normal gradients and Laplacians.
 Rectangular rooms using the turbulent air-loop model also bound wall

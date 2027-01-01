@@ -14,6 +14,7 @@ export * from "./bid-packages";
 export * from "./bid-package-scope";
 export * from "./stage-membership";
 export * from "./install-sequence";
+export * from "./install-pages";
 export * from "./install-order";
 export * from "./gate-comparison";
 export * from "./feedback-log-schedule";

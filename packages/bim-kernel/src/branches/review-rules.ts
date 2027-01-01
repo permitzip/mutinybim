@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Independent, manager-controlled branch review submission rule (#4417).
+ * Manager-controlled branch creation and independent submission rules (#4417).
  *
  * Read from Main's settings and set on Main by a model manager via
- * `set_branch_review_rules`. Completely independent of `branchApprovals`
+ * `set_branch_review_rules`. Creation defaults to `branchApprovals`. Submission is independent of it
  * (unattended edits): allowing unattended edits does not auto-submit reviews,
  * and allowing automatic review submission/updates does not allow unattended
  * edits or merge approval/landing.
@@ -29,6 +29,8 @@ export interface BranchReviewRules {
    * name, never matching `"main"`). Empty: every submission asks (default).
    */
   readonly autoSubmitBranches: readonly string[];
+  /** Absent follows unattended branch work. [] always asks. Patterns authorize creation from current Main only. */
+  readonly autoCreateBranches?: readonly string[];
 }
 
 /** Existing and new models ask before submitting or updating a review until a manager configures Main. */
@@ -38,7 +40,7 @@ export const DEFAULT_BRANCH_REVIEW_RULES: BranchReviewRules = {
 
 /** Why `set_branch_review_rules` is refused on a branch: the rule belongs to Main and its owner. */
 export const BRANCH_REVIEW_RULES_ON_MAIN_ONLY =
-  "The branch review submission rule is set on Main by the model's owner, not on a branch. Switch to Main to change it.";
+  "Only a model manager can set branch rules on Main. Switch to Main to change them.";
 
 function hasControlCharacters(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
@@ -173,10 +175,11 @@ export function branchNameMatchesReviewRules(
 export function readBranchReviewRules(raw: unknown): BranchReviewRules | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const list = (raw as { autoSubmitBranches?: unknown }).autoSubmitBranches;
-  if (!Array.isArray(list)) return undefined;
+  const create = (raw as { autoCreateBranches?: unknown }).autoCreateBranches;
+  if (!Array.isArray(list) && create === undefined) return undefined;
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const entry of list) {
+  for (const entry of Array.isArray(list) ? list : []) {
     if (out.length >= MAX_BRANCH_REVIEW_PATTERNS) break;
     const checked = validateBranchReviewPattern(entry);
     if (!checked.ok) continue;
@@ -186,7 +189,10 @@ export function readBranchReviewRules(raw: unknown): BranchReviewRules | undefin
       out.push(checked.pattern);
     }
   }
-  return { autoSubmitBranches: out };
+  if (create === undefined) return { autoSubmitBranches: out };
+  // A damaged override must never fall back to a wider unattended grant.
+  const checked = Array.isArray(create) && normalizeBranchReviewPatterns(create);
+  return { autoSubmitBranches: out, autoCreateBranches: checked && checked.ok ? checked.patterns : [] };
 }
 
 /** The branch review submission rule in force on a model, read from its Main settings. */
@@ -194,7 +200,8 @@ export function branchReviewRulesOf(
   settings: { readonly branchReviewRules?: BranchReviewRules } | undefined,
 ): BranchReviewRules {
   return settings?.branchReviewRules
-    ? { autoSubmitBranches: [...settings.branchReviewRules.autoSubmitBranches] }
+    ? { autoSubmitBranches: [...settings.branchReviewRules.autoSubmitBranches],
+        ...(settings.branchReviewRules.autoCreateBranches && { autoCreateBranches: [...settings.branchReviewRules.autoCreateBranches] }) }
     : DEFAULT_BRANCH_REVIEW_RULES;
 }
 
@@ -203,8 +210,12 @@ export function sameBranchReviewRules(
   a: BranchReviewRules | undefined,
   b: BranchReviewRules | undefined,
 ): boolean {
-  const la = branchReviewRulesOf(a ? { branchReviewRules: a } : undefined).autoSubmitBranches;
-  const lb = branchReviewRulesOf(b ? { branchReviewRules: b } : undefined).autoSubmitBranches;
+  return samePatterns(a?.autoSubmitBranches ?? [], b?.autoSubmitBranches ?? []) &&
+    samePatterns(a?.autoCreateBranches, b?.autoCreateBranches);
+}
+
+function samePatterns(la?: readonly string[], lb?: readonly string[]): boolean {
+  if (!la || !lb) return la === lb;
   if (la.length !== lb.length) return false;
   for (let i = 0; i < la.length; i += 1) {
     if ((la[i] ?? "").toLowerCase() !== (lb[i] ?? "").toLowerCase()) return false;
@@ -214,11 +225,37 @@ export function sameBranchReviewRules(
 
 /** Human-readable description of a branch review rule. */
 export function branchReviewRulesWords(rules: BranchReviewRules): string {
+  const create = rules.autoCreateBranches;
+  const prefix = create === undefined ? "follow branch work for creation and reconciliation, " :
+    create.length ? "allow automatic creation and reconciliation for " + create.map(p => JSON.stringify(p)).join(", ") + ", " :
+    "ask before branch creation and reconciliation, ";
   const patterns = rules.autoSubmitBranches;
   if (patterns.length === 0) {
-    return "require confirmation before submitting or updating any branch review";
+    return prefix + "require confirmation before submitting or updating any branch review";
   }
-  const shown = patterns.slice(0, 5).map((p) => `"${p}"`).join(", ");
-  const more = patterns.length > 5 ? `, and ${patterns.length - 5} more` : "";
-  return `allow automatic review submissions and updates for branches matching ${shown}${more}`;
+  const shown = patterns.map(p => JSON.stringify(p)).join(", ");
+  return prefix + `allow automatic review submissions and updates for branches matching ${shown}`;
+}
+
+/** Only controls confirmation. Hosts must verify write access, current Main, and source rights. */
+export function allowsBranchCreation(settings: Pick<import("../types").ModelSettings, "branchApprovals" | "branchReviewRules">, name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.toLowerCase() === "main" || hasControlCharacters(trimmed)) return false;
+  const patterns = settings.branchReviewRules?.autoCreateBranches;
+  return patterns === undefined
+    ? settings.branchApprovals === "none" || settings.branchApprovals === "none_including_merges"
+    : patterns.some(pattern => matchBranchPattern(trimmed, pattern));
+}
+
+/** Shared optimistic edit for the editor and BIM Script. null restores inheritance. */
+export function branchReviewRulesEdit(current: BranchReviewRules, next: BranchReviewRules) {
+  return {
+    type: "set_branch_review_rules" as const,
+    expected: [...current.autoSubmitBranches],
+    autoSubmitBranches: [...next.autoSubmitBranches],
+    ...(current.autoCreateBranches || next.autoCreateBranches ? {
+      expectedCreateBranches: current.autoCreateBranches ? [...current.autoCreateBranches] : null,
+      autoCreateBranches: next.autoCreateBranches ? [...next.autoCreateBranches] : null,
+    } : {}),
+  };
 }
