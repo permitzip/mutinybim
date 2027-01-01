@@ -110,7 +110,7 @@ describe("a drop the route adds itself between two fixed ends", () => {
 
   it("fits a drop too short for two square bends", () => {
     const { m, link } = between(4, "pvc", 20, 14);
-    expect(refusal(m, link())).toMatch(/two elbows there need/);
+    expect(refusal(m, link({ riseStyle: "vertical" }))).toMatch(/two elbows there need/);
     expectOffset(commit(m, link({ riseStyle: "45" })));
   });
 
@@ -131,10 +131,11 @@ describe("a 45° drop that can't be made is refused in words, never made square"
     expect(refusal(m, link({ riseStyle: "22.5" }))).toMatch(/22.5° drop there needs about .* of straight run into the connection; there is 1'-4/);
   });
 
-  it("ends too far apart in height to find the drop itself: it asks for a point", () => {
+  it("a fixed route height too far above the other end: it asks for a point", () => {
     const { m, link } = between(4, "pvc", 4, 24);
-    expect(refusal(m, link({ riseStyle: "45" }))).toMatch(/To drop there on a 45° slope, give a point between the two ends its new height/);
-    expect(refusal(m, link())).not.toMatch(/45° slope, give/);
+    const elevationMm = (m.elements["up-s1"] as RunSegment).end.z;
+    expect(refusal(m, link({ elevationMm, riseStyle: "45" }))).toMatch(/To drop there on a 45° slope, give a point between the two ends its new height/);
+    expect(refusal(m, link({ elevationMm }))).not.toMatch(/45° slope, give/);
   });
 
   it("too little height for a piece of pipe, or for the bends on it", () => {
