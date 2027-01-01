@@ -60,7 +60,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.loadCombinationEnvelope",
-    summary: "Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Omitted `sds`, `rho` or `omega0` emit explicit `Not checked` warnings. Read only.",
+    summary: "Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Supply sourced `sds` with `Eh`. Companion live load defaults to 1.0. Use 0.5 only when the exception applies. Read only.",
     topics: ["structural", "load combinations", "load combination envelope", "ASCE 7-22", "ASCE 7", "LRFD", "ASD", "2.3.1", "2.3.6", "2.4.1", "2.4.5", "seismic load combinations", "overstrength", "omega0", "wind uplift", "reversal", "Ev", "redundancy", "rho", "struct.load_combinations"],
     signature: "loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult",
     example: kitExampleSource("asce7-load-combinations"),
@@ -186,7 +186,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelTensionGussetCheck",
-    summary: "Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`. Refuses invalid geometry, net area <= 0, and unknown options. Read only.",
+    summary: "Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`. Compression requires sourced nominal brace strength `brace_pn_kip`. Fasteners take the larger demand. Refuses invalid geometry, net area <= 0, and unknown options. Read only.",
     topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "shear lag", "block shear", "bolt shear", "bolt bearing", "fillet weld", "AISC 360-22", "AISC 360", "Chapter D", "Chapter J", "D2", "J4", "J3", "J2", "struct.steel_tension_gusset", "read only"],
     signature: "steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult",
     example: kitExampleSource("steel-tension-gusset"),
@@ -214,7 +214,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.woodShearWallCheck",
-    summary: "Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`). Sourced Table 4.3A values required; omitted optional capacities/deflection inputs return null with explicit Not checked warnings. Read only.",
+    summary: "Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`). Supply sourced `sds` for seismic dead load and strength-level `drift_shear_kip` with ASD seismic drift amplification. Sourced Table 4.3A values required; omitted optional capacities/deflection inputs return null with explicit Not checked warnings. Read only.",
     topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "AWC SDPWS", "Table 4.3A", "Table 4.3.3", "Table 4.3.5.3", "Eq. 4.3-1", "wood structural panel", "hold-down", "sill anchor bolt", "aspect ratio", "deflection", "struct.wood_shear_wall", "lateral", "read only"],
     signature: "woodShearWallCheck(ctx: ScriptContext, spec: WoodShearWallCheckSpec): WoodShearWallCheckResult",
     example: kitExampleSource("wood-shear-wall"),
@@ -256,7 +256,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.windVertical",
-    summary: "Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`). Evaluates Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1, internal +/-GCpi cancels), optional roof parapet pressure p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4 with centroid arm h_roof + h_p/2), per-diaphragm tributary band line load w_i (plf) and story force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped per-level tributary width overrides, and the ASCE 7-22 §27.1.5 16 psf minimum wall-load check (`minimumWallShearKip`, `governsMinimum`). Every wind speed, exposure category and code coefficient requires `{ value, source }`. Read only.",
+    summary: "Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`). Evaluates Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1, internal +/-GCpi cancels), optional roof parapet pressure p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4 with centroid arm h_roof + h_p/2), per-diaphragm tributary band line load w_i (plf) and story force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped per-level tributary width overrides, and the ASCE 7-22 §27.1.5 16 psf minimum wall-load check (`minimumWallShearKip`, `governsMinimum`). Diaphragm maxima may govern under different cases. Use simultaneous loads for reactions. Every wind speed, exposure category and code coefficient requires `{ value, source }`. Read only.",
     topics: ["structural", "wind", "wind vertical distribution", "wind vertical distribution to diaphragms", "vertical distribution of wind pressures", "wind diaphragm distribution", "diaphragm wind load", "mwfrs", "mwfrs story shear", "wind story shear", "wind overturning moment", "parapet wind load", "parapet", "GCpn", "16 psf minimum", "ASCE 7-22 Ch. 27", "ASCE 7-22 27.1.5", "ASCE 7-22 27.3.4", "struct.wind_vertical", "windVertical"],
     signature: "windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult",
     example: kitExampleSource("wind-vertical-distribution"),
@@ -4128,6 +4128,7 @@ export interface SteelTensionGussetCheckSpec {
   readonly connection_type: "bolted" | "welded";
   readonly tu_kip: number;
   readonly pu_comp_kip?: number;
+  readonly brace_pn_kip?: SteelTensionGussetSourcedInput;
   readonly ag_in2: number;
   readonly t_brace_in: number;
   readonly x_bar_in: number;
@@ -4441,6 +4442,8 @@ export interface WoodShearWallCheckSpec {
   readonly nominal_unit_shear_plf: WoodShearWallSourcedInput;
   readonly apparent_shear_stiffness_kips_in?: WoodShearWallSourcedInput;
   readonly v_demand_kip: number;
+  readonly sds?: WoodShearWallSourcedInput;
+  readonly drift_shear_kip?: WoodShearWallSourcedInput;
   readonly dead_load_factor?: WoodShearWallSourcedInput;
   readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
   readonly anchor_bolt_capacity_kip?: WoodShearWallSourcedInput;
@@ -4929,6 +4932,7 @@ export interface SnowLoadsSourcedValue { readonly value: number; readonly source
 export interface Asce7SnowLoadsSpec {
   readonly mark?: string; readonly pg_psf: SnowLoadsSourcedValue; readonly risk_category: SnowRiskCategory;
   readonly terrain_category: SnowTerrainCategory; readonly roof_exposure: SnowRoofExposure; readonly thermal_condition: SnowThermalCondition;
+  readonly heated_ct?: SnowLoadsSourcedValue;
   readonly roof_geometry?: SnowRoofGeometry; readonly roof_slope_deg?: number; readonly roof_pitch_in_per_ft?: number;
   readonly surface_type?: SnowSurfaceType; readonly warm_slippery_qualified?: boolean; readonly eave_to_ridge_ft?: number;
   readonly simple_prismatic_members?: boolean; readonly winter_wind_parameter_w2?: SnowLoadsSourcedValue;
