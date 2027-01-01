@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Checks a solid timber post with struct.wood_beam_column under gravity load
- * and wind on both axes, by allowable stress design.
+ * and wind on both axes, and the solid timber beam over it with
+ * struct.wood_member, by allowable stress design.
  *
  * The loads and design values are round SAMPLE numbers. A timber's values come
  * from Table 4D of the NDS Supplement, by species, grade and classification:
@@ -35,6 +36,25 @@ const POST = {
   bears_on: { top: "designed_elsewhere", bottom: "designed_elsewhere" },
 };
 
+/** The beam over the post: a timber too, by its own classification, deeper than 12 in. so Fb comes down with its depth. */
+const BEAM = {
+  mark: "B-1",
+  method: "ASD",
+  values: { ...POST.values, id: "sample-beam", grade: "No. 1, beams and stringers" },
+  thickness_in: 5.5,
+  depth_in: 13.5,
+  length_ft: 20,
+  supports: [{ at_ft: 0, name: "Wall", bearing_length_in: 5.5 }, { at_ft: 10, name: "P-1", bearing_length_in: 5.5 }, { at_ft: 20, name: "Wall", bearing_length_in: 5.5 }],
+  loads: [{ kind: "line", case: "D", plf: 250 }, { kind: "line", case: "S", plf: 500 }, { kind: "line", case: "W", plf: -150 }],
+  load_source: "SAMPLE loads",
+  self_weight: { density_pcf: 35 },
+  top_edge: "continuously_braced",
+  bottom_edge: "at_supports",
+  live_deflection_limit: 360,
+  total_deflection_limit: 240,
+  wind_deflection: { limit: 180, wind_share: 0.42, source: "SAMPLE limit" },
+};
+
 /** A model with no Codes of Record gets SAMPLE ones, so the example runs. */
 function record(ctx: ScriptContext, family: "nds" | "asce7", instrument: string, edition: string): void {
   const key = `code_of_record.structural.${family}`;
@@ -55,5 +75,7 @@ export default defineScript({
     record(ctx, "asce7", "ASCE 7", "2016");
     const post = structural.checkWoodColumn(ctx, POST);
     ctx.report("Timber post", { status: post.status, governing: post.governing, maxUtilisation: post.maxUtilisation, problems: post.problems });
+    const beam = structural.checkWoodMember(ctx, BEAM);
+    ctx.report("Timber beam", { status: beam.status, governing: beam.governing, maxUtilisation: beam.maxUtilisation, problems: beam.problems });
   },
 });

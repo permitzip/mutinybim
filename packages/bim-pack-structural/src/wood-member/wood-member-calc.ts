@@ -16,7 +16,7 @@ export type DesignStatus = "passes" | "fails" | "incomplete" | "refused";
 export const WOOD_MEMBER_NOTICE =
   "A design aid, not a finding of NDS compliance. It checks only what it lists: compare the loads, the design values, the bracing and every result with the project's own calculations before relying on it.";
 export const WOOD_MEMBER_NOT_CHECKED =
-  "Not checked: the connections and hold-downs at the supports, the members below, bearing under point loads, the fastening between plies, holes and notches not stated, bending about the other axis, torsion, vibration, ponding, deflection under wind, and fire design.";
+  "Not checked: the connections and hold-downs at the supports, the members below, bearing under point loads, the fastening between plies, holes and notches not stated, bending about the other axis, torsion, vibration, ponding, and fire design.";
 
 /** `struct.wood_member` on parsed or raw input: never a utilisation from a refused design. */
 export function runWoodMember(raw: unknown): CalcOutput<WoodMemberResult | null> {
@@ -66,7 +66,7 @@ export function runWoodMember(raw: unknown): CalcOutput<WoodMemberResult | null>
         s.positive ? `M+ ${fmt(s.positive.value / 12, 0)} lb·ft at ${fmt(s.positive.xFt)} ft (${from(s.positive)})` : null,
         s.negative ? `M- ${fmt(s.negative.value / 12, 0)} lb·ft at ${fmt(s.negative.xFt)} ft (${from(s.negative)})` : null,
         `V ${fmt(s.shear.value, 0)} lb at ${fmt(s.shear.xFt)} ft`,
-        `deflection ${fmt(s.liveDeflection.value, 3)} in. live, ${fmt(s.totalDeflection.value, 3)} in. total`,
+        `deflection ${fmt(s.liveDeflection.value, 3)} in. live, ${fmt(s.totalDeflection.value, 3)} in. total${s.windDeflection ? `, ${fmt(s.windDeflection.value, 3)} in. under wind` : ""}`,
       ].filter((x) => x !== null).join("; "),
       cite: [statics, combos],
     })),
@@ -122,7 +122,7 @@ export const WOOD_MEMBER_CALC = defineCalc({
   domain: "struct",
   title: "Wood member on several supports (NDS 2018 or 2024, ASD or LRFD)",
   summary:
-    "A continuous, cantilevered or simple wood beam, joist or girder under signed dead, live, roof live, snow, wind and seismic loads: every ASCE 7 basic combination with live load span by span, moment and shear envelopes, bending with each edge's own bracing, shear, end notches, bearing and net uplift at each support, and deflection. Sawn dimension lumber, LVL, PSL, LSL, glulam or an I-joist, from the values the engineer states. A design aid.",
+    "A continuous, cantilevered or simple wood beam, joist or girder under signed dead, live, roof live, snow, wind and seismic loads: every ASCE 7 basic combination with live load span by span, moment and shear envelopes, bending with each edge's own bracing, shear, end notches, bearing and net uplift at each support, and deflection. Sawn dimension lumber, solid timbers, LVL, PSL, LSL, glulam or an I-joist, from the values the engineer states. A design aid.",
   codeFamily: null,
   needsModel: false,
   input: woodMemberInputSchema,

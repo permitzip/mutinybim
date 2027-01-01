@@ -12,10 +12,12 @@ The choices behind the NDS member calculations that go past reading a clause as 
 | WM-6, 2026-12-31 | The shear at an end notch is read beside the support, on its span side | A support drawn at its bearing's center left only the stub past it, so the check read zero and passed. Rejected: refusing a support set in from the end, which is how a bearing is drawn | A notched member with its supports set in can now fail | Proposed | - |
 | WM-7, 2026-12-31 | A stated share of the live load creeps with the dead load, in every combination | 3.5.2 puts the creep factor on long-term load, and storage is long-term. Rejected: assuming a share. A storage load asks for one, and any other live load is taken as short-term and says so | A storage design without `sustained_live_fraction` is incomplete | Proposed | - |
 | WM-8, 2026-12-31 | A top notch over a support beside an overhang takes the tension-face equation | The top is in tension there. A bottom notch at an end stays on the tension-face equation too, the lower of the two | A notched cantilever seat shows more in use | Proposed | - |
+| WM-9, 2027-01-01 | A solid timber in bending is its own family, as it already is in a column | Table 4D's values are by classification and take no dimension lumber size factors. Past 12 in. deep Fb takes (12/d)^(1/9) (4.3.6.2), worked out here. Rejected: a sawn set with a factor typed in | `struct.wood_member` takes `family: "timber"`, with actual dressed sizes | Proposed | - |
+| WM-10, 2027-01-01 | Wind deflection is checked only against a limit the engineer states, at a share of the wind they state | Codes let some limits be checked at less than the full wind, and which ones depends on the edition and the finish. Rejected: assuming a share | A member with wind and no `wind_deflection` is incomplete, where before it only said so in a footnote | Proposed | - |
 
 ## Sources
 
-NDS 2018 and 2024 clause numbers 2.3.3, 3.4.3.2, 3.5.2, 3.6.3, 3.9.1 and 5.3.6. **They were written from the coding agent's knowledge of the standard, not read from a licensed copy here.** Compare 3.9.1 and Table 2.3.3 with the licensed text of the project's edition. No design value table is included.
+NDS 2018 and 2024 clause numbers 2.3.3, 3.4.3.2, 3.5.2, 3.6.3, 3.9.1, 4.3.6.2 and 5.3.6. **They were written from the coding agent's knowledge of the standard, not read from a licensed copy here.** Compare 3.9.1 and Table 2.3.3 with the licensed text of the project's edition. No design value table is included.
 
 ## What was compared
 
@@ -28,6 +30,8 @@ NDS 2018 and 2024 clause numbers 2.3.3, 3.4.3.2, 3.5.2, 3.6.3, 3.9.1 and 5.3.6. 
 | Notch shear with the support set in | `wood-member`, "an end notch" | w x half the length between supports | 1e-3 | Supports that sink |
 | Sustained live load | `wood-member`, "creep from live load that stays" | Ratio of factored loads | 1e-9 | - |
 | Top notch beside an overhang | `wood-cut-section` | Statics by hand | 1e-3 | Several spans |
+| Solid timber 5.5 x 15.5 in bending, shear and notch | `wood-member`, "a solid timber beam" | Hand arithmetic | 1e-6 | LRFD, wet service |
+| Wind deflection | Same, "deflection under wind" | 5wL⁴/384EI | 1e-5 | Several spans |
 
 The expected numbers are a second calculation by the same agent. That is an arithmetic cross-check, not an independent one. No published worked example was used.
 
