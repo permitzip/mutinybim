@@ -1430,6 +1430,22 @@ only the verified bytes. A missing, changed or incompatible selection stops
 startup. Keep the previous file to roll back by restoring its digest.
 Disable the setting only when the ordinary app can safely run on its own.
 
+Two of the options choose where heavy work runs. Pass either one alone; the
+other still comes from the settings. The start-up log's `scripts` and `renders`
+name what was chosen; an adapter that wraps the app keeps them by passing on
+its `compute`.
+
+- `renderer` makes presentation renders in place of this machine or the
+  [render machine](#render-machine). It is called with the saved revision and
+  the request and returns the file (`PresentationRenderer` in
+  `@permitzip/bim-mcp`). Throw an error whose message says what happened and
+  that nothing was rendered: the person who asked reads those words.
+- `scripts` runs assistants' scripts in place of this machine's sealed box or
+  the [script machine](#script-machine) (`HostedScripts` in
+  `src/script-sandbox.ts`). `sealed: true` is your promise that a script there
+  reaches no network and nothing but its request. The app does not check it.
+  The adapter also keeps each person's turns.
+
 ### Fly.io
 
 `fly.toml` is the deployment at `https://app.mutinybim.com`: one machine, one
