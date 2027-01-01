@@ -603,7 +603,7 @@ export function forkPage(config: WebConfig, user: UserRow, model: ModelRow, revi
       <CardHeader>
         <CardTitle>Fork “{model.name}”</CardTitle>
         <CardDescription>
-          {permission && <>You’ll own this editable copy in My models, even if sharing ends. It won’t sync with the original. </>}
+          {permission && <>You’ll own this editable copy in My models, even if sharing ends. Updates are manual. With shared edit access, use Reconcile another model to review changes. </>}
           Create a separate model from saved revision {revision}. The design is copied without internal notes, sharing grants,
           history, or issued files. Edits to the new model do not affect the original.
         </CardDescription>

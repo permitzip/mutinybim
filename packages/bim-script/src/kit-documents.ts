@@ -533,6 +533,8 @@ export type {
 };
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { SHEET_NAME_MAX_CHARS, SHEET_NUMBER_MAX_CHARS, SHEET_NUMBERING_SCOPE_MAX_CHARS, STATIC_TABLE_COLUMN_MAX_MM, STATIC_TABLE_COLUMN_MIN_MM, VIEW_NAME_MAX_CHARS, duplicatePrintedSheetNumberMessage, parseContentDigest, sheetNumberingScopeKey, sheetNumberingScopeOf, sheetPrintHash, sheetProof as kernelSheetProof, sheetTitleBlock, tagAudit as kernelTagAudit, type TagAuditResult, setProof as kernelSetProof, type SetProofFinding, type SetProofKind, type SetProofSheet, sheetIndexCheck as kernelSheetIndexCheck, type SheetIndexCheckResult, type SheetIndexEntry, titleBlocksInUse as kernelTitleBlocksInUse, type TitleBlockUse, type SheetProofFinding, type SheetProofKind, type SheetProofResult } from "@permitzip/bim-kernel";
+import { reviewSchedules as kernelReviewSchedules, type ScheduleReview, type ScheduleReviewFinding, type ScheduleReviewKind } from "@permitzip/bim-kernel";
+export type { ScheduleReview, ScheduleReviewFinding, ScheduleReviewKind } from "@permitzip/bim-kernel";
 export type { SheetProofFinding, SheetProofKind, SheetProofResult, SheetProofView } from "@permitzip/bim-kernel";
 export type { DuplicateMark, TagAuditRow, TagAuditPlacement, TagAuditSchedule, TaggedNotScheduled } from "@permitzip/bim-kernel";
 export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
@@ -2310,6 +2312,26 @@ export interface ProofSetSpec {
   readonly kinds?: readonly SetProofKind[];
   /** Findings to return, 1 to 2000 (default 200); `counts` and each sheet's counts always cover all of them. */
   readonly maxFindings?: number;
+}
+
+/** `documents.reviewSchedules`' input (#2149). */
+export interface ReviewSchedulesSpec {
+  /** The schedule, or schedules, to review: id or name. Absent: every list schedule in the model. */
+  readonly schedule?: string | readonly string[];
+  /** Only schedules placed on these sheets: ids, numbers or titles. */
+  readonly sheets?: readonly string[];
+  /** Findings to return, 1 to 2000 (default 200); `counts` always covers all of them. */
+  readonly maxFindings?: number;
+}
+
+const REVIEW_SCHEDULES_OPTIONS = knownOptionKeys<ReviewSchedulesSpec>({ schedule: true, sheets: true, maxFindings: true });
+
+/** `documents.reviewSchedules`' answer: how many cells were checked in each schedule, and what disagrees. */
+export interface ReviewSchedulesReport {
+  readonly schedules: readonly Omit<ScheduleReview, "findings">[];
+  readonly counts: Readonly<Record<ScheduleReviewKind, number>>;
+  readonly findings: readonly ScheduleReviewFinding[];
+  readonly totalFindings: number;
 }
 
 const PROOF_SET_OPTIONS = knownOptionKeys<ProofSetSpec>({ sheets: true, projectName: true, labelsOnly: true, kinds: true, maxFindings: true });
@@ -5244,6 +5266,43 @@ export const documents = {
       const kinds = spec.kinds && new Set(spec.kinds);
       const details = kinds ? r.findings.filter((f) => kinds.has(f.kind)) : r.findings;
       return { sheets: r.sheets, counts: r.counts, findings: details.slice(0, max), totalFindings: r.findings.length };
+    });
+  },
+
+  /**
+   * Does each printed schedule cell say what the model stores (#2149)? Reads every cell of the list schedules named by
+   * `schedule`, those placed on `sheets`, or all of them, against the value stored on the row's element, then on its
+   * type. Kinds: `not_printed` (a stored value the cell leaves blank or prints as something else), `differs_from_type`
+   * (the element's own value against its type's, for a person to decide), `not_stored` (one per column: cells blank
+   * because nothing is stored for those elements) and `empty_column` (nothing stored on any row). A cell with no stored
+   * value to hold it against, such as an area worked out from geometry, counts as `unchecked`, never as agreeing. The
+   * first two kinds come first in `findings`. Form schedules are skipped. Reports only. Read-only; needs `reads: { all: true }`.
+   */
+  reviewSchedules(ctx: ScriptContext, spec: ReviewSchedulesSpec = {}): ReviewSchedulesReport {
+    if (Array.isArray(ctx) || !spec || typeof spec !== "object") throw new ScriptRunError("documents.reviewSchedules(ctx, spec?) takes your script's ctx, then { schedule?, sheets?, maxFindings? }.");
+    assertKnownOptions(spec, REVIEW_SCHEDULES_OPTIONS, "documents.reviewSchedules");
+    const invalidRef = (ref: unknown) => typeof ref !== "string" || !ref.trim();
+    const refs = spec.schedule === undefined ? undefined : typeof spec.schedule === "string" ? [spec.schedule] : isReadonlyArray(spec.schedule) ? spec.schedule : [];
+    if (refs && (refs.length === 0 || [...refs].some(invalidRef))) throw new ScriptRunError('documents.reviewSchedules: schedule must be a schedule id or name, such as "Door Schedule", or a list of them.');
+    if (spec.sheets !== undefined && (!isReadonlyArray(spec.sheets) || [...spec.sheets].some(invalidRef))) throw new ScriptRunError("documents.reviewSchedules: sheets must be a list of sheet ids, numbers or titles.");
+    if (spec.maxFindings !== undefined && !Number.isFinite(spec.maxFindings)) throw new ScriptRunError("documents.reviewSchedules: maxFindings must be a finite number.");
+    return onCompleteWorking(ctx, "documents.reviewSchedules", (model) => {
+      const scheduleIds = refs?.map((ref) => {
+        const view = viewIn(model, ref, "schedule view");
+        if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+        return view.id;
+      });
+      const sheetIds = spec.sheets?.map((ref) => resolveSheetElement(ctx, model, ref).id);
+      const reviews = kernelReviewSchedules(model, { ...(scheduleIds ? { scheduleIds } : {}), ...(sheetIds ? { sheetIds } : {}) });
+      const all = reviews.flatMap((r) => r.findings);
+      const of = (kind: ScheduleReviewKind) => all.filter((f) => f.kind === kind);
+      const kinds = { not_printed: of("not_printed"), differs_from_type: of("differs_from_type"), not_stored: of("not_stored"), empty_column: of("empty_column") };
+      return {
+        schedules: reviews.map(({ findings: _, ...rest }) => rest),
+        counts: { not_printed: kinds.not_printed.length, differs_from_type: kinds.differs_from_type.length, not_stored: kinds.not_stored.length, empty_column: kinds.empty_column.length },
+        findings: Object.values(kinds).flat().slice(0, Math.max(1, Math.min(2000, Math.round(spec.maxFindings ?? 200)))),
+        totalFindings: all.length,
+      };
     });
   },
 

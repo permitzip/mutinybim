@@ -105,6 +105,7 @@ import { BUILDING_STARTER_GROUP } from "./showcase-building-starter";
 import { PLAN_READ_GROUP } from "./showcase-plan-read";
 import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 import { EXCLUDE_TAG_AUDIT } from "./showcase-tag-audit";
+import { EXCLUDE_SCHEDULE_REVIEW } from "./showcase-schedule-review";
 import { GATE_COMPARE_GROUP } from "./showcase-gate-compare";
 import { TIMED_VEHICLE_PAIR_GROUP } from "./showcase-timed-vehicle-pair";
 import { OPENING_MARKS } from "./showcase-opening-marks";
@@ -216,6 +217,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   GIVEN_STAIR_GROUP,
   EXCLUDE_WALK_GAME.value,
   EXCLUDE_TAG_AUDIT.value,
+  EXCLUDE_SCHEDULE_REVIEW.value,
   EXCLUDE_CHASE_GAME.value,
   EXCLUDE_FINDING_GAME.value,
   EXCLUDE_DRIVABLE_PARTS.value,

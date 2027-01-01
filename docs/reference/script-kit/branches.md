@@ -199,6 +199,12 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    // Only for handoff.action === "useSnapshot". Substitute handoff.snapshot
+    // and keep the original comparison pins and decisions. Inspect before naming.
+    ctx.report("Preview the retained snapshot", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, snapshot: "my-retained-copy", includeDependencies: true,
+      choices: [{ id: "screen", action: "adopt" }],
+    }));
     ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
     ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, markReviewed: true,
@@ -226,7 +232,7 @@ export default defineScript({
 
 ## branches.reconcileModel
 
-Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access allows comparison and personal review markers. Only an owned source can create a branch. Use markReviewed: true with both revision pins and no choices or branch name to preview a private marker. Approving this marker leaves object decisions open and resumes personal tracking. To stop tracking use only source (upstream ID), destination (Main revision), unlink: true. This preserves permissions, fork history and accepted matches. Use includeDependencies: true to keep unambiguous matches and adopt new dependencies recursively. Check missing, blocked and conflicting rows separately. Inspect sync for the source head, last review and accepted range. Authorized original fork snapshots use the same upstream mappings. Review rows, dependencies, conflicts, branch impacts and missing references. Filter rows by state, kind, query or focus (conflicts, edits, reference-only, dependencies, impacts, blocked). Compare counts with filteredCounts before paging in source ID order with offset and limit (1–50). Keep both pins and filters when using next_offset. Filters never change choices or branchImpacts. For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. A named request creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
+Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "source-model-id" } to compare. Shared edit access allows comparison and personal review markers. Only an owned source can create a branch. Read handoff.action for shared comparisons. For requestPermission ask the owner to allow a fork. For fork check host.model-access forkStatus, fork with separate approval and compare again. For useSnapshot keep source, revision, destination and decisions and add snapshot: handoff.snapshot. The host verifies your copy at r0 against the original share and revision. Later copy edits stay separate. Use markReviewed: true with both revision pins and no choices or branch name to preview a private marker. Approving this marker leaves object decisions open and resumes personal tracking. To stop tracking use only source (upstream ID), destination (Main revision), unlink: true. This preserves permissions, fork history and accepted matches. Use includeDependencies: true to keep unambiguous matches and adopt new dependencies recursively. Check missing, blocked and conflicting rows separately. Inspect sync for the source head, last review and accepted range. Authorized original fork snapshots use the same upstream mappings. Review rows, dependencies, conflicts, branch impacts and missing references. Filter rows by state, kind, query or focus (conflicts, edits, reference-only, dependencies, impacts, blocked). Compare counts with filteredCounts before paging in source ID order with offset and limit (1–50). Keep both pins and filters when using next_offset. Filters never change choices or branchImpacts. For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. A named request creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.
 
 ```ts
 reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall
@@ -234,7 +240,7 @@ reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationReque
 
 Topics: reconciliation, independent models, host.reconciliation, adoption, review branch
 
-Search phrases: host.reconciliation, unlink a model, stop tracking upstream, include dependencies, reconnect a model, preview a shared model, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch, reconciliation conflict report, filter reconciliation rows, affected branches and dependencies
+Search phrases: host.reconciliation, stage a shared model, use retained snapshot, stage from a fork, reconcile a fork, fork into existing model, unlink a model, stop tracking upstream, include dependencies, reconnect a model, preview a shared model, reconcile model revisions, reconcile into a branch, stage reconciliation branch, import changes into existing model, adopt source changes, headless reconciliation, keep adopt defer, reconcile another model, preview reconciliation branch, reconciliation conflict report, filter reconciliation rows, affected branches and dependencies
 
 <details><summary>Example script</summary>
 
@@ -254,6 +260,12 @@ export default defineScript({
     const source = "survey-example";
     const destination = "design-example";
     ctx.report("Compare hosted Main revisions", branches.reconcileModel(ctx, destination, { source }));
+    // Only for handoff.action === "useSnapshot". Substitute handoff.snapshot
+    // and keep the original comparison pins and decisions. Inspect before naming.
+    ctx.report("Preview the retained snapshot", branches.reconcileModel(ctx, destination, {
+      source, revision: 7, destination: 12, snapshot: "my-retained-copy", includeDependencies: true,
+      choices: [{ id: "screen", action: "adopt" }],
+    }));
     ctx.report("List tracked sources", branches.reconciliationUpdates(ctx, destination));
     ctx.report("Preview a private review marker", branches.reconcileModel(ctx, destination, {
       source, revision: 7, destination: 12, markReviewed: true,
