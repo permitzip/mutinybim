@@ -7,6 +7,7 @@ import { Button, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogCon
 import type { ReviewComparisonSession } from './Reviews'
 
 const words = z.string()
+const origin = z.object({ modelId: words, revision: z.number() }).nullish()
 const sync = z.object({
   tracking: z.enum(['unlinked', 'tracking', 'untracked']).optional(),
   head: z.number().nullable(), reviewed: z.object({ revision: z.number(), destinationRevision: z.number() }).nullable(),
@@ -17,14 +18,14 @@ const sources = z.looseObject({ sources: z.array(z.looseObject({ id: words, name
 const row = z.looseObject({
   id: words, label: words, kind: words, state: words, target: words.optional(), baseline: z.number().optional(),
   differences: z.array(z.looseObject({ path: words, before: words, after: words })),
-  candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), caution: words.optional(),
+  candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), inherited: z.boolean().optional(), warning: words.optional(), caution: words.optional(),
 })
 const record = z.custom<BimElement>(v => z.looseObject({ id: words, kind: words, version: z.number() }).safeParse(v).success)
 const impact = z.object({
   branchId: words, total: z.number(), truncated: z.boolean(),
   sample: z.array(z.object({ id: words, kind: words, nearby: z.boolean() })),
 })
-const preview = z.looseObject({ sync, upstream: z.object({ modelId: words, revision: z.number() }).nullish(), canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
+const preview = z.looseObject({ sync, upstream: origin, forkBase: origin, canStage: z.boolean(), revision: z.number(), destination: z.number(), rows: z.array(row), missing: z.array(words),
   branchScope: z.object({ kind: z.enum(['mapped', 'adopted']), objects: z.number(), maxBranches: z.number(), sampleLimit: z.number() }).optional(),
   branchCheck: words.optional(), branchImpacts: z.array(impact).optional(),
   problems: z.array(words), removed: z.array(words), branches: z.array(words), records: z.array(record) })
@@ -79,7 +80,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     setError('')
     try {
       const response = fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination, expectedOrigin: data?.upstream,
+        body: JSON.stringify({ source, revision: revision === '' ? null : Number(revision), destination: data?.destination, expectedOrigin: data?.upstream, expectedForkBase: data?.forkBase,
           choices: [...choices.values()], name: stage ? name : undefined }) })
       if (stage) {
         const result = await readAnswer(response, z.looseObject({ branch: words }), 'create the branch')
@@ -97,7 +98,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
     setError('')
     try {
       await readAnswer(fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ source, revision: p.revision, destination: p.destination, expectedOrigin: p.upstream,
+        body: JSON.stringify({ source, revision: p.revision, destination: p.destination, expectedOrigin: p.upstream, expectedForkBase: p.forkBase,
           markReviewed: true, choices: [] }) }), z.object({ reviewed: z.literal(true) }), 'save the review marker')
       const reviewed = { revision: p.upstream?.revision ?? p.revision, destinationRevision: p.destination }
       const status = { ...p.sync, tracking: "tracking" as const, reviewed, localRevisions: 0,
@@ -164,6 +165,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
         {data && <>
           <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
             <b>{data.sync.head == null ? 'Upstream unavailable' : 'Upstream r' + data.sync.head}</b>
+            {data.forkBase && <span>Forked from r{data.forkBase.revision} · inherited matches use the original snapshot</span>}
             {data.sync.reviewed && <span>Reviewed r{data.sync.reviewed.revision} against Main r{data.sync.reviewed.destinationRevision} · {data.sync.localRevisions ?? 'Unknown'} local revisions since</span>}
             {data.sync.accepted && <span>{data.sync.accepted.objects} accepted matches on Main · r{data.sync.accepted.earliest}–{data.sync.accepted.latest}</span>}
             {!!data.sync.upstreamRevisions && <Badge>{data.sync.upstreamRevisions} newer upstream</Badge>}
@@ -185,11 +187,11 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
             {rows.slice(page * 25, page * 25 + 25).map(r => {
               const c = choices.get(r.id) ?? { id: r.id, action: 'defer' }
               return <div key={r.id} className="flex flex-wrap items-start gap-3 py-2">
-                <div className="min-w-48 flex-1 break-words"><b>{r.kind} · {r.label}</b> <Badge variant="outline">{r.state}</Badge>
-                  <p>{r.caution}{r.blocked && ' Reference only. Resolve in the source or defer.'}</p>
+                <div className="min-w-48 flex-1 break-words"><b>{r.kind} · {r.label}</b> <Badge variant="outline">{r.inherited && r.state === 'accepted' ? 'inherited' : r.state}</Badge>
+                  <p>{r.warning} {r.caution}{r.blocked && ' Reference only. Resolve in the source or defer.'}</p>
                   <details><summary>{r.differences.length} differences · {r.dependencies.length} dependencies · {r.impacts.length} affected</summary>
                     {r.differences.map(f => <p key={f.path}>{f.path} · {f.before} → {f.after}</p>)}
-                    <p>Source {r.id} {r.baseline !== undefined && '· last reviewed r' + r.baseline}</p>
+                    <p>Source {r.id} {r.baseline !== undefined && (r.inherited ? '· forked at r' : '· last reviewed r') + r.baseline}</p>
                     <p>Requires {r.dependencies.join(', ') || 'none'}</p><p>Check {r.impacts.join(', ') || 'layout and clearances'}</p>
                   </details>
                 </div>
