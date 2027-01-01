@@ -497,6 +497,7 @@ civil.pool :: pool(ctx: ScriptContext, spec: PoolSpec): string
 civil.poolReport :: poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport
 civil.pressureHydraulics :: pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
 civil.readDiggs :: readDiggs(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport
+civil.redrawSiteZone :: redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string
 civil.regradeToCadSurvey :: regradeToCadSurvey(ctx: ScriptContext, spec: CivilCadSurveyRegradeSpec): CivilCadSurveyRegrade
 civil.replayBucketCuts :: replayBucketCuts(ctx: ScriptContext, original: object): CivilBucketReplay
 civil.reviewCadUtilityRevision :: reviewCadUtilityRevision(ctx: ScriptContext, spec: CivilCadUtilityRevisionSpec): CivilCadUtilityRevision

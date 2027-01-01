@@ -72,7 +72,9 @@ const DETAIL = `    const detail = drafting.view(ctx, { name: "Footing", scale: 
 const chartLayout = (body: string, reads?: string) => layout(body, reads).replace(KIT, 'import { charts, defineScript } from "@permitzip/bim-script";');
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
-const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
+// Named imports initialize each namespace in the script child. Part examples use only these three bindings.
+const PART_KIT = 'import { defineScript, units, parts } from "@permitzip/bim-script";';
+const part = (body: string) => `${PART_KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
 const gameLayout = (body: string) => layout(`    const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });\n${body}`).replace(KIT, 'import { defineScript, games, units } from "@permitzip/bim-script";');
 const workcellLayout = (body: string) => layout(body, "{ all: true }").replace("run(ctx)", "async run(ctx)").replace("branches }", "branches, workcells }");
@@ -10789,7 +10791,7 @@ export default defineScript({
   },
   {
     name: "civil.hec22Hgl",
-    summary: "Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`).",
+    summary: "Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. A path to an outfall cannot revisit a structure.",
     signature: "hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult",
     example: layout(`    const hgl = civil.hec22Hgl(ctx, { segments: [{ from: "CI-1", to: "OF-1", diameter: units.in(15), flowCfs: 3.2, length: units.ft(100), invUpper: units.ft(96.0), invLower: units.ft(95.0), rimElev: units.ft(100.0) }] });\n    ctx.report("HEC-22 HGL", hgl);`, "{ levels: true }"),
     topics: ["civil", "hec-22", "hgl", "egl", "backwater", "energy loss", "freeboard", "surcharge"],
@@ -11071,6 +11073,13 @@ export default defineScript({
     signature: "siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string",
     example: layout(`    civil.siteZone(ctx, { name: "Commercial Parcel", purpose: "civil.parcel", level: "L1", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(200), y: units.ft(0) }, { x: units.ft(200), y: units.ft(150) }, { x: units.ft(0), y: units.ft(150) }], values: { "civil.zoning_district": "C-2", "civil.max_far": 0.5 } });`),
     topics: ["civil", "parcel", "setback", "easement", "parking bay", "open space", "esc", "lod", "landscape bed"],
+  },
+  {
+    name: "civil.redrawSiteZone",
+    summary: "Change a drawn parcel, parking bay or setback outline without deleting it. The same ID, level, heights and parameters remain. A zone made of spaces or derived from equipment cannot be redrawn.",
+    signature: 'redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string',
+    example: layout(`    const point = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const outline = (depth: number) => [point(0, 0), point(90, 0), point(90, depth), point(0, depth)];\n    const bay = civil.siteZone(ctx, { level: "L1", name: "North row", purpose: "civil.parking_bay", outline: outline(17) });\n    civil.redrawSiteZone(ctx, bay, outline(18));`, '{ levels: true, kinds: ["zone"] }'),
+    topics: ["civil", "redraw existing site zone outline", "edit parking bay", "reshape parcel", "setback", "change boundary"],
   },
   {
     name: "civil.siteStatistics",

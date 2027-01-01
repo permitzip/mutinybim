@@ -3306,6 +3306,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "pavement", "pavement design", "pavement thickness", "aashto", "aashto 1993", "flexible pavement", "rigid pavement", "hma", "asphalt", "jpcp", "pcc slab", "structural number", "esal", "w18", "resilient modulus", "dowel bars", "joint spacing", "C-502", "civil.aashtoPavementDesign", "civil.aashtoPavementDesignBlock"],
   },
   {
+    name: "redraw-site-zone",
+    title: "Revise a parking bay outline in place",
+    builds: "Deepens the C-100 staff bay or creates and revises a sample row. Reports the retained zone ID.",
+    topics: ["civil", "civil.redrawSiteZone", "edit parking bay", "redraw site zone"],
+  },
+  {
     name: "civil-site",
     title: "Commercial site plan showcase (11-sheet Arch D permit set)",
     builds: "Builds the synthetic 1.500-acre Sample Commerce Park commercial pad-site across 11 Arch D sheets (C-001..C-401): NAD83/NAVD88 CRS, LandXML EG/FG grading TINs & earthwork balance, parcel/zoning/parking/ADA/easements/open-space, water/fire/sanitary/storm utilities & crossings, phased E&SC (Phase 1 & 2), 1\"=50' H / 1\"=5' V utility & storm profiles with HEC-22 HGL, 19-col pipe capacity & 17-col HGL schedules, inlet curve chart, TR-55 detention, landscaping, exterior photometrics, fire-truck swept path, and parametric civil standard details & narratives.",

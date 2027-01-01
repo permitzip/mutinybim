@@ -647,7 +647,7 @@ Topics: component, assembly, internal port, section links, equipment-assembly, p
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -937,7 +937,7 @@ Topics: face, connector, side
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -966,7 +966,7 @@ Topics: profile, rectangle, rounded corners, fillet, chamfer
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -994,7 +994,7 @@ Topics: profile, circle, round, tank
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1022,7 +1022,7 @@ Topics: profile, polygon, outline, custom shape, hood
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1079,7 +1079,7 @@ Topics: view, plane, orientation, which way
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1179,7 +1179,7 @@ Topics: skin, ring, outline, section, smooth surface, place
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1212,7 +1212,7 @@ Topics: skin, mirror, other side, left and right, symmetry, character
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1245,7 +1245,7 @@ Topics: interactive parts, hand, grip, handle, walk, interaction, lever, knob
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1328,7 +1328,7 @@ Topics: refrigerant, suction, liquid, discharge, steam, steam supply, steam cond
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},

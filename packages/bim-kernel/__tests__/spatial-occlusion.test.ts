@@ -78,6 +78,39 @@ describe("bim-kernel spatial-occlusion primitive", () => {
     }
   });
 
+  it("refreshes wall surfaces and sight lines after a project material edit but reuses them for unrelated catalog edits", () => {
+    const screen = (opacity: number): Command => ({
+      type: "save_catalog_entry",
+      entry: { type: "material", id: "project.screen", name: "Screen", category: "finish", color: "#909090", opacity },
+    });
+    const original = runCmds(baseModel(), [
+      screen(1),
+      {
+        type: "add_architecture",
+        levelId: "L1",
+        walls: [{ wallId: "w", start: { x: 3000, y: 0 }, end: { x: 3000, y: 6000 }, thicknessMm: 150, heightMm: 3000 }],
+        rooms: [],
+        openings: [],
+        casework: [],
+      },
+      { type: "set_element_values", elementIds: ["w"], values: { "material.id": "project.screen" } },
+    ]);
+    const ray = (model: ModelState) => spatialOcclusionOf(model).rayTransmittance(1500, 3000, 1200, 4500, 3000, 1200);
+    expect(ray(original)).toBe(0);
+    expect(spatialSurfaceIndexOf(original).walls[0]?.material?.opacity).toBe(1);
+    const unchanged = runCmds(original, [{ type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", rules: {} } }]);
+    expect(spatialOcclusionOf(unchanged)).toBe(spatialOcclusionOf(original));
+    expect(spatialSurfaceIndexOf(unchanged)).toBe(spatialSurfaceIndexOf(original));
+    const edited = runCmds(unchanged, [screen(0.2)]);
+    const fresh = { ...edited, elements: { ...edited.elements } };
+    expect(edited.elements.w).toBe(original.elements.w);
+    expect(ray(edited)).toBeGreaterThan(0);
+    expect(ray(edited)).toBe(ray(fresh));
+    expect(spatialSurfaceIndexOf(edited).walls[0]?.material?.opacity).toBe(0.2);
+    expect(ray(runCmds(edited, [screen(1)]))).toBe(0);
+    expect(ray(original)).toBe(0);
+  });
+
   it("carries spatialOcclusionOf and spatialSurfaceIndexOf in O(1) across non-architectural edits and invalidates on wall edits", () => {
     const troffer = builtinPartType("builtin:troffer-2x4-led@1")!;
     const m1 = runCmds(baseModel(), [
