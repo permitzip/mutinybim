@@ -579,6 +579,7 @@ import { showcaseHorizontalBranchRuns, showcaseHorizontalBranchSheet } from "./s
 import { EQUIPMENT_CONNECTORS_SYSTEM, showcaseEquipmentConnectorRuns, showcaseEquipmentConnectorSheet } from "./showcase-equipment-connectors";
 import { showcaseStackTieInRuns, showcaseStackTieInSheet, STACK_TIE_INS_SYSTEM } from "./showcase-stack-tie-ins";
 import { DRAIN_DIRECTION_SYSTEM, showcaseDrainDirectionFix, showcaseDrainDirectionRuns, showcaseDrainDirectionSheet } from "./showcase-drain-direction";
+import { showcaseHangerClearance } from "./showcase-hanger-clearance";
 import { showcaseHideCategories } from "./showcase-hide-categories";
 import { UPWARD_OUTLETS_SYSTEM, showcaseUpwardOutletRuns, showcaseUpwardOutletSheet } from "./showcase-upward-outlets";
 import { showcaseEquipmentBelowSlab } from "./showcase-equipment-below-slab";
@@ -10329,6 +10330,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStackTieInSheet(m));
   // P-157 (#403): one room on two plumbing plans, one with its walls hidden.
   m = runCmds(m, showcaseHideCategories());
+  // P-173 (#547): hanger rods beside the joists of the floor above.
+  m = runCmds(m, showcaseHangerClearance());
   // P-164 (#414): two drains filed on Level 2 joined to a trunk filed on Level 1, at one true height.
   m = runCmds(m, showcaseCrossLevelRuns());
   m = runCmds(m, showcaseCrossLevelJoins());

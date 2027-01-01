@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { builtinPartTypes, insertPartOnRun, len3, lengthText, paramValue, ROD_LENGTH_PARAM, segmentAxis, sizeLabel, sub3, supportAnchorPoints, supportRods, drawnWidth, unitSystemOf, type ModelState, type PartInstance, type PartTypeDefinition, type RunSegment } from "@permitzip/bim-kernel";
+import { builtinPartTypes, insertPartOnRun, len3, lengthText, paramValue, ROD_LENGTH_PARAM, segmentAxis, sizeLabel, sub3, supportAnchorPoints, supportRods, drawnWidth, unitSystemOf, type ModelState, type Command, type PartInstance, type PartTypeDefinition, type RunSegment } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import { CLEAR_REACH_MM, CLEAR_STEP_MM, metBy, obstaclesIn, rodBoxes, stationsNear, sweptBox, withHanger } from "./hanger-clearance";
 import type { PlacedPart } from "./kit-building";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { partTypeRef } from "./part-type-ref";
@@ -26,14 +27,34 @@ export interface PlaceHangerSpec extends RunStation {
   readonly type?: string;
   /** How long its rods are, or `"to_structure"`: up to the slab, deck or beam above (needs `reads: { all: true }`). */
   readonly rods: Measure | "to_structure";
+  /**
+   * Keep every rod out of joists, beams, columns, walls and services (needs `reads: { all: true }`). A spot in the way
+   * is moved along the run to the nearest clear one, never farther than `within` (0 to 10 ft; 0 moves nothing).
+   * With none, it is refused and nothing is placed. `gap` is the room to leave round each rod: none by default.
+   */
+  readonly clear?: { readonly within: Measure; readonly gap?: Measure };
   readonly mark?: string;
   readonly id?: string;
+}
+
+/** What `clear` did. */
+export interface HangerClearance {
+  readonly requestedAtMm: number;
+  readonly atMm: number;
+  /** Along the run from its start: 0 when the spot asked for was clear. */
+  readonly movedMm: number;
+  /** What a rod went through at the spot asked for. */
+  readonly met: readonly string[];
+  /** What stands near and can't be measured, so it isn't known to be clear. */
+  readonly notMeasured: readonly string[];
 }
 
 export interface PlacedHanger {
   readonly id: string;
   readonly typeId: string;
   readonly rodLengthMm: number;
+  /** Only when `clear` was asked for. */
+  readonly clearance?: HangerClearance;
 }
 
 export interface SetRodLengthSpec {
@@ -63,7 +84,8 @@ export interface PlacedConduitBox {
   connector(hub: string): ReturnType<PlacedPart["connector"]>;
 }
 
-const HANGER_KEYS = knownOptionKeys<PlaceHangerSpec>({ segment: true, at: true, fromEnd: true, type: true, rods: true, mark: true, id: true });
+const HANGER_KEYS = knownOptionKeys<PlaceHangerSpec>({ segment: true, at: true, fromEnd: true, type: true, rods: true, clear: true, mark: true, id: true });
+const CLEAR_KEYS = knownOptionKeys<NonNullable<PlaceHangerSpec["clear"]>>({ within: true, gap: true });
 const ROD_KEYS = knownOptionKeys<SetRodLengthSpec>({ hangers: true, rods: true });
 const BOX_KEYS = knownOptionKeys<PlaceConduitBoxSpec>({ segment: true, at: true, fromEnd: true, kind: true, type: true, mark: true, id: true });
 const ROD_LENGTH = ROD_LENGTH_PARAM;
@@ -195,16 +217,66 @@ function checkOwnStrut(model: ModelState, seg: RunSegment, definition: PartTypeD
   if (near.length > 0) throw new ScriptRunError(`${what}: ${near.length === 1 ? "a rod" : `${near.length} rods`} of ${name} would pass through ${seg.id}, which is ${text(outside)} across. Draw the strut along x, centred on the run, with every rod more than ${text(outside / 2)} from its middle.`);
 }
 
+interface HangerPlan {
+  readonly seg: RunSegment;
+  readonly definition: PartTypeDefinition;
+  readonly partId: string;
+  readonly requestedMm: number;
+  /** The rods' length, or null to reach the structure above. */
+  readonly length: number | null;
+  readonly toStructure: boolean;
+  readonly at: (atMm: number, rodLengthMm: number | null) => Command;
+}
+
+/** The nearest point to the one asked for where every rod is clear and reaches what it hangs from. Reads only. */
+function clearSpot(model: ModelState, plan: HangerPlan, clear: NonNullable<PlaceHangerSpec["clear"]>, what: string): { readonly command: Command; readonly rodLengthMm: number; readonly clearance: HangerClearance } {
+  const { seg, definition, partId, requestedMm } = plan;
+  const text = (mm: number) => lengthText(mm, unitSystemOf(model));
+  const reachMm = measureIn(clear.within, "mm"), gapMm = clear.gap === undefined ? 0 : measureIn(clear.gap, "mm");
+  if (!(reachMm >= 0 && reachMm <= CLEAR_REACH_MM + 1e-6)) throw new ScriptRunError(`${what}: clear.within is from 0 to ${text(CLEAR_REACH_MM)}.`);
+  if (!(gapMm >= 0 && gapMm <= CLEAR_REACH_MM)) throw new ScriptRunError(`${what}: clear.gap must be zero or more.`);
+  if (supportRods(definition, {}).length === 0) throw new ScriptRunError(`${what}: the rods of ${definition.familyName} ${definition.typeName} can't be told from its shape, so they can't be kept clear of anything. Draw them as upright cylinders as long as ${ROD_LENGTH}.`);
+  const max = rodParam(definition, what).max;
+  let obstacles: ReturnType<typeof obstaclesIn> | undefined;
+  let met: readonly string[] = [], why = "";
+  const stations = stationsNear(requestedMm, reachMm, len3(sub3(seg.end, seg.start)));
+  for (const atMm of stations) {
+    const trial = withHanger(model, plan.at(atMm, plan.length), partId);
+    if ("refused" in trial) throw new ScriptRunError(`${what}: ${trial.refused}`);
+    let lengthMm = plan.length, blocked: readonly string[] = [], problem = "";
+    if (lengthMm === null) {
+      try {
+        lengthMm = checkRod(model, definition, lengthToStructure(trial.model, trial.part, definition, what), what);
+      } catch (error) {
+        if (!(error instanceof ScriptRunError)) throw error;
+        problem = error.message;
+      }
+    }
+    if (lengthMm !== null) {
+      const boxes = (gap: number) => rodBoxes(definition, { ...trial.part.values, [ROD_LENGTH]: lengthMm }, trial.base, trial.part.rotationDeg, gap);
+      obstacles ??= obstaclesIn(model, sweptBox(boxes(gapMm), 2 * reachMm, max ?? 12_000), seg.id);
+      blocked = metBy(boxes(gapMm), obstacles);
+      if (blocked.length === 0) {
+        return { command: plan.at(atMm, lengthMm), rodLengthMm: lengthMm, clearance: { requestedAtMm: requestedMm, atMm, movedMm: atMm - requestedMm, met, notMeasured: obstacles.unread } };
+      }
+    }
+    if (atMm === requestedMm) { met = blocked; why = problem || `a rod would go through ${blocked.join(" and ")}`; }
+  }
+  const looked = reachMm < CLEAR_STEP_MM ? "clear.within lets it move no farther" : `no point within ${text(reachMm)} along ${seg.id} is clear`;
+  throw new ScriptRunError(`${what}: at ${text(requestedMm)} ${why.startsWith(what) ? why.slice(what.length + 2) : why}, and ${looked}. Allow a longer clear.within, or use another hanger or a point of your own. Nothing was placed.`);
+}
+
 export function placeHanger(ctx: ScriptContext, spec: PlaceHangerSpec): PlacedHanger {
   const what = "routes.placeHanger";
   assertKnownOptions(spec, HANGER_KEYS, what);
   const typeId = spec.type ?? onWorking(ctx, what, (model) => hangerFor(straightRun(model, spec.segment, what), what));
   const typeRef = partTypeRef(ctx, typeId, what);
   const partId = spec.id ?? ctx.id("hanger");
-  const { rods } = spec;
-  const place = onWorking(ctx, what, (model) => {
+  const { rods, clear } = spec;
+  if (clear) assertKnownOptions(clear, CLEAR_KEYS, `${what} clear`);
+  const plan = (model: ModelState) => {
     const seg = straightRun(model, spec.segment, what);
-    const atMm = stationOf(model, seg, spec, what);
+    const requestedMm = stationOf(model, seg, spec, what);
     const pinned = model.elements[typeId];
     const definition = pinned?.kind === "part_type" ? pinned.definition : typeRef.partType;
     if (!definition) throw new ScriptRunError(`${what}: part type "${typeId}" isn't in the model.`);
@@ -221,22 +293,26 @@ export function placeHanger(ctx: ScriptContext, spec: PlaceHangerSpec): PlacedHa
     if (definition.source.kind !== "builtin") checkOwnStrut(model, seg, definition, clevis !== null, what);
     // A clevis's strap lies along the pipe; a strut lies across it and carries the underside.
     const along = (Math.atan2(u.y, u.x) * 180) / Math.PI;
-    const z = seg.start.z + u.z * atMm - (clevis === null ? outsideDepth(seg) / 2 : 0);
-    return {
-      levelId: seg.levelId,
+    /** The hanger at one point along the run, with rods this long. */
+    const at = (atMm: number, rodLengthMm: number | null): Command => ({
+      type: "place_part", partId, ...typeRef, levelId: seg.levelId,
       position: { x: seg.start.x + u.x * atMm, y: seg.start.y + u.y * atMm },
-      offsetMm: z,
+      offsetMm: seg.start.z + u.z * atMm - (clevis === null ? outsideDepth(seg) / 2 : 0),
       rotationDeg: clevis === null ? along + 90 : along,
-      zone: seg.partition?.zone,
-      length,
-    };
-  });
-  ctx.edit({
-    type: "place_part", partId, ...typeRef, levelId: place.levelId, position: place.position, offsetMm: place.offsetMm, rotationDeg: place.rotationDeg,
-    ...(place.zone ? { zone: place.zone } : {}),
-    ...(spec.mark ? { mark: spec.mark } : {}),
-    ...(place.length !== null ? { values: { [ROD_LENGTH]: place.length } } : {}),
-  });
+      ...(seg.partition?.zone ? { zone: seg.partition.zone } : {}),
+      ...(spec.mark ? { mark: spec.mark } : {}),
+      ...(rodLengthMm !== null ? { values: { [ROD_LENGTH]: rodLengthMm } } : {}),
+    });
+    return { seg, definition, requestedMm, length, at };
+  };
+  if (clear) {
+    const found = onCompleteWorking(ctx, `${what} with clear`, (model) => clearSpot(model, { ...plan(model), partId, toStructure: rods === "to_structure" }, clear, what));
+    ctx.edit(found.command);
+    ctx.edit({ type: "set_run_support", partId, segmentId: spec.segment });
+    return { id: partId, typeId, rodLengthMm: found.rodLengthMm, clearance: found.clearance };
+  }
+  const place = onWorking(ctx, what, (model) => { const p = plan(model); return { command: p.at(p.requestedMm, p.length), length: p.length }; });
+  ctx.edit(place.command);
   ctx.edit({ type: "set_run_support", partId, segmentId: spec.segment });
   const rodLengthMm = place.length ?? setRodLength(ctx, { hangers: partId, rods: "to_structure" })[0]?.rodLengthMm ?? 0;
   return { id: partId, typeId, rodLengthMm };

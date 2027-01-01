@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ASSET_INTAKE } from "./showcase-asset-intake";
 import { NOZZLE_SIZE_GROUP } from "./showcase-nozzle-size";
+import { HANGER_CLEARANCE } from "./showcase-hanger-clearance";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
@@ -239,6 +240,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   HOLLOW_METAL_HOLE_GROUP,
   GATE_COMPARE_GROUP,
   RUN_PARTS_GROUP,
+  HANGER_CLEARANCE.group,
   "group-g057-hall",
   NOZZLE_SIZE_GROUP,
 ] as const;
