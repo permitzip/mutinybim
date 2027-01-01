@@ -24,6 +24,8 @@ export interface DurationRating {
  * Resolve separate numeric hours and written duration parameters on a live element.
  * A valid numeric parameter has priority, including when inherited. Unknown wording
  * stays visible so listings and schedules can distinguish it from an unrated assembly.
+ * For exchange preserve even explicit unrated wording ("NR") on the text
+ * parameter, but never export a malformed numeric parameter as a rating.
  */
 export function durationRatingSource(
   elements: Readonly<Record<string, BimElement>>,
@@ -31,6 +33,7 @@ export function durationRatingSource(
   hoursKey: string,
   textKey: string,
   maximumBareHours: number,
+  use: "review" | "exchange" = "review",
 ): DurationRating | null {
   if (!isLiveElement(el)) return null;
   function live(key: string) {
@@ -44,8 +47,9 @@ export function durationRatingSource(
   }
   for (const source of [live(textKey), numeric]) {
     if (!source || (typeof source.value !== "string" && typeof source.value !== "number")) continue;
+    if (use === "exchange" && (source === numeric || typeof source.value !== "string")) continue;
     const raw = String(source.value).trim();
-    if (!raw || NOT_RATED.test(raw)) continue;
+    if (!raw || (use === "review" && NOT_RATED.test(raw))) continue;
     const hours = source !== numeric && typeof source.value === "string" ? durationRatingHours(raw, maximumBareHours) : null;
     return { hours: hours !== null && hours > 0 ? hours : null, raw, from: source.from, numeric: false };
   }

@@ -22,8 +22,8 @@ export function ratingHours(text: string): number | null {
   return durationRatingHours(text, FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4);
 }
 
-function ratingSource(elements: Elements, el: BimElement) {
-  return durationRatingSource(elements, el, FIRE_RESISTANCE_KEY, DOOR_FIRE_RATING_KEY, FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4);
+function ratingSource(elements: Elements, el: BimElement, use: "review" | "exchange" = "review") {
+  return durationRatingSource(elements, el, FIRE_RESISTANCE_KEY, DOOR_FIRE_RATING_KEY, FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4, use);
 }
 
 /** Keep provenance tied to the parameter whose value actually supplied the rating.
@@ -32,6 +32,8 @@ export function fireResistanceOf(el: BimElement, elements: ModelState["elements"
   const source = ratingSource(elements, el);
   return source && source.hours !== null ? { hours: source.hours, from: source.from } : null;
 }
+
+const formatHours = (h: number) => (h < 1 ? `${Number((h * 60).toPrecision(15))}-minute` : `${h}-hour`);
 
 export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   id: "fire_resistance",
@@ -42,7 +44,12 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   read(el, elements) {
     return fireResistanceOf(el, elements)?.hours ?? null;
   },
-  format: (h) => (h < 1 ? `${Number((h * 60).toPrecision(15))}-minute` : `${h}-hour`),
+  format: formatHours,
+  sourceLabel(el, elements) {
+    const source = ratingSource(elements, el, "exchange");
+    if (!source) return null;
+    return source.numeric && source.hours !== null ? formatHours(source.hours) : source.raw;
+  },
 };
 
 /**
