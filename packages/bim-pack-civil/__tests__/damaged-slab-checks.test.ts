@@ -801,6 +801,18 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(withPackSet(SET, () => evaluateSiteStatistics(without(lot(9.778)))).doubtCauses).toEqual([expect.objectContaining({ id: "hall" })]);
     for (const model of [lot(9.77), without(lot(9.77))]) expect(outcome(model).found).toMatch(/^impervious, open space(, totals)?$/);
   });
+  it.each([0, 1, 3_048, 500_000_000])("counts no deck as proof over a damaged ramp that is just low enough for the room on it, %i mm from the origin", (x) => {
+    const ramp = box([x, 0], [x + 20_000, 3_000]);
+    const sound = (rise: number) => {
+      const lot = store(smallLot(slab("low", [x, 0], [x + 20_000, 3_000]), room("rm", [x + 100, 1_000], [x + 3_100, 2_900]), slab("deck", [x, 0], [x + 20_000, 6_000], { levelId: "L2" }), slab("wing", [x, 5_000], [x + 4_000, 9_000])), "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise } } }));
+      return roomy(withBounds(lot, "lot", box([x - 8_000, -5_000], [x + 22_000, 10_000])), 0.2);
+    };
+    // At 10% its middle is 1,000 mm up, as far from the room's floor as a slab in use can be.
+    for (const [rise, found] of [[0.1, "totals, unread"], [0.102, "FAR, totals, unread"]] as const) {
+      expect(outcome(bothStoredAs(sound(rise), "low", ramp.map((p, i) => (i === 3 ? {} : p))), false).found).toBe(found);
+    }
+    expect(outcome(sound(0.1), false).found).toBe("");
+  });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });

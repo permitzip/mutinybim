@@ -34,6 +34,8 @@ type Elements = ModelState["elements"];
 
 /** A floor's top can sit this far from the datum of its level, or of the rooms on it (a slab recess, a dock, a topping), mm. */
 const FLOOR_STEP_MM = 1000;
+/** Heights closer than this are the same: one worked out from a slope and a far coordinate is never exact. A tie is then left open. */
+const SAME_HEIGHT_MM = 0.01;
 /** A wall no taller than this on a deck is a parapet or a curb, not a storey, mm. */
 const PARAPET_MAX_MM = 1500;
 /** Plan overlap below this is two edges that meet, mm². */
@@ -474,7 +476,7 @@ interface Use {
 }
 /** A floor is in use within a step of `atMm`. A height that can't be read rules nothing out. */
 const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "fits" | "damaged" | "stored"> = {}): Use => ({
-  ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM, toMm: atMm + FLOOR_STEP_MM } : { fromMm: -Infinity, toMm: Infinity }), ...known,
+  ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, toMm: atMm + FLOOR_STEP_MM + SAME_HEIGHT_MM } : { fromMm: -Infinity, toMm: Infinity }), ...known,
 });
 
 /** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
@@ -491,7 +493,7 @@ function enclosedUses(elements: Elements, walls: readonly StoreyWall[]): Use[] {
       if (near.size < 3) continue;
       // Only these walls bound a space here, as in `walledIn`.
       const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? near.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
-      for (const { outline } of detectRoomsFromWalls(only, levelId)) uses.push({ fromMm, toMm, reach: toEnter(outline), at: outline, fits: (stored) => mayCover([outline], stored) });
+      for (const { outline } of detectRoomsFromWalls(only, levelId)) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: toEnter(outline), at: outline, fits: (stored) => mayCover([outline], stored) });
     }
   }
   return uses;
@@ -526,7 +528,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
         const all = reach.map(climbOf);
         const from = Math.min(...own, ...all.map((c) => c.from));
         const to = Math.max(...own, ...all.map((c) => c.to));
-        return edgeMm + Math.max(0, to - from, ...all.map((c) => c.span)) / 2;
+        return edgeMm + Math.max(0, to - from, ...all.map((c) => c.span)) / 2 - SAME_HEIGHT_MM;
       },
     };
   }, unknown);
@@ -658,7 +660,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     return fits(topMm) && topMm <= use.toMm && (top.mayRise || topMm === lowestMm);
   };
   /** True when every height `use` can have is near this top. */
-  const isNearAll = (use: Use, topMm: number): boolean => topMm >= use.fromMm && topMm <= use.toMm && use.toMm - use.fromMm <= 2 * FLOOR_STEP_MM;
+  const isNearAll = (use: Use, topMm: number): boolean => topMm >= use.fromMm + SAME_HEIGHT_MM && topMm <= use.toMm - SAME_HEIGHT_MM && use.toMm - use.fromMm <= 2 * (FLOOR_STEP_MM + 2 * SAME_HEIGHT_MM);
   /** True when a damaged room or space can use `o` without using `over`, a slab on or above it. */
   const canUse = (use: Use, o: Floor, over: Floor): boolean => {
     if (o.topMm < use.fromMm || o.topMm > use.toMm) return false;
@@ -703,7 +705,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const mayPad = (s: Floor): (Slab | Room | Space)[] => {
     const edge = toNeighbour(s.outline);
     return [
-      ...lost.filter((o) => mayAdjoin(s.outline, o.slab.outline) && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, edge, s.topMm - FLOOR_STEP_MM, (topMm) => topMm <= s.topMm + FLOOR_STEP_MM))).map((o) => o.slab),
+      ...lost.filter((o) => mayAdjoin(s.outline, o.slab.outline) && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM))).map((o) => o.slab),
       ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
     ];
   };
