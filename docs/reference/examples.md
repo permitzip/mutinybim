@@ -56039,6 +56039,74 @@ export default defineScript({
 });
 ```
 
+## Solid timber post with wind on both axes (NDS)
+
+Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.
+
+Run it: `npm run example -- wood-timber-post`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-timber-post.ts`](../../packages/bim-script/examples/wood-timber-post.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Checks a solid timber post with struct.wood_beam_column under gravity load
+ * and wind on both axes, by allowable stress design.
+ *
+ * The loads and design values are round SAMPLE numbers. A timber's values come
+ * from Table 4D of the NDS Supplement, by species, grade and classification:
+ * state yours. Check any result before it is used.
+ *
+ * Run it: `npm run example -- wood-timber-post`.
+ */
+import { defineScript, structural, type ScriptContext } from "@permitzip/bim-script";
+
+const POST = {
+  mark: "P-1",
+  method: "ASD",
+  values: {
+    id: "sample-post", family: "timber", species: "SAMPLE", grade: "No. 1, posts and timbers",
+    fb_psi: 1200, fv_psi: 170, fc_psi: 1000, fc_perp_psi: 600, e_psi: 1_600_000, emin_psi: 580_000,
+    source: { document: "SAMPLE values", edition: "2018", table: "SAMPLE" },
+  },
+  thickness_in: 5.5,
+  depth_in: 5.5,
+  length_in: 120,
+  ke: 1,
+  weak_axis: { unbraced_length_in: 120, ke: 1 },
+  axial: [{ case: "D", lb: 5000 }, { case: "S", lb: 8000 }],
+  side_load: [{ case: "W", plf: 40 }],
+  weak_side_load: [{ case: "W", plf: 20 }],
+  weak_axis_fb_psi: 1200,
+  load_source: "SAMPLE loads",
+  eccentricity_in: { strong: 0, weak: 0 },
+  compression_edge: "continuously_braced",
+  side_deflection: { limit: 180, wind_share: 0.42, source: "SAMPLE limit" },
+  bears_on: { top: "designed_elsewhere", bottom: "designed_elsewhere" },
+};
+
+/** A model with no Codes of Record gets SAMPLE ones, so the example runs. */
+function record(ctx: ScriptContext, family: "nds" | "asce7", instrument: string, edition: string): void {
+  const key = `code_of_record.structural.${family}`;
+  if (ctx.model.ofKind("determination").some((d) => "determination" in d && (d.determination as { readonly key?: unknown }).key === key)) return;
+  ctx.edit({
+    type: "record_determination", determinationId: `det-code-structural-${family}-sample`, subject: { kind: "model" }, key, title: `Structural Code of Record: ${instrument} ${edition} (SAMPLE)`, value: `${instrument} ${edition}`,
+    inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }, { key: "source_reference", value: "SAMPLE record for this example; replace with the project's adoption record" }],
+    reasoning: "SAMPLE record so the example runs on a model with none. Not an adoption finding.", decidedBy: "Example script", decidedAt: "2026-12-26T00:00:00Z", edition, confidence: "low",
+  });
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    record(ctx, "nds", "NDS", "2018");
+    record(ctx, "asce7", "ASCE 7", "2016");
+    const post = structural.checkWoodColumn(ctx, POST);
+    ctx.report("Timber post", { status: post.status, governing: post.governing, maxUtilisation: post.maxUtilisation, problems: post.problems });
+  },
+});
+```
+
 ## Storm network
 
 Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
@@ -60448,7 +60516,7 @@ export default defineScript({
 
 ## NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)
 
-Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
+Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 synthetic timber, ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.
 
 Run it: `npm run example -- nds-timber-column`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/nds-timber-column.ts`](../../packages/bim-script/examples/nds-timber-column.ts).
 
@@ -60461,9 +60529,9 @@ Run it: `npm run example -- nds-timber-column`, or paste it to an assistant conn
  * a live calculation block placed on a new structural sheet.
  *
  * Demonstrates:
- * 1. Sawn 6x6 (5.5 x 5.5 in) DF-Larch No. 1 interior post under ASD snow load -> PASS
+ * 1. Sawn 6x6 (5.5 x 5.5 in) sample timber interior post under ASD snow load -> PASS
  * 2. Glulam 6.75 x 12 in 24F-V4 DF beam-column with strong-axis wind moment -> PASS
- * 3. LRFD 5.5 x 5.5 in SP No. 2 exterior wet-service column under combined load -> FAIL
+ * 3. LRFD 5.5 x 5.5 in sample timber exterior wet-service column under combined load -> FAIL
  * 4. Excessive slenderness 4x4 (3.5 x 3.5 in) post at 16 ft (le/d = 54.86 > 50) -> FAIL
  *
  * Run it: `npm run example -- nds-timber-column`
@@ -60484,7 +60552,8 @@ export default defineScript({
     const sawnPost = structural.ndsTimberColumnCheck(ctx, {
       mark: "TC-1",
       design_basis: "ASD",
-      preset: "df_larch_no1",
+      member_type: "sawn_lumber", Fc_psi: 1500, E_min_psi: 620_000, Fc_perp_psi: 625,
+      design_value_source: "Synthetic hand-check inputs for a solid timber",
       b_in: 5.5,
       d_in: 5.5,
       lx_ft: 10,
@@ -60512,7 +60581,8 @@ export default defineScript({
     const lrfdWetFail = structural.ndsTimberColumnCheck(ctx, {
       mark: "TC-3-EXT",
       design_basis: "LRFD",
-      preset: "sp_no2",
+      member_type: "sawn_lumber", Fc_psi: 1120, Fb_psi: 1000, E_min_psi: 459_000,
+      design_value_source: "Synthetic timber values already adjusted for moisture",
       b_in: 5.5,
       d_in: 5.5,
       lx_ft: 14,
@@ -60521,7 +60591,7 @@ export default defineScript({
       Mx_kip_ft: 2.5,
       My_kip_ft: 1.0,
       lambda: 0.8,
-      wet_service: true,
+      wet_service: true, CM: 1,
     });
 
     const slenderFail = structural.ndsTimberColumnCheck(ctx, {
