@@ -1,5 +1,7 @@
 'use client'
 
+import { useRoomStudyIntent } from './ventilation/room-study-plan'
+import { THERMAL_LOADS_RAIL_ID } from './ventilation/thermal-rail'
 import { EnergyReportButton } from './ventilation/EnergyReportButton'
 import { ProjectBar, ToolDock, ToolTray } from './ribbon/Studio'
 import { WorkspaceBand, WorkspaceProvider } from './layout/Workspace'
@@ -46,6 +48,7 @@ import { useAgentProposalQueue } from './proposals/use-agent-proposal-queue'
 import { usePendingMergeApprovals } from './checklist/usePendingMergeApprovals'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import { RoutePinProvider } from './schedules/pinned-routes'
 import { undrawnLoadHint } from './schedules/loads-list'
 import { BUILTIN_LIST_DESCRIPTIONS, BUILTIN_LIST_LABELS, LOAD_SCHEDULE_IDS, builtinListBlocked, builtinListCommand, findBuiltinListView, type BuiltinListId } from './schedules/builtin-lists'
 import type { EquipmentListDialog as EquipmentListDialogComponent, EquipmentListTrade } from './equipment-list/EquipmentListDialog'
@@ -312,6 +315,8 @@ import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
 import { ConstructionCost } from './cost/ConstructionCost'
+import { LinkedEstimateProvider } from './cost/LinkedEstimate'
+import { estimateAccess } from './cost/use-private-estimate'
 import { WalkShell, formatWalkChangeSuggestionText, type WalkAssistantContext, type WalkChangeSuggestion, type WalkSuggestionSubmitResult } from './walk/WalkShell'
 import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
 import { place3dView } from './walk/show-view-3d'
@@ -653,6 +658,10 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   const [spacesOpen, setSpacesOpen] = useState(false)
   /** The add-on rail section and optional request from a view's Properties. */
   const [openRail, setOpenRail] = useState<{ id: string; viewRequest?: RailSectionProps['viewRequest'] } | null>(null)
+  const roomStudy = useRoomStudyIntent(model)
+  useEffect(() => {
+    if (roomStudy) setOpenRail({ id: THERMAL_LOADS_RAIL_ID })
+  }, [roomStudy])
   const [questionFocus, setQuestionFocus] = useState<{ readonly questionId: ElementId } | null>(null)
   const openQuestion = useCallback((questionId: ElementId) => {
     setQuestionFocus({ questionId })
@@ -4555,6 +4564,11 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     save: sessionRef.current?.syncChannel()?.saveState() ?? save,
     midTool: tool !== 'select' || drawingTool !== 'select' || inPlacePick || clickClaimerRef.current !== null,
   })
+  // Overlap the host-authorized book read with initial sync. Only a live, editable copy can display it.
+  const estimate = sessionChrome.viewOnly || loadError ? 'off' : estimateAccess({
+    status, problem: problem?.kind, canEdit, modelId: model?.modelId, authorityModelId, preparingModel: !live,
+    pageBranch, connectedBranch: onBranch?.branchId ?? null,
+  })
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
       <ConstructionCost
@@ -4562,8 +4576,6 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
         store={modelStore}
         projectId={projectId}
         room={walk.meet.room}
-        branch={canEdit && !sessionChrome.viewOnly && socketLive && authorityModelId && model?.modelId === authorityModelId && !loadError && !problem &&
-          (onBranch?.branchId ?? null) === pageBranch ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
       />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}
@@ -4757,6 +4769,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             onOpenSpaces: () => setSpacesOpen(true),
             onOpenView: (id: string) => openItem({ kind: 'view', id }, 'model'),
             onClose: () => setOpenRail(null),
+            ...(authorityModelId && socketLive && !save.pending ? { fieldModelId: authorityModelId } : {}),
             ...(live3dOpen && viewer && !scheduleGridOpen ? { vectorViewer: viewer, scalarViewer: viewer } : {}),
             onOpenModel3d: () => openItem({ kind: 'model', mode: '3d' }),
             projectId,
@@ -5055,6 +5068,13 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
 
   return (
+    <LinkedEstimateProvider
+      store={modelStore}
+      scope={assistantScope}
+      opening={estimate === 'opening'}
+      branch={authorityModelId && estimate !== 'off'
+        ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
+    >
     <WorkspaceProvider enabled={!!studio}>
     <LayoutPrefsProviderFrom port={host.data.layoutPrefs}>
     <div
@@ -6047,6 +6067,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               </ModelFromStore>
             </div>
           )}
+          <RoutePinProvider key={JSON.stringify([projectId, authorityModelId, pageBranch, userId, live !== null])}>
           {scheduleGridOpen && openView && (
             // Keys typed in the grid stay in the grid: the model's shortcuts (undo, delete, tools) must not also fire.
             <div className="absolute inset-y-0 left-0 bg-background" style={{ right: besidePropertiesRight(propertiesOpen, propertiesWidth) }} onKeyDown={(e) => e.stopPropagation()} data-testid="model-schedule-pane">
@@ -6087,7 +6108,8 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               </ModelFromStore>
             </div>
           )}
-          {phase && !loadError && !showDrawing && !scheduleGridOpen && open.kind !== 'hub' && open.kind !== 'pdf' && !(model !== null && loadingReferenceIds.size > 0) && (
+          </RoutePinProvider>
+          {phase && !loadError && canvasVisible && !(model !== null && loadingReferenceIds.size > 0) && (
             <div
               className={
                 presentation === 'standalone'
@@ -6118,7 +6140,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               </Alert>
             </div>
           )}
-          {!loadError && viewerError && !showDrawing && !scheduleGridOpen && (
+          {!loadError && viewerError && canvasVisible && (
             <div className="absolute inset-x-4 top-4 z-10 max-w-lg" data-testid="viewer-webgl-unavailable">
               <Alert>
                 <AlertTitle>3D view temporarily unavailable (WebGL)</AlertTitle>
@@ -7307,6 +7329,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     </div>
     </LayoutPrefsProviderFrom>
     </WorkspaceProvider>
+    </LinkedEstimateProvider>
   )
 }
 

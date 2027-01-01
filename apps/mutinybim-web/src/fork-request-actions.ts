@@ -46,21 +46,21 @@ export async function recipientForkStatus(db: Db, userId: string, model: ModelRo
 /** Browser forms and approved account scripts meet here. Storage checks the same
  * recipient, owner, grant and pending request together at the write boundary. */
 export async function decideForkRequest(db: Db, user: UserRow, model: ModelRow, request: Decision,
-  pins: readonly ForkPin[], head: () => Promise<number>, apply: boolean, recheck: () => Promise<void>, previous?: string | null) {
+  pins: readonly ForkPin[], head: () => Promise<number>, apply: boolean, recheck: () => Promise<void>, previous?: string | null, managing = false) {
   const { action, revision } = request;
   const sending = action === "requestFork";
   const approving = action === "approveForkRequest";
   const answering = approving || action === "declineForkRequest";
-  if (!user.email_confirmed_at || answering !== (user.id === model.owner_id))
+  if (!user.email_confirmed_at || answering !== (user.id === model.owner_id || managing))
     throw new ModelAccessRefusal(403, "Only the shared recipient can ask or cancel. Only the owner can answer.");
-  const rows = await forkRequestsFor(db, user.id);
+  const rows = await forkRequestsFor(db, managing ? model.owner_id : user.id);
   if (!rows || !db.forks?.requests) throw new ModelAccessRefusal(503, "Fork requests are unavailable. Check Share.");
   const current = rows.find(row => row.modelId === model.id && row.ownerId === model.owner_id &&
     (sending ? row.grantId === request.grantId : row.id === request.requestId));
   const grantId = sending ? request.grantId : current?.grantId;
   const recipientId = answering ? current?.recipientId : user.id;
   const stale = new ModelAccessRefusal(409, "The request or direct share changed. Check forkStatus or reopen Share.");
-  if (!grantId || !recipientId || (!sending && (current?.state !== "pending" || current.revision !== revision))) throw stale;
+  if ((answering && recipientId === user.id) || !grantId || !recipientId || (!sending && (current?.state !== "pending" || current.revision !== revision))) throw stale;
   const share = (await db.sharesOf(model.id)).find(s => s.grant_id === grantId && s.user_id === recipientId);
   if (!share) throw stale;
   if (sending && current?.state === "pending" && current.revision === revision)
@@ -71,6 +71,7 @@ export async function decideForkRequest(db: Db, user: UserRow, model: ModelRow, 
     if (await head() !== revision) throw new ModelAccessRefusal(409, "Main changed. Ask for a fork of the latest revision.");
   }
   await recheck();
+  if (managing && !(await db.companyModels.read(user.id, model.id))?.canManage) throw stale;
   const details = { ...request, modelId: model.id, name: model.name, recipientId, grantId,
     ...(answering && { email: share.email }), ...(sending && { previousRequest: current?.id ?? null }) };
   if (!apply) return details;
@@ -78,7 +79,9 @@ export async function decideForkRequest(db: Db, user: UserRow, model: ModelRow, 
   const permissionId = approving ? randomUUID() : undefined;
   const operation = sending ? "request" : approving ? "approve" : answering ? "decline" : "cancel";
   const row = { id, modelId: model.id, ownerId: model.owner_id, recipientId, grantId, revision, state: "pending" as const };
-  if (!await db.forks.requests.save(row, operation, previous ?? null, permissionId, user.id)) throw stale;
+  const saved = managing ? await db.companyModels.answerFork(user.id, row, permissionId ?? null)
+    : await db.forks.requests.save(row, operation, previous ?? null, permissionId, user.id);
+  if (!saved) throw stale;
   return { ...details, requestId: id, ...(permissionId && { permissionId }),
     state: sending ? "pending" : approving ? "approved" : answering ? "declined" : "cancelled" };
 }

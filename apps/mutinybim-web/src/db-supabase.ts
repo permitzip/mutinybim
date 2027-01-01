@@ -38,6 +38,7 @@ import { withinLimit } from "./answer-limit";
 import { hostedReconciliationReviews } from "./reconciliation-reviews";
 import { hostedPrivateEstimates } from "./private-estimates";
 import { hostedLibrary } from "./organization-library-store";
+import { hostedCompanyModels } from "./company-models";
 import { hostedOrganizations } from "./organizations";
 import { ANSWERED_COLUMNS, invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
 import { answeredInvitationSchema, readRows, shareEventSchema, teamGrantSchema } from "./model-audience";
@@ -220,6 +221,7 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
         return (await optionalRpc("web_set_fork_permission", { ...forkArgs(pin), p_allow: allow, p_previous: previous })) === true;
       },
     },
+    companyModels: hostedCompanyModels(optionalRpc),
     organizations: hostedOrganizations(rpc),
     organizationLibrary: hostedLibrary(rpc),
     privateEstimates: hostedPrivateEstimates(rpc),
@@ -544,14 +546,18 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       if (fork && (input.audience || input.starter !== "blank" || input.owner_id !== fork.recipientId)) return "conflict";
       const args = { p_owner: input.owner_id, p_key: input.creation_key, p_model: input.model_id, p_name: input.name,
         p_starter: input.starter, p_hash: input.starter_hash, p_limit: limit };
-      const result = fork
+      if (input.audience?.company_owned && input.audience.organization_role !== "edit") return "conflict";
+      const result = input.audience?.company_owned
+        ? await optionalRpc("web_reserve_company_model", { ...args, p_team: input.audience.organization_id }) ?? "conflict"
+        : fork
         ? await optionalRpc("web_reserve_model_fork", { ...args, ...forkArgs(fork) }) ?? "conflict"
         : input.audience
           ? await rpc("web_reserve_shared_model", { ...args, p_team: input.audience.organization_id, p_role: input.audience.organization_role })
           : await rpc("web_reserve_model_creation", args);
       if (result === "quota" || result === "conflict" || result === "id_used") return result;
       const saved = toModelCreation(result);
-      return saved.audience?.organization_id === input.audience?.organization_id &&
+      return !!saved.audience?.company_owned === !!input.audience?.company_owned &&
+        saved.audience?.organization_id === input.audience?.organization_id &&
         saved.audience?.organization_role === input.audience?.organization_role ? saved : "conflict";
     },
     async finishCreation(ownerId, key, state) {
