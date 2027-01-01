@@ -2765,15 +2765,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         throw new Refusal(503, "Portable native model import is unavailable on this host.");
       }
       const [ownModels, pendingCreations] = await Promise.all([db.modelsOf(user.id), db.pendingCreations(user.id)]);
-      const atLimit = ownModels.length + pendingCreations.length >= config.modelLimit;
+      const modelLimit = accountModelLimit(config, user.id);
+      const atLimit = ownModels.length + pendingCreations.length >= modelLimit;
       if (method === "GET") {
-        return html(res, 200, importModelPage(config, user, { atLimit, modelLimit: config.modelLimit }));
+        return html(res, 200, importModelPage(config, user, { atLimit, modelLimit }));
       }
       const refuseImport = (status: number, error: string, code?: string, defaultName?: string) => {
         if (wantsJson) return json(res, status, { error, ...(code ? { code } : {}) });
         return html(res, status, importModelPage(config, user, {
-          atLimit: false,
-          modelLimit: config.modelLimit,
+          atLimit: atLimit || code === "quota",
+          modelLimit,
           flash: { kind: "error", text: error },
           ...(defaultName ? { defaultName } : {}),
         }));
@@ -2829,7 +2830,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const prior = creator.importReceipt ? await creator.importReceipt(user.id, nonce, parsedPkg.pkg.digest) : null;
       const result = prior?.state === "ready" && prior.name === finalName
         ? prior
-        : await creator.importPackage(user.id, nonce, finalName, parsedPkg.model, parsedPkg.pkg.digest, accountModelLimit(config, user.id));
+        : await creator.importPackage(user.id, nonce, finalName, parsedPkg.model, parsedPkg.pkg.digest, modelLimit);
 
       if (result === "quota") return refuseImport(409, "Your account has no free model slot for this import.", "quota", requestedName);
       if (result === "conflict") return refuseImport(409, "This form already requested a different import. Open a fresh import form.", "conflict", requestedName);
