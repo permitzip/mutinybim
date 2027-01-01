@@ -46,7 +46,8 @@ test("require both transport solves per step and every wall in the endpoint y+ e
     "    patch face0 y+ : min = 2, max = 88, average = 41\n";
   assert.deepEqual(roomRansEvidence(log,2,["face0"]),{min:2,max:88});
   for (const bad of [log.replace(row("k"),""),log.replace(step,step+step),log.replace("1e-12","0.01"),
-    log.replace("1e-12","NaN"),log.replace("face0","face1"),log.replace("88","3")]) {
+    log.replace("1e-12","NaN"),log.replace("face0","face1"),log.replace("88","3"),
+    log.replace("Time = 2s","Time = 1s"),log.replace("Time = 2s","Time = NaN")]) {
     assert.throws(()=>roomRansEvidence(bad,2,["face0"]));
   }
 });

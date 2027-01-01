@@ -111,6 +111,27 @@ test("a partial solve cannot reuse turbulence evidence from a previous timestep"
   assert.throws(() => verifyRans(log.replace("realizableKE","realizableKEOther")));
 });
 
+test("require both turbulence solves and increasing times on every timestep",()=>{
+  const k = "Solving for k, Initial residual = 0.1, Final residual = 0.001, No Iterations 2";
+  const e = "Solving for epsilon, Initial residual = 0.2, Final residual = 0.002, No Iterations 2";
+  const step = time => "Time = "+time+"\n"+k+"\n"+e+"\n";
+  const head = "Selecting RAS turbulence model realizableKE\n";
+  verifyRans(head+step("0.25s")+step("1.5e1s"));
+  const first = step("1s"), second = step("2s");
+  for (const bad of [
+    head+first.replace(e,"")+second,
+    head+first+second.replace(k,""),
+    head+first+second.replace("0.002","NaN"),
+    head+first+second.replace("0.002","-1"),
+    head+step("1s")+step("1s"),
+    head+step("2s")+step("1s"),
+    head+step("1s")+step("NaN"),
+    head+step("1s")+step(""),
+  ]) {
+    assert.throws(()=>verifyRans(bad));
+  }
+});
+
 test("one connector may split over distinct ports with opposite transverse momentum",() => {
   const [supply,extract] = terminals;
   const ports = compilePorts([

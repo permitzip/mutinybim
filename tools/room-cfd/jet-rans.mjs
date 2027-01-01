@@ -57,22 +57,36 @@ export function jetRans({ supplies, returns, walls, symmetry = [], wedges = [], 
   };
 }
 
-/** Check the actual model selection and both transport equations in the last solver step. */
+/** Check the actual model selection and both transport equations on every solver step. */
 export function verifyRans(log) {
-  const last = log.slice(log.lastIndexOf("\nTime = "));
-  // A timestep may have several correctors. A valid first solve must
-  // not hide a later failed or truncated residual for the same field.
-  const solved = new Set();
-  for (const line of last.split("\n")) {
+  const timeLine = /^Time[ \t]*=[ \t]*(.*)$/;
+  const timestamp = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:[ \t]*s)?[ \t]*$/;
+  let count = 0, lastTime, solved = new Set();
+  for (const line of log.split(/\r\n|[\n\r\u2028\u2029]/)) {
+    const time = timeLine.exec(line);
+    if (time) {
+      if (count && solved.size!==2) throw Error("Missing realizable k-epsilon solution evidence.");
+      const current = Number(timestamp.exec(time[1])?.[1]);
+      if (!Number.isFinite(current) || (lastTime!==undefined && current<=lastTime)) {
+        throw Error("Invalid or non-increasing turbulence time.");
+      }
+      lastTime = current;
+      count++;
+      solved = new Set();
+      continue;
+    }
     const field = /Solving for (k|epsilon),/.exec(line)?.[1];
     if (!field) continue;
+    if (!count) throw Error("Missing realizable k-epsilon solution evidence.");
+    // A timestep may have several correctors. A valid first solve must
+    // not hide a later failed or truncated residual for the same field.
     const residuals = /Initial residual = ([^,]+), Final residual = ([^,]+),/.exec(line);
     if (!residuals || !residuals.slice(1).every(v => v.trim() && Number.isFinite(Number(v)) && Number(v)>=0)) {
       throw Error("Invalid realizable k-epsilon solution evidence.");
     }
     solved.add(field);
   }
-  if (!/Selecting RAS turbulence model realizableKE\s*$/m.test(log) || solved.size!==2) {
+  if (!count || solved.size!==2 || !/Selecting RAS turbulence model realizableKE\s*$/m.test(log)) {
     throw Error("Missing realizable k-epsilon solution evidence.");
   }
 }
