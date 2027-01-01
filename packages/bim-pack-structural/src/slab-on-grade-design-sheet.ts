@@ -178,8 +178,8 @@ export function slabOnGradeDesignSheetSpec(
     typed("wheel_load", "Concentrated wheel / post load P", "lbf", r.wheelLoadLb, `Position: ${r.loadPosition}; LT = ${r.loadTransferFactor}; F_dual = ${fmt(r.dualWheelFactor, 3)}${r.wheelSpacingIn === null ? "" : " at " + r.wheelSpacingIn + " in"}`, 0),
     typed("contact_area", "Loaded contact area Ac", "in2", roundTo(r.contactAreaInSq, 2), contactBasis, 2),
     typed("governing_stress", "Governing flexural stress", "psi", r.governingFlexuralStressPsi, `Governs: ${r.governingLoadCase}${r.uniformLoadPsf > 0 ? `; aisle w = ${r.uniformLoadPsf} psf` : ""}`, 2),
-    typed("punching_demand", "Factored punching shear Vu", "lbf", roundTo(r.factoredPunchingLoadLb, 1), `Factor ${r.loadFactorPunching} x P (d = ${fmt(r.effectiveDepthIn, 2)} in, bo = ${fmt(r.punchingPerimeterIn, 2)} in)`, 0),
-    typed("punching_cap", "Punching capacity phi*Vc", "lbf", roundTo(r.punchingCapacityLb, 1), `ACI 318-19 Sec. 22.6.5 (coeff = ${fmt(r.punchingCoeff, 2)}, lambda = ${r.lambdaConcrete})`, 0),
+    typed("punching_demand", "Factored punching shear Vu", "lbf", r.factoredPunchingLoadLb, `Factor ${r.loadFactorPunching} x ${r.punchingLoadCount} x P (d = ${fmt(r.effectiveDepthIn, 2)} in, bo = ${fmt(r.punchingPerimeterIn, 2)} in)`, 0),
+    typed("punching_cap", "Punching capacity phi*Vc", "lbf", r.punchingCapacityLb, `ACI 318-19 Sec. 22.6.5 (coeff = ${fmt(r.punchingCoeff, 2)}, lambda = ${r.lambdaConcrete}, size factor = ${fmt(r.punchingSizeFactor, 3)})`, 0),
   ];
 
   const stressRows: string[][] = [
@@ -217,7 +217,7 @@ export function slabOnGradeDesignSheetSpec(
     [
       "Two-way punching (ACI 318-19)",
       `Vu = ${fmt(r.factoredPunchingLoadLb, 0)} lb`,
-      `phi*Vc = ${fmt(r.punchingCapacityLb, 0)} lb (bo = ${fmt(r.punchingPerimeterIn, 1)} in)`,
+      `phi*Vc = ${fmt(r.punchingCapacityLb, 0)} lb (${r.loadPosition === "interior_and_edge" ? "edge" : r.loadPosition} bo = ${fmt(r.punchingPerimeterIn, 1)} in)`,
       fmt(r.punchingDcr, 3),
       r.punchingOk ? "PASS" : "FAIL",
     ],

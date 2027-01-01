@@ -255,3 +255,38 @@ describe("struct.slab_on_grade_design (ACI 360R-10 / PCA / Westergaard)", () => 
     }
   });
 });
+
+describe("critical sections at a free face", () => {
+  const base = { thickness_in: 8, fc_psi: 4000, subgrade_modulus_pci: 150,
+    wheel_load_lb: 10000, plate_length_in: 10, plate_width_in: 6 };
+  it("uses the shorter orientation at the edge, including a combined check", () => {
+    const perimeter = (load_position: string) => runRaw({ ...base, load_position }).detail.punchingPerimeterIn;
+    expect(perimeter("interior")).toBe(56);
+    expect(perimeter("edge")).toBe(34);
+    expect(perimeter("interior_and_edge")).toBe(34);
+    expect(perimeter("corner")).toBe(22);
+    expect(runRaw({ ...base, plate_length_in: 6, plate_width_in: 10 }).detail.punchingPerimeterIn).toBe(34);
+  });
+  it("rejects an overloaded corner even when the same circular load passes the interior shear check", () => {
+    const wheel = { thickness_in: 6, fc_psi: 3000, subgrade_modulus_pci: 50,
+      contact_area_in2: 25, wheel_load_lb: 10000 };
+    const corner = runRaw({ ...wheel, load_position: "corner" }).detail;
+    expect(corner.punchingPerimeterIn).toBeCloseTo(13.6073, 4);
+    expect(corner.punchingCapacityLb).toBeCloseTo(10061.6, 1);
+    expect(corner.punchingOk).toBe(false);
+    expect(runRaw({ ...wheel, load_position: "interior" }).detail.punchingOk).toBe(true);
+  });
+  it("counts both loads when circular critical perimeters meet", () => {
+    const pair = { thickness_in: 8, fc_psi: 4000, subgrade_modulus_pci: 150,
+      contact_area_in2: Math.PI * 9, wheel_load_lb: 10000 };
+    expect(runRaw({ ...pair, wheel_spacing_in: 12 }).detail.factoredPunchingLoadLb).toBe(32000);
+    expect(runRaw({ ...pair, wheel_spacing_in: 13 }).detail.factoredPunchingLoadLb).toBe(16000);
+  });
+  it("includes the depth reduction and critical-section term in resistance", () => {
+    const thick = runRaw({ ...base, thickness_in: 24 }).detail;
+    expect(thick.punchingSizeFactor).toBeCloseTo(Math.sqrt(2 / 2.8), 9);
+    expect(thick.punchingCapacityLb).toBeCloseTo(0.75 * 4 * Math.sqrt(4000 * 2 / 2.8) * 58 * 18, 5);
+    const wide = runRaw({ ...base, plate_length_in: 36, plate_width_in: 36 }).detail;
+    expect(wide.punchingCoeff).toBeCloseTo(2 + 30 * 6 / 120, 9);
+  });
+});

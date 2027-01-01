@@ -129,6 +129,8 @@ export interface SlabOnGradeDesignDetail {
   readonly punchingPerimeterIn: number;
   readonly aspectRatioBeta: number;
   readonly punchingCoeff: number;
+  readonly punchingSizeFactor: number;
+  readonly punchingLoadCount: 1 | 2;
   readonly loadFactorPunching: number;
   readonly factoredPunchingLoadLb: number;
   readonly punchingCapacityLb: number;

@@ -5347,6 +5347,8 @@ export interface SlabOnGradeDesignDetail {
   readonly uniformLoadPsf: number; readonly hetenyiLambdaPerIn: number; readonly uniformAisleMomentInLbPerIn: number; readonly uniformAisleStressPsi: number;
   readonly governingFlexuralStressPsi: number; readonly governingLoadCase: SlabOnGradeGoverningCase; readonly flexuralDcr: number; readonly flexureOk: boolean;
   readonly effectiveDepthIn: number; readonly punchingPerimeterIn: number; readonly aspectRatioBeta: number; readonly punchingCoeff: number;
+  readonly punchingSizeFactor: number;
+  readonly punchingLoadCount: 1 | 2;
   readonly loadFactorPunching: number; readonly factoredPunchingLoadLb: number; readonly punchingCapacityLb: number; readonly punchingDcr: number; readonly punchingOk: boolean;
   readonly governingDcr: number; readonly recommendedThicknessIn: number | null; readonly slabSelfWeightPsf: number;
   readonly jointSpacingFt: number; readonly jointSpacingDefaulted: boolean; readonly minRecommendedJointSpacingFt: number;

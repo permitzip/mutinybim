@@ -1,6 +1,6 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
-import { PHI_SHEAR, aci, rootFcForShear, sizeEffect } from "./aci-concrete";
+import { PHI_SHEAR, aci, twoWayConcreteStrength } from "./aci-concrete";
 import { CalcRangeError, givenCite, roundTo, sourced, type CalcIssueRow, type CalcStepRow, type CalcValueRow } from "./calc-inputs";
 import { ACI_PUNCHING_SHEAR_CALC_ID, ACI_PUNCHING_SHEAR_CALC_VERSION } from "./aci-punching-shear-id";
 import { ACI_PUNCHING_SHEAR_REFERENCES } from "./aci-punching-shear-references";
@@ -198,27 +198,11 @@ export function aciPunchingShear(i: AciPunchingShearParsed): AciPunchingShearRes
   const beta = Math.max(c1, c2) / Math.min(c1, c2);
   const fc = i.fc_psi.value;
   const sqrtFcRaw = Math.sqrt(fc);
-  const sqrtFcEffective = rootFcForShear(fc);
   const sqrtFcCapped = sqrtFcRaw > 100 + 1e-12;
   const lambda = i.lambda;
   const sizeEffectApplied = !i.is_isolated_footing;
-  const lambdaS = sizeEffectApplied ? sizeEffect(d) : 1.0;
-
-  const baseStrength = lambdaS * lambda * sqrtFcEffective;
-  const vcEqA = 4 * baseStrength;
-  const vcEqB = (2 + 4 / beta) * baseStrength;
-  const vcEqC = (2 + (alphaS * d) / b0) * baseStrength;
-
-  let governingVcEquation: AciPunchingVcEquation = "a";
-  let vcPsi = vcEqA;
-  if (vcEqB < vcPsi) {
-    governingVcEquation = "b";
-    vcPsi = vcEqB;
-  }
-  if (vcEqC < vcPsi) {
-    governingVcEquation = "c";
-    vcPsi = vcEqC;
-  }
+  const { baseStrength, lambdaS, sqrtFcEffective, vcEqA, vcEqB, vcEqC, vcPsi, governingVcEquation } =
+    twoWayConcreteStrength({ d, b0, beta, alphaS, fc, lambda, isolatedFooting: i.is_isolated_footing });
 
   const phi = PHI_SHEAR;
   const phiVcPsi = phi * vcPsi;

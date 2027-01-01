@@ -182,6 +182,29 @@ export function flexureCapacity(asIn2: number, bIn: number, dIn: number, fcPsi: 
  */
 export const sizeEffect = (dIn: number): number => Math.min(1, Math.sqrt(2 / (1 + dIn / 10)));
 
+/** ACI 318-19 Table 22.6.5.2, without shear reinforcement. The caller
+ * supplies the actual resisting perimeter in inches, not the loaded area. */
+export function twoWayConcreteStrength(section: {
+  readonly d: number; readonly b0: number; readonly beta: number;
+  readonly alphaS: 20 | 30 | 40; readonly fc: number; readonly lambda: number;
+  readonly isolatedFooting?: boolean;
+}) {
+  const { d, b0, beta, alphaS, fc, lambda } = section;
+  const lambdaS = section.isolatedFooting ? 1 : sizeEffect(d);
+  const sqrtFcEffective = rootFcForShear(fc);
+  const base = lambdaS * lambda * sqrtFcEffective;
+  const aspect = 2 + 4 / beta;
+  const geometry = 2 + alphaS * d / b0;
+  const coefficient = Math.min(4, aspect, geometry);
+  return {
+    baseStrength: base, lambdaS, sqrtFcEffective, coefficient,
+    vcEqA: 4 * base, vcEqB: aspect * base, vcEqC: geometry * base,
+    vcPsi: coefficient * base,
+    governingVcEquation: coefficient === 4 ? "a" as const : coefficient === aspect ? "b" as const : "c" as const,
+  };
+}
+
+
 /**
  * One-way shear strength of a member with less than the minimum shear
  * reinforcement (footings have none), Table 22.5.5.1 row (c), no axial load:

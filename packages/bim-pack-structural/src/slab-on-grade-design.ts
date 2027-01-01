@@ -82,7 +82,7 @@ const CITE_PUNCHING: CalcCitation = {
   code: "ACI 318-19",
   edition: "2019",
   clause: "§22.6.5 & §22.5.3.1",
-  detail: "Two-way punching shear resistance phi*Vc = 0.75 * min(4, 2 + 4/beta) * lambda * min(sqrt(f'c), 100) * bo * d",
+  detail: "Two-way punching shear resistance phi*Vc = 0.75 * min(4, 2 + 4/beta, 2 + alpha_s*d/bo) * lambda_s * lambda * min(sqrt(f'c), 100) * bo * d",
   text: "ACI 318-19 §22.6.5 two-way shear",
 };
 
@@ -236,7 +236,9 @@ export interface SlabOnGradeDesignResult {
   readonly punchingPerimeterIn: number;
   readonly aspectRatioBeta: number;
   readonly punchingCoeff: number;
+  readonly punchingSizeFactor: number;
   readonly loadFactorPunching: number;
+  readonly punchingLoadCount: 1 | 2;
   readonly factoredPunchingLoadLb: number;
   readonly punchingCapacityLb: number;
   readonly punchingDcr: number;
@@ -279,6 +281,8 @@ interface ThicknessEval {
   readonly punchingPerimeterIn: number;
   readonly aspectRatioBeta: number;
   readonly punchingCoeff: number;
+  readonly punchingSizeFactor: number;
+  readonly punchingLoadCount: 1 | 2;
   readonly factoredPunchingLoadLb: number;
   readonly punchingCapacityLb: number;
   readonly punchingDcr: number;
@@ -356,14 +360,31 @@ function evaluateAtThickness(
   const d = fixedCoverIn !== null ? h - fixedCoverIn : 0.75 * h;
   if (!(d > 0)) return null;
 
-  const bo = isRect ? 2 * (plateLen + plateWid + 2 * d) : Math.PI * (2 * a + d);
+  // Contact flush to the free face(s). The edge also governs a combined
+  // interior/edge check. For an unspecified plate rotation use the shorter
+  // dimension normal to the edge to minimize the three-sided perimeter.
+  // For a circle the d/2 offset arc ends in straight tangents to the faces.
+  const inside = i.load_position === "interior";
+  const corner = i.load_position === "corner";
+  const alphaS = inside ? 40 : corner ? 20 : 30;
+  const arcRadius = a + d / 2;
+  const bo = isRect
+    ? inside ? 2 * (plateLen + plateWid + 2 * d)
+      : corner ? plateLen + plateWid + d
+      : plateLen + plateWid + Math.min(plateLen, plateWid) + 2 * d
+    : inside ? 2 * Math.PI * arcRadius
+      : 2 * a + (corner ? Math.PI / 2 : Math.PI) * arcRadius;
   const beta = isRect
     ? Math.max(plateLen, plateWid) / Math.min(plateLen, plateWid)
     : 1.0;
-  const coeff = Math.min(4.0, 2.0 + 4.0 / beta);
-  const sqrtFcCap = Math.min(Math.sqrt(fc), 100);
-  const Vu = i.load_factor_punching * P;
-  const phiVc = 0.75 * coeff * lambda * sqrtFcCap * bo * d;
+  const strength = twoWayConcreteStrength({ d, b0: bo, beta, alphaS, fc, lambda });
+  const coeff = strength.coefficient;
+  // Where critical sections can intersect, bound the two equal loads
+  // using one contact perimeter. No orientation is assumed for a plate pair.
+  const span = isRect ? Math.hypot(plateLen, plateWid) : 2 * a;
+  const punchingLoadCount = S !== undefined && S <= span + d ? 2 : 1;
+  const Vu = i.load_factor_punching * P * punchingLoadCount;
+  const phiVc = PHI_SHEAR * strength.vcPsi * bo * d;
   const punchingDcr = Vu / phiVc;
 
   return {
@@ -389,6 +410,8 @@ function evaluateAtThickness(
     punchingPerimeterIn: bo,
     aspectRatioBeta: beta,
     punchingCoeff: coeff,
+    punchingSizeFactor: strength.lambdaS,
+    punchingLoadCount,
     factoredPunchingLoadLb: Vu,
     punchingCapacityLb: phiVc,
     punchingDcr,
@@ -484,7 +507,9 @@ export function evaluateSlabOnGradeDesign(i: SlabOnGradeDesignParsed): SlabOnGra
     punchingPerimeterIn: ev.punchingPerimeterIn,
     aspectRatioBeta: ev.aspectRatioBeta,
     punchingCoeff: ev.punchingCoeff,
+    punchingSizeFactor: ev.punchingSizeFactor,
     loadFactorPunching: i.load_factor_punching,
+    punchingLoadCount: ev.punchingLoadCount,
     factoredPunchingLoadLb: ev.factoredPunchingLoadLb,
     punchingCapacityLb: ev.punchingCapacityLb,
     punchingDcr: ev.punchingDcr,
@@ -574,7 +599,7 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
     },
     {
       label: "Two-way punching shear (ACI 318-19 §22.6.5)",
-      detail: `d = ${roundTo(r.effectiveDepthIn, 3)} in, bo = ${roundTo(r.punchingPerimeterIn, 2)} in, beta = ${roundTo(r.aspectRatioBeta, 2)} (coeff = ${roundTo(r.punchingCoeff, 2)}): Vu = ${r.loadFactorPunching} * ${r.wheelLoadLb} = ${roundTo(r.factoredPunchingLoadLb, 1)} lb vs phi*Vc = ${roundTo(r.punchingCapacityLb, 1)} lb -> DCR = ${roundTo(r.punchingDcr, 3)} (${r.punchingOk ? "PASS" : "FAIL"})`,
+      detail: `d = ${roundTo(r.effectiveDepthIn, 3)} in, bo = ${roundTo(r.punchingPerimeterIn, 2)} in, size factor = ${roundTo(r.punchingSizeFactor, 4)}, beta = ${roundTo(r.aspectRatioBeta, 2)} (coeff = ${roundTo(r.punchingCoeff, 2)}): Vu = ${r.loadFactorPunching} * ${r.punchingLoadCount} * ${r.wheelLoadLb} = ${roundTo(r.factoredPunchingLoadLb, 1)} lb vs phi*Vc = ${roundTo(r.punchingCapacityLb, 1)} lb -> DCR = ${roundTo(r.punchingDcr, 3)} (${r.punchingOk ? "PASS" : "FAIL"})`,
       cite: [CITE_PUNCHING],
     },
     {
@@ -606,10 +631,10 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
       cite: [CITE_SUBGRADE_DRAG],
     });
   }
-  if (r.loadPosition === "edge" || r.loadPosition === "corner") {
+  if (r.loadPosition !== "interior") {
     issues.push({
       severity: "warning",
-      message: `Punching shear uses a closed interior critical perimeter bo = ${roundTo(r.punchingPerimeterIn, 2)} in. For unreinforced free edges or corners without dowels/thickening, verify reduced 3-sided/2-sided perimeter shear.`,
+      message: `Direct shear uses the ${r.loadPosition === "corner" ? "corner" : "edge"} perimeter for a flush contact, without credit for joint transfer. Check actual edge distances, load groups and eccentric moments separately.`,
       cite: [CITE_PUNCHING],
     });
   }
