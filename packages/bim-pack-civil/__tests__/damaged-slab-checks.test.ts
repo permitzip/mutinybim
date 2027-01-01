@@ -2286,6 +2286,31 @@ it("keeps a landing beside a floor with a corner stored far too far away", () =>
   }
 });
 
+it.each([40, 128])("takes no long time over a damaged slab under 3 storey walls among %i low ones", (count) => {
+  const { tall, low, ...rest } = bothLost(build(slab("low-slab", [0, 0], [50_000, 50_000]), slab("deck", [1_000, 43_000], [4_000, 46_000], { levelId: "L2" }), room("rm", [40_000, 1_000], [49_000, 5_000]),
+    wall("tall", { x: 0, y: 0 }, { x: 1_000, y: 0 }, 3_500), wall("low", { x: 0, y: 0 }, { x: 1_000, y: 0 }, 1_200)), "low-slab").elements, els: Record<string, unknown> = { ...rest }, half = count / 2;
+  if (tall?.kind !== "wall" || low?.kind !== "wall") throw new Error("no wall");
+  for (let i = 0; i < count; i++) {
+    const at = (i % half) * 750, end = (half - 1) * 750, [from, to] = i < half ? [{ x: at, y: 0 }, { x: at, y: end }] : [{ x: 0, y: at }, { x: end, y: at }];
+    const like = [0, half, count - 1].includes(i) ? tall : low;
+    els[`w${i}`] = { ...like, id: `w${i}`, start: from, end: to, placement: { ...like.placement, start: from, end: to } };
+  }
+  const model = { modelId: "mixed", revision: 0 as Revision, elements: els as ModelState["elements"], connections: [], settings: DEFAULT_SETTINGS };
+  const start = performance.now(), total = withPackSet(SET, () => evaluateSiteStatistics(model).totalGfaSqFt);
+  // Main gives this at once. The low walls are traced too, so they count towards the limit.
+  expect(performance.now() - start).toBeLessThan(20_000);
+  expect(total).toBe(96.9);
+}, 60_000);
+
+it("keeps a landing that main finds beside a damaged study of impossible size", () => {
+  const u = 1e154, far = [[-0.2, 0], [-0.2, 0.1], [-0.1, 0.1], [-0.1, 0], [-2, -2]].map(([x = 0, y = 0]) => ({ x: x * u, y: y * u }));
+  const plan = build(slab("study-slab", [-25_000, 0], [-10_000, 10_000]), slab("pad", [0, -3_000], [2_000, -1_000]), slab("real", [4_000, 1_000], [7_000, 4_000]), room("rm", [-23_000, 1_000], [-13_000, 8_000]), zone("study", SITE_LAYOUT_CLASS.parcel, [-60_000, -60_000], [60_000, 60_000]),
+    { type: "set_element_values", elementIds: ["study", "study-slab"], values: { [SITE_LAYOUT_PARAM.massingStudy]: "study" } } as unknown as Command);
+  const rm = plan.elements["rm"], model = bothStoredAs({ ...plan, elements: Object.assign({ ...plan.elements }, { rm: { ...rm, outline: box([-0.19 * u, 0.01 * u], [-0.11 * u, 0.08 * u]) } }) }, "study-slab", far);
+  // Its products don't fit in a number, so the landing reads as beside it, as on main.
+  expect(withPackSet(SET, () => evaluateSiteStatistics(model).totalGfaSqFt)).toBe(96.9);
+});
+
 it("counts two easements that were stored with one id", () => {
   const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
   const printed = (model: ModelState) => JSON.stringify(withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })));

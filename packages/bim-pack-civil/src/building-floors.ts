@@ -529,8 +529,10 @@ const gapOf = (a: Box, b: Box): number => a.west > a.east || b.west > b.east ? I
  * so this has some to spare, and more for coordinates so large that they lose their last digits.
  */
 function mayBeBeside(a: Box, b: Box): boolean {
-  const gapMm = gapOf(a, b), spareMm = SAME_HEIGHT_MM + 1e-12 * highestOf([a.west, a.east, a.south, a.north, b.west, b.east, b.south, b.north].map(Math.abs));
-  return gapMm < Infinity && gapMm <= PAD_REACH_MM + spareMm;
+  const gapMm = gapOf(a, b), largest = highestOf([a.west, a.east, a.south, a.north, b.west, b.east, b.south, b.north].map(Math.abs));
+  // Past this the products in `beside` no longer fit in a number, so a box can't tell what it answers.
+  if (largest > 1e150 && largest < Infinity) return true;
+  return gapMm < Infinity && gapMm <= PAD_REACH_MM + SAME_HEIGHT_MM + 1e-12 * largest;
 }
 
 /** The box round some points. */
@@ -835,8 +837,9 @@ function stretchesOf(elements: Elements, wall: StoreyWall, others: readonly Stor
   });
 }
 
+type Line = Pick<StoreyWall, "a" | "b">;
 /** On which side of a wall's line a point is, and zero on it. */
-const sideOf = (p: Vec2, { a, b }: StoreyWall): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+const sideOf = (p: Vec2, { a, b }: Line): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 
 /** Walls that meet, directly or through others, as groups. */
 function joinedWalls(elements: Elements, walls: readonly StoreyWall[]): StoreyWall[][] {
@@ -883,7 +886,9 @@ const MAX_TRACING = 200_000;
 type Spend = (walls: number) => void;
 
 /** What finding all rooms between these walls takes, counted like that. It rises steeply with the walls that run through each other. */
-function tracingOf(walls: readonly StoreyWall[]): number {
+function tracingOf(walls: readonly Line[]): number {
+  const least = walls.length + walls.length ** 2 / 15;
+  if (least > MAX_TRACING) return least;
   let crossings = 0;
   walls.forEach((v, i) => {
     for (let j = 0; j < i; j++) {
@@ -891,7 +896,15 @@ function tracingOf(walls: readonly StoreyWall[]): number {
       if (w && sideOf(v.a, w) * sideOf(v.b, w) < 0 && sideOf(w.a, v) * sideOf(w.b, v) < 0) crossings++;
     }
   });
-  return walls.length + walls.length ** 2 / 15 + 2 * crossings ** 1.6;
+  return least + 8 * crossings ** 1.6;
+}
+
+/** Everything on a level that the kernel looks for rooms between: the line of each wall, parapets too, and each edge of a column or a separation line. */
+function linesOn(elements: Elements, levelId: ElementId): Line[] {
+  return Object.values(elements).flatMap((el) => {
+    const edges = el ? (boundingElementRow(el.kind)?.segments(el, elements, levelId) ?? []) : [];
+    return el?.kind === "wall" && edges.length > 0 ? [{ a: el.start, b: el.end }] : edges.map(({ start, end }) => ({ a: start, b: end }));
+  });
 }
 
 /** The places these walls of one level enclose. They are rooms, halls round a core, and places inside the walls themselves. `roomsOnLevel` gives those that all of its walls enclose. */
@@ -991,7 +1004,7 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
     const traced = new Map<string, Enclosure[]>();
     let onWholeLevel: readonly Found[] | undefined;
     const roomsOnLevel = (): readonly Found[] => {
-      if (!onWholeLevel) spend(tracingOf(onLevel));
+      if (!onWholeLevel) spend(tracingOf(linesOn(elements, levelId)));
       return onWholeLevel ??= detectRoomsFromWalls(Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space")), levelId);
     };
     // Which walls stand near a floor changes only at these heights. Walls of other levels count towards the three it takes, as in `walledIn`.
@@ -1046,7 +1059,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
     if (!Number.isFinite(edgeMm)) return unknown;
     const slope = slopeOf(slab);
     if (!slope) return { mayRise: false, lowestMm: () => edgeMm, largestMm2: () => Infinity };
-    const own = sound.outline.map((p) => p.x * slope.x + p.y * slope.y);
+    const own = sound.outline.map((p) => p.x * slope.x + p.y * slope.y), ownFrom = lowestOf(own), ownTo = highestOf(own);
     const climbs = new Map<Reach, Climb>();
     const climbOf = (reach: Reach): Climb => {
       const climb = climbs.get(reach) ?? reach(slope);
@@ -1056,10 +1069,9 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
     return {
       mayRise: true,
       lowestMm: (...reach) => {
-        const all = reach.map(climbOf);
-        const from = Math.min(lowestOf(own), lowestOf(all.map((c) => c.from)));
-        const to = Math.max(highestOf(own), highestOf(all.map((c) => c.to)));
-        return edgeMm + Math.max(0, to - from, highestOf(all.map((c) => c.span))) / 2 - SAME_HEIGHT_MM;
+        let [from, to, span] = [ownFrom, ownTo, 0];
+        for (const c of reach.map(climbOf)) [from, to, span] = [Math.min(from, c.from), Math.max(to, c.to), Math.max(span, c.span)];
+        return edgeMm + Math.max(0, to - from, span) / 2 - SAME_HEIGHT_MM;
       },
       largestMm2: (topMm) => {
         const limits = limitsOf(slab.outline);
@@ -1067,7 +1079,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
         if (!limits || !beyond) return Infinity;
         // The lost corner and the two beside it make a triangle. It is largest with that corner as far out as the sides and the rise let it be.
         const rise = (p: Vec2): number => p.x * slope.x + p.y * slope.y, most = 2 * (topMm - edgeMm + SAME_HEIGHT_MM);
-        const room = [...beside, (p: Vec2) => lowestOf(own) + most - rise(p), (p: Vec2) => rise(p) - highestOf(own) + most].reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), siteAround(limits.side[0]));
+        const room = [...beside, (p: Vec2) => ownFrom + most - rise(p), (p: Vec2) => rise(p) - ownTo + most].reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), siteAround(limits.side[0]));
         const [a, b] = limits.side;
         return limits.left.areaMm2 + (Math.hypot(b.x - a.x, b.y - a.y) * Math.max(0, highestOf(room.map(beyond)))) / 2;
       },
