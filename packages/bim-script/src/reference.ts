@@ -1183,7 +1183,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "structural.checkWoodMember",
     summary: "Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in. Moment both ways with beam stability, shear, bearing at each support, deflection of spans and overhangs, notches, and net uplift that nothing holds. Give length_ft, supports with at_ft and bearing_length_in, values (sawn_lumber, lvl, psl, lsl, glulam or i_joist, each with its source), size, plies, loads with load_source, self_weight, top_edge, bottom_edge and the deflection limits. The editions are the project's confirmed Codes of Record. Something missing leaves it incomplete with no utilisation. Changes nothing.",
-    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
+    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "creep", "sustained_live_fraction", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
     signature: "checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo",
     example: kitExampleSource("residential-wood-load-path"),
   },

@@ -25751,7 +25751,7 @@ Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) ove
 checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
 ```
 
-Topics: structural, wood, beam, girder, continuous, multi-span, cantilever, overhang, pattern loading, uplift, moment, shear, deflection, LVL, PSL, glulam, I-joist, NDS 2024, NDS 2018, ASD, LRFD, struct.wood_member
+Topics: structural, wood, beam, girder, continuous, multi-span, cantilever, overhang, pattern loading, uplift, moment, shear, deflection, creep, sustained_live_fraction, LVL, PSL, glulam, I-joist, NDS 2024, NDS 2018, ASD, LRFD, struct.wood_member
 
 <details><summary>Example script</summary>
 

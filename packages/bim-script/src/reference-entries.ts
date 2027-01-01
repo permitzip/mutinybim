@@ -72,7 +72,9 @@ const DETAIL = `    const detail = drafting.view(ctx, { name: "Footing", scale: 
 const chartLayout = (body: string, reads?: string) => layout(body, reads).replace(KIT, 'import { charts, defineScript } from "@permitzip/bim-script";');
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
-const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
+// Named imports initialize each namespace in the script child. Part examples use only these three bindings.
+const PART_KIT = 'import { defineScript, units, parts } from "@permitzip/bim-script";';
+const part = (body: string) => `${PART_KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
 const gameLayout = (body: string) => layout(`    const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });\n${body}`).replace(KIT, 'import { defineScript, games, units } from "@permitzip/bim-script";');
 const workcellLayout = (body: string) => layout(body, "{ all: true }").replace("run(ctx)", "async run(ctx)").replace("branches }", "branches, workcells }");
