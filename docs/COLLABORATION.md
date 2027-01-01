@@ -41,11 +41,21 @@ decisions remain authoritative.
    expected and observed results, and limits. Verify the combined study
    on main before closing the parent. Cite any release separately.
 
-For example, in the [pump study](https://github.com/permitzip/mutinybim/issues/5074),
-keep the supply curve, rated flow and boost fixed. Change demand from
-750 to 900 gpm. The rated row in the script and sheet should still show
-146.2 psi. If the only suction value applies at a different flow and
-there is no curve, report the rated discharge as unknown.
+The [fire pump study](https://github.com/permitzip/mutinybim/issues/5074)
+uses two different supply inputs. Pick the one in the issue you claim.
+
+- [Rated discharge (#5075)](https://github.com/permitzip/mutinybim/issues/5075).
+  Use a 750 gpm pump with 100 psi rated boost. Supply is 55 psi static
+  and 40 psi at 1,000 gpm. Change demand from 750 to 900 gpm at 110 psi.
+  The script and reopened sheet should both show 146.2 psi at rated flow
+  in both runs. With only a suction reading at a different flow and no
+  supply curve, the rated discharge is unknown.
+- [Pump curve (#5076)](https://github.com/permitzip/mutinybim/issues/5076).
+  Here the 40 psi suction reading applies directly at 750 gpm. With
+  120, 100 and 65 psi of boost at churn, rated flow and 150% of rated
+  flow, expect 140 psi discharge at 750 gpm and 65 psi **boost** at
+  1,125 gpm. Changing those boosts to 80, 100 and 85 psi must flag
+  the conflict and preserve the supplied values on reopen.
 
 Unknown evidence is not a pass. Do not publish private project data or
 claim field, design or operational approval.
