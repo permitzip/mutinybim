@@ -46,7 +46,7 @@ const CONN_BUILDERS = {
   purlin: (c, parts) => buildPurlinCleat(c, { parts }),
   endplate: (c, parts) => buildEndPlate(c, { parts }),
   sheartab: (c, parts) => buildShearTab(c, { parts }),
-  clipangle: (c, parts) => buildClipAngles(c, { parts }),
+  clipangle: (c, parts, _conns, profiles) => buildClipAngles(c, { parts, profiles }),   // MutinyBIM change: an angle may be one the caller gave the sizes of
   moment: (c, parts) => buildMoment(c, { parts }),
   baseplate: (c, parts) => buildBasePlate(c, { parts }),
   splice: (c, parts) => buildSplice(c, { parts }),
@@ -147,7 +147,7 @@ export function build(state, opts = {}) {
       ck = c.id + '#' + code + cv + '#' + membersOf(c).map((id) => cache.mver.get(id) ?? '-').join(',');
       r = cache.conns.get(ck);
     }
-    if (!r) r = Object.hasOwn(CONN_BUILDERS, c.type) ? underCode(code, () => CONN_BUILDERS[c.type](c, drafts, state.connections)) : { problems: [t('build.err.connection')] };   // 0.11 PERF.78: the table above build()
+    if (!r) r = Object.hasOwn(CONN_BUILDERS, c.type) ? underCode(code, () => CONN_BUILDERS[c.type](c, drafts, state.connections, state.profiles)) : { problems: [t('build.err.connection')] };   // 0.11 PERF.78: the table above build()
     if (ck) { seen.set(ck, r); if (!cache.rsn.has(r)) cache.rsn.set(r, ++cache.n); }
     for (const text of r.problems || []) problems.push({ ref: c.id, text, hard: !r.plates });
     if (r.welds?.some((w) => w.pending)) problems.push({ ref: c.id, text: t('conn.warn.weld-pending'), hard: false });

@@ -5,7 +5,7 @@ import { foundationPart, laidFootingFamily } from "./foundation-layout/footing-l
 import { readFootingButts } from "./footing-butt";
 import { outlineExtent, readFootingOutline, readFootingSteps, perimeter, polygonArea } from "./footing-outline";
 import { drawnFootingThicknessMm, pedestalHeightMm, pedestalIsRound, pileLengthMm, precastSectionOf } from "./bodies";
-import { beamDepthMm, beamLabelOf, STRUCT_KEYS, frameSupportsOf, memberSectionOf, sectionNameOf, type FrameSupports, type FrameFooting } from "./frame";
+import { beamDepthMm, beamLabelOf, STRUCT_KEYS, frameSupportsOf, memberSectionOf, profileNameOf, type FrameSupports, type FrameFooting } from "./frame";
 import { foundationCandidates, hasFootingReaction, LOAD_PATH_READ_KINDS, pedestalFootings, supportBearings, structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
 import { evaluateBeamServiceability, STRUCTURAL_SERVICEABILITY_POLICY_DEPS, STRUCTURAL_SERVICEABILITY_READ_KINDS } from "./serviceability";
 import { SLAB_TYPE_FIELDS } from "./slab-types";
@@ -139,7 +139,7 @@ const forceField = (path: string, label: string, classes: readonly string[], rea
 });
 
 function sectionDisplayOf(elements: Elements, el: BimElement): string | null {
-  const name = sectionNameOf(elements, el);
+  const name = profileNameOf(elements, el);
   if (!name) return null;
   return memberSectionOf(elements, el)?.label ?? name;
 }

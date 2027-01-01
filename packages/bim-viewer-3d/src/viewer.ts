@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { ScalarField, type ScalarFieldFrame } from "./scalar-field";
+import { ScanDisplay, type ScanOverlay } from "./scan-overlay";
 import { drawTemperatureContext } from "./temperature-context";
 import { TemperatureCloud, type TemperatureSeries } from "./temperature-cloud";
 import { VectorField, type VectorSymbol } from "./vector-field";
@@ -156,6 +157,7 @@ import { CropBoxOutline, cropBoxScenePlanes, faceDragOffsetMm, firstKeptHit, gri
 import { CropCaps } from "./crop-caps";
 import { facingRay, SurfacePicker, toSurfaceHit, type SceneSurfaceHit, type SurfaceHit, type SurfaceQuery } from "./surface-pick";
 import { SeeThrough } from "./see-through";
+import { DerivedLayer, DERIVED_SLACK_M, type DerivedKind, type DerivedPart } from "./derived-layer";
 import { ElementTints, type ElementTint } from "./element-tints";
 import { solidRotation } from "./solid-pose";
 import { nativeHiddenByLinked } from "./hover-occlusion";
@@ -226,7 +228,9 @@ export interface LoadedReference {
 export type Pick =
   | { readonly source: "native"; readonly elementId: ElementId; readonly point: THREE.Vector3 }
   | { readonly source: "reference"; readonly referenceId: string; readonly localId: number; readonly point: THREE.Vector3 }
-  | { readonly source: "marker"; readonly referenceId: string; readonly markerId: string; readonly point: THREE.Vector3 };
+  | { readonly source: "marker"; readonly referenceId: string; readonly markerId: string; readonly point: THREE.Vector3 }
+  /** A part worked out from the model, which is no element of it (`setDerivedParts`). */
+  | { readonly source: "derived"; readonly partId: string; readonly elementId: ElementId; readonly point: THREE.Vector3 };
 type NativeHit = Extract<Pick, { source: "native" }> & { readonly distance: number };
 
 /**
@@ -891,6 +895,9 @@ export class ModelViewer3D {
   private tints: ElementTints | null = null;
   private readonly redlineAfter: SeeThrough;
   private readonly proposedGoes: SeeThrough;
+  private readonly derived: DerivedLayer;
+  /** Elements that parts worked out from them stand in for, and how those are drawn meanwhile. */
+  private stoodIn: { readonly ids: ReadonlySet<string>; readonly as: "hidden" | "faint" } | null = null;
   private readonly proposedComes: SeeThrough;
   /** Hover pre-highlight and group selection, over the model; never picked. */
   private readonly highlightRoot = new THREE.Group();
@@ -1001,6 +1008,7 @@ export class ModelViewer3D {
   private cropCaps: CropCaps | null = null;
   private assetCapsDirty = false;
   private cloud: TemperatureCloud | null = null;
+  private scan: ScanDisplay | null = null;
   private field: VectorField | null = null;
   private scalarField: ScalarField | null = null;
   private readonly overlayScene = new THREE.Scene();
@@ -1032,6 +1040,7 @@ export class ModelViewer3D {
     this.redlineAfter = new SeeThrough(this.redlineAfterRoot, this.palette.redlineAfter, this.palette.redlineAfterFill, 21, redraw);
     this.proposedGoes = new SeeThrough(this.proposedGoesRoot, this.palette.redlineBefore, this.palette.redlineBeforeFill, 20, redraw);
     this.proposedComes = new SeeThrough(this.proposedComesRoot, this.palette.redlineAfter, this.palette.redlineAfterFill, 21, redraw);
+    this.derived = new DerivedLayer(this.palette.edge, (geometry) => { const grown = inflateAlongNormals(geometry, 0.0022); geometry.dispose(); return outlineOf(grown, this.palette.selected); });
     this.origin = buildArrows(this.palette.axes);
     this.originAxes = buildDepthAwareAxisLines(this.palette.axes);
     this.originAxes.visible = false;
@@ -1205,7 +1214,7 @@ export class ModelViewer3D {
     // The scene and the model's drawings stay where they are put, so a frame doesn't work out thousands of places again.
     this.scene.matrixAutoUpdate = this.nativeRoot.matrixAutoUpdate = false;
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.nearFiles.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.savedOpRouteRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.tufts.group, this.nearFiles.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.savedOpRouteRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.proposedGoesRoot, this.proposedComesRoot, this.derived.root, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, CLOSEST_NEAR_M, DEFAULT_FAR_M);
@@ -1598,6 +1607,13 @@ export class ModelViewer3D {
     this.walkUse?.warm(this.renderer, realisticFrame);
     this.peopleInFrame(true, adapt && ((this.softwareGpu && this.renderQuality === "draft") || this.walkDetail?.stalled));
     const cloud = this.mode === "3d" && !this.gameWalkOn ? this.cloud : null;
+    const scan = this.mode === "3d" && !this.walkOn && !this.gameWalkOn && !this.together && !this.captures ? this.scan : null;
+    // A private overlay must not enter a progressive backend's cached frames.
+    const backend = !cloud && realisticFrame && this.activeBackend && (!scan || this.activeBackendId === "viewer.realistic")
+      ? this.backendFrame(cam, width, hPx, frameDirty, detail)
+      : null;
+    const draw = () => this.renderScene(cam, backend);
+    const drawModel = scan ? () => scan.draw(this.scene, this.palette.pickHighlight, draw) : draw;
     if (cloud) {
       drawTemperatureContext(this.materials.values(), this.toneMaterials.values(), this.referenceRoot,
         this.palette.edge, () => cloud.openings.draw({
@@ -1615,10 +1631,8 @@ export class ModelViewer3D {
             this.redrawAsked = asked;
             return restore;
           },
-        }, () => this.renderScene(cam, null)));
-    } else this.renderScene(cam, realisticFrame && this.activeBackend
-      ? this.backendFrame(cam, width, hPx, frameDirty, detail)
-      : null);
+        }, drawModel));
+    } else drawModel();
     this.peopleInFrame(false);
     this.origin.visible = originShown;
     this.walkLightInFrame(false, cam);
@@ -2412,6 +2426,7 @@ export class ModelViewer3D {
         }
       }
     }
+    for (const id of this.stoodIn && this.mode !== "plan" ? this.stoodIn.ids : []) if (this.stoodIn?.as === "hidden") hidden.add(id); else if (!hidden.has(id)) { tones.set(id, "halftone"); fades.delete(id); }
     this.hiddenElements = hidden;
     return tones;
   }
@@ -2893,6 +2908,35 @@ export class ModelViewer3D {
   setProposed(sides: { readonly goes: readonly Solid[]; readonly comes: readonly Solid[] } | null): void {
     this.proposedGoes.draw(sides?.goes ?? []);
     this.proposedComes.draw(sides?.comes ?? []);
+  }
+
+  /**
+   * Draw parts worked out from the model, such as steel as it is made, in place of the elements they come from or with
+   * them. They are no elements: nobody can move them, and no plan, sheet, file or walk has them. null takes them away.
+   */
+  setDerivedParts(shown: { readonly parts: readonly DerivedPart[]; readonly of: ReadonlySet<string>; readonly elements: "hidden" | "faint" } | null): void {
+    this.derived.set(shown?.parts ?? []);
+    const next = shown ? { ids: shown.of, as: shown.elements } : null, was = this.stoodIn;
+    if (was?.as === next?.as && was?.ids.size === next?.ids.size && [...(next?.ids ?? [])].every((id) => was?.ids.has(id))) return;
+    this.stoodIn = next;
+    if (this.lastAuthored) this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
+  }
+
+  /** Which kinds of derived part are not drawn. */
+  hideDerived(kinds: ReadonlySet<DerivedKind>): void {
+    this.derived.hide(kinds);
+  }
+
+  /** Mark derived parts without a click, such as all that come from one element. */
+  selectDerived(ids: ReadonlySet<string>): void {
+    this.derived.select(ids);
+  }
+
+  async frameDerived(ids: readonly string[]): Promise<boolean> {
+    const box = this.derived.box(ids);
+    if (box.isEmpty()) return false;
+    await this.frame(box.expandByScalar(0.4), true);
+    return true;
   }
 
   /** Fit both sides of the displayed comparison, including additions outside the saved model.
@@ -4368,6 +4412,7 @@ export class ModelViewer3D {
     const enabled = this.controls.enabled;
     this.controls.dispose();
     this.mode = mode;
+    this.derived.root.visible = mode !== "plan";
     this.leftPlan = mode === "3d";
     // Include cached materials on tiles currently outside the camera frustum.
     for (const material of this.fragments.models.materials.list.values()) setReferencePlanFaces(material, mode === "plan");
@@ -4439,6 +4484,8 @@ export class ModelViewer3D {
     this.drawCadUnderlays();
     for (const { model } of this.references.values()) model.useCamera(this.camera());
     void this.fragments.update(true);
+    // A plan shows the elements themselves.
+    if (this.stoodIn && this.lastAuthored) this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
     this.renderDirty = true;
     this.syncDrawingState();
   }
@@ -7277,6 +7324,9 @@ export class ModelViewer3D {
    */
   pickNativeInFront(clientX: number, clientY: number, accept?: (elementId: string) => boolean): (Pick & { source: "native"; distance: number }) | null {
     const native = this.pickNative(clientX, clientY, accept);
+    // A derived part covers what is behind it, and a drag moves elements only.
+    const part = native && this.mode !== "plan" && this.derived.size ? this.pickDerived(clientX, clientY) : null;
+    if (native && part && part.distance <= native.distance + DERIVED_SLACK_M) return null;
     if (!native || this.references.size === 0) return native;
     const front = this.surfacePicker.pick(this.surfaceQuery(clientX, clientY));
     return nativeHiddenByLinked(front, native.distance, (id) => this.referenceToneOf(id)) ? null : native;
@@ -7342,8 +7392,15 @@ export class ModelViewer3D {
     }
     // A symbol is drawn on top of what it sits in (a receptacle on a wall): it wins a near tie.
     const marker = this.pickMarker(clientX, clientY);
-    if (marker && marker.distance <= bestDistance + MARKER_PICK_SLACK_M) best = marker.pick;
+    if (marker && marker.distance <= bestDistance + MARKER_PICK_SLACK_M) return marker.pick;
+    const part = this.mode === "plan" || !this.derived.size ? null : this.pickDerived(clientX, clientY);
+    if (part && part.distance <= bestDistance + DERIVED_SLACK_M) return { source: "derived", partId: part.partId, elementId: asElementId(this.derived.elementOf(part.partId) ?? ""), point: part.point };
     return best;
+  }
+
+  private pickDerived(clientX: number, clientY: number): ReturnType<DerivedLayer["pick"]> {
+    this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera());
+    return this.derived.pick(this.raycaster, this.renderer.clippingPlanes);
   }
 
   private pickMarker(clientX: number, clientY: number): { pick: Pick & { source: "marker" }; distance: number } | null {
@@ -7528,7 +7585,7 @@ export class ModelViewer3D {
   /** A file owns both its fragment ids and its device marker ids. */
   get selectedReferenceId(): string | null {
     const pick = this.selected;
-    return pick && pick.source !== "native" ? pick.referenceId : null;
+    return pick?.source === "reference" || pick?.source === "marker" ? pick.referenceId : null;
   }
 
   async select(pick: Pick | null) {
@@ -7603,6 +7660,7 @@ export class ModelViewer3D {
       const ref = this.references.get(pick.referenceId);
       if (ref) box.copy(await ref.model.getMergedBox([pick.localId]));
     }
+    if (pick.source === "derived") return this.derived.boxMm([pick.partId]);
     if (box.isEmpty()) return null;
     // Scene: x east, y up, z south (metres); kernel: x east, y north, z up (mm).
     return { min: { x: box.min.x / MM, y: -box.max.z / MM, z: box.min.y / MM }, max: { x: box.max.x / MM, y: -box.min.z / MM, z: box.max.y / MM } };
@@ -7638,6 +7696,11 @@ export class ModelViewer3D {
   private carryControlState(enabled: boolean) {
     this.controls.enabled = enabled;
     this.controls.setPointerBlocked(this.pointerClaims.size > 0);
+  }
+
+  /** Show a local scan in the interactive 3D view only. Null releases the sample. */
+  setScanOverlay(overlay: ScanOverlay | null): void {
+    if (!this.disposed) this.scan = ScanDisplay.update(this.scan, overlay);
   }
 
   /** A temporary direction field in the live camera. Never part of a sheet or export. */
@@ -7734,6 +7797,7 @@ export class ModelViewer3D {
     this.clearSavedOperationRoute();
     this.travelGhostMaterial?.dispose();
     this.travelGhostMaterial = null;
+    this.derived.clear();
     for (const drawing of [this.redlineBefore, this.redlineAfter, this.proposedGoes, this.proposedComes]) drawing.clear();
     disposeObject(this.joinRoot);
     disposeObject(this.planSymbolRoot);
@@ -7743,6 +7807,8 @@ export class ModelViewer3D {
     this.field = null;
     this.cloud?.dispose();
     this.cloud = null;
+    this.scan?.dispose();
+    this.scan = null;
     this.scalarField?.dispose();
     this.scalarField = null;
     this.lightingController?.dispose();
@@ -7941,7 +8007,7 @@ export const READS: ReadonlySet<string> = new Set([
   "getPlanUp", "planEye", "ndc", "pickNative", "isSeeThroughPick", "markPlanFootprintsStale", "syncPlanFootprints", "pickPlanNearMiss",
   "pickNativeInFront", "pickPlanOverlaps", "pickNativeExact", "pick", "pickMarker", "verticalPointAt", "pickSurface", "pickSurfaceAsync",
   "surfaceSettledAt", "surfaceQuery", "nativeSurfaceAlong", "linkedSurfaceAlong", "viewPitchDeg", "facingPointAt", "planPointAt",
-  "selectedBoxMm", "pickBoxMm", "pointerClaimed", "walkPlace", "walkMeasurePoint",
+  "selectedBoxMm", "pickBoxMm", "pickDerived", "pointerClaimed", "walkPlace", "walkMeasurePoint",
   "shownLevel", "shownLevels", "viewLight", "walkBody", "viewSetsEyes", "walkColliders", "overFloor", "shapesAhead",
 ]);
 announceCalls(ModelViewer3D, READS, viewer => viewer.requestRedraw());

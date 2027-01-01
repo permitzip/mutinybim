@@ -14,7 +14,8 @@ export interface CoreMember {
 }
 type CoreSettings = Readonly<Record<string, number | string>>;
 export type CoreConnection =
-  | { readonly id: string; readonly type: "sheartab"; readonly beam: string; readonly end: "start" | "end"; readonly column: string; readonly params: CoreSettings }
+  | { readonly id: string; readonly type: "sheartab" | "endplate" | "clipangle" | "moment"; readonly beam: string; readonly end: "start" | "end"; readonly column: string; readonly params: CoreSettings }
+  | { readonly id: string; readonly type: "splice"; readonly a: string; readonly aEnd: "start" | "end"; readonly b: string; readonly params: CoreSettings }
   | { readonly id: string; readonly type: "baseplate"; readonly column: string; readonly params: CoreSettings };
 /** A section the caller read: its own contour in the piece's axes, outside first and counter-clockwise, with the sizes its kind has. */
 export interface CoreProfile {
@@ -57,15 +58,33 @@ export interface CoreResult {
   readonly lists: string;
   readonly missingText: readonly string[];
 }
+/** The settings each kind of connection has. The adapter gives every one, so none of the copied code's own values is ever used. */
+export const CONNECTION_SETTINGS: Readonly<Record<CoreConnection["type"], readonly string[]>>;
 export const SHEAR_PLATE_SETTINGS: readonly string[];
-export const BASE_PLATE_SETTINGS: readonly string[];
 export function coreSection(name: string): CoreSection | null;
 export function runCore(request: { readonly state: CoreState; readonly beamId: string; readonly units: "mm" | "ftin"; readonly paper: string; readonly label: string; readonly note: string; readonly origin: string; readonly date: string | null; readonly modelRevision: number }): CoreResult;
 
+export type IfcProperty = readonly [name: string, type: "IFCLABEL" | "IFCPOSITIVELENGTHMEASURE" | "IFCCOUNTMEASURE" | "IFCINTEGER", value: string | number];
+export interface IfcFacts {
+  /** How far the building stands turned in the model, counterclockwise. */
+  readonly turnDeg: number;
+  /** Of the whole file: the model, its revision and the issue. */
+  readonly project: readonly IfcProperty[];
+  /** More properties of an element, by its ID and the set they go in. */
+  readonly about: readonly { readonly id: string; readonly sets: readonly (readonly [set: string, properties: readonly IfcProperty[]])[] }[];
+  /** What kind of part each plate or angle is. */
+  readonly kinds: readonly (readonly [id: string, kind: string])[];
+  /** The main piece of the assembly a shop bolt or a weld goes out with. */
+  readonly shipsWith: readonly (readonly [id: string, main: string])[];
+  readonly holes: readonly { readonly id: string; readonly piece: string; readonly at: CorePoint; readonly bolt: string; readonly type: string | null }[];
+  readonly joints: readonly { readonly id: string; readonly kind: string; readonly relating: string; readonly related: string; readonly by: readonly string[] }[];
+}
 export interface FrameCoreRequest {
   readonly state: CoreState;
   /** Members that are built and then left out of every mark, sheet, machine file and list. */
   readonly withheld: readonly string[];
+  /** What the 3D model file says of the job beside its shapes. */
+  readonly facts: IfcFacts;
   /** Whether a plan can be read. Where it cannot, its members are drawn on two. */
   readonly legible: (pdf: Uint8Array) => boolean;
   /** Each member's name in the model. */
@@ -82,10 +101,12 @@ export interface FrameCoreRequest {
   readonly hardware: ReadonlyMap<string, Fastening & RodHardware & { /** What the sheet says of the room around the bolts. */ readonly room?: readonly string[] }>;
   /** Degrees clockwise from plan north to true north, or null where the model does not say. */
   readonly north: number | null;
+  /** How far the job's own axes are turned from the model's, counterclockwise. */
+  readonly turnDeg: number;
   readonly issue: { readonly revision: string; readonly date: string; readonly note: string } | null;
   readonly previous: { readonly sheets: readonly SheetIssue[]; readonly marks: readonly KeptMark[] } | null;
 }
-export interface FrameCoreBolt { readonly connection: string; readonly kind: string; readonly diameter: number; readonly length: number; readonly grip: number; readonly grade: string; readonly head: CorePoint; readonly axis: CorePoint }
+export interface FrameCoreBolt { readonly connection: string; readonly kind: string; readonly diameter: number; readonly length: number; readonly grip: number; readonly grade: string; readonly head: CorePoint; readonly axis: CorePoint; /** Put in before the piece leaves the shop. */ readonly shop: boolean }
 export interface FrameCoreWeld { readonly connection: string; readonly kind: string; readonly size: number; readonly length: number; readonly between: readonly string[]; readonly both: boolean; readonly around: boolean }
 export interface FrameCoreSheet { readonly id: string; readonly kind: "assembly" | "plan" | "elevation" | "field" | "anchor"; readonly name: string; readonly number: string; readonly title: string; readonly scale: string; readonly rev: string; readonly changed: boolean; readonly date: string; readonly rods: readonly (readonly string[])[] | null; readonly pdf: Uint8Array }
 export interface FrameCoreAssembly { readonly mark: string; readonly main: string; readonly members: readonly string[]; readonly count: number; readonly weightKg: number; readonly ids: readonly string[] }
@@ -111,5 +132,10 @@ export interface FrameCoreResult extends Pick<CoreResult, "errors" | "warnings" 
   readonly log?: readonly SheetIssue[]; readonly kept: readonly KeptMark[];
 }
 export function runFrameCore(request: FrameCoreRequest): FrameCoreResult;
+/** What is known of the steel itself, before any sheet. */
+export type FrameSteel = Pick<FrameCoreResult, "errors" | "warnings" | "faces" | "parts" | "placed" | "bolts" | "welds" | "copes" | "clashes" | "marks" | "assemblies">;
+export interface WeldRun { readonly at: CorePoint; readonly along: CorePoint; readonly side: CorePoint; readonly length: number; readonly leg: number }
+/** The steel, marks and weld lines the files are made from, without a sheet. */
+export function runFrameParts(request: Pick<FrameCoreRequest, "state" | "withheld" | "units" | "paper" | "previous">): FrameSteel & { readonly runs: readonly { readonly id: string; readonly runs: readonly WeldRun[] }[] };
 /** How wide a sheet prints some words, in millimeters. */
 export function sheetTextWidth(words: string, height: number, bold?: boolean): number;
