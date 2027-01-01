@@ -110,7 +110,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
         ...(review.upstream ? ["Fork snapshot r0 represents upstream revision " + review.upstream.revision + "."] : []),
         changes.creates + " new objects and " + changes.edits + " updates including accepted matches.",
         ...selected.slice(0, 10).map(row => row.action + " " + JSON.stringify(row.id) + " → " +
-          (row.target ? JSON.stringify(row.target) : "new object") + " (" + row.state + ")" + (row.caution ? " " + row.caution : "")),
+          (row.target ? JSON.stringify(row.target) : "new object") + " (" + row.state + ")" + (row.caution ? " " + row.caution : "") + (row.warning ? " " + row.warning : "")),
         ...(records.length > 10 ? ["Only the first ten decisions are shown. Review the complete selection before approving."] : []),
         ...review.branches,
       ];

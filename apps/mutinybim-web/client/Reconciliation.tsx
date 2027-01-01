@@ -18,7 +18,7 @@ const sources = z.looseObject({ sources: z.array(z.looseObject({ id: words, name
 const row = z.looseObject({
   id: words, label: words, kind: words, state: words, target: words.optional(), baseline: z.number().optional(),
   differences: z.array(z.looseObject({ path: words, before: words, after: words })),
-  candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), inherited: z.boolean().optional(), warning: words.optional(), caution: words.optional(),
+  candidates: z.array(words), impacts: z.array(words), dependencies: z.array(words), blocked: z.boolean(), keepOnly: z.boolean().optional(), inherited: z.boolean().optional(), warning: words.optional(), caution: words.optional(),
 })
 const record = z.custom<BimElement>(v => z.looseObject({ id: words, kind: words, version: z.number() }).safeParse(v).success)
 const impact = z.object({
@@ -188,7 +188,7 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
               const c = choices.get(r.id) ?? { id: r.id, action: 'defer' }
               return <div key={r.id} className="flex flex-wrap items-start gap-3 py-2">
                 <div className="min-w-48 flex-1 break-words"><b>{r.kind} · {r.label}</b> <Badge variant="outline">{r.inherited && r.state === 'accepted' ? 'inherited' : r.state}</Badge>
-                  <p>{r.warning} {r.caution}{r.blocked && ' Reference only. Resolve in the source or defer.'}</p>
+                  <p>{r.warning} {r.caution}{r.blocked && !r.keepOnly && ' Reference only. Resolve in the source or defer.'}</p>
                   <details><summary>{r.differences.length} {r.differences.length === 1 ? 'difference' : 'differences'} · {r.dependencies.length} {r.dependencies.length === 1 ? 'dependency' : 'dependencies'} · {r.impacts.length} affected</summary>
                     {r.differences.map(f => <p key={f.path}>{f.path} · {f.before} → {f.after}</p>)}
                     <p>Source {r.id} {r.baseline !== undefined && (r.inherited ? '· forked at r' : '· last reviewed r') + r.baseline}</p>
@@ -201,9 +201,9 @@ export function Reconciliation({ destination, onComparison, close }: Props) {
                   {r.state === 'ambiguous' && <option disabled value="">Choose a match</option>}
                   {r.candidates.map(id => <option key={id} value={id}>{id}</option>)}<option value="+">New object</option>
                 </NativeSelect>}</div>
-                <div className="w-36"><NativeSelect aria-label={'Decision ' + r.id} disabled={r.blocked || r.state === 'accepted' || r.state === 'local edits'} value={c.action}
+                <div className="w-36"><NativeSelect aria-label={'Decision ' + r.id} disabled={(r.blocked && !r.keepOnly) || r.state === 'accepted' || r.state === 'local edits'} value={c.action}
                   onChange={e => choose({ ...c, action: e.target.value === 'adopt' ? 'adopt' : e.target.value === 'keep' ? 'keep' : 'defer' })}>
-                  <option value="defer">Defer</option><option value="keep" disabled={c.target === null || !(c.target || r.target)}>Keep local</option><option value="adopt">Adopt</option>
+                  <option value="defer">Defer</option><option value="keep" disabled={c.target === null || !(c.target || r.target)}>Keep local</option><option value="adopt" disabled={r.keepOnly}>Adopt</option>
                 </NativeSelect></div>
               </div>
             })}

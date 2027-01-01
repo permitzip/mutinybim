@@ -104,7 +104,13 @@ export async function reconciliationSources(models: WebModels, db: Db, reader: s
     const head = await readHead(models, option.id);
     sources.push({ ...option, sync: syncStatus(head, main.revision, marker, pin, false, forkRevision) });
   }
-  const live = await Promise.all(sources.map(m => m.sync ? editable(m.id) : true));
+  // Recheck untracked and personally hidden sources too. Batch the picker
+  // refresh to avoid a separate storage round trip per unrelated model.
+  const refreshed = !updatesOnly && sources.some(m => !m.sync) ? new Set([
+    ...(await db.modelsOf(reader)).map(m => m.id),
+    ...(await db.sharedWith(reader)).filter(m => m.role === "edit").map(m => m.id),
+  ]) : null;
+  const live = await Promise.all(sources.map(m => m.sync ? editable(m.id) : refreshed?.has(m.id)));
   if (receipt) {
     const current = await forkOrigin(db, reader, destination);
     if (receipt.modelId !== current?.modelId || receipt.revision !== current.revision)

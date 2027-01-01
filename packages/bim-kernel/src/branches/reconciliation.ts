@@ -290,6 +290,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     peers.set(from.elementId, ends);
   }
   const taken = new Set<string>();
+  const keptRoutes = new Set<ElementId>();
   const rows = objects.map((el, i) => {
     const candidate = candidates[i];
     if (!candidate) throw Error("Missing correspondence.");
@@ -301,7 +302,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     };
     const initial = original && stamp(original);
     const base = initial && forkBase ? { revision: forkBase.revision, local: initial, incoming: initial,
-      localLinks: initialLinks?.get(el.id), incomingLinks: initialLinks?.get(el.id) }
+      localLinks: initialLinks?.get(el.id) ?? "", incomingLinks: initialLinks?.get(el.id) ?? "" }
       : prev?.reconciliation?.find(m => m.source === source && m.object === el.id);
     const choice = decisions.get(el.id);
     decisions.delete(el.id);
@@ -312,26 +313,32 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const destination: Tracked | undefined = target ? local.elements[target] : undefined;
     const ambiguous = !target && selected === undefined && (match.crowded || match.candidates.length > 0);
     const action = choice?.action ?? "defer";
-    const connectionsChanged = base && base.incomingLinks !== incomingLinks.get(el.id);
-    const connectionsEdited = base && prev && base.localLinks !== localLinks.get(prev.id);
+    // Missing pins predate graph tracking. An empty pin explicitly means no links.
+    const legacyRoute = base && (base.incomingLinks === undefined || base.localLinks === undefined) &&
+      (incomingLinks.has(el.id) || !!(prev && localLinks.has(prev.id)));
+    const connectionsChanged = base && base.incomingLinks !== undefined && base.incomingLinks !== (incomingLinks.get(el.id) ?? "");
+    const connectionsEdited = base && prev && base.localLinks !== undefined && base.localLinks !== (localLinks.get(prev.id) ?? "");
     const changed = base && (connectionsChanged || base.incoming !== stamp(el));
     const edited = base && (!prev || connectionsEdited || base.local !== stamp(prev));
     const invalidForkTarget = original && (!prev || original.kind !== prev.kind || original.kind !== el.kind);
-    const state = base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
+    const state = legacyRoute && !changed ? "match" : base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
       : ambiguous ? "ambiguous" : target ? "match" : "new";
     const asset = reconciliationAsset(el);
     const previous = asset && reconciliationAsset(destination);
     const digest = target ? "" : hash([source, el.id]).slice(7, 39);
     const name = previous?.entry.id ?? "project.rc_" + digest;
     const out = target ?? (asset ? asset.recordId(name) : asElementId("rc-" + digest));
-    const blocked = !!invalidForkTarget || !!connectionsChanged || !!(connectionsEdited && changed) ||
+    const unsafe = !!invalidForkTarget ||
       (!asset && !allowed.has(el.kind) && !surfaceFaceRow(el.kind)) ||
       (destination?.kind === "service_catalog" && !asset) || (!!asset && !!target && previous?.entry.type !== asset.entry.type) ||
       !!(base && identity.revision < base.revision) ||
       (!target && Object.hasOwn(local.elements, out)) || !!destination?.reconciliation?.some(m => m.source === source && m.object !== el.id);
+    const keepOnly = !unsafe && !!(legacyRoute || connectionsChanged || (connectionsEdited && changed));
+    const blocked = unsafe || keepOnly;
     if (action !== "defer") {
-      if (blocked || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
+      if (unsafe || (keepOnly && action !== "keep") || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
       if (taken.has(out)) throw Error("Two source objects cannot claim " + out);
+      if (keepOnly) keptRoutes.add(el.id);
       taken.add(out);
       ids.set(el.id, out);
     }
@@ -343,9 +350,10 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       { [out]: destination }, { [out]: el }, { ids: [out], maxFieldsPerElement: 12 }
     ).modified[0]?.fields ?? [] : [];
     return { differences, id: el.id, kind: el.kind, label: [match.label, title].filter(Boolean).join(" · "), state, action, target, candidates: match.candidates,
-      blocked, baseline: base?.revision, ...(original && { inherited: true }), dependencies, impacts: affected.get(out) ?? [],
+      blocked, ...(keepOnly && { keepOnly: true }), baseline: base?.revision, ...(original && { inherited: true }), dependencies, impacts: affected.get(out) ?? [],
       warning: invalidForkTarget ? "An inherited object was deleted or replaced. Resolve it before adopting."
-        : connectionsChanged ? "Upstream connections changed. Resolve the affected route before adopting."
+        : legacyRoute ? "Previous connection history is unknown. Verify both endpoints before keeping local routing."
+        : connectionsChanged ? "Upstream connections changed. Resolve the route locally and keep it, or defer."
         : connectionsEdited ? "Local connections changed. Check the affected route before adopting."
         : undefined,
       caution: /superseded|owner.?s? (?:concept|changes)/i.test(title) ? "Reference drawing. Confirm design authority." : undefined };
@@ -367,6 +375,10 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const id = asConnectionId("rc-" + hash([source, c.id]).slice(7, 39));
     const proposed = { id, ...ends };
     if (existing.has(connectionKeys(proposed))) return [];
+    if (keptRoutes.has(c.a.elementId) || keptRoutes.has(c.b.elementId)) {
+      problems.push("Cannot add a link to a route kept for manual resolution. Defer connection " + c.id + ".");
+      return [];
+    }
     if (occupied.has(id)) problems.push("Resolve the moved connection " + c.id + " before adopting.");
     return [proposed];
   });
@@ -397,8 +409,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       ? { ...rebound, entry: { ...rebound.entry, id: asset } } : rebound;
     const record = { ...resolved, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
     const baseline = { source, object: el.id, revision: identity.revision, incoming: stamp(el), local: stamp(record),
-      ...(incomingLinks.has(el.id) && { incomingLinks: incomingLinks.get(el.id) }),
-      ...(landedLinks.has(id) && { localLinks: landedLinks.get(id) }) };
+      incomingLinks: incomingLinks.get(el.id) ?? "", localLinks: landedLinks.get(id) ?? "" };
     const tracked: Tracked = { ...record, reconciliation: [...(old?.reconciliation ?? []).filter(m => m.source !== source), baseline] };
     if (take) changes.push(tracked);
     writes.push({ elementId: id, record: tracked });

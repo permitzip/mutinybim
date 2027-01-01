@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asConnectionId, asElementId, asRevision, DEFAULT_SETTINGS, reconciliationDependencies, planReconciliationSelection, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelState, type ReconcileChoice } from "../src";
+import { asConnectionId, asElementId, asRevision, DEFAULT_SETTINGS, reconciliationDependencies, planReconciliationSelection, reconciliationBaselines, planReconciliation, reconciliationImpact, type BimElement, type ModelElementBase, type ModelState, type ReconcileChoice } from "../src";
 
 function item(kind: string, id: string, fields: object): BimElement {
   return { kind, id: asElementId(id), version: 1, authoredRev: {}, ...fields } as BimElement;
@@ -209,7 +209,9 @@ test("expansion respects explicit decisions and leaves ambiguous or updated depe
 });
 
 test("a connection-only change cannot pass as an unchanged accepted run", () => {
-  const segments = ["a", "b"].map(id => item("run_segment", id, { links: {} }));
+  const segments = ["a", "b"].map((id, i) => item("run_segment", id, {
+    links: {}, start: { x: i * 1000, y: 0, z: 0 }, end: { x: (i + 1) * 1000, y: 0, z: 0 },
+  }));
   const link = { id: asConnectionId("joint"), a: { elementId: asElementId("a"), end: "end" },
     b: { elementId: asElementId("b"), end: "start" } };
   const connected = { ...design("supplier", segments), connections: [link] };
@@ -220,6 +222,20 @@ test("a connection-only change cannot pass as an unchanged accepted run", () => 
   expect(planReconciliation(landed, reversed, []).rows.map(r => r.state)).toEqual(["accepted", "accepted"]);
   const detached = design("supplier", segments, 2);
   expect(planReconciliation(landed, detached, []).rows[0]).toMatchObject({ state: "updated", blocked: true, warning: expect.stringContaining("connections") });
+  const keep: ReconcileChoice[] = [{ id: "a", action: "keep" }, { id: "b", action: "keep" }];
+  expect(() => planReconciliation(landed, detached, [adopt("a")])).toThrow("Resolve");
+  const resolved = planReconciliation(landed, detached, keep);
+  expect(resolved.add).toEqual([]);
+  const kept = { ...design("design", resolved.writes.map(w => w.record!)), connections: landed.connections };
+  expect(planReconciliation(kept, detached, []).rows.map(r => r.state)).toEqual(["accepted", "accepted"]);
+  const legacy = { ...design("design", first.writes.map(({ record }) => {
+    const row = record as BimElement & Pick<ModelElementBase, "reconciliation">;
+    return { ...row, reconciliation: row.reconciliation?.map(({ incoming, local, object, source, revision }) =>
+      ({ incoming, local, object, source, revision })) };
+  })), connections: landed.connections };
+  expect(planReconciliation(legacy, connected, []).rows[0]).toMatchObject({ state: "match", keepOnly: true,
+    warning: expect.stringContaining("unknown") });
+  expect(planReconciliation(legacy, connected, keep).writes).toHaveLength(2);
   expect(planReconciliation({ ...landed, connections: [] }, connected, []).rows[0]).toMatchObject({ state: "local edits" });
   expect(planReconciliation({ ...landed, connections: [] }, detached, []).rows[0]).toMatchObject({ state: "conflict", blocked: true });
 });

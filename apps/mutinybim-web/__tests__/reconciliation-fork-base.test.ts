@@ -48,6 +48,13 @@ test("an authorized destination fork compares against its own r0, only while the
       localRevisions: 1, reviewed: null, accepted: null } }] });
     expect(await db.reconciliationReviews.unlink(actor.id, destination, source)).toBe(true);
     expect(await status()).toMatchObject({ sources: [] });
+    // The shared source disappeared while the browser picker was loading.
+    const initial = await db.sharedWith(actor.id);
+    expect(initial.map(m => m.id)).toContain(source);
+    const shares = jest.spyOn(db, "sharedWith").mockResolvedValueOnce(initial).mockResolvedValueOnce([]);
+    expect(await updates(actor.id, destination, async id => (await db.accessTo(actor.id, id))?.access ?? null, false))
+      .toMatchObject({ sources: [] });
+    shares.mockRestore();
     const selection = { source, revision: 2, destination: 1, choices: [] };
     const expectedForkBase = { modelId: source, revision: 1 };
     const direct = await prepare(actor, destination, selection, permission);
