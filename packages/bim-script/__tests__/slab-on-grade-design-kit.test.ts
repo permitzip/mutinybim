@@ -50,8 +50,9 @@ describe("structural.slabOnGradeDesign and structural.slabOnGradeDesignBlock", (
     expect(summary).toBeDefined();
     expect(summary.sheetNumber).toBe("S-777");
     expect(summary.referenceCases).toBe(4);
-    expect(summary.sog1).toMatchObject({ status: "pass", recommendedThicknessIn: 8 });
-    expect(summary.sog2).toMatchObject({ status: "fail", recommendedThicknessIn: 13.5 });
+    expect(summary.initialForklift).toMatchObject({ thicknessIn: 8, status: "fail" });
+    expect(summary.sog1).toMatchObject({ thicknessIn: 11.5, status: "pass", recommendedThicknessIn: 11.5 });
+    expect(summary.sog2).toMatchObject({ status: "fail", recommendedThicknessIn: 17.5 });
     expect(summary.layout).toMatchObject({ overlaps: 0, outOfBounds: 0, items: 2 });
 
     const steps = out.batches.flatMap((b) => b.commands);
@@ -60,6 +61,11 @@ describe("structural.slabOnGradeDesign and structural.slabOnGradeDesignBlock", (
       block?: { calc?: { template: string; options?: Record<string, string | number> } };
     }>;
     expect(blockCommands).toHaveLength(2);
+    expect(blockCommands[0]?.block?.calc?.options).toMatchObject({
+      thickness_in: 11.5,
+      wheel_interaction_factor: 2,
+      wheel_interaction_source: expect.stringContaining("two equal wheel peaks"),
+    });
     for (const cmd of blockCommands) {
       expect(cmd.block?.calc?.template).toBe("struct.slab_on_grade_design");
       const spec = slabOnGradeDesignSheetSpec({ options: cmd.block?.calc?.options });
@@ -107,7 +113,7 @@ describe("structural.slabOnGradeDesign and structural.slabOnGradeDesignBlock", (
     ).toThrow(/badOption/);
   });
 
-  it("supports custom rectangular baseplate corner check and explicit sheet block title", async () => {
+  it("supports custom rectangular baseplate interior check with tested rupture and explicit sheet block title", async () => {
     const customScript = defineScript({
       kind: "layout",
       reads: {},
@@ -119,6 +125,10 @@ describe("structural.slabOnGradeDesign and structural.slabOnGradeDesignBlock", (
           fc_psi: 4500,
           subgrade_modulus_pci: 200,
           safety_factor: 1.7,
+          modulus_of_rupture_psi: 600,
+          wheel_spacing_in: 120,
+          wheel_interaction_factor: 1,
+          wheel_interaction_source: "Synthetic independent foundation panels",
           wheel_load_lb: 18000,
           plate_length_in: 8,
           plate_width_in: 6,
@@ -132,6 +142,10 @@ describe("structural.slabOnGradeDesign and structural.slabOnGradeDesignBlock", (
           fc_psi: 4500,
           subgrade_modulus_pci: 200,
           safety_factor: 1.7,
+          modulus_of_rupture_psi: 600,
+          wheel_spacing_in: 120,
+          wheel_interaction_factor: 1,
+          wheel_interaction_source: "Synthetic independent foundation panels",
           wheel_load_lb: 18000,
           plate_length_in: 8,
           plate_width_in: 6,

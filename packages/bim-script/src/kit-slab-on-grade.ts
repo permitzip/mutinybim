@@ -31,17 +31,19 @@ export interface SlabOnGradeDesignSpec {
   readonly thickness_in: number;
   /** Concrete 28-day compressive strength f'c (psi, 2500–12000). */
   readonly fc_psi: number;
-  /** Concrete modulus of rupture fr (psi); defaults to 9.0 * sqrt(f'c) per ACI 360R / PCA. */
+  /** Concrete modulus of rupture fr (psi); tested value or 7.5 * lambda * sqrt(f'c) per ACI 318-19. */
   readonly modulus_of_rupture_psi?: number;
-  /** Flexural fatigue safety factor SF (1.0–4.0, default 2.0 for unlimited forklift repetitions). */
+  /** Flexural fatigue safety factor SF (1.0–4.0, default 2.0, confirm for expected repetitions). */
   readonly safety_factor?: number;
   /** Modulus of subgrade reaction k (pci = lb/in³, 25–1000). */
   readonly subgrade_modulus_pci: number;
   /** Concrete Poisson's ratio nu (0.10–0.30, default 0.15). */
   readonly poisson_ratio?: number;
-  /** Concrete unit weight (pcf, 90–165, default 150) for slab self-weight in subgrade drag. */
+  /** Equilibrium concrete unit weight (pcf, 90–165, default 150) for stiffness, lambda and self-weight. */
   readonly concrete_unit_weight_pcf?: number;
-  /** Lightweight concrete modification factor lambda for punching shear (0.75–1.0, default 1.0). */
+  /** Tested elastic modulus Ec (psi), required for weights above 160 pcf. */
+  readonly concrete_modulus_psi?: number;
+  /** Lightweight concrete modification factor lambda for flexure and shear (0.75–1.0, inferred from equilibrium density unless specified). */
   readonly lambda_concrete?: number;
   /** Single wheel or rack post service concentrated load P (lb, > 0). */
   readonly wheel_load_lb: number;
@@ -53,10 +55,14 @@ export interface SlabOnGradeDesignSpec {
   readonly plate_width_in?: number;
   /** Load position checked: `"interior"`, `"edge"`, `"corner"`, or `"interior_and_edge"` (default). */
   readonly load_position?: SlabOnGradeLoadPosition;
-  /** Joint load transfer fraction LT (0–0.5, default 0.25 for doweled / aggregate interlock). */
+  /** Joint load transfer fraction LT (0–0.5, default 0, free edge). */
   readonly load_transfer_factor?: number;
-  /** Center-to-center spacing to adjacent wheel or rack post S_wheel (in); boosts stress when < 3l. */
+  /** Center-to-center spacing to adjacent wheel or rack post S_wheel (in), assume a second equal peak unless a project factor is documented. */
   readonly wheel_spacing_in?: number;
+  /** Pair flexure multiplier (1–2) applicable throughout the thickness study. Requires spacing and source. */
+  readonly wheel_interaction_factor?: number;
+  /** Basis for the project pair analysis. */
+  readonly wheel_interaction_source?: string;
   /** Optional uniform aisle/storage load w (psf, default 0) for Rice/Hetenyi negative-moment check. */
   readonly uniform_load_psf?: number;
   /** Effective punching shear depth d (in, < thickness_in); defaults to 0.75 * thickness_in. */
@@ -105,6 +111,7 @@ export interface SlabOnGradeDesignDetail {
   readonly loadPosition: SlabOnGradeLoadPosition;
   readonly loadTransferFactor: number;
   readonly wheelSpacingIn: number | null;
+  readonly wheelInteractionSource: string | null;
   readonly dualWheelFactor: number;
   readonly interiorStressPsi: number;
   readonly edgeFreeStressPsi: number;
@@ -167,6 +174,7 @@ const SLAB_ON_GRADE_SPEC_OPTIONS = knownOptionKeys<SlabOnGradeDesignSpec>({
   subgrade_modulus_pci: true,
   poisson_ratio: true,
   concrete_unit_weight_pcf: true,
+  concrete_modulus_psi: true,
   lambda_concrete: true,
   wheel_load_lb: true,
   contact_area_in2: true,
@@ -175,6 +183,8 @@ const SLAB_ON_GRADE_SPEC_OPTIONS = knownOptionKeys<SlabOnGradeDesignSpec>({
   load_position: true,
   load_transfer_factor: true,
   wheel_spacing_in: true,
+  wheel_interaction_factor: true,
+  wheel_interaction_source: true,
   uniform_load_psf: true,
   effective_depth_in: true,
   load_factor_punching: true,
@@ -193,6 +203,7 @@ const SLAB_ON_GRADE_BLOCK_OPTIONS = knownOptionKeys<SlabOnGradeDesignBlockSpec>(
   subgrade_modulus_pci: true,
   poisson_ratio: true,
   concrete_unit_weight_pcf: true,
+  concrete_modulus_psi: true,
   lambda_concrete: true,
   wheel_load_lb: true,
   contact_area_in2: true,
@@ -201,6 +212,8 @@ const SLAB_ON_GRADE_BLOCK_OPTIONS = knownOptionKeys<SlabOnGradeDesignBlockSpec>(
   load_position: true,
   load_transfer_factor: true,
   wheel_spacing_in: true,
+  wheel_interaction_factor: true,
+  wheel_interaction_source: true,
   uniform_load_psf: true,
   effective_depth_in: true,
   load_factor_punching: true,
@@ -213,31 +226,12 @@ const SLAB_ON_GRADE_BLOCK_OPTIONS = knownOptionKeys<SlabOnGradeDesignBlockSpec>(
 const VALID_POSITIONS = new Set<string>(["interior", "edge", "corner", "interior_and_edge"]);
 
 function toWireOptions(spec: SlabOnGradeDesignSpec): Record<string, string | number> {
-  const out: Record<string, string | number> = {
-    thickness_in: spec.thickness_in,
-    fc_psi: spec.fc_psi,
-    subgrade_modulus_pci: spec.subgrade_modulus_pci,
-    wheel_load_lb: spec.wheel_load_lb,
-  };
-  if (spec.mark !== undefined) out.mark = spec.mark;
-  if (spec.basis !== undefined) out.basis = spec.basis;
-  if (spec.modulus_of_rupture_psi !== undefined) out.modulus_of_rupture_psi = spec.modulus_of_rupture_psi;
-  if (spec.safety_factor !== undefined) out.safety_factor = spec.safety_factor;
-  if (spec.poisson_ratio !== undefined) out.poisson_ratio = spec.poisson_ratio;
-  if (spec.concrete_unit_weight_pcf !== undefined) out.concrete_unit_weight_pcf = spec.concrete_unit_weight_pcf;
-  if (spec.lambda_concrete !== undefined) out.lambda_concrete = spec.lambda_concrete;
-  if (spec.contact_area_in2 !== undefined) out.contact_area_in2 = spec.contact_area_in2;
-  if (spec.plate_length_in !== undefined) out.plate_length_in = spec.plate_length_in;
-  if (spec.plate_width_in !== undefined) out.plate_width_in = spec.plate_width_in;
-  if (spec.load_position !== undefined) out.load_position = spec.load_position;
-  if (spec.load_transfer_factor !== undefined) out.load_transfer_factor = spec.load_transfer_factor;
-  if (spec.wheel_spacing_in !== undefined) out.wheel_spacing_in = spec.wheel_spacing_in;
-  if (spec.uniform_load_psf !== undefined) out.uniform_load_psf = spec.uniform_load_psf;
-  if (spec.effective_depth_in !== undefined) out.effective_depth_in = spec.effective_depth_in;
-  if (spec.load_factor_punching !== undefined) out.load_factor_punching = spec.load_factor_punching;
-  if (spec.joint_spacing_ft !== undefined) out.joint_spacing_ft = spec.joint_spacing_ft;
-  if (spec.subgrade_friction_factor !== undefined) out.subgrade_friction_factor = spec.subgrade_friction_factor;
-  if (spec.steel_fy_ksi !== undefined) out.steel_fy_ksi = spec.steel_fy_ksi;
+  // All accepted values are flat scalars. Keep optional fields absent so
+  // the registered calc owns their defaults, including density-based lambda.
+  const out: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(spec)) {
+    if (value !== undefined) out[key] = value;
+  }
   return out;
 }
 
@@ -262,6 +256,12 @@ function validateBlockInputs(spec: SlabOnGradeDesignSpec, helper: string): void 
   }
   if (spec.load_position !== undefined && !VALID_POSITIONS.has(spec.load_position)) {
     throw new ScriptRunError(`${helper}: load_position must be interior, edge, corner, or interior_and_edge.`);
+  }
+  if (spec.wheel_interaction_factor !== undefined || spec.wheel_interaction_source !== undefined) {
+    if (!spec.wheel_spacing_in || !spec.wheel_interaction_source?.trim() || spec.wheel_interaction_factor === undefined
+      || !Number.isFinite(spec.wheel_interaction_factor) || spec.wheel_interaction_factor < 1 || spec.wheel_interaction_factor > 2) {
+      throw new ScriptRunError(helper + ": project interaction requires spacing, a factor from 1 to 2 and a source.");
+    }
   }
   if (spec.effective_depth_in !== undefined && (!Number.isFinite(spec.effective_depth_in) || spec.effective_depth_in <= 0 || spec.effective_depth_in >= spec.thickness_in)) {
     throw new ScriptRunError(`${helper}: effective_depth_in must be strictly between 0 and thickness_in.`);

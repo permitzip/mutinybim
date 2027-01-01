@@ -27,6 +27,22 @@ export function aci(clause: string, detail: string): Citation {
   return { source: "code", code: ACI_318.code, edition: ACI_318.edition, clause, detail, text: `ACI 318-19 ${clause}, ${detail}` };
 }
 
+/** ACI 318-19 §19.2.2. Use the normalweight expression for ordinary
+ * 135–160 pcf concrete and the unit-weight expression for lighter mixtures. */
+export function concreteElasticModulusPsi(fcPsi: number, unitWeightPcf: number): number {
+  return (unitWeightPcf >= 135 ? 57000 : 33 * unitWeightPcf ** 1.5) * Math.sqrt(fcPsi);
+}
+
+/** ACI 318-19 Table 19.2.4.1(a), using equilibrium density. */
+export function concreteDensityLambda(equilibriumPcf: number): number {
+  return Math.min(1, Math.max(0.75, 0.0075 * equilibriumPcf));
+}
+
+/** ACI 318-19 §19.2.3, estimated modulus of rupture without a test value. */
+export function concreteRupturePsi(fcPsi: number, lambda: number): number {
+  return 7.5 * lambda * Math.sqrt(fcPsi);
+}
+
 export const ASCE7_BASIC_COMBINATIONS: Citation = {
   source: "code",
   code: "ASCE 7",

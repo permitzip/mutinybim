@@ -69,7 +69,7 @@ describe("struct.slab_on_grade_design (ACI 360R-10 / PCA / Westergaard)", () => 
     }
   });
 
-  it("handles dual-wheel interaction boost below 3l and no boost at or above 3l", () => {
+  it("bounds equal wheel pairs unless an interaction analysis is supplied", () => {
     const base = {
       thickness_in: 8.0,
       fc_psi: 4000,
@@ -82,11 +82,59 @@ describe("struct.slab_on_grade_design (ACI 360R-10 / PCA / Westergaard)", () => 
     const far = runRaw({ ...base, wheel_spacing_in: 120 });
     const solo = runRaw(base);
 
-    expect(close.detail.dualWheelFactor).toBeGreaterThan(1.1);
-    expect(far.detail.dualWheelFactor).toBe(1);
+    for (const pair of [close, far]) {
+      expect(pair.detail.dualWheelFactor).toBe(2);
+      expect(pair.detail.interiorStressPsi).toBeCloseTo(2 * solo.detail.interiorStressPsi, 5);
+      expect(pair.detail.status).toBe("fail");
+    }
     expect(solo.detail.dualWheelFactor).toBe(1);
-    expect(close.detail.interiorStressPsi).toBeGreaterThan(far.detail.interiorStressPsi);
-    expect(far.detail.interiorStressPsi).toBeCloseTo(solo.detail.interiorStressPsi, 4);
+    const sourced = {
+      ...base, wheel_spacing_in: 120, wheel_interaction_factor: 1,
+      wheel_interaction_source: "Synthetic pair, independent panels",
+    };
+    expect(runRaw(sourced).detail.interiorStressPsi).toBeCloseTo(solo.detail.interiorStressPsi, 5);
+    expect(runRaw(sourced).detail.status).toBe("pass");
+    const payload = slabOnGradeDesignSheetOptions(sourced);
+    if ("refused" in payload) throw new Error(payload.refused);
+    expect(payload.options).toMatchObject(sourced);
+    for (const invalid of [
+      { wheel_spacing_in: 6 },
+      { wheel_spacing_in: 7, contact_area_in2: undefined, plate_length_in: 8, plate_width_in: 6 },
+      { wheel_spacing_in: undefined },
+      { wheel_interaction_factor: undefined },
+      { wheel_interaction_factor: 0.99 },
+      { wheel_interaction_factor: 2.01 },
+      { wheel_interaction_source: " " },
+    ]) {
+      expect(slabOnGradeDesignInputSchema.safeParse({ ...sourced, ...invalid }).success).toBe(false);
+    }
+  });
+
+  it("uses equilibrium density for lightweight concrete and honors tested rupture", () => {
+    const inputs = {
+      thickness_in: 8, fc_psi: 4000, subgrade_modulus_pci: 150, concrete_unit_weight_pcf: 110,
+      wheel_load_lb: 8500, contact_area_in2: 36,
+    };
+    const result = runRaw(inputs).detail;
+    expect(result.lambdaConcrete).toBeCloseTo(0.825, 6);
+    expect(result.concreteModulusPsi).toBeCloseTo(33 * 110 ** 1.5 * Math.sqrt(4000), 3);
+    expect(result.modulusOfRupturePsi).toBeCloseTo(7.5 * 0.825 * Math.sqrt(4000), 4);
+    expect(runRaw({ ...inputs, lambda_concrete: 0.75 }).detail.modulusOfRupturePsi).toBeCloseTo(7.5 * 0.75 * Math.sqrt(4000), 4);
+    expect(runRaw({ ...inputs, modulus_of_rupture_psi: 480 }).detail.modulusOfRupturePsi).toBe(480);
+    const payload = slabOnGradeDesignSheetOptions(inputs);
+    if ("refused" in payload) throw new Error(payload.refused);
+    expect(payload.options).not.toHaveProperty("lambda_concrete");
+    const heavy = { ...inputs, concrete_unit_weight_pcf: 165 };
+    expect(slabOnGradeDesignInputSchema.safeParse(heavy).success).toBe(false);
+    expect(runRaw({ ...heavy, concrete_modulus_psi: 4200000 }).detail.concreteModulusPsi).toBe(4200000);
+    expect(runRaw({ ...payload.options, concrete_unit_weight_pcf: 150 }).detail.lambdaConcrete).toBe(1);
+  });
+
+  it("honors the joint layout and verifies the first passing half-inch increment", () => {
+    const base = SLAB_ON_GRADE_DESIGN_REFERENCES[0]!.inputs as Record<string, unknown>;
+    expect(runRaw({ ...base, thickness_in: 11 }).detail.status).toBe("fail");
+    expect(runRaw({ ...base, thickness_in: 11.5 }).detail.status).toBe("pass");
+    expect(runRaw({ ...base, joint_spacing_ft: 42 }).detail.recommendedThicknessIn).toBe(14);
   });
 
   it("applies dowel joint load transfer (1 - LT) to edge stress and evaluates uniform aisle hogging stress", () => {
@@ -102,6 +150,7 @@ describe("struct.slab_on_grade_design (ACI 360R-10 / PCA / Westergaard)", () => 
     const freeEdge = runRaw({ ...base, load_transfer_factor: 0 });
     const doweled = runRaw({ ...base, load_transfer_factor: 0.25 });
 
+    expect(runRaw(base).detail.edgeStressPsi).toBeCloseTo(freeEdge.detail.edgeFreeStressPsi, 4);
     expect(doweled.detail.edgeStressPsi).toBeCloseTo(0.75 * freeEdge.detail.edgeFreeStressPsi, 2);
     expect(doweled.detail.uniformAisleStressPsi).toBeGreaterThan(250);
     expect(doweled.detail.governingLoadCase).toBe("uniform_aisle");
@@ -179,7 +228,12 @@ describe("struct.slab_on_grade_design (ACI 360R-10 / PCA / Westergaard)", () => 
   });
 
   it("renders a pipe-free, token-resolved live calc sheet for both PASS and FAIL cases", () => {
-    for (const refCase of [SLAB_ON_GRADE_DESIGN_REFERENCES[0]!, SLAB_ON_GRADE_DESIGN_REFERENCES[2]!]) {
+    const first = SLAB_ON_GRADE_DESIGN_REFERENCES[0]!;
+    const passing = {
+      inputs: { ...(first.inputs as Record<string, unknown>), thickness_in: 11.5 },
+      expect: { status: { value: "pass" } },
+    };
+    for (const refCase of [first, SLAB_ON_GRADE_DESIGN_REFERENCES[2]!, passing]) {
       const built = slabOnGradeDesignSheetOptions(refCase.inputs as never);
       if ("refused" in built) throw new Error(built.refused);
       const spec = SLAB_ON_GRADE_DESIGN_SHEET.build({ elements: {} } as never, { options: built.options });

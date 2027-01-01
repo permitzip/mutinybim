@@ -9,6 +9,7 @@ import {
   type CalcStepRow,
   type CalcValueRow,
 } from "./calc-inputs";
+import { aci, concreteDensityLambda, concreteElasticModulusPsi, concreteRupturePsi } from "./aci-concrete";
 import { SLAB_ON_GRADE_DESIGN_CALC_ID, SLAB_ON_GRADE_DESIGN_CALC_VERSION } from "./slab-on-grade-design-id";
 import { SLAB_ON_GRADE_DESIGN_REFERENCES } from "./slab-on-grade-design-references";
 
@@ -28,7 +29,7 @@ export {
 } from "./slab-on-grade-design-id";
 
 export const SLAB_ON_GRADE_DESIGN_INPUTS_NOTE =
-  "Verify geotechnical subgrade modulus k, concrete modulus of rupture fr, forklift wheel/rack post loads, joint load transfer efficiency, and subbase friction factor against project criteria and ACI 360R-10. Four hand-worked synthetic reference cases are attached.";
+  "Verify geotechnical subgrade modulus k, concrete modulus of rupture fr, forklift wheel/rack post loads, joint load transfer efficiency, and subbase friction factor against project criteria and ACI 360R-10. Wheel and aisle stresses are separate load cases. The Westergaard coefficients assume nu = 0.15 even if stiffness uses a different input.";
 
 export const SLAB_ON_GRADE_DESIGN_SCOPE_NOTE =
   "Covers unreinforced and temperature-shrinkage reinforced industrial slabs-on-ground under concentrated wheel/post loads (Westergaard/PCA), uniform aisle storage loads (Rice/Hetenyi), two-way punching shear (ACI 318-19 §22.6.5), and subgrade drag steel (ACI 360R §6.2). Outside this check: post-tensioned slabs (PTI DC10.5), steel-fiber-reinforced slabs (TR34), expansive/collapsible soils, seismic diaphragm transfer, and curling/warping stresses.";
@@ -39,12 +40,22 @@ export type SlabOnGradeLoadPosition = (typeof SLAB_ON_GRADE_LOAD_POSITIONS)[numb
 export type SlabOnGradeGoverningCase = "interior" | "edge" | "corner" | "uniform_aisle";
 export type SlabOnGradeComplianceStatus = "pass" | "fail";
 
+const CITE_MATERIAL = aci("§19.2.2–4", "Ec by unit weight, fr = 7.5 lambda sqrt(f'c) unless tested, lambda from equilibrium density unless given");
+const CITE_PAIR: CalcCitation = {
+  source: "method",
+  code: "Linear superposition",
+  edition: null,
+  clause: "Equal load pair",
+  detail: "Sum the two single-load peak flexural stresses unless a project-specific interaction factor is documented.",
+  text: "Conservative pair envelope or project interaction analysis",
+};
+
 const CITE_ACI360_CONC: CalcCitation = {
   source: "code",
   code: "ACI 360R-10",
   edition: "2010",
   clause: "Ch. 7 & PCA",
-  detail: "Radius of relative stiffness l, concrete modulus Ec = 57000*sqrt(f'c), modulus of rupture fr, and flexural safety factor SF",
+  detail: "Radius of relative stiffness l and flexural safety factor SF",
   text: "ACI 360R-10 Ch. 7 / PCA Concrete Floors on Ground",
 };
 
@@ -95,14 +106,17 @@ export const slabOnGradeDesignInputSchema = z
     subgrade_modulus_pci: z.number().finite().gte(25, "Subgrade modulus k must be >= 25 pci").lte(1000, "Subgrade modulus k must be <= 1000 pci"),
     poisson_ratio: z.number().finite().gte(0.1).lte(0.3).default(0.15),
     concrete_unit_weight_pcf: z.number().finite().gte(90).lte(165).default(150),
-    lambda_concrete: z.number().finite().gte(0.75).lte(1.0).default(1.0),
+    concrete_modulus_psi: z.number().finite().positive().optional(),
+    lambda_concrete: z.number().finite().gte(0.75).lte(1.0).optional(),
     wheel_load_lb: z.number().finite().gt(0, "Concentrated load P must be positive").lte(200000, "Concentrated load P must be <= 200,000 lb"),
     contact_area_in2: z.number().finite().gt(0).lte(2000).optional(),
     plate_length_in: z.number().finite().gt(0).lte(60).optional(),
     plate_width_in: z.number().finite().gt(0).lte(60).optional(),
     load_position: z.enum(SLAB_ON_GRADE_LOAD_POSITIONS).default("interior_and_edge"),
-    load_transfer_factor: z.number().finite().gte(0, "Load transfer factor LT must be >= 0").lte(0.5, "Load transfer factor LT must be <= 0.5").default(0.25),
+    load_transfer_factor: z.number().finite().gte(0, "Load transfer factor LT must be >= 0").lte(0.5, "Load transfer factor LT must be <= 0.5").default(0),
     wheel_spacing_in: z.number().finite().gt(0).lte(300).optional(),
+    wheel_interaction_factor: z.number().finite().gte(1).lte(2).optional(),
+    wheel_interaction_source: z.string().trim().min(1).max(160).optional(),
     uniform_load_psf: z.number().finite().gte(0).lte(5000).default(0),
     effective_depth_in: z.number().finite().gt(0).lte(46).optional(),
     load_factor_punching: z.number().finite().gte(1.0).lte(2.5).default(1.6),
@@ -135,6 +149,35 @@ export const slabOnGradeDesignInputSchema = z
         path: ["contact_area_in2"],
         message: "Provide either contact_area_in2 or rectangular plate_length_in/plate_width_in, not both.",
       });
+    }
+    if (val.concrete_unit_weight_pcf > 160 && val.concrete_modulus_psi === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["concrete_modulus_psi"],
+        message: "Provide the tested elastic modulus for unit weights above the ACI 318-19 expression range (160 pcf).",
+      });
+    }
+    if (val.wheel_interaction_factor !== undefined || val.wheel_interaction_source !== undefined) {
+      if (val.wheel_interaction_factor === undefined || !val.wheel_interaction_source || val.wheel_spacing_in === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["wheel_interaction_factor"],
+          message: "A project pair analysis requires wheel_spacing_in, wheel_interaction_factor and wheel_interaction_source together.",
+        });
+      }
+    }
+    if (val.wheel_spacing_in !== undefined) {
+      // Rectangular pairs are assumed aligned along the longer side unless both dimensions match.
+      const span = val.contact_area_in2 === undefined
+        ? Math.max(val.plate_length_in ?? 0, val.plate_width_in ?? 0)
+        : 2 * Math.sqrt(val.contact_area_in2 / Math.PI);
+      if (val.wheel_spacing_in < span) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["wheel_spacing_in"],
+          message: "Pair spacing must clear the contact diameter or longer plate dimension.",
+        });
+      }
     }
     if (val.effective_depth_in !== undefined && val.effective_depth_in >= val.thickness_in) {
       ctx.addIssue({
@@ -175,6 +218,7 @@ export interface SlabOnGradeDesignResult {
   readonly loadPosition: SlabOnGradeLoadPosition;
   readonly loadTransferFactor: number;
   readonly wheelSpacingIn: number | null;
+  readonly wheelInteractionSource: string | null;
   readonly dualWheelFactor: number;
   readonly interiorStressPsi: number;
   readonly edgeFreeStressPsi: number;
@@ -246,8 +290,9 @@ function evaluateAtThickness(
   fixedCoverIn: number | null,
 ): ThicknessEval | null {
   const fc = i.fc_psi;
-  const Ec = 57000 * Math.sqrt(fc);
-  const fr = i.modulus_of_rupture_psi ?? 9.0 * Math.sqrt(fc);
+  const Ec = i.concrete_modulus_psi ?? concreteElasticModulusPsi(fc, i.concrete_unit_weight_pcf);
+  const lambda = i.lambda_concrete ?? concreteDensityLambda(i.concrete_unit_weight_pcf);
+  const fr = i.modulus_of_rupture_psi ?? concreteRupturePsi(fc, lambda);
   const fAllow = fr / i.safety_factor;
   const k = i.subgrade_modulus_pci;
   const nu = i.poisson_ratio;
@@ -265,7 +310,9 @@ function evaluateAtThickness(
   if (i.load_position === "corner" && !(ell > a * Math.SQRT2)) return null;
 
   const S = i.wheel_spacing_in;
-  const dualFactor = S !== undefined && S < 3 * ell ? 1 + 0.5 * Math.pow(1 - S / (3 * ell), 2) : 1.0;
+  // Spacing alone cannot establish isolation. In the linear model the sum
+  // of two equal peak demands bounds the peak of the superposed responses.
+  const dualFactor = S === undefined ? 1 : (i.wheel_interaction_factor ?? 2);
 
   const P = i.wheel_load_lb;
   const logTerm = 4 * Math.log10(ell / b);
@@ -316,7 +363,7 @@ function evaluateAtThickness(
   const coeff = Math.min(4.0, 2.0 + 4.0 / beta);
   const sqrtFcCap = Math.min(Math.sqrt(fc), 100);
   const Vu = i.load_factor_punching * P;
-  const phiVc = 0.75 * coeff * i.lambda_concrete * sqrtFcCap * bo * d;
+  const phiVc = 0.75 * coeff * lambda * sqrtFcCap * bo * d;
   const punchingDcr = Vu / phiVc;
 
   return {
@@ -349,9 +396,10 @@ function evaluateAtThickness(
 }
 
 function findRecommendedThicknessIn(i: SlabOnGradeDesignParsed, fixedCoverIn: number | null): number | null {
-  const minH = fixedCoverIn !== null ? Math.ceil((fixedCoverIn + 1.0) * 2) / 2 : 4.0;
+  const minH = Math.max(4, fixedCoverIn !== null ? Math.ceil((fixedCoverIn + 1) * 2) / 2 : 4);
   for (let halfIn = Math.round(minH * 2); halfIn <= 96; halfIn++) {
     const h = halfIn / 2;
+    if (i.joint_spacing_ft !== undefined && i.joint_spacing_ft > 3 * h) continue;
     const trial = evaluateAtThickness(i, h, fixedCoverIn);
     if (trial && trial.flexuralDcr <= 1.0 && trial.punchingDcr <= 1.0) {
       return h;
@@ -405,7 +453,7 @@ export function evaluateSlabOnGradeDesign(i: SlabOnGradeDesignParsed): SlabOnGra
     subgradeModulusPci: i.subgrade_modulus_pci,
     poissonRatio: i.poisson_ratio,
     concreteUnitWeightPcf: i.concrete_unit_weight_pcf,
-    lambdaConcrete: i.lambda_concrete,
+    lambdaConcrete: i.lambda_concrete ?? concreteDensityLambda(i.concrete_unit_weight_pcf),
     concreteModulusPsi: ev.concreteModulusPsi,
     radiusOfRelativeStiffnessIn: ev.radiusOfRelativeStiffnessIn,
     wheelLoadLb: i.wheel_load_lb,
@@ -418,6 +466,7 @@ export function evaluateSlabOnGradeDesign(i: SlabOnGradeDesignParsed): SlabOnGra
     loadPosition: i.load_position,
     loadTransferFactor: i.load_transfer_factor,
     wheelSpacingIn: i.wheel_spacing_in ?? null,
+    wheelInteractionSource: i.wheel_interaction_source ?? null,
     dualWheelFactor: ev.dualWheelFactor,
     interiorStressPsi: ev.interiorStressPsi,
     edgeFreeStressPsi: ev.edgeFreeStressPsi,
@@ -462,14 +511,14 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
   const values: CalcValueRow[] = [
     { key: "thickness_in", label: "Trial slab thickness h", value: roundTo(r.thicknessIn, 2), unit: "in", cite: [CITE_ACI360_CONC] },
     { key: "fc_psi", label: "Concrete compressive strength f'c", value: roundTo(r.fcPsi, 0), unit: "psi", cite: [CITE_ACI360_CONC] },
-    { key: "concrete_modulus_psi", label: "Concrete elastic modulus Ec", value: roundTo(r.concreteModulusPsi, 0), unit: "psi", cite: [CITE_ACI360_CONC] },
-    { key: "modulus_of_rupture_psi", label: "Concrete modulus of rupture fr", value: roundTo(r.modulusOfRupturePsi, 2), unit: "psi", cite: [CITE_ACI360_CONC] },
+    { key: "concrete_modulus_psi", label: "Concrete elastic modulus Ec", value: roundTo(r.concreteModulusPsi, 0), unit: "psi", cite: [CITE_MATERIAL] },
+    { key: "modulus_of_rupture_psi", label: "Concrete modulus of rupture fr", value: roundTo(r.modulusOfRupturePsi, 2), unit: "psi", cite: [CITE_MATERIAL] },
     { key: "allowable_stress_psi", label: "Allowable flexural tensile stress f_allow = fr / SF", value: roundTo(r.allowableStressPsi, 2), unit: "psi", cite: [CITE_ACI360_CONC] },
     { key: "radius_of_relative_stiffness_in", label: "Radius of relative stiffness l", value: roundTo(r.radiusOfRelativeStiffnessIn, 3), unit: "in", cite: [CITE_ACI360_CONC] },
     { key: "contact_area_in_sq", label: "Loaded contact area Ac", value: roundTo(r.contactAreaInSq, 2), unit: "in2", cite: [CITE_WESTERGAARD] },
     { key: "contact_radius_in", label: "Equivalent contact radius a", value: roundTo(r.contactRadiusIn, 3), unit: "in", cite: [CITE_WESTERGAARD] },
     { key: "modified_radius_in", label: "Westergaard modified radius b", value: roundTo(r.modifiedRadiusIn, 3), unit: "in", cite: [CITE_WESTERGAARD] },
-    { key: "dual_wheel_factor", label: "Dual-wheel / adjacent-post superposition factor", value: roundTo(r.dualWheelFactor, 4), unit: "1", cite: [CITE_WESTERGAARD] },
+    { key: "dual_wheel_factor", label: "Dual-wheel / adjacent-post superposition factor", value: roundTo(r.dualWheelFactor, 4), unit: "1", cite: [CITE_PAIR] },
     { key: "interior_stress_psi", label: "Westergaard interior flexural stress", value: roundTo(r.interiorStressPsi, 2), unit: "psi", cite: [CITE_WESTERGAARD] },
     { key: "edge_free_stress_psi", label: "Westergaard free-edge flexural stress", value: roundTo(r.edgeFreeStressPsi, 2), unit: "psi", cite: [CITE_WESTERGAARD] },
     { key: "edge_stress_psi", label: "Edge flexural stress with load transfer (1 - LT)", value: roundTo(r.edgeStressPsi, 2), unit: "psi", cite: [CITE_WESTERGAARD] },
@@ -486,7 +535,7 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
     { key: "governing_dcr", label: "Governing overall DCR", value: roundTo(r.governingDcr, 3), unit: "ratio", cite: [CITE_WESTERGAARD, CITE_PUNCHING] },
     {
       key: "recommended_thickness_in",
-      label: "Minimum compliant slab thickness (0.5 in increment)",
+      label: "Minimum thickness for flexure, punching and 36h joint spacing (0.5 in increment)",
       value: r.recommendedThicknessIn,
       unit: r.recommendedThicknessIn !== null ? "in" : null,
       cite: [CITE_ACI360_CONC, CITE_PUNCHING],
@@ -505,17 +554,17 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
   const steps: CalcStepRow[] = [
     {
       label: "Concrete & subgrade stiffness",
-      detail: `h = ${r.thicknessIn} in, f'c = ${r.fcPsi} psi -> Ec = ${roundTo(r.concreteModulusPsi, 0)} psi, fr = ${roundTo(r.modulusOfRupturePsi, 2)} psi (${r.modulusOfRuptureDefaulted ? "9*sqrt(f'c)" : "given"}), f_allow = fr / ${r.safetyFactor} = ${roundTo(r.allowableStressPsi, 2)} psi; k = ${r.subgradeModulusPci} pci, nu = ${r.poissonRatio} -> l = ${roundTo(r.radiusOfRelativeStiffnessIn, 3)} in`,
-      cite: [CITE_ACI360_CONC],
+      detail: `h = ${r.thicknessIn} in, f'c = ${r.fcPsi} psi, wc = ${r.concreteUnitWeightPcf} pcf, lambda = ${roundTo(r.lambdaConcrete, 4)} -> Ec = ${roundTo(r.concreteModulusPsi, 0)} psi (${i.concrete_modulus_psi === undefined ? "estimated" : "given"}), fr = ${roundTo(r.modulusOfRupturePsi, 2)} psi (${r.modulusOfRuptureDefaulted ? "7.5*lambda*sqrt(f'c)" : "given"}), f_allow = fr / ${r.safetyFactor} = ${roundTo(r.allowableStressPsi, 2)} psi; k = ${r.subgradeModulusPci} pci, nu = ${r.poissonRatio} -> l = ${roundTo(r.radiusOfRelativeStiffnessIn, 3)} in`,
+      cite: [CITE_MATERIAL, CITE_ACI360_CONC],
     },
     {
       label: "Contact patch & dual-wheel interaction",
-      detail: `${r.contactGeometry === "rectangular" ? `${r.plateLengthIn}x${r.plateWidthIn} in plate` : `Ac = ${roundTo(r.contactAreaInSq, 2)} in^2`} -> a = ${roundTo(r.contactRadiusIn, 3)} in, b = ${roundTo(r.modifiedRadiusIn, 3)} in; ${r.wheelSpacingIn !== null ? `S_wheel = ${r.wheelSpacingIn} in vs 3l = ${roundTo(3 * r.radiusOfRelativeStiffnessIn, 1)} in -> F_dual = ${roundTo(r.dualWheelFactor, 4)}` : "single isolated load (F_dual = 1.000)"}`,
-      cite: [CITE_WESTERGAARD],
+      detail: `${r.contactGeometry === "rectangular" ? `${r.plateLengthIn}x${r.plateWidthIn} in plate` : `Ac = ${roundTo(r.contactAreaInSq, 2)} in^2`} -> a = ${roundTo(r.contactRadiusIn, 3)} in, b = ${roundTo(r.modifiedRadiusIn, 3)} in; ${r.wheelSpacingIn !== null ? `S_wheel = ${r.wheelSpacingIn} in (${i.wheel_interaction_source ?? "two equal peaks"}) -> F_dual = ${roundTo(r.dualWheelFactor, 4)}` : "single isolated load (F_dual = 1.000)"}`,
+      cite: [CITE_WESTERGAARD, CITE_PAIR],
     },
     {
       label: "Westergaard flexural stresses",
-      detail: `P = ${r.wheelLoadLb} lb (${r.loadPosition}, LT = ${r.loadTransferFactor}): interior = ${roundTo(r.interiorStressPsi, 2)} psi, free edge = ${roundTo(r.edgeFreeStressPsi, 2)} psi, doweled edge = ${roundTo(r.edgeStressPsi, 2)} psi, corner = ${roundTo(r.cornerStressPsi, 2)} psi`,
+      detail: `P = ${r.wheelLoadLb} lb (${r.loadPosition}, LT = ${r.loadTransferFactor}): interior = ${roundTo(r.interiorStressPsi, 2)} psi, free edge = ${roundTo(r.edgeFreeStressPsi, 2)} psi, evaluated edge = ${roundTo(r.edgeStressPsi, 2)} psi, corner = ${roundTo(r.cornerStressPsi, 2)} psi`,
       cite: [CITE_WESTERGAARD],
     },
     {
@@ -539,7 +588,7 @@ export function runSlabOnGradeDesign(i: SlabOnGradeDesignParsed): CalcOutput<Sla
   if (!r.flexureOk) {
     issues.push({
       severity: "error",
-      message: `Flexural stress FAIL (${r.governingLoadCase}): governing stress ${roundTo(r.governingFlexuralStressPsi, 1)} psi exceeds allowable ${roundTo(r.allowableStressPsi, 1)} psi (DCR = ${roundTo(r.flexuralDcr, 3)}).${r.recommendedThicknessIn !== null ? ` Minimum compliant thickness: ${r.recommendedThicknessIn.toFixed(1)} in.` : " Required thickness exceeds 48 in."}`,
+      message: `Flexural stress FAIL (${r.governingLoadCase}): governing stress ${roundTo(r.governingFlexuralStressPsi, 1)} psi exceeds allowable ${roundTo(r.allowableStressPsi, 1)} psi (DCR = ${roundTo(r.flexuralDcr, 3)}).${r.recommendedThicknessIn !== null ? ` Minimum trial thickness: ${r.recommendedThicknessIn.toFixed(1)} in.` : " No passing trial through 48 in."}`,
       cite: [CITE_WESTERGAARD],
     });
   }
@@ -593,7 +642,7 @@ export const SLAB_ON_GRADE_DESIGN_CALC = defineCalc({
   domain: "struct",
   title: "ACI 360R-10 / PCA industrial concrete slab-on-grade design",
   summary:
-    "Industrial slab-on-grade thickness and stress design per ACI 360R-10, PCA, and Westergaard: radius of relative stiffness, interior/edge/corner wheel and rack post flexural stresses with dowel joint load transfer and dual-wheel superposition, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel.",
+    "Industrial slab-on-grade thickness and stress design per ACI 360R-10, PCA, and Westergaard: stiffness and rupture from material properties or test values, interior/edge/corner wheel and rack post flexural stresses with zero joint transfer by default and two equal peaks unless project pair analysis is supplied, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel.",
   codeFamily: null,
   needsModel: false,
   input: slabOnGradeDesignInputSchema,

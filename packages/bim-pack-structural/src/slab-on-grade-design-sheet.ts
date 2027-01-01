@@ -28,6 +28,7 @@ export const SLAB_ON_GRADE_DESIGN_NUMBER_FIELDS = [
   "subgrade_modulus_pci",
   "poisson_ratio",
   "concrete_unit_weight_pcf",
+  "concrete_modulus_psi",
   "lambda_concrete",
   "wheel_load_lb",
   "contact_area_in2",
@@ -35,6 +36,7 @@ export const SLAB_ON_GRADE_DESIGN_NUMBER_FIELDS = [
   "plate_width_in",
   "load_transfer_factor",
   "wheel_spacing_in",
+  "wheel_interaction_factor",
   "uniform_load_psf",
   "effective_depth_in",
   "load_factor_punching",
@@ -46,6 +48,7 @@ export const SLAB_ON_GRADE_DESIGN_NUMBER_FIELDS = [
 export const SLAB_ON_GRADE_DESIGN_STRING_FIELDS = [
   "mark",
   "basis",
+  "wheel_interaction_source",
   "load_position",
 ] as const;
 
@@ -87,7 +90,7 @@ export function slabOnGradeDesignSheetOptions(
     subgrade_modulus_pci: i.subgrade_modulus_pci,
     poisson_ratio: i.poisson_ratio,
     concrete_unit_weight_pcf: i.concrete_unit_weight_pcf,
-    lambda_concrete: i.lambda_concrete,
+    ...(i.lambda_concrete === undefined ? {} : { lambda_concrete: i.lambda_concrete }),
     wheel_load_lb: i.wheel_load_lb,
     load_position: i.load_position,
     load_transfer_factor: i.load_transfer_factor,
@@ -98,10 +101,13 @@ export function slabOnGradeDesignSheetOptions(
   };
   if (i.mark !== undefined) options.mark = i.mark;
   if (i.basis !== undefined) options.basis = i.basis;
+  if (i.concrete_modulus_psi !== undefined) options.concrete_modulus_psi = i.concrete_modulus_psi;
   if (i.modulus_of_rupture_psi !== undefined) options.modulus_of_rupture_psi = i.modulus_of_rupture_psi;
   if (i.contact_area_in2 !== undefined) options.contact_area_in2 = i.contact_area_in2;
   if (i.plate_length_in !== undefined) options.plate_length_in = i.plate_length_in;
   if (i.plate_width_in !== undefined) options.plate_width_in = i.plate_width_in;
+  if (i.wheel_interaction_factor !== undefined) options.wheel_interaction_factor = i.wheel_interaction_factor;
+  if (i.wheel_interaction_source !== undefined) options.wheel_interaction_source = i.wheel_interaction_source;
   if (i.wheel_spacing_in !== undefined) options.wheel_spacing_in = i.wheel_spacing_in;
   if (i.effective_depth_in !== undefined) options.effective_depth_in = i.effective_depth_in;
   if (i.joint_spacing_ft !== undefined) options.joint_spacing_ft = i.joint_spacing_ft;
@@ -165,13 +171,13 @@ export function slabOnGradeDesignSheetSpec(
       : `Circular equiv. (a = ${fmt(r.contactRadiusIn, 2)} in, b = ${fmt(r.modifiedRadiusIn, 2)} in)`;
 
   const inputs: CalcSheetInput[] = [
-    typed("slab_thickness", "Trial slab thickness h", "in", r.thicknessIn, `f'c = ${r.fcPsi} psi, Ec = ${fmt(r.concreteModulusPsi, 0)} psi, nu = ${r.poissonRatio}`, 2),
-    typed("rupture_modulus", "Modulus of rupture fr", "psi", roundTo(r.modulusOfRupturePsi, 2), r.modulusOfRuptureDefaulted ? `ACI 360R default 9.0*sqrt(f'c); SF = ${r.safetyFactor}` : `Entered fr; SF = ${r.safetyFactor}`, 2),
+    typed("slab_thickness", "Trial slab thickness h", "in", r.thicknessIn, `f'c = ${r.fcPsi} psi, Ec = ${fmt(r.concreteModulusPsi, 0)} psi (${parsed.data.concrete_modulus_psi === undefined ? "estimated" : "given"}), nu = ${r.poissonRatio}`, 2),
+    typed("rupture_modulus", "Modulus of rupture fr", "psi", r.modulusOfRupturePsi, r.modulusOfRuptureDefaulted ? `ACI 318-19 7.5*lambda*sqrt(f'c), lambda = ${fmt(r.lambdaConcrete, 3)}; SF = ${r.safetyFactor}` : `Test fr; SF = ${r.safetyFactor}`, 2),
     typed("safety_factor", "Flexural safety factor SF", "1", r.safetyFactor, "ACI 360R / PCA fatigue safety factor", 2),
     typed("subgrade_k", "Subgrade modulus k", "pci", r.subgradeModulusPci, `Radius of relative stiffness l = ${fmt(r.radiusOfRelativeStiffnessIn, 2)} in`, 1),
-    typed("wheel_load", "Concentrated wheel / post load P", "lbf", r.wheelLoadLb, `Position: ${r.loadPosition}; LT = ${r.loadTransferFactor}; F_dual = ${fmt(r.dualWheelFactor, 3)}`, 0),
+    typed("wheel_load", "Concentrated wheel / post load P", "lbf", r.wheelLoadLb, `Position: ${r.loadPosition}; LT = ${r.loadTransferFactor}; F_dual = ${fmt(r.dualWheelFactor, 3)}${r.wheelSpacingIn === null ? "" : " at " + r.wheelSpacingIn + " in"}`, 0),
     typed("contact_area", "Loaded contact area Ac", "in2", roundTo(r.contactAreaInSq, 2), contactBasis, 2),
-    typed("governing_stress", "Governing flexural stress", "psi", roundTo(r.governingFlexuralStressPsi, 2), `Governs: ${r.governingLoadCase}${r.uniformLoadPsf > 0 ? `; aisle w = ${r.uniformLoadPsf} psf` : ""}`, 2),
+    typed("governing_stress", "Governing flexural stress", "psi", r.governingFlexuralStressPsi, `Governs: ${r.governingLoadCase}${r.uniformLoadPsf > 0 ? `; aisle w = ${r.uniformLoadPsf} psf` : ""}`, 2),
     typed("punching_demand", "Factored punching shear Vu", "lbf", roundTo(r.factoredPunchingLoadLb, 1), `Factor ${r.loadFactorPunching} x P (d = ${fmt(r.effectiveDepthIn, 2)} in, bo = ${fmt(r.punchingPerimeterIn, 2)} in)`, 0),
     typed("punching_cap", "Punching capacity phi*Vc", "lbf", roundTo(r.punchingCapacityLb, 1), `ACI 318-19 Sec. 22.6.5 (coeff = ${fmt(r.punchingCoeff, 2)}, lambda = ${r.lambdaConcrete})`, 0),
   ];
@@ -182,28 +188,28 @@ export function slabOnGradeDesignSheetSpec(
       `${fmt(r.interiorStressPsi, 1)} psi`,
       `${fmt(r.allowableStressPsi, 1)} psi`,
       fmt(r.interiorStressPsi / r.allowableStressPsi, 3),
-      r.interiorStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
+      r.loadPosition !== "interior" && r.loadPosition !== "interior_and_edge" ? "N/A" : r.interiorStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
     ],
     [
       `Edge load (LT = ${fmt(r.loadTransferFactor, 2)})`,
       `${fmt(r.edgeStressPsi, 1)} psi (free ${fmt(r.edgeFreeStressPsi, 1)})`,
       `${fmt(r.allowableStressPsi, 1)} psi`,
       fmt(r.edgeStressPsi / r.allowableStressPsi, 3),
-      r.edgeStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
+      r.loadPosition !== "edge" && r.loadPosition !== "interior_and_edge" ? "N/A" : r.edgeStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
     ],
     [
       "Corner load (Westergaard)",
       `${fmt(r.cornerStressPsi, 1)} psi`,
       `${fmt(r.allowableStressPsi, 1)} psi`,
       fmt(r.cornerStressPsi / r.allowableStressPsi, 3),
-      r.cornerStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
+      r.loadPosition !== "corner" ? "N/A" : r.cornerStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
     ],
     [
       "Uniform aisle hogging (Rice)",
       r.uniformLoadPsf > 0 ? `${fmt(r.uniformAisleStressPsi, 1)} psi (${r.uniformLoadPsf} psf)` : "0.0 psi (not applied)",
       `${fmt(r.allowableStressPsi, 1)} psi`,
       fmt(r.uniformAisleStressPsi / r.allowableStressPsi, 3),
-      r.uniformAisleStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
+      r.uniformLoadPsf === 0 ? "N/A" : r.uniformAisleStressPsi <= r.allowableStressPsi ? "PASS" : "FAIL",
     ],
   ];
 
@@ -236,7 +242,7 @@ export function slabOnGradeDesignSheetSpec(
       clean(mark),
       `h = ${fmt(r.thicknessIn, 1)} in (f'c = ${r.fcPsi} psi, k = ${r.subgradeModulusPci} pci)`,
       `Flex ${fmt(r.flexuralDcr, 3)} (${r.governingLoadCase}), Punch ${fmt(r.punchingDcr, 3)}`,
-      r.recommendedThicknessIn !== null ? `Min h = ${fmt(r.recommendedThicknessIn, 1)} in` : "Min h > 48.0 in",
+      r.recommendedThicknessIn !== null ? `Min h = ${fmt(r.recommendedThicknessIn, 1)} in` : "None through 48 in",
       r.status.toUpperCase(),
     ],
   ];
@@ -257,6 +263,7 @@ export function slabOnGradeDesignSheetSpec(
       { section: "ACI 360R-10 Sec. 7.2.4", edition: "2010", note: clean("Rice / Hetenyi uniform aisle storage negative bending stress M = 0.168*q/lambda^2") },
       { section: "ACI 318-19 Sec. 22.6.5", edition: "2019", note: clean("Two-way punching shear phi*Vc around circular or rectangular contact perimeter bo") },
       { section: "ACI 360R-10 Sec. 6.2", edition: "2010", note: clean("Subgrade drag temperature/shrinkage reinforcement As = mu*L*w/(2*0.75*fy) and PCA 24h-36h joints") },
+      ...(r.wheelSpacingIn === null ? [] : [{ section: "Pair flexure", note: clean(r.wheelInteractionSource ?? "Two equal peaks, no spacing reduction") }]),
       ...(r.basis ? [{ section: "Project basis", note: clean(r.basis) }] : []),
       { section: "Basis", note: clean(SLAB_ON_GRADE_DESIGN_INPUTS_NOTE) },
       { section: "Not checked here", note: clean(SLAB_ON_GRADE_DESIGN_SCOPE_NOTE) },
@@ -281,7 +288,7 @@ export function slabOnGradeDesignSheetSpec(
     result: {
       key: "flexural_ratio",
       label: clean(
-        `Status: ${r.status.toUpperCase()}; Flexural DCR ${fmt(r.flexuralDcr, 3)}; Punching DCR ${fmt(r.punchingDcr, 3)}; Min h = ${r.recommendedThicknessIn !== null ? `${fmt(r.recommendedThicknessIn, 1)} in` : "> 48 in"}`,
+        `Status: ${r.status.toUpperCase()}; Flexural DCR ${fmt(r.flexuralDcr, 3)}; Punching DCR ${fmt(r.punchingDcr, 3)}; Min h ${r.recommendedThicknessIn !== null ? `${fmt(r.recommendedThicknessIn, 1)} in` : "none through 48 in"}`,
       ),
     },
   };

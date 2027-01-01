@@ -5330,6 +5330,7 @@ export interface SlabOnGradeDesignSpec {
   readonly poisson_ratio?: number; readonly concrete_unit_weight_pcf?: number; readonly lambda_concrete?: number;
   readonly wheel_load_lb: number; readonly contact_area_in2?: number; readonly plate_length_in?: number; readonly plate_width_in?: number;
   readonly load_position?: SlabOnGradeLoadPosition; readonly load_transfer_factor?: number; readonly wheel_spacing_in?: number;
+  readonly wheel_interaction_factor?: number; readonly wheel_interaction_source?: string; readonly concrete_modulus_psi?: number;
   readonly uniform_load_psf?: number; readonly effective_depth_in?: number; readonly load_factor_punching?: number;
   readonly joint_spacing_ft?: number; readonly subgrade_friction_factor?: number; readonly steel_fy_ksi?: number;
 }
@@ -5341,7 +5342,7 @@ export interface SlabOnGradeDesignDetail {
   readonly concreteUnitWeightPcf: number; readonly lambdaConcrete: number; readonly concreteModulusPsi: number; readonly radiusOfRelativeStiffnessIn: number;
   readonly wheelLoadLb: number; readonly contactGeometry: "circular" | "rectangular"; readonly contactAreaInSq: number;
   readonly plateLengthIn: number | null; readonly plateWidthIn: number | null; readonly contactRadiusIn: number; readonly modifiedRadiusIn: number;
-  readonly loadPosition: SlabOnGradeLoadPosition; readonly loadTransferFactor: number; readonly wheelSpacingIn: number | null; readonly dualWheelFactor: number;
+  readonly loadPosition: SlabOnGradeLoadPosition; readonly loadTransferFactor: number; readonly wheelSpacingIn: number | null; readonly wheelInteractionSource: string | null; readonly dualWheelFactor: number;
   readonly interiorStressPsi: number; readonly edgeFreeStressPsi: number; readonly edgeStressPsi: number; readonly cornerStressPsi: number;
   readonly uniformLoadPsf: number; readonly hetenyiLambdaPerIn: number; readonly uniformAisleMomentInLbPerIn: number; readonly uniformAisleStressPsi: number;
   readonly governingFlexuralStressPsi: number; readonly governingLoadCase: SlabOnGradeGoverningCase; readonly flexuralDcr: number; readonly flexureOk: boolean;

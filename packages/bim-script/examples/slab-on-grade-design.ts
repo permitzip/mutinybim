@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Industrial concrete slab-on-grade design (ACI 360R-10 / PCA / Westergaard /
- * ACI 318-19 §22.6.5): evaluates a passing warehouse forklift slab (`SOG-1`)
- * and an undersized heavy storage rack post slab (`SOG-2`), records the slab
- * design basis in the Provenance Storybook, and places side-by-side live
+ * ACI 318-19 §22.6.5): compares a warehouse forklift slab (`SOG-1`)
+ * and an undersized heavy storage rack post slab (`SOG-2`), reports the slab
+ * design basis and first passing trial, and places side-by-side live
  * calculation blocks onto sheet `S-777` with verified non-overlapping paper
  * coordinates.
  *
@@ -23,6 +23,8 @@ const forkliftSlabSpec: SlabOnGradeDesignSpec = {
   load_position: "interior_and_edge",
   load_transfer_factor: 0.25,
   wheel_spacing_in: 42,
+  wheel_interaction_factor: 2,
+  wheel_interaction_source: "Linear envelope of two equal wheel peaks over all trial thicknesses.",
   uniform_load_psf: 400,
   joint_spacing_ft: 15,
   subgrade_friction_factor: 1.5,
@@ -56,39 +58,34 @@ export default defineScript({
   },
   run(ctx, params) {
     ctx.label("Create ACI 360R-10 industrial slab-on-grade calculation sheet");
+    const trial = structural.slabOnGradeDesign(ctx, forkliftSlabSpec);
+    const checkedForklift = {
+      ...forkliftSlabSpec,
+      thickness_in: trial.detail.recommendedThicknessIn ?? forkliftSlabSpec.thickness_in,
+    };
+    const sog1 = structural.slabOnGradeDesign(ctx, checkedForklift);
+    const sog2 = structural.slabOnGradeDesign(ctx, undersizedRackSpec);
+    const sheetNumber = String(params.sheet || "S-777");
     ctx.note({
       publicNote:
-        "Evaluated SOG-1 (8.0 in warehouse forklift slab, PASS) and SOG-2 (5.0 in undersized heavy rack post slab, FAIL) per ACI 360R-10, PCA/Westergaard, ACI 318-19 §22.6.5 punching shear, and ACI 360R §6.2 subgrade drag, and placed side-by-side live blocks on sheet S-777.",
+        `Synthetic trial on ${sheetNumber}: SOG-1 ${trial.detail.thicknessIn} in (${trial.status}), ` +
+        `rechecked at ${sog1.detail.thicknessIn} in (${sog1.status}). SOG-2 ${sog2.detail.thicknessIn} in (${sog2.status}). ` +
+        "ACI 360R-10 / PCA, SF = 2.0, assumed LT = 0.25, separate aisle and wheel cases, ACI 318-19 punching.",
     });
-
-    const sog1 = structural.slabOnGradeDesign(ctx, forkliftSlabSpec);
-    const sog2 = structural.slabOnGradeDesign(ctx, undersizedRackSpec);
-
-    ctx.decisions.record({
-      subject: { kind: "model" },
-      key: "slab_on_grade_design_basis",
-      value: "ACI 360R-10 / PCA Westergaard (SF = 2.0, LT = 0.25 doweled joints, ACI 318-19 §22.6.5 punching)",
-      reasoning:
-        "SOG-1 (8.0 in, 4000 psi, k = 150 pci) passes both flexure (DCR 0.955) and punching (DCR 0.298). SOG-2 (5.0 in, 3500 psi, k = 100 pci) fails flexure and punching and requires at least 13.5 in or baseplate/concrete redesign.",
-      publicNote: "Adopted ACI 360R-10 / PCA Westergaard flexural fatigue basis (SF = 2.0) and ACI 318-19 §22.6.5 punching shear check for SOG-1 and SOG-2.",
-      decidedBy: "structural_engineer",
-    });
-
-    const sheetNumber = String(params.sheet || "S-777");
     const sheet = documents.sheet(ctx, {
       number: sheetNumber,
       name: "INDUSTRIAL SLAB-ON-GRADE DESIGN (ACI 360R-10)",
     });
 
-    const sog1Block = structural.slabOnGradeDesignBlock(forkliftSlabSpec);
+    const sog1Block = structural.slabOnGradeDesignBlock(checkedForklift);
     const sog2Block = structural.slabOnGradeDesignBlock(undersizedRackSpec);
 
     const sog1ItemId = documents.placeCalcBlock(ctx, sheet, sog1Block.template, { x: units.mm(25), y: units.mm(25) }, {
-      title: "SOG-1 - WAREHOUSE FORKLIFT SLAB (8.0 IN, PASS)",
+      title: "SOG-1 - WAREHOUSE FORKLIFT SLAB",
       options: sog1Block.options,
     });
     const sog2ItemId = documents.placeCalcBlock(ctx, sheet, sog2Block.template, { x: units.mm(445), y: units.mm(25) }, {
-      title: "SOG-2 - HEAVY RACK POST TRIAL SLAB (5.0 IN, FAIL)",
+      title: "SOG-2 - HEAVY RACK POST TRIAL SLAB",
       options: sog2Block.options,
     });
 
@@ -98,7 +95,9 @@ export default defineScript({
     ctx.report("Industrial slab-on-grade design (ACI 360R-10)", {
       sheetNumber,
       referenceCases: refCount,
+      initialForklift: { thicknessIn: trial.detail.thicknessIn, status: trial.status, flexuralDcr: trial.detail.flexuralDcr },
       sog1: {
+        thicknessIn: sog1.detail.thicknessIn,
         itemId: sog1ItemId,
         status: sog1.status,
         flexuralDcr: sog1.detail.flexuralDcr,
