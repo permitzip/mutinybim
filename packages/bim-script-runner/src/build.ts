@@ -294,9 +294,7 @@ type Common = Parameters<typeof build>[0];
  * bundled as `require`.
  */
 export const SCRIPT_CHILD_BUNDLE = {
-  // The whole program shares the lookup heap. Shorten internal bindings
-  // while preserving the observable names the CAD reader relies on.
-  minifyIdentifiers: true,
+  // Names stay as written, so most functions need nothing to keep theirs (`nameOnlyWhereNeeded`).
   keepNames: true,
   loader: { ".wasm": "binary" },
   define: { "import.meta.url": JSON.stringify("file:///script-child.cjs") },
@@ -319,6 +317,35 @@ export const SCRIPT_CHILD_BUNDLE = {
 export function asciiProgram(source: string): string {
   return source.replace(/(\\*)([\u0080-\uffff])/g, (_, slashes: string, c: string) =>
     `${slashes.slice(slashes.length % 2)}\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** Functions Zod makes anew for each schema, tens of thousands in a run. No script can reach them, and nothing reads their names. */
+const UNREAD_ZOD_NAMES = ["runChecks", "handleCanaryResult", "generateFastpass"];
+const unreadName = (name: string) => `$zod_unread_${name}`;
+
+/** Gives those functions names nothing else has, so `nameOnlyWhereNeeded` can't pass over an add-on's function that shares one. */
+const unreadZodNamesPlugin: Plugin = {
+  name: "mutinybim-unread-zod-names",
+  setup(b) {
+    b.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]core[\\/]schemas\.c?js$/ }, ({ path }) => ({
+      contents: readFileSync(path, "utf8").replace(new RegExp(`\\b(?:${UNREAD_ZOD_NAMES.join("|")})\\b`, "g"), unreadName),
+      loader: "js",
+    }));
+  },
+};
+
+/**
+ * Sets a name only on a function that lacks the right one. esbuild's
+ * `keepNames` passes every function and class to one helper that defines its
+ * `name`, and V8 then gives each its own 300-byte property table, even when the
+ * name was already right. The name is looked at without running a class's own
+ * `name` getter. It edits the first helper of that shape, which esbuild writes
+ * ahead of all bundled code. Without one the text comes back unchanged: the
+ * names are the same, for more memory.
+ */
+export function nameOnlyWhereNeeded(program: string): string {
+  return program.replace(/\bvar [\w$]+\s*=\s*\(([\w$]+),\s*([\w$]+)\)\s*=>\s*(?=[\w$]+\(\1,\s*"name",)/, (start, target: string, name: string) =>
+    `${start}Object.getOwnPropertyDescriptor(${target},"name")?.value===${name}||${UNREAD_ZOD_NAMES.map((unread) => `${name}===${JSON.stringify(unreadName(unread))}`).join("||")}?${target}:`);
 }
 
 /** What the probe writes to its file (`optInProbeModule`). */
@@ -503,20 +530,19 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     const inventory = join(dir, OPT_IN_INVENTORY_FILE);
     await build({ ...common, entryPoints: [entries.runner], outfile: runner });
     await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
-    // Local names and whitespace count against every child's heap. Keep class and function
-    // names via keepNames above, and preserve property names used by scripts and DXF readers.
+    // Whitespace goes. Identifiers and property names stay: scripts and DXF readers read them.
     let sourceChanged = false;
     const program = async (entry: string, extra: Common): Promise<string> => {
       const bundled = await build({
-        ...childCommon, ...extra, entryPoints: [entry], outfile: child + ".bundle",
-        minifyWhitespace: true, minifyIdentifiers: true, lineLimit: 500, write: false, metafile: true,
+        ...childCommon, ...extra, plugins: [unreadZodNamesPlugin, ...(extra.plugins ?? [])], entryPoints: [entry], outfile: child + ".bundle",
+        minifyWhitespace: true, lineLimit: 500, write: false, metafile: true,
         banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
         footer: { js: "})" },
       });
       const text = bundled.outputFiles[0]?.text;
       if (!text) throw new Error("The script machine's program wasn't built.");
       sourceChanged ||= Object.keys(bundled.metafile.inputs).some((file) => changedSinceStart(resolve(repoRoot, file)));
-      return asciiProgram(text);
+      return nameOnlyWhereNeeded(asciiProgram(text));
     };
     /** What the child prints when the build asks it for a file. Same flags and empty environment as a real run: only the builder writes files. */
     const ask = async (memoryMb: number, ...args: readonly string[]): Promise<Buffer> => {

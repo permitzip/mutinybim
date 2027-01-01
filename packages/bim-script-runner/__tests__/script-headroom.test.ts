@@ -12,10 +12,10 @@
  * registers the IFC and CAD export writers when used.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import * as hostKit from "@permitzip/bim-script";
@@ -26,8 +26,12 @@ import { superviseRun } from "../src/supervisor";
 
 const EXPORT_LIMITS = { memoryMb: 512, wallMs: 15_000, outputBytes: 2 * 1024 * 1024 };
 
-/** Startup retained heap after full GC (~67 MB on Node 22). Eagerly loading one heavy trade pack pushes this past 100 MB. */
+/** Startup retained heap after full GC (~60 MB on Node 22). Eagerly loading one heavy trade pack pushes this past 100 MB. */
 const MOST_USED_AT_START_MB = 85;
+/** Memory outside the heap then (~40 MB): the program's text, once. Keeping the file it was read from adds 50 MB. */
+const MOST_OUTSIDE_HEAP_AT_START_MB = 60;
+/** Retained heap when a script starts, with every first-party add-on loaded (~140 MB). Keeping the request's text adds 30 MB. */
+const MOST_USED_BEFORE_SCRIPT_MB = 160;
 const { CONFORMANCE_PROBES, SLICE_FORMAT, sliceModel } = hostKit;
 // The host builds the reference catalog. Execution children have always
 // omitted these lookup-only exports while retaining the rest of the kit.
@@ -55,11 +59,19 @@ const EMPTY: hostKit.ModelSlice = {
 };
 
 const MEASURE = `
+const vm = require("node:vm");
+const { runInNewContext } = vm;
 const write = process.stdout.write.bind(process.stdout);
+const note = (when) => {
+  gc(); gc();
+  const { heapUsed, external } = process.memoryUsage();
+  process.stderr.write(when + " " + heapUsed + " " + external + "\\n");
+};
 process.stdout.write = (text, ...rest) => {
-  if (String(text).startsWith('{"ready"')) { gc(); gc(); process.stderr.write("used " + process.memoryUsage().heapUsed); }
+  if (String(text).startsWith('{"ready"')) note("start");
   return write(text, ...rest);
 };
+vm.runInNewContext = (...args) => { note("script"); return runInNewContext(...args); };
 `;
 
 describe("script child startup headroom and lazy kit namespaces", () => {
@@ -83,16 +95,25 @@ describe("script child startup headroom and lazy kit namespaces", () => {
 
   // Keep the larger cap when measuring so V8 doesn't discard compiled code
   // at the limit. The output test below uses the real 128 MB cap.
-  function assertHeadroom(program: string) {
+  function measured(program: string, input: string) {
     const measure = join(dir, "measure.cjs");
     writeFileSync(measure, MEASURE);
     const result = spawnSync(
       process.execPath,
       ["--expose-gc", `--allow-fs-read=${measure}`, "--require", measure, ...childNodeArgs(SCRIPT_RUNNER_CAPS, program)],
-      { env: childEnv(), encoding: "utf8", input: "" },
+      { env: childEnv(), encoding: "utf8", input },
     );
     expect(result.status).toBe(0);
-    const usedMb = Number(/used (\d+)/.exec(result.stderr)?.[1]) / 1048576;
+    const at = (when: string) => {
+      const [, heap, outside] = new RegExp(`${when} (\\d+) (\\d+)`).exec(result.stderr) ?? [];
+      return { heapMb: Number(heap) / 1048576, outsideMb: Number(outside) / 1048576 };
+    };
+    return { start: at("start"), script: at("script"), stdout: result.stdout };
+  }
+
+  function assertHeadroom(program: string) {
+    const { heapMb: usedMb, outsideMb } = measured(program, "").start;
+    expect(outsideMb).toBeLessThan(MOST_OUTSIDE_HEAP_AT_START_MB);
     expect(usedMb).toBeGreaterThan(0);
     if (usedMb > MOST_USED_AT_START_MB) {
       throw new Error(
@@ -104,6 +125,24 @@ describe("script child startup headroom and lazy kit namespaces", () => {
 
   it("starts a script child with room to work under the 128 MB conformance cap", () => {
     assertHeadroom(child);
+  }, 60_000);
+
+  it("sets names only where needed in the program it runs", () => {
+    const bundle = readFileSync(`${child}.bundle`, "utf8");
+    // Once for each program, and only for Zod's own functions, which got names nothing else has.
+    expect(bundle.match(/"name"\)\?\.value===[\w$]+\|\|[\w$]+==="\$zod_unread_runChecks"/g)).toHaveLength(2);
+    expect(bundle).toMatch(/,"\$zod_unread_runChecks"\)/);
+  });
+
+  it("leaves a run with every first-party add-on room for its model", () => {
+    const source = 'import { defineScript } from "@permitzip/bim-script";\nexport default defineScript({ kind: "report", reads: {}, parameters: {}, run(ctx) { ctx.report("n", { n: 1 }); } });';
+    const addOns = FIRST_PARTY_ADDONS.map(({ manifest: { id, version } }) => ({ id, version }));
+    // As long as a whole building's request. One character outside Latin-1 makes V8 keep two bytes for each.
+    const request = JSON.stringify({ source: `${source} // ″`, scriptHash: "sha256:headroom", values: {}, slice: { ...EMPTY, addOns } }) + " ".repeat(15 * 1024 * 1024);
+    const { script, stdout } = measured(child, request);
+    expect(stdout).toContain('"ok":true');
+    expect(script.heapMb).toBeGreaterThan(0);
+    expect(script.heapMb).toBeLessThan(MOST_USED_BEFORE_SCRIPT_MB);
   }, 60_000);
 
   it("hits cap_output rather than cap_memory under a 128 MB cap", async () => {
