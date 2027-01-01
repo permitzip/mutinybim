@@ -1,3 +1,4 @@
+import { walkDeck, type WalkDeck, type WalkDeckOptions } from "@permitzip/bim-kernel";
 import { bomWorkbookOptionsProblem } from "@permitzip/bim-kernel/formats";
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
@@ -5042,6 +5043,12 @@ export interface RetargetedTagReport {
 }
 
 export const documents = {
+  /** One Walk presentation slide, from this working revision. */
+  walkDeck(ctx: ScriptContext, options: WalkDeckOptions = {}): WalkDeck {
+    assertKnownOptions(options, knownOptionKeys<WalkDeckOptions>({ ids: true, section: true, discipline: true, index: true, search: true }), "documents.walkDeck");
+    if (options.index !== undefined && (!Number.isSafeInteger(options.index) || options.index < 0)) throw new ScriptRunError("Choose a slide index of zero or more.");
+    return onCompleteWorking(ctx, "documents.walkDeck", model => walkDeck(model, options));
+  },
   /** The Files page's next issue per sheet. Null when the host does not supply issued sets. */
   issuedAgain(ctx: ScriptContext): readonly IssuedAgainRow[] | null {
     const slice = sliceOf(ctx);

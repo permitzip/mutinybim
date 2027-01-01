@@ -2188,6 +2188,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design options", "compare options", "energy vs cost", "first cost", "triple glazing", "scenario overlay", "not compared", "live sheet"],
   },
   {
+    name: "walk-deck",
+    title: "Walk presentation deck",
+    builds: "Record public design intent in Storybook and read the slide in Walk.",
+    topics: ["walk deck", "meeting slides", "walkthrough presentation"],
+  },
+  {
     name: "design-value-report",
     title: "Design value report",
     builds: "One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, \"not compared\" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.",

@@ -33450,6 +33450,32 @@ export interface DesignValueDecisionInput {
   readonly from: "model" | ScenarioOverlay;
   readonly to: "model" | ScenarioOverlay;
 }
+export interface WalkDeckOptions {
+  /** A captured view or selection. An empty selection must stay empty. */
+  readonly ids?: readonly string[];
+  readonly discipline?: string;
+  readonly search?: string;
+  readonly section?: "decisions" | "parts" | "reports";
+  readonly index?: number;
+}
+export interface WalkSlide {
+  readonly id: string;
+  readonly title: string;
+  readonly section: "decisions" | "parts" | "reports";
+  readonly discipline: string;
+  readonly source: string;
+  readonly subjectId?: string;
+  readonly text: string;
+  readonly incomplete: boolean;
+}
+export interface WalkDeck {
+  readonly revision: number;
+  readonly disciplines: readonly string[];
+  readonly total: number;
+  readonly index: number;
+  readonly slide: WalkSlide | null;
+}
+
 export interface DesignValueSpec {
   /** One to four decisions. */
   readonly decisions: readonly DesignValueDecisionInput[];

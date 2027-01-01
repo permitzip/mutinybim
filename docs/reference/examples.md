@@ -43154,6 +43154,33 @@ export default defineScript({
 });
 ```
 
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
+  },
+});
+```
+
 ## Design value report
 
 One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, "not compared" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.
