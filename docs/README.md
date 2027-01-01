@@ -37,6 +37,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: concealed spaces and the space under a stair](structural-decisions/concealed-spaces.md)
 - [Cold-formed steel framing coverage](STEEL-FRAMING-COVERAGE.md): what is
   checked, to which edition, and what is refused
+- [Decisions: live load on some spans, in the gravity path](structural-decisions/gravity-pattern-loads.md)
 - [Decisions: residential foundation layout](structural-decisions/foundation-layout.md)
 - [Decisions: frost depth, slopes and sill anchorage](structural-decisions/frost-and-anchorage.md)
 - [Decisions: roof uplift and overturning](structural-decisions/roof-uplift.md)

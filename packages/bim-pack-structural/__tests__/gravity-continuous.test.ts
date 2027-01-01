@@ -4,7 +4,7 @@
  * The gravity path's continuous members, stud packs and lifting wind, and a truss's stated reactions: small cases
  * worked by hand, apart from the engine.
  */
-import { loadCombinations, NO_FORCE, solveTransfer, type BelowResolver, type CaseForces, type RoofTrussFit, type SpanNode, type Target, type TransferNode, type WallNode, type WallPack } from "../src";
+import { loadCombinations, NO_FORCE, patternedSupports, solveTransfer, type BelowResolver, type CaseForces, type RoofTrussFit, type SpanNode, type Target, type TransferNode, type WallNode, type WallPack } from "../src";
 import { trussNodeOf } from "../src/gravity-transfer/truss-reactions";
 import type { WoodTrussData } from "../src/wood-truss";
 
@@ -54,6 +54,53 @@ describe("a member over three supports", () => {
     expect(at(r, "F3")).toBeCloseTo(-62.5, 3);
     expect(at(r, "F1")).toBeCloseTo(437.5, 3);
     expect(r.findings.map((f) => f.code)).toContain("end-lifts");
+  });
+});
+
+describe("live load left off a span", () => {
+  const fixed = { foundations: new Map(["F1", "F2", "F3"].map((f) => [f, f])), handoffs: new Map<string, string>() };
+  const below: BelowResolver = (n) => [{ target: foundation(n.id), share: 1, via: "bearing" }];
+  /** The member of `continuous`, each pound per foot given by case. */
+  const loaded = (member: SpanNode, plf: Partial<Record<keyof CaseForces, number>>): SpanNode => {
+    const load = (ft: number): CaseForces => ({ ...NO_FORCE, ...Object.fromEntries(Object.entries(plf).map(([c, w]) => [c, w * ft * LB])) });
+    const pieces = (member.ownPieces ?? []).map((p) => ({ ...p, load: load((p.to - p.from) / FT) }));
+    return { ...member, ownLoad: load(pieces.reduce((s, p) => s + (p.to - p.from) / FT, 0)), ownPieces: pieces, continuous: { between: member.continuous?.between ?? [], pieces } };
+  };
+  const both = (nodes: TransferNode[]) => [solveTransfer({ nodes, below, ...fixed }, fmt), solveTransfer({ nodes, below, ...fixed }, fmt, true)] as const;
+  const of = (r: ReturnType<typeof solve>, id: string, c: keyof CaseForces) => lb(r.foundations.find((f) => f.id === id)?.load[c] ?? 0);
+
+  it("leaves it off the span that lifts an end, half the snow, and never the dead load", () => {
+    // Two 10 ft spans at 100 plf. One loaded span gives 437.5, 625 and -62.5 lb; both give 375, 1250 and 375.
+    const [full, most] = both([loaded(continuous(20, 10, [{ from: 0, to: 20, lbs: 1 }]), { dead: 100, floor_live: 100, snow: 100 })]);
+    for (const c of ["dead", "floor_live", "snow"] as const) expect([of(full, "F1", c), of(full, "F2", c), of(full, "F3", c)].map((x) => Math.round(x * 100) / 100)).toEqual([375, 1250, 375]);
+    expect([of(most, "F1", "floor_live"), of(most, "F2", "floor_live"), of(most, "F3", "floor_live")].map((x) => Math.round(x * 100) / 100)).toEqual([437.5, 1250, 437.5]);
+    expect(of(most, "F1", "snow")).toBeCloseTo(437.5 - 62.5 / 2, 3);
+    expect(of(most, "F1", "dead")).toBeCloseTo(375, 3);
+    expect(patternedSupports(full, most).map((p) => [p.kind, p.id])).toEqual([["foundation", "F1"], ["foundation", "F3"]]);
+    expect(patternedSupports(full, full)).toEqual([]);
+  });
+
+  it("leaves it off an overhang: the back support gets the simple span's half", () => {
+    // 12 ft and a 4 ft overhang at 160/3 plf: 284.4 lb at the back with the overhang loaded, 320 lb without. The other support wants both.
+    const j = continuous(12, 6, [{ from: 0, to: 16, lbs: 1 }]);
+    const [full, most] = both([loaded({ ...j, overhang: [0, 4 * FT], continuous: { between: [], pieces: [] } }, { floor_live: 160 / 3 })]);
+    expect([of(full, "F1", "floor_live"), of(most, "F1", "floor_live")].map((x) => Math.round(x * 10) / 10)).toEqual([284.4, 320]);
+    expect(of(most, "F3", "floor_live")).toBeCloseTo(of(full, "F3", "floor_live"), 3);
+  });
+
+  it("carries the heavier load on down, and never counts a lift from above as relief", () => {
+    // The joist's back end stands on a girder 3 ft along its 10 ft, which ends on F1 and F3.
+    const j = { ...continuous(12, 6, [{ from: 0, to: 16, lbs: 1 }]), supports: [node("G"), foundation("F2")] as const, overhang: [0, 4 * FT] as const };
+    const g: SpanNode = { kind: "span", id: "G", label: "G", setId: "s", role: "girder", a: pt(0, -3), b: pt(0, 7), baseZ: 2700, topZ: 3000, supports: [foundation("F1"), foundation("F3")], vias: ["bearing", "bearing"], ownLoad: NO_FORCE, ownAt: 5 * FT, loadIds: [], concentrated: true };
+    const [full, most] = both([loaded({ ...j, continuous: { between: [], pieces: [] } }, { floor_live: 160 / 3 }), g]);
+    expect(of(full, "F1", "floor_live")).toBeCloseTo(284.444 * 0.7, 1);
+    expect(of(most, "F1", "floor_live")).toBeCloseTo(320 * 0.7, 1);
+  });
+
+  it("says an end lifts when the next span alone is loaded", () => {
+    // 10 plf dead on two 10 ft spans: 37.5 lb at each end. 100 plf live on the far span alone: 62.5 lb up. With both spans loaded nothing lifts.
+    const r = solve([loaded(continuous(20, 10, [{ from: 0, to: 20, lbs: 1 }]), { dead: 10, floor_live: 100 })]);
+    expect(r.findings.filter((f) => f.code === "end-lifts").map((f) => f.message)).toEqual([expect.stringMatching(/^J lifts off F1 when live load is on another span only \(25 lb net/), expect.stringMatching(/^J lifts off F3/)]);
   });
 });
 

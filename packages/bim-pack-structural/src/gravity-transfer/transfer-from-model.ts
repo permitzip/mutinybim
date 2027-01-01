@@ -12,9 +12,10 @@ import { framedSurfaceOf } from "../wood-roof/framed-surface";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
 import { isRoofFraming, readRoofSettings } from "../wood-roof/roof-framing-settings";
 import {
-  addForces, byCase, NO_FORCE, scaleForces, solveTransfer, TRANSFER_CASES,
+  addForces, byCase, NO_FORCE, scaleForces, solveTransfer, takesPatterns, TRANSFER_CASES,
   type AddedLoad, type AppliedLoad, type BelowResolver, type CaseForces, type PostNode, type SpanNode, type Target, type TrussNode, type TransferCase, type TransferEdge, type TransferNode, type TransferResult, type TransferVia, type WallNode,
 } from "./transfer-engine";
+import { patternedSupports } from "./transfer-patterns";
 import { framingSetsByWall } from "../wall-material";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { trussCasesDiffer, trussNodeOf } from "./truss-reactions";
@@ -126,6 +127,8 @@ export interface GravityTransferRead {
   readonly loads: readonly TransferLoad[];
   readonly framing: readonly { readonly id: string; readonly kind: "floor" | "roof"; readonly levelId: string | null; readonly members: number; readonly carried: boolean }[];
   readonly result: TransferResult;
+  /** The same path with live load left off wherever that makes a support's load heavier, for sizing what is pushed. It doesn't balance. The same object as `result` where no member is continuous or cantilevered. */
+  readonly heaviest: TransferResult;
   /** The spanning members and posts the path was worked out from, for what connects to their ends. */
   readonly nodes: readonly (SpanNode | PostNode)[];
   readonly edges: readonly VerifiedEdge[];
@@ -1088,7 +1091,9 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   });
 
   const nodes: TransferNode[] = [...spans, ...posts, ...trusses];
-  const result = solveTransfer({ nodes, added, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id) => wallNode(id) }, { force, length: len });
+  const graph = { nodes, added, foundations: foundationLabels, handoffs: handoffLabels, below, wall: (id: string) => wallNode(id) };
+  const result = solveTransfer(graph, { force, length: len });
+  const heaviest = takesPatterns(nodes) ? solveTransfer(graph, { force, length: len }, true) : result;
 
   // Reuse geometry, never the original gravity forces, for an independent load case.
   // Supplier reactions arrive through the stated bearings below exactly once.
@@ -1132,10 +1137,12 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
   if (state === "current") for (const v of settings.verified) if (v !== "*" && !result.edges.some((e) => e.to === v)) findings.push({ code: "verified-not-on-path", severity: "warning", ids: [el.id, v], message: `The review verifies the bearing on ${v}, which the path no longer reaches. Review the path again.` });
 
   for (const f of result.findings) findings.push({ code: f.code, severity: f.severity, message: f.message, ids: [el.id, ...f.ids], ...(f.at ? { at: f.at } : {}), ...(f.z !== undefined ? { z: f.z } : {}) });
+  const patterned = patternedSupports(result, heaviest);
+  if (patterned.length) findings.push({ code: "pattern-load", severity: "info", ids: [el.id], message: `${patterned.length} support${patterned.length === 1 ? " carries" : "s carry"} more with live load left off another span of the members on ${patterned.length === 1 ? "it" : "them"} than with every span loaded: ${patterned.slice(0, 4).map((p) => p.label).join(", ")}${patterned.length > 4 ? ` and ${patterned.length - 4} more` : ""}. Members, connectors and footings designed from this path use the heavier load.` });
   const rank = (s: TransferReaderFinding["severity"]) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
   findings.sort((a, b) => rank(a.severity) - rank(b.severity));
   return {
-    id: el.id, settings, loads, framing, result, nodes: [...spans, ...posts], path, edges, findings,
+    id: el.id, settings, loads, framing, result, heaviest, nodes: [...spans, ...posts], path, edges, findings,
     signatures: { geometry, loads: loadSig, supports: supportSig },
     review: { state, changed, by: rv?.by ?? null, date: rv?.date ?? null, source: rv?.source ?? null },
     complete: !findings.some((f) => f.severity === "error" || f.code === "framing-incomplete"),

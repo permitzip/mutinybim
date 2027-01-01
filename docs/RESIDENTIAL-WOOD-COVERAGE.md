@@ -12,6 +12,7 @@ recorded.
 
 | Capability | What there is, and its tests | Status | Limits | Decision and why |
 | --- | --- | --- | --- | --- |
+| Live load on some spans, in the gravity path | `gravity-transfer/transfer-patterns.ts`; `gravity-continuous`, `gravity-cantilever` | Complete | Each support takes the heaviest it can get. Beams take every load landing on them at its heaviest together | [Decisions](structural-decisions/gravity-pattern-loads.md). Wind and earthquake cases have no patterns |
 | Concentrated loads on walls | `gravity-transfer/`, stud packs in `wood-framing/`; `gravity-transfer-model`, `gravity-path-members` | Complete | Plies share a centred load. A load off the pack's centre is a warning, and the engineer states the eccentricity | The path proposes a pack and never assumes one stud carries the load |
 | Studs, posts and packs with bending | `struct.wood_beam_column`; `wood-beam-column` | Complete | Rectangular sections | One calc for studs, jacks and packs, so they can't disagree |
 | Truss reactions | `truss-reactions.ts`; `gravity-path-members`, `showcase-load-path-s624` | Complete | Horizontal reactions stop at the bearing, with a finding | Entered as the supplier states them, by case. None is worked out |
