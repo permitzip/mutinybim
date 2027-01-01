@@ -325,6 +325,34 @@ describe("sheetProof", () => {
     expect(leaks(["A | B | C | D | E", `9ft2" | 1 | 2 | 3 | 4`], 40, 3).found).toEqual(["sq ft | generated | 9ft2", `inches | generated | 9ft2"`]);
   });
 
+  it("distinguishes a length from a trade size in the same cell at either width", () => {
+    const metric = run(sheetWithPlan(), { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const check = (value: string, maxWidthMm: number, neighbor = "X", x = 40) => {
+      const block = { template: `A | B\n${value} | ${neighbor}`, graphics: { maxWidthMm, textSizeMm: 6 } };
+      const m = run(metric, { type: "add_field_block", sheetId: "s-1", itemId: "pipe", at: { x, y: 30 }, block });
+      const scene = buildSheetSceneFor(m, "s-1", { projectName: "Proof" });
+      const words = scene.primitives.flatMap((p) => p.kind === "text" && p.noteId === "pipe" ? [p.text] : []);
+      const hits = kinds(m, "unit_leak").filter((f) => f.message.includes("prints inches"));
+      return { words, width: scene.itemBounds?.["pipe"]?.w, sources: hits.map((f) => f.source) };
+    };
+    // Making MAXIMUM fit moves PVC to the next line, without changing the size it names.
+    const wrapped = check('4" PVC', 76, "MAXIMUM");
+    expect(wrapped.words).toEqual(expect.arrayContaining(['4"', "PVC", "MAXIMUM"]));
+    expect(wrapped.sources).toEqual(["nominal"]);
+    expect(check('4" PVC', 250).sources).toEqual(["nominal"]);
+    // The plan limits the table on its left. Beyond the plan's right edge the full 250 mm fits.
+    const split = check('16" off 4" COPPER', 250);
+    expect(split.width).toBeLessThan(250);
+    expect(split.words).toEqual(["A", "B", '16" off 4"', "COPPER", "X"]);
+    expect(split.sources).toEqual(["typed"]);
+    for (const value of ['16" off 4" COPPER', '4" COPPER off 16"']) {
+      const mixed = check(value, 250, "X", 460);
+      expect(mixed.width).toBe(250);
+      expect(mixed.words).toEqual(["A", "B", value, "X"]);
+      expect(mixed.sources).toEqual(["typed"]);
+    }
+  });
+
   it("on a metric model, reads the words inside notes: feet and inches a person typed into a sheet note or a view note are typed leaks, never generated ones", () => {
     let m = sheetWithPlan();
     m = run(m, { type: "add_drawing_item", itemId: "note-sheet", ownerId: "s-1", shape: "text", points: [{ x: 60, y: 60 }], text: "Length 10 ft", textSize: 2.5 });

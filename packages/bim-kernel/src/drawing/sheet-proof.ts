@@ -421,10 +421,15 @@ function cellLeaks({ text, lines }: TableCell): Array<ImperialLeak | undefined> 
       spans[line]?.here.push(unit);
     }
   }
+  // Start at this measurement's last digit, where IMPERIAL matched it.
+  // Its material may wrap onto the next line. A later trade size in the
+  // same cell must not turn an earlier length into a name.
+  const sizeAt = new RegExp(NOMINAL.source, "iy");
+  const nominal = (u: ImperialUnit) => {
+    sizeAt.lastIndex = u.start;
+    return u.family === "inches" && sizeAt.test(whole);
+  };
   return spans.map(({ start, end, here }) => {
-    // `4" PVC` names a size in inches, never in feet.
-    const named = isNominalSize(whole.slice(start, end));
-    const nominal = (u: ImperialUnit) => named && u.family === "inches";
     const first = here.find((u) => !nominal(u)) ?? here[0];
     // A tight table can split `10` itself, so start at the whole word.
     return first && { family: first.family, nominal: nominal(first), text: whole.slice(whole.lastIndexOf(" ", start - 1) + 1, Math.max(end, ...here.map((u) => u.end))) };
