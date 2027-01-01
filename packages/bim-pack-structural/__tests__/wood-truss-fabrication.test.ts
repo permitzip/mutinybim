@@ -120,4 +120,35 @@ describe("wood truss fabrication handoff", () => {
     const files = woodTrussFabricationCsv({ ...changed, verification: { ...s.verification!, basis_digest: digest } });
     expect(files).toHaveProperty("drawingSvg", expect.stringContaining("&lt;truss &amp; test&gt;"));
   });
+  it("sends the bracing the lumber check counts on out with the cuts, where it goes and what it takes", () => {
+    const again = (patch: Record<string, unknown>) => {
+      const s = sample(), changed = { ...s, analysis: { ...(s.analysis as Record<string, unknown>), ...patch } };
+      const digest = runWoodTrussFabrication({ ...changed, verification: undefined }).detail?.basisDigest;
+      return { ...changed, verification: { ...s.verification!, basis_digest: digest } };
+    };
+    // W1 and W3 are 80.5 in. long and W2 is 72, stated as held every 41 in.: one row each, halfway.
+    const { bracing } = runWoodTrussFabrication(sample()).detail!;
+    expect(bracing.map((b) => [b.member, b.rows, b.atMostIn, b.forceLb])).toEqual([["W1", 1, 41, null], ["W2", 1, 41, null], ["W3", 1, 41, null]]);
+    expect(bracing.map((b) => b.atIn)).toEqual([72 * 72 + 36 * 36, 72 * 72, 72 * 72 + 36 * 36].map((l2) => [expect.closeTo(Math.sqrt(l2) / 2, 5)]));
+    const plain = woodTrussFabricationCsv(sample());
+    expect(plain).toHaveProperty("bracing", expect.stringMatching(/^Member,.*\nW1,\w,\w,1,41,40\.249\d*,\d+,not stated\nW2,/));
+    const stated = again({ lateral_brace: { percent: 2, source: "SAMPLE" } });
+    const force = Math.round(0.02 * bracing[0]!.compressionLb);
+    expect(woodTrussFabricationCsv(stated)).toHaveProperty("bracing", expect.stringContaining(`,${force}\n`));
+    // Three marks on the drawing, and what says which truss and which input it is.
+    expect(plain).toHaveProperty("drawingSvg", expect.stringMatching(/revision SAMPLE A\. Input digest [0-9a-f]{16}/));
+    expect(((plain as { drawingSvg: string }).drawingSvg.match(/#a3341f/g) ?? []).length).toBe(3);
+  });
+  it("asks for a splice where a cut is longer than any stick, and the record has to cover the stock", () => {
+    const s = sample(), chord = runWoodTrussFabrication(s).detail!.cuts.find((c) => c.member === "BC")!;
+    const digest = (longest_in: number) => {
+      const stock = { longest_in, source: "SAMPLE yard list" };
+      return { ...s, stock, verification: { ...s.verification!, basis_digest: runWoodTrussFabrication({ ...s, stock, verification: undefined }).detail?.basisDigest } };
+    };
+    expect(status(digest(chord.stockLengthIn))).toBe("passes");
+    expect(errors(digest(chord.stockLengthIn - 1))).toMatch(/BC needs a 288 in\. stick, and the longest there is 287 in\. \(SAMPLE yard list\)/);
+    expect(woodTrussFabricationCsv(digest(chord.stockLengthIn - 1))).toHaveProperty("refused");
+    // Stated after the external record was made: that record is for another input.
+    expect(errors({ ...s, stock: { longest_in: 400, source: "SAMPLE" } })).toMatch(/does not match/);
+  });
 });
