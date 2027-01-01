@@ -1,13 +1,12 @@
 import * as THREE from "three";
-import type { PartTypeDefinition } from "@permitzip/bim-kernel";
 import { WALK_VIEW_KEY } from "@permitzip/bim-kernel/walk-keys";
 import type { WalkInteraction } from "@permitzip/bim-sync";
 import { POINT_REACH_M, type GameWalkController } from "./game-walk";
 import type { WalkAvatars } from "./walk-avatars";
 import { walkerAccent } from "./walk-colors";
+import { Dressing } from "./walk-dress";
 import { Reach, type Figure } from "./walk-figure";
 import { isTyping } from "./walk-keys";
-import { PersonFigure } from "./walk-person";
 
 /** Behind the eyes and above them, metres, for a standing adult. */
 const BACK_M = 3.9;
@@ -40,7 +39,6 @@ const MAX_LEAN = 0.16;
 const STANDING_MPS = 0.35;
 /** Further than this in one frame is a jump to somewhere else, not a walk. */
 const ELSEWHERE_M = 4;
-const DRESS_AGAIN_SECONDS = 0.25;
 /** The frame rests this long after the view and the body last moved, when their arms and legs have settled too. */
 const SETTLE_SECONDS = 1;
 const SHADOW_M = 0.42;
@@ -103,12 +101,8 @@ export class WalkBehind {
   private mine = false;
   private walking = false;
   private self: WalkSelf = { id: "you", name: "" };
-  private figure: Figure | null = null;
-  private wears: PartTypeDefinition | null = null;
-  /** Gives up what they wear. It is kept for the whole walk, so they are themselves at once each time the view goes behind them. */
-  private release: (() => void) | null = null;
-  /** Seconds until what they wear, still loading, is tried again. */
-  private again = Infinity;
+  /** What they are seen as. It is kept made for the whole walk, so they are themselves at once each time the view goes behind them. */
+  private body: Dressing | null = null;
   private readonly root = new THREE.Group();
   private readonly blob = shadow();
   private readonly listeners = new Set<(on: boolean) => void>();
@@ -175,7 +169,8 @@ export class WalkBehind {
     this.walking = false;
     if (typeof window !== "undefined") window.removeEventListener("keydown", this.key);
     this.undress();
-    this.keep(null);
+    this.body?.dispose();
+    this.body = null;
     this.show(this.mine);
   }
 
@@ -228,6 +223,8 @@ export class WalkBehind {
     if (self.id === this.self.id && self.name === this.self.name) return;
     this.self = self;
     this.undress();
+    this.body?.dispose();
+    this.body = null;
   }
 
   /** The view is behind the walker now, so nothing is drawn as if from their eyes. */
@@ -235,38 +232,21 @@ export class WalkBehind {
     return this.root.visible;
   }
 
-  /** Keep this type made, in place of the one before. */
-  private keep(wears: PartTypeDefinition | null): void {
-    if (wears === this.wears) return;
-    const claim = wears && this.avatars.wardrobe.claim(wears);
-    this.release?.();
-    this.release = claim;
-    this.wears = wears;
-  }
-
   private undress(): void {
-    this.figure?.dispose();
-    this.figure = null;
+    this.body?.undress();
     this.root.visible = this.blob.visible = false;
     this.tellAim(MIDDLE);
   }
 
-  private dress(seconds: number): Figure {
-    const { wardrobe } = this.avatars;
-    const wears = wardrobe.wearable(this.avatars.worn());
-    this.again -= seconds;
-    if (this.figure && wears === this.wears && this.again > 0) return this.figure;
-    this.keep(wears);
-    const worn = wears && wardrobe.figure(wears);
-    this.again = wears && !worn ? DRESS_AGAIN_SECONDS : Infinity;
-    // Until what they put on is made they stay as they were, so they change once.
-    if (this.figure && wears && !worn) return this.figure;
-    const next = worn ?? new PersonFigure({ name: this.self.name, color: walkerAccent(this.self.id) });
-    this.figure?.dispose();
-    this.still = 0;
-    this.switched = true;
-    this.root.add(next.root);
-    return (this.figure = next);
+  /** Null while they are nobody yet. */
+  private dress(seconds: number): Figure | null {
+    const body = (this.body ??= new Dressing({ ...this.self, color: walkerAccent(this.self.id) }, this.avatars.wardrobe));
+    if (body.step(seconds, this.avatars.worn())) {
+      this.still = 0;
+      this.switched = true;
+      if (body.figure) this.root.add(body.figure.root);
+    }
+    return body.figure;
   }
 
   /** One frame, after the walk's own. `camera` is the walker's eyes. True when the picture changed. */
@@ -372,7 +352,8 @@ export class WalkBehind {
     this.root.rotation.set(0, this.yaw, this.lean);
     // Looking back over their shoulder they look level.
     const pitch = pose.pitch * Math.max(0, Math.cos(angle(this.yaw, pose.yaw)));
-    this.dress(seconds).step({ seconds, movedM: riding ? 0 : movedM, pitch, eyeHeightM: pose.eyeHeight, crouched: pose.stance === "crouch", airborne: pose.stance === "air", seated: riding?.standing === false, reach });
+    // All of them turns to where they go already.
+    this.dress(seconds)?.step({ seconds, faces: true, movedM: riding ? 0 : movedM, headed: movedM > 0 ? angle(this.yaw, Math.atan2(-dx, -dz)) : undefined, pitch, eyeHeightM: pose.eyeHeight, crouched: pose.stance === "crouch", airborne: pose.stance === "air", seated: riding?.standing === false, reach });
   }
 
   private shade(walker: GameWalkController, pose: NonNullable<ReturnType<GameWalkController["pose"]>>, riding: Riding | null, size: number, seen: boolean): void {

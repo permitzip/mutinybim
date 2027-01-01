@@ -52,6 +52,15 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   (`struct.simple_beam`: reactions, largest moment, utilisation and, given
   E and I or E with a verified catalogue `Ix`, the largest elastic deflection
   and where it is).
+- **Composite steel beam with headed stud anchors** (`struct.composite_steel_beam`):
+  AISC 360-22 Chapter I LRFD composite W-shape beam check (effective slab width
+  §I3.1a, concrete modulus `E_c = w_c^1.5·√f'c` §I2.1a, steel headed stud anchor
+  strength `Q_n` with `R_g`/`R_p` §I8.2a Eq. I8-1, exact 3-regime plastic neutral
+  axis solver for full/partial composite flexure §I3.2a with `phi_b = 0.90`,
+  bare-steel construction check §F2.1, web shear §I4/§G2.1, and transformed
+  `I_tr` / effective `I_eff` / lower-bound `I_LB` serviceability deflections per
+  Commentary §I3.2). Ships with four hand-worked reference cases and a live
+  calculation sheet block (`CALC_SHEET_POINT`).
 - **Seismic base shear** (`struct.asce7_seismic_base_shear`): the ASCE 7-22
   §12.8 equivalent lateral force base shear, run with `ctx.calc` and needing
   no model, and as a live block on a sheet (Showcase S-701). Site values and
@@ -91,6 +100,30 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   `allowable_drift_ratio` or per-story $P_x/V_x$ returns `null` /
   `"not_checked"` with explicit "Not checked" warnings. Four hand-worked
   reference cases ship with it.
+- **Steel tension brace & gusset plate** (`struct.steel_tension_gusset`):
+  AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design check for
+  bolted or welded concentric steel tension braces and gusset plates. Evaluates
+  optional §D1 slenderness ($L/r \le 300$), brace tensile yielding (§D2(a)),
+  brace tensile rupture with shear lag $U$ and §B4.3b net area (§D2(b),
+  Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6,
+  §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore
+  section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton
+  gusset compression buckling (§J4.4, §E3) when reversible compression demand
+  `pu_comp_kip > 0` is given. Runs standalone via `ctx.calc` /
+  `structural.steelTensionGussetCheck` and as a live calculation sheet block
+  (`CALC_SHEET_POINT` / `structural.steelTensionGussetBlock`). Four hand-worked
+- **Concrete anchor bolt tension, shear & interaction**
+  (`struct.anchor_bolt_aci318`): ACI 318-19 Chapter 17 cast-in-place headed
+  anchor bolt / rod group design check — steel tension (§17.6.1), concrete
+  tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section $h'_{ef}$ and
+  §17.6.2.2.3 deep-embedment $N_b$), concrete pullout (§17.6.3), side-face
+  blowout (§17.6.4), steel shear (§17.7.1 with grout pad 0.80 option), concrete
+  shear breakout (§17.7.2), concrete pryout (§17.7.3), seismic 0.75 concrete
+  capacity factor (§17.10.5.4), and combined tension-shear interaction (§17.8
+  trilinear + 5/3 power-law). Runs standalone with `ctx.calc` /
+  `structural.aciAnchorBoltCheck` and as a live calculation sheet block
+  (`CALC_SHEET_POINT` / `structural.aciAnchorBoltBlock`). Four hand-worked
+  reference cases ship with it.
 - **Wind MWFRS directional pressures** (`struct.asce7_wind_mwfrs_directional`):
   ASCE 7-22 Ch. 26 & Ch. 27 directional procedure velocity pressures `qz` / `qh`
   (Eq. 26.10-1) and net design wind pressures `p = Kd·[q·G·Cp - qh·(±GCpi)]`
@@ -99,6 +132,17 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   live block (Showcase S-702). Every wind speed and code coefficient goes in
   with its source (`{ value, source }`). Omitting `ke` uses conservative
   `Ke = 1.0` (§26.9) with a "Not checked" warning.
+- **Wind vertical distribution to diaphragms** (`struct.wind_vertical`):
+  ASCE 7-22 Ch. 27 MWFRS directional procedure vertical distribution of wind
+  pressures to horizontal diaphragms (`Kz(z)` per Table 26.10-1 Note 1,
+  `qz`/`qh` Eq. 26.10-1, `p_net = Kd·G·(qz·Cp_w - qh·Cp_l)` Eq. 27.3-1,
+  optional roof parapet `p_p = Kd·qp·GCpn` §27.3.4 Eq. 27.3-4 with moment arm
+  `h_roof + h_p / 2`, per-diaphragm tributary line load `w_i` and force `F_i`,
+  cumulative story shear `V_i`, overturning moment `M_i`, base totals `V_base`
+  and `M_base`, and ASCE 7-22 §27.1.5 16 psf minimum wall-load check). Exposed
+  via `ctx.calc`, `structural.windVertical`, `structural.windVerticalBlock`,
+  and as a live calculation sheet block (`CALC_SHEET_POINT`). Four hand-worked
+  reference cases ship with it.
 - **Diaphragm unit shear and chord force** (`struct.diaphragm_shear`):
   simple-span flexible diaphragm statics between wall lines (`R = w·L/2`,
   `v = R/B`, `M = w·L²/8`, `T = C = M/B`, `L/B`), taking either `w_plf` or
@@ -112,6 +156,20 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   segments. When dead load is given, `dead_load_factor` must be supplied with
   its source; omitted dead loads or capacities produce `null` with a "Not
   checked" warning. Shown live on Showcase S-703.
+- **Wood structural panel shear wall design** (`struct.wood_shear_wall`):
+  ANSI/AWC SDPWS-2021 Chapter 4 shear wall design using sourced Table 4.3A
+  nominal unit shear `v_n` and apparent shear stiffness `G_a`, §4.1.4 ASD
+  (wind `/ 2.0`, seismic `/ 2.8`) and LRFD (wind `× 0.80`, seismic `× 0.50`)
+  conversion, framing specific gravity factor `C_G = min(1, 1 - (0.50 - G))`,
+  double-sided sheathing (§4.3.5.4.1), unblocked factor `C_ub` (Table 4.3.5.3),
+  Table 4.3.3 fail-closed aspect ratio limits (`3.5:1` blocked, `2.0:1`
+  unblocked), §4.3.3.2 (`1.25 - 0.125 h/b`) and §4.3.5.5.1 Exception 1 (`2b/h`)
+  aspect ratio reductions, overturning/hold-down tension, compression chord,
+  sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection
+  (`8vh³/(EAb) + vh/(1000Ga) + hΔa/b`). Runs standalone via `ctx.calc` /
+  `structural.woodShearWallCheck` and as a live calculation sheet block
+  (`CALC_SHEET_POINT` / `structural.woodShearWallBlock`). Five hand-worked
+  reference cases ship with it.
 - **Geotechnical bearing capacity and settlement** (`struct.geo_bearing_capacity_general`,
   `struct.geo_consolidation_settlement`, `struct.geo_immediate_settlement`):
   standalone shallow-foundation calcs run with `ctx.calc` (no model needed) and
@@ -130,6 +188,19 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   and safety factor is given as `{ value, source }`: none are built in, and
   omitted optional checks return `null` with a "Not checked" warning. Three
   hand-worked reference cases ship with each calc.
+- **Cantilever concrete retaining wall stability & design**
+  (`struct.retaining_wall_cantilever`): per 1 ft strip of a uniform or tapered
+  cantilever reinforced concrete retaining wall under dry cohesionless backfill.
+  Computes exact Rankine active earth pressure $K_a$ (level or sloped backfill
+  $0^\circ \le \beta < \phi$, or caller-supplied `{ value, source }` $K_a$ or
+  equivalent fluid pressure), service external stability per IBC §1807.2.3
+  (overturning with live surcharge excluded conservatively, sliding with
+  explicit opt-in passive resistance, middle-third eccentricity, trapezoidal or
+  cracked-base triangular soil bearing), and ACI 318-19 / ASCE 7-22 LRFD flexure
+  (strain-based $\phi$ per Table 21.2.2) and one-way shear (size-effect
+  $\lambda_s$ per §22.5.5.1.3) for stem base, heel slab and toe slab. Runs
+  standalone with `ctx.calc` and as a live calculation sheet block
+  (`CALC_SHEET_POINT`), with four hand-worked reference cases.
 - **Modeled shear wall check** (`struct.shear_wall_from_model`): segmented
   shear wall check fed directly from modeled `wall` elements and their hosted
   `opening` elements (selected by `wall_ids`, or by `level` + `axis` +
@@ -150,6 +221,18 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   the credit exceeds the ordinary wind stability screen. The chord arm equals
   pier length less twice `hold_down_offset_in`. Five hand-worked reference
   cases include a simultaneous gravity and uplift example.
+- **Steel beam-to-column moment connection** (`struct.steel_moment_connection`):
+  AISC 360-22 Chapter J10 (LRFD) welded-flange rolled W-shape beam-to-column
+  moment connection check, run with `ctx.calc` (no model needed) and as a live
+  calculation sheet block (`CALC_SHEET_POINT`). Evaluates flange local bending
+  (§J10.1, Eq. J10-1), web local yielding (§J10.2, Eq. J10-2/J10-3), web local
+  crippling (§J10.3, Eq. J10-4/J10-5a/J10-5b), two-sided opposing web
+  compression buckling (§J10.5, Eq. J10-8), and web panel-zone shear (§J10.6,
+  Eq. J10-9..J10-12 elastic/inelastic with column axial-load reduction
+  `Pr/Pc`), plus transverse continuity plate and web doubler plate sizing and
+  verification (§J10.8 / Table B4.1a), distance-to-member-end reductions, and
+  optional beam plastic-moment demand (`use_beam_plastic_moment` with optional
+  `ry`). Four hand-worked reference cases ship pinned to `1.0.0`.
 - **A standalone W-beam strength calc** (`struct.w_beam_strength`): explicit
   LRFD or ASD moment and shear demands, material properties, restraint inputs
   and a property-verified section catalogue are required. It applies AISC

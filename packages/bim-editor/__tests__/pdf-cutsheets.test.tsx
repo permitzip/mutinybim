@@ -8,9 +8,11 @@ import {
   type Command, type ModelState, type PdfMarkupSpec, type Revision,
 } from '@permitzip/bim-kernel'
 import type { PdfTabMemory } from '../src/editor/questions/CutsheetPage'
+import { listenForChords } from '../src/editor/input/shortcut-chords'
 import { ModelStore } from '../src/editor/model-store'
 import { PdfCutsheets, PdfFileReview } from '../src/editor/questions/PdfCutsheets'
 import { checkCutsheet, cutsheetEdit, regionOf } from '../src/editor/questions/pdf-cutsheet'
+import { addArrowhead, cloudPath, drawShape, leaderLayout, pointsOf } from '../src/editor/questions/pdf-shape'
 
 const mockDestroy = jest.fn()
 const mockGetPage = jest.fn(async () => ({
@@ -308,4 +310,134 @@ test.each(['branch', 'bytes', 'view only', 'denied'])('drops pending notes on a 
   expect(screen.queryByDisplayValue('Private note')).toBeNull()
   expect(memory.drafts).toBeUndefined()
   expect(next.submit).not.toHaveBeenCalled()
+})
+
+function pen(overlay: HTMLElement) {
+  overlay.setPointerCapture = jest.fn()
+  overlay.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100)
+  const send = (type: string, [clientX, clientY]: readonly [number, number], shiftKey: boolean) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX, clientY, shiftKey })
+    Object.defineProperty(event, 'pointerId', { value: 7 })
+    fireEvent(overlay, event)
+  }
+  return (from: readonly [number, number], to = from, shiftKey = false) => {
+    send('pointerdown', from, shiftKey)
+    send('pointermove', to, shiftKey)
+    send('pointerup', to, shiftKey)
+    send('lostpointercapture', to, shiftKey)
+  }
+}
+
+test('a leader keeps its arrowheads and shows its note on the page, and an arrow points where it was dragged', async () => {
+  const { current } = await open(true, undefined, true)
+  const overlay = await screen.findByLabelText('PDF markup regions')
+  const draw = pen(overlay)
+  const canvas = screen.getByLabelText('PDF canvas')
+  const saved = (note: string) => Object.values(current().elements).map(pdfMarkupOf).find(m => m?.note === note)
+  fireEvent.keyDown(canvas, { key: 'n' })
+  expect(screen.getByRole('button', { name: 'Leader' })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(screen.getByRole('button', { name: /^Markups/ }))
+  expect(screen.queryByLabelText('New markup')).toBeNull()
+  draw([20, 20], [100, 50])
+  expect(screen.getByLabelText('New markup')).toHaveFocus()
+  const note = screen.getByLabelText('New markup')
+  draw([40, 80], [40, 80], true)
+  draw([150, 90])
+  fireEvent.change(note, { target: { value: 'Move both outlets' } })
+  expect(overlay.querySelector('text')).toHaveTextContent('Move both outlets')
+  expect(overlay.querySelectorAll('path')).toHaveLength(2)
+  fireEvent.change(screen.getByLabelText('Link to level'), { target: { value: 'level' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Link markup' }))
+  expect(saved('Move both outlets')).toMatchObject({ style: 'leader', points: [{ x: 0.5, y: 0.5 }, { x: 0.1, y: 0.2 }, { x: 0.2, y: 0.8 }] })
+
+  fireEvent.keyDown(canvas, { key: 'a' })
+  draw([160, 80], [40, 20])
+  for (const key of ['c', 'a']) fireEvent.keyDown(canvas, { key })
+  fireEvent.change(screen.getByLabelText('New markup'), { target: { value: 'Up here' } })
+  fireEvent.change(screen.getByLabelText('Link to level'), { target: { value: 'level' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Link markup' }))
+  expect(saved('Up here')).toMatchObject({ style: 'arrow', points: [{ x: 0.8, y: 0.8 }, { x: 0.2, y: 0.2 }] })
+  // Typing the same letters in a note never changes the tool.
+  fireEvent.keyDown(canvas, { key: 'c' })
+  fireEvent.keyDown(screen.getByLabelText('New markup'), { key: 'r' })
+  expect(screen.getByRole('button', { name: 'Cloud' })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test("the editor's own two-key commands stay quiet while the PDF has focus", async () => {
+  await open(true, undefined, true)
+  await screen.findByLabelText('PDF markup regions')
+  const press = jest.fn()
+  const stop = listenForChords(press, () => {})
+  fireEvent.keyDown(screen.getByLabelText('PDF canvas'), { key: 'r' })
+  expect(press).not.toHaveBeenCalled()
+  fireEvent.keyDown(document.body, { key: 'r' })
+  expect(press).toHaveBeenCalledTimes(1)
+  stop()
+})
+
+test('viewers get no markup keys', async () => {
+  await open(false, undefined, true)
+  await screen.findByLabelText('PDF markup regions')
+  fireEvent.keyDown(screen.getByLabelText('PDF canvas'), { key: 'n' })
+  expect(screen.getByRole('button', { name: 'Pan' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByRole('button', { name: 'Leader' })).toBeNull()
+})
+
+test('markup shapes stay on the page, constrain with Shift and survive a change of tool', () => {
+  const frame = { x: 600, y: 300 }
+  const mid = { x: 0.5, y: 0.5 }
+  const square = drawShape('rect', mid, { x: 0.9, y: 0.6 }, frame, { shift: true })!.region
+  expect((square.right - square.left) * frame.x).toBeCloseTo((square.bottom - square.top) * frame.y)
+  expect(square.bottom).toBeCloseTo(1)
+  const level = drawShape('arrow', mid, { x: 0.9, y: 0.52 }, frame, { shift: true })!
+  expect(level.points![1]!.y).toBeCloseTo(0.5)
+  expect(level.region.bottom).toBeGreaterThan(level.region.top)
+  expect(drawShape('cloud', mid, mid, frame, { click: true })).toBeNull()
+  const leader = drawShape('leader', { x: 0.99, y: 0.99 }, mid, frame, { click: true })!
+  expect(leader.points![0]!.x).toBeLessThan(0.99)
+  expect(addArrowhead(leader, leader.points![1]!)).toBeNull()
+  const three = addArrowhead(leader, mid)!
+  expect(pointsOf(three, 'arrow')).toHaveLength(2)
+  expect(pointsOf(three, 'cloud')).toBeUndefined()
+  expect(pointsOf(three, 'leader')).toHaveLength(3)
+  for (const p of drawShape('leader', mid, mid, { x: 600, y: 20 }, { click: true })!.points!) {
+    expect(Math.min(p.x, p.y)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(p.x, p.y)).toBeLessThanOrEqual(1)
+  }
+  expect(leaderLayout([mid, { x: 0.9, y: 0.5 }], 'Left\nof it', frame)!.text).toMatchObject({ anchor: 'end', lines: ['Left', 'of it'] })
+  expect(cloudPath({ left: 0.1, top: 0.1, right: 0.101, bottom: 0.101 }, frame)).not.toContain('NaN')
+})
+
+test('leaders keep both lines on the page at opposite corners without moving the arrowhead', async () => {
+  await open(true, undefined, true)
+  const overlay = await screen.findByLabelText('PDF markup regions')
+  const draw = pen(overlay)
+  fireEvent.keyDown(screen.getByLabelText('PDF canvas'), { key: 'n' })
+  fireEvent.change(screen.getByLabelText('New markup'), { target: { value: 'Check\nhere' } })
+  // The rendered 600 by 800 PDF uses a 450 by 600 overlay.
+  for (const [x, y, anchor] of [[200, 100, 'end'], [0, 0, 'start']] as const) {
+    draw([100, 50], [x, y])
+    expect(overlay.querySelector('path')?.getAttribute('d')).toMatch(/^M225\.00 300\.00L/)
+    expect(overlay.querySelector('text')).toHaveAttribute('text-anchor', anchor)
+    const lines = overlay.querySelectorAll('tspan')
+    expect(lines).toHaveLength(2)
+    lines.forEach(line => {
+      const left = Number(line.getAttribute('x')), baseline = Number(line.getAttribute('y'))
+      expect(left).toBeGreaterThan(0)
+      expect(left).toBeLessThan(450)
+      expect(baseline).toBeGreaterThanOrEqual(8)
+      expect(baseline).toBeLessThanOrEqual(597)
+    })
+  }
+})
+
+test('a Shift drag along a page edge still draws a square toward the paper', () => {
+  const frame = { x: 600, y: 300 }
+  const corner = { x: 1, y: 1 }
+  for (const style of ['rect', 'cloud'] as const) {
+    for (const end of [{ x: 0.75, y: 1 }, { x: 1, y: 0.5 }]) {
+      expect(drawShape(style, corner, end, frame, { shift: true })?.region)
+        .toEqual({ left: 0.75, top: 0.5, right: 1, bottom: 1 })
+    }
+  }
 })

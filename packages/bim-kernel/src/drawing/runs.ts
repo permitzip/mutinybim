@@ -283,6 +283,8 @@ export interface RunDrawOptions {
   readonly clipBounds?: { readonly min: Vec2; readonly max: Vec2 };
   /** Omitted symbols must not clip the centreline of a visible neighbouring run. */
   readonly fittingHidden?: (f: RunFitting) => boolean;
+  /** Only a fitting drawn in this plan can take over a vertical run's symbol. */
+  readonly riserFittingVisible?: (f: RunFitting) => boolean;
   /** Optional resolver for a connected fitting's own single-line decision (handles mismatched category overrides). */
   readonly fittingIsSingleLine?: (f: RunFitting) => boolean;
   /** Optional 2D plan-only perpendicular display offset (model mm) for separating vertically stacked single-line runs without moving 3D geometry. */
@@ -1183,7 +1185,10 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     // A drop, rise, or through-riser seen from above.
     const ownedByFitting = [seg.links.start, seg.links.end].some((l) => {
       const f = l ? model.elements[l.elementId] : undefined;
-      return f?.kind === "run_fitting" && f.ports.some((pt) => !flatDir(pt.direction));
+      if (f?.kind !== "run_fitting" || !f.ports.some((pt) => !flatDir(pt.direction))) return false;
+      if (opts?.riserFittingVisible ? !opts.riserFittingVisible(f) : opts?.fittingHidden?.(f)) return false;
+      // A schematic cap draws only in profile. End-on it leaves the symbol to the run.
+      return f.fittingType !== "cap" || !(opts?.fittingIsSingleLine?.(f) ?? singleLine);
     });
     const dz = Math.abs(seg.end.z - seg.start.z);
     const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * symScaleMm) : Math.max(w, 50) / 2;

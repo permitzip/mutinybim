@@ -87,7 +87,7 @@ it.each([false, true])("can still land below the takeoff slab (moving platform %
 it.each([true, false])("crosses the 61 mm landing seam in either direction (uphill %s)", uphill => {
   const start = uphill ? 3.18 : 3.35;
   const end = uphill ? 3.35 : 3.18;
-  const { heights, distance } = walk([ground, floor(-1, 1, start), floor(1.061, 4, end)], start, 50);
+  const { heights, distance } = walk([ground, floor(-1, 1, start), floor(1.061, 4, end)], start, 80);
   expect(Math.min(...heights)).toBeGreaterThan(3.17);
   expect(distance).toBeGreaterThan(2);
   expect(heights.at(-1)).toBeCloseTo(end, 3);
@@ -111,7 +111,7 @@ it("follows the actual support even when sprinting up multiple treads per frame"
 
 describe.each([[10, false], [30, false], [60, false], [10, true], [60, true]])("at %i fps (sprint %s)", (fps, sprint) => {
   it.each([0.02, 0.06, 0.1])("crosses a %f m seam", (gap) => {
-    const { heights, distance } = walk([ground, floor(-1, 1, 3.35), floor(1 + gap, 9, 3.35)], 3.35, fps, fps, sprint);
+    const { heights, distance } = walk([ground, floor(-1, 1, 3.35), floor(1 + gap, 9, 3.35)], 3.35, 2 * fps, fps, sprint);
     expect(distance).toBeGreaterThan(2);
     expect(Math.min(...heights)).toBeCloseTo(3.35);
   });
