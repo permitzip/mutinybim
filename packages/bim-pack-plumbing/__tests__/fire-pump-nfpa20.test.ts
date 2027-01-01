@@ -323,6 +323,42 @@ describe("plumbing.fire_pump_nfpa20 physics & NFPA 20-2022 compliance", () => {
 });
 
 describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
+  const ratedPump = { rated_flow_gpm: 750, rated_pressure_psi: 100, demand_pressure_psi: 110 } as const;
+  function dischargeCells(input: Parameters<typeof plumbing.firePumpNfpa20Block>[0]) {
+    const block = plumbing.firePumpNfpa20Block(input);
+    expect(block.template).toBe(FIRE_PUMP_NFPA20_SHEET_ID);
+    const saved: typeof block = JSON.parse(JSON.stringify(block));
+    expect(firePumpNfpa20InputsFromOptions(saved.options)).toEqual({ inputs: input });
+    const sheet = firePumpNfpa20SheetSpec(saved);
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    const rows = sheet.sections?.[0]?.rows;
+    return {
+      rated: rows?.find((row) => row[0] === "100% Rated")?.[3],
+      demand: rows?.find((row) => row[0] === "Design demand")?.[3],
+    };
+  }
+
+  it("keeps rated discharge at rated flow when demand changes on a saved pump block", () => {
+    const flow_test = { static_psi: 55, residual_psi: 40, test_flow_gpm: 1000 };
+    const atRating = { ...ratedPump, flow_test, demand_flow_gpm: 750 };
+    const aboveRating = { ...atRating, demand_flow_gpm: 900 };
+    // Rated discharge = 100 psi boost + 55 psi static - 15 psi drop scaled to 750 gpm.
+    const expected = 100 + 55 - 15 * (750 / 1000) ** 1.85;
+    expect(dischargeCells(atRating)).toEqual({ rated: "146.2 psi", demand: "146.2 psi" });
+    expect(dischargeCells(aboveRating)).toEqual({ rated: "146.2 psi", demand: "130.7 psi" });
+    expect(runCalc(aboveRating).dischargePressureAtRatedPsi).toBeCloseTo(expected, 8);
+  });
+
+  it("uses direct suction for rated discharge only when the measured flow matches", () => {
+    const input = { ...ratedPump, suction_static_psi: 55, suction_residual_psi: 40, demand_flow_gpm: 750 };
+    expect(dischargeCells(input).rated).toBe("140.0 psi");
+    const otherFlow = { ...input, demand_flow_gpm: 900 };
+    expect(dischargeCells(otherFlow).rated).toBe("Unavailable");
+    expect(runCalc(otherFlow).dischargePressureAtRatedPsi).toBeNull();
+    expect(firePumpNfpa20SheetSpec({ options: { ...ratedPump, demand_flow_gpm: 750, suction_static_psi: 55 } }))
+      .toHaveProperty("refused", expect.stringContaining("suction_residual_psi"));
+  });
+
   it("round-trips flat block options, refuses unknown options, and evaluates cleanly via placeCalcSheet", () => {
     const input = {
       mark: "FP-2D",
@@ -378,6 +414,7 @@ describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
       status: "PASS",
       ratedFlowGpm: 750,
       ratedPressurePsi: 85,
+      dischargePressureAtRatedPsi: 125,
       maxSystemPressurePsi: 157,
       driverHp: 50,
       suctionPipeIn: 6,
@@ -388,6 +425,7 @@ describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
       status: "PASS",
       ratedFlowGpm: 1000,
       ratedPressurePsi: 115,
+      dischargePressureAtRatedPsi: expect.closeTo(115 + 65 - 17 * (1000 / 1200) ** 1.85, 8),
       maxSystemPressurePsi: 203,
       totalDeratePct: 14,
       driverHp: 125,

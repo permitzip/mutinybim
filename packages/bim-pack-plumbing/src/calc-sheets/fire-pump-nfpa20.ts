@@ -168,7 +168,7 @@ export function firePumpNfpa20SheetSpec(request: CalcSheetBuildRequest): CalcShe
   const curveRows: string[][] = [
     ["0% Churn (shutoff)", "0 gpm", `${fmt(r.churnPressurePsi, 1)} psi`, `${fmt(r.maxSystemPressurePsi, 1)} psi`, `${fmt(r.churnRatio * 100, 1)}% (<= 140%)`, r.churnRatioOk ? "PASS" : "FAIL"],
     ["Design demand", `${fmt(r.demandFlowGpm, 0)} gpm`, `${fmt(r.pumpBoostAtDemandPsi, 1)} psi`, `${fmt(r.dischargePressureAtDemandPsi, 1)} psi`, `${fmt(r.operatingPct, 1)}% (<= 150%)`, r.demandPressureOk && r.operatingPointOk ? "PASS" : "FAIL"],
-    ["100% Rated", `${fmt(r.ratedFlowGpm, 0)} gpm`, `${fmt(r.ratedPressurePsi, 1)} psi`, `${fmt(r.suctionResidualPsi + r.ratedPressurePsi, 1)} psi`, "100.0% rated", "REF"],
+    ["100% Rated", `${fmt(r.ratedFlowGpm, 0)} gpm`, `${fmt(r.ratedPressurePsi, 1)} psi`, r.dischargePressureAtRatedPsi === null ? "Unavailable" : `${fmt(r.dischargePressureAtRatedPsi, 1)} psi`, "100.0% rated", "REF"],
     ["150% Overload", `${fmt(r.overloadFlowGpm, 0)} gpm`, `${fmt(r.overloadPressurePsi, 1)} psi`, `${fmt(r.suctionPressure150Psi + r.overloadPressurePsi, 1)} psi`, `${fmt(r.overloadRatio * 100, 1)}% (>= 65%)`, r.overloadRatioOk ? "PASS" : "FAIL"],
     ["Max churn working pressure", "0 gpm", `${fmt(r.maxSystemPressurePsi, 1)} psi`, `Limit ${fmt(r.componentRatingPsi, 0)} psi`, r.pressureReliefOrHighRatingRequired ? "Relief / 300 psi req." : "Within rating", r.churnOverpressureOk ? "PASS" : "FAIL"],
     ["Suction gauge at 150%", `${fmt(r.overloadFlowGpm, 0)} gpm`, `${fmt(r.suctionPressure150Psi, 1)} psi`, `Min ${fmt(r.minSuction150Psi, 1)} psi`, "NFPA 20 Sec. 4.15.3.2", r.suctionPositiveOk ? "PASS" : "FAIL"],
