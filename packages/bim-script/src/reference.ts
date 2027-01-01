@@ -6294,9 +6294,13 @@ export interface BranchCheckoutSpec { readonly target: string }
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
  * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
- * recoveryStatus on Main for the original ownerId, organization and permitted actions. Recovery
- * needs two distinct confirmed organization owners including the primary owner within seven days.
- * Requesting or approving attests authority to recover the company work. Admins cannot sign.
+ * recoveryStatus on Main for the original ownerId, organization and permitted actions. On "new"
+ * use ownerSettings with a confirmed owner ID and previousVersion from the organization’s
+ * settingsVersion in status. Direct owner recovery requires operator support and company opt-in.
+ * With canRecover, use recoverCompany on Main with the current settingsVersion and any requestId
+ * as previousRequest. Personal approval transfers control immediately and withdraws your own
+ * pending request. For requestRecovery two owners, including the custodian, act within seven days.
+ * Each recovery attests authority to recover the company work. Admins cannot sign.
  * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
  * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
@@ -6322,6 +6326,8 @@ export type ModelAccessRequest =
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
   | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
   | { action: "companyStatus" }
+  | { action: "ownerSettings"; organization: string; primaryOwnerId: string; ownerRecovery: boolean; previousVersion: string }
+  | { action: "recoverCompany"; organization: string; ownerId: string; reason: string; settingsVersion: string; previousRequest?: string }
   | { action: "recoveryStatus" }
   | { action: "requestRecovery"; organization: string; ownerId: string; reason: string }
   | { action: "decideRecovery"; organization: string; requestId: string; decision: "approve" | "decline" | "cancel" }
