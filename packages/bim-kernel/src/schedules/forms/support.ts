@@ -246,6 +246,9 @@ export function fitSingleLineList(form: EvaluatedForm, def: FormScheduleDefiniti
   return { ...form,grid:{ ...g,widths } };
 }
 
+/** What a form that needs the whole model says of a partial copy. */
+export const INCOMPLETE_SCOPE = "INCOMPLETE_SCOPE Complete model and connections required";
+
 /** A native snapshot includes all connections. A projection cannot certify absence of an incoming link. */
 export function completeModel(model: Pick<ModelState, "elements"> & Partial<ModelState>): model is ModelState {
   return typeof model.modelId === "string" && model.modelId.length > 0

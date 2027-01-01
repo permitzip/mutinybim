@@ -74,7 +74,9 @@ describe("inputs", () => {
 
   it("an unknown calc lists what exists", () => {
     const r = registry.run({ calc: "nec.arc_flash", inputs: {} });
-    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.aashto_pavement_design, civil\.bioretention_basin, civil\.culvert_hydraulics, civil\.deep_foundation_pile, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.gravity_sewer, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.roadway_sight_distance, civil\.sanitary_hydraulics, civil\.sanitary_lift_station, civil\.sheet_pile_wall, civil\.site_statistics, civil\.slope_stability, civil\.soil_consolidation, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, civil\.weir_orifice_spillway, electrical\.photometrics_egress/);
+    expect(!r.ok && r.reason).toMatch(/^No calc "nec\.arc_flash"\. Available: civil\.aashto_pavement_design, civil\.bioretention_basin, civil\.culvert_hydraulics, civil\.deep_foundation_pile, civil\.design_storm, civil\.detention_routing, civil\.earthwork_balance, civil\.esc_quantities, civil\.fire_flow, civil\.gravity_sewer, civil\.hec22_hgl, civil\.inlet_capacity, civil\.landscape_compliance, civil\.manning_full_capacity, civil\.pressure_hydraulics, civil\.rational_runoff, civil\.roadway_sight_distance, civil\.sanitary_hydraulics, civil\.sanitary_lift_station, civil\.sheet_pile_wall, civil\.site_statistics, civil\.slope_stability, civil\.soil_consolidation, civil\.surface_cut_fill, civil\.swept_path, civil\.time_of_concentration, civil\.utility_demand, civil\.weir_orifice_spillway, electrical\.arc_flash_ieee1584/);
+    const ids = registry.list().map((calc) => calc.id);
+    expect(!r.ok && r.reason).toBe(`No calc "nec.arc_flash". Available: ${ids.join(", ")}.`);
   });
 
   it("model calcs refuse without a model", () => {
@@ -143,9 +145,24 @@ describe("the catalogue", () => {
       "civil.time_of_concentration",
       "civil.utility_demand",
       "civil.weir_orifice_spillway",
+      "electrical.arc_flash_ieee1584",
+      "electrical.battery_ups_ieee485",
+      "electrical.cable_tray_nec392",
+      "electrical.evse_ems_nec625",
+      "electrical.generator_sizing",
+      "electrical.ground_grid_ieee80",
+      "electrical.harmonic_distortion_ieee519",
+      "electrical.lightning_nfpa780",
+      "electrical.lpd_compliance",
+      "electrical.motor_starting_vd",
+      "electrical.nac_voltage_drop",
       "electrical.photometrics_egress",
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
+      "electrical.power_factor_capacitor",
+      "electrical.selective_coordination",
+      "electrical.solar_pv_nec690",
+      "electrical.transformer_sizing",
       "mech.ashrae15_refrigerant_rcl",
       "mech.ashrae621_vrp",
       "mech.ashrae901_fan_power",
