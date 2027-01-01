@@ -154,7 +154,16 @@ describe("in the model", () => {
       pipe(ctx, "CP", 1, 113, 98 + 0.5);
     });
     const of = (id: string, name: string) => new Set(contacts(m, [id]).contacts.filter((c) => c.systemId === `s-${name}`).map((c) => `${c.class}: ${c.why}`));
-    expect([...of(got.ijoist!, "CI")]).toEqual([expect.stringMatching(/^insufficient: it reaches past a support/)]);
+    expect([...of(got.ijoist!, "CI")]).toEqual([expect.stringMatching(/^insufficient: it is in the span behind an overhang, and no round row/)]);
+    // The maker says a row holds there: the distance is from the wall it hangs past, and a 4 in. hole centered 6 in. off it is too near.
+    const row = { members: [JOIST], shape: "round" as const, max: inch(6), fromSupport: inch(12), spacing: inch(8), flange: inch(1.5), source: "SAMPLE hole chart", revision: "A" };
+    const held = async (...holdsFor: ("continuous" | "backspan" | "overhang")[]) => {
+      const n = await run(m, (ctx) => { structural.holeRules(ctx, got.ijoist!, [{ ...row, holdsFor }]); pipe(ctx, "CB", 4, 129, 98 + 4.75); pipe(ctx, "CO", 4, 133.2, 98 + 4.75); });
+      return ["CI", "CB", "CO"].map((name) => [...new Set(contacts(n, [got.ijoist!]).contacts.filter((c) => c.systemId === `s-${name}`).map((c) => c.class))].join());
+    };
+    expect(await held("backspan")).toEqual(["prohibited_cut", "permitted", "insufficient"]);
+    expect(await held("overhang")).toEqual(["insufficient", "insufficient", "prohibited_cut"]);
+    expect(await held("continuous")).toEqual(["insufficient", "insufficient", "insufficient"]);
     expect([...of(got.sawn!, "CS")]).toEqual([expect.stringMatching(/^permitted: .*outside the middle third/)]);
     expect([...of(got.sawn!, "CP")]).toEqual([expect.stringMatching(/^review: .*past it/)]);
   }, 60_000);

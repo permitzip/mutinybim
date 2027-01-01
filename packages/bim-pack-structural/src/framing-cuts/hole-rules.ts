@@ -34,6 +34,11 @@ const ROW = z.strictObject({
   spacing_mm: finite.nonnegative().max(20000),
   /** The longest span the row holds for. */
   max_span_mm: finite.positive().max(60000).optional(),
+  /**
+   * What the maker says the row also holds for, besides a joist on two supports: a joist that runs on over a support
+   * ("continuous"), the span behind an overhang ("backspan"), and the part past the last support ("overhang").
+   */
+  holds_for: z.array(z.enum(["continuous", "backspan", "overhang"])).min(1).max(3).optional(),
   /** An I-joist's flange, each edge: never cut. */
   flange_mm: finite.positive().max(150).optional(),
   /** An I-joist's web thickness. With the flange depth it gives the joist's real outline, so a run in the recess beside the web is clear of it. */
@@ -51,7 +56,7 @@ export const holeRulesSchema: z.ZodType<readonly HoleRule[]> = z.array(ROW).max(
 const CLASSES = [WALL_FRAMING_CLASS, FLOOR_FRAMING_CLASS, ROOF_FRAMING_CLASS];
 export const HOLE_RULES: JsonField<readonly HoleRule[]> = {
   key: "struct.framing_hole_rules", max: 4800, label: "Engineered wood hole rules", property: "HoleRules", schema: holeRulesSchema,
-  description: "Holes the maker allows in the engineered members of this framing, as JSON rows from its hole chart: members, shape, max_mm, max_length_mm, from_support_mm, spacing_mm, max_span_mm, flange_mm, web_mm, zone, source, revision, from.",
+  description: "Holes the maker allows in the engineered members of this framing, as JSON rows from its hole chart: members, shape, max_mm, max_length_mm, from_support_mm, spacing_mm, max_span_mm, holds_for, flange_mm, web_mm, zone, source, revision, from.",
 };
 export const holeRuleParameters = (): PackParameterSet["parameters"] => jsonParameters([HOLE_RULES], { classId: FLOOR_FRAMING_CLASS, group: "Holes in engineered wood", pset: "MutinyBIM_FramingHoles" }).map((p) => ({ ...p, classes: CLASSES }));
 
@@ -97,8 +102,10 @@ export interface EngineeredMember {
   readonly lengthMm: number;
   /** How far each end sits on its support, 0 at a hanger; null where the framing doesn't say what carries it. */
   readonly bearingMm: readonly [number, number] | null;
-  /** It reaches past a support, or runs over one between its ends. A hole's distance from that support isn't worked out here. */
+  /** It reaches past a support, or runs over one between its ends: only a row the maker says holds for that is used. */
   readonly pastSupport?: boolean;
+  /** Such a member's supports in order along it, each as its two faces in mm. Absent: not known. */
+  readonly supportsMm?: readonly (readonly [number, number])[];
 }
 export interface HoleVerdict {
   readonly status: "ok" | "over" | "insufficient";
@@ -109,6 +116,22 @@ export interface HoleVerdict {
 }
 const IN = 25.4;
 const EPS = 1e-6; // Numerical noise in mm, not an allowance on a manufacturer limit.
+
+const PAST_WORDS = { continuous: "a joist that runs over a support between its ends", backspan: "the span behind an overhang", overhang: "the part past the last support" } as const;
+type Past = keyof typeof PAST_WORDS;
+/** For a hole from `a` to `b` along a member that runs past a support: what a row has to hold for, the nearest support's face and the longest span. */
+function runsPast(m: EngineeredMember, a: number, b: number): { readonly faces: null } | { readonly faces: readonly (readonly [number, number])[]; readonly needs: readonly Past[]; readonly fromFace: number; readonly spanMm: number } {
+  const faces = m.supportsMm;
+  const [first, last] = [faces?.[0], faces?.[faces.length - 1]];
+  if (!faces || !first || !last || faces.length < 2) return { faces: null };
+  const hangs = first[0] > 1 || last[1] < m.lengthMm - 1;
+  const outside = b <= first[0] + EPS || a >= last[1] - EPS;
+  const needs: Past[] = [...(faces.length > 2 ? ["continuous" as const] : []), ...(outside ? ["overhang" as const] : hangs ? ["backspan" as const] : [])];
+  // Over a support it is no distance from it.
+  const fromFace = Math.min(...faces.map(([f, t]) => (b <= f ? f - b : a >= t ? a - t : -1)));
+  const middle = faces.map(([f, t]) => (f + t) / 2);
+  return { faces, needs, fromFace, spanMm: Math.max(...middle.slice(1).map((x, i) => x - (middle[i] ?? x))) };
+}
 
 /** One cut in an engineered member against the maker's stated rows. `others`: the member's other cuts. */
 export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: readonly MemberCut[], rules: readonly HoleRule[], words: (mm: number) => string, problems: readonly string[] = [], stale: string | null = null): HoleVerdict {
@@ -129,13 +152,18 @@ export function judgeEngineered(m: EngineeredMember, c: MemberCut, others: reado
     return { status: "insufficient", why: `a skew crossing leaves an elliptical opening ${words(c.bore.faceSpanIn * IN)} across the face. A round hole row cannot authorize it`, missing: `${chart} for a skew crossing` };
   }
   const shape = c.round ? "round" : "rectangular";
-  const rows = mine.filter((r) => r.shape === shape);
-  if (rows.length === 0) return { status: "insufficient", why: `the rules stated for ${m.label} have no ${shape} hole`, missing: chart };
-  if (m.pastSupport) return { status: "insufficient", why: "it reaches past a support, or runs over one between its ends, and a hole's distance from that one isn't worked out here", missing: `${m.maker ?? `the maker of ${m.label}`}: its rule for a hole in a continuous or cantilevered ${m.label}` };
+  const shaped = mine.filter((r) => r.shape === shape);
+  if (shaped.length === 0) return { status: "insufficient", why: `the rules stated for ${m.label} have no ${shape} hole`, missing: chart };
+  const past = m.pastSupport ? runsPast(m, a, b) : null;
+  const asked = `${m.maker ?? `the maker of ${m.label}`}: its rule for a hole in a continuous or cantilevered ${m.label}`;
+  if (past?.faces === null) return { status: "insufficient", why: "it reaches past a support, or runs over one between its ends, and where its supports are isn't known", missing: "the member's supports, and how far it sits on each" };
+  // A share of the span is a simple span's.
+  const rows = past ? shaped.filter((r) => past.needs.every((n) => r.holds_for?.includes(n)) && r.zone?.span_from === undefined && r.zone?.span_to === undefined) : shaped;
+  if (past && !rows.length) return { status: "insufficient", why: `it is in ${past.needs.map((n) => PAST_WORDS[n]).join(" and ")}, and no ${shape} row stated for ${m.label} says it holds there`, missing: asked };
   const size = to - from;
-  const fromSupport = m.bearingMm === null ? null : Math.min(a - m.bearingMm[0], m.lengthMm - m.bearingMm[1] - b);
+  const fromSupport = past ? past.fromFace : m.bearingMm === null ? null : Math.min(a - m.bearingMm[0], m.lengthMm - m.bearingMm[1] - b);
   // Center to center of its bearings. Where the framing doesn't say what carries it, its own length is the most it can be.
-  const span = m.bearingMm === null ? m.lengthMm : m.lengthMm - (m.bearingMm[0] + m.bearingMm[1]) / 2;
+  const span = past ? past.spanMm : m.bearingMm === null ? m.lengthMm : m.lengthMm - (m.bearingMm[0] + m.bearingMm[1]) / 2;
   const gap = others.reduce((least, o) => Math.min(least, cutClearanceIn(c, o) * IN), Infinity);
   const fails = (r: HoleRule): string[] => {
     const zone = r.zone;

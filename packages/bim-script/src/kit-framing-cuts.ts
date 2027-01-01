@@ -66,6 +66,8 @@ export interface HoleRuleSpec {
   readonly spacing: Measure;
   /** The longest span the row holds for, center to center of its supports. */
   readonly maxSpan?: Measure;
+  /** What the maker says the row also holds for, besides a joist on two supports: one that runs on over a support, the span behind an overhang, the part past the last support. Without it no hole in such a joist passes. */
+  readonly holdsFor?: readonly ("continuous" | "backspan" | "overhang")[];
   /** An I-joist's flange depth. Without it no hole in an I-joist is judged. */
   readonly flange?: Measure;
   /** An I-joist's web thickness. With the flange it gives the joist's real outline: a run in the recess beside the web is then clear of it. */
@@ -155,6 +157,7 @@ export function holeRuleRows(helper: string, rules: readonly HoleRuleSpec[]): re
   const read = holeRulesSchema.safeParse(rules.map((r) => ({
     members: [...r.members], shape: r.shape, max_mm: lengthMm(r.max), ...(r.maxLength ? { max_length_mm: lengthMm(r.maxLength) } : {}), from_support_mm: lengthMm(r.fromSupport), spacing_mm: lengthMm(r.spacing),
     ...(r.maxSpan ? { max_span_mm: lengthMm(r.maxSpan) } : {}),
+    ...(r.holdsFor ? { holds_for: [...r.holdsFor] } : {}),
     ...(r.flange ? { flange_mm: lengthMm(r.flange) } : {}),
     ...(r.web ? { web_mm: lengthMm(r.web) } : {}),
     ...(r.zone ? { zone: { ...(r.zone.depthFrom !== undefined ? { depth_from: r.zone.depthFrom } : {}), ...(r.zone.depthTo !== undefined ? { depth_to: r.zone.depthTo } : {}), ...(r.zone.spanFrom !== undefined ? { span_from: r.zone.spanFrom } : {}), ...(r.zone.spanTo !== undefined ? { span_to: r.zone.spanTo } : {}) } } : {}),

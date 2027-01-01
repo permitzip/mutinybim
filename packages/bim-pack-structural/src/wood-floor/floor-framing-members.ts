@@ -173,7 +173,7 @@ export interface FloorMember {
   /** How far each end runs past the bearing centre of its last support, for a cantilever. `bearsOn` names the supports at the ends of its span. */
   readonly overhangMm?: readonly [number, number];
   /** Supports an uncut member runs over between those two, mm from its low end. */
-  readonly between?: readonly { readonly on: string; readonly atMm: number }[];
+  readonly between?: readonly { readonly on: string; readonly atMm: number; /** How much of it the member sits on, along the member. Absent: not known. */ readonly seatMm?: number }[];
   /** Its corners (u, v) where an end is cut at an angle or it follows an angled edge; in the box's order: low end, high end, and back. */
   readonly corners?: readonly [Vec2, Vec2, Vec2, Vec2];
   /** Girder pieces and steel joists: bearing centres measured from the physical start of the piece, mm. */
@@ -329,7 +329,7 @@ function girderSeat(box: Box, support: FloorSupportInput): readonly [number, num
 
 interface Crossing { readonly id: string; readonly s0: number; readonly s1: number; readonly hung: boolean }
 
-interface LinePiece { u0: number; u1: number; from: string; to: string; span: number; bearing: [number, number]; ends: [FloorMemberEnd, FloorMemberEnd]; over: [number, number]; between: { on: string; atMm: number }[]; steel?: Pick<FloorMember, "bearAtMm" | "over"> }
+interface LinePiece { u0: number; u1: number; from: string; to: string; span: number; bearing: [number, number]; ends: [FloorMemberEnd, FloorMemberEnd]; over: [number, number]; between: { on: string; atMm: number; seatMm?: number }[]; steel?: Pick<FloorMember, "bearAtMm" | "over"> }
 
 export function frameFloor(input: FloorFramingInput): FloorFramingResult {
   const say = (mm: number) => lengthText(mm, input.unitSystem);
@@ -584,7 +584,7 @@ export function frameFloor(input: FloorFramingInput): FloorFramingResult {
         continue;
       }
       const over: [number, number] = [i === 0 && freeA ? p.bear - p.at : 0, i + 2 === stops.length && freeB ? q.at - q.bear : 0];
-      const between = cuts.filter((c) => runOver.has(c.tag) && c.at > p.bear + EPS && c.at < q.bear - EPS).map((c) => ({ on: c.tag, atMm: r1(c.at - p.at) }));
+      const between = cuts.filter((c) => runOver.has(c.tag) && c.at > p.bear + EPS && c.at < q.bear - EPS).map((c) => ({ on: c.tag, atMm: r1(c.at - p.at), ...(r1(c.len) > 0 ? { seatMm: r1(c.len * 2) } : {}) }));
       out.push({ u0: p.at, u1: q.at, from: p.tag, to: q.tag, span: Math.abs(q.bear - p.bear), bearing: [r1(p.len), r1(q.len)], ends: [p.end, q.end], over, between });
     }
     return out;

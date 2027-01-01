@@ -200,6 +200,25 @@ describe("the maker's hole rules, as the service check reads them", () => {
     expect(judge(15.4).status).toBe("over");
     expect(judge(51.6, 8).status).toBe("ok");
     expect(judge(51.4, 8).status).toBe("over");
-    expect(judge(100, 4, { pastSupport: true })).toMatchObject({ status: "insufficient", missing: expect.stringContaining("continuous or cantilevered") });
+    expect(judge(100, 4, { pastSupport: true })).toMatchObject({ status: "insufficient", why: expect.stringContaining("where its supports are isn't known") });
+  });
+  it("in a joist that runs past a support, uses only a row the maker says holds there, from the nearest support's face", () => {
+    // 30 ft of joist on 3.5 in. at its low end, 5.5 in. centered at 12 ft and 5.5 in. centered at 26 ft, then 4 ft past it.
+    const [IN, FT] = [25.4, 304.8];
+    const at = (ft: number, seat: number) => [ft * FT - (seat / 2) * IN, ft * FT + (seat / 2) * IN] as const;
+    const joist = { label: "TJ", product: "i_joist", maker: "Test", depthMm: 11.875 * IN, lengthMm: 30 * FT, bearingMm: [3.5 * IN, 5.5 * IN] as const, pastSupport: true, supportsMm: [[0, 3.5 * IN], at(12, 5.5), at(26, 5.5)] as const };
+    const rows = (...holds_for: ("continuous" | "backspan" | "overhang")[]) => made().rows.map((r) => ({ ...r, max_span_mm: 14 * FT, holds_for }));
+    const judge = (from: number, r: ReturnType<typeof made>["rows"] = rows("continuous", "backspan"), o = {}) => judgeEngineered({ ...joist, ...o }, { shape: "bore", round: true, from: 4, to: 8, alongFrom: from, alongTo: from + 4 }, [], r, (mm) => `${Math.round((mm / IN) * 100) / 100} in`);
+    // A 4 in. hole keeps 12 in. from a face. The middle support's are at 141.25 and 146.75 in.
+    expect([125.25, 125.3, 158.7, 158.75].map((x) => judge(x).status)).toEqual(["ok", "over", "over", "ok"]);
+    expect(judge(140).why).toMatch(/0 in from a support/);
+    // Behind the last support's near face (309.25 in.), then past its far one (314.75 in.).
+    expect([293.25, 293.3].map((x) => judge(x).status)).toEqual(["ok", "over"]);
+    expect(judge(330)).toMatchObject({ status: "insufficient", why: expect.stringContaining("and the part past the last support"), missing: expect.stringContaining("continuous or cantilevered") });
+    expect([326.7, 326.75].map((x) => judge(x, rows("continuous", "overhang")).status)).toEqual(["over", "ok"]);
+    // The longest span, 14 ft center to center, is held to the row's own.
+    expect(judge(60, rows("continuous", "backspan").map((r) => ({ ...r, max_span_mm: 13.9 * FT }))).why).toMatch(/spans 168 in/);
+    // Each thing the joist does has to be covered, and a share of the span is a simple span's.
+    for (const r of [made().rows, rows("continuous"), rows("backspan"), rows("continuous", "backspan").map((x) => ({ ...x, zone: { ...x.zone, span_from: 0.3 } }))]) expect(judge(60, r).status).toBe("insufficient");
   });
 });

@@ -972,7 +972,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.holeRules",
-    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
+    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), what else the maker says it holds for in a joist that runs over or past a support (holdsFor: continuous, backspan, overhang; without it such a hole is insufficient), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "hole chart", "LVL", "PSL", "LSL", "glulam", "flange", "manufacturer"],
     signature: "holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void",
     example: kitExampleSource("wood-service-coordination"),
@@ -4802,6 +4802,10 @@ export interface HoleRuleSpec {
   readonly fromSupport: Measure;
   /** Clear wood to any other hole. */
   readonly spacing: Measure;
+  /** The longest span the row holds for, center to center of its supports. */
+  readonly maxSpan?: Measure;
+  /** What the maker says the row also holds for, besides a joist on two supports. Without it no hole in such a joist passes. */
+  readonly holdsFor?: readonly ("continuous" | "backspan" | "overhang")[];
   /** An I-joist's flange depth. Without it no hole in an I-joist is judged. */
   readonly flange?: Measure;
   /** An I-joist's web thickness. With the flange it gives the joist's real outline: a run in the recess beside the web is then clear of it. */
@@ -4811,6 +4815,8 @@ export interface HoleRuleSpec {
   /** The maker's document, and its revision. */
   readonly source: string;
   readonly revision: string;
+  /** Given by catalogHoleRules: the record the row was copied from. Once that changes, no hole passes on it. */
+  readonly from?: { readonly catalog: string; readonly record: string; readonly digest: string };
 }
 export interface CatalogHoleRulesSpec {
   readonly members: readonly string[]; readonly depth: Measure; readonly span?: Measure;

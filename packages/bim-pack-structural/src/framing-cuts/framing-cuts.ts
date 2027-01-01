@@ -128,6 +128,17 @@ function boxOf(outline: readonly Vec2[], z0: number, z1: number, upright: P3 | n
   return { corner, d: UP, depth: z1 - z0, ...(n1 >= n2 ? { l: e1, length: n1, t: e2, thickness: n2 } : { l: e2, length: n2, t: e1, thickness: n1 }) };
 }
 
+/** Where each support's two faces are, mm along a member that runs past one: null where how far it sits on one isn't known. */
+function supportFaces(length: number, seats: readonly [number, number], past: readonly [number, number], between: readonly { readonly atMm: number; readonly seatMm?: number }[]): readonly (readonly [number, number])[] | null {
+  const faces: (readonly [number, number])[] = [past[0] > 0 ? [past[0] - seats[0] / 2, past[0] + seats[0] / 2] : [0, seats[0]]];
+  for (const b of between) {
+    if (b.seatMm === undefined) return null;
+    faces.push([b.atMm - b.seatMm / 2, b.atMm + b.seatMm / 2]);
+  }
+  const end = length - past[1];
+  return [...faces, past[1] > 0 ? [end - seats[1] / 2, end + seats[1] / 2] : [length - seats[1], length]];
+}
+
 /** Every member of a framing set as a box to cut, world mm. Trusses have no members of their own here. */
 export interface CutBoxesRead { readonly boxes: readonly CutBox[]; readonly dependsOn: readonly string[]; readonly wallId: string | null; /** Saved as parts, and whether the set has changed since. */ readonly saved: boolean; readonly stale: boolean }
 export function cutBoxesOf(elements: Elements, el: BimElement, units?: UnitSystem): CutBoxesRead {
@@ -162,8 +173,9 @@ export function cutBoxesOf(elements: Elements, el: BimElement, units?: UnitSyste
       const stock = stocks.get(m.size);
       const kind: CutMemberKind = isSteel(m.size) ? "steel" : m.role === "bridging" || m.role === "post" ? "other" : (stock ? ENGINEERED.has(stock.kind) : !SAWN.test(m.size)) ? "engineered" : "joist";
       const known = m.ends?.every((e) => e === "seat" || e === "hung") ? m.bearingMm ?? null : null;
+      const faces = known && (m.between?.length || m.overhangMm) ? supportFaces(made.length, known, m.overhangMm ?? [0, 0], m.between ?? []) : null;
       const span = m.between?.length ? { span: "several" as const } : m.overhangMm ? { span: [m.overhangMm[0], made.length - m.overhangMm[1]] as const } : {};
-      boxes.push({ key: m.key, role: m.role, size: m.size, kind, bearing: null, ...made, ...span, ...(kind === "engineered" ? { engineered: { product: stock?.kind ?? null, maker: stock?.manufacturer ? [stock.manufacturer, stock.series].filter(Boolean).join(" ") : null, bearingMm: known } } : {}) });
+      boxes.push({ key: m.key, role: m.role, size: m.size, kind, bearing: null, ...made, ...span, ...(kind === "engineered" ? { engineered: { product: stock?.kind ?? null, maker: stock?.manufacturer ? [stock.manufacturer, stock.series].filter(Boolean).join(" ") : null, bearingMm: known, ...(faces ? { supportsMm: faces } : {}) } } : {}) });
     }
     return { boxes, dependsOn: read.dependsOn, wallId: null, saved: read.saved, stale: read.stale };
   }
@@ -442,7 +454,7 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       }
       const shieldPlate = record.ok && box.kind !== "other" && body.pipe && base.edgeMm / IN < SHIELD_EDGE_IN - CUT_EPS_IN;
       if (box.kind === "engineered") {
-        const v = judgeEngineered({ label: box.size, product: box.engineered?.product ?? null, maker: box.engineered?.maker ?? null, depthMm: box.depth, lengthMm: box.length, bearingMm: box.engineered?.bearingMm ?? null, ...(box.span ? { pastSupport: true } : {}) }, cut, others, stated.rules, words, stated.problems, staleRows.get(box.size) ?? null);
+        const v = judgeEngineered({ label: box.size, product: box.engineered?.product ?? null, maker: box.engineered?.maker ?? null, depthMm: box.depth, lengthMm: box.length, bearingMm: box.engineered?.bearingMm ?? null, ...(box.engineered?.supportsMm ? { supportsMm: box.engineered.supportsMm } : {}), ...(box.span ? { pastSupport: true } : {}) }, cut, others, stated.rules, words, stated.problems, staleRows.get(box.size) ?? null);
         return { ...base, shieldPlate, status: v.status, clause: record.ok ? cutClause("engineered", box.roof) : "", why: v.why, ...(v.missing ? { missing: v.missing } : {}) };
       }
       if (!record.ok) return hit.shape === "severed" && box.kind !== "bottom_plate" && box.kind !== "top_plate"
