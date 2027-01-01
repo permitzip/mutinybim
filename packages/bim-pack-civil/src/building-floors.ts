@@ -86,8 +86,8 @@ interface Floor extends Shape {
 }
 interface RoomFloor extends Shape {
   readonly floorMm: number;
-  /** The room or space, when a corner is lost: without it, its outline can cover more than it did. */
-  readonly damaged?: Room | Space;
+  /** The room or space and its stored outline, when a corner is lost: without an inside corner, the rest covers more than the room did. */
+  readonly damaged?: { readonly el: Room | Space; readonly stored: readonly Vec2[] };
 }
 interface StoreyWall {
   readonly id: ElementId;
@@ -122,11 +122,24 @@ function overlaps(a: Shape, b: Shape): boolean {
   return false;
 }
 
-/** True when a room over `inner` is over `outer` too. */
+/** True when a lost inside corner could have kept a room off `s`, though what is left of the room is over it. */
+function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
+  const corners = Array.from(stored), at = corners.findIndex((c) => !hasCoordinates(c));
+  const before = corners.at(at - 1), after = corners[(at + 1) % corners.length];
+  if (!before || !after || corners.filter(hasCoordinates).length !== corners.length - 1) return true;
+  // A room with four sides has no inside corner.
+  if (corners.length < 5) return false;
+  const middle = { x: (before.x + after.x) / 2, y: (before.y + after.y) / 2 };
+  const inside = [{ x: before.x, y: after.y }, { x: after.x, y: before.y }, ...corners.filter(hasCoordinates).map((c) => ({ x: c.x + (middle.x - c.x) / 100, y: c.y + (middle.y - c.y) / 100 }))];
+  return inside.some((corner) => !overlaps(s, shapeOf(corners.with(at, corner))));
+}
+
+/** True when `outer` covers all of `inner`, so a room over `inner` is over `outer` too. */
 function isInside(inner: Shape, outer: Shape): boolean {
   let shared = 0;
   for (const p of inner.pieces) for (const q of outer.pieces) shared += Math.abs(convexIntersectionArea(p, q));
-  return shared >= inner.areaMm2 - MIN_OVERLAP_MM2;
+  // To within rounding.
+  return shared >= inner.areaMm2 - 1;
 }
 
 /** Where a wall's centreline is checked against a slab. */
@@ -370,11 +383,10 @@ export function buildingSlabs(model: Pick<ModelState, "elements">): BuildingSlab
   const [only] = slabs;
   if (!only || (slabs.length === 1 && shapeless.length === 0)) return { floors: slabs.map((s) => s.slab), pads: [] };
   // The only slab with a shape is a floor whatever else is there, so a damaged room, space or wall can't stop this.
+  const lower = (): Slab[] => shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(toOverlap(only)) < only.topMm - FLOOR_STEP_MM);
   const result: BuildingSlabs = slabs.length > 1 ? sortSlabs(model, slabs, shapeless) : {
     floors: [only.slab], pads: [],
-    inDoubt: readOr(() => sortSlabs(model, slabs, shapeless).inDoubt, [{
-      slab: only.slab, maybe: "roof", because: shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(toOverlap(only)) < only.topMm - FLOOR_STEP_MM),
-    }]),
+    inDoubt: readOr(() => sortSlabs(model, slabs, shapeless).inDoubt, undefined) ?? [{ slab: only.slab, maybe: "roof" as const, because: lower() }].filter(({ because }) => because.length > 0),
   };
   sorted.set(elements, result);
   return result;
@@ -393,8 +405,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const addRoom = (stored: readonly Vec2[], floorMm: number, el: Room | Space): void => {
     const shape = shapeOf(stored);
     const whole = isWholeOutline(stored);
-    rooms.push({ ...shape, floorMm, ...(whole ? {} : { damaged: el }) });
-    if (!whole) uses.push(useAt(floorMm, { damaged: el }));
+    rooms.push({ ...shape, floorMm, ...(whole ? {} : { damaged: { el, stored } }) });
+    if (!whole) uses.push(useAt(floorMm, { damaged: el, at: shape.outline }));
     else if (shape.areaMm2 > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, { reach: toOverlap(shape), at: shape.outline }));
   };
   for (const room of elementsOfKind(elements, "room")) {
@@ -402,7 +414,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     read(() => {
       if (room.outline?.length >= 3) addRoom(room.outline, floorMm(), room);
       // A room can be listed before it is drawn. An empty outline shows no use, and no damage.
-      else if (!Array.isArray(room.outline) || room.outline.length > 0) uses.push(useAt(readOr(floorMm, NaN), { damaged: room }));
+      else if (!Array.isArray(room.outline) || room.outline.length > 0) uses.push(useAt(readOr(floorMm, NaN), { damaged: room, at: Array.isArray(room.outline) ? room.outline.filter(hasCoordinates) : [] }));
     }, floorMm);
   }
   for (const space of elementsOfKind(elements, "space")) {
@@ -429,7 +441,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   const used = new Set<Floor>();
   /** Slabs in use only by rooms and spaces that lost a corner, which may not have reached them. */
-  const maybeUsed = new Map<Floor, (Room | Space)[]>();
+  const maybeUsed = new Map<Floor, readonly (Room | Space)[]>();
   for (const s of slabs) {
     const standing = walls.filter((w) => near(w.baseMm, s.topMm));
     // With fewer than three sound corners there is no middle to look from.
@@ -437,10 +449,10 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const inUse = rooms.filter((r) => near(r.floorMm, s.topMm) && overlaps(s, r));
     const walled = (): boolean => standing.some((w) => runsOver(w, s.outline)) || walledIn(elements, middleOf(s), standing);
     // Beside a damaged room, a wall that can't be read shows no use. It mustn't stop the calculation.
-    if (inUse.some((r) => !r.damaged) || (inUse.length > 0 ? readOr(walled, false) : walled())) used.add(s);
+    if (inUse.some((r) => !r.damaged || !mayMiss(s, r.damaged.stored)) || (inUse.length > 0 ? readOr(walled, false) : walled())) used.add(s);
     else if (inUse.length > 0) {
       used.add(s);
-      maybeUsed.set(s, inUse.flatMap((r) => r.damaged ?? []));
+      maybeUsed.set(s, inUse.flatMap((r) => r.damaged?.el ?? []));
     }
   }
 
