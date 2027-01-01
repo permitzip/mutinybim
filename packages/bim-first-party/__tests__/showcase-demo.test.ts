@@ -12,6 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
+import { HANGER_CLEARANCE } from "../src/seed/showcase-hanger-clearance";
 import { VEHICLE_STEER_SHOWCASE } from "../src/seed/showcase-vehicle-steer";
 import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
@@ -4724,7 +4725,9 @@ describe("createShowcaseDemoModel", () => {
     const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2],
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins,
       // G-465's beam only stands over a round duct to show its clearance range; it carries nothing.
-      ROUND_CLEARANCE_BEAM];
+      ROUND_CLEARANCE_BEAM,
+      // P-173's two beams carry a bare deck and a hanger, and bear on walls, which the load path doesn't follow (#1214).
+      ...HANGER_CLEARANCE.roof.beams];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );

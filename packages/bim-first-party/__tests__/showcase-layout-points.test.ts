@@ -67,7 +67,8 @@ describe("G-945 layout points", () => {
 
   it("lists RS-1's two drill holes as E-105 rings them, at the Level 2 slab underside", () => {
     const anchors = rowsOf(model).filter((r) => r.code === "anchor");
-    expect(anchors.map((r) => r.name)).toEqual(["RS-1-A1", "RS-1-A2"]);
+    // P-173's hangers are on Level 1 too, so their rods are listed with RS-1's.
+    expect(anchors.map((r) => r.name)).toEqual(["RS-1-A1", "RS-1-A2", "p173-h1-A1", "p173-h2-A1", "p173-h3-A1"]);
     const kernel = supportAnchorPoints(model, { levelIds: ["L1"] }).points;
     const found = layoutBasisOf(model);
     if ("problem" in found) throw new Error(found.problem);

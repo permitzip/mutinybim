@@ -1,4 +1,4 @@
-import { drawingCaps, constructionMaterialId, elementsOfKind, elevationText, layerSetOf, paperLengthText, readableSlab, slabTop, type BimElement, type Command, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
+import { drawingCaps, constructionMaterialId, elementsOfKind, elevationText, layerSetOf, paperLengthText, readableSlab, registerNoHangingTest, slabTop, type BimElement, type Command, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
 import { METAL_DECK_CLASS } from "./catalog";
 import { bareDeckNote, compositeDeckNote, wrapPlanNote } from "./plan-symbols";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
@@ -199,6 +199,9 @@ export function isBareDeck(els: Elements, slab: Slab): boolean {
   const material = text(constructionMaterialId(els, slab));
   return material === null || /steel|metal/i.test(material);
 }
+
+// Rods and anchors aren't hung from bare steel deck: they go to the joist, beam or girder under it. A concrete slab resting on the deck makes it that slab's form.
+registerNoHangingTest((els, slab, onIt) => isBareDeck(els, slab) && !onIt.some((above) => notedAsConcrete(els, above)));
 
 type AreaSlab = Slab & { readonly placement: Extract<NonNullable<Slab["placement"]>, { kind: "area" }> };
 const isAreaSlab = (slab: Slab): slab is AreaSlab => slab.placement?.kind === "area";

@@ -566,6 +566,19 @@ function toWorld(part: PartInstance, local: Vec2): Vec2 {
 }
 
 /** Every support's anchor points on the structure above it, plus per-run support spacing. */
+/**
+ * Whether a slab is a surface nothing is hung from, such as a bare steel roof deck. `onIt` are the slabs that rest on it
+ * over the point, so a deck used as the form of a concrete slab can still count as that slab. An add-on that knows its
+ * deck classes registers the test; without one, every slab and deck takes a rod.
+ */
+export type NoHangingTest = (elements: ModelState["elements"], slab: Slab, onIt: readonly Slab[]) => boolean;
+const noHanging: NoHangingTest[] = [];
+export function registerNoHangingTest(test: NoHangingTest): void {
+  noHanging.push(test);
+}
+/** How far above a deck's top a slab may start and still rest on it, mm. */
+const RESTS_ON_MM = 25;
+
 export function supportAnchorPoints(model: ModelState, options: AnchorPointOptions = {}): AnchorPointSet {
   const edgeZoneMm = validateNonNegative(options.edgeZoneMm ?? ANCHOR_EDGE_ZONE_MM, "edgeZoneMm");
   const beamZoneMm = validateNonNegative(options.beamZoneMm ?? ANCHOR_EDGE_ZONE_MM, "beamZoneMm");
@@ -636,8 +649,8 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
       const id = `${part.id}#${i + 1}`;
       const p = toWorld(part, local);
       let host: { slab: Slab; top: number; under: number } | null = null;
-      for (const slab of slabs.inOrderAt(p)) {
-        if (!stands(slab)) continue;
+      const over = [...slabs.inOrderAt(p)].filter(stands);
+      for (const slab of over) {
         const top = slabTopElevationMm(model, slab, p);
         // The local underside: a turned-down or thickened edge over the point is concrete to drill too.
         const under = top - slab.thickness - edgeThickeningDepthAt(slab, p);
@@ -648,6 +661,12 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
         unhosted.push({ id, supportId: part.id, mark: part.mark, runId, at: { x: round(p.x), y: round(p.y) }, reason: "No slab or deck above this point." });
         return;
       }
+      const deck = host;
+      const onIt = over.filter((s) => {
+        const top = slabTopElevationMm(model, s, p);
+        return s !== deck.slab && top > deck.top + 1 && top - s.thickness <= deck.top + RESTS_ON_MM;
+      });
+      const bare = noHanging.some((test) => test(model.elements, deck.slab, onIt));
       const holes = openings.get(host.slab);
       if (!holes) {
         unhosted.push({ id, supportId: part.id, mark: part.mark, runId, at: { x: round(p.x), y: round(p.y) }, reason: `The openings in ${host.slab.id} cannot be checked.` });
@@ -670,6 +689,10 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
           }
         }
         if (beamTop >= host.under - 1) beamDistanceMm = Math.min(beamDistanceMm ?? Infinity, Math.max(0, d));
+      }
+      if (bare && beamId === null) {
+        unhosted.push({ id, supportId: part.id, mark: part.mark, runId, at: { x: round(p.x), y: round(p.y) }, reason: `Only bare deck (${host.slab.id}) is over this point, and a rod isn't hung from it. Put the rod under a joist, beam or girder.` });
+        return;
       }
       if (beamId !== null) {
         flags.push("on_beam");

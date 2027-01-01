@@ -33,6 +33,11 @@ export interface PlaceHangerSpec extends RunStation {
    * With none, it is refused and nothing is placed. `gap` is the room to leave round each rod: none by default.
    */
   readonly clear?: { readonly within: Measure; readonly gap?: Measure };
+  /**
+   * With `"to_structure"`, a rod that ends on a joist or beam is put on its centerline: the hanger moves along the run to
+   * get it there. True leaves it wherever on the member it falls.
+   */
+  readonly offCenter?: boolean;
   readonly mark?: string;
   readonly id?: string;
 }
@@ -55,6 +60,8 @@ export interface PlacedHanger {
   readonly rodLengthMm: number;
   /** Only when `clear` was asked for. */
   readonly clearance?: HangerClearance;
+  /** Only when the hanger moved to put its rods on a joist's or beam's centerline. */
+  readonly centered?: { readonly requestedAtMm: number; readonly atMm: number; readonly movedMm: number };
 }
 
 export interface SetRodLengthSpec {
@@ -84,7 +91,7 @@ export interface PlacedConduitBox {
   connector(hub: string): ReturnType<PlacedPart["connector"]>;
 }
 
-const HANGER_KEYS = knownOptionKeys<PlaceHangerSpec>({ segment: true, at: true, fromEnd: true, type: true, rods: true, clear: true, mark: true, id: true });
+const HANGER_KEYS = knownOptionKeys<PlaceHangerSpec>({ offCenter: true, segment: true, at: true, fromEnd: true, type: true, rods: true, clear: true, mark: true, id: true });
 const CLEAR_KEYS = knownOptionKeys<NonNullable<PlaceHangerSpec["clear"]>>({ within: true, gap: true });
 const ROD_KEYS = knownOptionKeys<SetRodLengthSpec>({ hangers: true, rods: true });
 const BOX_KEYS = knownOptionKeys<PlaceConduitBoxSpec>({ segment: true, at: true, fromEnd: true, kind: true, type: true, mark: true, id: true });
@@ -228,8 +235,57 @@ interface HangerPlan {
   readonly at: (atMm: number, rodLengthMm: number | null) => Command;
 }
 
+/** A rod this far off a member's centerline is on it: rounding. */
+const CENTERED_MM = 2;
+/** The farthest a hanger moves by itself to get onto a centerline: about a flange, crossed at a slant. */
+const CENTERING_REACH_MM = 305;
+
+/** How far along the run the hanger must move to put every rod that ends on a joist or beam on its centerline, or why none does. */
+function offCenterBy(model: ModelState, part: PartInstance, along: { readonly x: number; readonly y: number }): { readonly shiftMm: number } | { readonly why: string } {
+  let shift: number | undefined;
+  for (const point of supportAnchorPoints(model, { supportIds: [part.id] }).points) {
+    const beam = point.beamId === null ? undefined : model.elements[point.beamId];
+    if (beam?.kind !== "beam") continue;
+    const line = beam.placement?.kind === "line" ? beam.placement : beam;
+    const run = { x: line.end.x - line.start.x, y: line.end.y - line.start.y }, length = Math.hypot(run.x, run.y);
+    const across = { x: -run.y / length, y: run.x / length };
+    const off = (point.at.x - line.start.x) * across.x + (point.at.y - line.start.y) * across.y;
+    const rate = (along.x * across.x + along.y * across.y) / Math.hypot(along.x, along.y);
+    let need = 0;
+    if (Math.abs(off) > CENTERED_MM) {
+      if (Math.abs(rate) < 0.05) return { why: `the run goes alongside ${beam.id}, so moving the hanger can't bring its rod onto the centerline` };
+      need = -off / rate;
+    }
+    if (shift !== undefined && Math.abs(need - shift) > CENTERED_MM) return { why: "no one point along the run puts every rod on a centerline" };
+    shift ??= need;
+  }
+  return { shiftMm: shift !== undefined && Math.abs(shift) > CENTERED_MM ? shift : 0 };
+}
+
+/** The station, moved if need be so the rods sit on the centerlines of what they hang from, and the rods' length there. */
+function toStructureAt(model: ModelState, plan: HangerPlan, offCenter: boolean, what: string): { readonly atMm: number; readonly rodLengthMm: number } {
+  const { seg, definition, partId, requestedMm } = plan;
+  const place = (atMm: number) => {
+    const trial = withHanger(model, plan.at(atMm, null), partId);
+    if ("refused" in trial) throw new ScriptRunError(`${what}: ${trial.refused}`);
+    return trial;
+  };
+  let atMm = requestedMm, trial = place(atMm);
+  if (!offCenter) {
+    const found = offCenterBy(trial.model, trial.part, segmentAxis(seg));
+    const keep = "Give offCenter: true to hang it there anyway. Nothing was placed.";
+    if ("why" in found) throw new ScriptRunError(`${what}: ${found.why}. ${keep}`);
+    if (found.shiftMm !== 0) {
+      atMm += found.shiftMm;
+      if (Math.abs(found.shiftMm) > CENTERING_REACH_MM || !(atMm > 0 && atMm < len3(sub3(seg.end, seg.start)))) throw new ScriptRunError(`${what}: the nearest centerline is ${lengthText(Math.abs(found.shiftMm), unitSystemOf(model))} along the run, too far to move it there by itself. ${keep}`);
+      trial = place(atMm);
+    }
+  }
+  return { atMm, rodLengthMm: checkRod(model, definition, lengthToStructure(trial.model, trial.part, definition, what), what) };
+}
+
 /** The nearest point to the one asked for where every rod is clear and reaches what it hangs from. Reads only. */
-function clearSpot(model: ModelState, plan: HangerPlan, clear: NonNullable<PlaceHangerSpec["clear"]>, what: string): { readonly command: Command; readonly rodLengthMm: number; readonly clearance: HangerClearance } {
+function clearSpot(model: ModelState, plan: HangerPlan, clear: NonNullable<PlaceHangerSpec["clear"]>, offCenter: boolean, what: string): { readonly command: Command; readonly rodLengthMm: number; readonly clearance: HangerClearance } {
   const { seg, definition, partId, requestedMm } = plan;
   const text = (mm: number) => lengthText(mm, unitSystemOf(model));
   const reachMm = measureIn(clear.within, "mm"), gapMm = clear.gap === undefined ? 0 : measureIn(clear.gap, "mm");
@@ -240,11 +296,25 @@ function clearSpot(model: ModelState, plan: HangerPlan, clear: NonNullable<Place
   let obstacles: ReturnType<typeof obstaclesIn> | undefined;
   let met: readonly string[] = [], why = "";
   const stations = stationsNear(requestedMm, reachMm, len3(sub3(seg.end, seg.start)));
-  for (const atMm of stations) {
-    const trial = withHanger(model, plan.at(atMm, plan.length), partId);
+  const total = len3(sub3(seg.end, seg.start));
+  for (const station of stations) {
+    let atMm = station;
+    let trial = withHanger(model, plan.at(atMm, plan.length), partId);
     if ("refused" in trial) throw new ScriptRunError(`${what}: ${trial.refused}`);
     let lengthMm = plan.length, blocked: readonly string[] = [], problem = "";
-    if (lengthMm === null) {
+    if (lengthMm === null && !offCenter) {
+      const found = offCenterBy(trial.model, trial.part, segmentAxis(seg));
+      if ("why" in found) problem = found.why;
+      else if (found.shiftMm !== 0) {
+        atMm += found.shiftMm;
+        if (Math.abs(atMm - requestedMm) > reachMm + 1e-6 || !(atMm > 0 && atMm < total)) problem = "a rod would sit off a joist's or beam's centerline";
+        else {
+          trial = withHanger(model, plan.at(atMm, null), partId);
+          if ("refused" in trial) throw new ScriptRunError(`${what}: ${trial.refused}`);
+        }
+      }
+    }
+    if (lengthMm === null && !problem) {
       try {
         lengthMm = checkRod(model, definition, lengthToStructure(trial.model, trial.part, definition, what), what);
       } catch (error) {
@@ -260,7 +330,7 @@ function clearSpot(model: ModelState, plan: HangerPlan, clear: NonNullable<Place
         return { command: plan.at(atMm, lengthMm), rodLengthMm: lengthMm, clearance: { requestedAtMm: requestedMm, atMm, movedMm: atMm - requestedMm, met, notMeasured: obstacles.unread } };
       }
     }
-    if (atMm === requestedMm) { met = blocked; why = problem || `a rod would go through ${blocked.join(" and ")}`; }
+    if (station === requestedMm) { met = blocked; why = problem || `a rod would go through ${blocked.join(" and ")}`; }
   }
   const looked = reachMm < CLEAR_STEP_MM ? "clear.within lets it move no farther" : `no point within ${text(reachMm)} along ${seg.id} is clear`;
   throw new ScriptRunError(`${what}: at ${text(requestedMm)} ${why.startsWith(what) ? why.slice(what.length + 2) : why}, and ${looked}. Allow a longer clear.within, or use another hanger or a point of your own. Nothing was placed.`);
@@ -306,16 +376,27 @@ export function placeHanger(ctx: ScriptContext, spec: PlaceHangerSpec): PlacedHa
     return { seg, definition, requestedMm, length, at };
   };
   if (clear) {
-    const found = onCompleteWorking(ctx, `${what} with clear`, (model) => clearSpot(model, { ...plan(model), partId, toStructure: rods === "to_structure" }, clear, what));
+    const found = onCompleteWorking(ctx, `${what} with clear`, (model) => clearSpot(model, { ...plan(model), partId, toStructure: rods === "to_structure" }, clear, spec.offCenter === true, what));
     ctx.edit(found.command);
     ctx.edit({ type: "set_run_support", partId, segmentId: spec.segment });
     return { id: partId, typeId, rodLengthMm: found.rodLengthMm, clearance: found.clearance };
   }
-  const place = onWorking(ctx, what, (model) => { const p = plan(model); return { command: p.at(p.requestedMm, p.length), length: p.length }; });
+  if (rods === "to_structure") {
+    // Worked out before anything is edited, so a refusal leaves no hanger behind.
+    const found = onCompleteWorking(ctx, what, (model) => {
+      const p = { ...plan(model), partId, toStructure: true };
+      const spot = toStructureAt(model, p, spec.offCenter === true, what);
+      return { command: p.at(spot.atMm, spot.rodLengthMm), requestedAtMm: p.requestedMm, ...spot };
+    });
+    ctx.edit(found.command);
+    ctx.edit({ type: "set_run_support", partId, segmentId: spec.segment });
+    const { requestedAtMm, atMm, rodLengthMm } = found;
+    return { id: partId, typeId, rodLengthMm, ...(atMm !== requestedAtMm ? { centered: { requestedAtMm, atMm, movedMm: atMm - requestedAtMm } } : {}) };
+  }
+  const place = onWorking(ctx, what, (model) => { const p = plan(model); return { command: p.at(p.requestedMm, p.length), length: p.length ?? 0 }; });
   ctx.edit(place.command);
   ctx.edit({ type: "set_run_support", partId, segmentId: spec.segment });
-  const rodLengthMm = place.length ?? setRodLength(ctx, { hangers: partId, rods: "to_structure" })[0]?.rodLengthMm ?? 0;
-  return { id: partId, typeId, rodLengthMm };
+  return { id: partId, typeId, rodLengthMm: place.length };
 }
 
 const outsideDepth = (seg: RunSegment): number => seg.size.shape === "rect" || seg.size.shape === "oval" ? seg.size.height : drawnWidth(seg.size);
