@@ -18,6 +18,7 @@ import { SyncClient, type CommitOutcome, type ServerMessage, type SyncHub } from
 import { ModelStore } from "../src/models";
 import { openDb } from "../src/db";
 import { mergeLogin } from "../src/hosted-merges";
+import { temporaryStore } from "./support/temporary-store";
 
 const sam: Actor = { id: "sam", name: "Sam", kind: "human" };
 const level = (id: string, elevationMm: number): Command => ({ type: "create_level", levelId: id, name: id, elevationMm });
@@ -87,7 +88,7 @@ function welcomeOf(p: Page): Extract<ServerMessage, { type: "welcome" }> {
 
 /** What a process starting now would read from the same folder. */
 async function onDisk(modelId: string): Promise<number> {
-  return (await new ModelStore(dir).head(modelId)).revision;
+  return (await temporaryStore(dir).head(modelId)).revision;
 }
 
 /** The app's file write (a temporary file, then a rename), held until `release` and failing while `failing` is set. */
@@ -225,7 +226,7 @@ test("branch_saved waits for rename and the branch opens immediately after the a
     writer.release();
     const answer = await creating;
     if (answer.type !== "branch_saved") throw new Error("Branch not saved");
-    const fresh = await new ModelStore(dir).host(id);
+    const fresh = await temporaryStore(dir).host(id);
     expect(await fresh.open(answer.branch.modelId)).not.toBeNull();
     expect(fresh.registry.pinnedRevisions(id)).toEqual([0]);
   } finally {
@@ -258,7 +259,7 @@ test("exit immediately after rebased reopens one history, registry and pin", asy
   try {
     const result = await copy.client.request({ type: "branch_rebase" });
     expect(result).toMatchObject({ type: "branch_rebase_result", status: "rebased", baseRevision: 1 });
-    const fresh = await new ModelStore(dir).host(id);
+    const fresh = await temporaryStore(dir).host(id);
     const reopened = await fresh.open(branch.modelId);
     expect((await reopened?.sequencer.head())?.elements).toMatchObject({ "main-only": {}, "copy-only": {} });
     expect(fresh.registry.baseRevisionOf(branch.modelId)).toBe(1);
@@ -290,14 +291,14 @@ test("an edit on a branch is answered only once the file has it", async () => {
   await a.drain();
   expect(a.outcomes.map((o) => o.status)).toEqual(["committed"]);
 
-  const again = await new ModelStore(dir).host("m-durable-4");
+  const again = await temporaryStore(dir).host("m-durable-4");
   const reopened = await again.open(branch.modelId);
   expect(Object.keys((await reopened?.sequencer.head())?.elements ?? {})).toContain("level-b");
   await store.flush();
 });
 
 test("a deleted model's file is not written again by a page that is still connected", async () => {
-  const store = new ModelStore(dir);
+  const store = temporaryStore(dir);
   await store.create("m-durable-5", "blank");
   const hub = await store.hubFor("m-durable-5", null);
   if (!hub) throw new Error("no hub");
@@ -310,7 +311,7 @@ test("a deleted model's file is not written again by a page that is still connec
     a.client.submit(level("level-2", 3000));
     await a.drain();
     expect(a.outcomes).toEqual([]);
-    await expect(new ModelStore(dir).head("m-durable-5")).rejects.toThrow();
+    await expect(temporaryStore(dir).head("m-durable-5")).rejects.toThrow();
   } finally {
     // A deleted file never comes back. Stop this page retrying its unsaved
     // edit while later durability tests run in the same worker.
@@ -367,7 +368,7 @@ test("browser saves and confirmSavedRevision share one write queue without colli
     expect(maxInFlight).toBe(1);
     expect(logged).not.toHaveBeenCalled();
 
-    const reopened = await new ModelStore(dir).head("m-durable-queue");
+    const reopened = await temporaryStore(dir).head("m-durable-queue");
     expect(reopened.revision).toBe(2);
     expect(Object.keys(reopened.elements)).toEqual(expect.arrayContaining(["level-browser", "level-agent"]));
   } finally {
@@ -452,18 +453,34 @@ function watchDisk(modelId: string) {
   const fs = jest.requireActual<typeof import("node:fs/promises")>("node:fs/promises");
   const { open, rename: move } = fs;
   const target = path.join(dir, `${modelId}.json`);
-  const state = { events: [] as string[], folderFailures: [] as string[] };
+  const state = {
+    events: [] as string[], folderFailures: [] as string[], failFile: false, failClose: false,
+    beforeFolder: undefined as (() => Promise<void>) | undefined,
+  };
   // Windows flushes the file by its final name instead of its folder.
   const folder = process.platform === "win32" ? target : dir;
   const opening = jest.spyOn(fs, "open").mockImplementation(async (file, flags, mode) => {
     const handle = await open(file, flags, mode);
     const what = file === folder ? "folder" : String(file).startsWith(`${target}.`) ? "file" : null;
     if (what) {
+      const close = handle.close.bind(handle);
+      if (what === "file") handle.close = async () => {
+        await close();
+        if (!state.failClose) return;
+        state.failClose = false;
+        state.events.push("close EIO");
+        throw Object.assign(new Error("close failed"), { code: "EIO" });
+      };
       const sync = handle.sync.bind(handle);
       handle.sync = async () => {
-        const code = what === "folder" ? state.folderFailures.shift() : undefined;
+        const code = what === "folder" ? state.folderFailures.shift() : state.failFile ? "EIO" : undefined;
         state.events.push(code ? `${what} ${code}` : what);
         if (code) throw Object.assign(new Error(`${code}: fsync`), { code });
+        if (what === "folder" && state.beforeFolder) {
+          const before = state.beforeFolder;
+          state.beforeFolder = undefined;
+          await before();
+        }
         await sync();
       };
     }
@@ -554,7 +571,7 @@ test.each(["share", "protect", "keepCopy", "saveNow"] as const)("%s answers only
     const answer = await saves[kind]();
     expect(disk.state.events).toEqual(["file", "rename", "folder EIO", "file", "rename", "folder"]);
     if (kind === "share" || kind === "keepCopy") expect(answer).toBe(true);
-    const restarted = new ModelStore(dir);
+    const restarted = temporaryStore(dir);
     expect(await saves.shares(restarted)).toEqual(await saves.shares(saves.store));
   } finally {
     disk.restore();
@@ -572,7 +589,7 @@ test("while the app stops, a change a restart will show isn't called failed, and
     saves.store.beginShutdown();
     await settle();
     await expect(saves.share()).resolves.toBe(true);
-    expect(await saves.shares(new ModelStore(dir))).toEqual([[{ userId: "kim", capability: "edit" }]]);
+    expect(await saves.shares(temporaryStore(dir))).toEqual([[{ userId: "kim", capability: "edit" }]]);
     await expect(saves.keepCopy()).resolves.toBe(false);
     await expect(saves.saveNow()).rejects.toThrow("not flushed");
     // The file in place has this revision, but its name may not outlive a power cut.
@@ -588,12 +605,125 @@ test("while the app stops, a change a restart will show isn't called failed, and
 
 test("opening a model flushes its folder, in case the process that saved it died first", async () => {
   const modelId = "m-durable-open";
-  await new ModelStore(dir).create(modelId, "blank");
+  await temporaryStore(dir).create(modelId, "blank");
   const disk = watchDisk(modelId);
   try {
-    await new ModelStore(dir).host(modelId);
+    await temporaryStore(dir).host(modelId);
     expect(disk.state.events).toEqual(["folder"]);
   } finally {
     disk.restore();
+  }
+});
+
+test("a replaced model never receives the requested receipt during the folder flush", async () => {
+  const modelId = "m-durable-replaced";
+  const store = new ModelStore(dir);
+  await store.create(modelId, "blank");
+  await store.host(modelId);
+  const disk = watchDisk(modelId);
+  const target = path.join(dir, modelId + ".json");
+  try {
+    disk.state.beforeFolder = async () => {
+      await writeFile(target + ".other", "{}");
+      await rename(target + ".other", target);
+    };
+    await expect(store.confirmSavedRevision(modelId, 0)).resolves.toBe(false);
+    await expect(store.confirmSavedRevision(modelId, 0)).resolves.toBe(true);
+    expect(await onDisk(modelId)).toBe(0);
+  } finally {
+    disk.restore();
+    await store.flush();
+  }
+});
+
+test("a late close failure after rename preserves copy grants in memory and retries", async () => {
+  const modelId = "m-durable-close";
+  const saves = await otherSaves(modelId);
+  const disk = watchDisk(modelId);
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  const restarted = new ModelStore(dir);
+  try {
+    disk.state.failClose = true;
+    await expect(saves.share()).resolves.toBe(true);
+    expect(disk.state.events).toEqual(["file", "rename", "close EIO", "folder", "file", "rename", "folder"]);
+    expect(await saves.shares(saves.store)).toEqual([[{ userId: "kim", capability: "edit" }]]);
+    expect(await saves.shares(restarted)).toEqual(await saves.shares(saves.store));
+  } finally {
+    disk.restore();
+    logged.mockRestore();
+    await saves.store.flush();
+    await restarted.flush();
+  }
+});
+
+test("a failed file flush leaves both the grants and the prior file alone", async () => {
+  const modelId = "m-durable-file";
+  const saves = await otherSaves(modelId);
+  const disk = watchDisk(modelId);
+  const restarted = new ModelStore(dir);
+  try {
+    disk.state.failFile = true;
+    await expect(saves.share()).rejects.toMatchObject({ code: "EIO" });
+    expect(disk.state.events).toEqual(["file EIO"]);
+    expect(await saves.shares(saves.store)).toEqual([[]]);
+    expect(await saves.shares(restarted)).toEqual([[]]);
+  } finally {
+    disk.restore();
+    await saves.store.flush();
+    await restarted.flush();
+  }
+});
+
+test("a reopening hub cannot advertise a durable revision after a persistent flush error", async () => {
+  const modelId = "m-durable-welcome";
+  const store = new ModelStore(dir);
+  await store.create(modelId, "blank");
+  const disk = watchDisk(modelId);
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    disk.state.folderFailures.push("EIO", "EIO");
+    await expect(store.hubFor(modelId, null)).rejects.toThrow("not flushed");
+    await expect(store.openHub(modelId)).resolves.toBeNull();
+    const hub = await store.hubFor(modelId, null);
+    expect(hub).not.toBeNull();
+    expect(disk.state.events).toEqual(["folder EIO", "folder EIO", "folder"]);
+  } finally {
+    disk.restore();
+    logged.mockRestore();
+    await store.flush();
+  }
+});
+
+test("a copy that advanced during a retry no longer confirms the earlier export revision", async () => {
+  const modelId = "m-durable-export";
+  const store = new ModelStore(dir);
+  await store.create(modelId, "blank");
+  const host = await store.host(modelId);
+  const branch = await host.registry.create({ baseModelId: modelId, name: "Copy", baseRevision: 0, createdBy: sam.id });
+  const copy = await host.open(branch.modelId);
+  if (!copy) throw new Error("No copy");
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  const disk = watchDisk(modelId);
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  try {
+    disk.state.folderFailures.push("EIO");
+    disk.state.beforeFolder = async () => { started.resolve(); await resume.promise; };
+    const first = store.keepExactCopyRevision(modelId, branch.modelId, 0);
+    await started.promise;
+    const changed = Promise.withResolvers<void>();
+    const stop = copy.sequencer.onCommit(() => changed.resolve());
+    const edit = copy.sequencer.submit({ actor: sam, baseRevision: asRevision(0), idempotencyKey: "move-while-retrying", command: level("roof", 3000) });
+    await changed.promise;
+    stop();
+    resume.resolve();
+    await expect(first).resolves.toBe(false);
+    await expect(edit).resolves.toMatchObject({ status: "committed" });
+    await expect(store.keepExactCopyRevision(modelId, branch.modelId, 1)).resolves.toBe(true);
+  } finally {
+    resume.resolve();
+    disk.restore();
+    logged.mockRestore();
+    await store.flush();
   }
 });

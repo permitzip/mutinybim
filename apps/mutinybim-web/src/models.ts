@@ -164,10 +164,12 @@ async function writeThenRename(
   target: string,
   data: readonly Buffer[],
   stillCurrent?: () => Promise<boolean>,
-): Promise<BigIntStats | null | false> {
+): Promise<{ stamp: BigIntStats | null; closed: boolean } | false> {
   const temp = tempPath(target);
   const handle = await open(temp, "wx");
   let installed = false;
+  let stamp: BigIntStats | null = null;
+  let closed = true;
   try {
     try {
       await writeParts(handle, data);
@@ -175,8 +177,17 @@ async function writeThenRename(
       if (stillCurrent && !(await stillCurrent())) return false;
       await rename(temp, target);
       installed = true;
-      return await handle.stat({ bigint: true }).catch(() => null);
-    } finally { await handle.close(); }
+      stamp = await handle.stat({ bigint: true }).catch(() => null);
+    } finally {
+      await handle.close().catch((err: unknown) => {
+        if (!installed) throw err;
+        // A late write error cannot undo a rename. Keep the installed permissions
+        // in memory and let the saver rewrite the file before issuing a receipt.
+        closed = false;
+        console.error("[mutinybim-web] closing the installed model failed", { target, err });
+      });
+    }
+    return { stamp, closed };
   } finally {
     if (!installed) await unlink(temp).catch(() => {});
   }
@@ -307,6 +318,8 @@ interface Open {
   written: WrittenFile | null;
   /** A newer file is in place, but a power cut could still bring the older one back. */
   unflushed: boolean;
+  /** A newly opened file must be durable before a hub advertises its initial revision. */
+  openingPending: boolean;
   /** The file as it was read or last written here. Null when a custom writer wrote it. */
   stamp: BigIntStats | null;
   /** How large the file was then. */
@@ -488,11 +501,17 @@ export class ModelStore {
       await this.writeFileSafely(target, body);
       opened.unflushed = false;
     } else {
-      const stamp = await writeThenRename(target, body, requiredRevision === undefined ? undefined :
+      const installed = await writeThenRename(target, body, requiredRevision === undefined ? undefined :
         async () => (await main.head()).revision === requiredRevision);
-      if (stamp === false) return false;
-      if (requiredRevision !== undefined && (!stamp || !sameFile(stamp, await stat(target, { bigint: true })))) return false;
-      opened.unflushed = !(await syncRename(target));
+      if (installed === false) return false;
+      const { stamp, closed } = installed;
+      opened.unflushed = !(await syncRename(target)) || !closed;
+      if (!opened.unflushed) opened.openingPending = false;
+      // A replacement during the directory flush must not get this revision's receipt.
+      if (requiredRevision !== undefined) {
+        const current = await stat(target, { bigint: true }).catch(() => null);
+        if (!stamp || !current || !sameFile(stamp, current)) return false;
+      }
       if (stamp && !opened.unflushed) opened.written = { revision, stamp };
       opened.stamp = stamp;
       if (stamp) this.records.later(modelId, fileStamp(stamp), host.main.head);
@@ -549,7 +568,7 @@ export class ModelStore {
   private async openModel(modelId: string): Promise<Open> {
     const saved = await this.load(modelId);
     // A process that died between its rename and its flush left that to us: pages are told this file is saved.
-    await syncRename(this.file(modelId));
+    const openingPending = !(await syncRename(this.file(modelId)));
     const started: { opened: Open | null } = { opened: null };
     const saver = new Saver(modelId, async () => {
       // Share the same per-model write queue as confirmSavedRevision and copy-share updates so no two writes race on disk.
@@ -571,7 +590,7 @@ export class ModelStore {
       ...(merges ? { reopenReview: merges.reopenReview } : {}),
       bringFiles: (...args) => this.bringFiles(...args),
     }, saved.host ?? undefined, { save: () => saver.save() });
-    const opened: Open = { host, saver, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null, unflushed: false, stamp: saved.stamp, fileBytes: Number(saved.stamp.size), removed: false, closing: false };
+    const opened: Open = { host, saver, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null, unflushed: false, openingPending, stamp: saved.stamp, fileBytes: Number(saved.stamp.size), removed: false, closing: false };
     started.opened = opened;
     if (this.stopping) saver.stop("stopping");
     return opened;
@@ -822,18 +841,19 @@ export class ModelStore {
 
   /** The hub for Main or one of its branches (`<model>~<branch>`); null for a branch this process doesn't have. */
   async hubFor(baseModelId: string, requested: string | null): Promise<SyncHub | null> {
-    const opened = await this.served(baseModelId);
-    if (requested === null || requested === baseModelId) return opened.host.main.hub;
-    const branch = await opened.host.open(requested);
+    const host = await this.host(baseModelId);
+    if (requested === null || requested === baseModelId) return host.main.hub;
+    const branch = await host.open(requested);
     if (branch) return branch.hub;
-    return parseBranchModelId(requested) ? null : opened.host.main.hub;
+    return parseBranchModelId(requested) ? null : host.main.hub;
   }
 
   /** The hub people may be on now. Null when this model or branch isn't open here, and nothing is opened for it. */
   async openHub(modelId: string): Promise<SyncHub | null> {
     const baseModelId = parseBranchModelId(modelId)?.baseModelId ?? modelId;
     const opened = await this.open.get(baseModelId)?.opening ?? this.stillAlive(baseModelId);
-    return (await opened?.host.ifOpen(modelId))?.hub ?? null;
+    if (!opened || opened.openingPending) return null;
+    return (await opened.host.ifOpen(modelId))?.hub ?? null;
   }
 
   /** The branch may release only an exact revision present in the hosted saved snapshot. */
@@ -847,7 +867,10 @@ export class ModelStore {
       return (await copy.sequencer.head()).revision === revision;
     });
     opened.saving = saved.then(() => undefined, () => undefined);
-    return (await this.flushed(opened, saved)) && !opened.unflushed;
+    if (!await this.flushed(opened, saved) || opened.unflushed || opened.removed) return false;
+    // A retry can save a newer revision while the export waits.
+    const current = await opened.host.open(modelId);
+    return current !== null && (await current.sequencer.head()).revision === revision;
   }
 
   /** #1401: Main's or one branch's changes since `revision`; null when that branch doesn't exist. */
@@ -875,7 +898,12 @@ export class ModelStore {
 
   /** Main, its branches and saved versions for one model, opened if it isn't already. */
   async host(modelId: string): Promise<InMemoryBranchHost> {
-    return (await this.served(modelId)).host;
+    const opened = await this.served(modelId);
+    if (opened.openingPending) {
+      if (!await syncRename(this.file(modelId))) throw new Error("The saved file's folder was not flushed to disk.");
+      opened.openingPending = false;
+    }
+    return opened.host;
   }
 
   /**
