@@ -68,31 +68,41 @@ function bookLabel(b: PriceBookSummary): string {
   return `${b.name} (${b.mine ? 'your company' : (b.owner.name ?? 'another company')})`
 }
 
+interface PriceWithProps {
+  readonly projectId: string
+  readonly model: ModelState | null
+  readonly onShowInModel?: (ids: readonly string[]) => void
+}
+
 /**
  * Takeoff › Price with: multiply this model's quantities by any readable price book
  * (schematic UniFormat II, Engineer's Estimate CSI 2018, or GC Contractor Bids)
  * purely in the browser. Supports Material/Labor/Equipment/OH&P breakdown, side-by-side
  * Contractor Bid Leveling (flagging scope exclusions), and Pricing Integrity Audits.
  */
-export function PriceWith({
+export function PriceWith(props: PriceWithProps) {
+  const linked = useLinkedEstimate()
+  // Drop the previous reader's books, pending reads, comparisons and pinned rates together.
+  return <ScopedPriceWith key={JSON.stringify([props.projectId, linked?.scope])} {...props} linked={linked} />
+}
+
+function ScopedPriceWith({
   projectId,
   model,
   onShowInModel,
-}: {
-  readonly projectId: string
-  readonly model: ModelState | null
-  readonly onShowInModel?: (ids: readonly string[]) => void
-}) {
+  linked,
+}: PriceWithProps & { readonly linked: ReturnType<typeof useLinkedEstimate> }) {
   const costSource = useEditorHost().data.costSource
   const priceBooksApi = useMemo(() => priceBooksApiFrom(costSource), [costSource])
   const [books, setBooks] = useState<Books>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  const linked = useLinkedEstimate()
   const [picked, setPicked] = useState<Picked>({ kind: 'linked' })
   const following = picked.kind === 'linked'
-  const privateBook = following ? linked?.book : null
-  const result = privateBook && linked?.model === model ? linked?.result : null
-  const waiting = following && (linked?.waiting || (privateBook && !result))
+  // A schedule may still be showing a previous copy. Gate the name and rows on the same snapshot.
+  const linkedBook = model && linked?.model === model ? linked.book : null
+  const privateBook = following ? linkedBook : null
+  const result = privateBook ? linked?.result : null
+  const waiting = following && (linked?.waiting || (linked?.book && !result))
   const [compare, setCompare] = useState<CompareState>({ kind: 'closed' })
   const [baseline, setBaseline] = useState<PricingBaseline | null>(null)
   const [pickedPhase, setPickedPhase] = useState(ALL_PHASES)
@@ -221,7 +231,7 @@ export function PriceWith({
             </Button>
           </>
         )}
-        {books.kind === 'ready' && books.books.length === 0 && !linked?.book && !waiting && !linked?.unavailable && (
+        {books.kind === 'ready' && books.books.length === 0 && !linkedBook && !waiting && !linked?.unavailable && (
           <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="price-with-empty">
             {books.hasCompany ? 'Your company has no price books yet, and none are shared with it on this project.' : "You aren't part of a company with price books yet."}
             <Button asChild size="sm" variant="link" className="h-auto p-0">
@@ -229,7 +239,7 @@ export function PriceWith({
             </Button>
           </span>
         )}
-        {(companyBooks.length > 0 || linked?.book) && (
+        {(companyBooks.length > 0 || linkedBook) && (
           <>
             <Select value={pickedId} onValueChange={pick}>
               <SelectTrigger className="w-80" aria-label="Price book" data-testid="price-with-select">
@@ -237,7 +247,7 @@ export function PriceWith({
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {linked?.book && <SelectItem value={LINKED}>Private · {linked.book.name}</SelectItem>}
+                  {linkedBook && <SelectItem value={LINKED}>Private · {linkedBook.name}</SelectItem>}
                   <SelectItem value={NOT_PRICED}>Not priced (quantities only)</SelectItem>
                   {companyBooks.map((b) => (
                     <SelectItem key={b.id} value={HOST_BOOK + b.id}>
