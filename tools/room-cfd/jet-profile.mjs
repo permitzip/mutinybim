@@ -134,6 +134,11 @@ export function compileJets(jets,ports,widths,initialK,model) {
 }
 
 export const jetTolerance = 0.2;
+// An exact decimal endpoint such as 0.84 against 0.70 can miss the 20% band
+// by roundoff. Bound that error at the scale of the two velocities.
+const withinTolerance = ({predictedMps,axialMps}) =>
+  Math.abs(predictedMps-axialMps)-jetTolerance*axialMps <=
+    Number.EPSILON*Math.max(Math.abs(predictedMps),Math.abs(axialMps));
 export function jetComparison(ports, velocities) {
   const results = ports.filter(p => p.jet).map(({id,jet,velocityMps}) => {
     const {direction,stations,...source} = jet;
@@ -144,7 +149,7 @@ export function jetComparison(ports, velocities) {
       if (!Number.isFinite(relativeError)) throw Error("Missing axial jet velocity.");
       return {distanceM,axialMps,predictedMps,relativeError};
     });
-    const passed = samples.every((s,i) => s.relativeError<=jetTolerance && (!i || s.predictedMps<samples[i-1].predictedMps));
+    const passed = samples.every((s,i) => withinTolerance(s) && (!i || s.predictedMps<samples[i-1].predictedMps));
     return {id,...source,velocityMps,samples,passed};
   });
   if (!results.length) throw Error("No diffuser observations.");
