@@ -682,6 +682,20 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
       expect(outcome(roomStored(lot, "rm", { outline: without(at) }), false).found).toBe("FAR");
     }
   });
+  it.each([-1, 0, 1])("counts no deck as proof when a diagonal wall stands %i mm from the line the lost corner left", (off) => {
+    const sound = roomy(smallLot(LOW, ABOVE, slab("wing", [12_000, 0], [14_000, 2_000]), wall("w", { x: 1_000, y: 4_000 + off }, { x: 4_000, y: 1_000 + off }, 3_000)), 0.1);
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(bothStoredAs(sound, "low", box([0, 0], [5_000, 5_000]).map((p, i) => (i === 2 ? {} : p))), false).found).toBe("totals, unread");
+  });
+  it("still fails for one building when its slab and a room of another lost corners that faced away", () => {
+    const lot = roomy(smallLot(slab("east", [12_000, 0], [17_000, 5_000]), slab("deck", [12_000, 0], [17_000, 5_000], { levelId: "L2" }), LOW, room("rm", [500, 500], [4_500, 4_500])), 0.1);
+    const damaged = bothStoredAs(roomStored(lot, "rm", { outline: box([500, 500], [4_500, 4_500]).map((p, i) => (i === 3 ? {} : p)) }), "east", box([12_000, 0], [17_000, 5_000]).map((p, i) => (i === 2 ? {} : p)));
+    expect(outcome(damaged, false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
+  it("still fails when all of a pit that a damaged room can have reached is under the platform", () => {
+    const lot = roomy(smallLot(slab("pit", [-2_000, 5_000], [4_000, 9_000], { offsetMm: -800 }), slab("platform", [0, 5_000], [5_000, 10_000], { offsetMm: 800 }), slab("wing", [0, 0], [4_000, 4_000]), room("rm", [0, 0], [4_000, 4_000])), 0.1);
+    expect(outcome(roomStored(lot, "rm", { outline: box([0, 0], [4_000, 4_000]).map((p, i) => (i === 2 ? {} : p)) }), false).found).toBe("FAR");
+  });
   it("still breaks an easement with a shed beside a room, when the damaged slab can't have reached the shed", () => {
     const lot = roomy(smallLot(slab("low", [10_000, 0], [14_000, 4_000]), room("rm", [6_500, 0], [14_000, 4_000]), slab("shed", [4_000, 0], [6_000, 1_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [4_500, 0], [5_500, 1_000])));
     const without = (at: number) => outcome(bothStoredAs(lot, "low", box([10_000, 0], [14_000, 4_000]).map((p, i) => (i === at ? {} : p))), false).found;
