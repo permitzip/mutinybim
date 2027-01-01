@@ -272,13 +272,31 @@ describe("bending with net tension, NDS 3.9.1", () => {
 describe("a section cut by holes, in compression (3.6.3)", () => {
   const short: WoodBeamColumnInput = { ...base, side_load: [], side_deflection: undefined, compression_edge: undefined, length_in: 24 };
   test("the wood left carries the load at Fc*, beside buckling on the whole section", () => {
-    const { check } = run({ ...short, net_area_in2: 5 });
+    const { check } = run({ ...short, net_area_in2: 5, net_section_location: "outside_critical" });
     expect(check("compression_net")).toBeCloseTo(1500 / 5 / (1300 * 1.1), 9);
     expect(check("compression")).toBeCloseTo(run(short).check("compression"), 12);
     expect(check("compression_net")).toBeGreaterThan(check("compression"));
+  });
+  test("a critical or unlocated cut also reduces the area resisting buckling and combined loads", () => {
+    const gross = run({ ...base, net_area_in2: 5, net_section_location: "outside_critical" });
+    const cut = run({ ...base, net_area_in2: 5 });
+    const located = run({ ...base, net_area_in2: 5, net_section_location: "critical" });
+    expect(cut.check("compression")).toBeCloseTo(gross.check("compression") * 8.25 / 5, 9);
+    expect(cut.check("compression_net")).toBeCloseTo(gross.check("compression_net"), 9);
+    expect(cut.check("combined")).toBeGreaterThan(gross.check("combined"));
+    expect(cut.check("combined")).toBeCloseTo(located.check("combined"), 9);
+    expect(messages({ ...base, net_section_location: "critical" })).toMatch(/net_area_in2/);
   });
   test("no net area adds no check, and one larger than the section is refused", () => {
     expect(run(short).check("compression_net")).toBeNaN();
     expect(messages({ ...short, net_area_in2: 9 })).toMatch(/more than the whole section, 8\.25/);
   });
+});
+
+test("a tension force off the weak axis creates bending as well as tension", () => {
+  const input = { ...base, side_load: [], side_deflection: undefined, axial: [{ case: "D" as const, lb: -1200 }], weak_axis_fb_psi: 1000, ft_psi: 1500, compression_edge: "continuously_braced" as const };
+  const centered = run({ ...input, eccentricity_in: { strong: 0, weak: 0 } }).of("D");
+  const offset = run({ ...input, eccentricity_in: { strong: 0, weak: 0.5 } }).of("D");
+  expect(offset.fb2).toBeCloseTo(1200 * 0.5 / (5.5 * 1.5 ** 2 / 6), 6);
+  expect(offset.interaction).toBeGreaterThan(centered.interaction);
 });

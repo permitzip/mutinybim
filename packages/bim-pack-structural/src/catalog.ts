@@ -26,6 +26,7 @@ import { WOOD_PURCHASE_CLASS, woodPurchaseParameters } from "./wood-purchase/pur
 import { WOOD_FABRICATION_CLASS, woodFabricationParameters } from "./wood-fabrication/fabrication-settings";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckParameters } from "./cfs/cfs-deck-settings";
 import { cfsMemberClasses } from "./cfs/cfs-member-classes";
+import { cfsSearchParameters } from "./cfs/cfs-search";
 import { CFS_WALL_CLASS, cfsWallParameters } from "./cfs/cfs-wall-settings";
 import { foundationParameters } from "./foundation-layout/foundation-parameters";
 import { ROOF_UPLIFT_CLASS, roofUpliftParameters } from "./roof-uplift/roof-uplift-settings";
@@ -230,6 +231,7 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     { key: "struct.deck_max_span", label: "Maximum span", classes: DECKS, valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "The span the allowable load is for.", ifc: { pset: "MutinyBIM_Structural", property: "DeckMaximumSpan" } },
     { key: "struct.deck_capacity_source", label: "Deck values source", classes: DECKS, valueType: "text", group: "Structural", description: "The table the allowable load, span and self-weight came from: maker, document, edition and page.", ifc: { pset: "MutinyBIM_Structural", property: "DeckCapacitySource" } },
     { key: "struct.deck_instructions", label: "Deck added instruction", classes: DECKS, valueType: "text", group: "Structural", description: "An added instruction printed under the deck note.", ifc: { pset: "MutinyBIM_Structural", property: "DeckInstruction" } },
+    { key: "struct.slab_on_deck", label: "On metal deck", classes: ["arch.slab"], valueType: "choice", choices: ["yes"], group: "Structural", description: "Yes on a concrete slab stated to be cast on metal deck, one element for both. Its plan note names the deck. Stated, never worked out; it claims no composite strength.", ifc: { pset: "MutinyBIM_Structural", property: "SlabOnDeck" } },
     ...anchorParameters(),
     ...wallFramingParameters(),
     ...framingPartParameters(FRAMING_PART_CLASS_ID),
@@ -252,6 +254,7 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...woodFabricationParameters(),
     ...cfsWallParameters(),
     ...cfsDeckParameters(FRAMING_PART_CLASS_ID),
+    ...cfsSearchParameters(),
     ...masonryWallParameters(),
     ...foundationDepthParameters(),
     ...roofUpliftParameters(),
