@@ -1858,6 +1858,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1177",
       "A-1181",
       "A-1185",
+      "A-1190",
       "A-1260",
       "A-1263",
       "A-151",
@@ -2338,10 +2339,12 @@ describe("createShowcaseDemoModel", () => {
       "S-656",
       "S-657",
       "S-658",
+      "S-659",
       "S-660",
       "S-701",
       "S-702",
       "S-703",
+      "S-704",
       "S-705",
       sweepPrecisionSheet,
       doorHoleSheet,
@@ -3079,6 +3082,16 @@ describe("createShowcaseDemoModel", () => {
         // Six pieces of furniture and the live list, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain(drawingCaps("The list has 4 of C-1"));
+      } else if (sh.number === "A-1190") {
+        // The same marks on both plans, but the window's prints on the first only and the doors' step down on the second.
+        const at = (mark: string) => scene.primitives.flatMap((p) => (p.kind === "text" && p.text === mark ? [p.at.y] : [])).sort((x, y) => x - y);
+        const [one, two, three] = ["STORE-101", "STORE-102", "STORE-103"].map(at);
+        expect([one, two, three].map((ys) => ys?.length)).toEqual([2, 2, 2]);
+        expect(two?.[0]).toBeCloseTo(one?.[0] ?? 0, 6);
+        expect((two?.[1] ?? 0) - (one?.[1] ?? 0)).toBeCloseTo(4, 6);
+        expect((three?.[1] ?? 0) - (one?.[1] ?? 0)).toBeCloseTo(8, 6);
+        expect(at("WINDOW-A")).toHaveLength(1);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1191") {
         const printed = scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
         const count = (word: string) => printed.filter((t) => t === word).length;
@@ -3799,6 +3812,12 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["DIAPHRAGM SHEAR (SYNTHETIC CASE)", "SHEAR WALL UNIT SHEAR (SYNTHETIC CASE)", "0.800", "3.80"]) expect(printed.toUpperCase()).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s703-diaphragm-shear-wall")).toBe(true);
+      } else if (sh.number === "S-704") {
+        // A live concrete beam block with no stirrups, and its note (showcase-rc-beam.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["CONCRETE BEAM CHECK (SYNTHETIC CASE)", "NOT PROVEN"]) expect(printed.toUpperCase()).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s704-concrete-beam")).toBe(true);
       } else if (sh.number === "S-705") {
         // A live concrete beam torsion block with a thin flange, and its note (showcase-rc-beam-torsion.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);

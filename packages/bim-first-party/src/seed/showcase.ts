@@ -315,6 +315,7 @@ import { showcaseComposition, showcaseCompositionMoves } from "./showcase-compos
 import { showcaseSharedOnlySheet } from "./showcase-shared-only";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseSillFromLevel } from "./showcase-sill-from-level";
+import { EXCLUDE_OPENING_MARKS, showcaseOpeningMarks } from "./showcase-opening-marks";
 import { showcaseRoomLabels } from "./showcase-room-labels";
 import { showcaseCeilingPlanHeaders } from "./showcase-ceiling-plan-headers";
 import { showcaseDoorHoles } from "./showcase-door-holes";
@@ -629,6 +630,7 @@ import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
 import { showcaseLateralCalcsSheets } from "./showcase-lateral-calcs";
+import { showcaseRcBeamSheet } from "./showcase-rc-beam";
 import { showcaseRcBeamTorsionSheet } from "./showcase-rc-beam-torsion";
 import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
@@ -4641,9 +4643,9 @@ function buildShowcase(modelId: string): ModelState {
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
       // The isolated framing studies' doors and windows (S-607) aren't the building's.
-      filters: [...DOOR_SCHEDULE.filters, { path: "group_id", op: "not_equals", value: PROPOSE_LAYOUT.groupId }, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_RECESSES],
+      filters: [...DOOR_SCHEDULE.filters, { path: "group_id", op: "not_equals", value: PROPOSE_LAYOUT.groupId }, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_RECESSES, EXCLUDE_OPENING_MARKS],
     } } },
-    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
+    { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES, EXCLUDE_OPENING_MARKS] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
       display: { ...WALL_TYPES_SCHEDULE.display, textSizeMm: 2.15 },
@@ -5134,7 +5136,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. Staging requires an owned source." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. For a shared survey, preview the same choices with your retained snapshot at r0." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -9746,6 +9748,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseOpeningSills());
   // A-1162: sills on a wall that starts below its level, one given from the level and one from the wall's base.
   m = runCmds(m, showcaseSillFromLevel());
+  // A-1190: one wall's door and window marks as printed, and staggered with one hidden.
+  m = runCmds(m, showcaseOpeningMarks());
   // A-1191: two rooms on four plans, labelled in each format.
   m = runCmds(m, showcaseRoomLabels());
   // A-1098: one door size in three holes: its own, a frame opening past it, and one off to a side.
@@ -10501,6 +10505,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSeismicBaseShearSheet());
   // S-702 & S-703 (#2318): ASCE 7-22 Ch. 27 wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear live blocks.
   m = runCmds(m, showcaseLateralCalcsSheets());
+  // S-704: a concrete beam with no minimum stirrups reads not proven, never a pass (struct.rc_beam).
+  m = runCmds(m, showcaseRcBeamSheet());
   // S-705: a torsion check that leaves out a flange too thin to help, and says so (struct.rc_beam_torsion).
   m = runCmds(m, showcaseRcBeamTorsionSheet());
   // M-330: live annual energy performance and two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
