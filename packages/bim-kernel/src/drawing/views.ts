@@ -5479,6 +5479,8 @@ interface SheetBaseCacheEntry {
   readonly linked3dKey: symbol | undefined;
   readonly sheetId: string;
   readonly modelId: string;
+  /** Drawn from a whole model. A partial read keeps scenes of its own: neither is ever shown for the other. */
+  readonly complete: boolean;
   readonly projectName: string;
   readonly projectNumber: string | undefined;
   readonly firmName: string | undefined;
@@ -5833,11 +5835,11 @@ function buildSheetBaseSceneInScope(
 ): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
-  // A partial read must neither consume a complete scene nor poison its cache.
-  if (opts.traceSources || !completeModel(model)) {
+  if (opts.traceSources) {
     const traced = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
     return { ...traced, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(traced.primitives) };
   }
+  const complete = completeModel(model);
   const categories = activeCategoryRegistry();
   const packs = activePackSet();
   const importedBodies = partGeometryEpoch();
@@ -5849,6 +5851,7 @@ function buildSheetBaseSceneInScope(
       if (
         (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
+        e.complete === complete &&
         (!e.wholeSnapshot || e.wholeSnapshot.has(model)) &&
         !!e.scene.printCapitals === capitals &&
         e.projectName === opts.projectName &&
@@ -5882,6 +5885,7 @@ function buildSheetBaseSceneInScope(
     linked3dKey: sourceKey,
     sheetId,
     modelId: model.modelId,
+    complete,
     projectName: opts.projectName,
     projectNumber: opts.projectNumber,
     firmName: opts.firmName,

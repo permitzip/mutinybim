@@ -1221,7 +1221,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             return { status: "refused", message };
           }
         },
-        async approveMerge({ session, plan, note }) {
+        async approveMerge({ session, plan, note, underBranchRule }) {
           const branch = session.branch();
           if (!branch || plan.branchId !== branch.branchId) {
             return { status: "refused", message: "The branch changed during approval. Preview the merge again." };
@@ -1243,6 +1243,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 ...(plan.pull ? { pull: plan.pull } : {}),
               },
               note,
+              underBranchRule,
             );
             const landedCount = outcome.landed.reduce((sum, part) => sum + part.elementCount, 0);
             return {
@@ -1664,7 +1665,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const copy = await options.canEditCopy?.(person.id, branchModelId(model, branch), root.access);
         if (!copy?.canWrite || !(copy.openProposalLine || copy.openProposalWithMergedAncestor)) return false;
         const main = await options.modelHead?.(model);
-        return main?.modelId === model && branchApprovalsOf(main.settings) === "none" && await db.assistantGrantExists(grant.grantId);
+        const rule = branchApprovalsOf(main?.settings);
+        return main?.modelId === model && (rule === "none" || rule === "none_including_merges") && await db.assistantGrantExists(grant.grantId);
       },
     }) : undefined;
     const hostedHelp = [estimate && privateEstimateHelp, folders && uploadFolderHelp, modelAccess && modelAccessHelp, placement && placementHelp, linkIfc && ifcLinkHelp, upload && pdfHelp, coverUpload && coverHelp].filter(Boolean).join(" ");
