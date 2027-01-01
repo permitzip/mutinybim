@@ -7,7 +7,7 @@ import type { Ceiling } from "./ceilings/types";
 import { elementTypeOf } from "./elements/types";
 import { readSuffixedValue } from "./elements/suffix-value";
 import { findLevelByName } from "./levels";
-import { glazingMaterialOf, materialIn, parseHexColor, resolveElementMaterial, type MaterialDef } from "./materials";
+import { glazingMaterialOf, isProjectAssetRecord, materialIn, parseHexColor, resolveElementMaterial, type MaterialDef } from "./materials";
 import { registerRevisionCarry } from "./revision-carry";
 import { elementsOfKind } from "./store";
 import { openingSillMm, PLAIN_OPENING_TYPES } from "./hosting/rows";
@@ -768,18 +768,7 @@ const SPATIAL_OCCLUSION_CACHE = new WeakMap<Elements, SpatialOcclusionIndex>();
 
 export function affectsSpatialOcclusion(el: BimElement | undefined): boolean {
   if (!el) return false;
-  const k = el.kind as string;
-  return (
-    k === "wall" ||
-    k === "opening" ||
-    k === "column" ||
-    k === "slab" ||
-    k === "ceiling" ||
-    k === "level" ||
-    k === "element_type" ||
-    k === "part_type" ||
-    k.endsWith(".roof")
-  );
+  return affectsSpatialSurfaces(el) || el.kind === "opening" || el.kind === "column" || el.kind.endsWith(".roof");
 }
 
 registerRevisionCarry("spatial.occlusion", (from, to, changedIds) => {
@@ -1579,14 +1568,16 @@ const SPATIAL_SURFACE_CACHE = new WeakMap<Elements, SpatialSurfaceIndex>();
 
 function affectsSpatialSurfaces(el: BimElement | undefined): boolean {
   if (!el) return false;
-  const k = el.kind as string;
+  const k = el.kind;
+  // Both indexes resolve the optical properties of materials referenced by id.
   return (
     k === "wall" ||
     k === "slab" ||
     k === "ceiling" ||
     k === "level" ||
     k === "element_type" ||
-    k === "part_type"
+    k === "part_type" ||
+    isProjectAssetRecord(el)
   );
 }
 

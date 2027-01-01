@@ -46,6 +46,7 @@ export const HVAC_RATING_PARAMS = {
   heatingCapacityBtuh: "heating_capacity_btuh",
   supplementalHeatKw: "supplemental_heat_kw",
   airflowCfm: "supply_airflow_cfm",
+  heatingAirflowCfm: "heating_supply_cfm",
   outdoorAirCfm: "outdoor_cfm",
   /** Balanced intake at low speed, independent of the CO2 reset floor dcv_min_outdoor_low_fan_cfm. */
   lowFanOutdoorAirCfm: "low_fan_outdoor_cfm",
@@ -80,6 +81,7 @@ export const HVAC_RATING_PARAM_DEFS: readonly HvacRatingParamDef[] = [
   { name: HVAC_RATING_PARAMS.heatingCapacityBtuh, label: "Rated heating capacity (output)", kind: "number", unit: "btuh", min: 0 },
   { name: HVAC_RATING_PARAMS.supplementalHeatKw, label: "Supplemental electric heat", kind: "number", unit: "kw", min: 0 },
   { name: HVAC_RATING_PARAMS.airflowCfm, label: "Rated supply airflow", kind: "number", unit: "cfm", min: 0 },
+  { name: HVAC_RATING_PARAMS.heatingAirflowCfm, label: "Supply airflow, heating", kind: "number", unit: "cfm", min: 0 },
   { name: HVAC_RATING_PARAMS.outdoorAirCfm, label: "Outdoor airflow", kind: "number", unit: "cfm", min: 0 },
   { name: HVAC_RATING_PARAMS.lowFanOutdoorAirCfm, label: "Outdoor airflow, low fan", kind: "number", unit: "cfm", min: 0 },
   { name: HVAC_RATING_PARAMS.heatingOutdoorAirCfm, label: "Outdoor airflow, heating", kind: "number", unit: "cfm", min: 0 },
@@ -119,6 +121,8 @@ export interface HvacProductData {
   readonly heatingInputW?: Sourced<number>;
   readonly supplementalHeatW?: Sourced<number>;
   readonly airflowM3s?: Sourced<number>;
+  /** Total supply on a heating call. Omit when the rated supply applies. */
+  readonly heatingAirflowM3s?: Sourced<number>;
   readonly outdoorAirM3s?: Sourced<number>;
   readonly lowFanOutdoorAirM3s?: Sourced<number>;
   /** Stated only when the unit has its own outdoor airflow for heating. */
@@ -345,6 +349,7 @@ export function readHvacProductData(input: HvacProductDataInput): HvacProductDat
     ...(heatingInputW ? { heatingInputW } : {}),
     ...(supplementalHeatW ? { supplementalHeatW } : {}),
     ...(airflowM3s ? { airflowM3s } : {}),
+    ...optional("heatingAirflowM3s", first(input, [[HVAC_RATING_PARAMS.heatingAirflowCfm, CFM_TO_M3S]])),
     ...(outdoorAirM3s ? { outdoorAirM3s } : {}),
     ...optional("lowFanOutdoorAirM3s", first(input, [[HVAC_RATING_PARAMS.lowFanOutdoorAirCfm, CFM_TO_M3S]])),
     ...(heatingOutdoorAirM3s ? { heatingOutdoorAirM3s } : {}),
