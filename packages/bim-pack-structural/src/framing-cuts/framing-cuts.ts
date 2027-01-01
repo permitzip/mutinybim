@@ -11,7 +11,7 @@ import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { parseCfsDesignation } from "../cfs/cfs-section";
 import { CUT_EPS_IN, cutClause, cutsTooClose, judgeCut, SHIELD_EDGE_IN, type CutMember, type CutMemberKind, type CutStatus, type MemberCut } from "./cutting-rules";
 import { holeRowStale } from "./hole-rules-from-catalog";
-import { iJoistOutline, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
+import { holeRuleCatalogs, iJoistOutline, judgeEngineered, readHoleRules, type EngineeredMember, type HoleRule } from "./hole-rules";
 
 /**
  * What the services cut out of a wood framing set: each pipe, duct, conduit,
@@ -473,5 +473,5 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
   }
   groups.sort((a, b) => RANK[b.status] - RANK[a.status] || (a.runId < b.runId ? -1 : 1));
   const kept = new Set(groups.map((g) => g.runId));
-  return { framingId: set.id, record, groups, folded: [...new Set(all.filter((f) => !kept.has(f.body.service.id)).map((f) => f.body.service.id))].sort(), saved, stale, dependsOn: [...dependsOn, ...new Set(stated.rules.flatMap((r) => r.from?.catalog ?? [])), ...codeRecordIds(elements, "irc")] };
+  return { framingId: set.id, record, groups, folded: [...new Set(all.filter((f) => !kept.has(f.body.service.id)).map((f) => f.body.service.id))].sort(), saved, stale, dependsOn: [...dependsOn, ...holeRuleCatalogs(stated.rules), ...codeRecordIds(elements, "irc")] };
 }

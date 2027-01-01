@@ -47,7 +47,7 @@ export function holeRowsFromCatalog(r: HoleRules, members: readonly string[], fl
       members: [...members], shape: x.shape === "round" ? "round" : "rectangular", max_mm: mm(x.maxHeightIn),
       ...(x.shape === "round" ? {} : { max_length_mm: mm(x.maxWidthIn ?? x.maxHeightIn) }),
       from_support_mm: mm(x.minFromSupportIn), spacing_mm: mm(spacing),
-      ...(x.maxSpanFt === undefined ? {} : { max_span_mm: mm(x.maxSpanFt * 12) }),
+      ...(x.maxSpanFt === undefined ? {} : { max_span_mm: x.maxSpanFt * 12 * MM }),
       ...(flangeIn === undefined ? {} : { flange_mm: mm(flangeIn) }),
       ...(clear > 0 ? { zone: { depth_from: depthFrom, depth_to: 1 - depthFrom } } : {}),
       source: `${r.product}: ${r.source.replace(`, ${r.revision}`, "")}`.slice(0, 160), revision: r.revision,

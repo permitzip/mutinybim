@@ -46,6 +46,7 @@ const ROW = z.strictObject({
   from: z.strictObject({ catalog: z.string().min(1).max(200), record: z.string().min(1).max(200), digest: z.string().min(1).max(40) }).optional(),
 });
 export type HoleRule = z.infer<typeof ROW>;
+export const holeRuleCatalogs = (rules: readonly HoleRule[]): string[] => [...new Set(rules.flatMap((r) => r.from?.catalog ?? []))];
 export const holeRulesSchema: z.ZodType<readonly HoleRule[]> = z.array(ROW).max(12);
 
 const CLASSES = [WALL_FRAMING_CLASS, FLOOR_FRAMING_CLASS, ROOF_FRAMING_CLASS];

@@ -154,7 +154,7 @@ const lengthMm = (v: Measure) => Math.round(measureIn(v, "mm") * 100) / 100;
 export function holeRuleRows(helper: string, rules: readonly HoleRuleSpec[]): readonly HoleRule[] {
   const read = holeRulesSchema.safeParse(rules.map((r) => ({
     members: [...r.members], shape: r.shape, max_mm: lengthMm(r.max), ...(r.maxLength ? { max_length_mm: lengthMm(r.maxLength) } : {}), from_support_mm: lengthMm(r.fromSupport), spacing_mm: lengthMm(r.spacing),
-    ...(r.maxSpan ? { max_span_mm: lengthMm(r.maxSpan) } : {}),
+    ...(r.maxSpan ? { max_span_mm: measureIn(r.maxSpan, "mm") } : {}),
     ...(r.flange ? { flange_mm: lengthMm(r.flange) } : {}),
     ...(r.web ? { web_mm: lengthMm(r.web) } : {}),
     ...(r.zone ? { zone: { ...(r.zone.depthFrom !== undefined ? { depth_from: r.zone.depthFrom } : {}), ...(r.zone.depthTo !== undefined ? { depth_to: r.zone.depthTo } : {}), ...(r.zone.spanFrom !== undefined ? { span_from: r.zone.spanFrom } : {}), ...(r.zone.spanTo !== undefined ? { span_to: r.zone.spanTo } : {}) } } : {}),
@@ -259,7 +259,7 @@ export const framingCuts = {
     return {
       rules: made.rows.map((r) => ({
         members: r.members, shape: r.shape, max: mm(r.max_mm), ...(r.max_length_mm === undefined ? {} : { maxLength: mm(r.max_length_mm) }), fromSupport: mm(r.from_support_mm), spacing: mm(r.spacing_mm),
-        ...(r.max_span_mm === undefined ? {} : { maxSpan: mm(r.max_span_mm) }), ...(r.flange_mm === undefined ? {} : { flange: mm(r.flange_mm) }), ...(r.zone ? { zone: { depthFrom: r.zone.depth_from ?? 0, depthTo: r.zone.depth_to ?? 1 } } : {}), source: r.source, revision: r.revision, ...(r.from ? { from: r.from } : {}),
+        ...(r.max_span_mm === undefined ? {} : { maxSpan: measure("length", r.max_span_mm, "mm") }), ...(r.flange_mm === undefined ? {} : { flange: mm(r.flange_mm) }), ...(r.zone ? { zone: { depthFrom: r.zone.depth_from ?? 0, depthTo: r.zone.depth_to ?? 1 } } : {}), source: r.source, revision: r.revision, ...(r.from ? { from: r.from } : {}),
       })),
       notes: made.notes,
     };
