@@ -6065,7 +6065,11 @@ export interface FireBlockingSpec {
   readonly framing: readonly string[];
   readonly dwelling: { readonly kind: "one_family" | "two_family" | "townhouse"; readonly source: string };
   /** An IRC 2021 R302.11.1 material. Only lumber_2x is cut into members; the others are counted by area. */
-  readonly material: { readonly kind: "lumber_2x" | "lumber_two_1x" | "wsp_23_32" | "particleboard_3_4" | "gypsum_1_2" | "cement_millboard_1_4" | "batts" | "cellulose"; readonly source: string };
+  readonly material: { readonly kind: "lumber_2x" | "lumber_two_1x" | "wsp_23_32" | "particleboard_3_4" | "gypsum_1_2" | "cement_millboard_1_4" | "batts" | "cellulose"; readonly source: string;
+    /** For batts: what they are and how they go in. Places stay open without it. Unfaced glass fiber fills the stud space's depth and is at least 16 in. high (R302.11.1.2). */
+    readonly batts?: { readonly product: "unfaced_glass_fiber" | "mineral_wool" | "other_approved"; readonly heightIn: number; readonly thicknessIn: number; readonly heldBy: string };
+    /** For cellulose: the test it is put in by, for this use. Places stay open without it. */
+    readonly test?: string };
   readonly amendments?: { readonly text: string; readonly source: string };
   /** The day the set is issued for, YYYY-MM-DD: a listing's last day is checked against it. */
   readonly asOf?: string;

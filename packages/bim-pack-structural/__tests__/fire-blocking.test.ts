@@ -106,10 +106,34 @@ describe("a wall that runs past a floor", () => {
     expect(r.blocks.every((b) => b.wallId === ids.southWall)).toBe(true);
   });
   it("counts another material by its area, and cuts no lumber for it", async () => {
-    const m = await restate(house, { material: { kind: "batts", source: "test specification" } });
+    const m = await restate(house, { material: { kind: "batts", source: "test specification", batts: { product: "mineral_wool", heightIn: 12, thicknessIn: 5.5, heldBy: "friction fit, wired" } } });
+    expect(codes(m)).not.toContain("input-material");
     expect(read(m).blocks).toHaveLength(0);
     expect(read(m).materialFaceMm2).toBeCloseTo(read(house).materialFaceMm2, 3);
     await expect(run(m, (ctx) => { structural.saveFireBlocking(ctx, ids.fb!); })).rejects.toThrow(/counted by area/);
+  });
+});
+
+describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
+  const batts = { product: "unfaced_glass_fiber", heightIn: 16, thicknessIn: 5.5, heldBy: "stapled retainer" } as const;
+  const state = async (material: Partial<FireBlockingSpec["material"]> & { readonly kind: "batts" | "cellulose" }) => {
+    const r = read(await restate(house, { material: { source: "test specification", ...material } }));
+    const blocked = new Set(read(house).places.filter((p) => p.status === "blocked").map((p) => p.key));
+    return { status: [...new Set(r.places.filter((p) => blocked.has(p.key)).map((p) => p.status))], why: r.findings.filter((f) => f.code === "input-material").map((f) => f.message) };
+  };
+  it("leaves every place open until how the batts go in is stated", async () => {
+    expect(await state({ kind: "batts" })).toEqual({ status: ["input"], why: [expect.stringMatching(/^2 places are not closed .*what holds them in place is not stated/)] });
+  });
+  it("holds unfaced glass fiber to 16 in. high and the full depth of the stud space", async () => {
+    expect(await state({ kind: "batts", batts })).toEqual({ status: ["blocked"], why: [] });
+    expect((await state({ kind: "batts", batts: { ...batts, heightIn: 15.9 } })).why).toEqual([expect.stringMatching(/under the .* of R302\.11\.1\.2/)]);
+    expect(await state({ kind: "batts", batts: { ...batts, thicknessIn: 3.5 } })).toEqual({ status: ["input"], why: [expect.stringMatching(/don't fill a stud space/)] });
+    // The 16 in. is for unfaced glass fiber alone.
+    expect((await state({ kind: "batts", batts: { ...batts, product: "mineral_wool", heightIn: 12 } })).status).toEqual(["blocked"]);
+  });
+  it("takes cellulose only with the test it was put in by", async () => {
+    expect((await state({ kind: "cellulose" })).why).toEqual([expect.stringMatching(/no test is stated/)]);
+    expect((await state({ kind: "cellulose", test: "SAMPLE test report 1" })).status).toEqual(["blocked"]);
   });
 });
 
