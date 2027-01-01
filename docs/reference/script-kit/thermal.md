@@ -971,7 +971,7 @@ export default defineScript({
 
 ## thermal.compareMeasured
 
-Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model). Reads inline `measured` series and/or versioned `mechanical.measured_energy` records (`recordIds` or `includeStored: true`, with inline per-month overrides). Optional opt-in `weatherNormalization` applies the degree-day ratio method using caller-supplied monthly HDD/CDD, base temperature, source, and per-fuel baseload/heating/cooling splits (never guessing weather data or dividing by zero), reporting BOTH raw and weather-normalized monthly/annual values alongside the exact formula and assumptions. Also reports per-meter (`byMeter`) and per-`mep_system` (`bySystem`) breakdowns, flagging multi-system (`sharedMeters`) and `unlinkedMeters` honestly without inventing splits. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero.
+Measured energy against predicted, month by month and per fuel, read-only. `predicted` is a named run's monthly results per fuel with its weather file and year (`"typical"` for a typical-year file), or `"model_estimate"` for the model's analytical annual estimate (reads the whole model). Reads inline `measured` series and/or versioned `mechanical.measured_energy` records (`recordIds` or `includeStored: true`, with inline per-month overrides). Optional opt-in `weatherNormalization` applies the degree-day ratio method using caller-supplied monthly HDD/CDD, base temperature, source, and per-fuel baseload/heating/cooling splits (never guessing weather data or dividing by zero), reporting BOTH raw and weather-normalized monthly/annual values alongside the exact formula and assumptions. Also reports per-meter (`byMeter`) and per-`mep_system` (`bySystem`) breakdowns, flagging multi-system (`sharedMeters`) and `unlinkedMeters` honestly without inventing splits. A meter's or system's `normalizedMeasuredKwh` total is null unless every month with a reading was adjusted; `monthsNormalized` counts the months that were. A month with no reading, no source or a negative reading is in `skippedMonths` with the reason, never read as zero.
 
 ```ts
 compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
@@ -1725,7 +1725,8 @@ Search phrases: what modes does the rooftop unit have, what is missing from the 
  *
  * Demonstrates:
  * - each mode with its supply airflow, outdoor airflow and capacity. This unit
- *   states another outdoor airflow for heating (`heatingOutdoorAirCfm`);
+ *   takes 340 cfm of outdoor air on the fan alone and first stage, 300 cfm
+ *   on second stage and 375 cfm while heating, independent of CO2 reset;
  * - each setting with its source: the unit, its sequence, the run, or a stated
  *   assumption;
  * - `gaps`: the compressor's minimum off time is left out on purpose, so it is
@@ -1765,7 +1766,7 @@ function rooftopUnit(ctx: ScriptContext): string {
   unit.box({ length: inch(90), width: inch(54), height: inch(42) });
   unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
   unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
-  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, heatingOutdoorAirCfm: 375, seer2: 14 });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, lowFanOutdoorAirCfm: 340, heatingOutdoorAirCfm: 375, seer2: 14 });
   unit.coolingCapacityTables({
     basis: "gross",
     source: "Synthetic table SYN-EXAMPLE, not a manufacturer's data",
@@ -2369,7 +2370,7 @@ export default defineScript({
 
 ## thermal.stagedRunResult
 
-Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: "auto"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.
+Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: "auto"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling has priority by default. For staged runs set the unit parameter `dehumidification_priority` to `humidity` to hold minimum outdoor air during eligible drying calls, or `economizer` for the default. Read `summary.stagedUnits.units[].dehumidificationPriority` for units with both subcooling and free cooling. A humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.
 
 ```ts
 stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun
@@ -2377,7 +2378,7 @@ stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedR
 
 Topics: thermal, energyplus, staged run, compressor stages, minimum run time, minimum off time, short cycling, starts per hour, hot gas reheat, subcooling, dehumidification, economizer, part load, unmet hours, stagedUnits, roomCapacitance, zone capacitance multiplier, occupied hours, operating schedule, hours above humidity setpoint, runEnergyPlus
 
-Search phrases: does the unit hold humidity while people are there, room humidity in occupied hours, run a rooftop unit in whole stages, does the compressor short cycle, hours in reheat, simulate the unit's controls, part load humidity with a two stage unit, room heat and moisture capacity, furniture in the energy model
+Search phrases: dehumidification_priority, humidity priority, economizer priority, drying before free cooling, does the unit hold humidity while people are there, room humidity in occupied hours, run a rooftop unit in whole stages, does the compressor short cycle, hours in reheat, simulate the unit's controls, part load humidity with a two stage unit, room heat and moisture capacity, furniture in the energy model
 
 <details><summary>Example script</summary>
 
@@ -2392,7 +2393,8 @@ Search phrases: does the unit hold humidity while people are there, room humidit
  *
  * - each compressor stage is on or off, at its own airflow, and stays on and
  *   off for its minimum times;
- * - free cooling comes first, and the compressors wait for it;
+ * - free cooling comes first by default. Select `drying_first` to hold the damper
+ *   at minimum on a drying call and restart the free cooling delay on release.
  * - on a cooling call in a humid room the unit runs subcooling. With no cooling
  *   call it dries the room in hot gas reheat, which adds heat. A unit that
  *   publishes subcooling only at stage 2 runs both compressors for it: give
@@ -2460,6 +2462,7 @@ export default defineScript({
   notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
+    drying_first: { type: "boolean", label: "Give drying priority over free cooling", default: false },
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
     enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
@@ -2469,7 +2472,7 @@ export default defineScript({
     unit_starts: { type: "number", integer: true, label: "Hour the unit starts (0 and 24: it has no schedule)", default: 0, min: 0, max: 23 },
     unit_stops: { type: "number", integer: true, label: "Hour the unit stops", default: 24, min: 1, max: 24 },
   },
-  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
+  run(ctx, { drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
     if (unit_starts >= unit_stops) throw new Error("The unit must start before it stops. For a unit with no schedule use 0 and 24.");
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
@@ -2498,6 +2501,7 @@ export default defineScript({
     rtu.box({ length: inch(90), width: inch(54), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
     rtu.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+    rtu.param("dehumidification_priority", { label: "First call served", value: drying_first ? "humidity" : "economizer" });
     rtu.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 320, seer2: 14 });
     rtu.coolingCapacityTables({
       basis: "gross",
@@ -2542,6 +2546,7 @@ export default defineScript({
     const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
     const [staged] = summary.stagedUnits?.units ?? [];
     if (!summary.valid || !staged) throw new Error(`RTU-S1 isn't staged in the energy model: ${JSON.stringify(summary.validationErrors)}`);
+    if (staged.dehumidificationPriority) ctx.report("First call served", staged.dehumidificationPriority);
     ctx.report("Settings used", staged.controls.map((c) => ({ setting: c.label, value: c.text, from: c.from })));
     const held = summary.roomCapacitance;
     if (held) ctx.report("Heat and moisture rooms hold, times their air's", [{ room: "Every other room", heat: held.heat.multiple, moisture: held.moisture.multiple, from: held.heat.from }, ...held.rooms.map((r) => ({ room: r.label, heat: r.heat.multiple, moisture: r.moisture.multiple, from: r.heat.from }))]);
@@ -2596,7 +2601,8 @@ Search phrases: chart hours in each mode, draw how the unit ran over the day
  *
  * - each compressor stage is on or off, at its own airflow, and stays on and
  *   off for its minimum times;
- * - free cooling comes first, and the compressors wait for it;
+ * - free cooling comes first by default. Select `drying_first` to hold the damper
+ *   at minimum on a drying call and restart the free cooling delay on release.
  * - on a cooling call in a humid room the unit runs subcooling. With no cooling
  *   call it dries the room in hot gas reheat, which adds heat. A unit that
  *   publishes subcooling only at stage 2 runs both compressors for it: give
@@ -2664,6 +2670,7 @@ export default defineScript({
   notes: { publicNote: "A meeting room, an office and an exhausted restroom on one two-stage rooftop unit with reheat, compiled to run in whole stages in EnergyPlus." },
   reads: { all: true },
   parameters: {
+    drying_first: { type: "boolean", label: "Give drying priority over free cooling", default: false },
     humidity_setpoint: { type: "number", label: "Room humidity that starts reheat, %", default: 55 },
     enthalpy_limit: { type: "number", label: "Outdoor enthalpy free cooling stops above, Btu/lb", default: 28 },
     minimum_on: { type: "number", label: "Least time a compressor runs, s", default: 240 },
@@ -2673,7 +2680,7 @@ export default defineScript({
     unit_starts: { type: "number", integer: true, label: "Hour the unit starts (0 and 24: it has no schedule)", default: 0, min: 0, max: 23 },
     unit_stops: { type: "number", integer: true, label: "Hour the unit stops", default: 24, min: 1, max: 24 },
   },
-  run(ctx, { humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
+  run(ctx, { drying_first, humidity_setpoint, enthalpy_limit, minimum_on, minimum_off, room_heat, room_moisture, unit_starts, unit_stops }) {
     if (unit_starts >= unit_stops) throw new Error("The unit must start before it stops. For a unit with no schedule use 0 and 24.");
     // A model with no weather yet gets a made-up site; one with its own keeps it.
     if (thermal.compileEpJson(ctx, { includeEpJson: false }).summary.defaultDesignDays) {
@@ -2702,6 +2709,7 @@ export default defineScript({
     rtu.box({ length: inch(90), width: inch(54), height: inch(42) });
     rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
     rtu.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+    rtu.param("dehumidification_priority", { label: "First call served", value: drying_first ? "humidity" : "economizer" });
     rtu.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 320, seer2: 14 });
     rtu.coolingCapacityTables({
       basis: "gross",
@@ -2746,6 +2754,7 @@ export default defineScript({
     const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto", stagedUnits, roomCapacitance, includeEpJson: false });
     const [staged] = summary.stagedUnits?.units ?? [];
     if (!summary.valid || !staged) throw new Error(`RTU-S1 isn't staged in the energy model: ${JSON.stringify(summary.validationErrors)}`);
+    if (staged.dehumidificationPriority) ctx.report("First call served", staged.dehumidificationPriority);
     ctx.report("Settings used", staged.controls.map((c) => ({ setting: c.label, value: c.text, from: c.from })));
     const held = summary.roomCapacitance;
     if (held) ctx.report("Heat and moisture rooms hold, times their air's", [{ room: "Every other room", heat: held.heat.multiple, moisture: held.moisture.multiple, from: held.heat.from }, ...held.rooms.map((r) => ({ room: r.label, heat: r.heat.multiple, moisture: r.moisture.multiple, from: r.heat.from }))]);

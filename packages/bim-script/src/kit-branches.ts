@@ -73,15 +73,16 @@ import { ScriptBuildError, onWorkingIfAny, recordBranchAction, recordCoordinatio
 export { ScriptBuildError };
 
 const accessGrant = z.enum(["none", "view", "edit"]);
+const organizationShare = { organization: z.uuid(), previous: accessGrant, grant: accessGrant };
 export const modelAccessScriptRef = { key: "host.model-access", version: "1" } as const;
 export const modelAccessIdSchema = z.string().regex(/^[a-z0-9-]{1,120}$/);
 const forkRevision = z.int().nonnegative();
 const forkReply = { requestId: z.uuid(), revision: forkRevision };
-const forkRecipient = {
+const directShare = {
   recipientId: modelAccessIdSchema,
   grantId: modelAccessIdSchema,
-  revision: forkRevision,
 };
+const forkRecipient = { ...directShare, revision: forkRevision };
 /** Values for host.model-access. Ownership and current membership are checked by the host. */
 export const modelAccessRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
@@ -115,14 +116,22 @@ export const modelAccessRequestSchema = z.discriminatedUnion("action", [
     requestId: z.uuid(),
     name: z.string().trim().min(1).max(120),
     start: z.enum(["blank", "sample"]),
+    ownership: z.enum(["personal", "company"]).optional(),
     organization: z.uuid().optional(),
     grant: z.enum(["view", "edit"]).optional(),
-  }).refine(r => (r.organization === undefined) === (r.grant === undefined),
-    "Supply both organization and grant, or leave both out to create a private model."),
+  }).refine(r => r.ownership !== "company" || r.grant !== "view",
+    "Company ownership requires edit access.")
+    .refine(r => r.ownership === "company" || (r.organization === undefined) === (r.grant === undefined),
+      "To share a personal model, supply both organization and grant. To choose a company owner, set ownership to company."),
+  z.strictObject({ action: z.literal("share"), ...organizationShare }),
+  z.strictObject({ action: z.literal("companyStatus") }),
+  z.strictObject({ action: z.literal("adoptCompany"), organization: z.uuid() }),
+  z.strictObject({ action: z.literal("offerCompany"), organization: z.uuid(), grantId: modelAccessIdSchema, active: z.boolean() }),
+  z.strictObject({ action: z.literal("companyShare"), ...organizationShare }),
   z.strictObject({
-    action: z.literal("share"),
-    organization: z.uuid(),
-    previous: accessGrant,
+    action: z.literal("personalShare"),
+    ...directShare,
+    previous: z.enum(["view", "edit"]),
     grant: accessGrant,
   }),
 ]);
