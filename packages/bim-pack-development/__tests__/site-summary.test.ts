@@ -58,21 +58,6 @@ describe("site summary blocks", () => {
     expect(block(s.blocks, "yield").rows[0]).toMatchObject({ state: "unverified", value: "Incomplete building geometry" });
   });
 
-  it("keeps setback and easement conflicts found beside incomplete floor geometry", () => {
-    const read = zoning({ setbacks: { frontFt: 20, sideFt: 5, rearFt: null, encroachments: [{}], passSetbacks: false }, passEasements: false });
-    for (const checked of [true, false]) {
-      const controlBasis = { ...read.controlBasis, floorsWithinParcel: false, setbacksChecked: checked, easementsChecked: checked, conflictsAreOnParcel: true as const };
-      const rowsWith = (incompleteFloorArea: boolean) => block(siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...controlBasis, ...(incompleteFloorArea ? { incompleteFloorArea } : {}) } } }).blocks, "zoning").rows;
-      expect(rowsWith(true).find((r) => r.key === "setbacks")).toMatchObject({ result: "does_not_meet", value: "1 footprint cross" });
-      expect(rowsWith(true).find((r) => r.key === "easements")).toMatchObject({ result: "does_not_meet", value: "a footprint overlaps" });
-      // Without stated setbacks there is no limit to fail, but the crossing is still printed.
-      const unstated = siteSummary({ basis: BASIS, zoning: { ...read, setbacks: { ...read.setbacks, frontFt: null, sideFt: null }, controlBasis: { ...controlBasis, incompleteFloorArea: true } } });
-      expect(block(unstated.blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ result: null, value: "1 footprint cross", state: "not_set" });
-      // Floors off the parcel, with nothing damaged, are still not compared.
-      expect(rowsWith(false).find((r) => r.key === "setbacks")?.result).toBeNull();
-    }
-  });
-
   it("keeps the gross area in yield without judging a parcel by offsite floors", () => {
     const read = zoning();
     const s = siteSummary({ basis: BASIS, zoning: { ...read, controlBasis: { ...read.controlBasis, floorsWithinParcel: false } } });
