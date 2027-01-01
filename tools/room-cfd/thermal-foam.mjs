@@ -51,11 +51,17 @@ export function pressureSolvers(angled) {
 export function verifyClippedPressure(log,steps,{outerLoops,extraPasses}=pimple) {
   const perLoop = correctors*(1+extraPasses);
   const perStep = outerLoops*perLoop;
-  let times = 0, passes = 0;
-  const rows = /^Time = |^DICPCG:\s+Solving for p_rgh, Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/gm;
-  for (const [,before,after,iterations] of log.matchAll(rows)) {
-    if (before===undefined) {
+  let times = 0, passes = 0, lastTime;
+  const timestamp = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:[ \t]*s)?[ \t]*$/;
+  const rows = /^Time = ([^\r\n\u2028\u2029]*)$|^DICPCG:\s+Solving for p_rgh, Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/gm;
+  for (const [,time,before,after,iterations] of log.matchAll(rows)) {
+    if (time!==undefined) {
       if (passes!==times*perStep) throw Error("Incomplete pressure history.");
+      const current = Number(timestamp.exec(time)?.[1]);
+      if (!Number.isFinite(current) || (lastTime!==undefined && current<=lastTime)) {
+        throw Error("Invalid or non-increasing pressure time.");
+      }
+      lastTime = current;
       times++;
       continue;
     }
