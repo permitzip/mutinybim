@@ -63,7 +63,7 @@ export function fasteningOf(elements: Elements, s: Schedule, units: UnitSystem =
 /** A list may specify only some joints on a set. Count each joint once per role and set,
  * keeping complementary rows from later lists. A row restricted to one set cannot cover another. */
 export function fasteningForLists(elements: Elements, lists: readonly { id: string; s: Schedule }[], units: UnitSystem) {
-  const source = new Map<FasteningRow, string>();
+  const byList: { id: string; entry: FasteningCount }[] = [];
   const repeats = new Set<string>();
   const claimed = new Set<string>();
   const covered = new Set<Member>();
@@ -85,12 +85,11 @@ export function fasteningForLists(elements: Elements, lists: readonly { id: stri
   }
   const counts: FasteningCount[] = [];
   for (const { id, s } of lists) {
+    const elsewhere = new Set(s.fastenedElsewhere?.flatMap((r) => r.roles));
     for (const set of s.framing) {
-      const elsewhere = new Set(s.fastenedElsewhere?.flatMap((r) => r.roles));
       for (const m of bySet.get(set) ?? []) if (elsewhere.has(m.role)) covered.add(m);
     }
     for (const row of s.fastening ?? []) {
-      source.set(row, id);
       const on: Member[] = [];
       for (const set of s.framing) {
         if (row.sets && !row.sets.includes(set)) continue;
@@ -108,11 +107,13 @@ export function fasteningForLists(elements: Elements, lists: readonly { id: stri
       }
       const along = (m: Member) => (row.rows ?? 1) * (Math.max(1, Math.ceil(m.lengthMm / ((row.everyIn ?? 0) * IN) - 1e-6)) + 1);
       const places = on.reduce((n, m) => n + (row.per === "end" ? m.ends : row.per === "seat" ? m.seats : 1), 0);
-      counts.push({ row, places, count: row.per === "length" || row.per === "seam" ? on.reduce((n, m) => n + along(m), 0) : places * (row.count ?? 0), sets: [...new Set(on.map((m) => m.set))] });
+      const entry = { row, places, count: row.per === "length" || row.per === "seam" ? on.reduce((n, m) => n + along(m), 0) : places * (row.count ?? 0), sets: [...new Set(on.map((m) => m.set))] };
+      counts.push(entry);
+      byList.push({ id, entry });
     }
   }
   const roles = new Map<string, number>();
   for (const m of members) if (!covered.has(m)) roles.set(m.role, (roles.get(m.role) ?? 0) + 1);
   const read: FasteningRead = { counts, unstated: [...roles].map(([role, n]) => ({ role, members: n })).sort((a, b) => (a.role < b.role ? -1 : 1)), dependsOn: [...deps].filter((d) => elements[d]).sort(), incomplete };
-  return { read, source, repeats };
+  return { read, byList, repeats };
 }
