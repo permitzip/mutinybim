@@ -81,7 +81,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelShearTabCheck",
-    summary: "Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Evaluates bolt shear (§J3.6, Eq. J3-1), plate bolt bearing and tearout (§J3.10, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.10), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.",
+    summary: "Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Uses the instantaneous center bolt coefficient at half the connection eccentricity. Evaluates bolt shear (§J3.7, Eq. J3-1), plate bolt bearing and tearout (§J3.11, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.11), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Missing eccentricity returns INCOMPLETE. Exceeding the conventional connection limits prevents a pass. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.",
     topics: ["structural", "steel shear tab", "shear tab", "single-plate", "single plate", "shear connection", "bolted shear", "bolt shear", "bolt bearing", "tearout", "block shear", "plate shear yielding", "plate shear rupture", "fillet weld", "AISC 360-22", "AISC Chapter J", "AISC Manual Part 10", "LRFD", "ASD", "struct.steel_shear_tab"],
     signature: "steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult",
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelShearTabCheck(ctx, {\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    ctx.report("Steel shear tab check", { governing: check.governingLimitState, capacityKip: check.governingAvailableKip, utilization: check.utilization, passes: check.passes });\n  },\n});\n`,
@@ -95,17 +95,17 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.diaphragmCollectorCheck",
-    summary: "Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), optional simple-span diaphragm moment M_u = w*L^2/8 and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.",
+    summary: "Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), the governing envelope of line and Fpx collector demands, optional simple-span or cantilever diaphragm moment and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.",
     topics: ["structural", "diaphragm collector", "collector", "drag strut", "drag force", "collector force", "axial force diagram", "overstrength", "omega0", "Omega_0", "ASCE 7-22", "ASCE 7-22 12.10.2", "ASCE 7-22 12.10.2.1", "ASCE 7-22 12.10.1", "Table 12.2-1", "diaphragm chord", "chord force", "discontinuous shear wall", "braced frame", "struct.asce7_diaphragm_collector", "seismic", "wind"],
     signature: "diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult",
-    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.diaphragmCollectorCheck(ctx, {\n      line_length_ft: 80,\n      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [\n        { id: "SW-1", start_ft: 10, end_ft: 25 },\n        { id: "SW-2", start_ft: 45, end_ft: 65 },\n      ],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic",\n      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },\n    });\n    if (!res.ok) throw new Error(res.reason);\n    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));\n  },\n});\n`,
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.diaphragmCollectorCheck(ctx, {\n      line_length_ft: 80,\n      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [\n        { id: "SW-1", start_ft: 10, end_ft: 25 },\n        { id: "SW-2", start_ft: 45, end_ft: 65 },\n      ],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic", sdc: "D", load_basis: "LRFD",\n      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },\n      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },\n    });\n    if (!res.ok) throw new Error(res.reason);\n    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));\n  },\n});\n`,
   },
   {
     name: "structural.diaphragmCollectorBlock",
     summary: "Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`. Validates every collector segment, sourced load, optional Omega_0, optional chord span and optional capacity up front and chunks `segments_json` automatically when needed. Use with `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
     topics: ["structural", "diaphragm collector", "collector", "drag strut", "overstrength", "ASCE 7-22", "ASCE 7-22 12.10.2", "diaphragm chord", "live block", "calc block", "sheet", "placeCalcBlock", "struct.asce7_diaphragm_collector"],
     signature: "diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock",
-    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet"] },\n  parameters: {},\n  run(ctx) {\n    const block = structural.diaphragmCollectorBlock({\n      mark: "Grid Line A",\n      line_length_ft: 60,\n      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic",\n    });\n    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });\n  },\n});\n`,
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet"] },\n  parameters: {},\n  run(ctx) {\n    const block = structural.diaphragmCollectorBlock({\n      mark: "Grid Line A",\n      line_length_ft: 60,\n      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic", sdc: "D", load_basis: "LRFD",\n      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },\n    });\n    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });\n  },\n});\n`,
   },
   {
     name: "structural.sheetSet",
@@ -5188,7 +5188,7 @@ export interface SteelDeckSdiBlockResult {
 export type DeepBeamStmBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
 export type DeepBeamStmLoadConfiguration = "single_point" | "twin_symmetric";
 export type DeepBeamStmStatus = "PASS" | "FAIL";
-export type DeepBeamStmCheckName = "shear_cap" | "strut_angle" | "ccc_node" | "cct_node" | "diagonal_strut" | "tension_tie" | "crack_control_grid";
+export type DeepBeamStmCheckName = "shear_cap" | "strut_angle" | "ccc_node" | "cct_node" | "diagonal_strut" | "tension_tie" | "tie_anchorage" | "crack_control_grid";
 export type DeepBeamStmAnchorageMode = "straight_ok" | "hooks_required_ok" | "headed_bars_or_overhang_required";
 export type DeepBeamStmControllingEnd = "top_ccc" | "bottom_cct" | "equal";
 export type DeepBeamStmGoverningEnd = "left" | "right" | "symmetric";
@@ -5202,6 +5202,7 @@ export interface DeepBeamStmSpec {
   readonly horizontal_bar_size?: DeepBeamStmBarSize; readonly horizontal_legs?: number; readonly horizontal_spacing_in?: number; readonly horizontal_steel_area_in2?: number;
   readonly provided_tie_area_in2?: number; readonly tie_bar_count?: number; readonly tie_bar_size?: DeepBeamStmBarSize;
   readonly support_overhang_in?: number; readonly end_cover_in?: number;
+  readonly hook_spacing_in?: number; readonly hook_side_cover_in?: number;
 }
 export interface DeepBeamStmBlockSpec extends DeepBeamStmSpec { readonly title?: string }
 export interface DeepBeamStmNodeFaceSummary {
@@ -5209,6 +5210,16 @@ export interface DeepBeamStmNodeFaceSummary {
   readonly strutWidthIn: number; readonly strutCapacityKips: number; readonly strutDc: number; readonly governingDc: number; readonly ok: boolean;
 }
 export interface DeepBeamStmResult {
+  readonly sides: Readonly<Record<"left" | "right", {
+    readonly strutAngleDeg: number;
+    readonly effectiveLoadBearingLengthIn: number;
+    readonly cccNode: DeepBeamStmNodeFaceSummary;
+    readonly cctNode: DeepBeamStmNodeFaceSummary;
+    readonly diagonalStrutForceKips: number;
+    readonly diagonalStrutCapacityKips: number;
+    readonly diagonalStrutDc: number;
+    readonly anchorageAvailableIn: number;
+  }>>;
   readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly governingCheck: DeepBeamStmCheckName; readonly governingDc: number;
   readonly failedChecks: readonly DeepBeamStmCheckName[]; readonly mark: string | null; readonly loadConfiguration: DeepBeamStmLoadConfiguration; readonly governingEnd: DeepBeamStmGoverningEnd;
   readonly widthIn: number; readonly depthIn: number; readonly clearSpanIn: number; readonly centerSpanIn: number;
@@ -5232,11 +5243,11 @@ export interface DeepBeamStmResult {
   readonly requiredTieAreaIn2: number; readonly providedTieAreaIn2: number; readonly tieSteelBasis: "provided" | "auto_suggested";
   readonly tieBarSize: DeepBeamStmBarSize; readonly suggestedTieLayout: string; readonly tieCapacityKips: number; readonly tensionTieDc: number; readonly tensionTieOk: boolean;
   readonly supportOverhangIn: number; readonly endCoverIn: number; readonly anchorageAvailableIn: number;
-  readonly straightDevelopmentIn: number; readonly hookDevelopmentIn: number; readonly hookPsiC: number;
+  readonly straightDevelopmentIn: number; readonly hookDevelopmentIn: number; readonly hookPsiC: number; readonly hookPsiR: number; readonly hookPsiO: number;
   readonly hooksRequired: boolean; readonly hookAnchorageOk: boolean; readonly hookAnchorageDc: number | null; readonly anchorageMode: DeepBeamStmAnchorageMode;
   readonly checks: {
     readonly shear_cap: number; readonly strut_angle: number; readonly ccc_node: number; readonly cct_node: number;
-    readonly diagonal_strut: number; readonly tension_tie: number; readonly crack_control_grid: number | null;
+    readonly diagonal_strut: number; readonly tension_tie: number; readonly tie_anchorage: number | null; readonly crack_control_grid: number | null;
   };
 }
 export interface DeepBeamStmCheckResult { readonly calc: "struct.deep_beam_stm"; readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly detail: DeepBeamStmResult; readonly calculation: RunResult }
