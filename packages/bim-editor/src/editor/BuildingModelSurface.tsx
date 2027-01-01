@@ -4560,7 +4560,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
   // Overlap the host-authorized book read with initial sync. Only a live, editable copy can display it.
   const estimate = sessionChrome.viewOnly || loadError ? 'off' : estimateAccess({
-    status, problem: problem?.kind, canEdit, modelId: model?.modelId, authorityModelId,
+    status, problem: problem?.kind, canEdit, modelId: model?.modelId, authorityModelId, preparingModel: !live,
     pageBranch, connectedBranch: onBranch?.branchId ?? null,
   })
   const headerStatus = (
