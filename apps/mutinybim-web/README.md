@@ -1034,6 +1034,11 @@ PDF markups live on the current branch. In a model script, use
 by upload ID. Use `markups.addPdf`, `markups.updatePdf` and `markups.removePdf`
 to edit them. Match the content digest and page before overlaying a region.
 
+Choose a tool above the page or press its key: **M** highlight, **R** box,
+**C** revision cloud, **A** arrow, **N** leader and **H** pan. Pull a leader
+from what it points at to a clear spot and type the note, which is printed
+there. Shift-click adds another arrowhead to it.
+
 To organize uploaded files, call `bim_script_reference({topic:"upload-folders"})`.
 The hosted script lists the same uploads and folders as **Files**. Run it
 on Main, since the result applies to all branches.

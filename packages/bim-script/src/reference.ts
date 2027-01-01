@@ -17246,10 +17246,12 @@ export interface UnderlayOpeningImpactReport {
     readonly removedExample?: UnderlayLineworkComparison["removed"][number];
   }[];
 }
-export type PdfMarkupStyle = "highlight" | "rect" | "arrow";
+export type PdfMarkupStyle = "highlight" | "rect" | "cloud" | "arrow" | "leader";
 export type PdfMarkupEvidence = DocumentEvidenceAnchor & { readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region: EvidenceRegion } };
 export interface PdfMarkupSpec {
   readonly elementIds: readonly string[]; readonly note: string; readonly style: PdfMarkupStyle; readonly evidence: DocumentEvidenceAnchor;
+  /** Page fractions from the top left. An arrow's tail and tip, or a leader's text end and then 1 to 19 arrowheads. The region follows from them. */
+  readonly points?: readonly Vec2[];
 }
 export interface PdfMarkup extends PdfMarkupSpec {
   readonly id: string; readonly version: number; readonly status: "open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope";
