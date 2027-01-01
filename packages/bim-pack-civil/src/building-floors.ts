@@ -148,7 +148,8 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
   // A room with four sides has no inside corner.
   if (corners.length < 5) return false;
   // The corner cut a triangle out of what is left, on the side from `before` to `after`. Find the smallest that leaves no more of `s` than the smallest overlap.
-  const left = shapeOf(stored), inward = Math.sign(signedPolygonArea(left.outline)), length = Math.hypot(after.x - before.x, after.y - before.y);
+  // An outline that crosses itself can have no area in total, and so no side. An inside corner never leaves one like that.
+  const left = shapeOf(stored), inward = Math.sign(signedPolygonArea(left.outline)) || 1, length = Math.hypot(after.x - before.x, after.y - before.y);
   const u = { x: (after.x - before.x) / length, y: (after.y - before.y) / length };
   const along = (p: Vec2): number => (p.x - before.x) * u.x + (p.y - before.y) * u.y;
   const deep = (p: Vec2): number => inward * ((p.y - before.y) * u.x - (p.x - before.x) * u.y);
@@ -182,6 +183,14 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
     const reach = (length * Math.sin(b)) / Math.sin(a + b);
     return clears(reach * Math.cos(a), reach * Math.sin(a));
   });
+}
+
+/** True when a damaged level slab was over a point wherever its lost corner was. */
+function stillCovers(slab: Slab, p: Vec2): boolean {
+  // Half of this square is the smallest overlap, so the slab covers its middle when it covers more than that.
+  const half = Math.sqrt(MIN_OVERLAP_MM2 / 2);
+  const spot = shapeOf([{ x: p.x - half, y: p.y - half }, { x: p.x + half, y: p.y - half }, { x: p.x + half, y: p.y + half }, { x: p.x - half, y: p.y + half }]);
+  return readOr(() => !slabSlopeGradient(slab) && overlaps(spot, shapeOf(slab.outline)) && !mayMiss(spot, slab.outline), false);
 }
 
 /** Where an outline that lost one corner can have been: in what is left of it, or where every line is zero or more, in mm. */
@@ -556,6 +565,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
 
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
   const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab) => ({ slab, top: topOfDamaged(elements, slab) }));
+  /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
+  const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
   if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, hasCoordinates(w.a) && hasCoordinates(w.b) ? { reach: toCarry(w), at: [w.a, w.b], fits: (stored) => mayCarry(w, stored) } : {}));
   // A level floor can carry any wall round it, so only a slope needs these.
   if (lost.some(({ top }) => top.mayRise)) uses.push(...readOr(() => enclosedUses(elements, walls), []));
@@ -597,9 +608,11 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     ];
     if (raised || !readOr(() => coveredBy(s, isLiveElement), false)) return because;
     // A damaged slab above it may not have covered it.
-    const damaged = new Set<BimElement>(lost.map((o) => o.slab));
-    if (readOr(() => coveredBy(s, (el) => isLiveElement(el) && !damaged.has(el)), false)) return [];
-    return because.length > 0 || slabs.some((o) => used.has(o) && below(o.topMm) && overlaps(s, o)) ? lost.map((o) => o.slab) : [];
+    const over = overhead.filter((slab) => !stillCovers(slab, middleOf(s)));
+    const unsure = new Set<BimElement>(over);
+    if (readOr(() => coveredBy(s, (el) => isLiveElement(el) && !unsure.has(el)), false)) return [];
+    if (because.length === 0 && !slabs.some((o) => used.has(o) && below(o.topMm) && overlaps(s, o))) return [];
+    return [...because, ...over.filter((slab) => readOr(() => coveredBy(s, (el) => el === slab), true))];
   };
   /** The damaged records that hide whether `s` is a pad. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
   const mayPad = (s: Floor): (Slab | Room | Space)[] => {
@@ -609,7 +622,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
       ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o)),
     ];
   };
-  const hidden = lost.length > 0 || uses.some((use) => use.damaged);
+  const hidden = lost.length > 0 || overhead.length > 0 || uses.some((use) => use.damaged);
 
   const floors: Slab[] = [];
   const pads: Slab[] = [];

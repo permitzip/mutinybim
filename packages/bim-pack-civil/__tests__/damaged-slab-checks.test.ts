@@ -663,6 +663,25 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(sound).found).toBe("");
     for (const lost of [0, 1, 4, 5]) expect(outcome(roomStored(sound, "rm", { outline: recessed.map((p, i) => (i === lost ? {} : p)) })).found).toBe("totals");
   });
+  it.each([2_000, 1_900, 2_100])("counts no landing in a courtyard %i mm deep as proof when the U-shaped room round it lost a corner", (depth) => {
+    const court = [[0, 0], [12_000, 0], [12_000, 8_000], [10_000, 8_000], [10_000, depth], [2_000, depth], [2_000, 8_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(slab("low", [0, 0], [12_000, 8_000]), room("rm", [0, 0], [12_000, 8_000]), slab("landing", [2_100, 2_100], [4_100, 4_100]), zone("ease", SITE_LAYOUT_CLASS.easement, [2_400, 2_400], [3_400, 3_400]));
+    const sound = roomy(roomStored(bothStoredAs(lot, "low", court), "rm", { outline: court, areaSqM: 48 }), 0.11);
+    expect(outcome(sound).found).toBe("");
+    for (const lost of [0, 1]) expect(outcome(roomStored(sound, "rm", { outline: court.map((p, i) => (i === lost ? {} : p)) })).found).toBe("totals");
+  });
+  it("counts no deck as proof under a damaged roof slab whose placement is out of date", () => {
+    const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
+    const ell = [[0, 0], [10_000, 0], [10_000, 1_000], [1_000, 1_000], [1_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    expect(outcome(lot(ell), false).found).toBe("");
+    const damaged = lot(ell.map((p, i) => (i === 3 ? {} : p)));
+    expect(outcome(damaged, false).found).toBe("totals, unread");
+    expect(areas(damaged)).toMatchObject({ pass: false, unread: ["top"] });
+    // What is left of a plain roof still covers the deck, so the deck is a floor.
+    const plain = box([0, 0], [10_000, 5_000]);
+    expect(outcome(lot(plain), false).found).toBe("FAR");
+    expect(outcome(lot(plain.map((p, i) => (i === 2 ? {} : p))), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
   it.each([["on", 0], ["20 mm inside", 20], ["1 m inside", 1_000]])("reads a wall %s a side that a damaged slab still has", (_, inset) => {
     const lot = (ring: Vec2[]) => bothStoredAs(roomy(smallLot(LOW, ABOVE, slab("wing", [12_000, 0], [14_000, 2_000]), wall("w", { x: inset, y: 500 }, { x: inset, y: 4_500 }, 3_000)), 0.05), "low", ring);
     const square = box([0, 0], [5_000, 5_000]), ell = [[0, 0], [5_000, 0], [5_000, 2_000], [3_000, 2_000], [3_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
