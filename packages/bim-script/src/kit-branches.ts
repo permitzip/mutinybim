@@ -36,7 +36,7 @@ import {
   type QuantityDeltaEvidence,
   type ReaderParty,
   branchReviewRulesOf,
-  normalizeBranchReviewPatterns,
+  normalizeBranchReviewPatterns, branchReviewRulesEdit,
   sameBranchReviewRules,
   type BranchReviewRules,
 } from "@permitzip/bim-kernel";
@@ -222,10 +222,12 @@ export interface BranchReviewRulesSpec {
    * Completely independent of `branches.setApprovals` and never approves or
    * lands a merge.
    */
-  readonly autoSubmitBranches: readonly string[];
+  readonly autoSubmitBranches?: readonly string[];
+  /** Names for unattended creation and reconciliation. [] asks, null follows branch work. */
+  readonly autoCreateBranches?: readonly string[] | null;
 }
 
-const REVIEW_RULES_OPTIONS = knownOptionKeys<BranchReviewRulesSpec>({ autoSubmitBranches: true });
+const REVIEW_RULES_OPTIONS = knownOptionKeys<BranchReviewRulesSpec>({ autoSubmitBranches: true, autoCreateBranches: true });
 
 export interface BranchUndoSpec {
   /** One of your own saved revisions; default: your newest one that isn't an undo and still stands. */
@@ -233,6 +235,8 @@ export interface BranchUndoSpec {
 }
 
 export interface BranchCreateSpec {
+  /** Require a personal confirmation for this branch, even under an automatic creation rule. */
+  readonly confirm?: boolean;
   readonly name: string;
   /** The branch to start from (#1339): `"main"`, or a branch's id or exact name. Absent: the thread's current branch (Main when on Main). */
   readonly from?: string;
@@ -240,7 +244,7 @@ export interface BranchCreateSpec {
   readonly fromRevision?: number;
 }
 
-const CREATE_OPTIONS = knownOptionKeys<BranchCreateSpec>({ name: true, from: true, fromRevision: true });
+const CREATE_OPTIONS = knownOptionKeys<BranchCreateSpec>({ name: true, from: true, fromRevision: true, confirm: true });
 
 export interface BranchRebaseSpec {
   /**
@@ -984,6 +988,9 @@ export const branches = {
   create(ctx: ScriptContext, spec: BranchCreateSpec): void {
     const name = validateBranchText(spec?.name, "Branch name", 80);
     assertKnownOptions(spec, CREATE_OPTIONS, "branches.create");
+    if (spec.confirm !== undefined && typeof spec.confirm !== "boolean") {
+      throw new ScriptBuildError("branches.create: confirm must be true or false.");
+    }
     const from = spec.from !== undefined ? validateBranchText(spec.from, "from", 80) : undefined;
     if (spec.fromRevision !== undefined) {
       if (typeof spec.fromRevision !== "number" || !Number.isInteger(spec.fromRevision) || spec.fromRevision < 0) {
@@ -993,6 +1000,7 @@ export const branches = {
     recordBranchAction(ctx, "branches.create", {
       action: "create",
       name,
+      ...(spec.confirm && { confirm: true }),
       ...(from !== undefined ? { from } : {}),
       ...(spec.fromRevision !== undefined ? { fromRevision: spec.fromRevision } : {}),
     });
@@ -1193,6 +1201,7 @@ export const branches = {
   },
 
   /**
+   * autoCreateBranches overrides unattended creation and reconciliation from current Main.
    * The independent branch review submission rule in force (#4417), read on
    * Main: `autoSubmitBranches` lists the source branch names or glob patterns
    * (`*`, `?`) allowed to submit and update merge reviews automatically without
@@ -1215,27 +1224,25 @@ export const branches = {
    */
   setReviewRules(ctx: ScriptContext, spec: BranchReviewRulesSpec): void {
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
-      throw new ScriptBuildError("branches.setReviewRules requires { autoSubmitBranches: [...] }.");
+      throw new ScriptBuildError("branches.setReviewRules requires autoCreateBranches or autoSubmitBranches.");
     }
     assertKnownOptions(spec, REVIEW_RULES_OPTIONS, "branches.setReviewRules");
-    if (!isReadonlyArray(spec.autoSubmitBranches)) {
+    if ((spec.autoSubmitBranches === undefined && spec.autoCreateBranches === undefined) || (spec.autoSubmitBranches !== undefined && !isReadonlyArray(spec.autoSubmitBranches))) {
       throw new ScriptBuildError("branches.setReviewRules: autoSubmitBranches must be an array of branch names or patterns.");
     }
     if (workingSlice(ctx, "branches.setReviewRules")?.branch) {
       throw new ScriptBuildError('branches.setReviewRules: the rule is set on Main. Run this script with branch: "main".');
     }
-    const checked = normalizeBranchReviewPatterns(spec.autoSubmitBranches);
+    const current = branches.reviewRules(ctx);
+    const checked = normalizeBranchReviewPatterns(spec.autoSubmitBranches ?? current.autoSubmitBranches);
     if (!checked.ok) {
       throw new ScriptBuildError(`branches.setReviewRules: ${checked.message}`);
     }
-    const current = branches.reviewRules(ctx);
-    const next: BranchReviewRules = { autoSubmitBranches: checked.patterns };
-    if (sameBranchReviewRules(current, next)) return;
-    ctx.edit({
-      type: "set_branch_review_rules",
-      autoSubmitBranches: [...next.autoSubmitBranches],
-      expected: [...current.autoSubmitBranches],
-    });
+    const create = spec.autoCreateBranches === undefined ? current.autoCreateBranches : spec.autoCreateBranches;
+    const parsed = normalizeBranchReviewPatterns(create ?? []);
+    if (!parsed.ok) throw new ScriptBuildError("branches.setReviewRules: invalid creation patterns. " + parsed.message);
+    const next: BranchReviewRules = { autoSubmitBranches: checked.patterns, ...(create && { autoCreateBranches: parsed.patterns }) };
+    if (!sameBranchReviewRules(current, next)) ctx.edit(branchReviewRulesEdit(current, next));
   },
 
   /** Reopen the original closed branch from Main, preserving its base and history. */

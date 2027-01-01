@@ -5479,3 +5479,49 @@ test("company releases preserve delegated covers and clean up every publisher on
     expect(rows()).toHaveLength(0);
   } finally { sql.close(); }
 }, 120_000);
+
+test("headless reconciliation stages under destination branch rules without granting tracking, fork or Main rights", async () => {
+  if (!app) throw Error("Missing host");
+  const owner = await signUp("create-review@example.test", "Manager");
+  const source = await makeModel(owner, "Design");
+  const model_id = await makeModel(owner, "Record");
+  const prompts: string[] = [];
+  const client = await connect(await signInAssistant(owner), message => { prompts.push(message); return "accept"; });
+  const script = { key: "host.reconciliation", version: "1" };
+  const preview = (values: Body) => call(client, "bim_run_script", { model_id, branch: "main", script, values });
+  const apply = (p: Body) => call(client, "bim_apply_output", (p.apply_with as { args: Body }).args);
+  const set = async (sourceCode: string) => {
+    const policy = await call(client, "bim_run_script", { model_id, branch: "main", script: { source: sourceCode } });
+    expect(policy).toMatchObject({ status: "previewed", approval: "ask_every_time" });
+    expect(await apply(policy)).toMatchObject({ status: "saved" });
+  };
+  try {
+    await set(APPROVALS_SCRIPT("none_including_merges"));
+    const values = { source, revision: 0, destination: 1, name: "review/layout", "keep.level-1": true };
+    const named = await preview(values);
+    expect(named).toMatchObject({ status: "previewed", lands_without_approval: true, nothing_changed: true });
+    expect(await apply(named)).toMatchObject({ status: "saved", approved_by: "branch_rule" });
+    expect(await apply(named)).toMatchObject({ status: "refused" });
+    expect(prompts).toHaveLength(1);
+    const once = await preview({ ...values, name: "review/ask", confirm: true });
+    expect(once).not.toHaveProperty("lands_without_approval");
+    expect(await apply(once)).toMatchObject({ status: "saved" });
+    expect(prompts).toHaveLength(2);
+    expect(await preview({ source, revision: 0, destination: 1, markReviewed: true })).not.toHaveProperty("lands_without_approval");
+    const stale = await preview({ ...values, name: "blocked" });
+    await set(APPROVALS_SCRIPT("each_step"));
+    expect(await apply(stale)).toMatchObject({ status: "refused" });
+    expect(await preview({ ...values, destination: 2 })).not.toHaveProperty("lands_without_approval");
+    await set(`import { defineScript, branches } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        branches.setReviewRules(ctx, { autoCreateBranches: ["review/*"] });
+      } });`);
+    expect(await preview({ ...values, destination: 3, name: "manual" })).not.toHaveProperty("lands_without_approval");
+    const scoped = await preview({ ...values, destination: 3, name: "review/next" });
+    expect(await apply(scoped)).toMatchObject({ status: "saved", approved_by: "branch_rule" });
+    expect(prompts).toHaveLength(4);
+    expect((await app.models.head(source)).revision).toBe(0);
+    expect((await app.models.head(model_id)).revision).toBe(3);
+    expect(await (await app.models.host(model_id)).registry.list(model_id)).toHaveLength(3);
+  } finally { await client.close(); }
+}, 180_000);

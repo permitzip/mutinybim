@@ -1,7 +1,7 @@
 import { pushTo } from "../../collections";
 import { normalizeLevelName } from "../../levels";
 import { loadPointPosition } from "../../load-points/model";
-import { pointInOutline } from "../../propose/perimeter";
+import { buildPlanOutlineGrid, type PlanOutlineGrid } from "../../plan-outline-grid";
 import { partToWorld } from "../../parts";
 import { readingKinds } from "../../elements/reads";
 import { elementsOfKind } from "../../store";
@@ -114,9 +114,9 @@ const floorKey = (elements: Elements, el: BimElement): string | null => {
   return lvl ? normalizeLevelName(lvl.name) : el.partition ? normalizeLevelName(el.partition.level) : null;
 };
 
-const roomsByFloor = new WeakMap<Elements, ReadonlyMap<string, readonly Room[]>>();
+const roomsByFloor = new WeakMap<Elements, ReadonlyMap<string, PlanOutlineGrid<Room>>>();
 
-function roomsOn(model: Elements, key: string): readonly Room[] {
+function roomGridOn(model: Elements, key: string): PlanOutlineGrid<Room> | undefined {
   const elements = readingKinds(model, ["room", "space", "level"]);
   let index = roomsByFloor.get(elements);
   if (!index) {
@@ -142,10 +142,14 @@ function roomsOn(model: Elements, key: string): readonly Room[] {
         ...(s.partition ? { partition: s.partition } : {}),
       });
     }
-    index = map;
+    const grids = new Map<string, PlanOutlineGrid<Room>>();
+    for (const [floor, list] of map) {
+      grids.set(floor, buildPlanOutlineGrid(list.map((room) => ({ item: room, outlines: [room.outline] }))));
+    }
+    index = grids;
     roomsByFloor.set(elements, index);
   }
-  return index.get(key) ?? [];
+  return index.get(key);
 }
 
 /** The room or space an element stands in: a room (or space) on its level whose outline holds its plan point. */
@@ -154,5 +158,5 @@ export function roomOf(elements: Elements, el: BimElement): Room | null {
   const at = planAnchorOf(elements, el);
   const key = floorKey(elements, el);
   if (!at || key === null) return null;
-  return roomsOn(elements, key).find((r) => pointInOutline(at, r.outline)) ?? null;
+  return roomGridOn(elements, key)?.findFirst(at) ?? null;
 }
