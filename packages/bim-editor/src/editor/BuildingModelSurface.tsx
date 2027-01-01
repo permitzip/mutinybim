@@ -6559,8 +6559,8 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
               )}
             </ResizableSideRail>
           )}
-          {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
-          {!showDrawing && (
+          {showStats && !showDrawing && open.kind !== 'pdf' && <ViewerStatsReadout feed={statsFeed} />}
+          {!showDrawing && open.kind !== 'pdf' && (
             <ModelFromStore store={modelStore}>
               {(shown) => (
                 <DesignMetricsStrip
@@ -6637,7 +6637,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
             </ModelFromStore>
           )}
         </div>
-        {studio && <ToolTray tabs={ribbonTabs} value={ribbonTab} title={openTitle} />}
+        {studio && open.kind !== 'pdf' && <ToolTray tabs={ribbonTabs} value={ribbonTab} title={openTitle} />}
         </div>
         </div>
       </Workspace>

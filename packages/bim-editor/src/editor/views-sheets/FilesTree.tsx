@@ -141,6 +141,17 @@ export function FilesTree({ files, folders, writable, busy, query = '', activeId
     wasVisible.current = visible
   }, [onExpand, visible])
   const rows = useMemo(() => flatten(children, expanded, search), [children, expanded, search])
+  // Files follows the sheet list. Reveal the first child of an expanded
+  // folder even when its header was at the bottom of the rail.
+  const tree = useRef<HTMLElement>(null)
+  const reveal = useRef<Parent | undefined>(undefined)
+  useEffect(() => {
+    if (search || reveal.current === undefined) return
+    const child = rows.findIndex(row => row.item.parentId === reveal.current)
+    if (child === -1) return
+    reveal.current = undefined
+    tree.current?.querySelectorAll('[data-file-row]')[child + 1]?.scrollIntoView?.({ block: 'nearest' })
+  }, [rows, search])
   const editable = writable && !busy
   const canOrganize = (item: Entry) => editable && Boolean(item.kind === 'folder' ? onMoveFolder : onMove)
   const current = (item: Entry) => children.get(item.parentId)?.includes(item)
@@ -153,7 +164,10 @@ export function FilesTree({ files, folders, writable, busy, query = '', activeId
   }
   const toggle = (id: Parent) => {
     const next = new Set(expanded)
-    if (!next.delete(id)) next.add(id)
+    if (!next.delete(id)) {
+      next.add(id)
+      reveal.current = id
+    } else reveal.current = undefined
     setExpanded(next)
   }
 
@@ -262,7 +276,7 @@ export function FilesTree({ files, folders, writable, busy, query = '', activeId
     )
   }
   return (
-    <section aria-label="Shared files" aria-busy={busy} onKeyDown={event => {
+    <section ref={tree} aria-label="Shared files" aria-busy={busy} onKeyDown={event => {
       if (event.key === 'Escape' && moving) { setMoving(undefined); event.stopPropagation() }
       else navigate(event)
     }}>

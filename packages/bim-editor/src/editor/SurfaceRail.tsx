@@ -246,7 +246,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             <LayoutSection
               surface={RAIL_SURFACE}
               id={RAIL_SECTIONS.viewsSheets}
-              title="Views and sheets"
+              title={props.fileTree ? 'Views, sheets and files' : 'Views and sheets'}
               testId="views-sheets-panel"
               action={<NewViewOrSheetMenu onRequest={props.onRequest} canEdit={canEdit} blockedReason={blockedReason} />}
             >
