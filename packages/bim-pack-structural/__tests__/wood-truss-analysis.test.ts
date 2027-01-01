@@ -112,6 +112,21 @@ describe("struct.wood_truss_analysis", () => {
     const short = run({ lumber: { ...base.lumber, web: { ...(base.lumber.web as NonNullable<(typeof base.lumber)[string]>), weak_axis: { unbraced_length_in: 81, ke: 1 } } } }).r;
     expect(short.restraints).toEqual([]);
   });
+  it("counts bracing between every pair of joints on a continuous chord", () => {
+    const members = base.members.map((m) => m.id === "TC1" ? { ...m, weak_axis: { unbraced_length_in: 41, ke: 1 } } : m);
+    const row = run({ members }).r.restraints.find((x) => x.member === "TC1");
+    // A-D and D-E each span 80.5 in. With support at D both panels need one more brace.
+    expect(row).toMatchObject({ rows: 2, lengthIn: expect.closeTo(2 * Math.hypot(72, 36), 6) });
+  });
+  it("requires concurrent deflection cases and a single rating for each plate", () => {
+    const deflection = [{ cases: ["S", "W"] as ("S" | "W")[], limit_over: 360, source: "SAMPLE" }];
+    const split = run({ deflection, plates: plates(3000) });
+    expect(split.status).toBe("incomplete");
+    expect(split.errors).toMatch(/no load set has all those cases together/);
+    expect(split.out.values.some((v) => v.key === "utilisation_deflection_1")).toBe(false);
+    expect(run({ deflection: [{ cases: ["S", "S"], limit_over: 360, source: "SAMPLE" }] }).errors).toMatch(/each deflection load case once/);
+    expect(run({ plates: [...plates(3000), ...plates(1).slice(0, 1)] }).errors).toMatch(/one plate capacity/);
+  });
   it("compares the joints' sag with a stated limit, and never claims one that isn't", () => {
     const limit = (cases: ("D" | "S" | "L")[], limit_over = 360) => run({ plates: plates(3000), deflection: [{ cases, limit_over, source: "SAMPLE" }] });
     const u = (o: ReturnType<typeof run>) => o.out.values.find((v) => v.key === "utilisation_deflection_1")?.value as number;
