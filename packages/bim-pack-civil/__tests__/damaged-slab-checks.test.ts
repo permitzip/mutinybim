@@ -749,6 +749,20 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
       expect(outcome(without(lot(...more))).found).toMatch(more === deck ? /^FAR/ : /^easement/);
     }
   });
+  it.each([999, 1_000])("counts no deck as proof over a slab in walls that start %i mm above and below it, when it lost a corner", (step) => {
+    const cut = [[0, 0], [5_000, 0], [5_000, 4_600], [5_000, 5_000], [4_600, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const walls = box([0, 0], [5_000, 5_000]).map((p, i, ring) => wall(`w-${i}`, p, ring[(i + 1) % 4] ?? p, 3_500, [0, step, 0, -step][i]));
+    const sound = bothStoredAs(roomy(smallLot(LOW, ...walls, slab("deck", [4_600, 4_600], [14_600, 8_600], { levelId: "L2" }), slab("wing", [15_000, 0], [19_000, 4_000])), 0.1), "low", cut);
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(bothStoredAs(sound, "low", cut.map((p, i) => (i === 3 ? {} : p))), false).found).toBe("totals, unread");
+  });
+  it("still fails for a platform over a pit in a recess, when the damaged room beside it can't reach one without the other", () => {
+    const ell = [[0, 0], [8_000, 0], [8_000, 4_000], [4_000, 4_000], [4_000, 8_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = (pit: Pt) => roomy(roomStored(bothStoredAs(smallLot(slab("low", [0, 0], [8_000, 8_000]), room("rm", [0, 0], [8_000, 8_000]), slab("pit", pit, [7_800, 7_800], { offsetMm: -800 }), slab("platform", [4_100, 4_100], [7_900, 7_900], { offsetMm: 800 }), zone("ease", SITE_LAYOUT_CLASS.easement, [7_850, 4_500], [9_850, 8_500])), "low", ell), "rm", { outline: ell, areaSqM: 48 }), 0.15);
+    const without = (model: ModelState) => roomStored(model, "rm", { outline: ell.map((p, i) => (i === 3 ? {} : p)) });
+    expect(outcome(lot([4_200, 4_200])).found).toBe("FAR, easement, check: easement");
+    expect(outcome(without(lot([4_200, 4_200]))).found).toMatch(/^FAR, easement, (totals, )?check: easement$/);
+  });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });
