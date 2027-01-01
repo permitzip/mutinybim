@@ -88,11 +88,11 @@ export function fieldTypes(state, built, marks) {
     const loc = (p) => { const q = sub(p, o); return [dot(q, R), dot(q, U), dot(q, N)]; };
     const key = c.type === 'bolted' ? alike(seen, c, o) : JSON.stringify([c.type, parts.map((p) => [p.profileName, ...[p.frame.x, p.frame.u].map((v) => [R, U, N].map((e) => round(Math.abs(dot(v, e)), 0.02))), loc(p.frame.o).map((v, i) => (Math.abs(dot(p.frame.x, [R, U, N][i])) > 0.02 ? 0 : round(v)))]),
       plates.map((p) => [p.profileName, p.material, ...worldCorners(p).map((q) => loc(q).map((v) => round(v, 2)).join()).sort()]),
-      bolts.map((b) => [b.d, b.length, b.grade, ...loc(b.head).map((v) => round(v, 2))].join()).sort(), fieldWelds.map((w) => w.size), ...(shopWelds.length ? [shopWelds.map((w) => [w.kind, w.size, w.groove || 0])] : [])]);
+      bolts.map((b) => [b.d, b.length, b.grade, ...loc(b.head).map((v) => round(v, 2))].join()).sort(), fieldWelds.map((w) => w.size), ...(c.says ? [c.says] : []), ...(shopWelds.length ? [shopWelds.map((w) => [w.kind, w.size, w.groove || 0])] : [])]);
     const ab = parts.map((p) => marks.asmMark.get(marks.asmOf.get(p.id)) || marks.partMark.get(p.id) || ''), place = ab.join('|');
-    if (!by.has(key)) by.set(key, { type: connKind(c), conn: c, count: 0, at: new Map(), spots: [], o, main, parts, plates, bolts, fieldWelds, shopWelds, loc });
+    if (!by.has(key)) by.set(key, { type: connKind(c), conn: c, count: 0, at: new Map(), spots: [], beams: [], o, main, parts, plates, bolts, fieldWelds, shopWelds, loc });
     const g = by.get(key);
-    g.count++; g.at.set(place, (g.at.get(place) || 0) + 1); g.spots.push(o);
+    g.count++; g.at.set(place, (g.at.get(place) || 0) + 1); g.spots.push(o); g.beams.push(c.beam);   // MutinyBIM change: whose joint each is, for the plan that shows that beam
   }
   const order = ['moment', 'endplate', 'sheartab', 'clipangle', 'purlin', 'splice', 'mitre', 'gusset', 'bolted'];
   return [...by.values()].sort((p, q) => order.indexOf(p.type) - order.indexOf(q.type) || q.count - p.count).map((g) => finish(g, built));
@@ -106,7 +106,7 @@ function finish(g, built) {
   const deep = Math.max(...parts.map((p) => Math.max(p.profile.depth, p.profile.width)));
   // each member's section where the joint is, so its whole depth shows
   for (const p of parts) { const x = Math.max(0, Math.min(p.length, dot(sub(o, p.frame.o), p.frame.x))); for (const u of [-1, 1]) for (const v of [-1, 1]) pts.push(toWorld(p.frame, x, u * p.profile.width / 2, v * p.profile.depth / 2, p.voff || 0)); }
-  const win = (v) => { const q = pts.map((p) => sub(p, o)), x = q.map((p) => dot(p, v.R)), y = q.map((p) => dot(p, v.U)), m = conn.type === 'splice' ? 60 : Math.max(60, 0.3 * deep); return [Math.min(...x) - m, Math.max(...x) + m, Math.min(...y) - m, Math.max(...y) + m]; };
+  const win = (v) => { const q = pts.map((p) => sub(p, o)), x = q.map((p) => dot(p, v.R)), y = q.map((p) => dot(p, v.U)), m = conn.type === 'splice' ? 60 : Math.max(60, 0.3 * deep); return Object.assign([Math.min(...x) - m, Math.max(...x) + m, Math.min(...y) - m, Math.max(...y) + m], { m }); };   // MutinyBIM change: `m`, how far past the joint it shows
   let side = null;
   const { R, U, N } = main;
   if (conn.type === 'endplate' || conn.type === 'mitre') {

@@ -18,6 +18,7 @@ import { textWidth } from './pdf.js';
  * the width taken. `block` 'corner' (or a sheet under 400 mm wide, which has no room for it) leaves the sheet as it is.
  */
 export function withStrip(p, block) {
+  if (block && typeof block === 'object') return { ...p, w: p.w - block.strip, strip: block.strip, template: block.views || true };   // MutinyBIM change: a strip of the caller's own width, whose title block and lists the caller draws
   const strip = block === 'side' && p.w >= 400 ? (p.w > 500 ? 80 : 62) : 0;
   return strip ? { ...p, w: p.w - strip, strip } : { ...p, strip: 0 };
 }

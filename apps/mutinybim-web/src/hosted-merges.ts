@@ -632,6 +632,20 @@ export class HostedMerges {
     });
   }
 
+  /** The account holding company storage is the fallback reviewer. Only an
+   * author who currently owns the bound company may sign in their own name
+   * instead, and only for Main without a designated or independent review. */
+  private async approvalLead(r: Review, actor: string, owner: string, targetId: string | null) {
+    if (targetId !== null || actor === owner || actor !== r.proposedBy) return owner;
+    const rule = pullRuleFor(this.read().protection, targetId);
+    if (rule.reviewerIds.length || rule.minimumApprovals || r.pull?.reviewerIds.length ||
+        r.decisions.some(d => d.approver_id === owner || (d.approver_id !== actor && d.decision === "declined"))) return owner;
+    const binding = await this.db.companyModels.read(actor, this.modelId);
+    if (!binding?.canManage) return owner;
+    const { groups } = await this.db.organizations.read(actor, this.modelId);
+    return groups.some(g => g.id === binding.team && g.role === "owner") ? actor : owner;
+  }
+
   /** Evaluates whether `viewerId` may approve (if eligible) and land `r` under the destination's merge and protection policy. */
   private async evaluateAgentMergePolicy(
     r: Review,
@@ -650,8 +664,9 @@ export class HostedMerges {
       blockers.push("You are not authorized to merge this branch under the project's merge policy.");
     }
     const authored = r.proposedBy === viewerId;
-    const assignedIds = new Set([owner, ...rule.reviewerIds, ...(r.pull?.reviewerIds ?? []), ...r.decisions.map((d) => d.approver_id)]);
-    const canApproveAsReviewer = viewerId === owner || (!authored && (assignedIds.has(viewerId) || rule.minimumApprovals > 0));
+    const lead = await this.approvalLead(r, viewerId, owner, targetId);
+    const assignedIds = new Set([lead, ...rule.reviewerIds, ...(r.pull?.reviewerIds ?? []), ...r.decisions.map((d) => d.approver_id)]);
+    const canApproveAsReviewer = viewerId === lead || (!authored && (assignedIds.has(viewerId) || rule.minimumApprovals > 0));
     const alreadyApproved = r.preview.parts.length > 0 &&
       r.preview.parts.every((part) => r.decisions.some((d) => d.approver_id === viewerId && d.delta_digest === part.deltaDigest && d.decision === "approved")) &&
       !r.decisions.some((d) => d.approver_id === viewerId && d.decision === "declined");
@@ -672,7 +687,7 @@ export class HostedMerges {
           })),
         ]
       : [...r.decisions];
-    const ownerDecisions = effectiveDecisions.filter((d) => d.approver_id === owner);
+    const ownerDecisions = effectiveDecisions.filter((d) => d.approver_id === lead);
     const ownerApproved = r.preview.parts.length > 0 &&
       !ownerDecisions.some((d) => d.decision === "declined") &&
       r.preview.parts.every((part) => ownerDecisions.some((d) => d.delta_digest === part.deltaDigest && d.decision === "approved"));
@@ -1217,7 +1232,8 @@ export class HostedMerges {
       const active = status === "open" || status === "draft";
       const comparison = status === "merged" ? r.receipts.at(-1)?.reviewedHeads ?? p : p;
       const rule = pullRuleFor(this.read().protection, scope.targetId);
-      const ids = new Set([owner, ...rule.reviewerIds, ...pull.reviewerIds, ...r.decisions.map(d => d.approver_id)]);
+      const lead = active ? await this.approvalLead(r, viewerId, owner, scope.targetId) : owner;
+      const ids = new Set([lead, ...rule.reviewerIds, ...pull.reviewerIds, ...r.decisions.map(d => d.approver_id)]);
       const reviewers: PullRequestView["reviewers"] = [];
       for (const id of ids) {
         const records = r.decisions.filter(d => d.approver_id === id);
@@ -1251,7 +1267,7 @@ export class HostedMerges {
         }
       }
       const canReview = !by.agent && status === "open" && fresh &&
-        (viewerId === owner || (!authored && (ids.has(viewerId) || rule.minimumApprovals > 0)));
+        (viewerId === lead || (!authored && (ids.has(viewerId) || rule.minimumApprovals > 0)));
       return {
         id: pull.id, number: pull.number, proposalId: r.id, version: pull.version, author: pull.author,
         status, title: pull.title, body: pull.body, createdAt: r.created, updatedAt: pull.events.at(-1)?.createdAt ?? r.created,
@@ -1439,6 +1455,8 @@ export class HostedMerges {
         (request.action === "pullComment" && request.purpose === "request_review") ||
         (request.action === "pullTransition" && (request.event === "refresh" || request.event === "ready"))) {
       if (!scope || (request.action === "pullCreate" && !scope.editable)) throw unavailable();
+      if (request.action === "pullReview" && next.proposedBy === viewerId &&
+          await this.approvalLead(next, viewerId, owner, scope.targetId) !== viewerId) throw forbidden();
       if (targetMoved(next, scope) || !await this.currentHeads(next.preview, scope.targetId, next.targetBaseRevision)) throw stale();
     }
     await this.save(this.updated(next, sequence));
@@ -1690,9 +1708,10 @@ export class HostedMerges {
           (r.pull?.version ?? 1) !== expected.version || branch.branchId !== expected.branchId ||
           scope.targetId !== expected.targetId || r.preview.branchHead !== expected.branchHead ||
           r.preview.mainHead !== expected.mainHead)) return refuse(stale().message);
+      const lead = r && expected ? await this.approvalLead(r, person.id, owner, scope.targetId) : owner;
       const snapshot: ApprovalSnapshot = {
-        leads, responsibilities: [], rules: {},
-        approvals: (r?.decisions ?? []).filter(d => d.approver_id === owner).map(d => toApprovalRecord(d, labelOf)),
+        leads: lead === owner ? leads : [{ ref: lead, label: labelOf(lead) }], responsibilities: [], rules: {},
+        approvals: (r?.decisions ?? []).filter(d => d.approver_id === lead).map(d => toApprovalRecord(d, labelOf)),
       };
       let expectedHead: number = (await destination.head()).revision;
       const source: MergeApprovalSource = {
@@ -1770,6 +1789,7 @@ export class HostedMerges {
                         !await this.scope(branch.branchId, owner, false, scopes, this.recordedTarget(r))) return MERGE_WORDS.noEdit;
                     if (latestDestination.targetId !== scope.targetId || latestDestination.targetBaseRevision !== scope.targetBaseRevision) return MERGE_WORDS.mainMoved;
                     if (!r) return MERGE_WORDS.wrongProposal;
+                    if (lead !== owner && await this.approvalLead(r, person.id, owner, scope.targetId) !== lead) return MERGE_WORDS.noEdit;
                     if (!await this.mayLand(r, person.id, owner, latestDestination.targetId, scopes, !!expected)) return MERGE_WORDS.noEdit;
                     const policy = await this.protection(r, owner, scope.targetId, scopes);
                     if (!policy.allowed) return policy.blockers.join(" ");

@@ -566,7 +566,7 @@ import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextS
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
-import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
+import { onBaselineAndWorking, onCompleteWorking, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
 import { compareOptions, DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type CompareOptionsSpec, type DesignOptionComparison, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { readDesignOptions } from "@permitzip/bim-pack-thermal";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
@@ -709,7 +709,7 @@ import {
 } from "./kit-commissioning";
 import { recordSetCheck, recordSetPlanRead, verifyRecordSetRead } from "./kit-record-set";
 import { checklistRead, checklistRollupBlock, checklistRollupRead, checklistSchedule } from "./kit-checklists";
-import { installSequenceRead, installSheet, proposeInstallSequenceRead } from "./kit-install-sheet";
+import { installSequenceRead, installSheet, installStepSheets, proposeInstallSequenceRead } from "./kit-install-sheet";
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, metricsSeriesRead, verifySignedMetricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
 import { metricsPackageSeriesIntact, type MetricSet, type MetricsPackageSeries, type MetricsSectionRequest } from "@permitzip/bim-kernel";
@@ -5912,6 +5912,8 @@ export const documents = {
   installSequence: installSequenceRead,
   /** One new sheet per assembly: the live install sequence block and one 3D picture per step. */
   installSheet,
+  /** One numbered sheet per install step, each with live instructions and a large staged isometric. */
+  installStepSheets,
   /**
    * Live design metrics: gross floor area by use and by level, floors left out and why, element counts by kind and,
    * when you bind one, a cost (your rates per area by use, or a price list you may read). The cost basis is yours
@@ -11361,8 +11363,8 @@ export const documents = {
    * each affected viewport, schedule, or sheet note.
    */
   impactedSheets(ctx: ScriptContext, elementIds?: readonly string[]): readonly ImpactedSheet[] {
-    return onWorking(ctx, "documents.impactedSheets", (afterModel) => {
-      const beforeModel = onUneditedInput(ctx, "documents.impactedSheets", (m) => m) ?? afterModel;
+    // The authorized baseline survives staged edits. The unedited-input fast path does not.
+    return onBaselineAndWorking(ctx, "documents.impactedSheets", (beforeModel, afterModel) => {
       if (elementIds && elementIds.length > 0) {
         const synthetic = {
           added: [],

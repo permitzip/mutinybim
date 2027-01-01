@@ -13,7 +13,7 @@
  * 3. Name limits and Print Proof's whole-model reads failed only in the run;
  *    bim_check_output now warns before it.
  */
-import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import {
   KIT_ENTRIES,
@@ -55,6 +55,47 @@ async function run(body: Parameters<typeof defineScript>[0]["run"]): Promise<str
 
 const source = (reads: string, body: string) =>
   ['import { defineScript, documents, drafting } from "@permitzip/bim-script";', `export default defineScript({ kind: "layout", reads: ${reads}, parameters: {}, run(ctx) {`, body, "} });", ""].join("\n");
+
+test("impactedSheets compares new sheets and edits to existing sheets with the start of the script", async () => {
+  let model = baseModel();
+  for (const number of ["A-100", "A-101"]) {
+    const sheet = withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "create_sheet", sheetId: number, number, name: "Existing sheet", discipline: "architecture",
+    }));
+    if (!sheet.ok) throw new Error(sheet.error.message);
+    model = sheet.model;
+  }
+  const script = defineScript({
+    kind: "layout",
+    reads: { all: true },
+    parameters: {},
+    run(ctx) {
+      expect(documents.impactedSheets(ctx)).toEqual([]);
+      const id = documents.sheet(ctx, { number: "A-102", name: "New plan", discipline: "architecture" });
+      expect(documents.impactedSheets(ctx)).toMatchObject([{ sheetId: id, reasons: ["New sheet added"] }]);
+
+      const plan = documents.planView(ctx, {
+        level: "Level 1", name: "Key plan", scale: 96,
+        crop: { from: { x: units.mm(0), y: units.mm(0) }, to: { x: units.mm(9600), y: units.mm(4800) } },
+      });
+      const viewport = documents.place(ctx, id, plan, { x: units.mm(300), y: units.mm(200) }, 96, "none");
+      ctx.edit({
+        type: "create_text_note", itemId: "note-a101", ownerId: "A-101", at: { x: 42, y: 84 }, width: 100,
+        paragraphs: [{ runs: [{ text: "See the new plan on A-102." }] }],
+      });
+
+      const impacted = documents.impactedSheets(ctx);
+      expect(impacted.map((s) => s.number).sort()).toEqual(["A-101", "A-102"]);
+      const added = impacted.find((s) => s.sheetId === id);
+      expect(added?.changedElementIds).toEqual(expect.arrayContaining([id, plan]));
+      expect(added?.highlights).toContainEqual(expect.objectContaining({ elementId: plan, viewportId: viewport, status: "added" }));
+      expect(impacted.find((s) => s.number === "A-101")?.highlights).toMatchObject([{ elementId: "note-a101", status: "added" }]);
+      expect(documents.impactedSheets(ctx, ["note-a101"]).map((s) => s.number)).toEqual(["A-101"]);
+      expect(documents.impactedSheets(ctx, [])).toEqual(impacted);
+    },
+  });
+  await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], ALL_FEATURES), values: {}, scriptHash: "sha256:sheet-impact" });
+});
 
 test("documents.updateKeynoteList refuses blank descriptions but can remove the row explicitly", async () => {
   const update = (remove: boolean) => run((ctx) => {

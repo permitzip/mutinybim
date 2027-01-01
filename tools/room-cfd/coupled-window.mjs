@@ -269,6 +269,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
         return examineExchange({
           stepId,surfaces:interfaces,relaxation:0.8,...limits,
           adaptiveRelaxation:Boolean((domain || liveHVAC?.airLoops) && spec.withModelHVAC),
+          holdSettledWalls:Boolean(forecast && spec.withModelHVAC),
           toleranceK:0.005,toleranceW:0.05,maxResidualW:1e-5,
         },adapters);
       };
