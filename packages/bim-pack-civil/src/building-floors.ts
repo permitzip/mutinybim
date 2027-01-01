@@ -242,21 +242,21 @@ const useAt = (atMm: number, reach?: Reach): Use => ({
   ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM, toMm: atMm + FLOOR_STEP_MM } : { fromMm: -Infinity, toMm: Infinity }), ...(reach ? { reach } : {}),
 });
 
-/** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor that all its walls stand near. */
+/** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
 function enclosedUses(elements: Elements, walls: readonly StoreyWall[]): Use[] {
   const uses: Use[] = [];
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
     const onLevel = walls.filter((w) => w.levelId === levelId);
-    for (const lowestMm of new Set(onLevel.map((w) => w.baseMm))) {
-      const baseMm = new Map(onLevel.filter((w) => w.baseMm >= lowestMm && w.baseMm <= lowestMm + 2 * FLOOR_STEP_MM).map((w) => [w.id, w.baseMm]));
-      if (baseMm.size < 3) continue;
+    // Which walls stand near a floor changes only at these heights.
+    const changes = [...new Set(onLevel.flatMap((w) => [w.baseMm - FLOOR_STEP_MM, w.baseMm + FLOOR_STEP_MM]))].sort((a, b) => a - b);
+    for (const [i, toMm] of changes.entries()) {
+      const fromMm = changes[i - 1] ?? toMm;
+      const near = new Set<string>(onLevel.filter((w) => Math.abs(w.baseMm - (fromMm + toMm) / 2) <= FLOOR_STEP_MM).map((w) => w.id));
+      if (near.size < 3) continue;
       // Only these walls bound a space here, as in `walledIn`.
-      const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? baseMm.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
-      for (const { outline, boundary } of detectRoomsFromWalls(only, levelId)) {
-        const bases = boundary.flatMap((b) => baseMm.get(b.elementId) ?? []);
-        uses.push({ fromMm: Math.max(...bases) - FLOOR_STEP_MM, toMm: Math.min(...bases) + FLOOR_STEP_MM, reach: toEnter(outline) });
-      }
+      const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && (el.kind === "wall" ? near.has(el.id) : el.kind !== "space" && !boundingElementRow(el.kind))));
+      for (const { outline } of detectRoomsFromWalls(only, levelId)) uses.push({ fromMm, toMm, reach: toEnter(outline) });
     }
   }
   return uses;

@@ -529,6 +529,12 @@ it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no 
   expect(outcome(sound, false).found).not.toContain("FAR");
   expect(outcome(damagedAs(sound, "low", how), false).found).not.toContain("FAR");
 });
+it.each(["one corner lost", "two corners", "an empty list"] as const)("leaves out a divider too high above a ramp with %s when it looks for the walls round it", (how) => {
+  const hall = box([-4_500, -4_500], [16_000, 9_500]).map((p, i, ring) => wall(`w-${i}`, p, ring[(i + 1) % 4] ?? p, 3_000));
+  const sound = store(smallLot(slab("low", [4_000, 1_000], [4_100, 2_500], { offsetMm: 940 }), slab("deck", [0, 0], [7_000, 5_000], { levelId: "L2", offsetMm: -2_000 }), slab("wing", [20_000, 0], [21_000, 1_000]), ...hall, wall("divider", { x: 8_000, y: -4_500 }, { x: 8_000, y: 9_500 }, 3_000, 2_000)), "low", (el) => ({ placement: { ...el.placement, slope: { directionDeg: 0, rise: 1 } } }));
+  expect(outcome(sound, false).found).not.toContain("FAR");
+  expect(outcome(damagedAs(sound, "low", how), false).found).not.toContain("FAR");
+});
 it.each(["one corner lost", "two corners", "an empty list"] as const)("fails no floor area limit when the slab below has %s and the space on it is damaged too", (how) => {
   const lot = smallLot(slab("low", [0, 0], [4_000, 4_000]), spaceOn([500, 500], [3_500, 3_500]), slab("deck", [3_000, 3_000], [13_000, 8_000], { levelId: "L2" }), slab("wing", [15_000, 0], [16_000, 1_000]));
   for (const outline of [box([500, 500], [3_500, 3_500]).slice(0, 2), [], undefined]) expect(outcome(withBounds(damagedAs(lot, "low", how), "sp", outline), false).found).not.toContain("FAR");
