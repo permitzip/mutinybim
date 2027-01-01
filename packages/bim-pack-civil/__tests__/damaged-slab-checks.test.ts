@@ -641,6 +641,19 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot, false).found).toBe("FAR");
     outline.forEach((_corner, at) => expect(outcome(withBounds(lot, "sp", outline.map((p, i) => (i === at ? {} : p)) as Vec2[]), false).found).toBe("FAR"));
   });
+  it("counts no landing in an angled recess as proof when the room behind it lost that corner", () => {
+    const recessed = [[0, 0], [10_000, 0], [10_000, 8_000], [5_000, 3_000], [0, 8_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(slab("low", [0, 0], [10_000, 8_000]), room("rm", [0, 0], [10_000, 8_000]), slab("landing", [3_500, 4_600], [6_500, 6_600]), zone("ease", SITE_LAYOUT_CLASS.easement, [4_500, 5_000], [5_500, 6_000]));
+    const sound = roomy(roomStored(bothStoredAs(lot, "low", recessed), "rm", { outline: recessed, areaSqM: 55 }), 0.13);
+    expect(outcome(sound).found).toBe("");
+    expect(outcome(roomStored(sound, "rm", { outline: recessed.map((p, i) => (i === 3 ? {} : p)) })).found).toBe("totals");
+  });
+  it.each([["room", "east-rm"], ["slab", "east"]])("still fails for one building when a %s of another lost a corner that can't have reached it", (kind, id) => {
+    const lot = roomy(smallLot(LOW, slab("upper", [0, 0], [5_000, 5_000], { levelId: "L2" }), slab("east", [10_000, 0], [15_000, 5_000]), room("east-rm", [10_500, 500], [14_500, 4_500])), 0.1);
+    expect(outcome(lot, false).found).toBe("FAR");
+    const damaged = kind === "slab" ? bothStoredAs(lot, id, box([10_000, 0], [15_000, 5_000]).map((p, i) => (i === 2 ? {} : p))) : roomStored(lot, id, { outline: box([10_500, 500], [14_500, 4_500]).map((p, i) => (i === 2 ? {} : p)) });
+    expect(outcome(damaged, false).found).toMatch(kind === "slab" ? /^FAR, (totals, )?unread$/ : /^FAR$/);
+  });
   it("counts no canopy as a pad when the vestibule under it is damaged", () => {
     const lot = smallLot(slab("low", [0, 0], [10_000, 8_000]), room("rm", [500, 500], [9_500, 7_500]), slab("upper", [0, 0], [10_000, 8_000], { levelId: "L2" }), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L2", outline: box([500, 500], [9_500, 7_500]) }] } as Command,
       slab("vestibule", [10_000, 3_000], [12_000, 5_000]), slab("canopy", [10_000, 2_000], [14_000, 6_000], { offsetMm: 4_000 }));

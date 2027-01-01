@@ -13,6 +13,7 @@ import {
   pointInOutline,
   previewRoomFromWalls,
   roomBody,
+  selfIntersects,
   signedPolygonArea,
   slabSlopeGradient,
   slabTopRange,
@@ -129,9 +130,27 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
   if (!before || !after || corners.filter(hasCoordinates).length !== corners.length - 1) return true;
   // A room with four sides has no inside corner.
   if (corners.length < 5) return false;
-  const middle = { x: (before.x + after.x) / 2, y: (before.y + after.y) / 2 };
-  const inside = [{ x: before.x, y: after.y }, { x: after.x, y: before.y }, ...corners.filter(hasCoordinates).map((c) => ({ x: c.x + (middle.x - c.x) / 100, y: c.y + (middle.y - c.y) / 100 }))];
-  return inside.some((corner) => !overlaps(s, shapeOf(corners.with(at, corner))));
+  const xs = corners.filter(hasCoordinates).map((c) => c.x), ys = corners.filter(hasCoordinates).map((c) => c.y);
+  const [west, south] = [Math.min(...xs), Math.min(...ys)], [width, depth] = [Math.max(...xs) - west, Math.max(...ys) - south];
+  const steps = Array.from({ length: 21 }, (_, i) => i / 20);
+  const tried = [{ x: before.x, y: after.y }, { x: after.x, y: before.y }, ...steps.flatMap((x) => steps.map((y) => ({ x: west + width * x, y: south + depth * y })))];
+  return tried.some((corner) => {
+    const ring = corners.with(at, corner);
+    return !selfIntersects(ring) && !overlaps(s, shapeOf(ring));
+  });
+}
+
+/** True when a damaged outline could have covered more of `target` than the smallest overlap. */
+function mayCover(target: Shape, stored: unknown): boolean {
+  const corners: unknown[] = Array.isArray(stored) ? Array.from(stored) : [];
+  const at = corners.findIndex((c) => !hasCoordinates(c));
+  const [after, across, before] = [corners[(at + 1) % 4], corners[(at + 2) % 4], corners[(at + 3) % 4]];
+  if (at < 0 || corners.length !== 4 || !hasCoordinates(after) || !hasCoordinates(across) || !hasCoordinates(before)) return true;
+  // With four sides and no inside corner, all of it lies between the lines of the two sides that are left.
+  const side = (to: Vec2, p: Vec2): number => (to.x - across.x) * (p.y - across.y) - (to.y - across.y) * (p.x - across.x);
+  const turn = Math.sign(side(after, before));
+  const between = target.pieces.map((piece) => clipConvexHalfPlane(clipConvexHalfPlane(piece, (p) => turn * side(after, p)), (p) => -turn * side(before, p)));
+  return turn === 0 || between.reduce((sum, piece) => sum + Math.abs(signedPolygonArea(piece)), 0) > MIN_OVERLAP_MM2;
 }
 
 /** True when `outer` covers all of `inner`, so a room over `inner` is over `outer` too. */
@@ -286,11 +305,12 @@ interface Use {
   readonly reach?: Reach;
   /** Its corners or ends, when they can be read. */
   readonly at?: readonly Vec2[];
-  /** The room or space, when its outline is damaged. */
+  /** The room or space, when its outline is damaged, and what is stored of that outline. */
   readonly damaged?: Room | Space;
+  readonly stored?: readonly Vec2[];
 }
 /** A floor is in use within a step of `atMm`. A height that can't be read rules nothing out. */
-const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "damaged"> = {}): Use => ({
+const useAt = (atMm: number, known: Pick<Use, "reach" | "at" | "damaged" | "stored"> = {}): Use => ({
   ...(Number.isFinite(atMm) ? { fromMm: atMm - FLOOR_STEP_MM, toMm: atMm + FLOOR_STEP_MM } : { fromMm: -Infinity, toMm: Infinity }), ...known,
 });
 
@@ -406,7 +426,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const shape = shapeOf(stored);
     const whole = isWholeOutline(stored);
     rooms.push({ ...shape, floorMm, ...(whole ? {} : { damaged: { el, stored } }) });
-    if (!whole) uses.push(useAt(floorMm, { damaged: el, at: shape.outline }));
+    if (!whole) uses.push(useAt(floorMm, { damaged: el, stored, at: shape.outline }));
     else if (shape.areaMm2 > MIN_OVERLAP_MM2) uses.push(useAt(floorMm, { reach: toOverlap(shape), at: shape.outline }));
   };
   for (const room of elementsOfKind(elements, "room")) {
@@ -471,7 +491,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const isNearAll = (use: Use, topMm: number): boolean => topMm >= use.fromMm && topMm <= use.toMm && use.toMm - use.fromMm <= 2 * FLOOR_STEP_MM;
   /** The damaged rooms and spaces that may show a use of a slab nothing else shows in use, and not of `over`, a slab covering all of it. */
   const mayUse = (o: Floor, over?: Floor): (Room | Space)[] => o.damaged || used.has(o) ? []
-    : uses.flatMap((use) => (use.damaged && o.topMm >= use.fromMm && o.topMm <= use.toMm && !(over && isNearAll(use, over.topMm)) ? [use.damaged] : []));
+    : uses.flatMap((use) => (use.damaged && o.topMm >= use.fromMm && o.topMm <= use.toMm && mayCover(o, use.stored) && !(over && isNearAll(use, over.topMm)) ? [use.damaged] : []));
   const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt(model, middleOf(s), s.topMm, accept) !== null;
   /** A roof deck, if nothing shows that `s` itself is in use. */
   const isRoof = (s: Floor): boolean => {
@@ -487,7 +507,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const deck = toOverlap(s);
     const below = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
     const because = [
-      ...lost.filter(({ top }) => raised ? below(top.lowestMm(deck)) : uses.some((use) => canStand(top, use, deck, -Infinity, below))).map((o) => o.slab),
+      ...lost.filter(({ slab, top }) => mayCover(s, slab.outline) && (raised ? below(top.lowestMm(deck)) : uses.some((use) => canStand(top, use, deck, -Infinity, below)))).map((o) => o.slab),
       ...slabs.filter((o) => below(o.topMm) && overlaps(s, o)).flatMap((o) => mayUse(o, isInside(o, s) ? s : undefined)),
     ];
     if (raised || !readOr(() => coveredBy(s, isLiveElement), false)) return because;
