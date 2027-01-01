@@ -119,7 +119,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load point", "loadPointId", "stacked loads", "overlapping labels", "documents.planLabels", "building.placeTemplateLoads"] },
   { name: "drawing-offsets", title: "Drawing offsets",
     builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
-    topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
+    topics: ["drawings", "off-linked-drawing", "walls off the linked drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
   { name: "room-boundaries", title: "Map one EnergyPlus timestep to room CFD boundaries", fixture: "showcase",
     builds: "Read a single EnergyPlus ESO timestep for named supply nodes and inside faces. Produce room patch temperatures in K and airflow in m\u00b3/s using the supplied density. Review the mapping before solving.",
     topics: ["EnergyPlus to CFD", "supply node temperature", "inside face temperature"] },
@@ -505,6 +505,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "high-pipe-branch", title: "A branch 33 m above the level its pipe belongs to",
     builds: "A cold water main 33,000 mm above Level 1 that still belongs to Level 1, and a branch joined to it at the same height. Run heights are checked against the building's lowest and highest levels, with 30 m to spare either way, not against a fixed 30 m from the run's own level.",
     topics: ["high-rise", "tall building", "30 m limit", "30000 mm", "height limit", "route height", "tower", "routes.branch", "high pipe", "run far above its level"] },
+  { name: "equipment-connector-check", title: "Check where equipment's connectors land, then pipe it",
+    builds: "Four synthetic pits whose depth is set where they are placed. Two inlets follow the depth and are piped. The third is at a fixed height, so in a shallow pit it is under the base, and the fourth points along the wall it is on. checks.clashReport lists both as connector-misplaced, with the distance or the direction to give, and the script leaves them unpiped.",
+    topics: ["connector-misplaced", "connector outside equipment", "connector off the body", "connector direction", "tangent connector", "pointing along the wall", "inlet below the pit", "sump inlet", "resized equipment", "wrong connector position", "faces into the part", "checks.clashReport", "equipment.place"] },
   { name: "horizontal-branches", title: "Join horizontal branches at, below and above a main",
     builds: "A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.",
     topics: ["horizontal branch", "branch from below", "branch from above", "same height", "tee", "side tap", "connect_into", "routes.connectInto", "chilled water branch", "no room to drop", "45 offset branch"] },
@@ -1027,8 +1030,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "site-summary-sheet",
     title: "One-page site summary for Parcel B-1 (G-011)",
     fixture: "showcase",
-    builds: "Prints zoning fit, yield, cost, embodied carbon (A1–A3) and optional side-by-side design options for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.",
-    topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "A1-A3", "side by side options", "metric", "refresh sheet", "issued for decision", "print proof", "G-011"],
+    builds: "Prints zoning fit, yield, cost, embodied carbon (A1–A3), optional side-by-side design options and an optional design risk block for Parcel B-1 on one sheet, each figure with its source and state, with metric display and in-place refresh support, and Print Proof checks the page.",
+    topics: ["documents.siteSummarySheet", "site summary", "go no-go", "zoning fit", "site yield", "pro forma", "embodied carbon", "A1-A3", "side by side options", "design risk", "risk report", "metric", "refresh sheet", "issued for decision", "print proof", "G-011"],
   },
   {
     name: "view-default-crops",
@@ -2196,6 +2199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
     topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
   {
+    name: "stagger-door-window-marks",
+    title: "Stagger or hide door and window marks",
+    builds: "One wall with three doors and a window, printed twice on a sheet: with every mark where the plan puts it, and with the door marks staggered 4 mm apart and the window's mark left off. The doors, the window and their stored marks are the same in both.",
+    topics: ["door mark", "window mark", "stagger marks", "hide one mark", "overlapping marks", "documents.placeOpeningMark", "documents.resetOpeningTags"],
+  },
+  {
     name: "room-labels-on-one-line",
     title: "Room names and numbers on one line",
     builds: "Two rooms on four plans of one sheet, labelled the usual way with the number under the name, on one line, by name only and by number only. The rooms' own names and numbers never change.",
@@ -3166,6 +3175,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
   },
   {
+    name: "wood-timber-post",
+    title: "Solid timber post with wind on both axes (NDS)",
+    builds: "Checks a solid sawn timber post with struct.wood_beam_column: column stability on both axes and bending from wind on the strong and weak axes. The loads and design values are sample numbers: replace them with your Table 4D values.",
+    topics: ["structural", "wood", "timber", "post", "timber column", "6x6", "beam-column", "biaxial bending", "NDS", "struct.wood_beam_column"],
+  },
+  {
     name: "storm-layout",
     title: "Storm network",
     builds: "Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.",
@@ -3345,7 +3360,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "nds-timber-column",
     title: "NDS-2024 timber column buckling (CP) and combined bending (Eq. 3.9-3)",
-    builds: "Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 DF-Larch No. 1 ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.",
+    builds: "Runs struct.nds_timber_column via structural.ndsTimberColumnCheck across sawn lumber (6x6 synthetic timber, ASD snow), glulam (6.75x12 24F-V4 DF beam-column wind), LRFD wet-service biaxial bending failure, and excessive slenderness (le/d > 50, §3.7.1.4), then places a live calculation sheet block on a new sheet via structural.ndsTimberColumnBlock + documents.placeCalcBlock.",
     topics: ["structural calc", "timber column", "wood column", "glulam column", "sawn lumber", "column buckling", "column stability", "CP", "NDS-2024", "Eq. 3.7-1", "Eq. 3.9-3", "combined axial and bending", "biaxial bending", "slenderness", "ASD", "LRFD", "structural.ndsTimberColumnCheck", "structural.ndsTimberColumnBlock", "struct.nds_timber_column", "calc block"],
   },
   {
@@ -3999,8 +4014,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "structural-annotation",
     title: "Structural keys: reactions, studs, moment ends, reference TOS",
-    builds: "Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.",
-    topics: ["structural annotation", "compact beam key", "reaction", "stud count", "grade note", "moment connection", "moment triangle", "reference TOS", "top of steel", "relative offset", "base plate", "column annotation", "building.annotateBeam", "building.annotateColumn", "documents.structuralAnnotation", "struct.reaction_start", "struct.connection_start", "camber", "structure"],
+    builds: "Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated. A 5 in. concrete slab is stated to be on metal deck: it stays a slab and prints one note for its bars, its deck and its span.",
+    topics: ["slab on deck", "structural annotation", "compact beam key", "reaction", "stud count", "grade note", "moment connection", "moment triangle", "reference TOS", "top of steel", "relative offset", "base plate", "column annotation", "building.annotateBeam", "building.annotateColumn", "documents.structuralAnnotation", "struct.reaction_start", "struct.connection_start", "camber", "structure"],
   },
   {
     name: "move-wall-beside-door",

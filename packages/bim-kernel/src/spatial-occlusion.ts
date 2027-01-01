@@ -129,6 +129,10 @@ export interface SpatialOcclusionIndex {
   readonly walls: readonly SpatialWallOccluder[];
   readonly columns: readonly SpatialColumnOccluder[];
   readonly slabs: readonly SpatialSlabOccluder[];
+  /** Roofs without a readable face. */
+  readonly unreadRoofs: readonly string[];
+  /** Some faces were skipped, but the readable faces are still occluders. */
+  readonly partiallyReadRoofs: readonly string[];
   /**
    * Compute cumulative visible transmittance in `[0, 1]` along segment `A -> B`
    * across slabs/ceilings/roofs, walls (respecting opening cutouts and glazing
@@ -898,6 +902,8 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
 
   // 4. Floor slabs, ceilings, and roofs (flat and sloped, with openings & glazing transmittance)
   const slabs: SpatialSlabOccluder[] = [];
+  const unreadRoofs: string[] = [];
+  const partiallyReadRoofs: string[] = [];
   const roofHolesReader = new RoofHoles(model as ModelState);
 
   function elementSurfaceTransmittance(el: BimElement): number {
@@ -1015,10 +1021,13 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
 
     if (isRegisteredRoof && faceRow) {
       const footprint = faceRow.footprint(el, elements);
-      if (!footprint || footprint.length < 3) continue;
+      if (!footprint || footprint.length < 3) {
+        unreadRoofs.push(el.id);
+        continue;
+      }
       const facets = faceRow.planarFacets?.(el, elements, true) ?? [footprint];
+      const firstFace = slabs.length;
       for (const facet of facets) {
-        if (facet.length < 3) continue;
         const fitted = fitSurfacePlane(facet, (p) => faceRow.faceAt(el, elements, p));
         if (!fitted) continue;
         let minX = Infinity;
@@ -1064,6 +1073,9 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
           isRoofSurface: true,
         });
       }
+      const counted = slabs.length - firstFace;
+      if (!counted) unreadRoofs.push(el.id);
+      else if (counted < facets.length) partiallyReadRoofs.push(el.id);
       continue;
     }
 
@@ -1076,7 +1088,10 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
       baseOffsetMm?: number;
       slope?: { directionDeg: number; rise: number };
     };
-    if (!isReadonlyArray(raw.outline) || raw.outline.length < 3) continue;
+    if (!isReadonlyArray(raw.outline) || raw.outline.length < 3) {
+      unreadRoofs.push(el.id);
+      continue;
+    }
     const baseZ = (raw.levelId ? levels.get(raw.levelId) : undefined) ?? resolveElementBaseZ(el, levels, sortedLevels);
     const zBase = baseZ + (typeof raw.baseOffsetMm === "number" ? raw.baseOffsetMm : 0);
     const thick = typeof raw.thicknessMm === "number" && raw.thicknessMm > 10 ? raw.thicknessMm : 200;
@@ -1481,6 +1496,8 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
     walls,
     columns,
     slabs,
+    unreadRoofs: unreadRoofs.sort(),
+    partiallyReadRoofs: partiallyReadRoofs.sort(),
     rayTransmittance,
     isOccluded,
     isPointInsideColumn,
