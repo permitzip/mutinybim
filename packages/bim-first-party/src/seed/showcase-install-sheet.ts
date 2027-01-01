@@ -68,7 +68,7 @@ export function showcaseInstallSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "SHOWCASE: AN INSTALL SHEET PER ASSEMBLY", bold: true }] },
         { runs: [{ text: "The steps are data a person wrote: each names the elements it installs and says what to do in plain words. The parts list under each step is read from the model each time this sheet draws or prints, so resizing a duct or retyping the unit changes it." }] },
         { runs: [{ text: "Each picture shows RTU-1 once that step is done: what earlier steps put in is greyed, the step's own elements are in ink and hatched, so the step reads on a black and white print, and later steps are hidden. CHECK lists a step element that isn't part of the assembly, a member no step names, one named twice or one no longer in the model." }] },
-        { runs: [{ text: "Script: documents.installSequence reads the steps; documents.installSheet makes a sheet like this one. See the install-sheet example." }] },
+        { runs: [{ text: "Script: documents.installSequence reads the steps; documents.installSheet makes a sheet like this one. Run the install-sheet example for a curb with 20 clips in a single step." }] },
       ],
     },
   ];
