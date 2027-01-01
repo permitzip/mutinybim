@@ -2262,6 +2262,30 @@ it.each([["nothing", undefined], ["the room", "rm"], ["the floor", "low"]] as co
   expect(read.easements.flatMap((e) => e.buildingConflictIds.filter((id) => !e.conflictIdsInDoubt?.includes(id)))).toEqual([]);
 });
 
+it.each([[50, false], [50, true], [14, true]] as const)("takes no long time over a damaged sloping slab under a grid of %i stepped walls", (count, hasLoose) => {
+  const space = { type: "create_space", spaces: [{ spaceId: "upper", number: "1", name: "Upper", levelId: "L2", outline: box([41_000, 41_000], [43_000, 43_000]) }] } as Command;
+  const plan = bothStoredAs(build(slab("low", [0, 0], [50_000, 50_000]), slab("deck", [40_000, 40_000], [45_000, 45_000], { levelId: "L2" }), ...(hasLoose ? [slab("loose", [60_000, 0], [62_000, 2_000])] : []),
+    room("rm", [0, 0], [10_000, 10_000]), space, wall("w", { x: 0, y: 0 }, { x: 2_000, y: 0 }, 3_500)), "low", box([0, 0], [50_000, 50_000]).with(2, {} as Vec2));
+  const { w, ...rest } = store(plan, "low", (el) => ({ placement: { ...el.placement, offsetMm: 0, slope: { directionDeg: 0, rise: 0.02 } } })).elements, els: Record<string, unknown> = { ...rest }, half = count / 2;
+  if (w?.kind !== "wall") throw new Error("no wall");
+  for (let i = 0; i < count; i++) {
+    const at = (i % half) * 1_600, end = (half - 1) * 1_600, [from, to] = i < half ? [{ x: at, y: 0 }, { x: at, y: end }] : [{ x: 0, y: at }, { x: end, y: at }];
+    els[`w${i}`] = { ...w, id: `w${i}`, start: from, end: to, placement: { ...w.placement, start: from, end: to, startOffsetMm: from.x * 0.02, endOffsetMm: to.x * 0.02 } };
+  }
+  const start = performance.now(), total = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  // Main gives this at once. Alone, the rest of the building is in use for sure, so nothing has to be traced.
+  expect(performance.now() - start).toBeLessThan(hasLoose ? 20_000 : 1_500);
+  expect(total).toBe(hasLoose ? 312.2 : 269.1);
+}, 60_000);
+
+it("keeps a landing beside a floor with a corner stored far too far away", () => {
+  const plan = build(slab("low", [-10_000, 0], [-1_000, 5_000]), slab("landing", [0, 0], [2_000, 2_000]), room("rm", [-9_000, 500], [-3_500, 4_000]));
+  for (const ring of [box([-1e15, 0], [-1_000.04, 5_000]), box([-1e15, 0], [-1_000.04, 5_000]).with(3, {} as Vec2)]) {
+    const { floors, pads } = withPackSet(SET, () => buildingSlabs(bothStoredAs(plan, "low", ring)));
+    expect([floors.map((s) => s.id), pads.map((s) => s.id)]).toEqual([["low"], ["landing"]]);
+  }
+});
+
 it("counts two easements that were stored with one id", () => {
   const plan = smallLot(slab("low", [0, 0], [10_000, 5_000]), zone("e1", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]), zone("e2", SITE_LAYOUT_CLASS.easement, [3_000, 1_000], [4_000, 2_000]));
   const printed = (model: ModelState) => JSON.stringify(withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })));

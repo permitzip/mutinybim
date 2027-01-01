@@ -468,7 +468,7 @@ function carryable(wall: StoreyWall, stored: unknown): Vec2[] {
 function adjoinable(outline: readonly Vec2[], stored: unknown): readonly Vec2[] {
   const limits = limitsOf(stored);
   return !limits || beside(outline, limits.left.outline) ? outline
-    : limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, (p) => line(p) + PAD_REACH_MM), outline);
+    : limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, (p) => line(p) + PAD_REACH_MM + SAME_HEIGHT_MM), outline);
 }
 
 /** True when a wall can run from one of these to the other. */
@@ -524,8 +524,14 @@ function beside(a: readonly Vec2[], b: readonly Vec2[]): boolean {
 const gapOf = (a: Box, b: Box): number => a.west > a.east || b.west > b.east ? Infinity
   : Math.hypot(Math.max(0, a.west - b.east, b.west - a.east), Math.max(0, a.south - b.north, b.south - a.north));
 
-/** True when two boxes may be within a pad's reach of each other. Measured from corner to corner that distance rounds differently than along a side, so this has some to spare. */
-const mayBeBeside = (a: Box, b: Box): boolean => gapOf(a, b) <= PAD_REACH_MM + SAME_HEIGHT_MM;
+/**
+ * True when two boxes may be within a pad's reach of each other. Measured from corner to corner that distance rounds differently than along a side,
+ * so this has some to spare, and more for coordinates so large that they lose their last digits.
+ */
+function mayBeBeside(a: Box, b: Box): boolean {
+  const gapMm = gapOf(a, b), spareMm = SAME_HEIGHT_MM + 1e-12 * highestOf([a.west, a.east, a.south, a.north, b.west, b.east, b.south, b.north].map(Math.abs));
+  return gapMm < Infinity && gapMm <= PAD_REACH_MM + spareMm;
+}
 
 /** The box round some points. */
 function boxOf(points: readonly Vec2[]): Box {
@@ -829,14 +835,16 @@ function stretchesOf(elements: Elements, wall: StoreyWall, others: readonly Stor
   });
 }
 
+/** On which side of a wall's line a point is, and zero on it. */
+const sideOf = (p: Vec2, { a, b }: StoreyWall): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+
 /** Walls that meet, directly or through others, as groups. */
 function joinedWalls(elements: Elements, walls: readonly StoreyWall[]): StoreyWall[][] {
   const half = (w: StoreyWall): number => halfThickness(elements, w);
-  const side = (p: Vec2, { a, b }: StoreyWall): number => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
   const meet = (v: StoreyWall, w: StoreyWall): boolean => {
     const reach = half(v) + half(w) + WALL_GAP_MM;
     if (Math.min(v.a.x, v.b.x) > Math.max(w.a.x, w.b.x) + reach || Math.min(w.a.x, w.b.x) > Math.max(v.a.x, v.b.x) + reach || Math.min(v.a.y, v.b.y) > Math.max(w.a.y, w.b.y) + reach || Math.min(w.a.y, w.b.y) > Math.max(v.a.y, v.b.y) + reach) return false;
-    return (side(v.a, w) * side(v.b, w) <= 0 && side(w.a, v) * side(w.b, v) <= 0) || [v.a, v.b].some((p) => distanceToOutline(p, [w.a, w.b]) <= half(w) + WALL_GAP_MM) || [w.a, w.b].some((p) => distanceToOutline(p, [v.a, v.b]) <= half(v) + WALL_GAP_MM);
+    return (sideOf(v.a, w) * sideOf(v.b, w) <= 0 && sideOf(w.a, v) * sideOf(w.b, v) <= 0) || [v.a, v.b].some((p) => distanceToOutline(p, [w.a, w.b]) <= half(w) + WALL_GAP_MM) || [w.a, w.b].some((p) => distanceToOutline(p, [v.a, v.b]) <= half(v) + WALL_GAP_MM);
   };
   const left = new Set(walls);
   const groups: StoreyWall[][] = [];
@@ -869,10 +877,28 @@ interface Found {
   /** The walls round it. */
   readonly boundary: readonly { readonly elementId: string }[];
 }
+/** How much tracing one sort does, in walls looked at per trace: a few seconds. Past that, where walls enclose a space isn't known. */
+const MAX_TRACING = 200_000;
+/** Counts that down. Throws once it is used up. */
+type Spend = (walls: number) => void;
+
+/** What finding all rooms between these walls takes, counted like that. It rises steeply with the walls that run through each other. */
+function tracingOf(walls: readonly StoreyWall[]): number {
+  let crossings = 0;
+  walls.forEach((v, i) => {
+    for (let j = 0; j < i; j++) {
+      const w = walls[j];
+      if (w && sideOf(v.a, w) * sideOf(v.b, w) < 0 && sideOf(w.a, v) * sideOf(w.b, v) < 0) crossings++;
+    }
+  });
+  return walls.length + walls.length ** 2 / 15 + 2 * crossings ** 1.6;
+}
+
 /** The places these walls of one level enclose. They are rooms, halls round a core, and places inside the walls themselves. `roomsOnLevel` gives those that all of its walls enclose. */
-function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly StoreyWall[], roomsOnLevel: () => readonly Found[]): Enclosure[] {
+function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly StoreyWall[], roomsOnLevel: () => readonly Found[], spend: Spend): Enclosure[] {
   const bounding = new Set<string>(), ids = new Set<string>(walls.map((w) => w.id));
   const loopFrom = (p: Vec2): readonly Vec2[] | undefined => {
+    spend(walls.length);
     const loop = previewRoomFromWalls(elements, levelId, p, (id) => ids.has(id));
     return loop.ok ? loop.outline : undefined;
   };
@@ -881,6 +907,7 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
     return rooms;
   };
   const roomsOf = (group: readonly StoreyWall[]): readonly Found[] => {
+    spend(tracingOf(group));
     const grouped = new Set<string>(group.map((w) => w.id));
     const only: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space" && (el.kind === "wall" ? grouped.has(el.id) : !boundingElementRow(el.kind))));
     return noted(detectRoomsFromWalls(only, levelId));
@@ -953,12 +980,20 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
   };
   // Such a wall stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in a copy only this uses.
   const elements = withoutDamagedWalls(all);
+  let left = MAX_TRACING;
+  const spend: Spend = (count) => {
+    left -= count;
+    if (left < 0) throw new Error("too many walls to trace");
+  };
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
     const onLevel = walls.filter((w) => w.levelId === levelId && w.isSound);
     const traced = new Map<string, Enclosure[]>();
     let onWholeLevel: readonly Found[] | undefined;
-    const roomsOnLevel = (): readonly Found[] => (onWholeLevel ??= detectRoomsFromWalls(Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space")), levelId));
+    const roomsOnLevel = (): readonly Found[] => {
+      if (!onWholeLevel) spend(tracingOf(onLevel));
+      return onWholeLevel ??= detectRoomsFromWalls(Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space")), levelId);
+    };
     // Which walls stand near a floor changes only at these heights. Walls of other levels count towards the three it takes, as in `walledIn`.
     const changes = [...new Set(walls.flatMap((w) => [w.baseMm - FLOOR_STEP_MM, w.baseMm + FLOOR_STEP_MM]))].sort((a, b) => a - b);
     // At such a height itself, the walls a step above and a step below both stand near.
@@ -969,7 +1004,12 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
       const key = [...near].join();
       const bounding = onLevel.filter((w) => near.has(w.id));
       if (bounding.length === 0 || !canReach(bounding, fromMm - SAME_HEIGHT_MM, toMm + SAME_HEIGHT_MM)) continue;
-      const places = traced.get(key) ?? readOr(() => enclosuresOf(elements, levelId, bounding, roomsOnLevel), []);
+      const places = traced.get(key) ?? readOr(() => enclosuresOf(elements, levelId, bounding, roomsOnLevel, spend), []);
+      if (left < 0 && !traced.has(key)) {
+        // Then any slab that can be here may be enclosed.
+        uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, at: bounding.flatMap((w) => [w.a, w.b]) });
+        continue;
+      }
       traced.set(key, places);
       for (const { at, within } of places) uses.push({ fromMm: fromMm - SAME_HEIGHT_MM, toMm: toMm + SAME_HEIGHT_MM, reach: (stored) => { const inside = within(stored); return areaOf(inside) > 1 && toEnter(holding(inside, middlesOf(stored))); }, at });
     }
@@ -1205,8 +1245,8 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
     const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
     if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, isWallLength(w.a, w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
-    // Walls round a floor show a use though none of them runs over it.
-    if (lost.length > 0) for (const use of readOr(() => enclosedUses(elements, walls, lost), [])) uses.push(use);
+    // Walls round a floor show a use though none of them runs over it. That only matters to a slab that may not be in use.
+    if (lost.length > 0 && slabs.some((s) => !s.damaged && !(used.has(s) && !maybeUsed.has(s)))) for (const use of readOr(() => enclosedUses(elements, walls, lost), [])) uses.push(use);
     /** True when every height `use` can have is near this top. */
     const isNearAll = (use: Use, topMm: number): boolean => topMm >= use.fromMm + SAME_HEIGHT_MM && topMm <= use.toMm - SAME_HEIGHT_MM && use.toMm - use.fromMm <= 2 * (FLOOR_STEP_MM + 2 * SAME_HEIGHT_MM);
     /** True when a damaged slab can be in use by `use` without `over` being in use by it too, reach `over`, and have its top from `fromMm` to where `fits` ends. */
