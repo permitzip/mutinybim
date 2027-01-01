@@ -488,7 +488,8 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   const stored: unknown = sb.encroachments;
   const sureCrossing = sb.encroachments.length - (Array.isArray(stored) ? stored.filter((e: unknown) => typeof e === "object" && e !== null && "inDoubt" in e && e.inDoubt === true).length : 0);
   // When one in doubt doesn't cross, a slab in its place may, so more can be certain than those.
-  const crossing = Math.max(sureCrossing, sb.leastEncroachments ?? 0);
+  const least: unknown = sb.leastEncroachments;
+  const crossing = Math.max(sureCrossing, typeof least === "number" && least <= sb.encroachments.length ? least : 0);
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),

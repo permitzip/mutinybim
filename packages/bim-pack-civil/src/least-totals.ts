@@ -195,18 +195,36 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomO
   };
   /** Slabs that wait for the same choice, or that the same damaged slab may serve, stay together. */
   const groupsOf = (group: readonly SlabLink[], chosen: Chosen): (readonly SlabLink[])[] => {
-    let groups: { links: SlabLink[]; on: Set<Slab> }[] = [];
-    for (const link of group) {
-      const on = new Set([...(stateOf(link.slab, chosen) === undefined ? [link.slab, ...link.usedWith] : []), ...waitsFor(link, chosen), ...(canBeHosted(link, chosen) ? link.pad.hosts.map((h) => h.slab) : [])]);
-      const joined = { links: [link], on };
-      groups = [...groups.filter((g) => {
-        if (![...on].some((s) => g.on.has(s))) return true;
-        for (const one of g.links) joined.links.push(one);
-        for (const s of g.on) joined.on.add(s);
-        return false;
-      }), joined];
+    interface Group {
+      readonly links: readonly (SlabLink | Group)[];
+      readonly at: number;
+      /** The larger group it became part of. */
+      into?: Group;
     }
-    return groups.map((g) => g.links);
+    const groups: Group[] = [], groupOf = new Map<Slab, Group>();
+    const largest = (from: Group): Group => {
+      let found = from;
+      while (found.into) found = found.into;
+      // The next look from here is then a short one.
+      for (let one = from; one.into; ) [one.into, one] = [found, one.into];
+      return found;
+    };
+    for (const [at, link] of group.entries()) {
+      const on = new Set([...(stateOf(link.slab, chosen) === undefined ? [link.slab, ...link.usedWith] : []), ...waitsFor(link, chosen), ...(canBeHosted(link, chosen) ? link.pad.hosts.map((h) => h.slab) : [])]);
+      const parts = new Set([...on].flatMap((s) => { const known = groupOf.get(s); return known ? [largest(known)] : []; }));
+      const joined: Group = { links: [link, ...[...parts].toSorted((g, h) => g.at - h.at)], at };
+      for (const part of parts) part.into = joined;
+      for (const s of on) groupOf.set(s, joined);
+      groups.push(joined);
+    }
+    return groups.filter((g) => !g.into).map(({ links }) => {
+      const all: SlabLink[] = [], todo: (SlabLink | Group)[] = links.toReversed();
+      for (let one = todo.pop(); one; one = todo.pop()) {
+        if ("links" in one) for (const part of one.links.toReversed()) todo.push(part);
+        else all.push(one);
+      }
+      return all;
+    });
   };
   /** With one more slab chosen, and what follows from that: some can't be in use without another. */
   const choose = (slab: Slab, isInUse: boolean, chosen: Chosen): Chosen => {

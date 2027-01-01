@@ -110,6 +110,8 @@ interface StoreyWall {
   readonly a: Vec2;
   readonly b: Vec2;
   readonly baseMm: number;
+  /** The kernel can trace rooms round it. */
+  readonly isSound: boolean;
 }
 
 /** The slab with only its sound corners: the slab itself when every corner is there. */
@@ -206,6 +208,16 @@ function withSquareCorner(corners: readonly unknown[], at: number): readonly Vec
 /** True when all of what is left is on one side of the line between the lost corner's neighbours, so a corner far out on that side would go round it. */
 const isBite = (sound: readonly Vec2[], deep: (p: Vec2) => number): boolean => sound.every((p) => deep(p) > -1);
 
+/** What `read` gives for a stored outline, worked out once: every slab near a damaged outline asks the same of it. Anything but a list is read as an empty one. */
+function oncePerOutline<T>(read: (stored: readonly Vec2[]) => T): (stored: unknown) => T {
+  const known = new WeakMap<readonly Vec2[], { readonly value: T }>();
+  return (stored) => {
+    const list: readonly Vec2[] = Array.isArray(stored) ? stored : [], held = known.get(list) ?? { value: read(list) };
+    known.set(list, held);
+    return held.value;
+  };
+}
+
 interface LostCorner {
   readonly left: Shape;
   readonly length: number;
@@ -218,7 +230,7 @@ interface LostCorner {
   readonly round: () => readonly (readonly Vec2[])[];
 }
 /** What one lost corner could have changed: "anything" when more are lost, "nothing" when it can't have been an inside corner. */
-function lostCorner(stored: readonly Vec2[]): LostCorner | "anything" | "nothing" {
+const lostCorner = oncePerOutline((stored): LostCorner | "anything" | "nothing" => {
   const corners = Array.from(stored), at = corners.findIndex((c) => !hasCoordinates(c));
   const before = corners.at(at - 1), after = corners[(at + 1) % corners.length];
   if (!before || !after || corners.filter(hasCoordinates).length !== corners.length - 1) return "anything";
@@ -233,25 +245,31 @@ function lostCorner(stored: readonly Vec2[]): LostCorner | "anything" | "nothing
     return selfIntersects(ring) ? undefined : ring;
   };
   const deep = (p: Vec2): number => inward * ((p.y - before.y) * u.x - (p.x - before.x) * u.y);
+  let rings: readonly (readonly Vec2[])[] | undefined;
   return {
     left, length, whole, deep,
     along: (p) => (p.x - before.x) * u.x + (p.y - before.y) * u.y,
     round: () => {
+      if (rings) return rings;
       const reach = Math.max(length, highestOf(left.outline.map(deep))), meets = meetsItself(left.outline, before, after);
       const exact = meets ? withSquareCorner(corners, at) : undefined;
       const far = meets ? OUTSIDE_CORNERS.flatMap(([on, out]) => [[on, length * out], [on, -length * out]] as const)
         : !square && isBite(left.outline, deep) ? OUTSIDE_CORNERS.map(([on, out]) => [on, reach * (1 + out * 4)] as const) : [];
-      return [...(exact ? [exact] : []), ...far.flatMap(([on, up]) => { const ring = whole(length * on, up); return ring ? [ring] : []; })];
+      return rings = [...(exact ? [exact] : []), ...far.flatMap(([on, up]) => { const ring = whole(length * on, up); return ring ? [ring] : []; })];
     },
   };
+});
+
+/** Tells when a lost corner could have kept a room off a shape, though what is left of the room is over it. */
+function missesOf(stored: readonly Vec2[]): (s: Shape) => boolean {
+  const lost = lostCorner(stored);
+  if (typeof lost === "string") return () => lost === "anything";
+  const round: Shape[] = [], rings = lost.round();
+  return (s) => rings.some((ring, i) => !overlaps(s, (round[i] ??= shapeOf(ring)))) || mayCutOff(s, lost);
 }
 
-/** True when a lost corner could have kept a room off `s`, though what is left of the room is over it. */
-function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
-  const lost = lostCorner(stored);
-  if (typeof lost === "string") return lost === "anything";
-  const { left, length, along, deep, whole } = lost;
-  if (lost.round().some((ring) => !overlaps(s, shapeOf(ring)))) return true;
+/** True when an inside corner could have kept a room off `s`. */
+function mayCutOff(s: Shape, { left, length, along, deep, whole }: LostCorner): boolean {
   // An inside corner cut a triangle out of what is left, on the side from the corner before to the corner after. Find the smallest that leaves no more of `s` than the smallest overlap.
   const overlap = sharedPieces(s.pieces, left.pieces);
   const shared = overlap.map((ring) => clipConvexHalfPlane(ring, deep)).filter((ring) => ring.length > 2);
@@ -364,8 +382,8 @@ interface Limits {
   readonly side: readonly [Vec2, Vec2];
 }
 /** Undefined when nothing is known: more corners are lost, what is left meets itself, or it can be a bite out of a larger plan. */
-function limitsOf(stored: unknown): Limits | undefined {
-  const corners: unknown[] = Array.isArray(stored) ? Array.from(stored) : [];
+const limitsOf = oncePerOutline((stored): Limits | undefined => {
+  const corners = Array.from<unknown>(stored);
   const at = corners.findIndex((c) => !hasCoordinates(c));
   const sound = corners.filter(hasCoordinates), left = shapeOf(sound), turn = Math.sign(signedPolygonArea(sound));
   const [before, after] = [corners.at(at - 1), corners[(at + 1) % corners.length]];
@@ -376,7 +394,7 @@ function limitsOf(stored: unknown): Limits | undefined {
   if (!square && isBite(sound, (p) => -beyond(p))) return undefined;
   // With four sides and no inside corner, it also lies between the lines of the two sides that are left.
   return { left, side: [before, after], lines: corners.length === 4 && square && hasCoordinates(across) ? [beyond, line(across, before), line(after, across)] : [beyond] };
-}
+});
 
 /** The least area a slab that lost one corner can have had, mm². Zero when that isn't known. */
 function leastAreaOf(stored: readonly unknown[]): number {
@@ -413,12 +431,9 @@ function coverable(pieces: Pieces, stored: unknown): Pieces {
   // What is left can also run past the line between the lost corner's neighbours. Count that part once.
   return pieces.flatMap((piece) => {
     const behind = clipConvexHalfPlane(piece, (p) => -beyond(p));
-    return [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...limits.left.pieces.map((q) => clipTo(behind, q))].filter((ring) => ring.length > 2);
+    return [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...sharedPieces([behind], limits.left.pieces)].filter((ring) => ring.length > 2);
   });
 }
-
-/** True when a damaged outline could have covered more of an area than the smallest overlap. */
-const mayCover = (pieces: Pieces, stored: unknown): boolean => areaOf(coverable(pieces, stored)) > MIN_OVERLAP_MM2;
 
 /** Everything a site can reach from a corner of it. Measured from there, since a site can lie far from the origin. */
 const siteAround = ({ x, y }: Vec2): readonly Vec2[] => [{ x: x - FAR_MM, y: y - FAR_MM }, { x: x + FAR_MM, y: y - FAR_MM }, { x: x + FAR_MM, y: y + FAR_MM }, { x: x - FAR_MM, y: y + FAR_MM }];
@@ -453,13 +468,13 @@ function adjoinable(outline: readonly Vec2[], stored: unknown): readonly Vec2[] 
 const isWallLength = (a: unknown, b: unknown): boolean => hasCoordinates(a) && hasCoordinates(b) && Math.hypot(b.x - a.x, b.y - a.y) <= MAX_WALL_MM;
 
 /** True when the kernel can trace rooms round this wall. One with no end stops it, and one of a damaged size takes it forever. */
-function isTraceable(wall: Wall): boolean {
+const canTrace = (wall: Wall): boolean => readOr(() => {
   const { start, end, thickness, placement } = wall, line: { readonly start?: unknown; readonly end?: unknown } = placement?.kind === "line" ? placement : {};
   return isWallLength(start, end) && !(thickness > MAX_WALL_THICKNESS_MM) && !(hasCoordinates(line.start) && hasCoordinates(line.end) && !isWallLength(line.start, line.end));
-}
+}, false);
 
 /** The same elements without the walls that the kernel can't trace rooms round, in a copy. */
-const withoutDamagedWalls = (elements: Elements): Elements => Object.fromEntries(Object.entries(elements).filter(([, el]) => el?.kind !== "wall" || readOr(() => isTraceable(el), false)));
+const withoutDamagedWalls = (elements: Elements): Elements => Object.fromEntries(Object.entries(elements).filter(([, el]) => el?.kind !== "wall" || canTrace(el)));
 
 /** How many places on a wall's centreline are checked against a slab. */
 const wallSteps = ({ a, b }: StoreyWall): number => Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / WALL_STEP_MM));
@@ -498,13 +513,16 @@ function beside(a: readonly Vec2[], b: readonly Vec2[]): boolean {
   return a.some((p) => pointInOutline(p, b) || distanceToOutline(p, b) <= PAD_REACH_MM) || b.some((p) => distanceToOutline(p, a) <= PAD_REACH_MM);
 }
 
-/** True when an outline comes within a pad's reach of the box around some points. */
-function besideBox(outline: readonly Vec2[], points: readonly Vec2[]): boolean {
-  const gap = (of: (p: Vec2) => number): number => {
-    const [a, b] = [outline.map(of), points.map(of)];
-    return Math.max(0, lowestOf(a) - highestOf(b), lowestOf(b) - highestOf(a));
-  };
-  return points.length > 0 && Math.hypot(gap((p) => p.x), gap((p) => p.y)) <= PAD_REACH_MM;
+/** True when two boxes come within a pad's reach of each other. One round no points is nowhere. */
+function areBeside(a: Box, b: Box): boolean {
+  const across = Math.max(0, a.west - b.east, b.west - a.east), up = Math.max(0, a.south - b.north, b.south - a.north);
+  return b.west <= b.east && Math.hypot(across, up) <= PAD_REACH_MM;
+}
+
+/** The box round some points. */
+function boxOf(points: readonly Vec2[]): Box {
+  const [x, y] = [points.map((p) => p.x), points.map((p) => p.y)];
+  return { west: lowestOf(x), east: highestOf(x), south: lowestOf(y), north: highestOf(y) };
 }
 
 /** Use the kernel's joined wall faces. Isolated walls in four directions do not enclose a floor. */
@@ -576,8 +594,7 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
 /** The part of some areas where one of these middles can be. */
 const holding = (pieces: Pieces, middles: readonly Box[] | undefined): Pieces => !middles ? pieces : pieces.flatMap((piece) => {
   if (piece.length < 3) return [];
-  const [x, y] = [piece.map((p) => p.x), piece.map((p) => p.y)];
-  const box = { west: lowestOf(x), east: highestOf(x), south: lowestOf(y), north: highestOf(y) };
+  const box = boxOf(piece);
   return middles.filter((m) => m.west < box.east && m.east > box.west && m.south < box.north && m.north > box.south)
     .map(({ west, east, south, north }) => clipTo(piece, [{ x: west, y: south }, { x: east, y: south }, { x: east, y: north }, { x: west, y: north }]));
 });
@@ -930,7 +947,7 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
   const elements = withoutDamagedWalls(all);
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
-    const onLevel = walls.filter((w) => w.levelId === levelId && elements[w.id] !== undefined && isWallLength(w.a, w.b));
+    const onLevel = walls.filter((w) => w.levelId === levelId && w.isSound);
     const traced = new Map<string, Enclosure[]>();
     let onWholeLevel: readonly Found[] | undefined;
     const roomsOnLevel = (): readonly Found[] => (onWholeLevel ??= detectRoomsFromWalls(Object.fromEntries(Object.entries(elements).filter(([, el]) => el && el.kind !== "space")), levelId));
@@ -964,6 +981,8 @@ interface DamagedTop {
 interface Lost {
   readonly slab: Slab;
   readonly top: DamagedTop;
+  /** Round what is left of it. */
+  readonly box: Box;
   /** How it can have reached something that shows a use: false when it can't, undefined when where that is can't be read. */
   readonly to: (use: Use) => Reach | false | undefined;
 }
@@ -1097,7 +1116,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
       if (span.top - span.base <= PARAPET_MAX_MM) return;
       if (alone && !(hasCoordinates(wall.start) && hasCoordinates(wall.end))) throw new TypeError("a wall with no line");
       const level = elementLevel(elements, wall);
-      walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base });
+      walls.push({ id: wall.id, ...(level ? { levelId: level.id } : {}), a: wall.start, b: wall.end, baseMm: (level?.elevationMm ?? 0) + span.base, isSound: canTrace(wall) });
     }, baseMm);
   }
 
@@ -1106,9 +1125,15 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const soundWalls = (): readonly [Elements, readonly StoreyWall[]] => {
     if (!sound) {
       const kept = withoutDamagedWalls(elements);
-      sound = [kept, walls.filter((w) => kept[w.id] !== undefined)];
+      sound = [kept, walls.filter((w) => w.isSound)];
     }
     return sound;
+  };
+  const misses = new Map<readonly Vec2[], (s: Shape) => boolean>();
+  const mayMiss = (s: Shape, stored: readonly Vec2[]): boolean => {
+    const miss = misses.get(stored) ?? missesOf(stored);
+    misses.set(stored, miss);
+    return miss(s);
   };
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   const used = new Set<Floor>();
@@ -1137,7 +1162,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   // A missing corner hides whether a damaged slab reaches under another one. Its height can still rule that out.
   const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab): Lost => {
     const reaches = new Map<Use, Reach | false | undefined>();
-    return { slab, top: topOfDamaged(elements, slab), to: (use) => {
+    return { slab, top: topOfDamaged(elements, slab), box: boxOf(withSoundCorners(slab).outline), to: (use) => {
       if (!reaches.has(use)) reaches.set(use, readOr(() => use.reach?.(slab.outline), undefined));
       return reaches.get(use);
     } };
@@ -1161,16 +1186,27 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     if (used === false || (use.stored && isNearAll(use, over.topMm) && isWithin(shareable(use.stored, slab.outline), over))) return false;
     return !used || standsAt(reach, used);
   };
+  const onSlab = new Map<Use, Map<Floor, Pieces | undefined>>();
+  /** The part of `o` that a damaged room or space can use. Undefined when that is too small. */
+  const usable = (use: Use, o: Floor): Pieces | undefined => {
+    const known = onSlab.get(use) ?? new Map<Floor, Pieces | undefined>();
+    onSlab.set(use, known);
+    if (!known.has(o)) {
+      const within = coverable(o.pieces, use.stored);
+      known.set(o, areaOf(within) > MIN_OVERLAP_MM2 ? within : undefined);
+    }
+    return known.get(o);
+  };
   /** True when a damaged room or space can use `o` without using `over`, a slab on or above it. */
   const canUse = (use: Use, o: Floor, over?: Floor): boolean => {
     if (o.topMm < use.fromMm || o.topMm > use.toMm) return false;
-    const within = coverable(o.pieces, use.stored);
-    return areaOf(within) > MIN_OVERLAP_MM2 && !(over && isNearAll(use, over.topMm) && isWithin(within, over));
+    const within = usable(use, o);
+    return within !== undefined && !(over && isNearAll(use, over.topMm) && isWithin(within, over));
   };
   /** The damaged rooms and spaces that may show a use of a slab nothing else shows in use, and not of `over`. */
   const mayUse = (o: Floor, over: Floor): (Room | Space)[] => o.damaged || used.has(o) ? [] : uses.flatMap((use) => (use.damaged && canUse(use, o, over) ? [use.damaged] : []));
   /** The damaged rooms and spaces that may have been on `s`. */
-  const mayBeOn = (s: Floor): (Room | Space)[] => uses.flatMap((use) => (use.damaged && s.topMm >= use.fromMm && s.topMm <= use.toMm && mayCover(s.pieces, use.stored) ? [use.damaged] : []));
+  const mayBeOn = (s: Floor): (Room | Space)[] => uses.flatMap((use) => (use.damaged && s.topMm >= use.fromMm && s.topMm <= use.toMm && usable(use, s) ? [use.damaged] : []));
   /** True when `o` is in use, and can be with `over` out of use. */
   const isUsedWithout = (o: Floor, over: Floor): boolean => used.has(o) && (!onlyBy.has(o) || uses.some((use) => use.damaged && canUse(use, o, over)));
   const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt(model, middleOf(s), s.topMm, accept) !== null;
@@ -1227,14 +1263,20 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     if (because.length === 0 && !slabs.some((o) => isUsedWithout(o, s) && below(o.topMm) && overlaps(s, o))) return [];
     return [...because, ...over.filter((slab) => readOr(() => coveredBy(s, (el) => el === slab), true))];
   };
+  const useBoxes = new Map<Use, Box>();
+  const useBox = (use: Use): Box => {
+    const box = useBoxes.get(use) ?? boxOf(use.at ?? []);
+    useBoxes.set(use, box);
+    return box;
+  };
   /** The damaged records that hide whether `s` is a pad. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
   const mayPad = (s: Floor): { readonly of: readonly Slab[]; readonly shownBy: readonly (Room | Space)[] } => {
-    const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM, noise = areaNoise(s.outline);
+    const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM, noise = areaNoise(s.outline), box = boxOf(s.outline);
     return {
       of: lost.filter((o) => {
         const edge = toNeighbour(adjoinable(s.outline, o.slab.outline));
         // The slab is no higher than what shows its use allows, and so no larger than its slope lets it be there.
-        return edge && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
+        return edge && uses.some((use) => (areBeside(box, o.box) || areBeside(box, useBox(use))) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
           && s.areaMm2 - noise <= (o.top.largestMm2(Math.min(highest, use.toMm)) + noise) * PAD_SHARE);
       }).map((o) => o.slab),
       shownBy: slabs.filter((o) => canServe(o, s)).flatMap((o) => mayUse(o, s)),

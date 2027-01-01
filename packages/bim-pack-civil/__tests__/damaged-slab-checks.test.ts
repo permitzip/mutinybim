@@ -2211,6 +2211,37 @@ it("finishes on two slabs under a damaged room beside a damaged wall", () => {
   expect(performance.now() - start).toBeLessThan(1_500);
 });
 
+it("finishes when a damaged wall has the id of another record, or of something every object has", () => {
+  const plan = build(slab("a", [0, 0], [10_000, 10_000]), slab("b", [10_000, 0], [20_000, 10_000]), room("rm", [0, 0], [20_000, 10_000]), wall("w", { x: 0, y: 0 }, { x: 5_000, y: 0 }, 3_000));
+  const { w, ...rest } = plan.elements, lost = { ...rest["rm"], outline: box([0, 0], [20_000, 10_000]).with(3, {} as Vec2) };
+  for (const id of ["w", "constructor", "rm"]) {
+    const elements = Object.assign({ ...rest }, { rm: lost, [id === "rm" ? "w" : id]: { ...w, id, end: { x: "1e20", y: 0 } } });
+    const start = performance.now();
+    expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements }).totalGfaSqFt)).toBe(2_152.8);
+    expect(performance.now() - start).toBeLessThan(1_500);
+  }
+});
+
+it.each([["room", 1, 76_240.8], ["room", 10, 75_368.9], ["slab", 10, 38_750.1]] as const)("takes no long time over hundreds of slabs with a detailed damaged %s, %i times", (kind, count, total) => {
+  const n = 800, plan = build(slab("a", [0, 0], [3_000, 3_000]), slab("up", [0, 0], [3_000, 3_000], { levelId: "L2" }), room("r", [0, 0], [3_000, 3_000]), wall("w", { x: 0, y: 0 }, { x: 3_000, y: 0 }, 3_000));
+  const { a, up, r, w, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  const put = (from: unknown, id: string, outline: unknown): void => { els[id] = Object.assign({ ...from as object }, { id, outline }, kind === "slab" || from !== r ? { placement: { kind: "area", levelId: from === up ? "L2" : "L1", outline, offsetMm: 0, vertical: "top" } } : {}); };
+  for (let i = 0; i < 400; i++) {
+    const x = (i % 20) * 3_000, y = Math.floor(i / 20) * 3_000;
+    put(a, `s${i}`, box([x, y], [x + 3_000, y + 3_000]));
+    if (kind === "room") put(up, `d${i}`, box([x + 1_500, y + 1_500], [x + 4_500, y + 4_500]));
+    else for (const [side, end] of [["h", { x: x + 3_000, y }], ["v", { x, y: y + 3_000 }]] as const) els[side + i] = { ...w, id: side + i, start: { x, y }, end, placement: { kind: "line", start: { x, y }, end } };
+  }
+  for (let i = 0; i < count; i++) {
+    const [x, y, size] = kind === "slab" ? [i * 3_000, 60_000, 3_000] : count === 1 ? [0, 0, 10_000] : [i * 3_000, 0, 6_000];
+    const curve = Array.from({ length: n - 1 }, (_, k) => ({ x: x - 500 * Math.sin((Math.PI * (n - k - 1)) / n), y: y + (size * (n - k - 1)) / n }));
+    put(kind === "slab" ? a : r, `hurt${i}`, [...box([x, y], [x + size, y + size]).with(1, {} as Vec2), ...curve]);
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(found).toBe(total);
+}, 60_000);
+
 it("takes no longer than it has to over many detailed buildings without damage", () => {
   const n = 400, curve = (x: number, wide: number) => [...box([x, 0], [x + wide, 5_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: x - 500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (5_000 * (n - i - 1)) / n }))];
   const plan = build(slab("a", [0, 0], [5_000, 5_000]), room("r", [0, 0], [5_000, 5_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
