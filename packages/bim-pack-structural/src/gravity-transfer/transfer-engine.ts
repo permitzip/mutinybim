@@ -56,7 +56,7 @@ const heaviestShare = (load: CaseForces, k: number, ownSnow: boolean): CaseForce
   const f = load[c] * k;
   return f >= 0 || c === "dead" || c === "wind_down" || c === "wind_up" ? f : c === "snow" && ownSnow ? f / 2 : 0;
 });
-const isZero = (a: CaseForces) => TRANSFER_CASES.every((c) => Math.abs(a[c]) < 1e-9);
+export const isZero = (a: CaseForces) => TRANSFER_CASES.every((c) => Math.abs(a[c]) < 1e-9);
 
 /** What a load lands on. */
 export type Target =
@@ -487,7 +487,7 @@ function stationOn(a: Vec2, b: Vec2, p: Vec2): { readonly s: number; readonly le
  * How a load at a station shares out among a continuous member's supports: the influence of a unit load, by the
  * stiffness method, for a member of one section on supports that don't settle.
  */
-function continuousShares(stations: readonly number[], loads: readonly ({ readonly at: number } | { readonly from: number; readonly to: number })[]): readonly (readonly number[])[] | null {
+export function continuousShares(stations: readonly number[], loads: readonly ({ readonly at: number } | { readonly from: number; readonly to: number })[]): readonly (readonly number[])[] | null {
   const xs = [...stations, ...loads.flatMap((l) => ("at" in l ? [l.at] : [l.from, l.to]))];
   const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
   try {

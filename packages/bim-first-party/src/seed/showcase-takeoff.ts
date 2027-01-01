@@ -11,6 +11,7 @@ import { ROUTE_COMPARE_GROUP } from "./showcase-route-compare";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
 import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
+import { LINE_CODES_GROUP } from "./showcase-line-codes";
 import { UNEQUAL_DRAINS_GROUP } from "./showcase-unequal-drains";
 import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
@@ -46,6 +47,7 @@ import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { SLAB_ON_DECK_GROUP } from "./showcase-slab-on-deck";
+import { STEEL_BUILDING_GROUP } from "./showcase-steel-building";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { WALL_RECESS_GROUP } from "./showcase-wall-recesses";
@@ -149,6 +151,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     STEEL_FRAMING_GROUP,
     STEEL_DECKS_GROUP,
     SLAB_ON_DECK_GROUP,
+    STEEL_BUILDING_GROUP,
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,
@@ -177,6 +180,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,
   DRAINAGE_ANGLES_GROUP,
+  LINE_CODES_GROUP,
   UNEQUAL_DRAINS_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,

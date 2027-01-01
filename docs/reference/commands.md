@@ -1689,6 +1689,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - determinationId: string
 - subject: { kind: "space"|"zone"|"element"|"model"; id?: string }
+- fromAnswer?: { questionId: string; version: number }
 - key: string
 - value: number | string | boolean
 - unit?: string
