@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { ScalarField, type ScalarFieldFrame } from "./scalar-field";
+import { ScanDisplay, type ScanOverlay } from "./scan-overlay";
 import { drawTemperatureContext } from "./temperature-context";
 import { TemperatureCloud, type TemperatureSeries } from "./temperature-cloud";
 import { VectorField, type VectorSymbol } from "./vector-field";
@@ -1001,6 +1002,7 @@ export class ModelViewer3D {
   private cropCaps: CropCaps | null = null;
   private assetCapsDirty = false;
   private cloud: TemperatureCloud | null = null;
+  private scan: ScanDisplay | null = null;
   private field: VectorField | null = null;
   private scalarField: ScalarField | null = null;
   private readonly overlayScene = new THREE.Scene();
@@ -1598,6 +1600,13 @@ export class ModelViewer3D {
     this.walkUse?.warm(this.renderer, realisticFrame);
     this.peopleInFrame(true, adapt && ((this.softwareGpu && this.renderQuality === "draft") || this.walkDetail?.stalled));
     const cloud = this.mode === "3d" && !this.gameWalkOn ? this.cloud : null;
+    const scan = this.mode === "3d" && !this.walkOn && !this.gameWalkOn && !this.together && !this.captures ? this.scan : null;
+    // A private overlay must not enter a progressive backend's cached frames.
+    const backend = !cloud && realisticFrame && this.activeBackend && (!scan || this.activeBackendId === "viewer.realistic")
+      ? this.backendFrame(cam, width, hPx, frameDirty, detail)
+      : null;
+    const draw = () => this.renderScene(cam, backend);
+    const drawModel = scan ? () => scan.draw(this.scene, this.palette.pickHighlight, draw) : draw;
     if (cloud) {
       drawTemperatureContext(this.materials.values(), this.toneMaterials.values(), this.referenceRoot,
         this.palette.edge, () => cloud.openings.draw({
@@ -1615,10 +1624,8 @@ export class ModelViewer3D {
             this.redrawAsked = asked;
             return restore;
           },
-        }, () => this.renderScene(cam, null)));
-    } else this.renderScene(cam, realisticFrame && this.activeBackend
-      ? this.backendFrame(cam, width, hPx, frameDirty, detail)
-      : null);
+        }, drawModel));
+    } else drawModel();
     this.peopleInFrame(false);
     this.origin.visible = originShown;
     this.walkLightInFrame(false, cam);
@@ -7640,6 +7647,11 @@ export class ModelViewer3D {
     this.controls.setPointerBlocked(this.pointerClaims.size > 0);
   }
 
+  /** Show a local scan in the interactive 3D view only. Null releases the sample. */
+  setScanOverlay(overlay: ScanOverlay | null): void {
+    if (!this.disposed) this.scan = ScanDisplay.update(this.scan, overlay);
+  }
+
   /** A temporary direction field in the live camera. Never part of a sheet or export. */
   setVectorField(samples: readonly VectorSymbol[] | null): void {
     if (this.disposed) return;
@@ -7743,6 +7755,8 @@ export class ModelViewer3D {
     this.field = null;
     this.cloud?.dispose();
     this.cloud = null;
+    this.scan?.dispose();
+    this.scan = null;
     this.scalarField?.dispose();
     this.scalarField = null;
     this.lightingController?.dispose();

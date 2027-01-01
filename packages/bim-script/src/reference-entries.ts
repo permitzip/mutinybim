@@ -3408,6 +3408,14 @@ export default defineScript({
     searchPhrases: ["link a point cloud", "read a laser scan", "what scans are linked", "point cloud units"],
   },
   {
+    name: "building.scanOverlay",
+    summary: "Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres. The host has already applied the stated units and placement. Use `boundsMm` to check its position. Includes the same metadata as `building.scanLinks` and the same bounded sample (up to 60,000 points) used by `building.scanSlice`. Declare `reads: { pointClouds: true }` or the link ids. Read only. The script gets no file path and creates no model elements.",
+    signature: "scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay",
+    example: kitExampleSource("scan-overlay"),
+    topics: ["point cloud", "scan overlay", "3D point cloud", "LAS", "model coordinates", "existing conditions"],
+    searchPhrases: ["point cloud viewer", "show scan in 3D", "registered scan", "read point cloud XYZ", "LAS overlay"],
+  },
+  {
     name: "building.scanSlice",
     summary: "A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero. Returns the cut's height and thickness in mm, its point count and its points as x y pairs in model mm. Pass it to `building.fitWalls`.",
     signature: "scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice",
