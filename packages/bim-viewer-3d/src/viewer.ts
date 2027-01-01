@@ -1608,7 +1608,13 @@ export class ModelViewer3D {
             return solids?.some(s => this.hiddenGroups.has(s.group)) ? undefined : solids;
           },
           material: s => this.material(s.group, s.tint, s),
-          hide: id => this.hidePartForPreview(asElementId(id)),
+          hide: id => {
+            // Hidden only while this picture is drawn: that alone must not ask for the next one.
+            const asked = this.redrawAsked;
+            const restore = this.hidePartForPreview(asElementId(id));
+            this.redrawAsked = asked;
+            return restore;
+          },
         }, () => this.renderScene(cam, null)));
     } else this.renderScene(cam, realisticFrame && this.activeBackend
       ? this.backendFrame(cam, width, hPx, frameDirty, detail)
@@ -7916,7 +7922,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hasRealisticFrame", "renderInteractive", "walkPhotoPose", "walkPhotoMarker",
   // The shared walk decides during step whether a received pose changes the picture.
   "updateWalker", "hearWalker", "tintSolidsOf", "tintedElements", "leavesOut",
-  "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "walkBuffer", "restoreWalkBuffer", "walkLightInFrame", "peopleInFrame", "waitsForShaders", "backendFrame", "stepBuilt", "outlineDraws", "makeDraws", "finishDrawing", "walkAhead", "coverFloors", "aimLights", "lookNear", "fileHost", "fileReady", "fileParts", "dressTufts", "shadowsFollow", "followWithShadows", "renderScene", "nextFrameDelta", "stepWalk", "stepLook", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "batchedNear", "modelNear", "drawnNow", "looksOf", "canDraw", "wholeDrawing", "layerMaterial", "buildPicture", "aimInside", "hitElementId", "inModel", "markOf", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",

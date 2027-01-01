@@ -2124,6 +2124,13 @@ function culvertHydraulicsInputOf(spec: CivilCulvertHydraulicsSpec): Record<stri
   };
 }
 
+function siteZonePoints(points: CivilSiteZoneSpec["outline"], name: string): Vec2[] {
+  return points.map((pt, i) => ({
+    x: lengthMm(pt.x, `Zone "${name}" vertex ${i + 1} x`),
+    y: lengthMm(pt.y, `Zone "${name}" vertex ${i + 1} y`),
+  }));
+}
+
 export const civil = {
   /**
    * Site safety zones for a worker or equipment tracking system: every zone, space or slab marked with
@@ -2424,23 +2431,48 @@ export const civil = {
     });
   },
 
-  /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`). */
+  /** Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. A path to an outfall cannot revisit a structure. */
   hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult {
+    const pipes = spec?.segments;
+    if (!isReadonlyArray(pipes)) throw new ScriptRunError("civil.hec22Hgl: segments must be a list of connected pipes.");
+    const count = pipes.length;
+    if (!count) throw new ScriptRunError("civil.hec22Hgl: list at least one pipe segment toward the outfall.");
+    const visited = new Set<string>();
+    const segments = [];
+    let previousEnd: string | undefined;
+    for (let i = 0; i < count; i++) {
+      const s = pipes[i];
+      const id = s?.from;
+      const from = typeof id === "string" ? id.trim() : "";
+      if (!s || !from) throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} needs a nonblank structure ID in 'from'.`);
+      if (previousEnd !== undefined && previousEnd !== from) {
+        throw new ScriptRunError(`civil.hec22Hgl: segment ${i} ends at "${previousEnd}", but segment ${i + 1} starts at "${from}". List connected pipes toward the outfall.`);
+      }
+      const to = s.to;
+      previousEnd = typeof to === "string" ? to.trim() : "";
+      if (!previousEnd) throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} needs a nonblank structure ID in 'to'.`);
+      // Only the kit receives both ends. Check the last outlet too, before the solver drops that ID.
+      visited.add(from);
+      if (visited.has(previousEnd)) {
+        throw new ScriptRunError(`civil.hec22Hgl: segment ${i + 1} returns to "${previousEnd}". Break the loop and list pipes toward the outfall.`);
+      }
+      segments.push({
+        struct_id: from,
+        diameter_in: lengthIn(s.diameter, `Segment ${i + 1} diameter`),
+        flow_cfs: s.flowCfs,
+        length_ft: lengthFt(s.length, `Segment ${i + 1} length`),
+        inv_upper_ft: lengthFt(s.invUpper, `Segment ${i + 1} upper invert`),
+        inv_lower_ft: lengthFt(s.invLower, `Segment ${i + 1} lower invert`),
+        ...(s.manningN !== undefined ? { manning_n: s.manningN } : {}),
+        ...(s.rimElev !== undefined ? { rim_elev_ft: lengthFt(s.rimElev, `Segment ${i + 1} rim elevation`) } : {}),
+        ...(s.deflectionDeg !== undefined ? { deflection_deg: s.deflectionDeg } : {}),
+        ...(s.accessHoleDiam !== undefined ? { access_hole_diam_ft: lengthFt(s.accessHoleDiam, `Segment ${i + 1} access hole diameter`) } : {}),
+      });
+    }
     return ctx.calc({
       calc: "civil.hec22_hgl",
       inputs: {
-        segments: spec.segments.map((s, i) => ({
-          struct_id: s.from,
-          diameter_in: lengthIn(s.diameter, `Segment ${i + 1} diameter`),
-          flow_cfs: s.flowCfs,
-          length_ft: lengthFt(s.length, `Segment ${i + 1} length`),
-          inv_upper_ft: lengthFt(s.invUpper, `Segment ${i + 1} upper invert`),
-          inv_lower_ft: lengthFt(s.invLower, `Segment ${i + 1} lower invert`),
-          ...(s.manningN !== undefined ? { manning_n: s.manningN } : {}),
-          ...(s.rimElev !== undefined ? { rim_elev_ft: lengthFt(s.rimElev, `Segment ${i + 1} rim elevation`) } : {}),
-          ...(s.deflectionDeg !== undefined ? { deflection_deg: s.deflectionDeg } : {}),
-          ...(s.accessHoleDiam !== undefined ? { access_hole_diam_ft: lengthFt(s.accessHoleDiam, `Segment ${i + 1} access hole diameter`) } : {}),
-        })),
+        segments,
         ...(spec.tailwaterElev !== undefined ? { tailwater_elev_ft: lengthFt(spec.tailwaterElev, "Tailwater elevation") } : {}),
         ...(spec.benching !== undefined ? { benching: spec.benching } : {}),
         ...(spec.minFreeboard !== undefined ? { min_freeboard_ft: lengthFt(spec.minFreeboard, "Minimum freeboard") } : {}),
@@ -3520,10 +3552,7 @@ export const civil = {
   siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string {
     const levelId = levelOf(ctx, spec.level ?? "Level 1");
     const zoneId = spec.id ?? slugId("zone", spec.name);
-    const outline = spec.outline.map((pt, i) => ({
-      x: lengthMm(pt.x, `Zone "${spec.name}" vertex ${i + 1} x`),
-      y: lengthMm(pt.y, `Zone "${spec.name}" vertex ${i + 1} y`),
-    }));
+    const outline = siteZonePoints(spec.outline, spec.name);
     ctx.edit({
       type: "create_zone",
       zoneId,
@@ -3545,6 +3574,12 @@ export const civil = {
         stageId: spec.stageId,
       } satisfies Command);
     }
+    return zoneId;
+  },
+
+  /** Replace a drawn zone perimeter in place, retaining its id, level, heights, parameters and references. */
+  redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string {
+    ctx.edit({ type: "edit_zone", zoneId, outline: siteZonePoints(points, zoneId) } satisfies Command);
     return zoneId;
   },
 

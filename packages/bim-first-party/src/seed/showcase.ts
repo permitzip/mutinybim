@@ -8492,7 +8492,7 @@ function buildShowcase(modelId: string): ModelState {
     },
     { type: "create_sheet", sheetId: "sheet-c100", number: "C-100", name: "SITE PLAN & ZONING COMPLIANCE", discipline: "civil", group: "Civil", sortOrder: 49 },
     { type: "create_text_note", itemId: "site-reader-note", ownerId: "sheet-c100", at: { x: 55, y: 490 }, width: 420, textSize: 4,
-      paragraphs: [{ runs: [{ text: "BOL-1 carries card reader RDR-1. The access pedestal beside it, a point component, carries RDR-2. Move either post and its reader follows at 900 mm." }] }] },
+      paragraphs: [{ runs: [{ text: "BOL-1 carries card reader RDR-1. The access pedestal beside it, a point component, carries RDR-2. Move either post and its reader follows at 900 mm. Try redraw-site-zone to revise a parking bay while keeping its ID." }] }] },
     { type: "place_viewport", viewportId: "vp-civil-site-plan", sheetId: "sheet-c100", viewId: "view-civil-site-plan", center: { x: 255, y: 235 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-parking", sheetId: "sheet-c100", viewId: "view-sched-civil-parking", center: { x: 650, y: 120 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-easements", sheetId: "sheet-c100", viewId: "view-sched-civil-easements", center: { x: 650, y: 245 } },

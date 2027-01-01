@@ -1373,6 +1373,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## edit_zone
 
 - zoneId: string
+- outline?: { x: number; y: number }[]
 - name?: string
 - purpose?: "thermal"|"ventilation"|"electrical_load_region"|"fire_area"|"smoke"|"lighting_control"|"sprinkler_hazard"|"structural_load_area"|"drainage_catchment"|"code_clearance" | string | string
 - addSpaceIds?: string[]

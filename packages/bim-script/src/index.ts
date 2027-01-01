@@ -18,7 +18,6 @@ export {
   MAX_LINKED_FOOTPRINT_POINTS,
   ScriptReadError,
   globMatch,
-  sliceModel,
   sliceAsModel,
   sliceReader,
   type LinkedPointSample,
@@ -43,7 +42,6 @@ export {
   type SliceSavedVersionGuard,
   type SliceSavedVersionGuardReason,
   type SliceBranchProposal,
-  type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
   type IssuedAgainRow,
@@ -57,6 +55,7 @@ export {
   type ScriptRiskTrend,
   type ScriptSavedVersion,
 } from "./slice";
+export { sliceModel, type SliceModelOptions } from "./slice-model";
 export * from "./output";
 export * from "./branch-coordination";
 export * from "./consequences";
@@ -748,7 +747,7 @@ export * from "./sheet-values-check";
 export * from "./lint";
 export { sheetNameWarnings, sheetReadsWarnings, type SheetCheckWarning } from "./sheet-check";
 export * from "./preflight";
-export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx";
+export { ctxFirstKitCalls, type CtxFirstKitCall } from "./kit-ctx-guard";
 export * from "./reference";
 export * from "./discovery";
 export * from "./recipe-catalog";

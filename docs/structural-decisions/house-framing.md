@@ -9,7 +9,7 @@ How `structural.proposeHouseFraming` says which walls bear. The code is in `pack
 | HF-3, 2026-12-31 | A beam that carries framing loads the walls it ends on, unless a post stands there. A beam ending on a beam passes it on | Only walls that joists touch were found | End walls under a beam are bearing | Proposed | Beam seats are modeled |
 | HF-4, 2026-12-31 | A wall said to be bearing makes the wall below it bearing | The load is taken as real, so it goes on down | - | Proposed | - |
 
-"Under" means the wall's top is within 600 mm below the floor's top, or the roof's underside at some point along the wall. That is the depth `transfer-from-model.ts` already uses for a floor.
+"Under" means the wall's top is within 600 mm below the floor's top, or the roof's underside at some point along the wall. The check clips the full wall line to each footprint or roof face, so a narrow crossing between the ends counts. Incomplete steel and wood framing both leave support unresolved. That is the depth `transfer-from-model.ts` already uses for a floor.
 
 ## What was compared
 
