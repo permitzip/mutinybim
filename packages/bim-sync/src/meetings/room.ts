@@ -1,5 +1,5 @@
 import { Budget } from "../budget";
-import { MEETING_MAX_GUESTS, MEETING_MAX_PEOPLE, type MeetingAct, type MeetingEvent, type MeetingKey, type MeetingOver, type MeetingPerson, type MeetingServerMessage } from "./protocol";
+import { MEETING_MAX_GUESTS, MEETING_MAX_PEOPLE, type MeetingAct, type MeetingEvent, type MeetingKey, type MeetingOver, type MeetingPerson, type MeetingSlide, type MeetingServerMessage } from "./protocol";
 
 /** Who a connection is, decided by the server: its sign-in, or a guest it let in. Never by the browser. */
 export interface MeetingActor {
@@ -46,6 +46,7 @@ interface Live {
   readonly starter: string;
   /** In the order they joined, which is the order hosting passes on. */
   readonly people: Map<string, Member>;
+  slide?: MeetingSlide | null;
   host: string;
   /** Accounts the host took out. They stay out until this meeting ends. */
   readonly removed: Set<string>;
@@ -121,6 +122,12 @@ export class MeetingRoom {
       return this.change(live, me, { muted: act.muted, talking: act.talking && !act.muted });
     }
     if (live.host !== id) return this.refuse(id, act, HOST_ONLY);
+    if (act.kind === "deck") {
+      if (actor.guest) return this.refuse(id, act, HOST_ONLY);
+      live.slide = act.slide;
+      for (const to of live.people.keys()) this.tell(to, { kind: "deck", slide: live.slide });
+      return;
+    }
     if (act.kind === "estimate") {
       // The host deliberately shares with the people here now. A late arrival
       // needs a new share. No replay, room history, model write or public link.
@@ -161,6 +168,7 @@ export class MeetingRoom {
       const renamed = { ...again, voice: crypto.randomUUID() };
       live.people.set(id, renamed);
       for (const to of live.people.keys()) this.tell(to, to === id ? this.state(live, id, actor) : { kind: "person", person: wire(renamed) });
+      if (live.slide) this.tell(id, { kind: "deck", slide: live.slide });
       this.port.moved?.();
       return;
     }
@@ -184,7 +192,9 @@ export class MeetingRoom {
       this.rekey(live, id);
     }
     if (actor.verified && actor.actorId === live.starter) live.host = id;
+    if (live.host === id) live.slide = null;
     this.tell(id, this.state(live, id, actor));
+    if (live.slide) this.tell(id, { kind: "deck", slide: live.slide });
     for (const to of live.people.keys()) {
       if (to === id) continue;
       this.tell(to, { kind: "person", person: wire(person), ...(before ? { was: before.id } : {}) });
@@ -207,7 +217,10 @@ export class MeetingRoom {
     if (next === undefined) return this.end(live);
     // The member who has been here longest hosts next.
     const passed = live.host === id;
-    if (passed) live.host = next;
+    if (passed) {
+      live.slide = null;
+      live.host = next;
+    }
     this.rekey(live);
     for (const to of live.people.keys()) {
       this.tell(to, { kind: "gone", id });

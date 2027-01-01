@@ -4,6 +4,7 @@ import { ExportTargetError, type ExportTargetDef } from "@permitzip/bim-kernel/f
 import { storedZip } from "@permitzip/bim-kernel/stored-zip";
 import type { PackReadDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { FABRICATION_ISSUE, fabricationIssues } from "./issue-record";
 import { framePackage, type FramePackage } from "./frame-package";
 import { FABRICATION_LABEL, shearPlatePackage } from "./shear-plate";
 
@@ -53,7 +54,7 @@ export const FRAME_FABRICATION_ID = "struct.steel_frame_fabrication";
 function withheldBecause({ report, files }: FramePackage, output: unknown): string | null {
   if (output !== "complete_job" && output !== "ready_pieces") return "Say output: \"complete_job\", or \"ready_pieces\" to leave out what is not ready.";
   if (report.complete || (output === "ready_pieces" && files.length)) return null;
-  const open = report.joints.filter((j) => j.geometry !== "ready"), blocked = report.members.filter((m) => m.reasons.length && !open.some((j) => j.reasons.some((r) => r.includes(`${m.id} is not ready`))) && !open.some((j) => m.reasons.includes(`${j.id} is not ready`)));
+  const open = [...report.joints, ...report.bases].filter((j) => j.geometry !== "ready"), blocked = report.members.filter((m) => m.reasons.length && !open.some((j) => j.reasons.some((r) => r.includes(`${m.id} is not ready`))) && !open.some((j) => m.reasons.includes(`${j.id} is not ready`)));
   const why = [...report.missing.map((m) => `The job does not state ${m}`), ...open.map((j) => `${j.id} (${j.geometry}): ${j.reasons.join(". ")}`), ...blocked.map((m) => `${m.id}: ${m.reasons.join(". ")}`)];
   return `${output === "complete_job" ? "The job is not complete" : "No piece is ready"}. ${said(why.slice(0, 12))}${why.length > 12 ? ` And ${why.length - 12} more.` : ""}`;
 }
@@ -61,13 +62,30 @@ function withheldBecause({ report, files }: FramePackage, output: unknown): stri
 /** Every joint of a frame with what it still needs and, once there are pieces to make, the checked package without its files. */
 export const FRAME_FABRICATION_READ: PackReadDef = {
   id: FRAME_FABRICATION_ID,
-  label: "Structural: lists the joints of a small steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication",
+  label: "Structural: lists the joints and column bases of a steel frame with what each still needs for fabrication files, and checks an experimental package, not for fabrication",
   run(model, input, scope) {
     if (!scope) return { refused: "The host must confirm which kinds of element the script holds before this can look for other members that meet the job's." };
     const made = framePackage(model, input, { scope });
     if ("problems" in made) return { refused: said(made.problems) };
     const asked = typeof input === "object" && input !== null && "output" in input && input.output !== undefined ? withheldBecause(made, input.output) : null;
     return asked ? { refused: asked } : { ...made.report, files: made.files.map((f) => f.name) };
+  },
+};
+
+/** The issues of a job that the model keeps, oldest first. */
+export const FRAME_ISSUES_READ: PackReadDef = {
+  id: "struct.steel_frame_issues",
+  label: "Structural: lists the issues of a steel frame's fabrication files that the model keeps, with every drawing, member mark and file digest of each",
+  run(model, input, scope) {
+    const asked = z.strictObject({ keepAs: z.string().min(1) }).safeParse(input);
+    if (!asked.success) return { refused: "Name the job in keepAs." };
+    if (!scope?.holdsAll(FABRICATION_ISSUE)) return { refused: `Add "${FABRICATION_ISSUE}" to the script's reads.kinds.` };
+    const line = fabricationIssues(model, asked.data.keepAs);
+    if ("problems" in line) return { refused: said(line.problems) };
+    return { issues: line.issues.map(({ id, record }) => {
+      const { revision, date, note, modelRevision } = record.revisions.at(-1) ?? { revision: "", date: "", note: "", modelRevision: 0 }, drawings = new Map(record.sheets.map((s) => [s.sheet, { number: s.number, revision: s.rev, date: s.date }]));
+      return { id, revision, date, note, modelRevision, drawings: [...drawings.values()], members: record.members.map((m) => ({ id: m.id, mark: m.mark, assembly: m.assembly })), files: record.files.map((f) => ({ name: f.name, revision: f.rev, sha384: f.sha384 })) };
+    }) };
   },
 };
 
@@ -97,9 +115,9 @@ export const FRAME_FABRICATION_EXPORT_TARGET: ExportTargetDef = {
     return {
       bytes: zipped(files),
       fileName: `NOT-FOR-FABRICATION_${partial}${stemOf(fileName ?? "steel-frame", "steel-frame").replace(/^PARTIAL[._-]*/i, "")}.zip`,
-      summary: `${FABRICATION_LABEL}${partial ? ", PARTIAL" : ""}: ${report.totals.pieces} pieces, ${report.totals.bolts} bolts, ${drawings} drawings and ${nc1} NC1 files`,
+      summary: `${FABRICATION_LABEL}${partial ? ", PARTIAL" : ""}: ${report.totals.pieces} pieces, ${report.totals.bolts} bolts, ${report.totals.anchorRods ? `${report.totals.anchorRods} anchor rods, ` : ""}${drawings} drawings and ${nc1} NC1 files`,
       warnings: [`${FABRICATION_LABEL}. ${report.note}`, ...(out.length ? [`PARTIAL. Withheld: ${out.map((m) => m.id).join(", ")}`] : []), ...report.warnings],
-      counts: { drawings, nc1, bolts: report.totals.bolts, withheld: out.length },
+      counts: { drawings, nc1, bolts: report.totals.bolts, anchor_rods: report.totals.anchorRods, withheld: out.length },
     };
   },
 };

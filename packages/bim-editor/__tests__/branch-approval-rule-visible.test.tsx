@@ -77,7 +77,7 @@ test('the owner on a branch goes to Main for the choice, which is still theirs t
   const view = render(header(channelOn(branch, () => 'each_step'), true))
   const open = await menu()
   expect(await line(open)).toHaveTextContent('Assistants ask before each change here.')
-  expect(open).not.toHaveTextContent('Only the model')
+  expect(open).not.toHaveTextContent('Only a model manager')
   expect(item()).toHaveTextContent('Branch approvals, on Main…')
   expect(item()).toHaveTextContent(REACH)
   fireEvent.click(item()!)
@@ -87,7 +87,7 @@ test('the owner on a branch goes to Main for the choice, which is still theirs t
   view.rerender(header(null, true))
   view.rerender(header(channelOn(null, () => 'each_step'), true))
   expect(await screen.findByRole('dialog', { name: 'Branch approvals' })).toBeVisible()
-  expect(screen.getByRole('combobox')).toHaveValue('each_step')
+  expect(screen.getByRole('combobox', { name: 'Agent work on development branches' })).toHaveValue('each_step')
   expect(submit).not.toHaveBeenCalled()
 })
 
@@ -108,11 +108,11 @@ test('going to Main for the choice ends when they open a branch instead', async 
 test.each([['an editor', true], ['a viewer', false]])('%s reads the rule and who can change it, and gets nothing to press', async (_who, canEdit) => {
   const view = render(header(channelOn(branch, () => 'none'), false, canEdit))
   const there = await line(await menu())
-  expect(there).toHaveTextContent("Assistants' changes land here without asking. Only the model's owner can change this, on Main.")
+  expect(there).toHaveTextContent("Assistants' changes land here without asking. Only a model manager can change this, on Main.")
   expect(item()).toBeNull()
   view.unmount()
   render(header(channelOn(null, () => 'each_step'), false, canEdit))
-  expect(await line(await menu())).toHaveTextContent("On branches, assistants ask before each change. Only the model's owner can change this.")
+  expect(await line(await menu())).toHaveTextContent("On branches, assistants ask before each change. Only a model manager can change this.")
   expect(item()).toBeNull()
 })
 

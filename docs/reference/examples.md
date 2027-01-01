@@ -8857,7 +8857,7 @@ export default defineScript({
       weld: { type: "fillet_both_sides", size: inch(5 / 16) },
       beamEndGap: inch(0.5),
       drawingUnits: "feet_inches",
-      paper: "ANSI-B",
+      paper: "ARCH-D",
     });
 
     // 3. What was made, what was checked and what wasn't.
@@ -8871,73 +8871,198 @@ export default defineScript({
 });
 ```
 
-## Small steel frame: joints, assembly drawings, NC1 files and lists, not for fabrication
+## One-story steel frame: shop and erection drawings, machine files, 3D model and lists, not for fabrication
 
-Models 15 members in two bays: W10X33 columns, W18X35 girders to their flanges, W12X26 beams to their webs and fillers to the girders. Lists the 18 joints and what each needs with structural.checkSteelFrameFabrication, assigns a single-plate design to each by its position, then writes drawings, NC1 files, a marked plan, lists and a job manifest in one ZIP with structural.exportSteelFrameFabrication. The connection sizes are made up for the example and were not designed. Marks are provisional.
+Models 15 members in two bays: W10X33 columns, W18X35 girders to their flanges, W12X26 beams to their webs and fillers to the girders. Lists the 18 joints and what each needs with structural.checkSteelFrameFabrication, assigns a single-plate design to each by its position, copes one filler and puts a base plate under each column. Then writes a check print in one ZIP with structural.exportSteelFrameFabrication: piece, assembly, erection, field connection and anchor rod drawings, NC1 and DXF files, a 3D model, lists, registers and a job manifest. Run again on the saved steel, it gives out an issue that the model keeps, and structural.steelFrameIssues lists the earlier ones. The connection sizes and hardware are made up for the example and were not designed.
 
 Run it: `npm run example -- steel-frame-fabrication`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-frame-fabrication.ts`](../../packages/bim-script/examples/steel-frame-fabrication.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Experimental shop files for a small steel frame joined by single plates. NOT FOR FABRICATION.
+ * Experimental shop and erection files for a one-story steel frame. NOT FOR FABRICATION.
  *
- * The members come from the model. The connection designs, which one goes where, and the shop's preferences are stated
- * here. The first check lists every joint and what it needs. The sizes are made up to show the files. Nobody designed
- * them, and no strength is checked.
+ * The members and grid lines come from the model. The connection designs, which one goes where, and the shop's preferences are stated
+ * here. The first check lists every joint and what it needs. The sizes and the hardware are made up to show the files. Nobody
+ * designed them, and no strength is checked.
+ *
+ * It works in two runs. The first models the steel and writes a check print with provisional marks. Once that steel is saved,
+ * the second finds it and gives out issue A, which the model then keeps. After a change, run it with another revision.
  *
  * Run it: `npm run example -- steel-frame-fabrication`.
  */
-import { building, defineScript, structural, units, type SinglePlateSpecification } from "@permitzip/bim-script";
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "element_type"] },
-  parameters: {},
-  run(ctx) {
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site", "struct.fabrication_issue"] },
+  parameters: {
+    revision: { type: "text", label: "Revision to give out", default: "A", maxLength: 3 },
+    date: { type: "text", label: "Date of this issue", default: "2026-12-30", maxLength: 10 },
+    note: { type: "text", label: "What it is for", default: "First issue", maxLength: 60 },
+  },
+  run(ctx, asked) {
     const { ft, in: inch } = units;
     ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
     const at = (x: number, y: number) => ({ x: ft(1900 + 16 * x), y: ft(800 + 20 * y) });
 
-    // 1. The steel: two bays of 16 ft by 20 ft. A filler names the girders that carry it.
-    const columns = [0, 1, 2].flatMap((x) => [0, 1].map((y) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(13), mark: `C${x}${y}` })));
+    // 1. The grid the drawings are set out from. A second run finds the steel by its marks.
+    const markOf = (values: unknown) => String((values as { readonly mark?: unknown } | undefined)?.mark ?? "");
+    const saved = new Map([...ctx.model.ofKind("beam"), ...ctx.model.ofKind("column")].map((e) => [markOf(e.values), String(e.id)])), again = saved.has("FX-C00");
+    if (!again) [0, 1, 2].forEach((x) => building.grid(ctx, { level, label: `F${x + 1}`, from: at(x, -0.3), to: at(x, 1.3) }));
+    if (!again) ["FA", "FB"].forEach((label, y) => building.grid(ctx, { level, label, from: at(-0.3, y), to: at(2.3, y) }));
+
+    // 2. The steel: two bays of 16 ft by 20 ft. A filler names the girders that carry it.
+    const columns = [0, 1, 2].flatMap((x) => [0, 1].map((y) => saved.get(`FX-C${x}${y}`) ?? building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(13), mark: `FX-C${x}${y}` })));
     const beam = (mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>, values: Record<string, string> = {}) =>
-      building.beam(ctx, { level, from, to, section, grade: "A992", baseOffset: ft(12), mark, values });
+      saved.get(`FX-${mark}`) ?? building.beam(ctx, { level, from, to, section, grade: "A992", baseOffset: ft(12), mark: `FX-${mark}`, values });
     const girders = [0, 1, 2].map((x) => beam(`G${x}`, "W18X35", at(x, 0), at(x, 1)));
     const beams = [0, 1].flatMap((x) => [0, 1].map((y) => beam(`B${x}${y}`, "W12X26", at(x, y), at(x + 1, y))));
     const fillers = [0, 1].map((x) => beam(`F${x}`, "W12X26", at(x, 0.5), at(x + 1, 0.5), { "struct.start_support": girders[x] ?? "", "struct.end_support": girders[x + 1] ?? "" }));
 
-    // 2. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
+    // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
+    // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
     const common = {
-      kind: "single_plate", cope: "none", design: { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" },
+      kind: "single_plate", cope: "none", design, fastening,
       plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
       boltPitch: inch(3), boltVerticalEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5),
     } as const;
-    const specifications: Record<string, SinglePlateSpecification> = {
+    const specifications: SteelFrameJob["specifications"] = {
       column_flange: { ...common, support: "column_flange", plateWidth: inch(5), plateHeight: inch(12), boltRows: 4, boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(2.75), firstBoltBelowBeamTop: inch(4.25) },
       column_web: { ...common, support: "column_web", plateWidth: inch(9), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(7), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
       girder_web: { ...common, support: "girder_web", plateWidth: inch(8), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(6), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      // With its top corner cut away, a beam comes up to the girder's web on a shorter plate.
+      coped: {
+        ...common, support: "girder_web", cope: "top", copeLength: inch(3), copeDepth: inch(1.5), copeRadius: inch(0.5), plateWidth: inch(4.5), plateHeight: inch(8.5), boltRows: 3,
+        boltVerticalEdge: inch(1.25), boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(1.875), firstBoltBelowBeamTop: inch(3.125),
+      },
+      base: {
+        kind: "base_plate", design, modelFoot: "plate_underside", plateThickness: inch(0.75), plateLength: inch(15), plateWidth: inch(15), plateGrade: "A36", holeDiameter: inch(21 / 16),
+        rodDiameter: inch(0.75), rodGrade: "F1554 Gr 36", rodSpacingAlongDepth: inch(11), rodSpacingAcross: inch(11), rodProjection: inch(3), rodEmbedment: inch(12), groutThickness: inch(1.5),
+        washerSize: inch(2), washerThickness: inch(0.25), washerHole: inch(13 / 16), weldType: "fillet_all_around", weldSize: inch(0.25),
+        rodHardware: { nutsPerRod: 2, nutsUnderPlate: 1, nutGrade: "A563 A heavy hex", setting: "leveling nuts, test specification" },
+      },
     };
     const job = {
-      members: [...columns, ...girders, ...beams, ...fillers], specifications, columnBases: "not_in_this_job",
-      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ANSI-B" },
+      members: [...columns, ...girders, ...beams, ...fillers], specifications, columnBases: "in_this_job", bases: columns.map((column) => ({ column, specification: "base" })),
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
+      titleBlock: { project: "Steel frame example" },
     } as const;
 
-    // 3. Every joint, found from the model. The rule that picks a design is this script's own: one for each position.
+    // 4. Every joint, found from the model. The rule that picks a design is this script's own: one for each position,
+    //    and the second filler coped.
     const found = structural.checkSteelFrameFabrication(ctx, job);
     ctx.report("Joints found", found.joints.map((j) => ({ joint: j.id, support: j.support, position: j.position, needs: j.reasons.join(". ") })));
-    const joints = found.joints.flatMap((j) => (j.position ? [{ beam: j.beam, end: j.end, specification: j.position }] : []));
+    const joints = found.joints.flatMap((j) => (j.position ? [{ beam: j.beam, end: j.end, specification: j.beam === fillers[1] ? "coped" : j.position }] : []));
 
-    // 4. The files, only if every joint is ready.
-    const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, output: "complete_job" });
+    // 5. The files, only if everything is ready. With `keepAs` the model keeps each issue: marks stay with their steel, a sheet
+    //    that did not change keeps its revision, and `changes` says what is different from the last one.
+    const issue = { revision: asked.revision, date: asked.date, note: asked.note };
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, ...(again ? { issue, keepAs: "Frame example" } : {}), output: "complete_job" });
+    if (again) ctx.report("Issues kept before this one", structural.steelFrameIssues(ctx, "Frame example").map((i) => `${i.revision}, ${i.date}: ${i.note}`));
+    ctx.report("Changes", report.changes?.members.filter((m) => m.change !== "unchanged") ?? "None to compare");
     ctx.report("Status", `${report.status}. ${report.note}`);
     ctx.report("Pieces", report.pieces);
     ctx.report("Assemblies", report.assemblies);
     ctx.report("Totals", report.totals);
+    ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
+    ctx.report("Exceptions", report.exceptions);
     ctx.report("Checks", report.checks.map((c) => c.check));
     ctx.report("Not covered", report.notCovered);
     ctx.label("Steel frame files, NOT FOR FABRICATION");
+  },
+});
+```
+
+## One steel piece of every family: channel, angles, tubes and a made-up wide flange, shop files, not for fabrication
+
+Models nine beams by their own outlines: a C and an MC channel, an equal and an unequal angle, rectangular, square and round tubes, a wide flange no catalog has and a tube with sharp corners. Writes one ZIP with structural.exportSteelFrameFabrication: a drawing for each, NC1 files for the eight whose corners are known, a 3D model, lists and registers. The export reads each shape from its outline. The sizes are typed in for the example.
+
+Run it: `npm run example -- mixed-profile-fabrication`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/mixed-profile-fabrication.ts`](../../packages/bim-script/examples/mixed-profile-fabrication.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop files for one piece of every steel family. NOT FOR FABRICATION.
+ *
+ * A channel, a miscellaneous channel, an equal and an unequal angle, a rectangular, a square and a round tube, and a wide flange no
+ * catalog has. Each is a beam with its own outline and a label. The export reads the shape from the outline: its kind, its sizes, its
+ * curves and how it lies. It knows no table of these sections. The sizes below are typed in for the example, so check them against
+ * your own steel tables before you use any.
+ *
+ * The last tube is drawn with sharp corners, as `building.hollowRectangle` draws one. Its real corners are not known, so it gets a
+ * drawing, a line in the lists and a solid in the 3D model, but no machine file, and `exceptions` says so.
+ *
+ * None of these beams is joined to anything here: `plainEnds` says their connections are not in this job.
+ *
+ * Run it: `npm run example -- mixed-profile-fabrication`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+type Point = readonly [number, number];
+/** A curve of radius r around a center, from one angle to another, in steps no eye or shop would see. */
+const arc = (x: number, y: number, r: number, from: number, to: number): Point[] => Array.from({ length: 13 }, (_, i) => { const a = ((from + ((to - from) * i) / 12) * Math.PI) / 180; return [x + r * Math.cos(a), y + r * Math.sin(a)]; });
+/** d deep, b wide, web tw, flange tf, fillet r. Its back stands on the member's line. */
+const channel = (d: number, b: number, tw: number, tf: number, r: number): Point[] => [[0, -d], [b, -d], [b, tf - d], ...arc(tw + r, tf - d + r, r, 270, 180), ...arc(tw + r, -tf - r, r, 180, 90), [b, -tf], [b, 0], [0, 0]];
+/** Long leg down, short leg on top, t thick, fillet r. The heel is on the member's line. */
+const angle = (long: number, short: number, t: number, r: number): Point[] => [[0, -long], [t, -long], ...arc(t + r, -t - r, r, 180, 90), [short, -t], [short, 0], [0, 0]];
+const wideFlange = (d: number, b: number, tw: number, tf: number, r: number): Point[] => {
+  const w = b / 2, m = tw / 2, low = tf - d;
+  return [[-w, -d], [w, -d], [w, low], ...arc(m + r, low + r, r, 270, 180), ...arc(m + r, -tf - r, r, 180, 90), [w, -tf], [w, 0], [-w, 0], [-w, -tf], ...arc(-m - r, -tf - r, r, 90, 0), ...arc(-m - r, low + r, r, 0, -90), [-w, low]];
+};
+/** A rectangle with rounded corners, its middle d/2 below the line. */
+const rounded = (d: number, b: number, r: number, middle: number): Point[] => { const x = b / 2 - r, y = d / 2 - r; return [...arc(x, middle + y, r, 0, 90), ...arc(-x, middle + y, r, 90, 180), ...arc(-x, middle - y, r, 180, 270), ...arc(x, middle - y, r, 270, 360)]; };
+/** The wall a tube is really made with, not its nominal one, and its outside corner. */
+const tube = (d: number, b: number, wall: number, corner: number) => ({ outline: rounded(d, b, corner, -d / 2), sectionHole: rounded(d - 2 * wall, b - 2 * wall, corner - wall, -d / 2) });
+const circle = (r: number, middle: number): Point[] => Array.from({ length: 72 }, (_, i) => [r * Math.cos((i * Math.PI) / 36), middle + r * Math.sin((i * Math.PI) / 36)]);
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic pieces. Nobody designed them, and they are not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const inches = (points: readonly Point[]) => points.map(([x, y]) => ({ x: inch(x), y: inch(y) }));
+
+    // 1. One piece of each family, 12 ft long, 3 ft apart. An outline is x to the left of the line and y up from it.
+    const shapes: readonly { readonly label: string; readonly outline: readonly Point[]; readonly sectionHole?: readonly Point[] }[] = [
+      { label: "C10X15.3", outline: channel(10, 2.6, 0.24, 0.436, 0.564) },
+      { label: "MC10X22", outline: channel(10, 3.32, 0.29, 0.575, 0.735) },
+      { label: "L4X4X3/8", outline: angle(4, 4, 0.375, 0.375) },
+      { label: "L6X4X1/2", outline: angle(6, 4, 0.5, 0.5) },
+      { label: "MADE-UP 12X6", outline: wideFlange(12, 6, 0.3125, 0.5, 0.375) },
+      { label: "HSS8X4X1/4", ...tube(8, 4, 0.233, 0.466) },
+      { label: "HSS6X6X3/8", ...tube(6, 6, 0.349, 0.698) },
+      { label: "HSS6.000X0.250", outline: circle(3, -3), sectionHole: circle(2.767, -3) },
+    ];
+    const at = (x: number, row: number) => ({ x: ft(1900 + x), y: ft(900 + 3 * row) });
+    const beams = shapes.map((s, row) => building.beam(ctx, { classId: "struct.beam_steel", level, from: at(0, row), to: at(12, row), baseOffset: ft(10), outline: inches(s.outline), ...(s.sectionHole ? { sectionHole: inches(s.sectionHole) } : {}), label: s.label, grade: "A992", mark: `MP-${row + 1}` }));
+    const sharp = building.hollowRectangle(ctx, { for: "beam", width: inch(5), depth: inch(5), wall: inch(0.25) });
+    beams.push(building.beam(ctx, { classId: "struct.beam_steel", level, from: at(0, shapes.length), to: at(12, shapes.length), baseOffset: ft(10), ...sharp, label: "SHARP TUBE 5X5", grade: "A992", mark: `MP-${shapes.length + 1}` }));
+
+    // 2. The files. The same call makes a frame's, and it finds each shape by itself.
+    const report = structural.exportSteelFrameFabrication(ctx, {
+      members: beams, plainEnds: beams, columnBases: "not_in_this_job",
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
+      titleBlock: { project: "Mixed profile example" }, output: "complete_job", fileName: "mixed-profiles",
+    });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces.map((p) => ({ mark: p.provisionalMark, profile: p.profile, lengthMm: p.lengthMm, weightKg: p.weightKg })));
+    ctx.report("Files", report.files);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("One piece of every steel family, NOT FOR FABRICATION");
   },
 });
 ```
@@ -23373,7 +23498,7 @@ export default defineScript({
 
 ## Open a door, roll a trolley through, shut the door
 
-On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door. Reports each step and any gaps in model coverage. Changes nothing.
+On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door, goes with the door taken away, and ARM-A comes down on to the floor. Reports each step and any gaps in model coverage. Changes nothing.
 
 Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-moves-in-order.ts`](../../packages/bim-script/examples/check-moves-in-order.ts).
 
@@ -23384,11 +23509,13 @@ Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an 
  *
  * DOOR-A opens 50 degrees, TROLLEY-A rolls 2,100 mm through and DOOR-A shuts
  * behind it. Each step sees the parts moved before it where they were left.
- * Then the trolley goes first, and meets the shut door after 760 mm.
+ * Then the trolley goes first, and meets the shut door after 760 mm. With
+ * DOOR-A taken away it meets nothing. Last, ARM-A is lowered 720 mm and
+ * touches the floor it is said to stand on, at the very end of the way.
  *
  * It changes nothing. The Showcase holds things a check can't read yet, so
  * the good order reads "not-proven" there with no contact found. In a model
- * it can read all of, it reads "clear".
+ * it can read all of, it reads "clear", and the lowered arm "seated".
  *
  * Run it: `npm run example -- check-moves-in-order`.
  */
@@ -23404,9 +23531,9 @@ export default defineScript({
   parameters: {},
   async run(ctx) {
     const parts = ctx.model.ofKind("part");
-    const [door, trolley] = ["DOOR-A", "TROLLEY-A"].map((mark) => parts.find((part) => part.mark === mark));
-    if (!door || !trolley) {
-      ctx.report("Open Showcase", "Use the door and the trolley on G-451 for this check.");
+    const [door, trolley, arm] = ["DOOR-A", "TROLLEY-A", "ARM-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!door || !trolley || !arm) {
+      ctx.report("Open Showcase", "Use the door, the trolley and the arm on G-451 for this check.");
       return;
     }
     const restsOn = ["showcase-moves-floor"];
@@ -23415,6 +23542,8 @@ export default defineScript({
     const orders: readonly (readonly [string, readonly MoveStepSpec[]])[] = [
       ["Open the door, roll through, shut the door", [swing(50), roll, swing(-50)]],
       ["Roll first", [roll, swing(50)]],
+      ["Take the door away, then roll", [{ ...roll, gone: [door.id] }]],
+      ["Lower the arm to the floor", [{ kind: "slide", partId: arm.id, localAxis: [0, 0, -1], by: units.mm(720), restsOn }]],
     ];
     for (const [name, steps] of orders) {
       const answer = await checks.move(ctx, { kind: "sequence", steps });
@@ -30624,6 +30753,9 @@ export default defineScript({
       text: "SHEET FRAME: PAPER MM FROM THE TOP-LEFT CORNER, X RIGHT, Y DOWN.\nVIEWPORT POINTS ARE CENTRES; NOTE POINTS ARE TOP-LEFT CORNERS.",
     });
 
+    // Compare the current layout with the start of the script. The new sheet and its note count too.
+    const impact = documents.impactedSheets(ctx).find((entry) => entry.sheetId === sheet);
+    ctx.report("Staged sheet changes", { number: impact?.number, reasons: impact?.reasons });
     const info = documents.inspectSheet(ctx, sheet);
     ctx.report(`${info.number}: ${info.titleBlock} (${info.titleBlockSource}), viewport centre ${moved.x}, ${moved.y} mm, ${rows.rows} table rows`, {
       sheet: { number: info.number, titleBlock: info.titleBlock, titleBlockSource: info.titleBlockSource, paperMm: info.paperMm, viewports: info.viewportCount },
@@ -33155,6 +33287,58 @@ export default defineScript({
 });
 ```
 
+## One installation sheet per step
+
+Creates three numbered sheets for a small equipment stand with documents.installStepSheets. Each shows the current instruction and live parts with a large, isolated 3D view of the assembly.
+
+Run it: `npm run example -- step-pages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/step-pages.ts`](../../packages/bim-script/examples/step-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- step-pages. Three full-page views of a display stand. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example of one sheet per installation step, with a different viewing corner on the last page." },
+  run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const panel = (name: string, length: number, height: number) => {
+      const p = parts.part(name, { category: "generic", type: "Display stand" });
+      p.box({ length: mm(length), width: mm(600), height: mm(height) });
+      return p.build();
+    };
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.stand.shelf", definition: panel("Shelf", 1800, 50) },
+      { typeId: "example.stand.upright", definition: panel("Upright", 50, 900) },
+    ] });
+    const put = (type: string, x: number, z: number, mark: string) => equipment.place(ctx, {
+      level, type: "example.stand." + type, at: { x: mm(750000 + x), y: mm(600000) }, height: mm(z), mark,
+    }).id;
+    const base = put("shelf", 0, 0, "B1");
+    const pair = [put("upright", -875, 50, "U1"), put("upright", 875, 50, "U2")];
+    const top = put("shelf", 0, 950, "T1");
+    const guide = documents.installStepSheets(ctx, {
+      assembly: "Display stand",
+      members: [base, ...pair, top],
+      titleBlock: "ansi_b_mutinybim",
+      numbers: ["G-861", "G-862", "G-863"],
+      lookFrom: ["south_east", "south_east", "north_east"],
+      steps: [
+        { title: "Set the base", elements: [base], note: "Place B1 with the slots facing up." },
+        { title: "Seat the uprights", elements: pair, note: "Fit U1 at the left and U2 at the right. Check both ends are flush.", checkpoint: { label: "Both uprights seated" } },
+        { title: "Fit the top", elements: [top], note: "Lower T1 over the two uprights. Check the rear edge from the opposite side." },
+      ],
+    });
+    ctx.report("Pages", guide.pages);
+    ctx.label("Display stand guide G-861 to G-863");
+  },
+});
+```
+
 ## Earned value (PV, EV, SV, SPI) from priced installed quantity
 
 Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.
@@ -33275,7 +33459,7 @@ Run it: `npm run example -- install-sheet`, or paste it to an assistant connecte
 /**
  * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
  *
- * The script places a rooftop unit on its curb with a supply duct dropping
+ * The script places a rooftop unit on its curb with 20 clips, a supply duct dropping
  * out of it, a disconnect beside it and a condensate trap, then:
  *
  * 1. Calls `documents.proposeInstallSequence` to propose a deterministic
@@ -33329,6 +33513,7 @@ export default defineScript({
       types: [
         { typeId: "example.install.rtu", definition: unitType.build() },
         { typeId: "example.install.curb", definition: box("Roof curb", "14 in insulated", "generic", 94, 54, 14).build() },
+        { typeId: "example.install.clip", definition: box("Curb clip", "2 in", "generic", 2, 1, 3).build() },
         { typeId: "example.install.disconnect", definition: box("Disconnect switch", "30 A non-fused", "electrical_equipment", 6, 10, 14).build() },
         { typeId: "example.install.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6).build() },
       ],
@@ -33346,7 +33531,13 @@ export default defineScript({
     const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
     const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
 
-    const members = [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
+    // Ten clips per long edge. Pass the generated ids together even when a
+    // step lists more than 400 characters. The sheet packs them automatically.
+    const clips = Array.from({ length: 20 }, (_, i) => equipment.place(ctx, {
+      level, type: "example.install.clip", mark: `CL-${i + 1}`, height: ft(14),
+      at: at(10 + (i % 10 - 4.5) * 0.75, 8 + (i < 10 ? -27.5 : 27.5) / 12),
+    }).id);
+    const members = [curb.id, ...clips, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
 
     // 1. Starter proposal from connections for human review (writes nothing; disconnected items stay unassigned).
     const proposal = documents.proposeInstallSequence(ctx, { assembly: "RTU-1", members });
@@ -33357,9 +33548,9 @@ export default defineScript({
       filter: { classes: ["mep.mechanical_equipment"] },
       items: ["Curb level and flashed", "Gasket seated", "Duct joints sealed"],
     });
-    // Record the curb installed and inspected so step 1 reads "inspected" while step 2 reads "open".
-    schedule.setInstallStatus(ctx, [curb.id], { status: "installed", on: "2026-12-10", by: "Crew A" });
-    schedule.setInstallStatus(ctx, [curb.id], { status: "inspected", on: "2026-12-11", by: "QA-1" });
+    // Record the curb and clips installed and inspected so step 1 reads "inspected" while step 2 reads "open".
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "installed", on: "2026-12-10", by: "Crew A" });
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "inspected", on: "2026-12-11", by: "QA-1" });
 
     // 3. Human-reviewed sequence with linked inspection checkpoints.
     const sequence = {
@@ -33368,8 +33559,8 @@ export default defineScript({
       steps: [
         {
           title: "Set and fix the curb",
-          elements: [curb.id],
-          note: "Level the curb and fix it to the deck at each corner.",
+          elements: [curb.id, ...clips],
+          note: "Level the curb and fit ten clips along each long edge.",
           checkpoint: { label: "Curb level & flashing sign-off" },
         },
         {
@@ -33517,6 +33708,46 @@ export default defineScript({
 
     // A live schedule: it reads the model each time it prints, and never shows cost.
     documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+## Whole packs of counted parts
+
+Counts clips for new work, reserves two spares, uses stock on hand and prints the number of whole boxes to buy on a live sheet.
+
+Run it: `npm run example -- purchase-packs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/purchase-packs.ts`](../../packages/bim-script/examples/purchase-packs.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A synthetic count exercise. The clip and pack size are examples only. */
+import { building, cost, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "Q-401", maxLength: 20 } },
+  run(ctx, params) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const typeId = ctx.id("clip");
+    const clip = parts.part("Fixing clip", { category: "generic", type: "Example clip" });
+    clip.box({ length: units.mm(40), width: units.mm(20), height: units.mm(4) });
+    clip.param("manufacturer", { label: "Manufacturer", value: "Example Hardware" });
+    clip.param("model_number", { label: "Model", value: "C-01" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: clip.build() }] });
+    for (let i = 0; i < 9; i++) {
+      equipment.place(ctx, { level, type: typeId, at: { x: units.mm(i * 100), y: units.mm(0) }, mark: "C-" + (i + 1) });
+    }
+
+    // Nine clips plus two spares less one in stock leaves ten to buy. Three boxes of four leave two extra.
+    const options = { perPack: 4, source: "Example carton C-01", spares: 2, onHand: 1 };
+    const order = cost.purchasePacks(ctx, { products: [{ typeId, ...options }] });
+    ctx.report("Clips", order.rows);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CLIP QUANTITIES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: typeId, title: "CLIPS FOR NEW WORK", options,
+    });
+    ctx.label("Whole packs for new work");
   },
 });
 ```
@@ -41554,9 +41785,9 @@ export default defineScript({
 });
 ```
 
-## Automatic branch review submissions and updates
+## Automatic branch creation, reconciliation and review submissions
 
-Reports Main's independent branch review rule (step "inspect"), or for a model manager on Main configures source branch names or glob patterns (step "set") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.
+Use creation to match new branch names for automatic creation and reconciliation, or inherit to follow branch work. Reports Main's independent branch review rule (step "inspect"), or for a model manager on Main configures source branch names or glob patterns (step "set") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.
 
 Run it: `npm run example -- branch-review-rules`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-review-rules.ts`](../../packages/bim-script/examples/branch-review-rules.ts).
 
@@ -41597,6 +41828,8 @@ export default defineScript({
       default: "inspect",
       choices: [
         { value: "inspect", label: "Report the branch review submission rule" },
+        { value: "creation", label: "Allow creation and reconciliation by name (blank always asks)" },
+        { value: "inherit", label: "Follow branch work for creation and reconciliation" },
         { value: "set", label: "Set automatic review branch patterns (manager on Main)" },
       ],
     },
@@ -41611,6 +41844,11 @@ export default defineScript({
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
+    if (step === "creation" || step === "inherit") {
+      branches.setReviewRules(ctx, { autoCreateBranches: step === "inherit" ? null : parsed });
+      ctx.label("Change approvals for branch creation and reconciliation");
+      return;
+    }
     if (step === "set") {
       branches.setReviewRules(ctx, { autoSubmitBranches: parsed });
       ctx.label(
@@ -41623,6 +41861,7 @@ export default defineScript({
     const rules = branches.reviewRules(ctx);
     ctx.report("Branch review submission rules", {
       autoSubmitBranches: rules.autoSubmitBranches,
+      autoCreateBranches: rules.autoCreateBranches ?? "Follow branch work",
       on: branches.current(ctx)?.name ?? "Main",
       scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
       independentOfUnattendedEdits: true,
@@ -43306,6 +43545,33 @@ export default defineScript({
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
     ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost, ${triple?.carbon ? `+${triple.carbon.deltaKgCo2e} kgCO2e` : "carbon not compared"}, ${triple?.maintenance?.annualCost ? `${usd(triple.maintenance.annualCost.deltaMinorPerYr)}/yr` : "maintenance not compared"}; special window: cost not compared`);
+  },
+});
+```
+
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
   },
 });
 ```
@@ -54244,6 +54510,9 @@ Run it: `npm run example -- residential-sloped-members`, or paste it to an assis
  *    when wind lifts the roof.
  * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
  *
+ * 3. The same hip roof on a ridge board. Nothing holds the hips' tops up, and the gravity path says what each would
+ *    need. Then the bearing partition under the ridge is stated as their brace, and takes it.
+ *
  * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
  * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
  *
@@ -54316,7 +54585,21 @@ export default defineScript({
       structural.saveWoodDesign(ctx, d, { revision: "A" });
       ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
     }
-    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    // 3. The hip roof again, on a ridge board over a partition. The hips lean until the brace under each is stated.
+    const outer = [wall([720, 2.75], [1008, 2.75]), wall([720, 189.25], [1008, 189.25]), wall([722.75, 5.5], [722.75, 186.5]), wall([1005.25, 5.5], [1005.25, 186.5])];
+    const partition = wall([725.5, 96], [1002.5, 96]);
+    const onBoard = structural.frameRoof(ctx, { roof: roof("hip", 720, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: outer, hipSize: "2-2x10", ridge: { kind: "board", size: "2x10" } });
+    const spec = { framing: [onBoard], roofLoads: { dead: { psf: 15, source: SAMPLE }, snow: { psf: 25, source: SAMPLE } } };
+    const transfer = structural.gravityTransfer(ctx, spec);
+    const tops = () => {
+      const g = structural.gravityTransferOf(ctx, transfer);
+      const lb = (f: { readonly dead: { readonly value: number }; readonly snow: { readonly value: number } }) => Math.round((f.dead.value + f.snow.value) / 4.4482216);
+      return { hips: g.members.filter((m) => m.role === "hip_rafter").map((m) => `${m.label}: low end ${lb(m.reactions[0])} lb, top ${lb(m.reactions[1])} lb`), says: g.findings.filter((f) => f.code.startsWith("hip")).map((f) => f.message) };
+    };
+    ctx.report("3a. On a ridge board", tops());
+    structural.gravityTransfer(ctx, { ...spec, id: transfer, hipBraces: structural.roofFraming(ctx, onBoard).members.filter((m) => m.role === "hip_rafter" && /^H\d+$/.test(m.key)).map((m) => ({ hip: m.key, on: partition, source: "SAMPLE detail: 2-2x4 brace from the ridge" })) });
+    ctx.report("3b. With a brace under each hip's top", tops());
+    ctx.report("4. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
     ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
   },
 });

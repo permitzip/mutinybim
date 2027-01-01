@@ -1,45 +1,6 @@
 import { ScriptRunError } from "./context";
-import { KIT_ENTRIES } from "./reference";
+import { guardEntries } from "./kit-ctx-entries";
 import { mayBeScriptContext } from "./working";
-
-/**
- * The kit's namespace names, as a script imports them from `@permitzip/bim-script`.
- * Kept separate from `KIT_NAMESPACES` so the sealed script child can guard each
- * namespace lazily on first access without eagerly initializing every trade module.
- */
-export const KIT_NAMESPACE_NAMES: ReadonlySet<string> = new Set([
-  "units",
-  "routes",
-  "parts",
-  "acoustics",
-  "anchorage",
-  "barriers",
-  "building",
-  "equipment",
-  "documents",
-  "charts",
-  "markups",
-  "drafting",
-  "checks",
-  "cost",
-  "schedule",
-  "electrical",
-  "fireAlarm",
-  "plumbing",
-  "mechanical",
-  "automation",
-  "controls",
-  "sequence",
-  "thermal",
-  "civil",
-  "rendering",
-  "sightlines",
-  "effects",
-  "ifc",
-  "branches",
-  "pullRequests",
-  "use",
-]);
 
 /** One namespace function that takes the script context first, with its parameter names as the reference declares them. */
 export interface CtxFirstKitCall {
@@ -79,10 +40,12 @@ let ctxFirstCallsByNamespace: ReadonlyMap<string, readonly CtxFirstKitCall[]> | 
 /** Every namespace function whose reference signature takes `ctx: ScriptContext` first, by `namespace.member`. */
 export function ctxFirstKitCalls(): ReadonlyMap<string, CtxFirstKitCall> {
   if (ctxFirstCalls) return ctxFirstCalls;
+  // Both hosts derive the guards from these signatures. The lazy child receives
+  // the filtered reference entries without importing the trade namespaces.
   const out = new Map<string, CtxFirstKitCall>();
-  for (const entry of KIT_ENTRIES) {
+  for (const entry of guardEntries()) {
     const [, namespace, member] = /^([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)$/.exec(entry.name) ?? [];
-    if (!namespace || !member || !KIT_NAMESPACE_NAMES.has(namespace) || out.has(entry.name) || !CTX_FIRST_RE.test(entry.signature)) continue;
+    if (!namespace || !member || out.has(entry.name) || !CTX_FIRST_RE.test(entry.signature)) continue;
     out.set(entry.name, { namespace, member, params: signatureParams(entry.signature) });
   }
   ctxFirstCalls = out;
@@ -136,6 +99,7 @@ const GUARDED = new WeakSet<object>();
  * without the script context stops with words that say so (`missingCtxMessage`).
  */
 export function guardKitNamespace(namespace: string, target: unknown): void {
+  // Callable namespaces such as rendering(ctx) also expose static methods.
   if ((typeof target !== "object" && typeof target !== "function") || target === null) return;
   const ns = target as Record<string, unknown>;
   for (const call of ctxFirstCallsFor(namespace)) {

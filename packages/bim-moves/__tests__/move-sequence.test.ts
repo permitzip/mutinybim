@@ -231,7 +231,7 @@ function depth(a: readonly Vec[], b: readonly Vec[]): number {
 }
 
 it("never reads a tilted or mounted part clear when its corners say it cuts in", () => {
-  const seen = { clear: 0, blocked: 0, tilted: 0 };
+  const seen = { clear: 0, blocked: 0, tilted: 0, seated: 0 };
   for (let seed = 1; seed <= 150; seed++) {
     const roll = dice(seed * 6151), between = (lo: number, hi: number) => lo + (hi - lo) * roll();
     const ids = ["a", "b", "c"], corners = new Map<string, Vec[]>(), axes = new Map<string, (v: Vec) => Vec>(), origins = new Map<string, Vec>();
@@ -313,7 +313,7 @@ it("a touch isn't lost to rounding in the moves before it", () => {
     expect(swungBack(1e-6, -1e-6, more, [1e5, 0, 0], 90, way).state).toBe("blocked");
     expect(swungBack(1e-6, 1e-6, more, [1e5, 0, 0], 90, way).state).toBe("clear");
   }
-  const seen = { blocked: 0, "not-proven": 0, clear: 0, unasked: 0 };
+  const seen = { blocked: 0, "not-proven": 0, clear: 0, unasked: 0, seated: 0 };
   for (let seed = 1; seed <= 200; seed++) {
     const roll = dice(seed * 9973), between = (lo: number, hi: number) => lo + (hi - lo) * roll();
     const a = swungBack(between(-1e5, 1e5), 0, [], [between(-1e5, 1e5), between(-1e5, 1e5), 0], between(-170, 170), roll() < 0.5 ? 1 : -1);

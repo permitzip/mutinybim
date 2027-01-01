@@ -32,7 +32,7 @@ export const WOOD_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: WOOD_SHEAR_WALL_CALC_ID,
     // Pin independently so any calc version bump requires re-verifying the reference cases.
-    version: "1.0.0",
+    version: "1.0.1",
     label: "Seismic ASD single-sided 15/32 in Structural I 8d@4 in DF-L (G=0.50) PASS",
     inputs: {
       basis: "ASD",
@@ -107,7 +107,7 @@ export const WOOD_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: WOOD_SHEAR_WALL_CALC_ID,
-    version: "1.0.0",
+    version: "1.0.1",
     label: "Wind LRFD double-sided 15/32 in Sheathing 8d@3 in Hem-Fir (G=0.43) with top moment PASS",
     inputs: {
       basis: "LRFD",
@@ -167,7 +167,7 @@ export const WOOD_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: WOOD_SHEAR_WALL_CALC_ID,
-    version: "1.0.0",
+    version: "1.0.1",
     label: "Multi-segment Seismic LRFD wall line with slender segment h/b = 3.0 (2b/h), SPF (G=0.42), and C_d drift check PASS",
     inputs: {
       basis: "LRFD",
@@ -236,7 +236,7 @@ export const WOOD_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: WOOD_SHEAR_WALL_CALC_ID,
-    version: "1.0.0",
+    version: "1.0.1",
     edge: true,
     label: "Unblocked wind ASD wall failing shear and drift (Table 4.3.5.3 C_ub = 0.60 & §4.3.4.3)",
     inputs: {
@@ -289,7 +289,7 @@ export const WOOD_SHEAR_WALL_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: WOOD_SHEAR_WALL_CALC_ID,
-    version: "1.0.0",
+    version: "1.0.1",
     edge: true,
     label: "Blocked wall exceeding Table 4.3.3 maximum aspect ratio 3.5:1 (h/b = 4.0) fail-closed",
     inputs: {

@@ -63,6 +63,7 @@ import {
   type StorybookEntry,
   type StorybookIndex,
   type StorybookIndexOptions,
+  sameCanonicalJson,
 } from "@permitzip/bim-kernel";
 import { exportRecordEvidenceIds } from "@permitzip/bim-kernel/formats";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
@@ -1220,6 +1221,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
           complete: input.slice.complete === true && !input.slice.areaOnly,
           holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+          unsaved: (id) => !sameCanonicalJson(working.elements[id], initialModel.elements[id]),
           ...(policy !== undefined ? { policy } : {}),
         })),
       );

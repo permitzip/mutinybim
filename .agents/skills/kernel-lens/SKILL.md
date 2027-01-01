@@ -25,6 +25,11 @@ rule lives in the wrong place, move it now, update affected callers and
 add a regression. If blocked, name the obstacle, exposed callers and next
 fix. A passing demo alone leaves the question open.
 
+For a cross-discipline review, use the [shared case](../../../docs/COLLABORATION.md#take-one-step)
+from the relevant issue. Check whether an earlier proposal landed through
+a different PR. Name the common input, the invariant across callers and
+any intentional differences in method or range.
+
 ## Trace the rule
 
 1. Check the target branch, recent commits, open and merged PRs for overlap.
