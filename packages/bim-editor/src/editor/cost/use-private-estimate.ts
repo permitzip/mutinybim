@@ -2,6 +2,15 @@
 import { useEffect, useState } from 'react'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { privateEstimateAnswer, type PrivatePriceBook } from '@permitzip/bim-editor-contracts/bim/cost-source/private-book'
+import type { ConnectionProblemKind } from '../operator-messages'
+
+/** A large model reports progress through onProblem. Keep the scoped read alive through
+ * those messages but never expose a book until the editable copy has connected. */
+export function estimateAccess(problem: ConnectionProblemKind | undefined, ready: boolean, syncing: boolean) {
+  if (problem && problem !== 'loading' && problem !== 'waiting') return 'off'
+  if (!problem && ready) return 'ready'
+  return syncing ? 'opening' : 'off'
+}
 
 type Port = EditorDataHost['privateEstimate']
 interface Snapshot {

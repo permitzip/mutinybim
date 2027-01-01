@@ -313,6 +313,7 @@ import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
 import { ConstructionCost } from './cost/ConstructionCost'
+import { estimateAccess } from './cost/use-private-estimate'
 import { WalkShell, formatWalkChangeSuggestionText, type WalkAssistantContext, type WalkChangeSuggestion, type WalkSuggestionSubmitResult } from './walk/WalkShell'
 import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
 import { place3dView } from './walk/show-view-3d'
@@ -4556,6 +4557,12 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     save: sessionRef.current?.syncChannel()?.saveState() ?? save,
     midTool: tool !== 'select' || drawingTool !== 'select' || inPlacePick || clickClaimerRef.current !== null,
   })
+  // Overlap the host-authorized book read with initial sync. Only a live, editable copy can display it.
+  const estimate = sessionChrome.viewOnly || loadError ? 'off' : estimateAccess(
+    problem?.kind,
+    canEdit && socketLive && model?.modelId === authorityModelId && (onBranch?.branchId ?? null) === pageBranch,
+    status === 'connecting' || status === 'catching_up' || socketLive,
+  )
   const headerStatus = (
     <div className="flex shrink-0 items-center gap-2">
       <ConstructionCost
@@ -4563,8 +4570,9 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
         store={modelStore}
         projectId={projectId}
         room={walk.meet.room}
-        branch={canEdit && !sessionChrome.viewOnly && socketLive && authorityModelId && model?.modelId === authorityModelId && !loadError && !problem &&
-          (onBranch?.branchId ?? null) === pageBranch ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
+        opening={estimate === 'opening'}
+        branch={authorityModelId && estimate !== 'off'
+          ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
       />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}

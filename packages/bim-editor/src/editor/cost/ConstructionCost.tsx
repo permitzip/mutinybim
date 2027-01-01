@@ -41,6 +41,7 @@ interface Props {
   store: ModelStore
   projectId: string
   branch?: string | null
+  opening?: boolean
   room: MeetRoom | null
 }
 function cents(value: string) {
@@ -71,10 +72,11 @@ function Send({ room, estimate }: { room: MeetRoom; estimate: MeetingEstimate })
   )
 }
 
-export function ConstructionCost({ store, projectId, room, branch = 'main' }: Props) {
+export function ConstructionCost({ store, projectId, room, branch = 'main', opening = false }: Props) {
   const [open, show] = useState(false)
   const { costSource: port, privateEstimate } = useEditorHost().data
-  const linked = usePrivateEstimate(privateEstimate, branch)
+  const snapshot = usePrivateEstimate(privateEstimate, branch)
+  const linked = opening ? null : snapshot
   const [automatic, follow] = useState(true)
   const api = useMemo(() => priceBooksApiFrom(port), [port])
   const [books, list] = useState<readonly PriceBookSummary[]>([])
@@ -86,7 +88,9 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
   const [area, enterArea] = useState('')
   const [manual, set] = useState<Record<Basis, Rates>>({ lump: {}, ft2: {}, m2: {} })
   const rates = manual[basis]
-  const linkedBook = automatic && !picked && !local ? linked?.book : null
+  const following = automatic && !picked && !local
+  const waiting = following && !!privateEstimate && (opening || (!!branch && !linked))
+  const linkedBook = following ? linked?.book : null
   const privateBook = local ?? linkedBook
   const selected = privateBook ?? book
   // Selecting a linked book suspends allowances. Do not silently quote or
@@ -112,6 +116,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
   }, [model, selected])
   const result = useMemo<MeetingEstimate | string>(() => {
     try {
+      if (waiting) return 'Loading estimate…'
       if (needsSource) return 'Choose Trade allowances to use your earlier entries.'
       if (picked && !book) return error || 'Loading price book…'
       if (typeof takeoff === 'string') return takeoff
@@ -137,14 +142,15 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
         ? error.message
         : 'Check the amounts and grouping. The discussion view supports up to 40 groups.'
     }
-  }, [takeoff, book, picked, error, rates, basis, amount, needsSource])
+  }, [takeoff, book, picked, error, rates, basis, amount, needsSource, waiting])
 
   const current = typeof result === 'string' ? null : result
   const total = current && formattedTotal(current)
   const partial = current && (current.missing > 0 || current.warnings > 0)
-  const title = total
-    ? 'Construction cost · ' + total + (partial ? ' · Check scope and pricing' : '')
-    : 'Construction cost · Add estimate'
+  const loading = waiting || (!!selected && !model) || (!!picked && !book && !error)
+  const check = (following && linked?.unavailable) || linkedBook || needsSource
+  const label = total ?? (loading ? 'Loading estimate…' : check ? 'Check estimate' : 'Add estimate')
+  const title = 'Construction cost · ' + label + (partial ? ' · Check scope and pricing' : '')
   useEffect(() => {
     if (!open || !port || local) return
     let gone = false
@@ -178,9 +184,9 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
       }}
     >
       <PopoverTrigger asChild>
-        <Button size="sm" className="px-2.5 text-sm font-semibold tabular-nums" aria-label={title} title={title}>
+        <Button size="sm" className="px-2.5 text-sm font-semibold tabular-nums" aria-label={title} title={title} aria-busy={loading}>
           {partial && <CircleAlert aria-hidden />}
-          {total ?? 'Add estimate'}
+          {label}
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -190,7 +196,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
       >
         <h2 className="font-semibold">Construction cost</h2>
         <p className="text-xs text-muted-foreground">
-          {linkedBook ? 'Private linked estimate · Updates automatically' : 'Private working estimate · Current session only'}
+          {waiting ? 'Checking for a linked estimate' : linkedBook ? 'Private linked estimate · Updates automatically' : 'Private working estimate · Current session only'}
         </p>
         {linked?.unavailable && !local && (
           <p role="alert" className="text-xs">Linked estimate unavailable. Check your access or use allowances.</p>
@@ -233,7 +239,7 @@ export function ConstructionCost({ store, projectId, room, branch = 'main' }: Pr
             {error}
           </p>
         )}
-        {privateBook || picked || needsSource ? (
+        {waiting || privateBook || picked || needsSource ? (
           selected && model && (
             <p className="break-words text-xs">
               Model revision {model.revision} · {privateBook?.phaseId ? 'Phase ' + privateBook.phaseId : 'All work after Existing'}

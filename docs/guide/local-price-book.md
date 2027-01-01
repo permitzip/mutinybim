@@ -2,9 +2,12 @@
 
 In the hosted editor, ask your connected assistant to link a price book
 to the model and branch you are editing. Check the preview and approve
-the change. The **Add estimate** button in the ribbon shows the amount
-within a few seconds. You can leave the panel closed. The kernel prices
-live model quantities again as you edit.
+the change. When you open the model, **Loading estimate…** means the
+editor is checking your linked book and waiting for live quantities.
+The ribbon shows the amount automatically. **Add estimate** lets you
+start an estimate if you have no linked book. If you see **Check estimate**,
+open the panel to check access or pricing. The kernel prices live quantities
+again as you edit, even with the panel closed.
 
 Click the amount to see included trades, missing groups and warnings.
 Expand **Cost components** for known labor hours and costs. Expand
