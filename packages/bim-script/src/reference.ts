@@ -19543,6 +19543,44 @@ export interface WetTreeReport {
   };
 }
 
+/** One case: the minimum pressures to try on this system's sprinkler types. Everything else stays as modeled. */
+export interface WetCaseSpec {
+  readonly label: string;
+  readonly minimums: readonly { readonly typeId: string; readonly minimumPsi: number }[];
+}
+
+export interface WetCasesSpec {
+  readonly systemId: string;
+  readonly cases: readonly WetCaseSpec[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
+export type WetCaseRow = { readonly label: string; readonly refused: string } | {
+  readonly label: string;
+  readonly report: WetTreeReport;
+  /** Change from the first row. Null on the first row, or when the first row refused. */
+  readonly delta: {
+    readonly entryPsi: number; readonly totalGpm: number;
+    readonly availablePsi: number | null; readonly marginPsi: number | null; readonly governingChanged: boolean;
+  } | null;
+  /** Change per psi, when one sprinkler's own type moved and nothing else did. */
+  readonly sensitivity: {
+    readonly headId: string; readonly typeId: string; readonly fromPsi: number; readonly toPsi: number;
+    readonly entryPsiPerPsi: number; readonly gpmPerPsi: number; readonly marginPsiPerPsi: number | null;
+  } | null;
+  /** Why there is no change per psi. OUT_OF_RANGE: the step was too small to measure, or the change per psi too large for a number. */
+  readonly withheld: "NO_MINIMUM_CHANGED" | "SHARED_TYPE" | "SEVERAL_CHANGES" | "BASELINE_REFUSED" | "OUT_OF_RANGE" | null;
+};
+
+export interface WetCasesReport {
+  readonly systemId: string;
+  /** The working model's digest. Each case's own is in its report. */
+  readonly snapshotDigest: string;
+  /** The model as it is, then each case in order. */
+  readonly rows: readonly WetCaseRow[];
+}
+
 export interface IndirectWasteReviewSpec {
   readonly segment: string;
   readonly end: "start" | "end";
@@ -22262,6 +22300,49 @@ export interface ExportDuctBlanksSpec {
   readonly unit?: "in" | "mm";
   readonly label?: string;
   readonly fileName?: string;
+}
+
+export interface ShearPlateFabricationSpec {
+  /** A level steel beam. Its section, place and grade come from the model. */
+  readonly beam: string;
+  /** The steel columns at the beam's start and end. */
+  readonly startColumn: string;
+  readonly endColumn: string;
+  /** Where the connection's sizes come from, such as a drawing or calculation. Printed in the report. */
+  readonly source: string;
+  readonly columnFace: "flange";
+  /** The side of the beam's web the plates are on, as a direction in plan: \`{ x: -1, y: 0 }\` is west. */
+  readonly plateSide: { readonly x: number; readonly y: number };
+  readonly plate: { readonly thickness: Measure; readonly width: Measure; readonly height: Measure; readonly grade: string; readonly topBelowBeamTop: Measure };
+  readonly bolts: {
+    readonly diameter: Measure; readonly hole: Measure; readonly grade: string; readonly length: Measure; readonly rows: number; readonly pitch: Measure;
+    /** From the plate's top and bottom edges to the nearest bolt. */
+    readonly verticalEdge: Measure;
+    readonly lineFromColumn: Measure; readonly firstBelowBeamTop: Measure;
+  };
+  readonly weld: { readonly type: "fillet_both_sides"; readonly size: Measure };
+  /** Between the column's face and the beam's end. */
+  readonly beamEndGap: Measure;
+  /** Needed only where the model states no grade. One that disagrees with the model is refused. */
+  readonly beamGrade?: string;
+  readonly columnGrade?: string;
+  readonly drawingUnits: "feet_inches" | "millimeters";
+  readonly paper: "A3" | "A2" | "ANSI-B" | "ANSI-C" | "ANSI-D";
+  readonly label?: string;
+  readonly fileName?: string;
+}
+
+export interface ShearPlateFabricationReport {
+  readonly status: "NOT FOR FABRICATION";
+  readonly note: string;
+  /** \`TEMP-\` marks are provisional. Never use one as a piece mark. */
+  readonly pieces: readonly { readonly provisionalMark: string; readonly piece: "beam" | "plate"; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
+  readonly bolts: { readonly count: number; readonly diameterMm: number; readonly lengthMm: number; readonly grade: string };
+  readonly checks: readonly { readonly check: string; readonly passed: true }[];
+  readonly warnings: readonly string[];
+  /** What nobody has checked. Read it to the person before they use the files. */
+  readonly notCovered: readonly string[];
+  readonly files: readonly string[];
 }
 
 export interface FabricDuctOutletsSpec extends FabricDuctBodySpec {

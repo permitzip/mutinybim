@@ -93,6 +93,7 @@ import { serviceNetworks } from "./kit-service-networks";
 import { serviceRoutes } from "./kit-service-routes";
 import { woodOrder } from "./kit-wood-order";
 import { lumberOrder } from "./kit-lumber-order";
+import { steelFabrication } from "./kit-steel-fabrication";
 import { woodFabrication } from "./kit-wood-fabrication";
 import { woodEngineering } from "./kit-wood-engineering";
 import { woodPurchase } from "./kit-wood-purchase";
@@ -529,6 +530,7 @@ export const structural = Object.freeze({
   ...serviceNetworks,
   ...woodHouse,
   ...woodPurchase,
+  ...steelFabrication,
   ...woodFabrication,
   ...woodEngineering,
   ...wallFraming,

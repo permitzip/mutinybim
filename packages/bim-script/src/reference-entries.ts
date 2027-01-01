@@ -9369,6 +9369,13 @@ export default defineScript({
     example: kitExampleSource("fp-wet-tree"),
   },
   {
+    name: "plumbing.compareWetCases",
+    summary: "Ask what other minimum pressures do to a wet sprinkler tree without editing it. Use reads: { all: true } on a complete model. Pass systemId and up to 12 cases of { label, minimums: [{ typeId, minimumPsi }] }. Runs fire_protection.compare_cases on unsaved copies of the working snapshot. rows[0] is the model as it is. Each row has a full wetTree report with its own digest, and delta is its change from rows[0]. sensitivity is the change per psi between the two solved cases, given only when one sprinkler's own type moved and nothing else did. Otherwise withheld says why, such as SHARED_TYPE or SEVERAL_CHANGES. OUT_OF_RANGE means the step was too small to measure, or the change per psi too large for a number. A sprinkler that only comes level with the governing one has a change of 0. Past the tested supply flow the available pressure and margin are null, and so is any change that needs them. A case that can't be built or solved is a refused row, and the others still answer. Changes smaller than the solver can tell are 0. Pass the snapshotDigest of an earlier answer to refuse a model that has changed since. The live form fire_protection.minimum_cases prints each sprinkler type one psi higher: see Showcase FP-615. No compliance assessment.",
+    signature: "compareWetCases(ctx: ScriptContext, spec: WetCasesSpec): WetCasesReport",
+    topics: ["compare cases", "what if", "scenario", "minimum pressure", "sensitivity", "sprinkler", "wet tree", "fire_protection.minimum_cases", "FP-615"],
+    example: kitExampleSource("fp-compare-cases"),
+  },
+  {
     name: "plumbing.reviewIndirectWaste",
     summary: "Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. For unlisted pipe, supply the bare outlet outsideDiameter as a positive length for this review only. Otherwise a downward vertical outlet gives only the elevation gap, without a margin or limit check. Omit outsideDiameter for listed sizes. A full projection reports outsideDiameter and diameterSource (catalog or supplied). A review (not measured) lists its reasons: outside_opening (the pipe\u2019s outer edge crosses the opening), at_or_below_rim (the lowest edge is not above the rim), below_minimum and above_maximum (the gap is outside your limits), and verify_direction (the selected end is not a plumb drop: it is level, rises or leans, so the end face is not at one elevation and the projection does not show where it discharges; check that outlet by hand or redraw it as a vertical drop). verify_direction never clears a review and no option waives it. Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
     signature: "reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview",
@@ -9952,6 +9959,14 @@ export default defineScript({
     example: kitExampleSource("duct-flat-patterns"),
     searchPhrases: ["export duct for plasma cutter", "DXF for duct fabrication machine", "MAJ file for CAMduct", "send ductwork to the sheet metal shop"],
     topics: ["mechanical", "fabrication", "sheet metal", "export", "DXF", "plasma", "laser", "coil line", "CNC", "nesting", "MAJ", "CAMduct", "Autodesk Fabrication", "flat pattern", "ZIP", "cut list"],
+  },
+  {
+    name: "structural.exportShearPlateFabrication",
+    summary: "Experimental, NOT FOR FABRICATION. Queues one ZIP for a level wide-flange beam with a single plate at each end, bolted to its web and shop-welded to the flanges of two columns: a drawing (PDF) and an NC1 file for the beam and for the plate, the material and bolt lists (CSV) and a validation report (JSON). The model gives the members' place, section and grade. You give every connection size and its `source`; none is assumed. Contradictions, copes, slopes, rolls, skewed columns, other beams on the member and sizes a sheet can't print exactly are refused with no file. Each file is read back and compared with sizes worked out from the model. `TEMP-` marks are provisional, never piece marks. No strength is checked: tell the person what `notCovered` says. Include levels, beams, columns and element_types in reads.",
+    signature: "exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport",
+    example: kitExampleSource("shear-plate-fabrication"),
+    searchPhrases: ["steel shop drawings from the model", "NC1 file for a beam", "DSTV file for a beam line", "single plate connection fabrication drawing"],
+    topics: ["structural", "steel", "fabrication", "shop drawing", "shear tab", "single plate", "NC1", "DSTV", "CNC", "bolt list", "bill of materials", "export", "ZIP", "PDF"],
   },
   {
     name: "mechanical.fabricDuct",

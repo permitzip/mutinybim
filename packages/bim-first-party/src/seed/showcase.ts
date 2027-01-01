@@ -449,7 +449,7 @@ import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
 import { showcaseFullInkElement } from "./showcase-full-ink-element";
 import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
-import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
+import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetCasesSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
@@ -541,6 +541,7 @@ import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcas
 import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
+import { showcaseShearPlateMembers, showcaseShearPlateSheet } from "./showcase-shear-plate-fabrication";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, F5_REINFORCEMENT, showcaseFoundationTypeDefinitions, showcaseFoundationTypes } from "./showcase-foundation-types";
@@ -10130,6 +10131,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamEndStretchMembers());
   m = runCmds(m, showcaseBeamEndStretch(m));
   m = runCmds(m, showcaseBeamEndStretchSheet(m));
+  // S-545: the steel a shear plate fabrication export reads (structural.exportShearPlateFabrication). Its files are not drawn here.
+  m = runCmds(m, showcaseShearPlateMembers());
+  m = runCmds(m, showcaseShearPlateSheet(m));
   // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
   m = runCmds(m, showcaseMemberMoveCopy());
   m = runCmds(m, showcaseMemberMoveCopySheet());
@@ -11573,6 +11577,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [showcaseReviewerMarkers(m, "tee")]);
   m = runCmds(m, [showcaseReviewerMarkers(m, "supply")]);
   m = runCmds(m, showcaseReviewerSheet(m));
+  m = runCmds(m, showcaseWetCasesSheet());
   m = runCmds(m, showcaseWetNetwork("fp607"));
   m = runCmds(m, showcaseWetSheet(m, "fp607"));
   m = runCmds(m, showcaseWetNetwork("fp609"));

@@ -132,6 +132,28 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
     expect(findImpactedSheets(base, sprinkler).map((s) => s.number)).toContain("FP-606");
   });
 
+  it("the pressure cases on FP-615 change with a hydraulic result, not with a note elsewhere", () => {
+    const edited = (command: unknown) => {
+      const res = executeCommand(base, command as Command);
+      if (!res.ok) throw new Error(res.error.message);
+      return res.model;
+    };
+    const receipt = (model: ModelState) => buildSheetBaseScene(model, "sheet-fp615", { projectName: "Test" }).primitives
+      .flatMap((p) => (p.kind === "text" && /sha512:/i.test(p.text) ? [p.text] : []));
+    const note = base.elements["note-g706-action-review"];
+    if (note?.kind !== "drawing_item") throw new Error("Missing note");
+
+    const elsewhere = edited({ type: "edit_text_note", itemId: note.id, expectedContent: noteContentFingerprint(note), paragraphs: [{ runs: [{ text: "REVISED SPEC NOTE" }] }] });
+    expect(receipt(base)).toHaveLength(1);
+    expect(receipt(elsewhere)).not.toEqual(receipt(base)); // the printed receipt still moves
+    expect(diffSheetScenes(base, elsewhere, "sheet-fp615").changed).toBe(false);
+    expect(findImpactedSheets(base, elsewhere).map((s) => s.number)).toEqual(["G-706"]);
+
+    const hydraulic = edited({ type: "set_fitting_coefficient", fittingId: "t606-valve", role: "body", c: 4, by: "Synthetic", at: "2026-01-01T00:00:00Z" });
+    expect(diffSheetScenes(base, hydraulic, "sheet-fp615").changed).toBe(true);
+    expect(findImpactedSheets(base, hydraulic).map((s) => s.number)).toContain("FP-615");
+  });
+
   it("detects detail view item edits on detail sheets", () => {
     const detailItem = Object.values(base.elements).find(
       (e) => e.kind === "drawing_item" && (e as { ownerId?: string }).ownerId === "view-detail-wh-assembly",
