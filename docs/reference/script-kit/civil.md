@@ -2106,10 +2106,13 @@ Topics: civil, redraw existing site zone outline, edit parking bay, reshape parc
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["zone"] },
+  reads: { levels: true, kinds: ["zone"] },
   parameters: {},
   run(ctx) {
-    civil.redrawSiteZone(ctx, "bay", [[0,0],[90,0],[90,18],[0,18]].map(([x,y]) => ({ x: units.ft(x), y: units.ft(y) })));
+    const point = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const outline = (depth: number) => [point(0, 0), point(90, 0), point(90, depth), point(0, depth)];
+    const bay = civil.siteZone(ctx, { level: "L1", name: "North row", purpose: "civil.parking_bay", outline: outline(17) });
+    civil.redrawSiteZone(ctx, bay, outline(18));
   },
 });
 ```

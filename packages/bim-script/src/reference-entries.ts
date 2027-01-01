@@ -11061,7 +11061,7 @@ export default defineScript({
     name: "civil.redrawSiteZone",
     summary: "Change a drawn parcel, parking bay or setback outline without deleting it. The same ID, level, heights and parameters remain. A zone made of spaces or derived from equipment cannot be redrawn.",
     signature: 'redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string',
-    example: layout(`    civil.redrawSiteZone(ctx, "bay", [[0,0],[90,0],[90,18],[0,18]].map(([x,y]) => ({ x: units.ft(x), y: units.ft(y) })));`, '{ kinds: ["zone"] }'),
+    example: layout(`    const point = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const outline = (depth: number) => [point(0, 0), point(90, 0), point(90, depth), point(0, depth)];\n    const bay = civil.siteZone(ctx, { level: "L1", name: "North row", purpose: "civil.parking_bay", outline: outline(17) });\n    civil.redrawSiteZone(ctx, bay, outline(18));`, '{ levels: true, kinds: ["zone"] }'),
     topics: ["civil", "redraw existing site zone outline", "edit parking bay", "reshape parcel", "setback", "change boundary"],
   },
   {
