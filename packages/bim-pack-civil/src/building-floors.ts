@@ -144,26 +144,66 @@ function clipTo(piece: readonly Vec2[], other: readonly Vec2[]): readonly Vec2[]
 const meetsItself = (sound: readonly Vec2[], before: Vec2, after: Vec2): boolean =>
   selfIntersects(sound) || sound.some((p) => p !== before && p !== after && distanceToOutline(p, [before, after]) <= 1);
 
-/** True when a lost corner could have kept a room off `s`, though what is left of the room is over it. */
-function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
+/** True when every corner that still has both its neighbours is square. The plan is then taken for one with square corners. */
+function isSquarePlan(corners: readonly unknown[], at: number): boolean {
+  for (let i = 2; i < corners.length - 1; i++) {
+    const [a, b, c] = [i - 1, i, i + 1].map((k) => corners[(at + k) % corners.length]);
+    if (!hasCoordinates(a) || !hasCoordinates(b) || !hasCoordinates(c)) return false;
+    const u = { x: a.x - b.x, y: a.y - b.y }, v = { x: c.x - b.x, y: c.y - b.y };
+    if (Math.abs(u.x * v.x + u.y * v.y) > 0.02 * Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y)) return false;
+  }
+  return true;
+}
+
+/** True when all of what is left is on one side of the line between the lost corner's neighbours, so a corner far out on that side would go round it. */
+const isBite = (sound: readonly Vec2[], deep: (p: Vec2) => number): boolean => sound.every((p) => deep(p) > -1);
+
+interface LostCorner {
+  readonly left: Shape;
+  readonly length: number;
+  /** How far a point is along the side from the corner before to the corner after, and how far inside it. */
+  readonly along: (p: Vec2) => number;
+  readonly deep: (p: Vec2) => number;
+  /** The outline with a corner there, or undefined when it would cross itself. */
+  readonly whole: (on: number, up: number) => readonly Vec2[] | undefined;
+  /** Outlines that go round what is left, or a part of it: when it meets itself, or when all of it can be a bite out of a larger plan. */
+  readonly round: () => readonly (readonly Vec2[])[];
+}
+/** What one lost corner could have changed: "anything" when more are lost, "nothing" when it can't have been an inside corner. */
+function lostCorner(stored: readonly Vec2[]): LostCorner | "anything" | "nothing" {
   const corners = Array.from(stored), at = corners.findIndex((c) => !hasCoordinates(c));
   const before = corners.at(at - 1), after = corners[(at + 1) % corners.length];
-  if (!before || !after || corners.filter(hasCoordinates).length !== corners.length - 1) return true;
-  // A room with four sides has no inside corner.
-  if (corners.length < 5) return false;
-  // The corner cut a triangle out of what is left, on the side from `before` to `after`. Find the smallest that leaves no more of `s` than the smallest overlap.
+  if (!before || !after || corners.filter(hasCoordinates).length !== corners.length - 1) return "anything";
+  const square = isSquarePlan(corners, at);
+  // A plan with four sides and a square corner opposite is a rectangle.
+  if (corners.length < 4 || (corners.length === 4 && square)) return "nothing";
   // An outline that crosses itself can have no area in total, and so no side. An inside corner never leaves one like that.
   const left = shapeOf(stored), inward = Math.sign(signedPolygonArea(left.outline)) || 1, length = Math.hypot(after.x - before.x, after.y - before.y);
   const u = { x: (after.x - before.x) / length, y: (after.y - before.y) / length };
-  const along = (p: Vec2): number => (p.x - before.x) * u.x + (p.y - before.y) * u.y;
-  const deep = (p: Vec2): number => inward * ((p.y - before.y) * u.x - (p.x - before.x) * u.y);
-  /** True for a corner `on` along that side and `up` from it that makes a whole room clear of `s`. */
-  const clears = (on: number, up: number): boolean => {
+  const whole = (on: number, up: number): readonly Vec2[] | undefined => {
     const ring = corners.with(at, { x: before.x + u.x * on - u.y * up * inward, y: before.y + u.y * on + u.x * up * inward });
-    return !selfIntersects(ring) && !overlaps(s, shapeOf(ring));
+    return selfIntersects(ring) ? undefined : ring;
   };
-  // So an outside corner could have kept the room off `s` too.
-  if (meetsItself(left.outline, before, after) && OUTSIDE_CORNERS.some(([on, out]) => clears(length * on, length * out) || clears(length * on, -length * out))) return true;
+  const deep = (p: Vec2): number => inward * ((p.y - before.y) * u.x - (p.x - before.x) * u.y);
+  return {
+    left, length, whole, deep,
+    along: (p) => (p.x - before.x) * u.x + (p.y - before.y) * u.y,
+    round: () => {
+      const reach = Math.max(length, ...left.outline.map(deep));
+      const far = meetsItself(left.outline, before, after) ? OUTSIDE_CORNERS.flatMap(([on, out]) => [[on, length * out], [on, -length * out]] as const)
+        : !square && isBite(left.outline, deep) ? OUTSIDE_CORNERS.map(([on, out]) => [on, reach * (1 + out * 4)] as const) : [];
+      return far.flatMap(([on, up]) => { const ring = whole(length * on, up); return ring ? [ring] : []; });
+    },
+  };
+}
+
+/** True when a lost corner could have kept a room off `s`, though what is left of the room is over it. */
+function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
+  const lost = lostCorner(stored);
+  if (typeof lost === "string") return lost === "anything";
+  const { left, length, along, deep, whole } = lost;
+  if (lost.round().some((ring) => !overlaps(s, shapeOf(ring)))) return true;
+  // An inside corner cut a triangle out of what is left, on the side from the corner before to the corner after. Find the smallest that leaves no more of `s` than the smallest overlap.
   const overlap = s.pieces.flatMap((p) => left.pieces.map((q) => clipTo(p, q)));
   const shared = overlap.map((ring) => clipConvexHalfPlane(ring, deep));
   /** The narrowest angle at one end that leaves at most `most` of the shared area outside it. */
@@ -185,27 +225,35 @@ function mayMiss(s: Shape, stored: readonly Vec2[]): boolean {
     const a = narrowest(along, spare * share), b = narrowest((p) => length - along(p), spare * (1 - share));
     if (a + b >= Math.PI) return false;
     const reach = (length * Math.sin(b)) / Math.sin(a + b);
-    return clears(reach * Math.cos(a), reach * Math.sin(a));
+    const ring = whole(reach * Math.cos(a), reach * Math.sin(a));
+    return ring !== undefined && !overlaps(s, shapeOf(ring));
   });
 }
 
 /** True when a damaged slab was over the middle of `s` wherever its lost corner was. */
 function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   const p = middleOf(s);
-  // Half of this square is the smallest overlap, so the slab covers its middle when it covers more than that.
-  const half = Math.sqrt(MIN_OVERLAP_MM2 / 2);
-  const spot = shapeOf([{ x: p.x - half, y: p.y - half }, { x: p.x + half, y: p.y - half }, { x: p.x + half, y: p.y + half }, { x: p.x - half, y: p.y + half }]);
+  const isIn = (): boolean => {
+    const lost = lostCorner(slab.outline);
+    if (lost === "anything" || !pointInOutline(p, slab.outline.filter(hasCoordinates))) return false;
+    if (lost === "nothing") return true;
+    // An inside corner just past the point leaves it out, if the outline can reach there at all.
+    const near = lost.deep(p) > -1 ? lost.whole(lost.along(p), lost.deep(p) + 1) : undefined;
+    return !(near ? [near, ...lost.round()] : lost.round()).some((ring) => !pointInOutline(p, ring));
+  };
   // The rest of a slope is never lower than its low edge.
   const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopRange(withSoundCorners(slab)).lowMm - slab.thickness > s.topMm;
-  return readOr(() => (!slabSlopeGradient(slab) || isOver()) && overlaps(spot, shapeOf(slab.outline)) && !mayMiss(spot, slab.outline), false);
+  return readOr(() => (!slabSlopeGradient(slab) || isOver()) && isIn(), false);
 }
 
 /** Where an outline that lost one corner can have been: in what is left of it, or where every line is zero or more, in mm. */
 interface Limits {
   readonly left: Shape;
   readonly lines: readonly ((p: Vec2) => number)[];
+  /** The corners beside the lost one. */
+  readonly side: readonly [Vec2, Vec2];
 }
-/** Undefined when nothing is known: more corners are lost, or what is left crosses itself. */
+/** Undefined when nothing is known: more corners are lost, what is left meets itself, or it can be a bite out of a larger plan. */
 function limitsOf(stored: unknown): Limits | undefined {
   const corners: unknown[] = Array.isArray(stored) ? Array.from(stored) : [];
   const at = corners.findIndex((c) => !hasCoordinates(c));
@@ -214,9 +262,10 @@ function limitsOf(stored: unknown): Limits | undefined {
   if (at < 0 || corners.length < 4 || sound.length !== corners.length - 1 || turn === 0 || !hasCoordinates(before) || !hasCoordinates(after) || meetsItself(sound, before, after)) return undefined;
   const line = (a: Vec2, b: Vec2) => (p: Vec2): number => (turn * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x))) / Math.hypot(b.x - a.x, b.y - a.y);
   // The corner and the two beside it make a triangle, which lies on one side of the line between those two.
-  const beyond = line(after, before), across = corners[(at + 2) % 4];
+  const beyond = line(after, before), across = corners[(at + 2) % 4], square = isSquarePlan(corners, at);
+  if (!square && isBite(sound, (p) => -beyond(p))) return undefined;
   // With four sides and no inside corner, it also lies between the lines of the two sides that are left.
-  return { left, lines: corners.length === 4 && hasCoordinates(across) ? [beyond, line(across, before), line(after, across)] : [beyond] };
+  return { left, side: [before, after], lines: corners.length === 4 && square && hasCoordinates(across) ? [beyond, line(across, before), line(after, across)] : [beyond] };
 }
 
 /** Further than any site reaches from one of its corners, mm. */
@@ -245,7 +294,7 @@ function mayCarry(wall: StoreyWall, stored: unknown): boolean {
   const corners = (Array.isArray(stored) ? Array.from<unknown>(stored) : []).map((c) => (hasCoordinates(c) ? c : undefined));
   // A gap ends a side. Where a short list lost its corners isn't known.
   const sides = [...corners, ...(corners.includes(undefined) ? [] : [undefined])] as Vec2[];
-  const within = (p: Vec2): boolean => !limits || limits.lines.every((line) => line(p) > -EDGE_MM) || pointInOutline(p, limits.left.outline);
+  const within = (p: Vec2): boolean => !limits || limits.lines.every((line) => line(p) > EDGE_MM) || pointInOutline(p, limits.left.outline) || distanceToOutline(p, limits.side) <= EDGE_MM;
   return wallPoints(wall).filter((p) => distanceToOutline(p, sides) > EDGE_MM && within(p)).length > 1;
 }
 

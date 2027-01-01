@@ -696,6 +696,35 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(space([9_400, 4_700]), false).found).toBe("FAR");
     expect(outcome(without([9_400, 4_700]), false).found).toBe("FAR");
   });
+  it("counts no raised deck as proof over a slab with four sides and an inside corner that lost the corner under it", () => {
+    const wing = [[0, 0], [10_000, 0], [4_000, 4_000], [0, 9_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const sound = roomy(bothStoredAs(smallLot(slab("low", [0, 0], [5_000, 5_000]), slab("deck", [8_000, 0], [20_000, 5_000], { offsetMm: 4_000 })), "low", wing), 0.1, 10);
+    expect(outcome(sound, false).found).toBe("");
+    expect(outcome(bothStoredAs(sound, "low", wing.map((p, i) => (i === 1 ? {} : p))), false).found).toBe("totals, unread");
+  });
+  it.each(["low", "rm"])("counts no landing in an angled recess as proof when %s lost the corner across from it", (id) => {
+    const arrow = [[5_600, -300], [2_200, 7_900], [7_000, 6_200], [13_500, 9_300]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = smallLot(LOW, room("rm", [0, 0], [5_000, 5_000]), slab("landing", [6_750, 7_500], [8_950, 9_700]), zone("ease", SITE_LAYOUT_CLASS.easement, [7_200, 8_100], [8_500, 9_000]));
+    const sound = roomy(roomStored(bothStoredAs(lot, "low", arrow), "rm", { outline: arrow, areaSqM: 40 }));
+    expect(outcome(sound).found).toBe("");
+    const lost = arrow.map((p, i) => (i === 0 ? {} : p));
+    const damaged = id === "low" ? bothStoredAs(sound, "low", lost) : roomStored(sound, "rm", { outline: lost });
+    expect(statistics(damaged).easements[0]?.conflictIdsInDoubt).toEqual(["landing"]);
+    // What is left of the slab itself still crosses the easement.
+    expect(outcome(damaged).found).toBe(id === "low" ? "easement, totals, unread, check: easement" : "totals");
+  });
+  it("counts no deck as proof under a narrow notch of a damaged roof slab whose placement is out of date", () => {
+    const notched = [[0, 0], [10_000, 0], [10_000, 9_000], [6_000, 9_000], [5_000, 300], [4_000, 9_000], [0, 9_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const lot = (ring: unknown) => store(roomy(smallLot(slab("low", [2_500, 0], [7_500, 4_000]), room("rm", [2_700, 200], [7_300, 3_800]), slab("deck", [2_500, -1_000], [7_500, 2_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 9_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
+    expect(outcome(lot(notched), false).found).toBe("");
+    expect(outcome(lot(notched.map((p, i) => (i === 4 ? {} : p))), false).found).toBe("totals, unread");
+  });
+  it("still fails when the only wall is in line with the side a damaged slab lost, but past its end", () => {
+    const gable = [[0, 0], [5_000, 0], [5_000, 5_000], [2_500, 6_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
+    const sound = roomy(bothStoredAs(smallLot(LOW, ABOVE, slab("wing", [15_000, 0], [17_000, 2_000]), wall("w", { x: 6_000, y: 5_000 }, { x: 9_000, y: 5_000 }, 3_000)), "low", gable), 0.1);
+    expect(outcome(sound, false).found).toBe("FAR");
+    expect(outcome(bothStoredAs(sound, "low", gable.map((p, i) => (i === 3 ? {} : p))), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
   it("counts no deck as proof under a damaged roof slab whose placement is out of date", () => {
     const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [0, 0], [6_000, 3_000], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.06), "top", () => ({ role: "roof", outline: ring }));
     const ell = [[0, 0], [10_000, 0], [10_000, 1_000], [1_000, 1_000], [1_000, 5_000], [0, 5_000]].map(([x = 0, y = 0]) => ({ x, y }));
