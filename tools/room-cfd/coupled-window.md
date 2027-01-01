@@ -21,7 +21,9 @@ The review shows the nominal boundary estimate when a zone frequency is
 available. Screen design terminal flows and every scheduled opening at
 300 K reference room air, using both wall grids. For a fitted model HVAC
 study above the 0.4 target at the requested count, start both grids at the
-approved cadence ceiling. Review `initialBaseSteps` and the possible budget
+approved cadence ceiling. Turbulent fitted rooms always start there.
+An inlet estimate can miss interior peaks as air hits the floor or an
+obstruction. Review `initialBaseSteps` and the possible budget
 conflict flag `nominalAboveLimit`. A forecast never replaces the checks at
 actual operating flow and room temperature.
 

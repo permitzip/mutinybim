@@ -1,3 +1,4 @@
+import { CALC_OPTION_LENGTH, optionPieces, readOptionPieces } from "../blocks/option-text";
 import { drawingCaps } from "../annotation/drawing-caps";
 import { elementBodyBox } from "../annotation/view3d-anchors";
 import { canonicalJson } from "../canonical";
@@ -43,7 +44,10 @@ export const INSTALL_SEQUENCE_SHEET_ID = "kernel.install_sequence";
 /** The most steps one sheet holds. */
 export const INSTALL_SEQUENCE_MAX_STEPS = 8;
 /** Block options are flat strings of at most this many characters (blocks/schema.ts). */
-export const INSTALL_SEQUENCE_OPTION_CHARS = 400;
+export const INSTALL_SEQUENCE_OPTION_CHARS = CALC_OPTION_LENGTH;
+const LIST_CHARS = 8 * CALC_OPTION_LENGTH;
+// Each Unicode-safe piece except the last carries at least 399 code units.
+const MAX_PIECES = Math.ceil(LIST_CHARS / (CALC_OPTION_LENGTH - 1));
 const NAME_CHARS = 80;
 
 /** Optional inspection checkpoint linked to one install step (#2286). */
@@ -86,6 +90,15 @@ function strings(value: unknown): value is readonly string[] {
   return true;
 }
 
+/** Same bounds for the proposed order, reviewed sequence and live block. */
+export function installListProblem(ids: readonly string[], step?: number): string | null {
+  const list = step === undefined ? "the members list" : `step ${step}'s elements`;
+  const split = step === undefined ? "split the assembly" : "split the step";
+  if (ids.some(id => id.length > CALC_OPTION_LENGTH)) return `${list} has an id longer than ${CALC_OPTION_LENGTH} characters (check the id or ${split})`;
+  const size = ids.reduce((sum, id) => sum + id.length + 1, -1);
+  return size > LIST_CHARS ? `${list} is ${size} characters. Use at most ${LIST_CHARS} including commas (${split})` : null;
+}
+
 /** What is wrong with an input in itself, in words; null when it can be stored. */
 export function installSequenceProblem(input: InstallSequenceInput): string | null {
   if (input === null || typeof input !== "object") return "give the sequence as an object ({ assembly, members, steps })";
@@ -95,7 +108,8 @@ export function installSequenceProblem(input: InstallSequenceInput): string | nu
   const members = idsOf(input.members);
   if (members.length === 0) return "an assembly has at least one member (members is empty)";
   if (members.some((id) => id.includes(","))) return "a member id cannot contain a comma (the separator between members)";
-  if (members.join(",").length > INSTALL_SEQUENCE_OPTION_CHARS) return `the members list is ${members.join(",").length} characters; a block stores at most ${INSTALL_SEQUENCE_OPTION_CHARS} (split the assembly)`;
+  const memberProblem = installListProblem(members);
+  if (memberProblem) return memberProblem;
   if (input.on !== undefined && (typeof input.on !== "string" || !isPlannedDate(input.on.trim()))) {
     return `on must be a date written YYYY-MM-DD (got "${String(input.on)}")`;
   }
@@ -113,7 +127,8 @@ export function installSequenceProblem(input: InstallSequenceInput): string | nu
     const elements = idsOf(step.elements);
     if (elements.length === 0) return `step ${n} (${step.title.trim()}) names no elements`;
     if (elements.some((id) => id.includes(","))) return `step ${n}: an element id cannot contain a comma (the separator between elements)`;
-    if (elements.join(",").length > INSTALL_SEQUENCE_OPTION_CHARS) return `step ${n}'s elements are ${elements.join(",").length} characters; a block stores at most ${INSTALL_SEQUENCE_OPTION_CHARS} (split the step)`;
+    const elementProblem = installListProblem(elements, n);
+    if (elementProblem) return elementProblem;
     if (step.note !== undefined && typeof step.note !== "string") return `step ${n}'s note must be words`;
     if ((step.note ?? "").trim().length > INSTALL_SEQUENCE_OPTION_CHARS) return `step ${n}'s note is at most ${INSTALL_SEQUENCE_OPTION_CHARS} characters`;
     if (step.checkpoint !== undefined) {
@@ -158,16 +173,23 @@ function normalized(input: InstallSequenceInput): InstallSequenceInput {
   };
 }
 
+/** Preserve the original string for short lists. For long lists the same key
+ * stores the text length, so a missing last piece cannot silently drop ids. */
+function listOptions(key: string, ids: readonly string[]): Record<string, string | number> {
+  const value = ids.join(",");
+  return value.length <= CALC_OPTION_LENGTH ? { [key]: value } : { [key]: value.length, ...optionPieces(key + ".", value) };
+}
+
 /** A block's flat options for `input` (refuses what can't be stored). */
 export function installSequenceSheetOptions(input: InstallSequenceInput): Readonly<Record<string, string | number>> | PackRefusal {
   const problem = installSequenceProblem(input);
   if (problem) return { refused: `Install sequence: ${problem}.` };
   const n = normalized(input);
-  const out: Record<string, string | number> = { assembly: n.assembly, members: n.members.join(","), steps: n.steps.length };
+  const out: Record<string, string | number> = { assembly: n.assembly, ...listOptions("members", n.members), steps: n.steps.length };
   if (n.on) out.on = n.on;
   n.steps.forEach((s, i) => {
     out[`step${i + 1}.title`] = s.title;
-    out[`step${i + 1}.elements`] = s.elements.join(",");
+    Object.assign(out, listOptions(`step${i + 1}.elements`, s.elements));
     if (s.note) out[`step${i + 1}.note`] = s.note;
     if (s.checkpoint?.label) out[`step${i + 1}.checkpoint`] = s.checkpoint.label;
     if (s.checkpoint?.checklistViewId) out[`step${i + 1}.checklist`] = s.checkpoint.checklistViewId;
@@ -184,13 +206,34 @@ export function installSequenceInputFromOptions(options: Readonly<Record<string,
   }
   const allowed = new Set(["assembly", "members", "steps", "on"]);
   for (let i = 1; i <= count; i++) for (const f of ["title", "elements", "note", "checkpoint", "checklist"]) allowed.add(`step${i}.${f}`);
+  const lists = new Map<string, string[]>();
+  const keys = ["members", ...Array.from({ length: count }, (_, i) => `step${i + 1}.elements`)];
+  for (const key of keys) {
+    const value = o[key];
+    if (value === undefined) continue; // Keep the normal validation order for incomplete legacy blocks.
+    if (typeof value === "string" && value.length <= CALC_OPTION_LENGTH) {
+      lists.set(key, value.split(","));
+      continue;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value <= CALC_OPTION_LENGTH || value > LIST_CHARS) {
+      return { refused: `Install sequence block: supply an id list or its length in characters for ${key}.` };
+    }
+    const prefix = key + ".";
+    const pieces = Object.keys(o).filter(k => k.startsWith(prefix));
+    if (pieces.length > MAX_PIECES) return { refused: `Too many pieces for ${key}.` };
+    const raw = readOptionPieces(o, prefix);
+    if (raw !== null && typeof raw !== "string") return raw;
+    if (raw === null || raw.length !== value) return { refused: `Install sequence block: incomplete or invalid ${key} list.` };
+    for (let i = 0; i < pieces.length; i++) allowed.add(prefix + i);
+    lists.set(key, raw.split(","));
+  }
   const unknown = Object.keys(o).filter((k) => !allowed.has(k));
   if (unknown.length > 0) return { refused: `An install sequence block doesn't know the option${unknown.length === 1 ? "" : "s"} ${unknown.join(", ")}.` };
   if (o.on !== undefined && (typeof o.on !== "string" || !isPlannedDate(o.on.trim()))) {
     return { refused: `Install sequence block: on must be a date written YYYY-MM-DD (got "${String(o.on)}").` };
   }
   const text = (key: string) => (typeof o[key] === "string" ? (o[key] as string) : "");
-  const list = (key: string) => text(key).split(",");
+  const list = (key: string) => lists.get(key) ?? [];
   const on = typeof o.on === "string" ? o.on.trim() : undefined;
   const input: InstallSequenceInput = {
     assembly: text("assembly"),
@@ -568,9 +611,10 @@ export function installSequenceCheckRows(seq: InstallSequence, labelOf: (id: str
 }
 
 /** The sheet the block draws for `input` on `model` (exported for tests and the Showcase). */
-export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: InstallSequenceInput): CalcSheetSpec {
+export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "settings">, input: InstallSequenceInput, pageStep?: number): CalcSheetSpec {
   const seq = installSequenceOf(model, input);
-  const sections: CalcSheetTableSection[] = seq.steps.map((s) => {
+  // Focus only the instructions. Every page still checks and watches the whole assembly.
+  const sections: CalcSheetTableSection[] = seq.steps.filter((s) => pageStep === undefined || s.number === pageStep).map((s) => {
     const cp = s.checkpoint;
     const cpRow: string[][] = cp
       ? [[
@@ -599,11 +643,14 @@ export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "s
   sections.push({ title: "CHECK", headers: ["Finding", "Element", "Where"], rows: installSequenceCheckRows(seq, labelOf) });
   const findings = seq.unknown.length + seq.unassigned.length + seq.repeated.length + seq.missing.length + seq.unreadable.length + seq.checkpointProblems.length;
   const n = normalized(input);
+  const basis = pageStep === undefined
+    ? `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is the person's, read from the block`
+    : "Hatched parts go in now. Grey parts are already in place";
   return {
     template: INSTALL_SEQUENCE_SHEET_ID,
     title: `Install sequence for ${seq.assembly}`,
     inputs: [
-      { key: "steps", label: "Steps", unit: "1", bind: { from: "typed", value: seq.steps.length }, basis: `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is the person's, read from the block${seq.on ? `; checkpoints as of ${seq.on}` : ""}` },
+      { key: "steps", label: "Steps", unit: "1", bind: { from: "typed", value: seq.steps.length }, basis: seq.on ? `${basis}; checkpoints as of ${seq.on}` : basis },
       { key: "findings", label: "Findings", unit: "1", bind: { from: "typed", value: findings }, basis: findings === 0 ? "every member is in exactly one step" : "listed under CHECK" },
     ],
     lookups: [],
@@ -623,9 +670,13 @@ export const INSTALL_SEQUENCE_SHEET: CalcSheetTemplateRow = {
   // No additionalReads: the block watches the project, so a unit-system change or a retyped part redraws it too. Reading
   // it costs one pass over the named ids.
   build(model: ModelState, request: CalcSheetBuildRequest) {
-    const input = installSequenceInputFromOptions(request.options);
+    const { pageStep, ...options } = request.options ?? {};
+    const input = installSequenceInputFromOptions(options);
     if ("refused" in input) return input;
-    return installSequenceSheetSpec(model, input);
+    if (pageStep !== undefined && (typeof pageStep !== "number" || !Number.isInteger(pageStep) || pageStep < 1 || pageStep > input.steps.length)) {
+      return { refused: `Install sequence: pageStep must be a whole number from 1 to ${input.steps.length}.` };
+    }
+    return installSequenceSheetSpec(model, input, pageStep);
   },
 };
 

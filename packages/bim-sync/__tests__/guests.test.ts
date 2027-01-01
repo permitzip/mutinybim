@@ -106,15 +106,32 @@ test("in the meeting a guest can talk, and only members run it", async () => {
   await g.say({ type: "meeting", act: { kind: "join", start: false } });
   const acts = meetingActSchema.options.map((option) => option.shape.kind.value);
   const hosts = acts.filter((kind) => !(GUEST_MAY_DO as readonly string[]).includes(kind));
-  expect(hosts.sort()).toEqual(["ask", "end", "estimate", "gather", "mute", "remove", "withdraw"]);
+  expect(hosts.sort()).toEqual(["ask", "deck", "end", "estimate", "gather", "mute", "remove", "withdraw"]);
   for (const kind of hosts) {
     g.forget();
     a.forget();
-    await g.say({ type: "meeting", act: kind === "estimate" ? { kind, estimate: null } : { kind, id: "a", text: "a door here" } });
+    await g.say({ type: "meeting", act: kind === "deck" ? { kind, slide: null } : kind === "estimate" ? { kind, estimate: null } : { kind, id: "a", text: "a door here" } });
     expect(g.heard.map((m) => m.type)).toEqual(["error"]);
     expect(a.heard).toEqual([]);
   }
   expect(hub.meetingPeople()).toBe(2);
+});
+
+test("a guest sees only the active slide and cannot replace it", async () => {
+  const { hub, a } = await start();
+  await a.say({ type: "meeting", act: { kind: "join", start: true } });
+  const slide = { title: "Entry", text: "Public note", source: "Walk", number: 1, total: 2, revision: 1 };
+  await a.say({ type: "meeting", act: { kind: "deck", slide } });
+  const g = await guest(hub, "g");
+  expect(g.of("meeting")).toHaveLength(0);
+  await g.say({ type: "meeting", act: { kind: "join", start: false } });
+  expect(g.of("meeting").at(-1)).toMatchObject({ event: { kind: "deck", slide } });
+  a.forget();
+  await g.say({ type: "meeting", act: { kind: "deck", slide } });
+  expect(g.heard.at(-1)?.type).toBe("error");
+  expect(a.heard).toEqual([]);
+  expect(meetingActSchema.safeParse({ kind: "deck", slide: { ...slide, privateNote: "no" } }).success).toBe(false);
+  expect(meetingActSchema.safeParse({ kind: "deck", slide: { ...slide, text: "x".repeat(3201) } }).success).toBe(false);
 });
 
 test("a guest can view a shared price but cannot publish or clear one", async () => {

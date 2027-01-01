@@ -1195,7 +1195,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           const store = await proposalStore(branch.modelId);
           if (!store) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
           try {
-            const { pin, targetName, parts, conflicts, checks, left, recordsApproval } = await store.merges.planMergeForAgent(store.login, branch.branchId, proposalId);
+            const { pin, targetName, parts, conflicts, checks, left, recordsApproval, publicDeterminationsOnly } = await store.merges.planMergeForAgent(store.login, branch.branchId, proposalId);
             return {
               status: "planned",
               checkResults: scriptPullRequestSchema.shape.checks.parse(checks),
@@ -1213,6 +1213,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 ...(pin.proposalId ? { proposalId: pin.proposalId } : {}),
                 ...(pin.pull ? { pull: pin.pull } : {}),
                 recordsApproval,
+                publicDeterminationsOnly,
                 checksWords: checks.words,
               },
             };

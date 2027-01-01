@@ -32,8 +32,8 @@ export interface VehicleCheckSpec {
 }
 /** Each frame names every direct joint angle on the placed part. */
 export type JointPathCheckSpec = Omit<JointPathMove, "frames"> & { frames: readonly Readonly<Record<string, Measure>>[] };
-/** One move in a sequence, `by` a length or an angle from where the steps before it left the part. */
-export type MoveStepSpec = (Omit<SlideCheckSpec, "kind" | "from" | "to"> & { kind: "slide"; by: Measure }) | (Omit<TurnCheckSpec, "from" | "to"> & { by: Measure });
+/** One move in a sequence, `by` a length or an angle from where the steps before it left the part. `gone` names what has been taken away before it starts, and stays away. */
+export type MoveStepSpec = Pick<MoveStep, "gone"> & ((Omit<SlideCheckSpec, "kind" | "from" | "to"> & { kind: "slide"; by: Measure }) | (Omit<TurnCheckSpec, "from" | "to"> & { by: Measure }));
 /** Moves of any parts, one after another. */
 export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
 export type MoveCheckSpec = SlideCheckSpec | TurnCheckSpec | VehicleCheckSpec | JointPathCheckSpec | MoveSequenceSpec;
@@ -142,20 +142,20 @@ function pivotMm(spec: Pick<TurnCheckSpec, "localPivot">): TurnMove["localPivotM
 
 const SEQUENCE_OPTIONS = knownOptionKeys<MoveSequenceSpec>({ kind: true, steps: true });
 const STEP_OPTIONS = new Map<string, ReadonlySet<string>>([
-  ["slide", knownOptionKeys<OfKind<MoveStepSpec, "slide">>({ partId: true, kind: true, localAxis: true, by: true, restsOn: true })],
-  ["turn", knownOptionKeys<OfKind<MoveStepSpec, "turn">>({ partId: true, kind: true, localAxis: true, localPivot: true, by: true, restsOn: true })],
+  ["slide", knownOptionKeys<OfKind<MoveStepSpec, "slide">>({ partId: true, kind: true, localAxis: true, by: true, restsOn: true, gone: true })],
+  ["turn", knownOptionKeys<OfKind<MoveStepSpec, "turn">>({ partId: true, kind: true, localAxis: true, localPivot: true, by: true, restsOn: true, gone: true })],
 ]);
 
 /** Copied before the first await, like a pair of drives. */
 function moveSequence(request: MoveSequenceSpec): MoveSequence {
-  const spec = copyPlainData(request, () => { throw new ScriptBuildError("Give checks.move a sequence as plain data with finite lengths and angles. Leave out restsOn or localPivot instead of passing undefined."); });
+  const spec = copyPlainData(request, () => { throw new ScriptBuildError("Give checks.move a sequence as plain data with finite lengths and angles. Leave out restsOn, gone or localPivot instead of passing undefined."); });
   assertKnownOptions(spec, SEQUENCE_OPTIONS, "checks.move sequence");
   if (!isReadonlyArray(spec.steps) || spec.steps.length < 1 || spec.steps.length > 32) throw new ScriptBuildError("Give checks.move a sequence of 1 to 32 steps.");
   const steps = spec.steps.map((step): MoveStep => {
     assertKnownKind(step, STEP_OPTIONS, "checks.move sequence step");
-    const { partId, localAxis, restsOn } = step, unit = step.kind === "turn" ? "angle" : "length";
+    const { partId, localAxis, restsOn, gone } = step, unit = step.kind === "turn" ? "angle" : "length";
     if (step.by?.kind !== unit) throw new ScriptBuildError(`Give \`by\` as ${unit === "angle" ? "an angle" : "a length"} in a checks.move sequence ${step.kind}. It counts from where the steps before it left the part.`);
-    const same = { partId, localAxis, ...(restsOn === undefined ? {} : { restsOn }) };
+    const same = { partId, localAxis, ...(restsOn === undefined ? {} : { restsOn }), ...(gone === undefined ? {} : { gone }) };
     return step.kind === "turn" ? { ...same, kind: "turn", localPivotMm: pivotMm(step), byDeg: measureIn(step.by, "deg") } : { ...same, kind: "slide", byMm: mm(step.by) };
   });
   return { kind: "sequence", steps };

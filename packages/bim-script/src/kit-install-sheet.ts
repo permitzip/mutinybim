@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import { documentIndex, PAPER_SIZES, sheetDrawingArea, stagedIsoViewCommands, type TitleBlockType } from "@permitzip/bim-kernel";
+import { documentIndex, isReadonlyArray, PAPER_SIZES, sheetDrawingArea, stagedIsoViewCommands, type TitleBlockType } from "@permitzip/bim-kernel";
 import {
   installPictureGrid,
   INSTALL_SEQUENCE_MAX_STEPS,
   INSTALL_SEQUENCE_SHEET_ID,
   installStepPictures,
+  installStepPageCommands,
+  type InstallStepCorner,
+  type InstallStepPage,
   installSequenceOf,
   installSequenceProblem,
   installSequenceSheetOptions,
@@ -196,7 +199,60 @@ export function installSheet(ctx: ScriptContext, spec: InstallSheetSpec): Instal
   });
 }
 
+/** Create a numbered native page for each step. One corner can serve the whole guide. */
+export interface InstallStepSheetsSpec extends InstallSequenceInput {
+  readonly numbers: readonly string[];
+  readonly titleBlock?: string;
+  readonly lookFrom?: InstallStepCorner | readonly InstallStepCorner[];
+}
+
+export interface InstallStepSheetsResult {
+  readonly sequence: InstallSequence;
+  readonly pages: readonly InstallStepPage[];
+  readonly scale: number;
+}
+
+const PAGE_OPTIONS = knownOptionKeys<InstallStepSheetsSpec>({ assembly: true, members: true, steps: true, on: true, numbers: true, titleBlock: true, lookFrom: true });
+
+/** One live install block and one large, isolated staged isometric per sheet. */
+export function installStepSheets(ctx: ScriptContext, spec: InstallStepSheetsSpec): InstallStepSheetsResult {
+  const helper = "documents.installStepSheets";
+  const input = checkedSequence(helper, spec, PAGE_OPTIONS);
+  const { numbers, titleBlock = "arch_d_mutinybim", lookFrom = "south_west" } = spec;
+  if (!isReadonlyArray(numbers) || numbers.length !== input.steps.length) throw new ScriptRunError(`${helper}: give one sheet number per step in numbers.`);
+  if (typeof titleBlock !== "string" || !Object.hasOwn(PAPER_SIZES, titleBlock)) throw new ScriptRunError(`${helper}: unknown title block ${titleBlock}.`);
+  if (typeof lookFrom !== "string" && (!isReadonlyArray(lookFrom) || lookFrom.length !== numbers.length)) {
+    throw new ScriptRunError(`${helper}: give one lookFrom corner for all steps or one per step.`);
+  }
+  return withWorkingEdits(ctx, helper, () => {
+    const plan = onCompleteWorking(ctx, helper, (model) => {
+      const taken = new Set(documentIndex(model).sheets.map((s) => s.number.trim().toLowerCase()));
+      const pages = input.steps.map((_, i): InstallStepPage => {
+        const raw = numbers[i];
+        if (typeof raw !== "string" || !raw.trim()) throw new ScriptRunError(`${helper}: give step ${i + 1} a sheet number.`);
+        const number = raw.trim();
+        if (taken.has(number.toLowerCase())) throw new ScriptRunError(`${helper}: sheet ${number} is already in the model or this guide. Choose another number.`);
+        taken.add(number.toLowerCase());
+        const corner = typeof lookFrom === "string" ? lookFrom : lookFrom[i];
+        if (!corner) throw new ScriptRunError(`${helper}: give step ${i + 1} a lookFrom corner.`);
+        return {
+          number, lookFrom: corner,
+          sheetId: ctx.id("install-sheet"), blockId: ctx.id("install-sequence"),
+          viewId: ctx.id(`install-step-${i + 1}`), viewportId: ctx.id(`vp-install-step-${i + 1}`),
+        };
+      });
+      const result = installStepPageCommands(model, input, pages, titleBlock as TitleBlockType);
+      if ("refused" in result) throw new ScriptRunError(`${helper}: ${result.refused}`);
+      return { ...result, pages };
+    });
+    for (const command of plan.commands) ctx.edit(command);
+    return { sequence: plan.sequence, scale: plan.scale, pages: plan.pages };
+  });
+}
+
 export type {
+  InstallStepCorner,
+  InstallStepPage,
   InstallCheckpointProblem,
   InstallCheckpointStatus,
   InstallOrderEdge,

@@ -153,3 +153,22 @@ describe("Showcase M-730: install sheet for RTU-1", () => {
     expect(w).toContain("Nothing to install");
   });
 });
+
+it("prints each full-size guide page with one live step and checks the whole assembly", () => {
+  const page = (m: ModelState, n: number) => buildSheetSceneFor(m, `sheet-m${n}-rtu`, { projectName: "Showcase" }).primitives.flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ");
+  for (const n of [732, 733, 734]) {
+    const text = page(model, n);
+    expect(text).toContain(`STEP ${n - 731} OF 3`);
+    // The viewport caption and the table both identify the same step.
+    expect([...new Set(text.match(/STEP [123]:/g))]).toEqual([`STEP ${n - 731}:`]);
+    expect(text).toContain("CHECK");
+    const proof = sheetProof(model, `sheet-m${n}-rtu`, { projectName: "Showcase" });
+    expect(proof.findings.filter((f) => ["collision", "title_block_overflow", "viewport_overhang", "viewport_overlap", "note_overhang"].includes(f.kind))).toEqual([]);
+  }
+  const { model: edited } = commit(model, { type: "set_parameters", id: "disc-rtu-1", scope: "instance", mark: "DS-9" });
+  expect(page(edited, 734)).toContain("DS-9");
+  expect(page(edited, 732)).not.toContain("DS-9");
+  const elements = { ...model.elements };
+  delete elements["disc-rtu-1"];
+  expect(page({ ...model, elements }, 732)).toContain("named in step 3");
+});

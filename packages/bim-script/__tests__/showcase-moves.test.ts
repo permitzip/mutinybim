@@ -10,7 +10,7 @@ import example from "../examples/check-showcase-moves";
 import stand from "../examples/check-turn-supports";
 import { checks, defineScript, type MoveSequenceSpec, runScript, searchReference, sliceModel, units } from "../src";
 
-it.each(["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "open a door then roll a cart through", "check moves in order"])(
+it.each(["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "open a door then roll a cart through", "check moves in order", "remove a piece then move another", "lower a part onto its support"])(
   "finds the motion check for %s",
   (query) => {
     expect(searchReference(query, 3).map((hit) => hit.name)).toContain("checks.move");
@@ -18,7 +18,7 @@ it.each(["slide a part", "does a part collide", "swing a door", "check paths", "
 );
 
 const freshShowcase = withShowcaseFixture();
-const { forklift, door, truck, trolley } = SHOWCASE_MOVES;
+const { forklift, door, truck, trolley, arm } = SHOWCASE_MOVES;
 
 async function answers(model: ModelState, script = example) {
   const slice = sliceModel(model, { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {});
@@ -101,13 +101,17 @@ it("rolls the trolley through the opened door, and meets the shut one", async ()
     const slice = sliceModel(model, { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {});
     return ((await runScript(inOrder, { slice, scriptHash: "sha256:g451-order", values: {} })).report ?? []).map((r) => r.value);
   };
-  const [good, wrong] = await run(freshShowcase());
+  const [good, wrong, gone, lowered] = await run(freshShowcase());
   // Nothing is in the way, but the Showcase can't all be read, so this never says clear.
   const free = { state: "not-proven", meets: null };
   expect(good).toMatchObject({ state: "not-proven", blockedAt: null, firstNotClear: 0, steps: [free, free, free] });
   // Its front is at -800 and the leaf's face at -40.
   expect(wrong).toMatchObject({ state: "blocked", blockedAt: 0, steps: [{ meets: "DOOR-A", afterMm: trolley.stopsMm }, null] });
   expect(trolley.stopsMm).toBe(800 - 40);
+  expect(gone).toMatchObject({ state: "not-proven", blockedAt: null, steps: [free] });
+  // It hangs 720 up. The touch is no hit, and with some of the Showcase unread it isn't called seated either.
+  expect(lowered).toMatchObject({ state: "not-proven", blockedAt: null, steps: [{ state: "not-proven", meets: arm.meets }] });
+  expect((lowered as { steps: { afterMm: number }[] }).steps[0]?.afterMm).toBeCloseTo(arm.landsMm, 6);
   // Wider to the left by half its width: now the open leaf is in its way.
   expect((await run(moved(freshShowcase(), trolley.partId, { x: -110, y: 0 })))[0]).toMatchObject({ state: "blocked", blockedAt: 1, steps: [free, { state: "blocked", meets: "DOOR-A" }, null] });
 }, 120_000);
