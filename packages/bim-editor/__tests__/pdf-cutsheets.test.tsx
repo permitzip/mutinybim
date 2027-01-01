@@ -407,3 +407,37 @@ test('markup shapes stay on the page, constrain with Shift and survive a change 
   expect(leaderLayout([mid, { x: 0.9, y: 0.5 }], 'Left\nof it', frame)!.text).toMatchObject({ anchor: 'end', lines: ['Left', 'of it'] })
   expect(cloudPath({ left: 0.1, top: 0.1, right: 0.101, bottom: 0.101 }, frame)).not.toContain('NaN')
 })
+
+test('leaders keep both lines on the page at opposite corners without moving the arrowhead', async () => {
+  await open(true, undefined, true)
+  const overlay = await screen.findByLabelText('PDF markup regions')
+  const draw = pen(overlay)
+  fireEvent.keyDown(screen.getByLabelText('PDF canvas'), { key: 'n' })
+  fireEvent.change(screen.getByLabelText('New markup'), { target: { value: 'Check\nhere' } })
+  // The rendered 600 by 800 PDF uses a 450 by 600 overlay.
+  for (const [x, y, anchor] of [[200, 100, 'end'], [0, 0, 'start']] as const) {
+    draw([100, 50], [x, y])
+    expect(overlay.querySelector('path')?.getAttribute('d')).toMatch(/^M225\.00 300\.00L/)
+    expect(overlay.querySelector('text')).toHaveAttribute('text-anchor', anchor)
+    const lines = overlay.querySelectorAll('tspan')
+    expect(lines).toHaveLength(2)
+    lines.forEach(line => {
+      const left = Number(line.getAttribute('x')), baseline = Number(line.getAttribute('y'))
+      expect(left).toBeGreaterThan(0)
+      expect(left).toBeLessThan(450)
+      expect(baseline).toBeGreaterThanOrEqual(8)
+      expect(baseline).toBeLessThanOrEqual(597)
+    })
+  }
+})
+
+test('a Shift drag along a page edge still draws a square toward the paper', () => {
+  const frame = { x: 600, y: 300 }
+  const corner = { x: 1, y: 1 }
+  for (const style of ['rect', 'cloud'] as const) {
+    for (const end of [{ x: 0.75, y: 1 }, { x: 1, y: 0.5 }]) {
+      expect(drawShape(style, corner, end, frame, { shift: true })?.region)
+        .toEqual({ left: 0.75, top: 0.5, right: 1, bottom: 1 })
+    }
+  }
+})

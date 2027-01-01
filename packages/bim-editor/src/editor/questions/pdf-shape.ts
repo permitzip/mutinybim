@@ -52,8 +52,9 @@ function constrained(style: PdfMarkupStyle, start: Point, end: Point, frame: Poi
     y = along * Math.sin(angle)
   } else {
     const side = Math.max(Math.abs(dx), Math.abs(dy))
-    x = side * Math.sign(dx)
-    y = side * Math.sign(dy)
+    // A straight drag has no sign on one axis. Extend that side toward the page centre.
+    x = side * (Math.sign(dx) || (start.x < 0.5 ? 1 : -1))
+    y = side * (Math.sign(dy) || (start.y < 0.5 ? 1 : -1))
   }
   // Shorten both together at the page edge, so the shape keeps its angle.
   const room = (delta: number, from: number, length: number) =>
@@ -105,17 +106,25 @@ export interface LeaderLayout {
   readonly text: { readonly x: number; readonly y: number; readonly anchor: 'start' | 'end'; readonly lines: readonly string[] }
 }
 
-/** The text reads away from what the leader points at. It wraps at the page edge but never to a sliver. */
+/** Prefer the side away from the first tip. Turn inward near a page edge. */
 export function leaderLayout(points: readonly Point[], note: string, frame: Point): LeaderLayout | null {
   const [elbow, ...tips] = points.map(p => ({ x: p.x * frame.x, y: p.y * frame.y }))
   const first = tips[0]
   if (!elbow || !first) return null
-  const right = elbow.x >= first.x
-  const landing = { x: elbow.x + (right ? SHOULDER : -SHOULDER), y: elbow.y }
-  const x = landing.x + (right ? TEXT_GAP : -TEXT_GAP)
-  const room = Math.min(220, Math.max(90, (right ? frame.x - x : x) - TEXT_GAP))
-  const lines = note.trim() ? note.trim().split('\n').flatMap(line => wrapTextToWidth(line, room, LEADER_TEXT)) : []
-  return { elbow, landing, tips, text: { x, y: landing.y + LEADER_TEXT * 0.35, anchor: right ? 'start' : 'end', lines } }
+  const leftRoom = elbow.x, rightRoom = frame.x - elbow.x
+  const preferRight = elbow.x >= first.x
+  const preferredRoom = preferRight ? rightRoom : leftRoom
+  const right = preferredRoom >= SHOULDER + 2 * TEXT_GAP + 90 ? preferRight : rightRoom >= leftRoom
+  const space = right ? rightRoom : leftRoom
+  const shoulder = Math.min(SHOULDER, space / 3)
+  const gap = Math.min(TEXT_GAP, space / 6)
+  const landing = { x: elbow.x + (right ? shoulder : -shoulder), y: elbow.y }
+  const x = landing.x + (right ? gap : -gap)
+  const room = Math.min(220, space - shoulder - 2 * gap)
+  const lines = note.trim() ? note.trim().split('\n').flatMap(line => wrapTextToWidth(line, room, LEADER_TEXT, true)) : []
+  const lastStart = frame.y - TEXT_GAP - Math.max(0, lines.length - 1) * LINE_HEIGHT
+  const y = Math.max(LEADER_TEXT, Math.min(lastStart, landing.y + LEADER_TEXT * 0.35))
+  return { elbow, landing, tips, text: { x, y, anchor: right ? 'start' : 'end', lines } }
 }
 
 export const leaderLineY = (layout: LeaderLayout, index: number) => layout.text.y + index * LINE_HEIGHT

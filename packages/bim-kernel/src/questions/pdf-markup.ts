@@ -61,15 +61,16 @@ export function pdfPointsRegion(points: readonly Vec2[]): PdfMarkupEvidence["loc
 /** Checked points, rounded as they are stored. Null when they cannot draw this style. */
 function pointsFor(style: PdfMarkupStyle, raw: unknown): readonly Vec2[] | null {
   if (!pdfMarkupHasPoints(style) || !Array.isArray(raw)) return null;
+  if (raw.length < 2 || raw.length > (style === "arrow" ? 2 : PDF_MARKUP_MAX_POINTS)) return null;
   const points: Vec2[] = [];
   for (const point of raw as readonly Partial<Vec2>[]) {
     const x = point?.x, y = point?.y;
     if (typeof x !== "number" || typeof y !== "number" || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
-    points.push({ x: Math.round(x * POINT_STEPS) / POINT_STEPS, y: Math.round(y * POINT_STEPS) / POINT_STEPS });
+    const rounded = { x: Math.round(x * POINT_STEPS) / POINT_STEPS, y: Math.round(y * POINT_STEPS) / POINT_STEPS };
+    if (points.some(p => p.x === rounded.x && p.y === rounded.y)) return null;
+    points.push(rounded);
   }
-  const [start, ...tips] = points;
-  if (!start || !tips.length || tips.length > (style === "arrow" ? 1 : PDF_MARKUP_MAX_POINTS - 1)) return null;
-  return tips.some(tip => tip.x === start.x && tip.y === start.y) ? null : points;
+  return points;
 }
 
 const writePoints = (points: readonly Vec2[]) =>

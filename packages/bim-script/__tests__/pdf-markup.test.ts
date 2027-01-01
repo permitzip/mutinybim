@@ -141,6 +141,7 @@ it("refuses points a style cannot draw", async () => {
     [{ style: "leader" }, /2 to 20 points/],
     [{ style: "leader", points: Array.from({ length: 21 }, (_, n) => at(n)) }, /2 to 20 points/],
     [{ style: "leader", points: [at(1), at(1)] }, /different point/],
+    [{ style: "leader", points: [at(1), at(2), at(2.0001)] }, /different point/],
     [{ style: "arrow", points: [at(1), at(2), at(3)] }, /tail, then its tip/],
     [{ style: "arrow", points: [at(1), { x: 1.1, y: 0 }] }, /tail, then its tip/],
     [{ style: "cloud", points: [at(1), at(2)] }, /no points/],
