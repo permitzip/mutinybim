@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  CONDUIT_TYPES, CONNECTOR_RUN_MATERIAL, partTypeDefinitionSchema, partTypeIssues,
+  CONDUIT_TYPES, CONNECTOR_MOUNT_ONLY, CONNECTOR_RUN_MATERIAL, partTypeDefinitionSchema, partTypeIssues,
   type PartConnector, type PartModel2, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { CONDUIT_TRADE_SIZES, conduitEnvelope, conduitProduct, conduitSizeIssue } from "./products";
@@ -179,6 +179,7 @@ function connector(p: Connector): Shape {
     diameter: p.tradeInches * 25.4,
     values: {
       "electrical.raceway_product": "connector",
+      [CONNECTOR_MOUNT_ONLY]: true,
       "electrical.port_kind": "enclosure_knockout",
       "electrical.thread_diameter_mm": p.threadDiameterMm,
       ...(p.connectorStyle ? { "electrical.connector_style": p.connectorStyle } : {}),

@@ -194,6 +194,8 @@ it("validates coupling and connector geometry, connects reversed fittings, reads
   expect(connectorAccepts(couplingPorts[0]!, size)).toBe(true);
   expect(connectorAccepts(couplingPorts[0]!, { ...size, conduitType: "pvc" })).toBe(false);
   expect(connectorAccepts(connectorPorts[0]!, size)).toBe(true);
+  expect(connectorAccepts(connectorPorts[1]!, size)).toBe(false);
+  expect(connectorAccepts(connectorPorts[1]!, { ...size, conduitType: "pvc" })).toBe(false);
   expect(connectorAccepts(connectorPorts[0]!, { ...size, conduitType: "rmc" })).toBe(false);
 
   // Connected end-to-end model run: coupling (rotated 180°) -> EMT run -> connector (rotated 0°), bad connections, reopen & undo
@@ -231,6 +233,11 @@ it("validates coupling and connector geometry, connects reversed fittings, reads
     from: { kind: "part", partId: "cp1", connectorId: "inlet" },
     to: { kind: "part", partId: "cn1", connectorId: "raceway" },
   };
+  // The enclosure thread mates with the box. It must never start a second run or a reducer.
+  const beforeMount = canonicalJson(model);
+  edit({ ...join, to: { kind: "part", partId: "cn1", connectorId: "enclosure" } }, /mounting port/);
+  edit({ ...join, size: { ...size, tradeSizeMm: 25.4 }, from: { kind: "part", partId: "cn1", connectorId: "enclosure" } }, /mounting port/);
+  expect(canonicalJson(model)).toBe(beforeMount);
   // Wrong material and wrong trade size refused cleanly
   edit({ ...join, size: { shape: "conduit", conduitType: "pvc", tradeSizeMm: 19.05 } }, /requires EMT/);
   edit({ ...join, size: { shape: "conduit", conduitType: "emt", tradeSizeMm: 25.4 } }, /size|transition|fit/);
