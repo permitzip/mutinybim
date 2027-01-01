@@ -21385,7 +21385,7 @@ export default defineScript({
 
 ## structural.wallBracing
 
-Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.
+Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath?, wideRooms? [{ lines, areaSqFt }] }, each with its source (in SDC D0 to D2 lines may be 25 to 35 ft apart only for a single room of 900 sq ft at most, stated in wideRooms); stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.
 
 ```ts
 wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string
@@ -21412,6 +21412,8 @@ Topics: structural, wood, wall bracing, braced wall line, braced wall panel, pre
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -21463,7 +21465,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -21476,7 +21478,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -21496,6 +21499,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });
@@ -21532,6 +21543,8 @@ Topics: structural, wood, wall bracing, braced wall line, braced wall panel, pre
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -21583,7 +21596,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -21596,7 +21609,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -21616,6 +21630,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });
@@ -21652,6 +21674,8 @@ Topics: structural, wood, wall bracing, braced wall line, braced wall panel, pre
  * 5. Cut a 12 ft garage door into the lower south wall. The line still has the
  *    length, but its last panel is too far from the corner: the finding names
  *    the clause. Nothing is changed to fix it.
+ * 6. The same house in Seismic Design Category D1. Its end walls are 30 ft
+ *    apart, over the 25 ft allowed there, so the room between them is stated.
  *
  * It checks what the walls show, and for line 1A how its panels are joined to
  * the floor and the foundation, as stated. It doesn't check nailing, uplift or
@@ -21703,7 +21727,7 @@ export default defineScript({
     const joined = {
       bottom: { to: "foundation", anchoredByCode: true }, top: { to: "floor", joists: "perpendicular", member: "rim_or_band", platesByTable: true }, support: { on: "foundation" }, source: SAMPLE,
     } as const;
-    const set = structural.wallBracing(ctx, {
+    const spec: WallBracingSpec = {
       basis: {
         dwelling: { kind: "detached", source: SAMPLE }, wind: { mph: 115, exposure: "B", source: SAMPLE }, seismic: { sdc: "B", source: SAMPLE }, veneer: { kind: "none", source: SAMPLE },
         upliftPath: { text: "roof ties at each rafter, straps between stories", source: SAMPLE },
@@ -21716,7 +21740,8 @@ export default defineScript({
         { ...line("1A", "x", lower.south, 8, 24), walls: [{ wall: lower.south, method: "WSP", connection: joined }] }, line("1B", "x", lower.north, 8, 24), line("1C", "y", lower.west, 10, 30), line("1D", "y", lower.east, 10, 30),
         line("2A", "x", upper.south, 4.5, 24), line("2B", "x", upper.north, 4.5, 24), line("2C", "y", upper.west, 5.5, 30), line("2D", "y", upper.east, 5.5, 30),
       ],
-    });
+    };
+    const set = structural.wallBracing(ctx, spec);
 
     const words = (m: { readonly value: number } | null) => (m === null ? null : `${(m.value / 0.3048).toFixed(2)} ft`);
     const show = () => {
@@ -21736,6 +21761,14 @@ export default defineScript({
       panels: after.lines[0]?.panels.map((p) => ({ length: words(p.length), countsFor: words(p.countsFor), why: p.why })),
       findings: after.findings.filter((f) => f.line === "1A").map((f) => f.message),
     });
+
+    const inD1 = (wideRooms?: WallBracingSpec["basis"]["wideRooms"]) => {
+      structural.wallBracing(ctx, { ...spec, id: set, basis: { ...spec.basis, seismic: { sdc: "D1", source: SAMPLE }, ...(wideRooms ? { wideRooms } : {}) } });
+      return structural.wallBracingOf(ctx, set).findings.filter((f) => f.code === "spacing-room").map((f) => f.message);
+    };
+    const room = (a: string, b: string): { lines: [string, string]; areaSqFt: number; source: string } => ({ lines: [a, b], areaSqFt: 700, source: SAMPLE });
+    ctx.report("6. In SDC D1, lines over 25 ft apart", { nothingStated: inD1(), withTheRoomOnLevel1: inD1([room("1C", "1D")]) });
+    structural.wallBracing(ctx, { ...spec, id: set });
     ctx.label("Braced wall lines by IRC 2021 R602.10. SAMPLE table lengths, not for construction.");
   },
 });

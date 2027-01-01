@@ -8,7 +8,7 @@ import { framingSetsByWall } from "../wall-material";
 import { openingsOf, wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { headerOf, type FramingOpeningInput } from "../wood-framing/wall-framing-members";
 import { alternatePanel, isAlternate, isContinuous, type AlternatePanel } from "./alternate-panels";
-import { CORNER_HOLD_DOWN_LB, CORNER_PANEL_IN, crippleFactors, isSdcD, isTownhouseC, MAX_BETWEEN_PANELS_FT, MAX_FROM_END_FT, MAX_OFFSET_FT, MAX_WIND_MPH, MIN_TOTAL_IN, panelCredit, seismicFactors, seismicTableApplies, spacingLimit, veneerRule, windFactors, type Factor } from "./bracing-rules";
+import { CORNER_HOLD_DOWN_LB, CORNER_PANEL_IN, crippleFactors, isSdcD, isTownhouseC, MAX_BETWEEN_PANELS_FT, MAX_FROM_END_FT, MAX_OFFSET_FT, MAX_WIND_MPH, MIN_TOTAL_IN, panelCredit, seismicFactors, seismicTableApplies, spacingLimit, veneerRule, WIDE_ROOM_SQFT, windFactors, type Factor } from "./bracing-rules";
 import { panelConnections } from "./panel-connections";
 import { needsConstruction, notVerified, panelConstruction, type FramedBeside, type PanelCheck, isPortal } from "./panel-construction";
 import { panelDetails, type FootingUnder } from "./panel-details";
@@ -109,7 +109,13 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
 
   // Buildings this section doesn't cover.
   let covered = record.ok;
-  const outside = (code: string, message: string) => { covered = false; find("error", code, message); };
+  // What the tables don't cover can still be designed: with every line in a lateral system, it is said and not an error.
+  const elsewhere = settings.lines.filter((l) => !l.designed?.lateral).map((l) => l.id);
+  const outside = (code: string, message: string) => {
+    covered = false;
+    if (elsewhere.length) find("error", code, elsewhere.length < settings.lines.length ? `${message}. Still braced by the tables, or designed where nothing here checks it: ${elsewhere.join(", ")}` : message);
+    else find("info", code, `${message}. Every line here is designed in a lateral system`);
+  };
   if (b.wind.mph >= MAX_WIND_MPH) outside("wind-scope", `${b.wind.mph} mph: R602.10 bracing is for ultimate wind speeds under ${MAX_WIND_MPH} mph. Design the walls (structural.lateralSystem)`);
   if (b.seismic.sdc === "E") outside("sdc-scope", "Seismic Design Category E is outside R602.10: design the walls (R301.2.2)");
   if (b.veneer.kind === "first_story" && isSdcD(b.seismic.sdc)) find("warning", "veneer-first-story", "First-story stone or masonry veneer in SDC D: Table R602.10.3(4) note f sends it to R602.10.6.5, whose first-story rules aren't checked here. Read them");
@@ -117,12 +123,13 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
   // A cripple wall that isn't counted as a story takes the wall above's, so its entry speaks for no story of its own.
   const storied = settings.stories.filter((s) => !s.cripple || s.cripple.asStory);
   const stories = Math.max(storied.length, ...storied.map((s) => (s.supports === "roof" ? 1 : s.supports === "roof_1_floor" ? 2 : 3)));
-  if (stories > 3) outside("stories-scope", `${stories} stories: the IRC is for three at most (R101.2)`);
+  if (stories > 3) { covered = false; find("error", "stories-scope", `${stories} stories: the IRC is for three at most (R101.2)`); }
   if (b.seismic.sdc === "D2" && stories > 2) outside("d2-stories", "In SDC D2 a dwelling of over two stories is designed, not braced by the tables (Table R602.10.3(3) note h)");
   const rising = storied.flatMap((s) => { const l = elements[s.level]; return l?.kind === "level" ? [{ s, z: l.elevationMm }] : []; }).sort((p, q) => p.z - q.z);
   const floorsOver = (s: WallBracingStory) => (s.supports === "roof" ? 0 : s.supports === "roof_1_floor" ? 1 : 2);
   for (const [i, lo] of rising.entries()) { const up = rising[i + 1]; if (up && floorsOver(lo.s) <= floorsOver(up.s)) find("error", "story-order", `Story ${lo.s.level} is below ${up.s.level} and doesn't carry more floors than it: check what each supports`, [lo.s.level, up.s.level]); }
   if (b.alsoDesigned) find("info", "also-designed", `Lateral system ${b.alsoDesigned.lateral} checks these walls too, for the whole load by itself (${b.alsoDesigned.source}). Neither check takes credit for the other`, [b.alsoDesigned.lateral]);
+  if ((b.wideRooms?.length ?? 0) > 1 && b.dwelling.kind === "detached") find("warning", "wide-rooms", `${b.wideRooms?.length} rooms are stated with lines over 25 ft apart. Table R602.10.1.3 allows for a single room`);
   if (!b.upliftPath) find("warning", "uplift-path", "Say how roof uplift is resisted: Table R602.10.3(1) holds only with an uplift load path by R602.3.5 (R602.10.2.1)");
 
   const laid: Laid[] = [];
@@ -139,6 +146,7 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
     const dir = l.spec.direction;
     const same = laid.filter((o) => o.levelId === l.levelId && Math.abs(across(l.frame, o.frame.u)) < Math.sin(Math.PI / 180));
     const gaps = same.filter((o) => o !== l).map((o) => (o.frame === l.frame || dir !== "angled" ? o.at : across(l.frame, onLine(o.frame, (o.lo + o.hi) / 2, o.at))) - l.at);
+    const beside = same.filter((o) => o !== l).map((o, i) => ({ id: o.spec.id, gap: gaps[i] as number }));
     const next = [Math.min(...gaps.filter((g) => g > 1)), Math.min(...gaps.filter((g) => g < -1).map((g) => -g))].filter(Number.isFinite);
     const measuredMm = next.length ? Math.max(...next) : null;
     // A line of its own at an angle has no parallel to measure to: its table length says the spacing it was read for.
@@ -192,6 +200,16 @@ function read(elements: Elements, el: BimElement, units: UnitSystem): WallBracin
     const spacingFt = spacingMm / FT;
     if (spacingFt > limit.most + 0.01) { say("error", "spacing", `the next line is ${spacingFt.toFixed(1)} ft away, over the ${limit.most} ft of Table R602.10.1.3`); return none(); }
     if (!covered) return none();
+    if (isSdcD(b.seismic.sdc) && spacingFt > limit.unadjusted + 0.01) {
+      const wide = [1, -1].flatMap((side) => beside.filter((o) => o.gap * side > 1).sort((p, q) => p.gap * side - q.gap * side).slice(0, 1)).filter((o) => Math.abs(o.gap) / FT > limit.unadjusted + 0.01).map((o) => o.id);
+      const rooms = (id?: string) => (b.wideRooms ?? []).filter((r) => r.lines.includes(l.spec.id) && (id === undefined || (id !== l.spec.id && r.lines.includes(id))));
+      const open = (wide.length ? wide : [undefined]).filter((id) => !rooms(id).some((r) => r.areaSqFt <= WIDE_ROOM_SQFT));
+      if (open.length) {
+        const big = open.flatMap((id) => rooms(id))[0];
+        say("error", "spacing-room", `the next line${open[0] ? `, ${open.join(" and ")},` : ""} is over ${limit.unadjusted} ft away. In SDC D0 to D2 that is only for a single room of ${WIDE_ROOM_SQFT} sq ft at most (Table R602.10.1.3)${big ? `, and the room stated is ${big.areaSqFt} sq ft` : ". State it in basis.wideRooms, or add a line between them"}`);
+        return none();
+      }
+    }
 
     const veneer = veneerRule(b, story, l.methods, settings.stories.some((s) => s.cripple));
     if (veneer.why) { say("error", "veneer-method", veneer.why); return none(); }
