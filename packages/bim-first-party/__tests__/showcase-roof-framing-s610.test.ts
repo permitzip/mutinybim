@@ -56,6 +56,9 @@ describe("Showcase S-610: wood roof framing", () => {
     expect(strip.from).toEqual([...ids.posts].sort());
     expect(strip.load.dead).toBeGreaterThan(0);
     expect(strip.load.dead).toBeCloseTo(beam.reactionA.dead + beam.reactionB.dead, 6);
+    for (const id of [ids.ridgeStrip, ids.northStrip]) {
+      expect(path.result.foundations.find(f => f.id === id)?.load.dead).toBeGreaterThan(0);
+    }
     expect(path.result.handoffs).toEqual([]);
     expect(path.result.equilibrium.residual).toEqual(NO_FORCE);
   });
