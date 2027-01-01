@@ -100,6 +100,31 @@ test("one edit reuses the untouched parts of Main in the exact JSON key order", 
   await store.flush();
 });
 
+test("a preview that reserved whole chunks cannot break the next save or leak its elements", async () => {
+  const store = new ModelStore(dir);
+  const snapshot = await (await project(store, 0, 0)).snapshot();
+  const roof = snapshot.main.head.elements.roof!;
+  const base = freezeElements({ roof });
+  const preview = draftElements(base);
+  for (let i = 0; i < 2048; i++) {
+    const id = "preview-" + i;
+    preview[id] = { ...roof, id: asElementId(id) };
+  }
+  const sibling = freezeElements(preview);
+  // The next new id uses slot 2049. Slots 1024 through 2047 have no chunk in this revision.
+  const next = draftElements(base);
+  next["saved"] = { ...roof, id: asElementId("saved") };
+  const saved = freezeElements(next);
+  const bytes = new ModelFileBytes(new KeptBytes());
+  for (const elements of [sibling, saved, sibling, saved]) {
+    const head = { ...snapshot.main.head, elements };
+    const host = { ...snapshot, main: { ...snapshot.main, head } };
+    const parts = await bytes.encode("f", host, {});
+    expect(Buffer.concat(parts).toString()).toBe(JSON.stringify({ format: "f", host }));
+  }
+  await store.flush();
+});
+
 test("all models together keep at most one limit, and what is not kept is still saved whole", async () => {
   expect(BYTES_KEPT).toBeLessThanOrEqual(256 * 1024 * 1024);
   const host = await project(new ModelStore(dir), 2, 6);

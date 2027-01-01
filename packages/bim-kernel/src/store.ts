@@ -625,6 +625,9 @@ export function isFrozenElements(record: Readonly<Elements>): boolean {
   return storeOfRecord.has(record);
 }
 
+// Cache identity must not grant access to the mutable backing array or keep its elements alive.
+const chunkKeys = new WeakMap<object, object>();
+
 /**
  * Consecutive groups of a committed record in key order. A shared chunk has
  * the same live slots and keys even when a sibling appends to the table or
@@ -637,9 +640,16 @@ export function committedElementChunks(record: Readonly<Elements>): readonly {
 }[] | null {
   const store = storeOfRecord.get(record);
   if (!store) return null;
-  return store.chunks.map((chunk, index) => {
+  // Sibling revisions can reserve a whole group of slots. Skip missing chunks
+  // while retaining the original index for looking up keys in the shared table.
+  return store.chunks.flatMap((chunk, index) => {
+    let key = chunkKeys.get(chunk);
+    if (!key) {
+      key = Object.freeze({});
+      chunkKeys.set(chunk, key);
+    }
     return {
-      key: chunk,
+      key,
       read() {
         const elements = Object.create(null) as Elements;
         for (let offset = 0; offset < chunk.length; offset++) {
