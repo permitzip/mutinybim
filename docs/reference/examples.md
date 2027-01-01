@@ -1779,6 +1779,35 @@ export default defineScript({
 });
 ```
 
+## Review a multi-zone CFD loop
+
+Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.
+
+Run it: `npm run example -- interzone-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/interzone-exchange.ts`](../../packages/bim-script/examples/interzone-exchange.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Illustrative loop only. Confirm both paths and the protected zone exports before review.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    firstSpace: { type: "text", label: "First space", default: "sp-214" },
+    firstCase: { type: "text", label: "First thermal case", default: "example-a" },
+    nextSpace: { type: "text", label: "Next space", default: "sp-217" },
+    nextCase: { type: "text", label: "Next thermal case", default: "example-b" },
+  },
+  run(ctx, { firstSpace, firstCase, nextSpace, nextCase }) {
+    ctx.report("Review the entire closed supply loop", thermal.planInterzoneExchange(ctx, {
+      rooms: [{ spaceId: firstSpace, caseId: firstCase }, { spaceId: nextSpace, caseId: nextCase }],
+      maxCellM: 0.75, start: 0, intervals: 1, substeps: 900,
+    }));
+  },
+});
+```
+
 ## Review a coupled room study before running the solvers
 
 Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.
@@ -38840,6 +38869,39 @@ export default defineScript({
 });
 ```
 
+## Check which branches are ahead or behind
+
+Reports current branch and parent revisions, divergence and ended parents. No edits.
+
+Run it: `npm run example -- branch-status`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-status.ts`](../../packages/bim-script/examples/branch-status.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check branch revisions before deciding whether to rebase. On Showcase, see G-712.
+ * To check another page, set reads.branchStatus to up to 16 branch ids from branches.list.
+ * Read-only: npm run example -- branch-status
+ */
+import { branches, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { branchStatus: true },
+  notes: { publicNote: "Compare each branch to its own parent using current revisions." },
+  run(ctx) {
+    const all = branches.list(ctx);
+    const rows = branches.status(ctx);
+    if (!rows) {
+      ctx.report("Branch revisions", "Status unavailable on this host.");
+      return;
+    }
+    ctx.report("Branch revisions", {
+      rows: rows.map(row => ({ name: all.find(b => b.id === row.branchId)?.name, ...row })),
+      remaining: all.filter(b => !rows.some(row => row.branchId === b.id)).map(b => b.id),
+    });
+  },
+});
+```
+
 ## Messages between branches
 
 Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.
@@ -41029,19 +41091,21 @@ export default defineScript({
 });
 ```
 
-## 3 in. drain at its least slope
+## 3 in. and 8 in. drains at their least slope
 
-A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, with the project's code basis and minimum slopes.
+A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, and an 8 in. drain at 1/16 beside one at the usual 1/8, with the project's code basis and minimum slopes.
 
 Run it: `npm run example -- drain-least-slope`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drain-least-slope.ts`](../../packages/bim-script/examples/drain-least-slope.ts).
 
 ```ts
 /**
- * A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows for 3 to 6 in. pipe.
+ * Sanitary drains at the least fall IPC Table 704.1 allows: 1/8 in. per ft for 3 to 6 in. pipe, 1/16 from 8 in. up.
  *
  * The run is refused where the project asks for more: its own `minSlopes`
- * (`plumbing.configureCodeRules`), a code basis naming the UPC (708.1: 1/4 at 3 in.), or a grease
- * waste system (IPC 704.1: 1/4 at any size). With no `slope`, a 3 in. drain is drawn at 1/4.
+ * (`plumbing.configureCodeRules`), a code basis naming the UPC (708.1: 1/4 at 3 in., 1/8 at 8 in.), or a
+ * grease waste system (IPC 704.1: 1/4 at any size). Storm and condensate drains stay at 1/8 or steeper.
+ * With no `slope`, a 3 in. drain is drawn at 1/4 and an 8 in. one at 1/8. The model check
+ * `large-drain-flat-slope` notes an 8 in. or larger drain laid flatter than 1/8: check the local code.
  */
 import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
 
@@ -41050,19 +41114,21 @@ export default defineScript({
   reads: { levels: true, kinds: ["run_segment", "service_catalog"] },
   parameters: {},
   run(ctx) {
-    ctx.note({ publicNote: "Two 3 in. drains side by side: one at the 1/8 in. per ft minimum, one at the usual 1/4." });
+    ctx.note({ publicNote: "Two 3 in. drains: one at the 1/8 in. per ft minimum, one at the usual 1/4. Two 8 in. drains: one at the 1/16 minimum, one at the usual 1/8. Check that the local code allows 1/16." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const rules = plumbing.getCodeRules(ctx);
-    const drain = (y: number, slope?: { rise: ReturnType<typeof units.in>; per: ReturnType<typeof units.ft> }) =>
+    const drain = (inches: number, y: number, slope?: { rise: ReturnType<typeof units.in>; per: ReturnType<typeof units.ft> }) =>
       routes.along(ctx, {
-        level, domain: "pipe", size: routes.pipe(units.in(3), "pvc"),
+        level, domain: "pipe", size: routes.pipe(units.in(inches), "pvc"),
         system: { id: "least-slope-demo", kind: "sanitary", name: "Least slope demo" },
         points: [{ x: units.ft(700), y: units.ft(y) }, { x: units.ft(712), y: units.ft(y) }],
         height: units.ft(-1), flow: "with_points", ...(slope ? { slope } : {}),
       });
-    const flat = drain(720, { rise: units.in(0.125), per: units.ft(1) });
-    const usual = drain(724);
-    ctx.report("Drain slopes", { codeBasis: rules.codeBasis, minSlopes: rules.drainage.minSlopes, atMinimum: flat.segment(1), atUsualSlope: usual.segment(1) });
+    const flat = drain(3, 720, { rise: units.in(0.125), per: units.ft(1) });
+    const usual = drain(3, 724);
+    const largeFlat = drain(8, 730, { rise: units.in(0.0625), per: units.ft(1) });
+    const largeUsual = drain(8, 736);
+    ctx.report("Drain slopes", { codeBasis: rules.codeBasis, minSlopes: rules.drainage.minSlopes, atMinimum: flat.segment(1), atUsualSlope: usual.segment(1), largeAtMinimum: largeFlat.segment(1), largeAtUsualSlope: largeUsual.segment(1) });
   },
 });
 ```

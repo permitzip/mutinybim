@@ -81,6 +81,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "envelope-compiler-notes", title: "Where the EnergyPlus input uses defaults", fixture: "showcase",
     builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
     topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
+  { name: "interzone-exchange", title: "Review a multi-zone CFD loop", fixture: "showcase",
+    builds: "Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.",
+    topics: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"] },
   { name: "room-exchange", title: "Review a coupled room study before running the solvers", fixture: "showcase",
     builds: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies.",
     topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points"] },
@@ -1967,6 +1970,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["design options", "option review sheet", "option branches", "saved version", "draft note", "review sheet", "branches.current", "schedule.stageAt", "G-979"],
   },
   {
+    name: "branch-status",
+    title: "Check which branches are ahead or behind",
+    builds: "Reports current branch and parent revisions, divergence and ended parents. No edits.",
+    topics: ["branch", "branches", "ahead", "behind", "diverged", "sync", "rebase", "branch status"],
+  },
+  {
     name: "branch-messages",
     title: "Messages between branches",
     builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
@@ -2149,9 +2158,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "drain-least-slope",
-    title: "3 in. drain at its least slope",
-    builds: "A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, with the project's code basis and minimum slopes.",
-    topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "sanitary"],
+    title: "3 in. and 8 in. drains at their least slope",
+    builds: "A 3 in. sanitary drain at 1/8 in. per ft, the least IPC Table 704.1 allows, beside one drawn at the usual 1/4, and an 8 in. drain at 1/16 beside one at the usual 1/8, with the project's code basis and minimum slopes.",
+    topics: ["plumbing", "drain slope", "minimum slope", "704.1", "3 inch drain", "8 inch drain", "large drain", "1/16 in. per ft", "sanitary"],
   },
   {
     name: "drainage-angles",
