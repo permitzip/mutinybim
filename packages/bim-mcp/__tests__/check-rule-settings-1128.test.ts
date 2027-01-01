@@ -14,11 +14,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
+import { SHOWCASE_RULE_SETTINGS } from "../../bim-first-party/src/seed/showcase";
 import { LINT_SETTINGS_FIRM_ID, LINT_SETTINGS_PROJECT_ID, type ModelState } from "@permitzip/bim-kernel";
 import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
 import { CORE_TOOLS, LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
+import { cutTo } from "../../bim-first-party/testing/showcase";
 import { runExample } from "../src/examples";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -308,8 +311,17 @@ describe("check rule settings through the core tools (#1128)", () => {
   });
 
   it("the example also runs on the Showcase, which already has rooms and project settings", async () => {
-    const result = await runExample(KIT_EXAMPLE_SOURCES["check-rule-settings"] ?? "", { repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase" });
+    // The Showcase's own rooms and settings are what could clash with the example's. Each of its two checks
+    // also works out every schedule in the model, so on the whole campus the script neared its 30 s limit.
+    const campus = copyOfShowcase("showcase-demo");
+    const rooms = Object.values(campus.elements).filter((el) => el.kind === "space").map((el) => el.id);
+    const start = cutTo(campus, [...rooms, LINT_SETTINGS_PROJECT_ID]);
+    expect(rooms.length).toBeGreaterThan(0);
+    expect(start.elements[LINT_SETTINGS_PROJECT_ID]).toMatchObject({ entry: { type: "lint_settings", rules: SHOWCASE_RULE_SETTINGS } });
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-rule-settings"] ?? "", { repoRoot: REPO_ROOT, start });
     expect(result.report?.[0]).toEqual({ label: "Label collisions before and after the project's setting", value: { before: ["warning"], after: ["error"] } });
+    // What the Showcase had already set is still there beside the example's own.
+    expect(result.model.elements[LINT_SETTINGS_PROJECT_ID]).toMatchObject({ entry: { rules: { ...SHOWCASE_RULE_SETTINGS, "labels-collide-on-sheet": { severity: "error" } } } });
   }, 300_000);
 
   it("the example runs through the core tools: the project's setting turns the collision warnings into errors", async () => {

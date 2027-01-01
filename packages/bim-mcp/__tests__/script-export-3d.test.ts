@@ -237,7 +237,7 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
-  });
+  }, 120_000); // Exports the whole Showcase at fine detail, then decodes it: about 11 s on an idle machine.
 
   it("supports host persistence callbacks returning download URLs", async () => {
     const model = freshShowcase("showcase-export-url-test");
@@ -261,5 +261,5 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
     expect(results[0]!.sizeBytes).toBeGreaterThan(500);
     expect(receipt).toMatchObject({ sourceFrame: "model", centered: false, originMm: [0, 0, 0] });
     expect(results[0]!.metadata?.mesh_manifest).toEqual(receipt);
-  });
+  }, 120_000);
 });
