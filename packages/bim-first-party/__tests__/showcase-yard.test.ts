@@ -100,7 +100,7 @@ describe("the race on G-452", () => {
 
   it("lets nobody on foot beat a machine", () => {
     const view = showcaseYardSheet().find((c): c is Extract<Command, { type: "create_3d_view" }> => c.type === "create_3d_view" && c.viewId === SHOWCASE_YARD.view);
-    const body = walkerBody(view?.walkProfile);
+    const body = walkerBody(view?.walkProfile, true);
     expect(body.abilities).toEqual({ sprint: false, fly: false, changeSpeed: false, jump: false, climb: false });
     // Walking the short way, 85.6 m at 3.2 m/s, takes 26.75 s. A dumper on the long way, 111.6 m at 7 m/s, takes 15.9 s.
     const dumper = driveOf(siteDumper())?.topSpeedMmPerSec ?? 0;

@@ -5382,3 +5382,100 @@ test("headless reconciliation unlink and resume each require a fresh personal pr
     expect(await preview(client, { updates: true })).toMatchObject({ updates: { sources: [{ id: source, sync: { tracking: "tracking" } }] } });
   } finally { await client.close(); }
 }, 60_000);
+
+test("a current company co-owner publishes only their own company snapshot over MCP", async () => {
+  const { db, designer, guest, team, model, owner } = await legacyStudio();
+  const client = await connect(await signInAssistant(guest.cookie), () => "accept");
+  const member = await connect(await signInAssistant(designer.cookie), () => "accept");
+  const script = { source: KIT_EXAMPLE_SOURCES["showcase-release"], reads: {} };
+  const run = (values: Body, who = client) => call(who, "bim_run_script", { model_id: model, script, values });
+  const apply = (preview: Body) => call(client, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+  const save = { step: "save", requestId: randomUUID(), title: "Company study", organization: team };
+  try {
+    // A team grant alone is insufficient, even for a co-owner.
+    expect(await run(save)).toMatchObject({ status: "refused" });
+    expect(await db.companyModels.adopt(designer.id, model, team, 10)).toBe(true);
+    expect((await db.accessTo(guest.id, model))?.access).toBe("edit");
+    expect((await db.accessTo(owner.id, model))?.access).toBe("owner");
+    expect(await run(save, member)).toMatchObject({ status: "refused" });
+    expect(await run({ ...save, organization: "" })).toMatchObject({ status: "refused" });
+    expect(await run({ ...save, organization: randomUUID() })).toMatchObject({ status: "refused" });
+    expect(await run({})).toMatchObject({ showcase: { requiredCompany: team, organizations: [{ id: team }], releases: [] } });
+    const page = await fetch(base + "/models/" + model + "/releases", { headers: { cookie: guest.cookie } });
+    expect(page.status).toBe(200);
+    expect(await page.text()).not.toContain("No company");
+    const preview = await run(save);
+    expect(preview).toMatchObject({ status: "previewed", showcase: { company: "Studio" } });
+    const saved = await apply(preview);
+    expect(saved).toMatchObject({ status: "saved", showcase: { link: null } });
+    const { id } = saved.showcase as { id: string };
+    const target = { id, link: "", coverVersion: "original" };
+    const png = encodePng(Buffer.alloc(48 * 27 * 3, 128), 48, 27);
+    const values: Record<string, string> = { ...target };
+    Buffer.from(png).toString("base64").match(/.{1,400}/g)!.forEach((part, i) => { values["part" + i] = part; });
+    const staged = await call(client, "bim_run_script", {
+      model_id: model, script: { key: "host.cover-upload", version: "1" }, values,
+    });
+    expect(staged).toMatchObject({ status: "staged" });
+    const cover = await run({ ...target, step: "cover", source: "upload", file: staged.file });
+    const covered = await apply(cover);
+    expect(covered).toMatchObject({ status: "saved", showcase: { customCover: true } });
+    const publish = { step: "publish", id: (covered.showcase as { id: string }).id, listed: true, consent: true };
+    expect(publish.id).not.toBe(id);
+    expect(await run({ ...publish, id })).toMatchObject({ status: "refused" });
+    expect(await run(publish, member)).toMatchObject({ status: "refused" });
+    const published = await apply(await run(publish));
+    expect(published).toMatchObject({ status: "saved", showcase: { listed: true, portfolio: false } });
+    const feed = () => fetch(base + "/api/showcases").then(r => r.text());
+    expect(await feed()).toContain("Company study");
+    const sql = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
+    try {
+      sql.prepare("DELETE FROM organization_co_owners WHERE team_id=? AND user_id=?").run(team, guest.id);
+    } finally { sql.close(); }
+    expect((await db.accessTo(guest.id, model))?.access).toBe("edit");
+    expect(await feed()).not.toContain("Company study");
+    expect(await run(publish)).toMatchObject({ status: "refused" });
+  } finally { await Promise.all([client.close(), member.close()]); }
+}, 120_000);
+
+test("company releases preserve delegated covers and clean up every publisher on model deletion", async () => {
+  const { db, designer, guest, owner, team, model } = await legacyStudio();
+  expect(await db.companyModels.adopt(designer.id, model, team, 10)).toBe(true);
+  const route = "/models/" + model + "/releases";
+  const share = "/models/" + model + "/share";
+  const page = (cookie: string, path = route) => fetch(base + path, { headers: { cookie } }).then(r => r.text());
+  expect(await page(guest.cookie, share)).toContain("Manage releases");
+  expect(await page(designer.cookie, share)).not.toContain("Manage releases");
+  if (!app) throw new Error("Missing host");
+  const revision = String((await app.models.head(model)).revision);
+  const save = async (cookie: string, title: string) => {
+    expect((await post(route, { action: "save", revision, title, description: "", organization: team, slug: "", file: "" }, cookie)).status).toBe(303);
+    const id = (await page(cookie)).match(/showcase-preview\/([a-f0-9-]+)/)?.[1];
+    if (!id) throw new Error("Missing private release");
+    return id;
+  };
+  const id = await save(owner.cookie, "Custodian walkthrough");
+  expect((await post(route, { id, action: "publish", consent: "yes", portfolio: "yes" }, owner.cookie)).status).toBe(303);
+  const delegated = await page(guest.cookie);
+  expect(delegated).toContain("Custodian walkthrough");
+  expect(delegated).not.toContain(id);
+  const client = await connect(await signInAssistant(guest.cookie), () => "accept");
+  try {
+    const status = await call(client, "bim_run_script", {
+      model_id: model, script: { source: KIT_EXAMPLE_SOURCES["showcase-release"], reads: {} }, values: {},
+    });
+    expect(status).toMatchObject({ showcase: { requiredCompany: team, releases: [], companyCovers: [{ title: "Custodian walkthrough" }] } });
+    expect(JSON.stringify(status)).not.toContain(id);
+  } finally { await client.close(); }
+  const privateId = await save(guest.cookie, "Co-owner draft");
+  expect(await page(owner.cookie)).not.toContain(privateId);
+  const remove = "/models/" + model + "/delete";
+  const sql = new DatabaseSync(path.join(dataDir, "showcases.sqlite"));
+  try {
+    const rows = () => sql.prepare("SELECT id FROM releases WHERE model=?").all(model);
+    expect((await post(remove, {}, guest.cookie)).status).toBe(403);
+    expect(rows()).toHaveLength(2);
+    expect((await post(remove, {}, owner.cookie)).status).toBe(303);
+    expect(rows()).toHaveLength(0);
+  } finally { sql.close(); }
+}, 120_000);

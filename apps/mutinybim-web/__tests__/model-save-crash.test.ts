@@ -6,6 +6,7 @@ import path from "node:path";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
 import type { Actor, Command } from "@permitzip/bim-kernel";
 import { ModelStore } from "../src/models";
+import { temporaryStore } from "./support/temporary-store";
 
 /**
  * A save is written in slices and from bytes kept from earlier saves. Neither
@@ -43,7 +44,7 @@ async function seed(store: ModelStore, revisions: number) {
 
 /** Every line's revisions and edit keys, as a process starting now reads them. */
 async function reopened() {
-  const host = await new ModelStore(dir).host(modelId);
+  const host = await temporaryStore(dir).host(modelId);
   const lines = new Map<string, { revision: number; keys: string[] }>();
   const snapshot = await host.snapshot();
   const read = async (on: string, history: typeof snapshot.main.history) => {

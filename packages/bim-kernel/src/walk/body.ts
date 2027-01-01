@@ -22,6 +22,9 @@ export interface WalkerBody {
   readonly walkMmPerSec: number;
   readonly sprintMmPerSec: number;
   readonly crouchMmPerSec: number;
+  /** In flight, and in flight with the sprint key held. A view's own walk and sprint are its flight too. */
+  readonly flyMmPerSec: number;
+  readonly flyFastMmPerSec: number;
   readonly ladderMmPerSec: number;
   /** How fast it leaves the floor in a jump. */
   readonly jumpMmPerSec: number;
@@ -29,16 +32,21 @@ export interface WalkerBody {
   readonly abilities: Readonly<Record<WalkerAbility, boolean>>;
 }
 
-/** A standing adult at a game's pace. */
+/** What people move at in a game, and did everywhere before they walked at a person's pace: its jumps, chases and clocks are made for it. */
+export const GAME_PACE = { walkMmPerSec: 3200, sprintMmPerSec: 9600, crouchMmPerSec: 1700 } as const;
+
+/** A standing adult. Walking is a brisk walk and sprinting a fast run, each near the speed the movement drawn for it was recorded at, so neither looks sped up. */
 export const DEFAULT_WALKER_BODY: WalkerBody = {
   eyeHeightMm: 1650,
   crouchEyeHeightMm: 1150,
   radiusMm: 320,
   maxStepMm: 450,
   ledgeMm: 2200,
-  walkMmPerSec: 3200,
-  sprintMmPerSec: 9600,
-  crouchMmPerSec: 1700,
+  walkMmPerSec: 1600,
+  sprintMmPerSec: 5800,
+  crouchMmPerSec: 1000,
+  flyMmPerSec: GAME_PACE.walkMmPerSec,
+  flyFastMmPerSec: GAME_PACE.sprintMmPerSec,
   ladderMmPerSec: 1400,
   jumpMmPerSec: 3600,
   gravityMmPerSec2: 9810,
@@ -71,8 +79,9 @@ export const walkProfileSchema = z.object({
   startBehind: z.boolean().optional(),
   /**
    * Avatars for whoever chose none, by part type id: the model's own, a
-   * built-in one or a figure the host offers. Each person keeps one of them
-   * (`lookFor`). One nobody here has is passed over. Empty: the plain person.
+   * built-in one, a figure the host offers or a low-poly worker. Each person
+   * keeps one of them (`lookFor`). One nobody here has is passed over. Empty:
+   * the low-poly workers.
    * Left out: the host's own.
    */
   wear: z.array(z.string().min(1).max(200)).max(16).readonly().optional(),
@@ -95,19 +104,23 @@ export function lookFor(personId: string, looks: readonly string[]): string | un
   return looks[hash % looks.length];
 }
 
-/** The whole body, with what the view leaves out filled in. */
-export function walkerBody(profile: WalkProfile = {}): WalkerBody {
-  const std = DEFAULT_WALKER_BODY;
+/** The whole body, with what the view leaves out filled in. `playing`: a game is on, which goes at `GAME_PACE` where the view names no speed. */
+export function walkerBody(profile: WalkProfile = {}, playing = false): WalkerBody {
+  const std = playing ? { ...DEFAULT_WALKER_BODY, ...GAME_PACE } : DEFAULT_WALKER_BODY;
   const can = profile.abilities ?? {};
+  const walkMmPerSec = profile.walkMmPerSec ?? std.walkMmPerSec;
   return {
     eyeHeightMm: profile.eyeHeightMm ?? std.eyeHeightMm,
     crouchEyeHeightMm: profile.crouchEyeHeightMm ?? std.crouchEyeHeightMm,
     radiusMm: profile.radiusMm ?? std.radiusMm,
     maxStepMm: profile.maxStepMm ?? std.maxStepMm,
     ledgeMm: profile.ledgeMm ?? std.ledgeMm,
-    walkMmPerSec: profile.walkMmPerSec ?? std.walkMmPerSec,
-    sprintMmPerSec: profile.sprintMmPerSec ?? std.sprintMmPerSec,
+    walkMmPerSec,
+    // A view that only says how fast people walk never has them slow down to sprint.
+    sprintMmPerSec: profile.sprintMmPerSec ?? Math.max(std.sprintMmPerSec, walkMmPerSec),
     crouchMmPerSec: profile.crouchMmPerSec ?? std.crouchMmPerSec,
+    flyMmPerSec: profile.walkMmPerSec ?? std.flyMmPerSec,
+    flyFastMmPerSec: profile.sprintMmPerSec ?? Math.max(std.flyFastMmPerSec, profile.walkMmPerSec ?? 0),
     ladderMmPerSec: profile.ladderMmPerSec ?? std.ladderMmPerSec,
     jumpMmPerSec: profile.jumpMmPerSec ?? std.jumpMmPerSec,
     gravityMmPerSec2: profile.gravityMmPerSec2 ?? std.gravityMmPerSec2,
