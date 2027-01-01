@@ -390,7 +390,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
+    summary: "Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations. List the floor and roof framing sets, wood or steel (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
     topics: ["structural", "wood", "gravity", "load path", "load transfer", "carrying beam", "beam pocket", "timber post", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -426,7 +426,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.lateralSystemOf",
-    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift, opening_strap, diaphragm_opening (the unit shear beside a floor opening) and opening_tie. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.",
+    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; sections (where each diaphragm's shear over its depth is greatest, which a neck, two lines on one gridline or a load from above can put away from the lines); rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift, opening_strap, diaphragm_opening (the unit shear beside a floor opening) and opening_tie. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.",
     topics: ["structural", "lateral", "shear wall schedule", "hold-down schedule", "demand", "capacity", "equilibrium", "torsion", "collector", "chord", "footing reactions", "findings", "stale"],
     signature: "lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo",
     example: kitExampleSource("residential-lateral-system"),
@@ -567,14 +567,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelWall",
-    summary: "Frame a straight wall in cold-formed steel. layout states the stud and track (600S162-54, 600T125-54), spacingMm, bearing (bearing or non_bearing: never assumed), and optionally layoutFrom, slipGapMm (a non-bearing top slip track), header (a C-section, used in pairs), jacks, kings, coating, punchouts, bridging (channel through the punchouts, or strap on both faces, at maxSpacingMm or by rule: height) and openings by id. design states the method, material, axial load on each stud, transverse psf and header plf, each with its source; without it nothing is checked. directStrength: {} in design checks studs, kings, jacks and headers by the Direct Strength Method. seat states the gap between stud and track; bracing states what the bridging and its anchors are good for, and drawn bridging without it braces nothing; members gives one member its own loads; separately names where connections, anchorage, track, uplift and the lateral system are worked out. products (selected: true makes the wall drawn, checked and weighed as that product) and rollFormer record makers' own data, verified or unverified. fasteners states screws and sheets to count. The members come from the wall and its openings on every read. A wall framed in wood is refused, and a wood wall may meet a steel one. Calling it again for a framed wall rewrites that set. Read wall, opening, component and determination. The block struct.cfs_wall_schedule prints the wall's schedule and checks, or with the option part: \"headers\" its assembled headers alone, with how each splits its load and what its web holds by ASD and LRFD.",
+    summary: "Frame a straight wall in cold-formed steel. layout states the stud and track (600S162-54, 600T125-54), spacingMm, bearing (bearing or non_bearing: never assumed), and optionally layoutFrom, slipGapMm (a non-bearing top slip track), header (a C-section, used in pairs), jacks, kings, coating, punchouts, bridging (channel through the punchouts, or strap on both faces, at maxSpacingMm or by rule: height) and openings by id. design states the method, material, axial load on each stud, transverse psf and header plf, each with its source; without it nothing is checked. takedown takes the vertical loads from a gravity path instead, story over story, by the combinations of the ASCE 7 edition named: the wall's own weight (ownWeight, a psf that isn't tied to the sizes chosen) is counted once, floor and roof dead loads are taken to have their framing's weight in them already, and against uplift only the share stated in leastDead counts. directStrength: {} in design checks studs, kings, jacks and headers by the Direct Strength Method. seat states the gap between stud and track; bracing states what the bridging and its anchors are good for, and drawn bridging without it braces nothing; members gives one member its own loads; separately names where connections, anchorage, track, uplift and the lateral system are worked out. products (selected: true makes the wall drawn, checked and weighed as that product) and rollFormer record makers' own data, verified or unverified. fasteners states screws and sheets to count. The members come from the wall and its openings on every read. A wall framed in wood is refused, and a wood wall may meet a steel one. Calling it again for a framed wall rewrites that set. Read wall, opening, component and determination. The block struct.cfs_wall_schedule prints the wall's schedule and checks, or with the option part: \"headers\" its assembled headers alone, with how each splits its load and what its web holds by ASD and LRFD.",
     topics: ["direct strength method", "DSM", "structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelWall(ctx: ScriptContext, spec: SteelWallSpec): string",
     example: kitExampleSource("steel-stud-framing"),
   },
   {
     name: "structural.steelWallOf",
-    summary: "Read a steel wall as the model is now. complete says the framing could be laid out; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open. Also: members with stable ids and the check that speaks for each, cut list, takeoff with weight, screws, each member check (common, end, corner and tee studs, headers, jacks, kings, cripples, bridging) with its unbraced length, demand, available strength, ratio and clause under confirmed AISI S100-16 and S240 (2015 or 2020) Codes of Record, the acceptance and its reason, clear punchout heights for services, what the recorded roll former can make, and findings.",
+    summary: "Read a steel wall as the model is now. complete says the framing could be laid out; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open. fromPath gives what a gravity path brings each member and where from. Also: members with stable ids and the check that speaks for each, cut list, takeoff with weight, screws, each member check (common, end, corner and tee studs, headers, jacks, kings, cripples, bridging) with its unbraced length, demand, available strength, ratio and clause under confirmed AISI S100-16 and S240 (2015 or 2020) Codes of Record, the acceptance and its reason, clear punchout heights for services, what the recorded roll former can make, and findings.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelWallOf(ctx: ScriptContext, id: string): SteelWallInfo",
     example: kitExampleSource("steel-stud-framing"),
@@ -588,7 +588,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.acceptSteelWall",
-    summary: "Record that a steel wall's sizes are accepted for its loads, products and geometry as they are now. A later change to any of them makes the acceptance stale (finding choice-stale). An acceptance from before 2026-12-30 is stale too where a cripple stands within 1.5 webs of a jack, since that header's strength was corrected (finding choice-corrected): check the headers and accept the wall again. Refused while the framing is incomplete, a member is over or not fully checked, or connections, anchorage, track, uplift or the lateral system have no stated answer in design.separately. despite gives the engineer's reason to accept it anyway: the reason is kept and printed with what was open.",
+    summary: "Record that a steel wall's sizes are accepted for its loads, products and geometry as they are now. A later change to any of them makes the acceptance stale (finding choice-stale). An older acceptance is stale too where a check was corrected since (finding choice-corrected, which names the openings): before 2026-12-30, where a cripple stands within 1.5 webs of a jack; before 2026-12-31, where a jack with a load stated by hand presses on systems.anchors.bearingLb harder than the wall's studs do, or a stud with loads of its own (design.members) changes what is checked there. Check those and accept the wall again. Refused while the framing is incomplete, a member is over or not fully checked, or connections, anchorage, track, uplift or the lateral system have no stated answer in design.separately. despite gives the engineer's reason to accept it anyway: the reason is kept and printed with what was open.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "acceptSteelWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void",
     example: kitExampleSource("steel-stud-framing"),
@@ -746,6 +746,41 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "schedule", "sheet"],
     signature: "keepSteelFramingSearch(ctx: ScriptContext, idOrHost: string, search: SteelFramingSearch | null): void",
     example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.steelSetsOnPath",
+    summary: "The steel framing one gravity path passes, from the top down: each set, the wall, floor or roof it frames, the sets over it that it takes load from, and whether its loads come from the path (linked). A wall that isn't linked has its loads stated by hand, and nothing over it reaches it: design.takedown in structural.steelWall links it.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud"],
+    signature: "steelSetsOnPath(ctx: ScriptContext, path: string): readonly SteelSetOnPath[]",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.optimizeSteelBuilding",
+    summary: "Find the lightest steel framing of several sets chosen together along one gravity path: a roof, floors and the walls stacked under them. search.sets gives each set the same choices structural.optimizeSteelFraming takes, by the set's id. Every wall is checked in full under what is chosen over it, with the loads of the stories above, and every steel set that carries a searched one is weighed and checked too. groups names walls that have to take the same stud (same: [\"stud\"], or other choices such as track, spacing and header): it reports what each shared size weighs, which wall stops one, and what agreeing adds. most limits the sets checked and combinations looked at, and searched says whether every lighter one was ruled out. reactions gives what reaches footings, wood, concrete and structural steel, by load case, and what is left to check there. open and notWorkedOut say what the comparison leaves out: lateral distribution, foundations, and loads that reach nothing. Nothing passes on missing evidence, and nothing in the model changes.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "roof reaction", "floor reaction", "evidence"],
+    signature: "optimizeSteelBuilding(ctx: ScriptContext, path: string, search?: SteelBuildingSearch): SteelBuildingComparison",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.previewSteelBuilding",
+    summary: "What putting one configuration from structural.optimizeSteelBuilding on would change: settings and members of each set, the load on each wall's worst stud before and after, what reaches the supports, weight, and what is left to settle, with the acceptances and the path review it puts out of date. Nothing changes.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "preview", "compare"],
+    signature: "previewSteelBuilding(ctx: ScriptContext, path: string, id: string, search?: SteelBuildingSearch): SteelBuildingPreview",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.applySteelBuilding",
+    summary: "Put one configuration on every set it changes, in one edit, by the id and basis structural.optimizeSteelBuilding gave. Refused unless every set in it passes, and when the path, any set on it, a load, the geometry or the search has changed since. It accepts nothing, and acceptances already recorded go stale. keep stores the choices on the path with what each set had first, for the schedule struct.cfs_building. Returns the sets changed.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "apply", "stale"],
+    signature: "applySteelBuilding(ctx: ScriptContext, path: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelBuildingSearch; readonly keep?: boolean }): readonly string[]",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.keepSteelBuildingSearch",
+    summary: "Keep the choices compared on the gravity path, or null to drop them. The schedule struct.cfs_building then compares them again from the model each time it prints, and structural.optimizeSteelBuilding uses them when given none. It changes no framing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "schedule", "sheet"],
+    signature: "keepSteelBuildingSearch(ctx: ScriptContext, path: string, search: SteelBuildingSearch | null): void",
+    example: kitExampleSource("steel-building-options"),
   },
   {
     name: "structural.steelStrapWall",
@@ -1043,14 +1078,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.woodPiecesOf",
-    summary: "Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.",
+    summary: "Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.",
     topics: ["structural", "wood", "fabrication", "shop drawing", "piece mark", "cut list", "cut angle", "bevel", "birdsmouth", "plumb cut", "cheek cut", "seat cut", "hip", "valley", "jack rafter", "rafter", "schedule", "revision", "residential"],
     signature: "woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo",
     example: kitExampleSource("wood-pieces"),
   },
   {
     name: "structural.issueWoodPieces",
-    summary: "Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count. Later changes to the framing then show as new marks, other counts and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.",
+    summary: "Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count. Later changes to the framing or a service then show as new marks, other counts, changed holes and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.",
     topics: ["structural", "wood", "fabrication", "shop drawing", "piece mark", "cut list", "cut angle", "bevel", "birdsmouth", "plumb cut", "cheek cut", "seat cut", "hip", "valley", "jack rafter", "rafter", "schedule", "revision", "residential"],
     signature: "issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void",
     example: kitExampleSource("wood-pieces"),
@@ -1668,9 +1703,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling has priority by default. For staged runs set the unit parameter `dehumidification_priority` to `humidity` to hold minimum outdoor air during eligible drying calls, or `economizer` for the default. Read `summary.stagedUnits.units[].dehumidificationPriority` for units with both subcooling and free cooling. A humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
     topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "occupied hours", "operating schedule", "hours above humidity setpoint", "runEnergyPlus"],
-    searchPhrases: ["does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
+    searchPhrases: ["dehumidification_priority", "humidity priority", "economizer priority", "drying before free cooling", "does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
     example: kitExampleSource("staged-unit-run"),
   },
@@ -3269,7 +3304,7 @@ export interface UnitAirStatesSummary {
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
-  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number;
+  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number; readonly lowFanOutdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
   readonly economizer?: boolean; readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number;
 }
@@ -3431,7 +3466,15 @@ export interface PlanVisibilityReport {
   readonly findings: readonly PlanVisibilityFinding[];
 }
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "schedule_overflow" | "note_overhang" | "faces_unordered";
+/** which: the code counting from the run's start. nudged: the nearest clear spot that fits the view. outside_crop: it or its whole run is outside the crop, so it doesn't print. not_printed: the view prints no such label. */
+export interface MovedRunLabel {
+  readonly runId: string;
+  readonly label: "code" | "size";
+  readonly which?: number;
+  readonly result: "placed" | "nudged" | "outside_crop" | "not_printed";
+}
+
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "schedule_overflow" | "note_overhang" | "faces_unordered" | "moved_label_off_view";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
@@ -5754,8 +5797,11 @@ export interface WoodPieceInfo {
   readonly seats: readonly { readonly on: string; readonly alongIn: number; readonly seatIn: number; readonly heelIn: number; readonly leftPlumbIn: number; readonly leftSquareIn: number }[];
   readonly backing: { readonly deg: readonly number[]; readonly dropIn: number } | null;
   readonly wood: string | null; readonly hardware: readonly string[]; readonly joints: readonly string[];
-  readonly services: readonly { readonly member: string; readonly service: string; readonly class: string }[];
-  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count"; readonly drawn: boolean;
+  /** Holes and notches for services, to the middle of each: along the member from the end that fromEnd names, before a slanted cut, and across its depth from the edge that fromEdge names (bottom, low, or a side of the plan). */
+  readonly services: readonly { readonly set: string; readonly member: string; readonly service: string; readonly class: string; readonly hole: { readonly shape: "hole" | "notch" | "cut_through"; readonly fromEnd: string; readonly alongIn: number; readonly fromEdge: string; readonly upIn: number; readonly lengthIn: number; readonly heightIn: number; readonly diameterIn: number | null } | null }[];
+  /** They aren't the ones issued. */
+  readonly holesChanged: boolean;
+  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count" | "changed_holes"; readonly drawn: boolean;
   readonly members: readonly { readonly set: string; readonly key: string }[];
   readonly open: readonly string[];
 }
@@ -5843,7 +5889,7 @@ export interface RoofMemberDesignInfo {
 }
 export interface StatedLoad { readonly psf: number; readonly source: string }
 export type TransferCase = "dead" | "floor_live" | "roof_live" | "snow" | "wind_down" | "wind_up";
-export interface AddedLoadSpec { readonly id: string; readonly on: string; readonly case: TransferCase; readonly plf?: number; readonly lb?: number; readonly from?: Measure; readonly to?: Measure; readonly at?: Measure; readonly point?: { readonly x: Measure; readonly y: Measure }; readonly source: string }
+export interface AddedLoadSpec { readonly id: string; readonly on: string; readonly case: TransferCase; readonly plf?: number; readonly lb?: number; readonly from?: Measure; readonly to?: Measure; readonly at?: Measure; readonly point?: { readonly x: Measure; readonly y: Measure }; /** On a dead plf along a cold-formed steel wall that states its own weight: this is something else, such as brick. Without it, the weight may be in twice, which is an error finding. */ readonly notOwnWeight?: true; readonly source: string }
 export interface GravityTransferSpec {
   readonly framing: readonly string[];
   readonly floorLoads?: { readonly dead?: StatedLoad; readonly live?: StatedLoad };
@@ -5974,6 +6020,8 @@ export interface LateralSystemInfo {
   readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly vertical: LateralVertical; readonly to: string }[];
   readonly collectors: readonly { readonly line: string; readonly case: string; readonly force: Measure | null }[];
   readonly diaphragms: readonly { readonly id: string; readonly case: string; readonly chord: Measure; readonly at: Measure; readonly span: string }[];
+  /** Where each diaphragm's shear over its depth is greatest, away from openings: at is y for load in x, x for load in y. */
+  readonly sections: readonly { readonly id: string; readonly case: string; readonly direction: "x" | "y"; readonly unitShear: Measure; readonly depth: Measure; readonly at: Measure }[];
   readonly torsion: readonly { readonly diaphragm: string; readonly case: string; readonly rigidityX: Measure | null; readonly rigidityY: Measure | null }[];
   readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly vertical: LateralVertical; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
   readonly equilibrium: readonly { readonly case: string; readonly applied: Measure; readonly atFoundations: Measure; readonly unresolved: Measure; readonly residual: Measure; readonly across: Measure; readonly vertical: { readonly dead: Measure; readonly atFoundations: LateralBothWays; readonly unresolved: LateralBothWays; readonly residual: LateralBothWays } }[];
@@ -6578,6 +6626,8 @@ export interface SteelWallSpec {
     readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string; readonly fyKsi: number; readonly fuKsi: number; readonly trackFuKsi: number; readonly materialSource: string;
     readonly directStrength?: SteelDirectStrength;
     readonly studAxialLb: number; readonly transversePsf: number; readonly servicePsf?: number; readonly spanOver?: number;
+    /** Take the vertical load on each stud, jack and header from a gravity path (structural.gravityTransfer) in place of typing it: studAxialLb is 0, and headerPlf is left out. */
+    readonly takedown?: { readonly path: string; readonly asce7: "2016" | "2022"; readonly ownWeight?: { readonly psf: number; readonly source: string }; /** The share (0 to 1) of the dead load over the wall that is surely there, and why. Without it none counts against uplift, and a lifted wall stays open. */ readonly leastDead?: { readonly fraction: number; readonly source: string }; /** What passes a stud's load through the floor from the wall over it. */ readonly throughFloor?: { readonly availableLb: number; readonly upliftLb?: number; readonly source: string } };
     /** By opening id, or "*" for every opening. */
     readonly headerPlf?: Readonly<Record<string, number>>; readonly headerServicePlf?: Readonly<Record<string, number>>;
     /** Yield of the track, for a slip track. */
@@ -6666,6 +6716,15 @@ export interface SteelSectionResult {
 }
 export type SteelSeparateItem = "connections" | "anchorage" | "top_track" | "opening_track" | "header_ends" | "uplift" | "lateral";
 export interface SteelCheck { readonly key: string; readonly label: string; readonly status: "ok" | "over" | "not_checked" | "unsupported"; readonly demand: number | null; readonly capacity: number | null; readonly unit: "lbf" | "lbf.ft" | "lbf/in" | "in" | "psf" | "Hz" | "1"; readonly ratio: number | null; readonly clause: string; readonly how: string; /** What to compare before relying on the number. It changes no strength, ratio or status. */ readonly caution?: string }
+export interface SteelDemandFromPath {
+  readonly path: string; readonly said: string;
+  /** By member key: the most down and up on it in pounds, and the combination that gives each. */ readonly members: Readonly<Record<string, { readonly downLb: number; readonly by: string; readonly upLb: number; readonly upBy: string }>>;
+  /** By opening id: the even load that does at least what the real ones do. */ readonly headers: Readonly<Record<string, { readonly plf: number; readonly by: string; readonly servicePlf: number; readonly pointLb: number; readonly directIn: number | null; readonly upPlf: number; readonly points: number }>>;
+  readonly track: { readonly heldIn: readonly number[]; readonly points: readonly { readonly atIn: number; readonly lb: number }[]; readonly pastEnd: number };
+  /** Where it comes from, by load case in pounds. */ readonly sources: readonly { readonly from: string; readonly kind: "framing" | "wall_above" | "own_weight" | "live_on_some_spans"; readonly count: number; readonly lb: SteelCaseLb }[];
+  readonly total: SteelCaseLb; readonly windUpStated: boolean; readonly throughFloor: { readonly downLb: number; readonly upLb: number; readonly walls: readonly string[] } | null;
+  /** What the wall stands on. */ readonly below: readonly string[]; readonly open: readonly string[];
+}
 export interface SteelWallInfo {
   readonly id: string; readonly wallId: string | null;
   /** The recorded editions it was worked out under. Null where none is usable, and for s400 where no panel is seismic. */
@@ -6676,6 +6735,7 @@ export interface SteelWallInfo {
   readonly panels: readonly { readonly name: string; readonly kind: "strap" | "sheathed"; readonly type: "I" | "II"; readonly fromMm: number; readonly toMm: number; readonly status: "ok" | "over" | "not_checked"; /** What it was checked for, a stated B2 included. */ readonly shearLb: number; readonly holdDownLb: number | null; readonly made: string; readonly faces: 1 | 2 }[];
   /** What an acceptance now would leave open. */
   readonly unresolved: readonly string[];
+  /** With design.takedown: what the gravity path brings, and where from. */ readonly fromPath: SteelDemandFromPath | null;
   readonly acceptance: { readonly state: "current" | "stale"; readonly despite: string | null } | null;
   readonly separate: readonly { readonly item: SteelSeparateItem; readonly label: string; /** worked_out: every check it needs was made from the wall. stated: the engineer names where it is settled. */ readonly status: "worked_out" | "stated" | "open"; readonly why: string; readonly members: readonly string[] }[];
   readonly screws: readonly { readonly use: string; readonly screw: string; readonly source: string; readonly net: number; readonly order: number }[];
@@ -6952,6 +7012,38 @@ export interface SteelFramingPreview {
   /** After less before. */ readonly weightLb: number | null;
   readonly reactions: readonly { readonly at: string; readonly beforeLb: number; readonly afterLb: number; readonly upliftBeforeLb: number; readonly upliftAfterLb: number }[];
   /** Left to settle once it is on. */ readonly outstanding: readonly string[];
+}
+/** Each set's own search, by its id, and which walls have to agree. */
+export interface SteelBuildingSearch {
+  readonly sets: Readonly<Record<string, SteelFramingSearch>>;
+  /** same is ["stud"] unless given: other choices by name, such as "track", "spacingMm" or "header". */ readonly groups?: readonly { readonly name: string; readonly sets: readonly string[]; readonly same?: readonly string[] }[];
+  /** 600 sets checked and 20,000 combinations unless given. */ readonly most?: { readonly checked?: number; readonly combinations?: number };
+}
+export interface SteelSetOnPath { readonly set: string; readonly kind: "wall" | "floor" | "roof"; readonly host: string; readonly linked: boolean; readonly over: readonly string[] }
+/** Pounds by load case. Wu lifts, and is negative. */
+export type SteelCaseLb = Readonly<Partial<Record<"D" | "L" | "Lr" | "S" | "W" | "Wu", number>>>;
+export interface SteelBuildingChoice {
+  readonly set: string; readonly kind: "wall" | "floor" | "roof"; readonly host: string; /** False for a set that stays as it is and is checked under the rest. */ readonly searched: boolean; readonly label: string;
+  readonly change: Readonly<Record<string, SteelSectionChoice | number | boolean>>; readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly members: number;
+  readonly governs: { readonly target: string; readonly check: string; readonly clause: string; readonly ratio: number } | null; readonly sections: readonly string[];
+  readonly studs: { readonly section: string; readonly common: number; readonly kings: number; readonly jacks: number; readonly ends: number; readonly others: readonly string[] } | null; readonly carried: readonly string[];
+}
+export interface SteelBuildingConfiguration { readonly id: string; readonly name: string; readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly weightLb: number | null; readonly sets: readonly SteelBuildingChoice[]; readonly why: string; readonly studSizes: number }
+export interface SteelBuildingReaction { readonly id: string; readonly label: string; readonly kind: "foundation" | "handoff" | "wall" | "post" | "member"; readonly beforeLb: SteelCaseLb; readonly afterLb: SteelCaseLb; /** What is left to check there. */ readonly outstanding: string }
+export interface SteelBuildingComparison {
+  readonly path: string; /** Hand it to applySteelBuilding. */ readonly basis: string; /** Sets from the top down. */ readonly order: readonly string[];
+  readonly current: SteelBuildingConfiguration; readonly recommended: string | null; readonly outcome: "change" | "keep" | "none"; readonly why: string; readonly configurations: readonly SteelBuildingConfiguration[];
+  readonly groups: readonly { readonly name: string; readonly sets: readonly string[]; readonly same: readonly string[]; readonly options: readonly { readonly value: string; readonly weightLb: number | null; readonly configuration: string | null; readonly why: string }[] }[];
+  /** What agreeing adds over the lightest without it. */ readonly groupsAddLb: number | null;
+  readonly reactions: readonly SteelBuildingReaction[];
+  readonly searched: { readonly possible: number; readonly generated: number; readonly same: number; readonly evaluated: number; readonly feasible: number; readonly failed: number; readonly incomplete: number; readonly unsupported: number; readonly unchecked: number; readonly looked: number; readonly exhaustive: boolean; readonly said: string };
+  /** Loads that reach nothing, and errors on the path. */ readonly open: readonly string[]; readonly notWorkedOut: readonly string[];
+}
+export interface SteelBuildingPreview {
+  readonly path: string; readonly id: string; readonly basis: string; readonly before: SteelBuildingConfiguration; readonly after: SteelBuildingConfiguration; /** After less before. */ readonly weightLb: number | null;
+  readonly sets: readonly (Pick<SteelFramingPreview, "settings" | "members"> & { readonly set: string; readonly host: string; readonly weightLb: number | null })[];
+  readonly walls: readonly { readonly set: string; readonly host: string; readonly studBeforeLb: number; readonly studAfterLb: number; readonly liftBeforeLb: number; readonly liftAfterLb: number; readonly byBefore: string; readonly byAfter: string }[];
+  readonly reactions: readonly SteelBuildingReaction[]; readonly outstanding: readonly string[];
 }
 export interface SteelStrapWallInput {
   /** The edition of S240 and S400. 2015 where left out. */ readonly edition?: "2015" | "2020"; /** 2020 only, and has to be said there. */ readonly finish?: SteelFinish;
@@ -7588,7 +7680,15 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
-/** Values for host.model-access. On create, supply both organization and grant or neither.
+/** Values for host.model-access. Use status on "new" for memberships and the first 100 companyModels.
+ * When creating without ownership or sharing options, the host uses your sole company, asks for
+ * a choice among several, or uses personal ownership with no memberships. For company ownership
+ * choose an organization (optional with one membership). Company members have edit access.
+ * A personal model can have both organization and grant to share it, or neither for private access.
+ * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
+ * Only the owning organization’s owner and admins can manage a company model.
+ * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
+ * offerCompany changes which company can receive a grant. Only companyShare changes its access.
  * Read forkStatus on source Main. Use its grantId and revision to request a fork.
  * On "new" use forkRequests for your incoming and outgoing requests. Check forkStatus on the source Main.
  * Use forkRequest.requestId and forkRequest.revision to cancel, approve or decline a pending request.
@@ -7610,7 +7710,12 @@ export type ModelAccessRequest =
   | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
   | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
-  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "companyStatus" }
+  | { action: "adoptCompany"; organization: string }
+  | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
+  | { action: "offerCompany"; organization: string; grantId: string; active: boolean }
+  | { action: "companyShare"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
 export interface ModelAccessCall {
   readonly model_id: string;
@@ -13832,6 +13937,8 @@ export interface VerificationCoverageReport {
   readonly by_rule: Readonly<Record<string, VerificationRuleCoverageCounts>>;
   readonly items: readonly VerificationCoverageItem[];
   readonly disabled_rules?: readonly string[];
+  /** Rules named in onlyRules that have no coverage, so nothing here verifies them: how many, and the first ten ids. */
+  readonly uncovered_rules?: { readonly count: number; readonly rules: readonly string[] };
   readonly partial?: boolean;
   readonly note?: string;
 }
@@ -32110,6 +32217,8 @@ export interface CompiledStagedUnit {
   readonly scheduled: boolean;
   readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
+  /** Which call wins when the unit can both economize and subcool. Absent if those calls cannot compete. */
+  readonly dehumidificationPriority?: "humidity" | "economizer";
   readonly outdoorAirNeedM3PerS: number | null;
   /** Optional settings nobody states, and what the run did instead. */
   readonly gaps: readonly string[];
@@ -33469,7 +33578,10 @@ export interface MeasuredEnergyMeterBreakdown {
   readonly systemLinkStatus: "linked" | "shared" | "unlinked";
   readonly systems: readonly MeasuredEnergySystemRef[];
   readonly measuredKwh: number;
+  /** Total of the adjusted months. Null unless every month with a reading was adjusted, so it always covers the same months as \`measuredKwh\`. */
   readonly normalizedMeasuredKwh?: number | null;
+  /** How many of \`monthsWithReadings\` were adjusted for weather. Present whenever \`normalizedMeasuredKwh\` is. */
+  readonly monthsNormalized?: number;
   readonly monthsWithReadings: number;
   readonly missingMonths: readonly string[];
   readonly monthly: readonly MeasuredEnergyMeterMonthBreakdown[];
@@ -33487,7 +33599,10 @@ export interface MeasuredEnergySystemBreakdown {
   readonly fuel: MeasuredEnergyFuel;
   readonly meters: readonly string[];
   readonly measuredKwh: number;
+  /** Total of the adjusted months. Null unless every month with a reading was adjusted, so it always covers the same months as \`measuredKwh\`. */
   readonly normalizedMeasuredKwh?: number | null;
+  /** How many of \`monthsWithReadings\` were adjusted for weather. Present whenever \`normalizedMeasuredKwh\` is. */
+  readonly monthsNormalized?: number;
   readonly monthsWithReadings: number;
   readonly missingMonths: readonly string[];
   readonly monthly: readonly MeasuredEnergySystemMonthBreakdown[];

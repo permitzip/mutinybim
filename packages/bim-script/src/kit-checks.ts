@@ -1580,16 +1580,16 @@ export function evaluateVerificationCoverage(
     const partial = !!options.partialModel || (!!slice && (!slice.complete || slice.areaOnly === true));
     const before = scope === "touched" && input ? ("format" in input ? sliceAsModel(input) : input) : undefined;
     if (scope === "touched" && (!ids || ids.length === 0)) {
-      const engine = new LintEngine();
+      const engine = new LintEngine(allRules);
       engine.build(model);
-      return engine.coverage({ config, ids: ["__none__"], partial, ...(onlyRules ? { onlyRules } : {}) });
+      return engine.coverage({ config, ids: ["__none__"], partial, ...(onlyRules ? { onlyRules, namedRules: options.onlyRules ?? [] } : {}) });
     }
-    const engine = new LintEngine();
+    const engine = new LintEngine(allRules);
     engine.build(model);
     return engine.coverage({
       config,
       partial,
-      ...(onlyRules ? { onlyRules } : {}),
+      ...(onlyRules ? { onlyRules, namedRules: options.onlyRules ?? [] } : {}),
       ...(ids && ids.length > 0 ? { ids } : {}),
       ...(options.level ? { level: clashLevelName(model, options.level) } : {}),
       ...(before ? { previous: before } : {}),

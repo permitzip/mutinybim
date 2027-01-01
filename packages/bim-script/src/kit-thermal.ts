@@ -373,7 +373,8 @@ export interface CompileEpJsonSpec {
    * Units to run the way their controls do, by mark or id, with `hvacMode: "auto"`: whole compressor stages in one-minute
    * steps, at each stage's airflow, from `unitOperatingModel` and the published tables. A unit with a control setting
    * missing is refused, and the message names it. A stage airflow up to 3% outside its table is held at the table's edge and
-   * said so; farther out is refused. Design-day runs only.
+   * said so; farther out is refused. Design-day runs only. The unit parameter `dehumidification_priority` selects
+   * `economizer` (default) or `humidity` (keep outdoor air at its minimum during an eligible drying call).
    */
   readonly stagedUnits?: StagedUnitRunOptions;
   /**
@@ -600,7 +601,7 @@ export interface RunEnergyPlusSpec {
   readonly ventilation?: VentilationRunOptions;
   /**
    * Units to run the way their controls do, by mark or id, with `hvacMode: "auto"`: whole compressor stages, minimum run and
-   * off times, free cooling first, and subcooling or hot gas reheat called by the room's humidity. `summary.stagedUnits` has
+   * off times, free cooling first by default (`dehumidification_priority: "humidity"` for drying first), and subcooling or hot gas reheat called by the room's humidity. `summary.stagedUnits` has
    * the hours in each mode, starts per hour, room temperatures and humidity, unmet hours, outdoor air against the need, and
    * the hours a table was held at its edge. A room's values are over the whole day; its `occupied` has the same over the
    * hours the unit's own operating schedule runs it. With `writeback`, `stagedRunResult` reads them from the model. Design-day runs only.

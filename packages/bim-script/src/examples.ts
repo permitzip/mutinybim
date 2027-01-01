@@ -1093,6 +1093,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["overflow nozzle", "downspout nozzle", "nozzle size", "5 in. leader", "instance size", "connection size", "nozzle projection", "roof drainage", "storm"],
   },
   {
+    name: "pipe-label-off-line",
+    title: "Move pipe codes off their pipes on a crowded plan",
+    builds: "Three water pipes 4 in. apart, one of them too short to print a code in its line. On one plan the codes move above and below the pipes, and the short pipe gets one beside it. A second plan of the same pipes keeps the usual codes. The report says whether each moved label prints.",
+    topics: ["move pipe label", "label off the pipe", "label beside pipe", "pipe label overlap", "crowded pipes", "parallel pipes", "short pipe label", "label disappears", "label missing", "line code", "crop", "per view"],
+  },
+  {
     name: "roof-drain-and-scupper",
     title: "A roof drain's storm outlet, an overflow scupper and a downspout nozzle",
     builds: "A roof drain type with no pipe port gets a 4 in. storm outlet and a leader from it. A scupper through the parapet drains overflow into an outside leader, and a nozzle ends an indoor overflow leader at the wall. The wall is cut for both. Sizes, overflow height and flashing aren't checked.",
@@ -1999,8 +2005,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model", "request fork permission", "approve fork request", "fork request inbox"],
+    builds: "Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "company ownership", "move model to company", "personal model", "partner access", "offer company", "withdraw company offer", "direct share", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -3206,6 +3212,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Lighter cold-formed steel framing, compared",
     builds: "A wall with a door, a floor with a hole and a gable roof in cold-formed steel, each compared among listed sections, spacings and ridge sizes by the weight of all its steel and checked to AISI S100-16 from stated SAMPLE loads. The lightest that passes is previewed and put on the wall and the roof, the floor keeps what it has, and the wall compared with nothing carried over stays incomplete.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "optimize", "lightest", "weight", "alternatives", "spacing", "stud", "joist", "rafter", "ridge", "preview", "apply"],
+  },
+  {
+    name: "steel-building-options",
+    title: "A steel building's framing, chosen together",
+    builds: "A small two-story building in cold-formed steel: a tied gable, a joist floor, four bearing walls and two footings. structural.gravityTransfer carries SAMPLE loads down to each stud, jack and header, and structural.optimizeSteelBuilding compares listed sizes and spacings for all of it by total steel weight, each wall checked to AISI S100-16 under what is chosen over it and held to one stud in each story. The lightest that passes is previewed, then put on every set in one edit. Each set's own lightest, chosen apart, fails.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "gravity load path", "load takedown", "multi-story", "bearing wall", "optimize", "lightest", "weight", "same stud size", "preview", "apply"],
   },
   {
     name: "steel-floor-framing",
@@ -4931,7 +4943,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
-    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first by default (drying_first gives humidity priority) below outdoor dry bulb and enthalpy limits, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
     topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "enthalpy limit", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "occupied hours", "operating schedule", "night off", "M-616", "M-319"],
   },
   {

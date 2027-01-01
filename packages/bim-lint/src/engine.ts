@@ -741,9 +741,10 @@ export class LintEngine {
     return this.inModelPacks(() => {
       const config = effectiveLintConfig(model, opts.config);
       const only = opts.onlyRules ? new Set(opts.onlyRules) : null;
+      const named = new Set(opts.namedRules ?? opts.onlyRules);
       if (only) {
         const known = new Set(this.rules.map((r) => r.id));
-        const unknown = [...only].filter((id) => !known.has(id)).sort();
+        const unknown = [...new Set([...only, ...named])].filter((id) => !known.has(id)).sort();
         if (unknown.length > 0) throw new Error(`No lint rule is named ${unknown.map((id) => `"${id}"`).join(", ")}. Check the rule id.`);
       }
       const disabledSet = new Set(config.disabled_rules);
@@ -761,9 +762,11 @@ export class LintEngine {
       };
       const items: VerificationCoverageItem[] = [];
       const disabledRules: string[] = [];
+      const covered = new Set<string>();
       for (const rule of this.rules) {
         if (!rule.coverage) continue;
         if (only ? !only.has(rule.id) : !ruleInRuleset(rule, config.ruleset)) continue;
+        covered.add(rule.id);
         const override = config.rule_overrides?.[rule.id];
         const disabled = override?.enabled === false || (override?.enabled !== true && (disabledSet.has(rule.id) || (Boolean(rule.offByDefault) && !only?.has(rule.id))));
         if (disabled) disabledRules.push(rule.id);
@@ -789,7 +792,10 @@ export class LintEngine {
           }
         }
       }
-      return summarizeVerificationCoverage(items, disabledRules, !!opts.partial);
+      return summarizeVerificationCoverage(items, disabledRules, !!opts.partial, {
+        named: [...named].filter((id) => !covered.has(id)),
+        filtered: [...(only ?? [])].filter((id) => !covered.has(id) && !named.has(id)).length,
+      });
     });
   }
 
