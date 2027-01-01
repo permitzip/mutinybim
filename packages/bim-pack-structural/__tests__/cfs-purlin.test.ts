@@ -220,6 +220,7 @@ describe("several spans", () => {
     expect(refused({ joints: "through", spansFt: Array.from({ length: 9 }, () => 20) })).toMatch(/9 spans/);
     const r = solve({ joints: "through", spansFt: [20, 20], sections: [zee(), zee({ name: "8Zb", thicknessIn: 0.07 })], spanSections: [0, 1] });
     expect(check(r, "joint_2").status).toBe("unsupported"); expect(r.reactions).toEqual([]);
+    expect(r.pieces).toEqual([]);
   });
 });
 

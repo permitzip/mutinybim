@@ -4,7 +4,7 @@ import { boltBearing, boltShear, lapHoles } from "./cfs-bolts";
 import { availableStrength, CheckList, type CfsCheck } from "./cfs-check";
 import { keptByInputs } from "./cfs-kept";
 import { CFS_E, screwTension, type CfsMaterial, type CfsStrength } from "./cfs-strength";
-import { lapLimits, throughFastenedFactor, type CfsLap, type CfsPurlinCase, type CfsPurlinParsed } from "./cfs-purlin-input";
+import { lapLimits, throughSectionProblem, throughFastenedFactor, type CfsLap, type CfsPurlinCase, type CfsPurlinParsed } from "./cfs-purlin-input";
 import { pick, solveBeams, type BeamCase, type BeamResult } from "./plane-frame";
 import { zeeBending, zeeCrippling, zeeGross, zeeLimit, zeeLocalBending, zeeServiceInertia, zeeShear, zeeWebFlat, type CfsZee, type ZeeFlange, type ZeeGross } from "./cfs-zee";
 
@@ -140,8 +140,13 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
   const list = new CheckList(i.method);
 
   // A lap nothing here stands for stops the line: its moments all depend on what the lap carries.
+  let invalidPiece = false;
   joints.forEach((j, k) => {
-    if (j === "through" && which[k] !== which[k + 1]) list.open(`joint_${k + 2}`, `Joint, support ${k + 2}`, "One piece can't run through where the section changes. Lap the two or let them meet.", "A1", null, "1", "unsupported");
+    const problem = throughSectionProblem(j, which, k);
+    if (problem) {
+      invalidPiece = true;
+      list.open(`joint_${k + 2}`, `Joint, support ${k + 2}`, problem, "A1", null, "1", "unsupported");
+    }
     if (typeof j !== "object") return;
     const wrong = [...lapLimits(j, section(pick(which, k)), section(pick(which, k + 1)), m)];
     if (j.leftFt * 12 >= (marks[k + 1] ?? 0) - (marks[k] ?? 0) || j.rightFt * 12 >= (marks[k + 2] ?? 0) - (marks[k + 1] ?? 0)) wrong.push("The lap is longer than its span.");
@@ -149,8 +154,8 @@ function purlinOf(i: CfsPurlinParsed): CfsPurlinResult | { readonly refused: str
     if (wrong.length) list.open(`joint_${k + 2}`, `Lap, support ${k + 2}`, `${wrong.join(" ")} No tested method here gives this lap's strength or how much moment it passes.`, "H3, J3", null, "1", "unsupported");
   });
   const nothing = { reactions: [], momentsLbFt: { outer: 0, inner: 0 }, deflections: [], combinations: [], sidewaysPlf: 0, external: [], placings: 0 };
-  const pieces = piecesOf(i, spans, joints, left, right, (k) => gross(k).weightLbPerFt);
-  const steel = { pieces, weightLb: pieces.reduce((sum, p) => sum + p.weightLb, 0), lapWeightLb: joints.reduce((sum, j, k) => sum + (typeof j === "object" ? j.leftFt * gross(pick(which, k + 1)).weightLbPerFt + j.rightFt * gross(pick(which, k)).weightLbPerFt : 0), 0) };
+  const pieces = invalidPiece ? [] : piecesOf(i, spans, joints, left, right, (k) => gross(k).weightLbPerFt);
+  const steel = { pieces, weightLb: pieces.reduce((sum, p) => sum + p.weightLb, 0), lapWeightLb: invalidPiece ? 0 : joints.reduce((sum, j, k) => sum + (typeof j === "object" ? j.leftFt * gross(pick(which, k + 1)).weightLbPerFt + j.rightFt * gross(pick(which, k)).weightLbPerFt : 0), 0) };
   if (list.checks.length) {
     list.open("line", "Everything after the joints", "Moments, reactions and strengths all depend on the joint above, so none is given.", "A1", null, "1", "unsupported");
     return { checks: list.checks, passes: false, complete: false, worst: null, ...nothing, ...steel };

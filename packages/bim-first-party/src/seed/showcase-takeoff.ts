@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ASSET_INTAKE } from "./showcase-asset-intake";
+import { NOZZLE_SIZE_GROUP } from "./showcase-nozzle-size";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { ROUTE_PROPOSALS } from "./showcase-route-proposals";
+import { ROUTE_COMPARE_GROUP } from "./showcase-route-compare";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
 import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
+import { LINE_CODES_GROUP } from "./showcase-line-codes";
 import { UNEQUAL_DRAINS_GROUP } from "./showcase-unequal-drains";
 import { PIPE_PLAN_HEADINGS_GROUP } from "./showcase-pipe-plan-headings";
 import { CSV_FILL_GROUP } from "./showcase-csv-fill";
@@ -43,6 +46,7 @@ import { FOUNDATION_DEPTH_GROUP } from "./showcase-foundation-depth";
 import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
+import { SLAB_ON_DECK_GROUP } from "./showcase-slab-on-deck";
 import { STEEL_BUILDING_GROUP } from "./showcase-steel-building";
 import { STEEL_PURLIN_GROUP } from "./showcase-steel-purlins";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
@@ -104,8 +108,10 @@ import { BUILDING_STARTER_GROUP } from "./showcase-building-starter";
 import { PLAN_READ_GROUP } from "./showcase-plan-read";
 import { DOOR_CLEARANCE_GROUP } from "./showcase-door-clearance";
 import { EXCLUDE_TAG_AUDIT } from "./showcase-tag-audit";
+import { EXCLUDE_SCHEDULE_REVIEW } from "./showcase-schedule-review";
 import { GATE_COMPARE_GROUP } from "./showcase-gate-compare";
 import { TIMED_VEHICLE_PAIR_GROUP } from "./showcase-timed-vehicle-pair";
+import { OPENING_MARKS } from "./showcase-opening-marks";
 
 export const SEAM_REVIEW_GROUP = "group-a103-seam";
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
@@ -145,6 +151,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     WOOD_PRODUCTS_GROUP,
     STEEL_FRAMING_GROUP,
     STEEL_DECKS_GROUP,
+    SLAB_ON_DECK_GROUP,
     STEEL_BUILDING_GROUP,
     STEEL_PURLIN_GROUP,
     FEEDBACK_LOG_GROUP,
@@ -171,9 +178,11 @@ export const EXCLUDE_FRAMING_STUDIES = {
 export const SHOWCASE_STUDY_GROUPS = [
   ASSET_INTAKE.groupId,
   WALL_DEVICE_TRIAL_GROUP,
+  ROUTE_COMPARE_GROUP,
   PONDING_GROUP,
   PIPE_PLAN_HEADINGS_GROUP,
   DRAINAGE_ANGLES_GROUP,
+  LINE_CODES_GROUP,
   UNEQUAL_DRAINS_GROUP,
   CSV_FILL_GROUP,
   DEFAULT_CROP_GROUP,
@@ -184,6 +193,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   CEILING_CROSSINGS_GROUP,
   WALL_RECESS_GROUP,
   WET_AREAS.groupId,
+  OPENING_MARKS.groupId,
   EQUIPMENT_AIR_GROUP,
   EMERGENCY_SOURCE_PORTS.groupId,
   HUNG_PANELS_GROUP,
@@ -213,6 +223,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   GIVEN_STAIR_GROUP,
   EXCLUDE_WALK_GAME.value,
   EXCLUDE_TAG_AUDIT.value,
+  EXCLUDE_SCHEDULE_REVIEW.value,
   EXCLUDE_CHASE_GAME.value,
   EXCLUDE_FINDING_GAME.value,
   EXCLUDE_DRIVABLE_PARTS.value,
@@ -232,6 +243,8 @@ export const SHOWCASE_STUDY_GROUPS = [
   HOLLOW_METAL_HOLE_GROUP,
   GATE_COMPARE_GROUP,
   RUN_PARTS_GROUP,
+  "group-g057-hall",
+  NOZZLE_SIZE_GROUP,
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);
 const studyGroups = new Set<string>(SHOWCASE_STUDY_GROUPS);

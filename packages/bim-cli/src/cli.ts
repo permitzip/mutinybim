@@ -33,6 +33,8 @@ export interface MutinyIo {
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   /** Publish complete bytes at a new path only. False if a file already occupies it. */
   writeNewFile?(path: string, bytes: Uint8Array): Promise<boolean>;
+  /** Exclusively create a private record. Keep its handle until close and flush each entry. */
+  openRecordFile?(path: string): Promise<{ append(bytes: Uint8Array): Promise<void>; close(): Promise<void> } | null>;
   stdout(text: string): void;
   stderr(text: string): void;
   /** The repository the local script runner runs scripts from (its kit and loader). */
@@ -89,6 +91,8 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
     [--frame retained|current --out <new.glb>]   compare retained 3D milestones from exact sources in milestone order
   run <script.ts | example> --model <file> [--values <json>] [--apply]
                                                 check and preview a script on the model; --apply writes the file
+  run host.reconciliation --model <destination> --source-model <source> [--values <json>] [--apply --out <new.server.json>]
+                                                compare two local model files or stage a branch in a new server snapshot
   check <file> [--ruleset ${RULESETS.join("|")}] [--strict] [--max n]
                                                 model checks and the coordination check; exit 1 when something fails
   site-clashes <first.model.json> <second.model.json> --first-sha256 <sha256:hash> --second-sha256 <sha256:hash>
@@ -110,17 +114,21 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 exact sheet/schedule pairs from one saved revision
   export asset-register <file> --out <new.xlsx> [--categories a,b] [--families a,b] [--spaces id,id]
                                                 the asset register as a COBie-shaped handover workbook; MISSING where the model holds no value
+  export bom <file> --out <new.xlsx> [--long-lead-over <weeks>] [--families a,b] [--runs] [--run-system-kinds a,b] [--on YYYY-MM-DD] [--at-risk-days <n>]
+                                                the bill of materials and long-lead timeline as a three-sheet workbook
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   source <health | preview | apply | history | verify | undo-preview | undo> <manifest.json>
                                                 review exact local source mounts and reversible aliases
   schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
                                                 read styled planned bands and cite their workbook cells, without editing a model
+  evidence <model> <record> [--asset <ref>=<file> ...] [--json]
+                                                list cited evidence for a record and verify/open local exact sources without editing the model
   review drawings <retained.model.json> <current.model.json>
     --retained-dxf <file.dxf> --retained-dxf-id <id> --retained-pdf <file.pdf> --retained-pdf-id <id>
     --current-dxf <file.dxf> --current-dxf-id <id> --current-pdf <file.pdf> --current-pdf-id <id>
                                                 reopen exact originals and pinned PDF pages without editing or copying any file
   plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>]
-  pack help                                     make a data pack: init, test, build, key, sign (ML-DSA-87), verify, publish
+  pack help                                     make, verify, publish and search data packs: init, test, build, key, sign (ML-DSA-87), verify, publish, search
   template help                                 preview a value-free reference template or scaffold a new workspace
   variants help                                prepare two restricted review PDFs from one retained snapshot
   intake help                                   read the project intake board or preview a discipline brief
@@ -128,12 +136,15 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 the core tool server over stdio (or --http): on <file> (saves changes back),
                                                 or on an in-memory starter model when no file is given; \`mutiny mcp --help\` for options
   agent "<task>" --model-server ws://host:port/sync --model <id> [--endpoint <ai-endpoint.json>] [--approve ask|checks]
-    [--max-steps n]                             an AI works on a running model through the core tools; keys come from
-                                                the environment variable the endpoint file names; ask: you approve each edit
+    [--max-steps n] [--record <file>]            an AI works on a running model through the core tools; --record appends
+                                                the run incrementally (pre-apply flushed, secrets removed)
+  agent show <file> [--json]                    display a recorded agent run (complete or partial/interrupted)
+  agent replay <file> --model-server ws://host:port/sync --model <id> [--approve ask|checks|never] [--record <out>]
+                                                replay recorded AI replies offline and report any tool answer diffs
   audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
   title-block-review <original.pdf> --expect <review.json>
-  conformance --profile pack|kit|interchange [--target <path>] [--only <name,name>]
-                                                the conformance suite: one result per check, exit 1 on any failure
+  conformance --profile pack|kit|interchange|protocol|station-9 [--target <path|ws-url>] [--only <name,name>] [--badge <file.svg>]
+                                                the conformance suite: one result per check, optional SVG badge, exit 1 on any failure
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
 /** The command was understood and can't be done as asked: the message says why and what to do. */
@@ -192,7 +203,7 @@ async function cmdNew(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
     model = run.model;
     made = `${run.label || example.title} (${plural(run.steps, "edit")})`;
   } else {
-    model = (await import("@permitzip/bim-mcp/local")).starterModel(modelId);
+    model = (await import("@permitzip/bim-kernel")).starterModel(modelId);
     made = "one level, Level 1, to start from";
   }
   await io.writeFile(file, encode(modelFileText(model)));
@@ -545,7 +556,32 @@ async function cmdExport(io: MutinyIo, p: Parsed, out: Out, remote?: ModelState)
     );
     return 0;
   }
-  if (format !== "ifc") throw new UsageError("mutiny export ifc <file> --out <file.ifc>, mutiny export quantities, or mutiny export asset-register.");
+  if (format === "bom") {
+    checkLocalExport(p, ["long-lead-over", "families", "runs", "run-system-kinds", "on", "at-risk-days"]);
+    const target = p.named.get("out");
+    if (!file || !target || !/\.xlsx$/i.test(target)) {
+      throw new UsageError("mutiny export bom <file> --out <new.xlsx> [--long-lead-over <weeks>] [--families a,b] [--runs] [--run-system-kinds a,b] [--on YYYY-MM-DD] [--at-risk-days <n>]");
+    }
+    if (!io.writeNewFile) throw new Refusal("This host cannot write a new workbook without replacing an existing file.");
+    if (await io.readFileIfExists(target)) throw new Refusal(`${target} is already there. Choose another filename.`);
+    const model = await readModel(io, file);
+    const { BomExportError, bomExportOptions, bomWorkbookXlsx } = await import("./bom-export");
+    let artifact: ReturnType<typeof bomWorkbookXlsx>;
+    try {
+      artifact = bomWorkbookXlsx(model, bomExportOptions(p.named, p.on), target);
+    } catch (error) {
+      if (error instanceof BomExportError) throw new UsageError(error.message);
+      throw error;
+    }
+    if (!await io.writeNewFile(target, artifact.bytes)) throw new Refusal(`${target} is already there. Choose another filename.`);
+    for (const warning of artifact.row.warnings) io.stderr(warning);
+    out(
+      { status: "written", file: target, revision: model.revision, digest: artifact.row.digest, counts: artifact.row.counts, warnings: artifact.row.warnings },
+      `Wrote ${target}: ${artifact.row.summary}`,
+    );
+    return 0;
+  }
+  if (format !== "ifc") throw new UsageError("mutiny export ifc <file> --out <file.ifc>, mutiny export quantities, mutiny export asset-register, or mutiny export bom.");
   if (!remote) checkLocalExport(p, ["schema", "name", "time", "base", "base-placement", "keep-original"]);
   if (p.named.has("base") || p.named.has("base-placement") || p.on.has("keep-original")) {
     const { BaseExportRefusal, BaseExportUsage, exportOntoBase } = await import("./base-export");
@@ -708,7 +744,7 @@ async function cmdExamples(out: Out): Promise<number> {
 
 /** Local commands that read or make a model after parsing flags. The two
  * servers install before starting. Remote commands first check the grant. */
-const MODEL_COMMANDS: ReadonlySet<string> = new Set(["check", "conformance", "export", "federation", "info", "new", "query", "render", "review", "run", "score", "site-clashes"]);
+const MODEL_COMMANDS: ReadonlySet<string> = new Set(["check", "export", "federation", "info", "new", "query", "render", "review", "run", "score", "site-clashes"]);
 
 // The kernel carries no trade: install the add-ons before reading any model.
 async function prepareModel(): Promise<void> {
@@ -727,12 +763,19 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
       if (rest[0] !== "gantt") throw new UsageError("Use mutiny schedule gantt.");
       return await (await import("./styled-gantt")).runStyledGanttCommand(rest.slice(1), io);
     }
+    if (command === "evidence") {
+      if (rest[0] === "help" || rest[0] === "--help" || rest[0] === "-h") {
+        io.stdout("usage: mutiny evidence <model> <record> [--asset <ref>=<file> ...] [--json]\n");
+        return 0;
+      }
+      return await (await import("./record-evidence")).runEvidenceCommand(rest, io);
+    }
     if (command === "mcp" && (rest[0] === "help" || rest[0] === "--help" || rest[0] === "-h")) {
       io.stdout(MCP_USAGE);
       return 0;
     }
     if (command === "mcp") return await cmdMcp(io, rest);
-    if (command === "agent") await prepareModel();
+    if (command === "agent" && rest[0] !== "show") await prepareModel();
     if (command === "agent") {
       const { AgentRefusal, AgentUsageError, runAgentCommand } = await import("./agent-command");
       try {
@@ -761,6 +804,11 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
     const parsed = parseFlags(rest);
     const json = parsed.on.has("json");
     const out: Out = (body, text) => io.stdout(json || text === undefined ? JSON.stringify(body, null, 2) : text);
+    if (command === "run" && parsed.positional[0] === "host.reconciliation") {
+      if (targetsServer(parsed)) throw new Refusal("A CLI sign-in covers one model. Use the account-authorized reconciliation script in the hosted assistant, or supply two local model files.");
+      await prepareModel();
+      return await (await import("./reconciliation")).runReconciliation(io, parsed, out);
+    }
     if (command === "auth" || command === "files" || command === "model" ||
         (["info", "query", "check", "export"].includes(command) && parsed.named.has("model")) ||
         targetsServer(parsed)) {
@@ -839,6 +887,9 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
       case "score":
         return await (await import("./import-score")).runScoreCommand(io, parsed, out);
       case "conformance":
+        // The protocol probe uses the sync hub and a bare kernel model. Only model
+        // profiles need to install the first-party discipline packs.
+        if (parsed.named.get("profile") !== "protocol") await prepareModel();
         return await (await import("./conformance")).runConformanceCommand(io, parsed, out);
       case "examples":
         return await cmdExamples(out);

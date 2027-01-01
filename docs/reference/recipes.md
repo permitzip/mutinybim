@@ -123,7 +123,7 @@ Task: electrical
 Edit the shared catalog record by mark. Feeder schedules read the type, count its links and leave individual conductor overrides in place.
 
 1. Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.
-2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.
+2. Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits. Use conductors.groundRole = "egc" for an equipment grounding conductor or "ssbj" for a supply-side bonding jumper with groundSize. Keep neutralSize separate and leave a legacy role unspecified.
 3. For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.
 4. Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks and {conductors_bracketed} for editable groups such as 2 sets of [4#250, #2 G].
 
@@ -167,7 +167,7 @@ Task: pipe routing
 
 Sanitary or storm piping that falls along its run, pumped discharge lifted to an overhead gravity main, or many fixtures connected into a main at once.
 
-1. One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
+1. One route script: routes.along with slope { rise, per } (absent: 1/4 in. per ft up to 3 in., 1/8 above; a 3 in. drain may be given 1/8 and an 8 in. or larger one 1/16 under IPC Table 704.1; vents and site drains stay level); routes.slope grades pipe already drawn; pass pumped: true (or start from a pump discharge connector) to lift discharge into an overhead gravity main without slope checks; routes.connectInto for many fixtures or pumps at once.
 
 Uses: `routes.along`, `routes.connectInto`, `routes.pipe`
 
@@ -506,15 +506,15 @@ Uses: `parts.pieceAlong`, `equipment.place`, `checks.clashes`
 
 Task: building type starter
 
-Build a repeated building type (a single-storey warehouse of bays with a dock door each and an office) from a rule table whose every default says where it came from, take the person's values over the rules, and report and stamp which one set each value written.
+Build a repeated building type (warehouse bay, housing unit, or classroom) from a rule table whose every default says where it came from, take the person's values over the rules, report and stamp which one set each value written, and check remaining unconfirmed rule-of-thumb values before issue.
 
 1. starters.rules([{ id, value, source, cite? }]): firm, code (with the citation building.spaceUses gives) or rule_of_thumb.
 2. starters.begin(ctx, { starter, rules, given }): given values by rule id win; a quantity parameter left at 0 maps to undefined, so the rule answers.
 3. Build with s.value(id) and record each written field with s.set(elementId, field, id). Give stable ids so the same values build the same model.
 4. s.finish() checks each value against the model, stamps each element (architecture.starter_trace) and returns the trace and each rule's use for ctx.report.
-5. Later: starters.read(ctx) (reads: { all: true }) says which traced values someone has changed since; a schedule view with formSchedule kind architecture.starter_trace prints the same live.
+5. Before issue: starters.read(ctx) (reads: { all: true }) says which traced values someone changed since, and starters.unconfirmedValues(ctx) lists every value still at rule_of_thumb/assumed; the opt-in starter-assumed-values lint rule and architecture.starter_trace schedule read the same stamps.
 
-Uses: `starters.rules`, `starters.begin`, `building.spaceUses`, `building.wall`, `building.door`, `building.column`, `building.spaceInWalls`, `starters.read`
+Uses: `starters.rules`, `starters.begin`, `building.spaceUses`, `building.wall`, `building.door`, `building.window`, `building.floor`, `building.ceiling`, `building.column`, `building.spaceInWalls`, `starters.read`, `starters.unconfirmedValues`
 
 ## Precast concrete framing and its concrete volume
 
@@ -544,13 +544,25 @@ Turn the model's floor areas, dwelling units and parking stalls into development
 
 Uses: `cost.proForma`, `building.floor`, `building.room`, `schedule.addStage`, `documents.sheet`
 
+## Monthly development cash flow and IRR
+
+Task: cash flow
+
+Project monthly development outlays, optional construction loan draws and capitalized interest, lease-up NOI, exit sale proceeds, peak equity needed, equity multiple and unlevered or levered equity IRR from construction stage planned dates and private script assumptions.
+
+1. Give each floor its use tag (building.floor occupancy, stored as struct.occupancy) and assign elements to construction stages with plannedStart and plannedFinish dates (schedule.addStage).
+2. Call cost.cashFlow(ctx, { currency, uses, capRate, vacancy, opex, softCostShare, land, timing: { landMonth, leaseUpMonths, holdMonthsAfterBuild, existingIncomeShare?, sellingCostShare, stageDates? }, loan?: { maxLtc, annualInterestRate, originationFeeShare? } }) with reads: { all: true }.
+3. Inspect report.status and report.unscheduledStages (stages with cost lacking planned dates are named rather than guessed), then read report.months (including row.loan when financed), report.summary (unlevered totals and annualIrr) and report.loan (loanCommitment, totalDrawn, totalInterest, totalFees, maxLoanBalance, peakEquityNeeded, leveredProfit, leveredEquityMultiple, leveredIrr and leveredIrrReason). Nothing about money is written to the model.
+
+Uses: `cost.cashFlow`, `schedule.addStage`, `building.floor`
+
 ## IFC export
 
 Task: ifc export
 
-A script exports IFC with `documents.exportModel(ctx, { format: "ifc" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model, one level, one model view or explicit room, ceiling, slab, wall, door, window, opening, part, run segment and fitting ids. For a supported whole model choose `schema: "IFC4"` for the bounded coordination profile. IFC2X3 is unavailable.
+A script exports IFC with `documents.exportModel(ctx, { format: "ifc" })`: the saved model as IFC 4.3 (IFC4X3_ADD2), whole model, one level, one model view or explicit room, ceiling, slab, wall, door, window, opening, part, run segment and fitting ids. For a supported whole model or one compliant level (`scope: { level }`) choose `schema: "IFC4"` for the bounded coordination profile (supply/return/exhaust ducts, water pipes, elbows, connected equipment with fixed/mounted/modeled bodies, data tray and busway, and surveyed site). IFC2X3 is unavailable.
 
-1. Call `documents.exportModel(ctx, { format: "ifc" })`. IFC writes the whole model by default. Use `scope: { level: levelId }` for one storey or `scope: { view: viewId }` for a plan, section, elevation or 3D view. These scopes pair hosts with their cuts automatically. See the ifc-level-view-scope example. To choose individual products, export rooms, ceilings, slabs, walls, parts, run segments and fittings with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Choose architectural rooms, not engineering spaces. An open-to-structure ceiling has no body to export. A door, window or opening is chosen with the wall it is cut in, and a wall with everything cut in it, so a wall is never written uncut. Any other id, a host without what is cut in it, a copy inside a repeated group, a planned part, a piece with no valid level, or a sheet scope is refused and nothing is written. For a supported whole model call `documents.exportModel(ctx, { format: "ifc", schema: "IFC4" })`. IFC4 requires a unit grid factor to preserve survey heights. Try the ifc-interchange-services-site example on a blank model, then run `mutiny export ifc services.model.json --schema IFC4 --out services.ifc`. See Showcase G-938.
+1. Call `documents.exportModel(ctx, { format: "ifc" })`. IFC writes the whole model by default. Use `scope: { level: levelId }` for one storey or `scope: { view: viewId }` for a plan, section, elevation or 3D view. These scopes pair hosts with their cuts automatically. See the ifc-level-view-scope example. To choose individual products, export rooms, ceilings, slabs, walls, parts, run segments and fittings with `scope: { elements: [id1, id2] }` (see the campus-ifc example): the file then holds those products, their storeys and the site. Choose architectural rooms, not engineering spaces. An open-to-structure ceiling has no body to export. A door, window or opening is chosen with the wall it is cut in, and a wall with everything cut in it, so a wall is never written uncut. Any other id, a host without what is cut in it, a copy inside a repeated group, a planned part, a piece with no valid level, or a sheet scope is refused and nothing is written. For a supported whole model or one compliant level call `documents.exportModel(ctx, { format: "ifc", schema: "IFC4" })` or add `scope: { level }`: unsupported kinds in the chosen scope are refused with a reason and nothing is written. IFC4 requires a unit grid factor to preserve survey heights. Try ifc-interchange-services-site, ifc-interchange-equipment, ifc-interchange-mep-equipment, or ifc-interchange-tray-busway on a blank model, or run `mutiny export ifc services.model.json --schema IFC4 --out services.ifc`. See Showcase G-938, G-943, and G-960.
 2. An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.
 3. A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.
 4. Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.
@@ -584,6 +596,67 @@ Run an engineering calculation from a script and act on the answer.
 1. ctx.calcs() lists them; ctx.calc runs one on the model the script has (name the code edition); read run.values by key and use them in edits; ctx.label says what was decided.
 
 Uses: `ctx.calcs`, `ctx.calc`, `ctx.label`
+
+## Seismic vertical force distribution, story shear & overturning (ASCE 7-22 §12.8.3)
+
+Task: seismic vertical distribution
+
+Distribute seismic base shear V vertically across story levels with `struct.asce7_seismic_vertical_distribution` per ASCE 7-22 §12.8.3 (exponent k interpolated linearly between 1.0 at T <= 0.5 s and 2.0 at T >= 2.5 s, C_vx Eq. 12.8-12, F_x Eq. 12.8-11), cumulative story shear V_x (§12.8.4 Eq. 12.8-13), story and base overturning moments M_x and M_base (§12.8.5), and optional diaphragm design forces F_px (§12.10.1.1 Eq. 12.10-1 bounded by Eq. 12.10-2 and 12.10-3). Every seismic parameter and story weight carries `{ value, source }`; omitted sds_g and ie leave f_px_kip null with a Not checked warning.
+
+1. ctx.calc({ calc: "struct.asce7_seismic_vertical_distribution", inputs }) with base_shear_kip, period_s, levels: [{ name, height_ft, weight_kip, w_px_kip? }], and optional sds_g and ie (each as { value, source }).
+2. Read run.values by key: k, total_weight, base_shear, base_overturning_moment, effective_height, level_<i>_cvx, level_<i>_fx, level_<i>_vx, level_<i>_mx, level_<i>_f_px_kip, and f_px_kip (levels sorted ascending by height_ft).
+3. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_vertical_distribution", at, { options }) with flat sourced keys (<key> and <key>_source) and levels_json (or chunked levels_json_0, levels_json_1, ... when over 400 characters).
+
+Uses: `ctx.calc`, `ctx.calcs`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Harmonic distortion (IEEE 519-2022) and K-factor transformer derating (IEEE C57.110)
+
+Task: IEEE 519 harmonic distortion and K-factor derating
+
+Check PCC voltage harmonic distortion (IEEE Std 519-2022 Table 1 across <=1 kV, 1–69 kV, 69–161 kV, >161 kV), current TDD and individual odd/even harmonic limits across all five I_SC/I_L tiers (Table 2, even harmonics at 25% of odd), transformer K-factor, harmonic loss factor F_HL, standard K-rating tier, eddy-current derating I_max_pu and derated kVA (IEEE C57.110-2018), and 3-phase 4-wire wye triplen neutral oversizing via `electrical.harmonicDistortionCheck` (`electrical.harmonic_distortion_ieee519`), and place the live block on a sheet with `electrical.harmonicDistortionBlock`.
+
+1. electrical.harmonicDistortionCheck(ctx, spec) with bus_voltage_v, max_demand_load_current_a, short_circuit_current_a, either load_preset (vfd_6_pulse, vfd_12_pulse, vfd_18_pulse, smps_data_center, linear) or explicit current_harmonics, optional voltage_harmonics, eddy_current_loss_factor (default 0.15), and transformer_kva.
+2. Inspect detail.tddPct, detail.thdIPct, detail.thdVPct, detail.kFactor, detail.harmonicLossFactorFhl, detail.recommendedKRating, detail.iMaxPu, detail.transformerDeratedKva, detail.triplenNeutralCurrentA, detail.neutralOversizingRequired, status, and governingLimit.
+3. On a sheet: const block = electrical.harmonicDistortionBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `electrical.harmonicDistortionCheck`, `electrical.harmonicDistortionBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Thermal expansion tank sizing (IPC §607.3 / ASHRAE Ch. 13)
+
+Task: size a thermal expansion tank for potable DHW or closed-loop hydronics
+
+Size a thermal expansion tank for potable domestic hot water (IPC §607.3 / ASPE) or closed-loop hydronic water, propylene glycol, or ethylene glycol loops (ASHRAE Handbook—HVAC Systems and Equipment Ch. 13) via `plumbing.expansionTankSizing` (`plumbing.expansion_tank_sizing`). Computes fluid specific volumes, pipe expansion offset (`steel` / `copper` / `none`), elevation-adjusted atmospheric pressure, diaphragm/bladder or plain steel compression tank acceptance factor (ASHRAE Eq. 12), static head fill check, ASME relief-valve margin, and selected tank PASS/FAIL verification.
+
+1. plumbing.expansionTankSizing(ctx, spec) (or ctx.calc({ calc: "plumbing.expansion_tank_sizing", inputs })) with system_mode ("potable_dhw" or "hydronic_closed"), system_volume_gal (or heater_volume_gal + piping_volume_gal), t_min_f, t_max_f, p_fill_psig (or static_height_ft in hydronic_closed), p_max_psig, optional fluid/glycol_pct, pipe_material, tank_type, elevation_ft, relief_valve_psig, safety_factor_pct, selected_tank_gal, and selected_acceptance_gal.
+2. Inspect detail.netExpansionGal, detail.acceptanceFactor, detail.requiredAcceptanceGal, detail.requiredTankGal, detail.recommendedPrechargePsig, detail.reliefValveStatus, and detail.passes.
+3. On a sheet: const block = plumbing.expansionTankSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `plumbing.expansionTankSizing`, `plumbing.expansionTankSizingBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Seismic story drift and P-Delta stability (ASCE 7-22 §12.8.6 & §12.8.7)
+
+Task: seismic story drift and P-Delta
+
+Check ASCE/SEI 7-22 §12.8.6 story drift (amplified deflection δ_x = C_d·δ_xe/I_e Eq. 12.8-15, Δ_x = δ_x - δ_(x-1), drift ratio Δ_x/h_sx), Table 12.12-1 allowable story drift Δ_a, and §12.8.7 P-Delta stability coefficient θ = P_x·Δ_x·I_e/(V_x·h_sx·C_d) (Eq. 12.8-16), θ_max = min(0.5/(β·C_d), 0.25) (Eq. 12.8-17), regime classification (`not_required` / `amplify` / `potentially_unstable`), and amplified drift check a_d = 1/(1-θ) via `structural.seismicDriftCheck` (`struct.asce7_seismic_drift`). Every code coefficient carries `{ value, source }`; omitted allowable_drift_ratio or P_x/V_x returns null / not_checked with explicit Not checked warnings.
+
+1. structural.seismicDriftCheck(ctx, spec) (or ctx.calc({ calc: "struct.asce7_seismic_drift", inputs })) with cd, ie, optional allowable_drift_ratio and beta (each as { value, source }), and ordered stories: [{ name, story_height_ft, elastic_displacement_in, gravity_load_px_kip?, story_shear_vx_kip? }].
+2. Inspect detail.stories (amplifiedDisplacementIn, driftIn, designDriftIn, driftUtilization, theta, pdeltaStatus, amplificationFactor, driftPass), detail.thetaMax, detail.governingPDeltaStatus, and detail.passes.
+3. On a sheet: const block = structural.seismicDriftBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options }).
+
+Uses: `structural.seismicDriftCheck`, `structural.seismicDriftBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Standby and emergency generator sizing (NFPA 110 / IEEE 446 / ISO 8528)
+
+Task: electrical design
+
+Size or verify a standby or prime generator across ordered NFPA 110 load steps with ISO 8528 altitude/ambient derating, motor locked-rotor starting voltage dip, UPS harmonic oversizing, and diesel tank runtime, then place the live calculation block on a sheet.
+
+1. Call electrical.generatorSizing(ctx, spec) with voltage_v, phases, duty (standby or prime), fuel (diesel or natural_gas), site altitude_ft and ambient_temp_f, optional xd_double_prime_pu (number or { value, source }), optional selected_gen_kw / selected_gen_skva, optional runtime_hours / selected_tank_gal, and ordered steps[].
+2. Model each step's loads by load_kind: resistive_lighting, general_kva, ups_nonlinear (with harmonic_oversize_factor), or motor (hp or running_kw, NEMA code letter A-V or explicit lra_kva_per_hp, starting_method across_the_line/wye_delta/autotransformer_65/soft_starter/vfd).
+3. Inspect detail.requiredNameplateKw, detail.governingCriterion, detail.siteDerateFactor, per-step cumulative kW/kVA, stepPeakSkva, voltageDipPct, and detail.fuelSizing.
+4. Place the live sheet block with const block = electrical.generatorSizingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options });.
+
+Uses: `electrical.generatorSizing`, `electrical.generatorSizingBlock`, `documents.placeCalcBlock`, `ctx.calc`, `ctx.report`
 
 ## Concrete footings and columns (ACI 318-19)
 
@@ -657,6 +730,18 @@ Each stack's DFU once per row and total; floors are stories only.
 4. Why: every piece of a stack carries the stack's DFU, so a combined row and the total fold it once per stack (5 pieces of a 21 DFU stack read 21, not 105); a datum level ("U.S. 4TH FLOOR BEAM", "L1 Ceiling") is never a floor; a total on stack.size is refused.
 
 Uses: `documents.schedule`, `documents.scheduleRows`, `building.isBuildingStory`, `building.setBuildingStory`
+
+## Split a schedule too tall for its sheet
+
+Task: long schedule on sheets
+
+Fill a sheet with a long live schedule from its top margin to its bottom margin, carry the rows left on in a second column and on a second sheet, then add rows and read how they fall across the sections.
+
+1. Make the schedule with documents.schedule and its sheets with documents.sheet.
+2. Call documents.continueSchedule once per section, in reading order: without `at` the first fills the sheet from top to bottom margin and the next goes beside it. `maxHeight` makes one shorter.
+3. Read documents.scheduleSections(ctx, view): rows per section, and `problems` when there isn't enough room. Add another section until it is empty.
+
+Uses: `documents.continueSchedule`, `documents.scheduleSections`, `documents.schedule`, `documents.sheet`
 
 ## Vent stack, vent header & VTR schedule
 
@@ -803,6 +888,18 @@ The floor, ceiling, roof and structure over a point, to set a run's or a unit's 
 
 Uses: `building.surfacesAt`, `routes.along`
 
+## Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)
+
+Task: arc flash hazard
+
+Compute three-phase AC arc-flash incident energy (cal/cm²), arcing current (I_arc and reduced I_arc_min via VarCf), enclosure size correction factor (CF), 1.2 cal/cm² arc-flash boundary (AFB), and NFPA 70E-2024 incident-energy-based minimum arc rating per IEEE Std 1584-2018, and place live calculation blocks on a sheet.
+
+1. Run electrical.arcFlashIeee1584(ctx, spec) with nominal voltage v_oc_kv (0.208–15 kV), bolted fault current i_bf_ka, electrode_config (VCB, VCBB, HCB, VOA, HOA), gap/working-distance/enclosure dimensions (explicit or via equipment_class Table 8 defaults), and clearing times arc_duration_ms and reduced_arc_duration_ms.
+2. Review governingCase (nominal vs reduced I_arc_min), incidentEnergyCalCm2, boundaryCase, afbMm, ratingDecision, minimumArcRatingCalCm2, projectLimitStatus and any clearing-time warnings. Assess task and shock hazards separately.
+3. Build live block options with electrical.arcFlashIeee1584Block(spec) and place on a drawing sheet with documents.placeCalcBlock.
+
+Uses: `electrical.arcFlashIeee1584`, `electrical.arcFlashIeee1584Block`, `documents.placeCalcBlock`
+
 ## Photometrics, daylight and egress lighting
 
 Task: photometrics
@@ -854,9 +951,33 @@ Author feature lines, build Constrained Delaunay TIN grading surfaces, compute s
 2. Import existing terrain with `civil.importLandXml`, author proposed pads/curbs/swales/ADA routes with `civil.featureLine`, and triangulate breaklines into a proposed TIN with `civil.buildGradingSurface`.
 3. Compute prismoidal earthwork with topsoil strip and shrink/swell via `civil.earthwork`, inspect grading/ADA compliance via `civil.gradingDiagnostics`, and verify cover depth & utility crossings via `civil.siteDiagnostics`.
 4. Tie project zero to the vertical datum (`building.setSiteCrs` `projectBaseElevation`) and turn a civil plan into the grading plan with `civil.setSitePlanGraphics` (`mode: "grading", elevations: "datum"`). Supply `finishedFloorSlabId` for a verified finished floor.
-5. Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).
+5. Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, and `civil.culvertHydraulics`, then place differential H:V storm profiles (`documents.profileView`), live inlet curves (`civil.placeInletChart`), and culvert calc sheets (`civil.placeCulvertHydraulics`).
 
-Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, `civil.placeInletChart`, `documents.profileView`
+Uses: `building.setSiteCrs`, `building.surfaceElevation`, `civil.importLandXml`, `civil.featureLine`, `civil.spotElevation`, `civil.buildGradingSurface`, `civil.earthwork`, `civil.gradingDiagnostics`, `civil.setSitePlanGraphics`, `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, `civil.designStorm`, `civil.detentionRouting`, `civil.culvertHydraulics`, `civil.placeCulvertHydraulics`, `civil.placeInletChart`, `documents.profileView`
+
+## Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2)
+
+Task: size commercial domestic hot water heater and storage tank
+
+Size commercial domestic hot water (DHW) heater recovery rate (GPH), nominal & usable storage tank volume (gal), thermal duty (BTU/h, MBH, kW), gas CFH or electric amps, and N / N+1 / 2x67% / 3x50% redundancy per ASHRAE Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2 via `plumbing.waterHeaterSizing` and place live sheet blocks via `plumbing.placeWaterHeaterSizing`.
+
+1. Call `plumbing.waterHeaterSizing(ctx, spec)` with either Mode A (`buildingType` + `fixtures`) or Mode B (`peakDemandGph` / `demandProfile`), temperatures (`coldWaterTempF`, `storageTempF`, optional `deliveryTempF` for mixing-valve dilution), losses (`recirculationLossBtuh`, `standbyLossBtuh` / `standbyLossPct`), `fuelType`, and optional `redundancy` and `proposed` equipment check.
+2. Inspect `report.detail` (`requiredStorageGal`, `usableStorageGal`, `requiredRecoveryGph`, `totalOutputMbh`, `totalInputMbh`, `gasInputCfh`, `electricAmps`, `redundancy`, `proposedCheck`) and `report.warnings` (Legionella < 120 °F, ASSE 1017 scald > 140 °F).
+3. Place the live calculation block on a plumbing sheet with `plumbing.placeWaterHeaterSizing(ctx, sheet, at, spec, { mark })`.
+
+Uses: `plumbing.waterHeaterSizing`, `plumbing.placeWaterHeaterSizing`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
+
+## Rainwater harvesting cistern sizing and monthly water balance
+
+Task: rainwater harvesting
+
+Size a commercial rainwater harvesting cistern, first-flush diverter (ARCSA/ASPE 63 §5.2), periodic monthly water balance, potable water offset, and IPC Chapter 13 potable makeup air-gap check via `plumbing.rainwaterHarvesting` (`plumbing.rainwater_harvesting`), and place the live calculation block on a sheet with `plumbing.rainwaterHarvestingBlock`.
+
+1. Call `plumbing.rainwaterHarvesting(ctx, spec)` with `catchment_area_sf`, `roof_surface` (or `runoff_coeff`), `monthly_rainfall_in` [12], and non-potable demand (`monthly_demand_gal` [12] or `toilet_urinal_gpd`, `cooling_tower_makeup_gpd`, `irrigation_monthly_gal`).
+2. Omit `cistern_capacity_gal` to auto-size the recommended commercial cistern from drought-day reserve and seasonal mass-curve storage, or supply a provided gross volume with optional `target_potable_offset_pct` and `makeup_supply_gpm`.
+3. Place the live calculation sheet block: `const block = plumbing.rainwaterHarvestingBlock({ ...spec, mark }); documents.placeCalcBlock(ctx, sheet, block.template, at, { title: block.title, options: block.options })`.
+
+Uses: `plumbing.rainwaterHarvesting`, `plumbing.rainwaterHarvestingBlock`, `ctx.calc`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
 ## Commercial plumbing and fuel gas kit
 
@@ -869,7 +990,7 @@ Configure pipe system design (fuel gas, water flow test, DHWR, storm, drainage),
 3. Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack` (move one with `plumbing.moveStack`), set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.
 4. Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.
 
-Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.moveStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.outfallReport`, `plumbing.serviceDemand`, `plumbing.connectCombustionVent`
+Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.moveStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.outfallReport`, `plumbing.serviceDemand`, `plumbing.waterHeaterSizing`, `plumbing.placeWaterHeaterSizing`, `plumbing.connectCombustionVent`
 
 ## Mechanical HVAC kit
 
@@ -976,16 +1097,17 @@ Create, switch, and propose merges for hosted model branches in dedicated script
 2. Create a branch in its own script with `branches.create(ctx, { name })` (optionally `fromRevision`), preview with `bim_run_script`, and land with `bim_apply_output`. Never mix branch actions with model edits in the same script.
 3. Run subsequent read and edit scripts on the new branch by passing its id or exact name as the optional `branch` parameter on core MCP tools. Creating a branch never moves the connection: other agents sharing it stay where they were. Land each preview with its `apply_with.args` unchanged; the saved answer's `landed_on` names the branch it landed on, and an apply whose line differs from its preview's is refused.
 4. Switch the connection's current branch with `branches.checkout(ctx, { target })` (branch id, exact name, or `"main"`; every agent on the connection then reads there when it names no branch), pull newer parent updates into the current branch with `branches.rebase(ctx)` (`branches.rebaseFromMain(ctx)` is the older name), and when work is ready for human review call `branches.proposeMerge(ctx, { summary })` in its own script.
-5. When an authorized engineer is ready to approve and land a hosted branch into Main (or its parent), call `branches.approveMerge(ctx, { branch, note })` in its own script: preview checks conflicts, policy blockers, and pinned revisions without changing Main, and `bim_apply_output` always asks a person for explicit approval before executing through the host's authorized merge handler.
+5. When an authorized engineer is ready to approve and land a hosted branch into Main (or its parent), call `branches.approveMerge(ctx, { branch, note })` in its own script: preview checks conflicts, policy blockers, and pinned revisions without changing Main, and confirmation is required unless Main allows `none_including_merges` and the request is eligible. Check `lands_without_approval`.
 6. To reverse a specific historical merge on Main while keeping later unrelated edits and the original merge history, call `branches.reverseMerge(ctx, { revision, name?, summary? })` in its own script: preview shows what changes, which later revisions stay untouched, and any conflicts; applying opens a new reversal branch forked from Main so Main stays unchanged until the reversal passes normal branch comparison, checks, and review.
 7. For trades that integrate before Main, start each trade's branch from a shared branch with `branches.create(ctx, { name, from })` and bring each into it with `branches.mergeInto(ctx, { source, target })`. The branch approval rule applies. mergeInto never targets Main, which only changes through `branches.proposeMerge` or `branches.approveMerge`.
 8. Leave a message for the agent on another branch by asking on your own: `documents.addQuestion` with `askOf` set to that branch's name. `bim_model_summary` tells each branch what is waiting for it; read it with `branches.questions(ctx)` and answer with `documents.replyQuestion`.
-9. To recover work, run branches.list(ctx) on Main. Pass the closed branch id to branches.reopen(ctx, { target }) in its own script. Reopening retains the original history. Review the differences before proposing a merge.
-10. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
-11. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
-12. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
+9. Coordinate work across branches without creating revisions using `reads: { coordination: true }`, `branches.coordination(ctx)`, `branches.claimWork`, `branches.releaseWork`, `branches.dependOn`, `branches.acknowledgeNotices`, `branches.proposeQuestionResolution`, and `branches.confirmQuestionResolution` (configurable on Main via `branches.setCoordinationPolicy`).
+10. To recover work, run branches.list(ctx) on Main. Pass the closed branch id to branches.reopen(ctx, { target }) in its own script. Reopening retains the original history. Review the differences before proposing a merge.
+11. When a branch is finished or abandoned, close it in its own script with `branches.close(ctx, { target, reason })`. A person approves the close; the branch keeps its history and becomes read-only (never deleted).
+12. To take back one of your own saved results on the branch, run `branches.undo(ctx)` (or `{ revision }`) alone in a script with `reads: { undo: true }`: it previews the restore and lands as one undo step after approval; elements keep their original ids.
+13. To throw away the branch's changes to particular elements (even after a rebase folded revisions together), run `branches.discardChanges(ctx, { ids, reason })` alone in a script: they go back to the parent’s version at the branch base (Main or a parent branch), original ids and connections included, in one approved step.
 
-Uses: `branches.current`, `branches.list`, `branches.questions`, `documents.addQuestion`, `documents.replyQuestion`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.approveMerge`, `branches.reverseMerge`, `branches.close`, `branches.reopen`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`, `branches.setApprovals`, `branches.approvals`
+Uses: `branches.current`, `branches.list`, `branches.questions`, `branches.coordination`, `branches.coordinationPolicy`, `branches.setCoordinationPolicy`, `branches.claimWork`, `branches.releaseWork`, `branches.dependOn`, `branches.removeDependency`, `branches.acknowledgeNotices`, `branches.proposeQuestionResolution`, `branches.confirmQuestionResolution`, `documents.addQuestion`, `documents.replyQuestion`, `branches.create`, `branches.checkout`, `branches.rebase`, `branches.rebaseFromMain`, `branches.mergeInto`, `branches.proposeMerge`, `branches.approveMerge`, `branches.reverseMerge`, `branches.close`, `branches.reopen`, `branches.ownRevisions`, `branches.undo`, `branches.discardChanges`, `branches.setApprovals`, `branches.approvals`, `branches.setReviewRules`, `branches.reviewRules`
 
 ## Path of travel past furniture
 
@@ -1004,29 +1126,56 @@ Uses: `building.pathOfTravel`, `building.furniture`, `documents.planView`, `draf
 
 Task: room layout
 
-Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then check your own result and report it in the preview.
+Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then run every post-layout check and report pass/fail in the preview.
 
 1. Declare reads: { all: true }. Take the room the person named or selected (a space's id or number).
 2. Run building.roomConstraints(ctx, { space }) and place nothing in an obstruction or a keepOut zone (door swings, door clear paths, part clearances).
 3. Place with building.furniture (generic boxes) or the parts the person chose.
-4. Check the result: building.pathOfTravel from every seat to room.doors, building.roomConstraints again (no new id in any keepOut standing), checks.doorClearance on the level.
-5. Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
+4. Run post-layout checks: building.roomConstraints again (no new id in any keepOut standing and every part_clearance empty), building.pathOfTravel from every seat to room.doors, checks.doorClearance on the level, and checks.clashes on the level (hard, clearance, placement).
+5. Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit and zero clashes. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
 
-Uses: `building.roomConstraints`, `building.furniture`, `building.pathOfTravel`, `checks.doorClearance`
+Uses: `building.roomConstraints`, `building.furniture`, `building.pathOfTravel`, `checks.doorClearance`, `checks.clashes`
 
 ## Suggest a washroom fixture layout as a script
 
 Task: washroom layout
 
-Put plumbing fixtures in a washroom for a person to approve: read the room's constraints, place each fixture with its side spacing and clear floor clear of them, then check that every clear floor is empty and reachable.
+Put plumbing fixtures in a washroom for a person to approve: read the room's constraints, place each fixture with its side spacing and clear floor clear of them, then check that every clear floor is empty, clash-free and reachable.
 
 1. Declare reads: { all: true }. Take the room the person named or selected, and the wall the fixtures go on.
 2. Run building.roomConstraints(ctx, { space }). For each fixture, test a box round it: its side spacing (15 in. from its centre each side) and its clear floor in front. Skip any spot where that box meets an obstruction or a keepOut zone.
 3. Place the fixtures with equipment.place and the person's types, or the built-in starter fixtures (builtin:plumbing-wc-flushometer@1, builtin:plumbing-lavatory@1), which carry their clear floor as a part clearance.
-4. Check the result: building.roomConstraints again (no fixture id in a door's keepOut standing, and nothing standing in any fixture's part_clearance zone), building.pathOfTravel from the front of every clear floor to room.doors, checks.doorClearance on the level.
+4. Run post-layout checks: building.roomConstraints again (no fixture id in a door's keepOut standing, and nothing standing in any fixture's part_clearance zone), building.pathOfTravel from the front of every clear floor to room.doors, checks.doorClearance and checks.clashes on the level.
 5. Report each check with ctx.report, so the preview says every fixture keeps its clear floor and reaches the door. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
 
-Uses: `building.roomConstraints`, `equipment.place`, `building.pathOfTravel`, `checks.doorClearance`
+Uses: `building.roomConstraints`, `equipment.place`, `building.pathOfTravel`, `checks.doorClearance`, `checks.clashes`
+
+## Suggest a plant room layout as a script
+
+Task: plant room layout
+
+Lay out mechanical equipment in a plant room for a person to approve: read room constraints, place units with service and headroom clearances, verify plan fit and equipment removal with documents.technicalRoomFit, and run post-layout checks.
+
+1. Declare reads: { all: true }. Read the plant room with building.roomConstraints(ctx, { space }) to locate door swings, door clear paths and columns.
+2. Place mechanical equipment (equipment.place) keeping each unit's footprint, inlet and service clearance inside the room and clear of obstructions and keepOut zones.
+3. Run documents.technicalRoomFit on the placed equipment (inletIds, clearanceIds such as service and headroom, and a removal path through the service door) comparing the laid-out room against a tight baseline region.
+4. Run post-layout checks: building.roomConstraints again (door keepOut and every equipment part_clearance empty), checks.clashes on the level, building.pathOfTravel from each service front to room.doors, and checks.doorClearance.
+5. Report pass/fail for every check with ctx.report, then preview with bim_run_script and land with bim_apply_output only after approval.
+
+Uses: `building.roomConstraints`, `equipment.place`, `documents.technicalRoomFit`, `checks.clashes`, `building.pathOfTravel`, `checks.doorClearance`
+
+## Compare two layout options side by side
+
+Task: compare layouts
+
+Evaluate two layout parameter sets (such as standard vs generous spacing) and model options on one revision with checks.compareOptions and documents.measureDesignOption, reporting every metric separately with no blended score.
+
+1. Declare reads: { all: true }. Read building.roomConstraints(ctx, { space }) once so both layout parameter sets are tested against the same doors, obstructions and keepOut zones.
+2. Compute station counts, aisle widths and floor footprint per parameter set without inventing a blended score; place the chosen parameter set and verify it with building.pathOfTravel, building.roomConstraints, checks.doorClearance and checks.clashes.
+3. Check space-program areas with documents.measureDesignOption and compare ScenarioOverlay alternatives on energy, quantities and first cost with checks.compareOptions (ranked per metric, with explicit notCompared reasons).
+4. Report all tables via ctx.report so the person sees every trade-off before approving a layout.
+
+Uses: `building.roomConstraints`, `building.pathOfTravel`, `checks.compareOptions`, `documents.measureDesignOption`, `checks.clashes`, `checks.doorClearance`
 
 ## A chart on a sheet
 
@@ -1068,7 +1217,7 @@ Assign PBR materials and multi-layer assemblies, attach GLB visual assets, and c
 6. Add site realism with `rendering.setSiteContext(ctx, { imageryDrape, surroundingMassing, scatterGroups })` and inspect true solar angles via `rendering.solarPosition(ctx, { localTimeHours, month, day })`.
 7. Create saved perspective views with `rendering.realisticView(ctx, { name, eye, target, fovDeg })` (activates physical sky / HDRI/EXR environment lighting, CSM cascaded sun shadows, and GTAO) or eye-level room walkthroughs via `rendering.walkthroughPreset(ctx, { roomName, eyeHeight, lookDirectionDeg })`. Add course for a game with ordered checkpoints and an optional NPC guide.
 
-Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkStart`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
+Uses: `rendering.materials`, `rendering.visualAssets`, `rendering.attachLibraryAsset`, `rendering.layerSets`, `rendering.setLayerSet`, `rendering.defineMaterial`, `rendering.defineLayerSet`, `rendering.setFaceMaterials`, `rendering.attachVisualAsset`, `rendering.solarPosition`, `rendering.setSiteContext`, `rendering.realisticView`, `rendering.walkMap`, `rendering.walkStart`, `rendering.walkthroughPreset`, `rendering.showcaseSnapshot`, `rendering.meetingLink`, `rendering.showcaseRelease`, `rendering.exportGlbSummary`
 
 ## Connector end types
 
@@ -1087,10 +1236,10 @@ Uses: `PartBuilder.connector`, `PartBuilder.connectorAt`, `parts.part`
 
 Task: connector system kinds
 
-Exact registered systemKind IDs accepted by connectors, routes, and part checks (duct: 7, pipe: 37, electrical: 10). Call parts.systemKinds(domain?) inside any script to inspect them live; use "other" for unlisted specialty fluids.
+Exact registered systemKind IDs accepted by connectors, routes, and part checks (duct: 7, pipe: 40, electrical: 10). Call parts.systemKinds(domain?) inside any script to inspect them live; use "other" for unlisted specialty fluids.
 
 1. duct: `supply_air` (Supply air), `return_air` (Return air), `exhaust_air` (Exhaust air), `outside_air` (Outside air), `mechanical.flue` (Flue gas), `mechanical.combustion_air` (Combustion air), `mechanical.transfer_air` (Transfer air).
-2. pipe: `domestic_cold_water` (Domestic cold water, CW), `domestic_hot_water` (Domestic hot water, HW), `domestic_hot_water_return` (Domestic hot water return, HWR), `sanitary` (Sanitary, SAN), `vent` (Vent, V), `storm` (Storm, ST), `natural_gas` (Natural gas, G), `hydronic_supply` (Hydronic supply, HWS), `hydronic_return` (Hydronic return, HWR), `condensate` (Condensate, CD), `refrigerant` (Refrigerant, REF), `other` (Other), `grease_waste` (Grease waste, GW), `indirect_waste` (Indirect waste, IW), `fire_protection_wet` (Fire protection, wet, FP), `fire_protection_dry` (Fire protection, dry, FPD), `chilled_water_supply` (Chilled water supply, CWS), `chilled_water_return` (Chilled water return, CWR), `heating_water_supply` (Heating water supply, HWS), `heating_water_return` (Heating water return, HWR), `compressed_air` (Compressed air, CA), `vacuum` (Vacuum, VAC), `process_water` (Process water, PW), `plumbing_gas.force_main` (Sewage force main), `plumbing_gas.sump_discharge` (Pumped stormwater), `plumbing_gas.detergent` (Detergent), `plumbing_gas.rinse_agent` (Rinse agent), `plumbing_gas.diesel_supply` (Diesel supply), `plumbing_gas.diesel_return` (Diesel return), `plumbing_gas.regulator_vent` (Gas regulator vent), `mechanical.steam_supply` (Steam supply, STM), `mechanical.steam_condensate_return` (Steam condensate return, SCR), `civil.storm` (Storm (site)), `civil.water` (Water (site), W), `civil.fire_water` (Fire water (site), FP), `civil.sanitary` (Sanitary sewer (site), SS), `civil.gas_site` (Gas (site), G).
+2. pipe: `domestic_cold_water` (Domestic cold water, CW), `domestic_hot_water` (Domestic hot water, HW), `domestic_hot_water_return` (Domestic hot water return, HWR), `sanitary` (Sanitary, SAN), `vent` (Vent, V), `storm` (Storm, ST), `natural_gas` (Natural gas, G), `hydronic_supply` (Hydronic supply, HWS), `hydronic_return` (Hydronic return, HWR), `condensate` (Condensate, CD), `refrigerant` (Refrigerant, REF), `other` (Other), `grease_waste` (Grease waste, GW), `indirect_waste` (Indirect waste, IW), `fire_protection_wet` (Fire protection, wet, FP), `fire_protection_dry` (Fire protection, dry, FPD), `chilled_water_supply` (Chilled water supply, CWS), `chilled_water_return` (Chilled water return, CWR), `heating_water_supply` (Heating water supply, HWS), `heating_water_return` (Heating water return, HWR), `compressed_air` (Compressed air, CA), `vacuum` (Vacuum, VAC), `process_water` (Process water, PW), `plumbing_gas.force_main` (Sewage force main), `plumbing_gas.sump_discharge` (Pumped stormwater), `plumbing_gas.detergent` (Detergent), `plumbing_gas.rinse_agent` (Rinse agent), `plumbing_gas.diesel_supply` (Diesel supply), `plumbing_gas.diesel_return` (Diesel return), `plumbing_gas.regulator_vent` (Gas regulator vent), `mechanical.steam_supply` (Steam supply, STM), `mechanical.steam_condensate_return` (Steam condensate return, SCR), `mechanical.refrigerant_suction` (Refrigerant suction, RSU), `mechanical.refrigerant_liquid` (Refrigerant liquid, RLI), `mechanical.refrigerant_discharge` (Refrigerant discharge, RDI), `civil.storm` (Storm (site)), `civil.water` (Water (site), W), `civil.fire_water` (Fire water (site), FP), `civil.sanitary` (Sanitary sewer (site), SS), `civil.gas_site` (Gas (site), G).
 3. electrical: `power` (Power), `lighting` (Lighting), `data` (Data), `fire_alarm` (Fire alarm, FA), `electrical.data_tray` (Data cable tray), `electrical.busway_path` (Busway coordination envelope), `electrical.controls` (Control signal), `electrical.battery_dc` (Battery DC bus), `civil.electric_site` (Electric (site), E), `civil.telecom` (Telecom (site), T).
 4. Unregistered systemKind IDs are rejected by PartBuilder.build(), bim_check_output, and bim_save_part_type before a part can be saved to the library.
 5. For a room-to-room transfer duct, use mechanical.transfer_air on both grille necks and the route. See air-terminals-and-wall-caps. The generic other service routes in pipe.

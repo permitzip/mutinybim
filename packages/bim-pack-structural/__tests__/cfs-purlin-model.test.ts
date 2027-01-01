@@ -104,6 +104,14 @@ describe("what it won't frame", () => {
     const r = read(await purlinRoof({ outline: [[-0.5, 0], [75.5, 0], [60, 30], [-0.5, 30]] }));
     expect(r.lines).toEqual([]); expect(codes(r)).toContain("unsupported-roof"); expect(r.complete).toBe(false); expect(r.engineering).not.toBe("complete");
   });
+  it("does not draw or order one continuous piece through different sections, even before loads are entered", async () => {
+    const layout = { ...SIMPLE, sections: [ZEE, LIGHT], spanSections: [0, 1, 0], joints: "through" as const };
+    const m = await purlinRoof({ layout, design: null });
+    expect(messages(m)).toMatch(/Support 2: One piece can't run through/);
+    expect(read(m).complete).toBe(false);
+    expect(read(m).lines).toEqual([]);
+    expect(cfsPurlinCutList(read(m))).toEqual([]);
+  });
   it("never moves a frame it doesn't meet", async () => {
     const m = await purlinRoof({ dropIn: 2 });
     expect(messages(m)).toMatch(/2" below the underside|2 in below|below the underside/); expect(read(m).lines).toEqual([]);
@@ -217,6 +225,19 @@ describe("the lightest that passes", () => {
     const backed = await compare(m, { sections: [LIGHT], carries });
     expect(backed.outcome).toBe("change"); expect(backed.candidates[0]?.weight.totalLb).toBeLessThan(backed.current.weight.totalLb);
   });
+  it("does not reuse a load position from the first span when the middle flange changes", async () => {
+    const wide = { ...ZEE, name: "8Z3x085", topFlangeIn: 3, bottomFlangeIn: 3 };
+    const m = await purlinRoof({ layout: { ...SIMPLE, sections: [ZEE, wide], spanSections: [0, 1, 0] } });
+    const choices = { sections: [LIGHT], carries };
+    const bare = await compare(m, choices);
+    const picked = bare.candidates[0]!;
+    expect(picked.standing).toBe("incomplete");
+    expect(picked.reasons.join()).toMatch(/carries\.load/);
+    expect(bare.recommended).toBeNull();
+    expect(await failure(m, (ctx) => void structural.useSteelPurlins(ctx, "ZP", choices, { id: picked.id, basis: bare.basis }))).toMatch(/carries\.load/);
+    const proven = await compare(m, { ...choices, carries: { ...carries, load: "Synthetic: same load distance at all three spans" } });
+    expect(proven.recommended).toBe(picked.id);
+  });
   it("never recommends one that passes only with the wind on every span, or puts it on", async () => {
     // One piece over all four frames, and no bridging to hold the bottom flange where suction on the next span presses it.
     const { bridging: _b, inflection: _i, ...restraint } = DESIGN.restraint;
@@ -260,7 +281,8 @@ describe("the lightest that passes", () => {
     const thin = { ...LIGHT, name: "8Z2.75x060", thicknessIn: 0.06 };
     const choices = { sections: [thin, LIGHT], spacingsMm: [3.5 * FT, 4 * FT], carries, most: 1 };
     const short = await compare(m, choices);
-    expect(short.searched.exhaustive).toBe(false); expect(short.why).toMatch(/not checked/);
+    expect(short.searched.exhaustive).toBe(false); expect(short.why).toMatch(/^Partial search.*not checked/);
+    expect(short.why).not.toMatch(/Nothing listed/);
     const all = { sections: [LIGHT], carries };
     const r = await compare(m, all);
     const next = await edit(m, (ctx) => { structural.useSteelPurlins(ctx, "ZP", all, { id: r.recommended ?? "", basis: r.basis }); });

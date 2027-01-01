@@ -1,4 +1,6 @@
 import { disciplineCovers, disciplineDef, disciplineListCovers } from "../disciplines/registry";
+import { installStatusClassMap } from "../construction/install-status-filter";
+import { isPlannedDate } from "../construction/stage-dates";
 import { DEFAULT_CUT_HEIGHT_MM, DEFAULT_RCP_CUT_HEIGHT_MM, resolveViewProps } from "../documents";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { levelOf } from "../fields/providers/level-room";
@@ -13,7 +15,7 @@ import { classesOnOtherLevels, classOnLevels } from "../registry/class-plan-grap
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
 import { carriesRiser } from "../routing/run-direction";
-import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
+import { classesHiddenAboveCut, elementClass, elementLook, elementLookBeforeInk, fullInkById, halftoneById } from "../categories/element";
 import { activeCategoryRegistry } from "../categories/registry";
 import { lookTone } from "../categories/resolve";
 import { componentBaseMm, componentHeightMm, keepsOwnHeight } from "../elements/component-box";
@@ -21,9 +23,64 @@ import { elementSolid, kindHasBody, roughPartHeights, type ElementSolid } from "
 import { columnVerticalSpan } from "../placement/top-tie";
 import { viewDrawsBox } from "../layout/view-graphics-point";
 
-/** The view's group and phase display for each element. */
+/** Non-physical context records left untouched by an installed-status filter's `other` setting. */
+const STATUS_CONTEXT_KINDS: ReadonlySet<string> = new Set([
+  "ifc_import", "view", "view_template", "sheet", "sheet_set", "viewport", "drawing_item",
+  "tag", "dimension", "level", "part_type", "element_type", "mep_system", "organization",
+  "grid", "room", "space", "space_separator", "zone", "drawing_underlay", "construction_stage",
+]);
+
+/** Wrap a base display resolver with `ctx.installStatusFilter` visibility/halftone rules (#2291). */
+function withInstallStatusDisplay(
+  model: Pick<ModelState, "elements">,
+  ctx: DisplayContext,
+  base: DisplayResolver,
+): DisplayResolver {
+  const filter = ctx?.installStatusFilter && isPlannedDate(ctx.installStatusFilter.on) ? ctx.installStatusFilter : null;
+  const hasVisibility =
+    filter !== null &&
+    (filter.other === "hide" ||
+      filter.other === "halftone" ||
+      Object.values(filter.display ?? {}).some((m) => m === "hide" || m === "halftone"));
+  if (!hasVisibility) return base;
+  const statusClasses = installStatusClassMap(model.elements, filter.on);
+  const applyOwn = (el: BimElement, own: ElementDisplay): ElementDisplay => {
+    if (!own.visible) return own;
+    const cls = statusClasses.get(el.id);
+    const mode =
+      cls !== undefined
+        ? (filter.display?.[cls] ?? "show")
+        : (STATUS_CONTEXT_KINDS.has(el.kind) ? "show" : (filter.other ?? "show"));
+    if (mode === "hide") return HIDDEN;
+    if (mode === "halftone") return own.dashed ? DASHED_HALFTONE : HALFTONE;
+    return own;
+  };
+  const resolveEl = (el: BimElement): ElementDisplay => {
+    const own = base(el);
+    if (!own.visible) return own;
+    if (el.kind === "tag") {
+      const target = model.elements[el.targetId];
+      return target ? applyOwn(target, own) : own;
+    }
+    if (el.kind === "dimension") {
+      const a = model.elements[el.aId];
+      const b = model.elements[el.bId];
+      const da = a ? applyOwn(a, own) : own;
+      const db = b ? applyOwn(b, own) : own;
+      return da.visible && db.visible ? (da.halftone && db.halftone ? HALFTONE : own) : HIDDEN;
+    }
+    return applyOwn(el, own);
+  };
+  return resolveEl;
+}
+
+function savedDisplay(model: Pick<ModelState, "elements" | "connections">, ctx: DisplayContext): DisplayResolver {
+  return displayResolver(model, ctx, (base) => withInstallStatusDisplay(model, ctx, base));
+}
+
+/** The view's group, phase, and saved installed-status display for each element. */
 export function organizationDisplay(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): DisplayResolver {
-  return displayResolver(model, displayContextOf(view));
+  return savedDisplay(model, displayContextOf(view));
 }
 
 /** The view discipline's default tone for an element; shared by printed and live 3D views. `elements` holds the element's type, which can say whose it is. */
@@ -49,7 +106,7 @@ const HIDDEN: ElementDisplay = Object.freeze({ ...SHOWN, visible: false });
  * read them through.
  */
 export function viewElementDisplay(model: Pick<ModelState, "elements" | "connections">, ctx: DisplayContext | null, view: Pick<ViewElement, "props"> | null): (el: BimElement, elements?: ModelState["elements"]) => ElementDisplay {
-  const organized = ctx ? displayResolver(model, ctx) : null;
+  const organized = ctx ? savedDisplay(model, ctx) : null;
   return (el, elements = model.elements) => {
     const own = organized ? organized(el) : SHOWN;
     if (!own.visible || !view) return own;
@@ -59,6 +116,42 @@ export function viewElementDisplay(model: Pick<ModelState, "elements" | "connect
     if (own.halftone || lookTone(look, disciplineTone(elements, view, el)) !== "halftone") return own;
     return own.dashed ? DASHED_HALFTONE : HALFTONE;
   };
+}
+
+/**
+ * What gives an element its tone in a view: a list naming it, its group or
+ * phase, its category, or the view's discipline. "default" is ink nothing
+ * asked for.
+ */
+export type ElementInkRule = "full_ink" | "halftone_elements" | "group_or_phase" | "install_status" | "category" | "discipline" | "default";
+
+export interface ElementInk {
+  /** Null: the view hides the element, so it has no tone. */
+  readonly tone: "ink" | "halftone" | null;
+  readonly rule: ElementInkRule | "hidden";
+}
+
+/**
+ * Why a view draws an element in ink or grey, in the order the rules win. It
+ * reads the view's own rules, so it doesn't report what a plan's height range
+ * leaves out or a ceiling plan greys for being below the ceiling.
+ */
+export function elementInkIn(model: ModelState, view: ViewElement, el: BimElement): ElementInk {
+  const shown = { ...view, props: resolveViewProps(model.elements, view).props };
+  const ctx = displayContextOf(shown);
+  const display = savedDisplay(model, ctx)(el);
+  const look = elementLook(model, shown, el);
+  if (!display.visible || !look.visible) return { tone: null, rule: "hidden" };
+  const props = shown.props;
+  if (fullInkById(props, el.id)) return { tone: "ink", rule: "full_ink" };
+  if (halftoneById(props, el.id)) return { tone: "halftone", rule: "halftone_elements" };
+  if (display.halftone) {
+    const fromStatus = ctx.installStatusFilter && !displayResolver(model, ctx)(el).halftone;
+    return { tone: "halftone", rule: fromStatus ? "install_status" : "group_or_phase" };
+  }
+  const { halftone } = look;
+  if (halftone !== null) return { tone: halftone ? "halftone" : "ink", rule: "category" };
+  return disciplineTone(model.elements, shown, el) === "halftone" ? { tone: "halftone", rule: "discipline" } : { tone: "ink", rule: "default" };
 }
 
 /** What stands in the view's phase, for the joins and cuts it draws. */
@@ -87,7 +180,7 @@ export function leftOutOfDisciplineView(view: Pick<ViewElement, "props">, el: Bi
 
 function screenedRun(elements: ModelState["elements"], view: Pick<ViewElement, "props">, el: BimElement): boolean {
   if (!view.props?.categoryOverrides) return false;
-  const look = elementLook({ elements }, view, el);
+  const look = elementLookBeforeInk({ elements }, view, el);
   return look.visible && look.halftone === true;
 }
 
@@ -334,15 +427,18 @@ export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement,
  * below the view's bottom (less its depth) or wholly above its top. Null when
  * the view sets no range (every element on its levels shows). A standing piece is clipped by its box only where the
  * view's own settings draw it: a plan stored before it could draw such pieces keeps the tags it always printed.
+ * With `equipmentBelowBottom`, a floor plan's own parts below the bottom stay; `otherLevelReach` never reads it, so
+ * nothing comes in from the floors below.
  */
 export function planHeightRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const floor = viewFloorMm(model, view.props?.level, view.props?.levelElevationMm) ?? 0;
   const range = planHeightRange(view, floor, model);
   if (range.lowMm === null && range.highMm === null) return null;
   const drawsBox = viewDrawsBox(view.props);
+  const keepsBelow = view.viewType === "floor_plan" && view.props?.equipmentBelowBottom === true;
   return (el) => {
     const z = heightRangeAgainst(model, el, floor, range.lowMm, range.highMm) ?? cachedMemberHeightRange(model, el) ?? (drawsBox(el) ? standingBoxRange(model, el) : null);
-    return z !== null && ((range.lowMm !== null && z[1] < range.lowMm) || (range.highMm !== null && z[0] > range.highMm));
+    return z !== null && ((range.lowMm !== null && z[1] < range.lowMm && !(keepsBelow && el.kind === "part")) || (range.highMm !== null && z[0] > range.highMm));
   };
 }
 

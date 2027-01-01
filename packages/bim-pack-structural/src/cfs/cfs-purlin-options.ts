@@ -81,20 +81,21 @@ const jointName = (j: CfsPurlinJoint, units?: UnitSystem) => (typeof j !== "stri
 
 function* choices(now: { layout: CfsPurlinLayout; design: CfsPurlinDesign; hostId: string }, s: Search, units?: UnitSystem): Generator<Made> {
   const { layout, design } = now;
+  // Replacing a section replaces every span, including those with a different flange.
+  const usedSections = [...new Set(layout.spanSections ?? [0])].map((index) => layout.sections[index]);
   for (const zee of [null, ...s.sections]) for (const steel of [null, ...s.steels]) for (const spacing of [null, ...s.spacingsMm]) for (const j of [null, ...s.joints]) for (const b of [null, ...s.bridging]) {
     if (!zee && !steel && spacing === null && j === null && b === null) continue;
     const { atMm: _at, ...free } = layout;
     const { spanSections: _of, ...one } = spacing === null ? layout : { ...free, spacingMm: spacing };
     const { acceptedFor: _for, acceptedDespite: _despite, ...open } = design;
     const { bridging: _was, ...held } = open.restraint;
-    const first = layout.sections[0];
     const evidence: [Carry, boolean][] = [
       ["support", (zee !== null || steel !== null) && [design.support, ...Object.values(design.supportAt ?? {})].some((x) => x.downLb !== undefined || x.upLb !== undefined)],
       ["panel", (zee !== null || spacing !== null) && design.restraint.panel !== undefined],
       ["tested", spacing !== null && design.restraint.tested !== undefined],
       ["panelScrews", spacing !== null && design.panelScrews !== undefined && "elsewhere" in design.panelScrews],
       ["bridging", spacing !== null && b === null && design.restraint.bridging !== undefined],
-      ["load", zee !== null && first !== undefined && (Math.abs(zee.topFlangeIn - first.topFlangeIn) > 1e-6 || Math.abs(zee.bottomFlangeIn - first.bottomFlangeIn) > 1e-6)],
+      ["load", zee !== null && usedSections.some((section) => !section || Math.abs(zee.topFlangeIn - section.topFlangeIn) > 1e-6 || Math.abs(zee.bottomFlangeIn - section.bottomFlangeIn) > 1e-6)],
     ];
     const need = evidence.flatMap(([k, on]) => (on ? [k] : []));
     const gaps = need.filter((k) => !s.carries[k]).map((k) => `${CARRY[k]} was stated for the lines as they are, and nothing says it holds for this choice (carries.${k})`);
@@ -115,7 +116,7 @@ function candidate(id: string, label: string, r: CfsPurlinsRead, gaps: readonly 
   const out = r.rows.some((x) => x.status === "over");
   const unsupported = r.findings.filter((f) => f.severity === "error" && f.incomplete);
   const standing: CfsStanding = out ? "failed" : unsupported.length || r.rows.some((x) => !x.result) ? "unsupported" : gaps.length || r.engineering !== "complete" ? "incomplete" : "feasible";
-  const pieces = r.lines.flatMap((x) => x.pieces.map((p) => ({ role: "purlin", designation: r.settings.layout?.sections[p.section]?.name ?? "", lengthMm: p.toMm - p.fromMm })));
+  const pieces = r.lines.flatMap((x) => x.pieces.map((p) => ({ role: r.role, designation: r.settings.layout?.sections[p.section]?.name ?? "", lengthMm: p.toMm - p.fromMm })));
   return {
     id, label, standing, weight: r.weight, lines: r.lines.length, pieces: pieces.length, worst: r.worst, governs: worst?.ratio == null ? null : `${worst.line}: ${worst.label}`,
     reasons: standing === "feasible" ? [] : [...(out ? r.rows.filter((x) => x.status === "over").map((x) => `${x.lines[0]}: ${x.why}`) : r.unresolved), ...gaps],
@@ -178,7 +179,8 @@ export function compareCfsPurlins(elements: Elements, el: BimElement, input: Cfs
   if (outcome === "none") for (const c of candidates) for (const what of new Set(c.reasons.map((x) => x.replace(/^[^:]*: /, "")))) stops.set(what, (stops.get(what) ?? 0) + 1);
   return {
     set: el.id, basis: basisOf(now, s), current, candidates, outcome, recommended: wins?.id ?? null,
-    why: wins ? `${wins.label}: ${lb(wins.weight.totalLb)} of steel against ${lb(current.weight.totalLb)} now${current.standing === "feasible" ? "" : current.standing === "failed" ? ", which doesn't pass" : ", which isn't fully checked"}. ${limits}`
+    why: !exhaustive ? `Partial search. ${wins ? `${wins.label}: the lightest passing choice checked is ${lb(wins.weight.totalLb)}.` : outcome === "keep" ? "No lighter choice checked passes." : "No checked choice passes."} ${limits}`
+      : wins ? `${wins.label}: ${lb(wins.weight.totalLb)} of steel against ${lb(current.weight.totalLb)} now${current.standing === "feasible" ? "" : current.standing === "failed" ? ", which doesn't pass" : ", which isn't fully checked"}. ${limits}`
       : outcome === "keep" ? `Nothing listed that passes is lighter than the lines as they are, ${lb(current.weight.totalLb)}. ${limits}` : `Nothing listed passes, and neither do the lines as they are. ${limits}`,
     stops: [...stops].map(([what, count]) => ({ what, count })).sort((a, b) => b.count - a.count).slice(0, 8),
     searched: { possible, made: made.length, same, checked: checked.length, heavier, unchecked: unchecked + notMade, exhaustive, said: `${possible} choices: ${checked.length} checked, ${heavier} heavier than one that passes, ${same} the same as another, ${unchecked + notMade} not checked.` },

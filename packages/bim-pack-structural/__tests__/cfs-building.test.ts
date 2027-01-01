@@ -152,7 +152,8 @@ describe("what isn't settled", () => {
     expect(r.searched.exhaustive).toBe(false);
     expect(r.searched.evaluated).toBe(9);
     expect(`${r.why} ${r.searched.said}`).toMatch(/may be missed/);
-    expect(r.why).not.toMatch(/The lightest that passes/);
+    expect(r.why).not.toMatch(/The lightest that passes|Nothing listed passes|nothing listed that passes is lighter/);
+    expect(r.groupsAddLb).toBeNull();
   });
 });
 

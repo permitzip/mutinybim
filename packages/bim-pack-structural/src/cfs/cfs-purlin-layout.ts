@@ -7,6 +7,7 @@ import { openingsOf } from "../wood-framing/wall-framing-from-model";
 import { readRoofHost, roofSupportOf, type RoofLoadedArea } from "../wood-roof/roof-framing-from-model";
 import { planeZ, type RoofPlane } from "../wood-roof/roof-framing-members";
 import type { Asked } from "./cfs-kept";
+import { throughSectionProblem } from "./cfs-purlin-input";
 import type { CfsPurlinJoint, CfsPurlinLayout, CfsPurlinSettings } from "./cfs-purlin-settings";
 import { pick } from "./plane-frame";
 import type { CfsZee } from "./cfs-zee";
@@ -176,6 +177,10 @@ function lineOf(setId: string, key: string, face: Face, h: number, tributaryMm: 
   const sections = l.spanSections ?? spansMm.map(() => 0);
   if (sections.some((k) => !l.sections[k])) return { refused: "a span names a section that isn't listed." };
   const joint = (k: number): CfsPurlinJoint => (Array.isArray(l.joints) ? pick(l.joints, k) : l.joints);
+  for (let k = 0; k < n - 1; k++) {
+    const problem = throughSectionProblem(joint(k), sections, k);
+    if (problem) return { refused: `Support ${k + 2}: ${problem}` };
+  }
   const pieces: PurlinPiece[] = [];
   let from = 0;
   spansMm.forEach((_, k) => {

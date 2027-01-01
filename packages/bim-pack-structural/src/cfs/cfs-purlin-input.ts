@@ -14,6 +14,13 @@ import type { CfsMaterial } from "./cfs-strength";
  * backed by what the schema asks for leaves the checks that need it open.
  */
 
+/** One continuous piece has one profile, even on a drawing without loads. */
+export function throughSectionProblem(joint: "through" | "meet" | object, sections: readonly number[], at: number): string | null {
+  return joint === "through" && sections[at] !== sections[at + 1]
+    ? "One piece can't run through where the section changes. Lap the two or let them meet."
+    : null;
+}
+
 const plus = z.number().finite().positive();
 const zero = z.number().finite().nonnegative();
 const words = z.string().trim().min(3).max(300);
