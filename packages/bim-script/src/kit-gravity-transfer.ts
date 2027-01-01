@@ -54,6 +54,17 @@ export interface AddedLoadSpec {
   readonly source: string;
 }
 
+export interface HipBraceSpec {
+  /** The hip or valley's key in its roof framing: "H1". */
+  readonly hip: string;
+  /** Its roof framing set, where the transfer carries more than one. */
+  readonly framing?: string;
+  /** The wall, beam or column the brace stands on. */
+  readonly on: string;
+  /** The detail or drawing that shows it. */
+  readonly source: string;
+}
+
 export interface GravityTransferSpec {
   /** The floor and roof framing sets whose loads this carries. Each set in one transfer only. */
   readonly framing: readonly string[];
@@ -64,6 +75,11 @@ export interface GravityTransferSpec {
    * or from `from` to `to` along it; a point load sits at `at`. Listing them replaces those it had.
    */
   readonly addedLoads?: readonly AddedLoadSpec[];
+  /**
+   * Braces under the tops of hips and valleys that meet a ridge board, each down to a wall, beam or column. The hip is then a beam
+   * held at both ends. Without one it leans on the board, and all its load goes to its low end. Listing them replaces those it had.
+   */
+  readonly hipBraces?: readonly HipBraceSpec[];
   /** Change this transfer set; leave out to create one. A new one is placed on the lowest level its framing bears on. */
   readonly id?: string;
 }
@@ -100,10 +116,11 @@ export interface GravityTransferInfo {
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
 
-const SPEC_OPTIONS = knownOptionKeys<GravityTransferSpec>({ framing: true, floorLoads: true, roofLoads: true, addedLoads: true, id: true });
+const SPEC_OPTIONS = knownOptionKeys<GravityTransferSpec>({ framing: true, floorLoads: true, roofLoads: true, addedLoads: true, hipBraces: true, id: true });
 const FLOOR_OPTIONS = knownOptionKeys<NonNullable<GravityTransferSpec["floorLoads"]>>({ dead: true, live: true });
 const ROOF_OPTIONS = knownOptionKeys<NonNullable<GravityTransferSpec["roofLoads"]>>({ dead: true, roofLive: true, snow: true, windDown: true, windUp: true });
 const ADDED_OPTIONS = knownOptionKeys<AddedLoadSpec>({ id: true, on: true, case: true, plf: true, lb: true, from: true, to: true, at: true, point: true, notOwnWeight: true, source: true });
+const BRACE_OPTIONS = knownOptionKeys<HipBraceSpec>({ hip: true, framing: true, on: true, source: true });
 const LOAD_OPTIONS = knownOptionKeys<StatedLoad>({ psf: true, source: true });
 
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
@@ -202,8 +219,16 @@ export const gravityTransfer = {
     const floor = { dead: stated(call, "floorLoads.dead", spec.floorLoads?.dead), floor_live: stated(call, "floorLoads.live", spec.floorLoads?.live) };
     const roof = { dead: stated(call, "roofLoads.dead", spec.roofLoads?.dead), roof_live: stated(call, "roofLoads.roofLive", spec.roofLoads?.roofLive), snow: stated(call, "roofLoads.snow", spec.roofLoads?.snow), wind_down: stated(call, "roofLoads.windDown", spec.roofLoads?.windDown), wind_up: stated(call, "roofLoads.windUp", spec.roofLoads?.windUp) };
     const added = spec.addedLoads?.map((l, i) => addedLoad(call, i, l, elements));
+    const hipBraces = spec.hipBraces?.map((b, i) => {
+      assertKnownOptions(b, BRACE_OPTIONS, `${call} hipBraces[${i}]`);
+      if (typeof b.hip !== "string" || !b.hip.trim()) fail(call, `hipBraces[${i}].hip is a hip or valley's key in its roof framing, such as "H1".`);
+      if (!["wall", "beam", "column"].includes(elements[b.on]?.kind ?? "")) fail(call, `hipBraces[${i}].on is ${b.on}, which is not a wall, beam or column in the model.`);
+      if (b.framing !== undefined && !spec.framing.includes(b.framing)) fail(call, `hipBraces[${i}].framing is ${b.framing}, which is not in this transfer's framing.`);
+      if (typeof b.source !== "string" || b.source.trim().length < 3 || b.source.length > LOAD_SOURCE_MAX) fail(call, `hipBraces[${i}].source says which detail shows it, in 3 to ${LOAD_SOURCE_MAX} characters.`);
+      return b;
+    });
     const drop = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    const encoded = transferSettingValues({ framing: spec.framing, floorLoads: drop(floor), roofLoads: drop(roof), ...(added ? { added } : {}) });
+    const encoded = transferSettingValues({ framing: spec.framing, floorLoads: drop(floor), roofLoads: drop(roof), ...(added ? { added } : {}), ...(hipBraces ? { hipBraces } : {}) });
     if ("refused" in encoded) return fail(call, encoded.refused);
     if (spec.id !== undefined) {
       const had = elements[spec.id];

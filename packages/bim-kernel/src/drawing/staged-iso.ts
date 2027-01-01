@@ -111,6 +111,10 @@ export function stagedStepVisibility(
   });
 }
 
+/** Equal-angle corners share the same projected bounds. */
+export const ISOMETRIC_CORNERS = ["south_west", "south_east", "north_west", "north_east"] as const;
+export type IsometricCorner = (typeof ISOMETRIC_CORNERS)[number];
+
 /** Specification for creating one staged 3D isometric view and placing it on a sheet. */
 export interface StagedIsoViewSpec {
   readonly viewId: string;
@@ -122,6 +126,7 @@ export interface StagedIsoViewSpec {
   readonly center: { readonly x: number; readonly y: number };
   readonly discipline?: string;
   readonly locked?: boolean;
+  readonly lookFrom?: IsometricCorner;
   readonly phaseId?: string;
   readonly hiddenElementIds?: readonly string[];
   readonly halftoneElementIds?: readonly string[];
@@ -150,7 +155,7 @@ export function stagedIsoViewCommands(spec: StagedIsoViewSpec): readonly Command
       viewId: spec.viewId,
       name: spec.name,
       cropBox: spec.cropBox,
-      lookFrom: "south_west",
+      lookFrom: spec.lookFrom ?? "south_west",
       projection: "orthographic",
       showCropBox: false,
     },

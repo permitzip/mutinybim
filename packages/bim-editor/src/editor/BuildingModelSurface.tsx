@@ -4888,9 +4888,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
                 approvals: {
                   main,
                   pending: save.pending > 0,
-                  submit: rule => live.setBranchApprovals(main, rule),
-                  submitReviewRules: rules => live.setBranchReviewRules(main, rules),
-                  submitCoordinationPolicy: policy => live.setCoordinationPolicy(main, policy),
+                  submit: (rule, rules, policy) => live.setBranchApprovals(main, rule, rules, policy),
                 },
               } : {})}
               versions={versionEntries}

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { canonicalJson } from "@permitzip/bim-kernel";
 import { agentActor } from "@permitzip/bim-sync";
-import { approvalIoFromRequest, type ApprovalGate } from "@permitzip/bim-mcp";
+import { branchCreationGrant, BRANCH_CREATION_NOTE, approvalIoFromRequest, type ApprovalGate } from "@permitzip/bim-mcp";
 import { reconciliationModelId, reconciliationReport, reconciliationScriptRef as script, reconciliationValuesSchema } from "@permitzip/bim-script";
 import { previewOnly, reconciliationRole, type hostedReconciliation } from "./reconciliation";
 import type { ModelAccess } from "./db";
@@ -50,7 +50,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
     if (!parsed.success || (parsed.data.project_id !== undefined && !["local", projectId].includes(parsed.data.project_id)))
       return refuse("Use host.reconciliation version 1 on a native destination Main.");
     if (tool === "bim_check_output") return reply({ status: "ok", ok: true, findings: [], script,
-      next: "Call bim_run_script on the destination Main with values.source set to a model you own or can edit. Shared sources are preview only. Read handoff.action. For useSnapshot include values.snapshot from handoff with the original source, both pins and choices. For fork use host.model-access forkStatus then fork separately and compare again. Use values.updates=true to list tracked sources or markReviewed with both pins to preview a personal review marker. Use unlink with source and destination to stop personal tracking. Use includeDependencies to expand selected adoptions. See branches.reconcileModel." });
+      next: "Call bim_run_script on the destination Main with values.source set to a model you own or can edit. Shared sources are preview only. Read handoff.action. For useSnapshot include values.snapshot from handoff with the original source, both pins and choices. For fork use host.model-access forkStatus then fork separately and compare again. Use values.updates=true to list tracked sources or markReviewed with both pins to preview a personal review marker. Use unlink with source and destination to stop personal tracking. Use includeDependencies to expand selected adoptions. Named branches follow Main's branches.setReviewRules creation policy. Set values.confirm=true to ask once. See branches.reconcileModel." });
     const { model_id: model, values } = parsed.data;
     if (!apply && model && values?.updates === true && Object.keys(values).length === 1) {
       if (!host.allow(user)) return refuse("Wait a minute before comparing again.");
@@ -62,7 +62,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
     const input = reconciliationValuesSchema.safeParse(values);
     if (!input.success || !model || input.data.source === model)
       return refuse("Choose different native models and check the values. A named branch requires revision and destination pins.");
-    const { offset, limit, kind, state, query, focus, ...selection } = input.data;
+    const { offset, limit, kind, state, query, focus, confirm, ...selection } = input.data;
     const { source, name, markReviewed, unlink } = selection;
     const hash = z.looseObject({ output_hash: z.string() }).safeParse(args).data?.output_hash ?? "";
     if (!host.allow(user)) return refuse("Wait a minute before comparing again.");
@@ -99,6 +99,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
         return { report: reply({ status: "reported", reconciliation, nothing_changed: true,
           ...(!review.canStage && { message: previewOnly }) }) };
       }
+      const creation = !markReviewed && name && !confirm ? branchCreationGrant(projectId, plan.main, name) : undefined;
       const summary = markReviewed ? "Mark source r" + review.revision + " reviewed against Main r" + review.destination :
         "Create review branch " + JSON.stringify(name) + " on Main r" + review.destination;
       const selected = rows.filter(row => row.action !== "defer" && row.state !== "accepted" && row.state !== "local edits");
@@ -115,7 +116,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
         ...(records.length > 10 ? ["Only the first ten decisions are shown. Review the complete selection before approving."] : []),
         ...review.branches,
       ];
-      const save = async () => {
+      const save = async (automatic: boolean) => {
         if (markReviewed) {
           await plan.markReviewed();
           return reply({ status: "saved", model_id: model, source: review.upstream?.modelId ?? source,
@@ -124,9 +125,9 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
         const branch = await plan.stage();
         if (await permission(selection.snapshot ?? source) !== plan.role) throw Error(stale);
         return reply({ status: "saved", branch: branch.branchId, model_id: model, destination: review.destination,
-          source, revision: review.revision, changes, message: "Open the review branch and propose a merge when ready." });
+          source, revision: review.revision, changes, ...(automatic && { approved_by: "branch_rule", approval_note: BRANCH_CREATION_NOTE }), message: "Open the review branch and propose a merge when ready." });
       };
-      return { summary, reasons, reconciliation, changes, binding: snapshot(plan), destination: review.destination,
+      return { summary, reasons, reconciliation, changes, creation, binding: canonicalJson([snapshot(plan), creation ?? null]), destination: review.destination,
         label: markReviewed ? "Save a personal review marker" : "Create a reconciliation branch", save };
     };
     let writing = false;
@@ -134,6 +135,7 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
       const pending = await prepare();
       if (pending.report) return pending.report;
       const { summary, reasons, reconciliation, changes, binding, destination, label } = pending;
+      const creation = pending.creation;
       if (!kept) {
         const target = canonicalJson([script.key, model, source, unlink ? "unlink" : markReviewed ? "mark-reviewed" : ["branch", name]]);
         const expected = previews.keep(user, grantId, target, {
@@ -141,23 +143,25 @@ export function reconciliationScript(host: ReconciliationHost, session: Session)
           label, steps: 1, changes, approval: "ask_every_time",
         }, binding);
         if (!expected) return refuse("Too many active previews. Try again later.");
-        return reply({ status: "previewed", summary, reasons, reconciliation, nothing_changed: true,
+        return reply({ status: "previewed", ...(creation && { lands_without_approval: true, approval_rule: BRANCH_CREATION_NOTE }), summary, reasons, reconciliation, nothing_changed: true,
           apply_with: { tool: "bim_apply_output", args: expected } });
       }
       if (kept.snapshot !== binding || kept.expires <= Date.now()) { previews.discard(hash); return refuse(stale); }
       const decision = await approvals.decide(extra, {
         tool, projectId, modelId: model, summary, reasons, tier: "ask_every_time", previewBinding: hash,
+        ...(creation && { branchCreationRule: creation, createsBranch: creation.name }),
         outputEvidence: { baseRevision: destination, previewHash: hash, outputHash: hash },
       }, approvalIoFromRequest(extra));
       if (!decision.approved) {
         if (decision.declined || decision.outdated || decision.reviewFeedback) previews.discard(hash);
         return refuse(decision.message);
       }
-      if (decision.by !== "person") { previews.discard(hash); return refuse("A person must approve this action."); }
+      const automatic = !!creation && decision.by === "branch_rule";
+      if (!automatic && decision.by !== "person") { previews.discard(hash); return refuse("A person must approve this action."); }
       const latest = await prepare();
       if (kept.expires <= Date.now() || latest.report || latest.binding !== binding) { previews.discard(hash); return refuse(stale); }
       writing = true;
-      return await latest.save();
+      return await latest.save(automatic);
     } catch {
       if (kept) previews.discard(hash);
       return writing && (markReviewed || unlink) ? reply({ status: "unconfirmed", message: "Check your personal updates and compare again." }) : writing ? reply({ status: "unconfirmed", message: "Check the destination branch list before trying again." })

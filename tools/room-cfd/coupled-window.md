@@ -21,7 +21,9 @@ The review shows the nominal boundary estimate when a zone frequency is
 available. Screen design terminal flows and every scheduled opening at
 300 K reference room air, using both wall grids. For a fitted model HVAC
 study above the 0.4 target at the requested count, start both grids at the
-approved cadence ceiling. Review `initialBaseSteps` and the possible budget
+approved cadence ceiling. Turbulent fitted rooms always start there.
+An inlet estimate can miss interior peaks as air hits the floor or an
+obstruction. Review `initialBaseSteps` and the possible budget
 conflict flag `nominalAboveLimit`. A forecast never replaces the checks at
 actual operating flow and room temperature.
 
@@ -98,3 +100,25 @@ converged wall, opening air and equipment conditions for the same interval. Reco
 all loads, flows and fields from the original case and that grid's own
 accepted history. Reject differing IDs, areas, clocks or parent runs.
 Every grid still requires at least two independent coupled trials.
+
+### When the walls settle before the equipment
+
+EnergyPlus can finish its interior surface iteration at slightly different
+temperatures for neighboring heat inputs. A millikelvin jump can disturb
+a VAV damper even when the surface exchange is already within tolerance.
+On a closed interval with a detailed turbulent HVAC forecast, keep the
+applied wall temperatures for the next trial if all three wall checks
+pass but the remaining checks have not settled. Repeat OpenFOAM from the
+same checkpoint with the new live operating point. Replay EnergyPlus
+against the new measurements and the identical accepted history.
+
+No temperature, power, damper or return residual is averaged or waived.
+If any wall check leaves tolerance, resume relaxation with fresh Aitken
+history. The trial count, time allowance and independent refinement
+requirements still apply. A trial at the last iteration gets no extra
+retry. The approach cannot make an oscillating air loop pass by itself.
+
+Run `node --test tools/room-cfd/surface-exchange.test.mjs` to reproduce
+the small surface jump, damper feedback and subsequent wall disturbance.
+The opt-in 48-minute test in [editor-study.md](editor-study.md) checks
+the installed engines and the three refinements separately.
