@@ -507,6 +507,31 @@ export {
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";
+export type {
+  BoosterArrangement,
+  BoosterPumpSizingBlockResult,
+  BoosterPumpSizingDetail,
+  BoosterPumpSizingRun,
+  BoosterPumpSizingSpec,
+  BoosterSizingStatus,
+  BoosterSystemType,
+} from "./kit-booster-pump-sizing";
+export type {
+  PrvWaterHammerBlock,
+  PrvWaterHammerBlockSpec,
+  PrvWaterHammerPipeMaterial,
+  PrvWaterHammerSpec,
+} from "./kit-prv-water-hammer";
+export type {
+  DhwRecircBlock,
+  DhwRecircBlockSpec,
+  DhwRecircInsulationThicknessIn,
+  DhwRecircNominalSizeIn,
+  DhwRecircPipeMaterial,
+  DhwRecircSegmentRole,
+  DhwRecircSegmentSpec,
+  DhwRecircSpec,
+} from "./kit-dhw-recirc";
 export * from "./kit-structural";
 export type { StructuralSheetMaterial, StructuralSheetSetResult, StructuralSheetSetSpec } from "./kit-structural-sheet-set";
 export { PAD_DESIGN_KEYS, type PadFootingAssemblyInputSpec, type PadFootingAssemblyDetail, type PadFootingAssemblyResult, type PadFootingFromModelSpec, type PadFootingFromModelResult, type PadFootingApplySpec, type PadFootingApplyResult, type PadFootingStaleResult } from "./kit-pad-footing";
@@ -541,6 +566,17 @@ export type { PathMemberDesignInfo, PathDesignInputs, PathMemberDesignSpec, Slop
 export type { PanelConstruction } from "@permitzip/bim-pack-structural";
 export type { NdsCodeOfRecordInfo, WallHeaderDesignInfo, WallHeaderDesignSpec, WallStudDesignInfo, WallStudDesignSpec, WoodCheckInfo, WoodDesignCandidateInfo, WoodDesignRecordInfo } from "./kit-wood-design";
 export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, ServiceDemandRow, ServiceDemandSpec, ServiceSewerRatesSpec, ServiceUnitTypeSpec, SewerRateBasis } from "./kit-service-demand";
+export type {
+  RainwaterComplianceNote,
+  RainwaterHarvestingBlockOptions,
+  RainwaterHarvestingBlockSpec,
+  RainwaterHarvestingDetail,
+  RainwaterHarvestingResult,
+  RainwaterHarvestingSpec,
+  RainwaterMonthName,
+  RainwaterMonthlyBalanceRow,
+  RainwaterRoofSurface,
+} from "./kit-rainwater-harvesting";
 export * from "./kit-mechanical";
 export type { ProvisionSet, ProvisionSetInput } from "@permitzip/bim-calc";
 export * from "./kit-barriers";
@@ -708,6 +744,35 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  FirePumpNfpa20BlockResult,
+  FirePumpNfpa20CheckResult,
+  FirePumpNfpa20CurveCoefficients,
+  FirePumpNfpa20DriverType,
+  FirePumpNfpa20FlowTestSpec,
+  FirePumpNfpa20PipeTableRow,
+  FirePumpNfpa20RatedFlowGpm,
+  FirePumpNfpa20Result,
+  FirePumpNfpa20Spec,
+  FirePumpNfpa20Status,
+  FirePumpNfpa20SuctionSource,
+} from "./kit-fire-pump";
+export type {
+  AstmB819NominalIn,
+  MedgasPipeSizingBlockResult,
+  MedgasPipeSizingDetail,
+  MedgasPipeSizingResult,
+  MedgasPipeSizingSpec,
+  MedgasSegmentRole,
+  MedgasServiceId,
+  MedgasServiceMode,
+  MedgasSpaceType,
+  MedgasStatus,
+  MedgasTubeCandidate,
+  MedgasTubeType,
+  MedgasZoneSpec,
+  MedgasZoneSummary,
+} from "./kit-medgas-sizing";
 export type {
   CivilAashtoFlexibleDetail,
   CivilAashtoFlexibleLayerResult,
