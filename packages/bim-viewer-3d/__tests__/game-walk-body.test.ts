@@ -37,11 +37,16 @@ function walkWith(profile: WalkProfile | undefined, body: (rig: { walk: GameWalk
   try { body({ walk, camera, run, tap }); } finally { for (const key of ["KeyW", "ShiftLeft"]) release(key); walk.stop(); }
 }
 
-it("leaves the walk as it was where a view says nothing", () => {
+it("gives whoever walks a person's pace where a view says nothing", () => {
   expect(DEFAULT_GAME_WALK_CONFIG).toMatchObject({
-    eyeHeightM: 1.65, crouchEyeHeightM: 1.15, walkSpeedMps: 3.2, sprintSpeedMps: 9.6, crouchSpeedMps: 1.7, collisionRadiusM: 0.32, maxStepUpM: 0.45, jumpSpeedMps: 3.6, gravityMps2: 9.81, ledgeM: 2.2, ladderSpeedMps: 1.4,
+    eyeHeightM: 1.65, crouchEyeHeightM: 1.15, walkSpeedMps: 1.6, sprintSpeedMps: 5.8, crouchSpeedMps: 1, flySpeedMps: 3.2, flyFastSpeedMps: 9.6, collisionRadiusM: 0.32, maxStepUpM: 0.45, jumpSpeedMps: 3.6, gravityMps2: 9.81, ledgeM: 2.2, ladderSpeedMps: 1.4,
   });
   expect(gameWalkConfig({ gravityMmPerSec2: 1620 }).resolveHorizontal).toBeUndefined();
+});
+
+it("goes at a game's pace while one is on, but for what the view says", () => {
+  expect(gameWalkConfig({}, true)).toMatchObject({ walkSpeedMps: 3.2, sprintSpeedMps: 9.6, crouchSpeedMps: 1.7 });
+  expect(gameWalkConfig({ walkMmPerSec: 1000 }, true)).toMatchObject({ walkSpeedMps: 1, sprintSpeedMps: 9.6 });
 });
 
 it("walks and sprints at the view's speeds, and doesn't sprint or change speed where it may not", () => {

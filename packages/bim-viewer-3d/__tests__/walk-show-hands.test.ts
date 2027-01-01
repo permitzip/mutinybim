@@ -118,7 +118,7 @@ test("opening and closing a real door works identically with Show hands ON and O
       expect(hints.at(-1)?.text).toMatch(/Open/i);
 
       // Closed door blocks walking through the doorway (z stays > 0).
-      walkForward(0.5);
+      walkForward(1);
       expect(probe.gameWalk.pose().z).toBeGreaterThan(0);
 
       // Step back to reach and press E to open the door.
@@ -136,7 +136,7 @@ test("opening and closing a real door works identically with Show hands ON and O
       expect(hints.at(-1)?.text).toMatch(/Close/i);
 
       // Now walk straight through the open doorway (z crosses past 0 into the room).
-      walkForward(0.8);
+      walkForward(1.6);
       expect(probe.gameWalk.pose().z).toBeLessThan(-0.2);
 
       // Return to the front and close the door.

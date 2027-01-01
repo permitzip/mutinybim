@@ -36,6 +36,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.slabOnGradeDesign`](#structuralslabongradedesign): Design and check an industrial concrete slab-on-grade per ACI 360R-10, PCA, and Westergaard (`struct.slab_on_grade_design`): concrete modulus Ec, modulus of rupture fr, radius of relative stiffness l, interior/edge/corner forklift wheel and rack post flexural stresses with joint transfer LT (default zero) and paired loads (two peaks unless wheel_interaction_factor and wheel_interaction_source document a project analysis), Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, minimum trial thickness at 0.5 in increments, and ACI 360R §6.2 subgrade drag temperature/shrinkage steel with PCA 24h-36h joint spacing check.
 - [`structural.slabOnGradeDesignBlock`](#structuralslabongradedesignblock): Build a live `struct.slab_on_grade_design` ACI 360R-10 industrial concrete slab-on-grade calculation sheet block (`{ template, title, options }`) ready for `documents.placeCalcBlock`.
 - [`structural.exportShearPlateFabrication`](#structuralexportshearplatefabrication): Experimental, NOT FOR FABRICATION.
+- [`structural.checkSteelFrameFabrication`](#structuralchecksteelframefabrication): Experimental.
+- [`structural.exportSteelFrameFabrication`](#structuralexportsteelframefabrication): Experimental, NOT FOR FABRICATION.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.loadCombinationEnvelope`](#structuralloadcombinationenvelope): Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`.
 - [`structural.loadCombinationsBlock`](#structuralloadcombinationsblock): Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table.
@@ -1769,6 +1771,168 @@ export default defineScript({
     ctx.report("Warnings", report.warnings);
     ctx.report("Not covered", report.notCovered);
     ctx.label("B1: shear plate files, NOT FOR FABRICATION");
+  },
+});
+```
+
+</details>
+
+## structural.checkSteelFrameFabrication
+
+Experimental. The to-do list before fabrication files for a small steel frame of beams and columns, 60 members at most. Finds every beam end that meets a member of the job, its support and position (`column_flange`, `column_web` or `girder_web`), and says whether it is `ready`, a `missing_input` or `unsupported`, and why. Leave out `joints` to see what each one needs. It never refuses for a missing input and never assumes one. Wrong or contradictory values, unknown members and a design for another position are refused. A girder counts as a support only where the beam names it with `struct.start_support` or `struct.end_support`; one it only seems to meet is reported as a question. The design is taken as its document states it and is not checked. Nothing is released.
+
+```ts
+checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport
+```
+
+Topics: structural, steel, fabrication, connection, single plate, shear tab, joint, missing information, readiness
+
+Search phrases: which connections are missing a design, steel joints ready for shop drawings, check a steel frame before fabrication
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop files for a small steel frame joined by single plates. NOT FOR FABRICATION.
+ *
+ * The members come from the model. The connection designs, which one goes where, and the shop's preferences are stated
+ * here. The first check lists every joint and what it needs. The sizes are made up to show the files. Nobody designed
+ * them, and no strength is checked.
+ *
+ * Run it: `npm run example -- steel-frame-fabrication`.
+ */
+import { building, defineScript, structural, units, type SinglePlateSpecification } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(1900 + 16 * x), y: ft(800 + 20 * y) });
+
+    // 1. The steel: two bays of 16 ft by 20 ft. A filler names the girders that carry it.
+    const columns = [0, 1, 2].flatMap((x) => [0, 1].map((y) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(13), mark: `C${x}${y}` })));
+    const beam = (mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>, values: Record<string, string> = {}) =>
+      building.beam(ctx, { level, from, to, section, grade: "A992", baseOffset: ft(12), mark, values });
+    const girders = [0, 1, 2].map((x) => beam(`G${x}`, "W18X35", at(x, 0), at(x, 1)));
+    const beams = [0, 1].flatMap((x) => [0, 1].map((y) => beam(`B${x}${y}`, "W12X26", at(x, y), at(x + 1, y))));
+    const fillers = [0, 1].map((x) => beam(`F${x}`, "W12X26", at(x, 0.5), at(x + 1, 0.5), { "struct.start_support": girders[x] ?? "", "struct.end_support": girders[x + 1] ?? "" }));
+
+    // 2. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
+    const common = {
+      kind: "single_plate", cope: "none", design: { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" },
+      plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
+      boltPitch: inch(3), boltVerticalEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5),
+    } as const;
+    const specifications: Record<string, SinglePlateSpecification> = {
+      column_flange: { ...common, support: "column_flange", plateWidth: inch(5), plateHeight: inch(12), boltRows: 4, boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(2.75), firstBoltBelowBeamTop: inch(4.25) },
+      column_web: { ...common, support: "column_web", plateWidth: inch(9), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(7), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      girder_web: { ...common, support: "girder_web", plateWidth: inch(8), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(6), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+    };
+    const job = {
+      members: [...columns, ...girders, ...beams, ...fillers], specifications, columnBases: "not_in_this_job",
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ANSI-B" },
+    } as const;
+
+    // 3. Every joint, found from the model. The rule that picks a design is this script's own: one for each position.
+    const found = structural.checkSteelFrameFabrication(ctx, job);
+    ctx.report("Joints found", found.joints.map((j) => ({ joint: j.id, support: j.support, position: j.position, needs: j.reasons.join(". ") })));
+    const joints = found.joints.flatMap((j) => (j.position ? [{ beam: j.beam, end: j.end, specification: j.position }] : []));
+
+    // 4. The files, only if every joint is ready.
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, output: "complete_job" });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Assemblies", report.assemblies);
+    ctx.report("Totals", report.totals);
+    ctx.report("Checks", report.checks.map((c) => c.check));
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel frame files, NOT FOR FABRICATION");
+  },
+});
+```
+
+</details>
+
+## structural.exportSteelFrameFabrication
+
+Experimental, NOT FOR FABRICATION. Queues one ZIP for a small steel frame joined by single plates at column flanges, column webs and girder webs: a drawing (PDF) and an NC1 file for each kind of piece, a drawing of each kind of welded assembly, a plan with provisional marks, the material, assembly, bolt and weld lists (CSV) and `job-manifest.json`, which ties every joint, piece, hole, bolt, weld and file together. The model gives the members. You give the connection designs, which one goes at each beam end, and the shop's preferences. `complete_job` writes nothing until every joint is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. A failed check stops the whole job in both. Copes, slopes, skews, base plates, braces and splices are not covered. `TEMP-` marks are provisional, never piece marks. No strength is checked. Read `notCovered` to the person.
+
+```ts
+exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport
+```
+
+Topics: structural, steel, fabrication, shop drawing, assembly drawing, erection plan, single plate, shear tab, NC1, DSTV, bolt list, weld list, bill of materials, export, ZIP, PDF
+
+Search phrases: shop drawings for a whole steel frame, NC1 files for every beam and column, assembly drawings with welded plates, field bolt list for a steel frame
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop files for a small steel frame joined by single plates. NOT FOR FABRICATION.
+ *
+ * The members come from the model. The connection designs, which one goes where, and the shop's preferences are stated
+ * here. The first check lists every joint and what it needs. The sizes are made up to show the files. Nobody designed
+ * them, and no strength is checked.
+ *
+ * Run it: `npm run example -- steel-frame-fabrication`.
+ */
+import { building, defineScript, structural, units, type SinglePlateSpecification } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(1900 + 16 * x), y: ft(800 + 20 * y) });
+
+    // 1. The steel: two bays of 16 ft by 20 ft. A filler names the girders that carry it.
+    const columns = [0, 1, 2].flatMap((x) => [0, 1].map((y) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(13), mark: `C${x}${y}` })));
+    const beam = (mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>, values: Record<string, string> = {}) =>
+      building.beam(ctx, { level, from, to, section, grade: "A992", baseOffset: ft(12), mark, values });
+    const girders = [0, 1, 2].map((x) => beam(`G${x}`, "W18X35", at(x, 0), at(x, 1)));
+    const beams = [0, 1].flatMap((x) => [0, 1].map((y) => beam(`B${x}${y}`, "W12X26", at(x, y), at(x + 1, y))));
+    const fillers = [0, 1].map((x) => beam(`F${x}`, "W12X26", at(x, 0.5), at(x + 1, 0.5), { "struct.start_support": girders[x] ?? "", "struct.end_support": girders[x + 1] ?? "" }));
+
+    // 2. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
+    const common = {
+      kind: "single_plate", cope: "none", design: { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" },
+      plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
+      boltPitch: inch(3), boltVerticalEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5),
+    } as const;
+    const specifications: Record<string, SinglePlateSpecification> = {
+      column_flange: { ...common, support: "column_flange", plateWidth: inch(5), plateHeight: inch(12), boltRows: 4, boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(2.75), firstBoltBelowBeamTop: inch(4.25) },
+      column_web: { ...common, support: "column_web", plateWidth: inch(9), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(7), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      girder_web: { ...common, support: "girder_web", plateWidth: inch(8), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(6), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+    };
+    const job = {
+      members: [...columns, ...girders, ...beams, ...fillers], specifications, columnBases: "not_in_this_job",
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ANSI-B" },
+    } as const;
+
+    // 3. Every joint, found from the model. The rule that picks a design is this script's own: one for each position.
+    const found = structural.checkSteelFrameFabrication(ctx, job);
+    ctx.report("Joints found", found.joints.map((j) => ({ joint: j.id, support: j.support, position: j.position, needs: j.reasons.join(". ") })));
+    const joints = found.joints.flatMap((j) => (j.position ? [{ beam: j.beam, end: j.end, specification: j.position }] : []));
+
+    // 4. The files, only if every joint is ready.
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, output: "complete_job" });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Assemblies", report.assemblies);
+    ctx.report("Totals", report.totals);
+    ctx.report("Checks", report.checks.map((c) => c.check));
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel frame files, NOT FOR FABRICATION");
   },
 });
 ```

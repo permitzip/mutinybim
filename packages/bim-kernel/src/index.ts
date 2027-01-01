@@ -349,7 +349,8 @@ export { directReadsInPass, notingReads, ReadIndex, readingKinds, withElementRea
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
 export { avatarSteps } from "./part-model/avatar-cycle";
-export { AvatarFooting, groundTouch, type BodyPoints, type GroundTouch } from "./part-model/avatar-footing";
+export { AvatarFooting, groundTouch, type BodyPoints, type GroundTouch, type Settling } from "./part-model/avatar-footing";
+export { AvatarStance, LEG_PIECES, PartStance, type LegPiece, type LegPlaces, type LegShape, type PartStanding, type Stance, type StanceStep } from "./part-model/avatar-stance";
 export { AvatarReach, type HeldPoint, type HeldPoints } from "./part-model/avatar-reach";
 export * from "./spatial";
 export * from "./host-review";

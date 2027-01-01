@@ -2,7 +2,7 @@
 import { fineLengthText, stockSizeText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { ModelState } from "@permitzip/bim-kernel/types";
 import type { PackReadScope } from "@permitzip/bim-pack/runtime";
-import { checkBuilt, checkNc1, checkSheet, expectedPieces, type Check } from "./checks";
+import { checkBuilt, checkNc1, checkSheet, csvRows, expectedPieces, inchText, type Check } from "./checks";
 import { coreSection, runCore, SHEAR_PLATE_SETTINGS, type CoreMember, type CoreState } from "./core.js";
 import { readMembers, type FabricationMembers, type MemberSectionMm } from "./members";
 import { requestProblems, schemaProblems, SHEAR_PLATE_REQUEST, type ShearPlateRequest } from "./request";
@@ -12,7 +12,7 @@ import { requestProblems, schemaProblems, SHEAR_PLATE_REQUEST, type ShearPlateRe
  * drawings, two NC1 files, the lists and a report out. All or nothing: any problem leaves no file at all. Nothing is
  * stored in the model. An experiment, so every output says NOT FOR FABRICATION.
  */
-export const FABRICATION_LABEL = "NOT FOR FABRICATION";
+export const FABRICATION_LABEL = "NOT FOR FABRICATION" as const;
 export const FABRICATION_NOTE = "Experimental output. TEMP marks are provisional and are not piece marks";
 export const NOT_COVERED = [
   "No connection strength, bolt, weld or erection check was made, by AISC 360 or any other standard.",
@@ -39,7 +39,7 @@ export interface ShearPlatePackage { readonly report: ShearPlateReport; readonly
 export type ShearPlateResult = ShearPlatePackage | { readonly problems: readonly string[] };
 
 /** Both tables have to give a section the same sizes, or the drawing would show other steel than the model. */
-function sectionProblems(id: string, s: MemberSectionMm, units: UnitSystem): readonly string[] {
+export function sectionProblems(id: string, s: MemberSectionMm, units: UnitSystem): readonly string[] {
   const c = coreSection(s.name);
   if (!c) return [`${id}'s section ${s.name} is not in the drawing code's table`];
   const off = (["depth", "flangeWidth", "webThickness", "flangeThickness"] as const).filter((k) => Math.abs(c[k] - s[k]) > 0.005);
@@ -127,16 +127,8 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
   ] };
 }
 
-/** An exact number of sixteenths, as the sheets write it. The request was refused earlier if it was not one. */
-function inchText(mm: number): string {
-  const n = Math.round((mm / 25.4) * 16), rest = n % 16, whole = Math.floor(n / 16);
-  let top = rest, under = 16;
-  while (top && top % 2 === 0) { top /= 2; under /= 2; }
-  return `${[whole || !rest ? String(whole) : "", rest ? `${top}/${under}` : ""].filter(Boolean).join(" ")}"`;
-}
-
 function checkLists(csv: string, marks: readonly [string, string], r: ShearPlateRequest, size: (mm: number) => string): Check {
-  const rows = csv.split("\r\n").map((l) => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,"]*))(?=,|$)/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("\"\"", "\""))), problems: string[] = [];
+  const rows = csvRows(csv), problems: string[] = [];
   const [beam, plate] = marks.map((k) => rows.filter((q) => q[0] === k)), bolts = rows.filter((q) => q[0] === "Bolt");
   if (!csv.startsWith(FABRICATION_LABEL)) problems.push("is not labeled");
   if (beam?.length !== 1 || beam[0]?.[5] !== "1" || plate?.length !== 1 || plate[0]?.[5] !== "2" || rows.filter((q) => q[0]?.startsWith("TEMP-")).length !== 2) problems.push("does not list one beam and two plates");

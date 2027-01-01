@@ -14,7 +14,7 @@ const MOST_BYTES = 32 * 1024 * 1024
 const color = z.string().regex(/^#[0-9a-f]{6}$/i)
 /** Hands this page can't read are plain gloves, and whose they are can still be walked as. */
 const hands = z.looseObject({ hand: color, sleeve: color.optional(), finish: z.string().optional() }).optional().catch(undefined)
-const who = z.looseObject({ id: z.string().min(1).max(200), name: z.string(), hands })
+const who = z.looseObject({ id: z.string().min(1).max(200), name: z.string(), hands, lowPoly: z.string().optional().catch(undefined) })
 const peopleAnswer = z.looseObject({ everyday: z.array(z.string()), figures: z.array(who).max(2000) })
 const personAnswer = z.looseObject({ definition: partTypeDefinitionSchema.nullable() })
 
@@ -30,7 +30,7 @@ interface Known {
  * read when a walk begins, and a figure when somebody here is seen as them:
  * one at a time, a few milliseconds in each frame, so the walk goes on. One
  * that can't be had is left alone until the next walk, and whoever would be
- * them is drawn plain.
+ * them is drawn as a low-poly worker.
  */
 export class WalkPeople implements OfferedLooks {
   private readonly closing = new AbortController()
@@ -40,6 +40,8 @@ export class WalkPeople implements OfferedLooks {
   private list: z.infer<typeof peopleAnswer> | null = null
   /** Null: not asked, or it failed. */
   private asking: Promise<void> | null = null
+  /** Who there are couldn't be asked, in this walk. */
+  private missed = false
   private begun = false
   private unlisted = 0
   private last: Promise<void> = Promise.resolve()
@@ -59,14 +61,18 @@ export class WalkPeople implements OfferedLooks {
       } else person.figure = 'unread'
     }
     if (this.list) return
+    if (!this.asking) this.missed = false
     this.asking ??= this.read(readAnswer(this.port.read({}, { signal: this.closing.signal }), peopleAnswer, 'load the people to walk as'), (list) => {
       this.list = list
       for (const { id } of list.figures) this.known.set(id, { figure: 'unread', ...this.known.get(id), offered: true })
-    }, () => { this.asking = null })
+    }, () => {
+      this.asking = null
+      this.missed = true
+    })
   }
 
   everyday(): readonly string[] | null {
-    return this.list?.everyday ?? null
+    return this.list?.everyday ?? (this.missed ? [] : null)
   }
 
   choices(): readonly AvatarChoice[] {
@@ -103,6 +109,10 @@ export class WalkPeople implements OfferedLooks {
     // One the list doesn't have, whom the walk itself names.
     const definition = this.known.get(typeId)?.definition
     return (definition && avatarOf(definition)?.hands) ?? null
+  }
+
+  lowPoly(typeId: string): string | undefined {
+    return this.list?.figures.find(({ id }) => id === typeId)?.lowPoly
   }
 
   awaits(typeId: string): boolean {
