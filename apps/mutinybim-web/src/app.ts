@@ -5017,6 +5017,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     stageCover: releaseActions.stageCover,
     ...(importLandDeps ? { reconciliation: hostedReconciliation(models, db, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
+      linkedProjects: user => linkedModelsView(user, true),
       fork: forkAction,
       refreshMember: refreshMemberAccess,
       async invite(sender, modelId, name, email, role) {

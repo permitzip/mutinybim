@@ -169,9 +169,12 @@ test("one connector whose formula has no value is unknown, and the run still ans
     builder.box({ length: units.mm(68), width: units.mm(40), height: units.mm(4) });
     builder.instanceParam("n", { label: "Count", kind: "number", default: 4 });
     for (const [port, x] of [["fixed", units.mm(0)], ["divided", { formula: "100 / n" }]] as const) builder.connectorAt({ id: port, label: port, domain: "electrical", systemKind: "power", shape: "none", at: [x, units.mm(0), units.mm(0)], facing: [1, 0, 0] });
-    const result = withUpgradePolicy(() => true, () => executeCommand(model, { type: "place_part", partId: id, typeId: id + "-type", partType: builder.build(), levelId: "L2", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, values: { n } }));
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, { type: "place_part", partId: id, typeId: id + "-type", partType: builder.build(), levelId: "L2", position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0 }));
     if (!result.ok) throw new Error(result.error.message);
-    model = result.model;
+    // A saved model can hold a count of 0; an edit that sets it is refused.
+    const placed = result.model.elements[id];
+    if (placed?.kind !== "part") throw new Error("not placed");
+    model = { ...result.model, elements: { ...result.model.elements, [id]: { ...placed, values: { n } } } };
   }
   expect(await report(model, { ...values, equipment_connectors: "fixed,divided", host_connectors: "fixed,divided" })).toMatchObject([
     { label: "Checked", value: { fail: 0, unknown: 1, pass: 1 } },

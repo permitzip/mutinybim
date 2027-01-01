@@ -5,7 +5,7 @@
  */
 import type { BimElement } from "@permitzip/bim-kernel";
 import {
-  adoptedValues, holeRowsFromCatalog, holeRulesOf, judgeEngineered, memberCatalogChanges, memberCatalogValues, memberRecordsFromCsv, memberValuesIssue, readMemberCatalog,
+  adoptedValues, holeRowsFromCatalog, holeRowStale, holeRulesOf, judgeEngineered, memberCatalogChanges, memberCatalogValues, memberRecordsFromCsv, memberValuesIssue, readMemberCatalog,
   type HoleTable, type MemberCatalog, type MemberRecord,
 } from "../src";
 
@@ -158,6 +158,34 @@ describe("the maker's hole rules, as the service check reads them", () => {
     expect(r.notes.join("\n")).toMatch(/"middle third".*left out/);
     expect(made({ minSpacing: { inches: 12 } }).rows[0]?.spacing_mm).toBeCloseTo(304.8, 6);
     expect(made({ measuredFrom: "support_center", measuredTo: "hole_center" }).notes.join("\n")).toMatch(/center of a support[\s\S]*center of a hole/);
+  });
+  it("keeps a row's span limit, so a longer joist of the same label can't use it", () => {
+    expect(made().rows.map((r) => r.max_span_mm)).toEqual([undefined, 5486.4]);
+    const judge = (lengthIn: number, bearingMm: readonly [number, number] | null, rows = made().rows) => judgeEngineered(
+      { label: "TJ", product: "i_joist", maker: "Test", depthMm: 11.875 * 25.4, lengthMm: lengthIn * 25.4, bearingMm },
+      { shape: "bore", round: true, from: 2, to: 10, alongFrom: 100, alongTo: 108 }, [], rows, (mm) => `${mm / 25.4} in`);
+    // 18 ft center to center of 3.5 in. bearings is 219.5 in. of joist.
+    expect(judge(219.5, [88.9, 88.9]).status).toBe("ok");
+    expect(judge(220, [88.9, 88.9], made().rows.slice(1))).toMatchObject({ status: "over", why: expect.stringMatching(/spans 216\.5\d* in: the row holds up to 216 in/) });
+    // With no support known, the joist's own length is all there is to go by.
+    const free = made().rows.map((r) => ({ ...r, from_support_mm: 0 }));
+    expect(judge(216, null, free).status).toBe("ok");
+    expect(judge(217, null, free).status).toBe("insufficient");
+  });
+  it("carries what limits the product, and the record it is from", () => {
+    const r = made();
+    expect(r.notes.join("\n")).toMatch(/limits this product, not checked here: Dry service only[\s\S]*was not compared with TEST-1/);
+    const from = r.rows[0]?.from;
+    if (!from) throw new Error("no record on the row");
+    const c = { ...CATALOG, records: { ...CATALOG.records } };
+    const own = holeRulesOf(only(c), values, { depthIn: 11.875, spanFt: 18 });
+    if (own.state !== "stated") throw new Error(own.why);
+    const mine = { catalog: own.rules.catalog, record: own.rules.record, digest: own.rules.digest };
+    expect(holeRowStale(only(c), mine)).toBeNull();
+    expect(holeRowStale(only({ ...c, source: { ...c.source, revision: "Rev B" } }), mine)).toMatch(/older record of TJ 11-7\/8: copy them again from TEST-1, Rev B/);
+    expect(holeRowStale({}, mine)).toMatch(/is gone/);
+    const hole = { shape: "bore" as const, round: true, from: 4, to: 8, alongFrom: 100, alongTo: 104 };
+    expect(judgeEngineered({ label: "TJ", product: "i_joist", maker: "Test", depthMm: 301.6, lengthMm: 5486, bearingMm: [88.9, 88.9] }, hole, [], r.rows, String, [], "older record")).toMatchObject({ status: "insufficient", why: "older record" });
   });
   it("refuses an I-joist with no flange depth, and a table with nothing to measure", () => {
     expect(holeRowsFromCatalog(rules(), ["TJ"])).toMatchObject({ refused: expect.stringContaining("flange depth") });
