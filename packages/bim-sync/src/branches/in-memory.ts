@@ -221,7 +221,9 @@ export class InMemoryBranchHost {
     });
     coordination.onChange(() => host.changed("records"));
     registry.onStored(() => {
-      host.pendingRecords = null;
+      // A merge can land while other records wait for their write. Keep those staged, now with the merge.
+      const draft = registry.draftSnapshot();
+      host.pendingRecords = host.pendingRecords && draft ? { ...host.pendingRecords, registry: draft } : null;
       host.recordsGeneration++;
       host.changed("records");
     });
