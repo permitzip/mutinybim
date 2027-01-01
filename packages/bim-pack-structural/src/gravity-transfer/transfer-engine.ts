@@ -506,7 +506,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
   const spanIn = new Map<string, PointLoadIn[]>();
   const spanR = new Map<string, { a: CaseForces; b: CaseForces }>();
   const betweenR = new Map<string, CaseForces[]>();
-  /** What each support of a continuous member is lifted by: only the loads whose share there is up, so live load is on the overhang or the next span and not on its own. */
+  /** Lightest reaction at each support, respecting the same partial snow limit as the heaviest one. */
   const liftR = new Map<string, CaseForces[]>();
   type PackLoad = { pack: WallPack; load: CaseForces; from: Set<string>; offset: number; width: number | null };
   const packsByWall = new Map<string, Map<string, PackLoad>>();
@@ -610,8 +610,6 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
     const lift = liftR.get(n.id) ?? first.map(() => NO_FORCE);
     liftR.set(n.id, lift);
     first.forEach((_, i) => {
-      const each = parts.map((x) => scaleForces(x.load, x.k[i] as number));
-      lift[i] = each.reduce((t, x) => addForces(t, byCase((c) => Math.min(x[c], 0))), lift[i] as CaseForces);
       // A restraint can reverse the sign of an incoming load. Maximise
       // and minimise each original patch before adding up its reactions.
       const extreme = (upper: boolean) => parts.reduce((sum, x) => {
@@ -620,8 +618,10 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
         const share = upper ? heaviestShare(x.load, k, own) : scaleForces(heaviestShare(x.load, -k, own), -1);
         return addForces(sum, share);
       }, NO_FORCE);
-      const part = heaviest ? extreme(true) : each.reduce(addForces, NO_FORCE);
-      const least = heaviest ? extreme(false) : undefined;
+      const minimum = extreme(false);
+      lift[i] = addForces(lift[i] as CaseForces, minimum);
+      const part = heaviest ? extreme(true) : parts.reduce((sum, x) => addForces(sum, scaleForces(x.load, x.k[i] as number)), NO_FORCE);
+      const least = heaviest ? minimum : undefined;
       if (i === 0) { r.a = addForces(r.a, part); send(n, 0, part, hops, through, least); return; }
       const mid = between[i - 1];
       if (!mid) { r.b = addForces(r.b, part); send(n, 1, part, hops, through, least); return; }
@@ -846,7 +846,10 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat, heavies
         lifts.forEach((up, i) => {
           const net = (total[i] as CaseForces).dead + up.floor_live + Math.min(up.roof_live, up.snow);
           const target = i === 0 ? n.supports[0] : i === lifts.length - 1 ? n.supports[1] : n.continuous?.between[i - 1]?.target;
-          if (net < -1) find(`lift:${n.id}:${i}`, { code: "end-lifts", severity: "warning", ids: [n.id], at: lerp(n.a, n.b, length > 0 ? at(i) / length : 0), z: n.baseZ, message: `${n.label} lifts off ${target && target.kind !== "missing" ? labelOf(target.id) : "its support"} when live load is on ${n.overhang ? "its cantilever" : "another span"} only (${fmt.force(-net)} net, with its dead load on): it needs a connection there that holds it down, and what is under it must have that weight.` });
+          const pattern = up.snow < up.roof_live
+            ? `under partial snow load${up.floor_live < 0 ? " and floor live load" : ""}`
+            : `when live load is on ${n.overhang ? "its cantilever" : "another span"} only`;
+          if (net < -1) find(`lift:${n.id}:${i}`, { code: "end-lifts", severity: "warning", ids: [n.id], at: lerp(n.a, n.b, length > 0 ? at(i) / length : 0), z: n.baseZ, message: `${n.label} lifts off ${target && target.kind !== "missing" ? labelOf(target.id) : "its support"} ${pattern} (${fmt.force(-net)} net, with its dead load on): it needs a connection there that holds it down, and what is under it must have that weight.` });
         });
       }
       const ends: readonly (readonly [string, CaseForces])[] = lifts ? [] : [["start", r.a], ["end", r.b], ...(betweenR.get(n.id) ?? []).map((x, i) => [`interior support ${i + 1}`, x] as const)];

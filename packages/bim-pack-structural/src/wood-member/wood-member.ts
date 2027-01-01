@@ -219,6 +219,8 @@ interface Unit {
   readonly optional: number;
   readonly loads: readonly BeamLoad[];
   readonly response: BeamResponse;
+  /** Fraction of a reaction increment present with every upstream span loaded. */
+  readonly fullShare?: number;
 }
 type Active = readonly (readonly [number, Unit])[];
 
@@ -258,7 +260,8 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   const spanOf = (x: number) => { const k = spans.findIndex((s) => x <= s.to + 1e-6); return k < 0 ? spans.length - 1 : k; };
 
   const selfWeightPlf = i.self_weight === "in_loads" ? 0 : "plf" in i.self_weight ? i.self_weight.plf : (i.self_weight.density_pcf * (section?.areaIn2 ?? 0)) / 144;
-  const sets = new Map<string, { case: LoadCase; span: number | null; optional: number; loads: BeamLoad[] }>();
+  const sets = new Map<string, { case: LoadCase; span: number | null; optional: number; loads: BeamLoad[]; fullShare?: number }>();
+  const increments = new Map<string, { case: LoadCase; atIn: number; full: number; range: number }>();
   const put = (c: LoadCase, span: number | null, l: BeamLoad) => {
     const key = `${c}:${span ?? "all"}`;
     const s = sets.get(key) ?? { case: c, span, optional: span === null ? 0 : PATTERNED[c] ?? 0, loads: [] };
@@ -279,9 +282,10 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
         if (lo !== 0) put(l.case, null, { kind: "point", atIn, lb: lo });
         if (hi > lo) {
           const key = `reaction:${l.case}:${atIn}`;
-          const row = sets.get(key) ?? { case: l.case, span: null, optional: 1, loads: [] as BeamLoad[] };
-          row.loads.push({ kind: "point", atIn, lb: hi - lo });
-          sets.set(key, row);
+          const row = increments.get(key) ?? { case: l.case, atIn, full: 0, range: 0 };
+          row.full += l.lb - lo;
+          row.range += hi - lo;
+          increments.set(key, row);
         }
       } else if (l.lb !== 0) put(l.case, patterned ? spanOf(atIn) : null, { kind: "point", atIn, lb: l.lb });
       continue;
@@ -295,6 +299,11 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
       const [p, q] = [Math.max(a, s.from), Math.min(b, s.to)];
       if (q - p > 1e-6) put(l.case, k, { kind: "line", fromIn: p, toIn: q, startPli: w(p), endPli: w(q) });
     });
+  }
+  // Loads at the same station have the same unit response. Keep the fraction
+  // needed for all-span reporting apart from the bounds used for design.
+  for (const [key, row] of increments) {
+    sets.set(key, { case: row.case, span: null, optional: 1, fullShare: row.full / row.range, loads: [{ kind: "point", atIn: row.atIn, lb: row.range }] });
   }
   if (sets.size === 0) return { ok: false, missing: ["loads: give the member some load"] };
   const setList = [...sets.values()];
@@ -526,7 +535,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
       if (least.value < -0.5 && (!uplift || -least.value > uplift.lb)) uplift = { lb: -least.value, combination: c.name, pattern: patternWords(least.active) };
     }
     const byCase: Partial<Record<LoadCase, number>> = {};
-    for (const u of units) byCase[u.case] = (byCase[u.case] ?? 0) + reaction(u);
+    for (const u of units) byCase[u.case] = (byCase[u.case] ?? 0) + reaction(u) * (u.fullShare ?? 1);
     if (uplift && !s.hold_down) open.push(`${names[k]} is pulled up ${Math.round(uplift.lb)} lb under ${under(uplift)}, and nothing is stated to hold it. State hold_down with the connection that takes it.`);
     return { name: names[k] ?? "", atFt: s.x / 12, down: down as MemberExtreme, uplift, holdDown: s.hold_down ?? null, byCase };
   });

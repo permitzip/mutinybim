@@ -43,6 +43,19 @@ describe("live reactions from the floor above", () => {
     expect(d.supports[0]?.uplift?.lb).toBeCloseTo(56, 5);
     expect(d.supports[1]?.uplift?.lb).toBeCloseTo(36.5, 5);
   });
+  test("reports actual signed all-span reactions separately from the bearing envelope", () => {
+    const { d } = design(girder);
+    // All spans: 375 × 0.8 - 20 × 0.2 = 296, and 375 × 0.2 - 20 × 0.8 = 59.
+    expect(d.supports[0]?.byCase.L).toBeCloseTo(296, 5);
+    expect(d.supports[1]?.byCase.L).toBeCloseTo(59, 5);
+    const pair = design({ ...girder, loads: [
+      { kind: "point", case: "L", at_ft: 5, lb: 40, reaction_range_lb: [30, 60] },
+      { kind: "point", case: "L", at_ft: 5, lb: -10, reaction_range_lb: [-20, 0] },
+    ] }).d;
+    // Both loads sit at midspan. Each end gets 15 lb with both loaded, 30 lb at most.
+    expect(pair.supports[0]?.byCase.L).toBeCloseTo(15, 5);
+    expect(pair.supports[0]?.down.value).toBeCloseTo(30, 5);
+  });
   test("switching off patterns restores both signed all-span reactions", () => {
     const { d } = design({ ...girder, pattern_live_load: false });
     expect(d.supports[0]?.down.value).toBeCloseTo(296, 5);

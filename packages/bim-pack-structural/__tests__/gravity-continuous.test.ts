@@ -121,6 +121,16 @@ describe("live load left off a span", () => {
     expect(of(viaPost, "F3", "floor_live")).toBeCloseTo(12.5, 4);
   });
 
+  it("keeps half the adjacent snow in the lift check in both passes", () => {
+    const snow = (length: number, mid: number) => both([loaded(continuous(length, mid, [{ from: 0, to: length, lbs: 1 }]), { snow: 100 })])
+      .map((result) => result.findings.filter((f) => f.code === "end-lifts").map((f) => f.message));
+    // 437.5 / 2 - 62.5 = 156.25 lb down.
+    for (const warnings of snow(20, 10)) expect(warnings).toEqual([]);
+    // 6 ft and 18 ft: M = -100 (6³ / 2 + 18³) / (8 × 24) = -3093.75 lb ft.
+    // The first support has 150 - 3093.75 / 6 = -365.625 lb.
+    for (const warnings of snow(24, 6)) expect(warnings).toEqual([expect.stringMatching(/^J lifts off F1 under partial snow load \(366 lb net/)]);
+  });
+
   it("says an end lifts when the next span alone is loaded", () => {
     // 10 plf dead on two 10 ft spans: 37.5 lb at each end. 100 plf live on the far span alone: 62.5 lb up. With both spans loaded nothing lifts.
     const r = solve([loaded(continuous(20, 10, [{ from: 0, to: 20, lbs: 1 }]), { dead: 10, floor_live: 100 })]);
