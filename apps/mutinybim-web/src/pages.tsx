@@ -1158,7 +1158,11 @@ export function organizationsPage(config: WebConfig, user: UserRow, directory: D
 
 export interface ShareOptions {
   readonly mayFork?: boolean;
-  readonly forkOptions?: { previous: ReadonlyMap<string, string> | null; revision: number | null; permissions: readonly import("./fork-permissions").ForkPin[] };
+  readonly directFork?: {
+    grantId: string; revision: number | null;
+    forkRequest: ReturnType<typeof import("./fork-request-actions").describeRequest>;
+  };
+  readonly forkOptions?: { requests?: readonly import("./fork-permissions").ForkRequest[] | undefined; previous: ReadonlyMap<string, string> | null; revision: number | null; permissions: readonly import("./fork-permissions").ForkPin[] };
   readonly access?: ModelAccess;
   readonly groups?: Directory["groups"];
   readonly email?: string;
@@ -1174,8 +1178,54 @@ export interface ShareOptions {
   readonly audience?: ModelAudience;
 }
 
+function RequestCopy({ model, direct }: { model: ModelRow; direct: NonNullable<ShareOptions["directFork"]> }) {
+  const { revision, grantId, forkRequest } = direct;
+  const pending = forkRequest?.state === "pending";
+  return <CardContent className="flex flex-wrap items-center gap-3">
+    {forkRequest && <span className="text-sm" role="status">{pending ? `Waiting for the owner to approve revision ${forkRequest.revision}.`
+      : forkRequest.state === "approved" ? `The previous approval for revision ${forkRequest.revision} is no longer active.`
+      : `Request for revision ${forkRequest.revision} ${forkRequest.state}.`}</span>}
+    {pending && <ConfirmForm action={`/models/${model.id}/fork-request`} question={`Cancel your fork request for revision ${forkRequest.revision}?`}>
+      <input type="hidden" name="action" value="cancelForkRequest" />
+      <input type="hidden" name="source_revision" value={forkRequest.revision} />
+      <input type="hidden" name="request_id" value={forkRequest.requestId} />
+      <Button size="sm" variant="outline" type="submit">Cancel request</Button>
+    </ConfirmForm>}
+    {revision === null ? <span>Reload Share to check Main.</span> : (!pending || forkRequest.revision !== revision) &&
+      <ConfirmForm action={`/models/${model.id}/fork-request`}
+        question={`Ask the owner to let you keep an independent copy of “${model.name}” at revision ${revision}?`}>
+        <input type="hidden" name="action" value="requestFork" />
+        <input type="hidden" name="grant_id" value={grantId} />
+        <input type="hidden" name="source_revision" value={revision} />
+        {forkRequest && <input type="hidden" name="previous_request" value={forkRequest.requestId} />}
+        <Button type="submit">{pending ? "Replace request" : "Request fork"} · Rev {revision}</Button>
+      </ConfirmForm>}
+  </CardContent>;
+}
+
 function ForkPermission({ model, share, options }: { model: ModelRow; share: ShareRow; options: NonNullable<ShareOptions["forkOptions"]> }) {
   const pin = options.permissions.find(p => p.grantId === share.grant_id && p.recipientId === share.user_id);
+  const pending = options.requests?.find(r => r.grantId === share.grant_id && r.recipientId === share.user_id && r.state === "pending");
+  if (pending) {
+    const current = pending.revision === options.revision;
+    return <div className="flex w-full flex-wrap items-center gap-2 border-t border-(--mutiny-border) pt-2">
+      <span className="min-w-48 flex-1 text-sm">{share.display_name} requested a fork of revision {pending.revision}.{" "}
+        {current ? "They can keep their own copy even after sharing ends. You keep the original."
+          : options.revision === null ? "Reload Share to check Main." : `Main is now revision ${options.revision}. They need to request the latest revision.`}</span>
+      {["approve", "decline"].map(choice => {
+        const approve = choice === "approve";
+        if (approve && !current) return null;
+        return <ConfirmForm key={choice} action={`/models/${model.id}/fork-request`}
+          question={approve ? `Allow ${share.email} to keep an independent copy of “${model.name}” at revision ${pending.revision} even if sharing ends?`
+            : `Decline the request from ${share.email} for revision ${pending.revision}?`}>
+          <input type="hidden" name="action" value={approve ? "approveForkRequest" : "declineForkRequest"} />
+          <input type="hidden" name="request_id" value={pending.id} />
+          <input type="hidden" name="source_revision" value={pending.revision} />
+          <Button size="sm" type="submit" variant={approve ? "default" : "outline"}>{approve ? "Approve fork" : "Decline request"}</Button>
+        </ConfirmForm>;
+      })}
+    </div>;
+  }
   const revision = pin?.revision ?? options.revision;
   if (revision === null || (!pin && !options.previous)) return <span className="text-sm">Reload Share to check which revision can be forked.</span>;
   const stale = options.revision !== null && revision !== options.revision;
@@ -1213,8 +1263,10 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
         <CardHeader><CardTitle>Independent copy</CardTitle>
           <CardDescription>{options.mayFork
             ? "You can keep an editable copy in My models. Changes to your copy won’t affect this model."
-            : "To keep an independent copy, ask the owner to choose Allow fork next to your name on Share. This requires a direct share."}</CardDescription>
+            : options.directFork ? "The owner sees your request in My models. After approval, you can create a copy that stays yours even if sharing ends."
+            : "Fork requests require an accepted personal share and support on this server. Ask the owner to check Share."}</CardDescription>
         </CardHeader>
+        {!options.mayFork && options.directFork && <RequestCopy model={model} direct={options.directFork} />}
         {options.mayFork && <CardContent><Button asChild><a href={`/models/${model.id}/fork`}>Fork to My models</a></Button></CardContent>}
       </Card>}
       {!owner && options.companyCovers && <Card>

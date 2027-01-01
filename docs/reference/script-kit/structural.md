@@ -45,7 +45,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.unsaveRoofFraming`](#structuralunsaveroofframing): Turn saved roof framing back into derived framing: deletes only the parts saved from this framing set and clears its saved record.
 - [`structural.designRoofMember`](#structuraldesignroofmember): Check one sawn roof member (common rafter, tail rafter, trimmer, header or ridge beam piece) with struct.wood_roof_member: the member as the equivalent simply supported beam along its slope with struct.wood_beam (bending with beam stability, shear, bearing and deflection; NDS ASD).
 - [`structural.gravityTransfer`](#structuralgravitytransfer): Carry the gravity loads of a house's wood framing down to its foundations.
-- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
+- [`structural.gravityTransferOf`](#structuralgravitytransferof): Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed).
 - [`structural.gravityTransfers`](#structuralgravitytransfers): Every gravity transfer set in the model, each read as structural.gravityTransferOf reads one.
 - [`structural.reviewGravityTransfer`](#structuralreviewgravitytransfer): Record an engineer's review of a gravity transfer path as the model is now: by, date, source (the calculation package reviewed) and verified, the supports on the path whose bearing they verified (or ["*"], refused while any load reaches no support).
 - [`structural.lateralSystem`](#structurallateralsystem): Lay out a house's lateral system: shear walls, braced wall lines and diaphragms.
@@ -2640,13 +2640,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -2677,6 +2683,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -2779,13 +2798,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -2816,6 +2841,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -3245,13 +3283,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -3282,6 +3326,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -3384,13 +3441,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -3421,6 +3484,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -3523,13 +3599,19 @@ const BASE = WALL_H + 7.25 * Math.sqrt(1.25) - 2 - 6;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "component", "part", "struct.wood_design_record", "determination"] },
+  reads: { levels: true, kinds: ["wall", "architecture.roof", "beam", "column", "component", "opening", "slab", "element_type", "organization", "service_catalog", "part", "part_type", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Frame a 30 ft x 24 ft gable roof in 2x8 rafters at 16 in. on a south eave beam, a north wall and a ridge beam on posts; design one rafter under the NDS 2018 Code of Record and save the framing as parts. Sample values; not for construction." },
   run(ctx) {
     const level = building.level(ctx, { name: "RF Level 1", elevation: ft(0) });
     const wall = (yIn: number, height = WALL_H) => building.wall(ctx, { level, from: at(0, yIn), to: at(360, yIn), thickness: inch(5.5), height: inch(height) });
-    wall(2.75, WALL_H - 9.25);
+    const strip = (y: number, mark: string) => building.footing(ctx, { level, at: at(180, y), width: inch(384), depth: inch(24), thickness: inch(10), mark });
+    const footing = strip(2.75, "South");
+    strip(144, "Ridge");
+    strip(285.25, "North");
+    for (const x of [2.75, 357.25]) {
+      building.column(ctx, { level, at: at(x, 2.75), width: inch(5.5), depth: inch(5.5), height: inch(WALL_H - 9.25), columnMaterial: "timber" });
+    }
     const south = building.beam(ctx, {
       level, from: at(0, 2.75), to: at(360, 2.75), width: inch(5.5), depth: inch(9.25),
       material: "architecture.wood", baseOffset: inch(WALL_H),
@@ -3560,6 +3642,19 @@ export default defineScript({
       ctx.label("Roof framing incomplete: see the findings");
       return;
     }
+
+    // Follow the eave reactions through the two timber posts to their strip footing.
+    const transfer = structural.gravityTransfer(ctx, {
+      framing: [framing], roofLoads: { dead: { psf: 12, source: "Sample dead load" }, roofLive: { psf: 20, source: "Sample roof live load" } },
+    });
+    const path = structural.gravityTransferOf(ctx, transfer);
+    const beam = path.members.find(m => m.id === south);
+    const stripLoad = path.foundations.find(f => f.id === footing);
+    ctx.report("Eave beam gravity path", {
+      complete: path.complete, beam: south, posts: beam?.on, footing, from: stripLoad?.from,
+      deadLb: stripLoad && Math.round(units.in_(stripLoad.reaction.dead, "lbf")),
+      residualN: units.in_(path.equilibrium.residual.dead, "N"), missing: path.missing.length, handedOff: path.handedOff.length,
+    });
 
     // 3. The NDS edition: only a model with no NDS record gets the SAMPLE one.
     const before = structural.ndsCodeOfRecord(ctx);
@@ -3607,13 +3702,13 @@ export default defineScript({
 
 ## structural.gravityTransfer
 
-Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions handed off to modeled beams or columns. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.
+Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.
 
 ```ts
 gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string
 ```
 
-Topics: structural, wood, gravity, load path, load transfer, tributary area, reactions, bearing wall, header, opening, girder, post, point load, concentrated load, dormer, chimney, foundation, footing, multi-story, discontinuous wall, missing support, duplicate load, residential
+Topics: structural, wood, gravity, load path, load transfer, carrying beam, beam pocket, timber post, tributary area, reactions, bearing wall, header, opening, girder, post, point load, concentrated load, dormer, chimney, foundation, footing, multi-story, discontinuous wall, missing support, duplicate load, residential
 
 <details><summary>Example script</summary>
 
@@ -3755,7 +3850,7 @@ export default defineScript({
 
 ## structural.gravityTransferOf
 
-Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
+Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.
 
 ```ts
 gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo

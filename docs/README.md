@@ -43,6 +43,8 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: frost depth, slopes and sill anchorage](structural-decisions/frost-and-anchorage.md)
 - [Decisions: roof uplift and overturning](structural-decisions/roof-uplift.md)
 - [Decisions: a deck note on something drawn as a slab](structural-decisions/slab-or-deck.md)
+- [Checking the wood calculations](WOOD-VERIFICATION.md): what each was compared with, and what is still to compare
+- [Decisions: checking the wood calculations](structural-decisions/wood-verification.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Compatibility](COMPATIBILITY.md): what is public in the script kit and the sync protocol, and how a change to it is announced
 - [Release a data pack](PACK-SDK.md): scaffold, test, build, sign and publish with `mutiny pack`

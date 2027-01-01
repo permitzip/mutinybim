@@ -33,6 +33,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "sheet-pile-wall-design", title: "Cantilever and anchored sheet pile wall design (USACE EM 1110-2-2504)",
     builds: "Designs a 12 ft cantilever retaining wall (SPW-1) in dry sand and an 18 ft anchored free-earth waterfront bulkhead (SPW-2) with 6 ft unbalanced water head using `civil.sheetPileWall`, records the geotechnical design basis in the Provenance Storybook, and places both live calculation blocks side-by-side onto sheet C-509 via `civil.sheetPileWallBlock` and `documents.placeCalcBlock`.",
     topics: ["sheet pile wall", "sheet piling", "USACE EM 1110-2-2504", "cantilever sheet pile", "anchored bulkhead", "free earth support", "embedment depth", "tieback anchor force", "PZ22", "PZ27", "PZC13", "PZC26", "PZ35", "civil.sheetPileWall", "civil.sheetPileWallBlock", "civil.sheet_pile_wall", "hydraulic piping", "earth retention"] },
+  { name: "fire-pump-nfpa20", title: "NFPA 20 stationary fire pump sizing, churn check, driver and jockey pump",
+    builds: "Sizes an electric 750 gpm fire pump and a high-elevation hydrant-tested diesel fire pump per NFPA 20-2022 (`plumbing.firePumpNfpa20`), checking 3-point curves, churn working pressure, Table 4.28(a) piping, 15 ft/s suction velocity, and jockey controller setpoints, and places live calculation blocks onto sheet FP-502 via `plumbing.firePumpNfpa20Block`.",
+    topics: ["fire pump", "NFPA 20", "stationary fire pump", "churn", "jockey pump", "Table 4.28(a)", "diesel fire pump", "electric fire pump", "hydrant flow test", "plumbing.firePumpNfpa20", "plumbing.firePumpNfpa20Block", "FP-502"] },
+  { name: "rainwater-harvesting", title: "Rainwater harvesting cistern sizing and monthly water balance (ARCSA/ASPE 63)",
+    builds: "Runs ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, and periodic monthly water balance via `plumbing.rainwaterHarvesting` across commercial office, auto-sized cooling-tower campus, and arid shortfall scenarios, then places the live calculation block on sheet P-507 via `plumbing.rainwaterHarvestingBlock` and `documents.placeCalcBlock`.",
+    topics: ["rainwater harvesting", "rainwater cistern", "cistern sizing", "first flush", "first-flush diverter", "water balance", "potable makeup", "potable water offset", "capture efficiency", "ARCSA 63", "ASPE 63", "CSA B805", "IPC Chapter 13", "nonpotable water", "green roof runoff", "plumbing.rainwaterHarvesting", "plumbing.rainwaterHarvestingBlock", "plumbing.rainwater_harvesting", "P-507"] },
   { name: "civil-lift-station", title: "Sanitary sewer lift station wet well & force main sizing (Ten States / WEF MOP FD-4)",
     builds: "Sizes a municipal duplex sanitary sewer lift station (LS-1) per Ten States Standards Ch. 40 and WEF MOP FD-4 via `civil.sanitaryLiftStation`, verifying duplex firm redundancy, 6 in. PVC C900 force main scouring velocity and dual-C Hazen-Williams TDH envelope, NEMA motor HP, 8 ft circular wet well cycle time and <= 30 min retention, elevation schedule freeboard, and anti-flotation safety factor >= 1.25, then places a live `civil.sanitary_lift_station` calculation sheet block onto sheet C-503.",
     topics: ["civil", "lift station", "sanitary lift station", "wet well", "force main", "ten states", "wef mop fd-4", "scouring velocity", "buoyancy", "flotation", "cycle time", "C-503", "civil.sanitaryLiftStation", "civil.sanitaryLiftStationBlock", "civil.sanitary_lift_station"] },
@@ -511,6 +517,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "horizontal-branches", title: "Join horizontal branches at, below and above a main",
     builds: "A 2 in. chilled water main with four horizontal branches joined by one routes.connectInto: at its height from 6 in. away, 4 in. below (45° bends), and 2 ft below and above (square bends). Reports the bends each one took. A gravity drain refuses a branch from below.",
     topics: ["horizontal branch", "branch from below", "branch from above", "same height", "tee", "side tap", "connect_into", "routes.connectInto", "chilled water branch", "no room to drop", "45 offset branch"] },
+  { name: "stack-tie-ins", title: "Tie new branches into a vertical stack",
+    builds: "A 4 in. sanitary stack with three 2 in. branches: one drawn from its centreline, one from its face, and one already drawn up to the centreline and joined with routes.connectInto, which cuts that pipe back for the fitting. Reports each takeoff and its height.",
+    topics: ["stack tie-in", "vertical stack", "riser branch", "centreline", "centerline", "face of the stack", "takeoff spacing", "near a fitting", "sanitary tee", "routes.branch", "routes.connectInto"] },
   { name: "upward-outlets", title: "Take an outlet that faces up to its riser or header",
     builds: "Three alike synthetic pumps with outlets on top: one straight up on its own riser, one joined to the open foot of the riser beside it with routes.connectInto and into: nearest, and one drawn up to a height and over. Reports the elbows.",
     topics: ["upward outlet", "pump discharge", "outlet faces up", "straight up then elbow", "separate riser", "header", "nearest", "riser foot", "vertical connector", "routes.connectInto", "routes.along"] },
@@ -740,6 +749,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
   { name: "expansion-tank-review", title: "Check an expansion tank against its water heater", builds: "A sample water heater and expansion tank behind a backflow preventer. The first review finds the tank at its factory air charge, which makes it too small. The second gives the charge it was set to on site. The result goes on a new sheet as a live block.", topics: ["expansion tank", "thermal expansion", "precharge", "water heater", "closed system", "backflow preventer", "live block", "P-132"] },
+  { name: "booster-pump-sizing", title: "Size a domestic water booster pump system (ASPE / IPC)", builds: "Sizes a 10-story triplex 50/50/50 domestic cold water booster package and a WSFU-derived duplex 100/100 package per ASPE Vol. 2 Ch. 5 and IPC 604.3/604.8, reporting TDH, PRV zoning, NEMA motor HP, NPSHa cavitation margin, and hydropneumatic tank volume, and places the live calculation block on sheet P-511.", topics: ["booster pump", "domestic water booster", "total dynamic head", "TDH", "lead lag pump", "duplex booster", "triplex booster", "NPSHa", "cavitation", "hydropneumatic tank", "IPC 604.8", "PRV pressure zone", "ASPE Vol 2 Ch 5", "plumbing.boosterPumpSizing", "plumbing.boosterPumpSizingBlock", "P-511"] },
+  { name: "prv-water-hammer-study", title: "Domestic water PRV station, cavitation check & PDI-WH 201 water hammer arrester", builds: "Sizes a commercial office parallel 1/3 + 2/3 PRV bank and PDI-WH 201 Size B water hammer arrester for a 110 psi street main alongside a 210 psi hillside two-stage PRV verification, placing both live calculation blocks on plumbing sheet P-508.", topics: ["plumbing", "PRV", "pressure reducing valve", "pressure reduction", "cavitation", "two-stage PRV", "parallel PRV", "water hammer", "water hammer arrester", "Joukowsky", "surge", "PDI-WH 201", "IPC 604.8", "IPC 604.9", "plumbing.prvWaterHammer", "plumbing.prvWaterHammerBlock", "live block", "P-508"] },
   { name: "appliance-vent-review", title: "Check a tankless heater's vent against its maker's limits", builds: "A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.", topics: ["vent length", "equivalent length", "flue", "direct vent", "condensing", "tankless", "combustion air", "slope", "live block", "P-133"] },
   { name: "combustion-air-review", title: "Check the air a gas appliance's room gives it", builds: "A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.", topics: ["combustion air", "confined space", "louver free area", "gas appliance", "water heater", "mechanical room", "live block", "P-135"] },
   { name: "compressed-air-loop", title: "Dry compressed air pressure loss around a ring",
@@ -774,8 +785,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.",
     topics: ["rendering.meetingLink", "booking", "schedule project meeting", "Google Calendar", "meeting link", "RFP"] },
   { name: "showcase-release", title: "Publish or withdraw a showcase release",
-    builds: "Inspect hosted releases as the model owner or update a listed company cover with permission. Save a private walk with an optional drawing set, set a cover from an uploaded PNG or a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
-    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "upload cover", "cover-upload", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
+    builds: "Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.",
+    topics: ["rendering.showcaseRelease", "showcase cover", "cover image", "public showcase", "release status", "publish", "unpublish", "withdraw", "embed", "portfolio", "snapshot"] },
   { name: "showcase-snapshot", title: "Prepare a showcase release", fixture: "showcase",
     builds: "Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.",
     topics: ["public showcase", "release", "walkthrough", "embed", "portfolio", "snapshot"] },
@@ -1050,6 +1061,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Audit door tags against the door schedule",
     builds: "Four doors, a schedule that filters one out, and a plan on a sheet that tags three of them. documents.tagAudit finds a scheduled door on no placed plan, a printed tag on a door no row lists, and one mark on two doors. Showcase sheet G-035 shows the same audit.",
     topics: ["documents.tagAudit", "tag audit", "untagged doors", "duplicate marks", "door schedule", "print proof", "sheet set", "G-035"],
+  },
+  {
+    name: "schedule-review",
+    title: "Review a schedule against the model",
+    builds: "Three doors on a door schedule. documents.reviewSchedules finds a stored 90 minutes that prints as 45, and a door with no rating, and counts the cells that agree. Showcase sheet G-038 shows the same review, with a door whose own rating differs from its type's.",
+    topics: ["documents.reviewSchedules", "schedule review", "door schedule", "fire rating", "blank cells", "print proof", "QA before issue", "G-038"],
   },
   {
     name: "set-proof",
@@ -1903,8 +1920,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-access",
     title: "Prepare a hosted model or company access request",
-    builds: "Reports arguments for host.model-access to inspect organizations, create a private or shared model, or change or remove a company's access. Nothing is sent or saved.",
-    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model"],
+    builds: "Reports arguments for host.model-access to list fork requests, request a fork, approve or decline a request, create a copy, invite a person or manage company access. Nothing is sent or saved.",
+    topics: ["branches.modelAccess", "host.model-access", "model creation", "organization", "company access", "share model", "request fork permission", "approve fork request", "fork request inbox"],
   },
   {
     name: "branch-close",
@@ -2198,6 +2215,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "mark-one-trade", title: "Mark only one trade's parts on a plan",
     builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
     topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
+  { name: "full-ink-element", title: "Draw one greyed element in full ink in one view",
+    builds: "Two electrical devices on a mechanical plan, both grey because of the plan's discipline. documents.elementInk says so, clearing halftoneElements changes nothing, and fullInkElements puts CO-1 alone in full ink. See Showcase FP-613.",
+    topics: ["fullInkElements", "full ink", "grey element", "ungrey", "halftone", "elementInk", "discipline halftone", "documents.setView", "FP-613"] },
   {
     name: "stagger-door-window-marks",
     title: "Stagger or hide door and window marks",
@@ -2970,8 +2990,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wood-roof-framing",
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
-    builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
-    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
+    builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: a south eave beam and north wall with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Traces the eave beam reactions through timber posts to a strip footing. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
+    topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "carrying beam", "gravity transfer", "timber post", "footing", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
   },
   {
     name: "lumber-order",
@@ -3370,6 +3390,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "concrete beam torsion", "rc beam torsion", "spandrel beam", "torsion", "combined torsion and shear", "ACI 318", "ACI 318-19", "22.7", "threshold torsion", "cracking torsion", "compatibility torsion", "equilibrium torsion", "closed stirrups", "thin-walled tube", "longitudinal torsional steel", "structural.rcBeamTorsion", "structural.rcBeamTorsionBlock", "struct.rc_beam_torsion", "calc block"],
   },
   {
+    name: "plumbing-water-heater-sizing",
+    title: "Commercial DHW water heater & storage tank sizing (ASHRAE Ch. 50 / ASPE Vol. 2)",
+    builds: "Runs plumbing.water_heater_sizing via plumbing.waterHeaterSizing for an office building (ASHRAE Ch. 50 Table 7 fixture count + condensing gas), a hotel with N+1 redundancy and 160 °F -> 120 °F mixing valve dilution (ASSE 1017 scald warning), and an electric resistance fixed-tank check with recirculation piping heat loss and 480 V 3-phase amps, then places live calculation blocks on a plumbing sheet via plumbing.placeWaterHeaterSizing.",
+    topics: ["plumbing", "water heater", "dhw", "domestic hot water", "storage tank", "recovery rate", "ashrae", "chapter 50", "table 7", "aspe", "first hour rating", "fhr", "mixing valve", "legionella", "scald", "recirculation loss", "redundancy", "n+1", "plumbing.waterHeaterSizing", "plumbing.placeWaterHeaterSizing", "plumbing.water_heater_sizing", "calc block"],
+  },
+  {
     name: "soil-consolidation-settlement",
     title: "Terzaghi 1D soil consolidation settlement, time-rate (t50/t90), OCR & creep (EM 1110-1-1904)",
     builds: "Runs civil.soil_consolidation via civil.soilConsolidation and civil.soilConsolidationBlock across normally consolidated soft marine clay (B-1), overconsolidated stiff clay (B-2, OCR 3.0), yielding clay requiring surcharge (B-3), and 50-year organic clay secondary compression creep (B-4), placing side-by-side live B-1 and B-2 calculation blocks on civil sheet C-520 with a Provenance Storybook note.",
@@ -3750,6 +3776,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fixtures from plumbing plan tags",
     builds: "A synthetic 1:50 vector PDF plumbing plan linked onto a level. Its four fixture tags are read with their marks, counts and model positions, and a fixture is placed at each using a second linked schedule. A model schedule checks the resulting marks. A tag prefix not asked for is reported, not counted.",
     topics: ["plumbing", "fixtures", "tags", "marks", "fixture count", "underlay", "pdf", "plan read", "import"],
+  },
+  {
+    name: "dhw-recirculation-loop",
+    title: "DHW recirculation loop heat loss, circulator sizing & velocity check",
+    builds: "Calculates cylindrical radial heat loss, ASHRAE 90.1-2022 Table 6.8.3-1 / IECC C404.4 pipe insulation compliance, required circulator flow (gpm), Hazen–Williams index-circuit friction head loss and TDH, copper erosion-corrosion velocity, pump power, and annual standby energy loss for a 4-story hotel copper DHW loop via `plumbing.dhwRecirculationLoop`, then places the live calculation block via `plumbing.dhwRecirculationLoopBlock` on sheet P-509.",
+    topics: ["plumbing", "DHW recirculation", "hot water return", "circulator pump", "head loss", "friction head", "copper velocity", "erosion corrosion", "ASHRAE 90.1 insulation", "IECC C404.4", "ASHRAE 188", "standby heat loss", "plumbing.dhwRecirculationLoop", "plumbing.dhwRecirculationLoopBlock", "P-509"],
   },
   {
     name: "export-3d-object",
@@ -4406,7 +4438,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "timber-post-and-beam-stages",
     title: "Staged timber frame: posts on posts and posts on beams",
-    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam names the transfer beam and warns you to check it and the bearing seat. Pass loadPathStudy: true to give U-5 a catalogued W8x31 section and read struct.load_path as U-5's dead weight splits across mid-span of B-S into TF-1 and TF-2. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
+    builds: "A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.",
     topics: ["timber", "wood frame", "timber frame", "post and beam", "post on beam", "post standing on a beam", "column on beam", "transfer beam", "what a post stands on", "no footing below", "unsupported column", "upper floor post", "two-storey", "construction stages", "4D", "schedule.addStage", "load path", "struct.column_on_beam", "struct.footing_unsupported", "struct.bearing_length", "structure", "S-508"],
   },
   {
@@ -4824,10 +4856,40 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["data center", "data hall", "ashrae tc 9.9", "ashrae 90.4", "crac", "crah", "hot aisle containment", "in-row cooling", "pue", "mlc", "redundancy", "calc block", "mech.data_center_cooling"],
   },
   {
+    name: "expansion-tank-sizing",
+    title: "Thermal expansion tank sizing for potable DHW and closed-loop glycol hydronics",
+    builds: "Sizes a potable domestic hot water expansion tank (IPC 607.3) and a 30% propylene glycol closed-loop chilled-water expansion tank (ASHRAE Ch. 13) via plumbing.expansionTankSizing, then places both live plumbing.expansion_tank_sizing calculation blocks on a new sheet via plumbing.expansionTankSizingBlock.",
+    topics: ["expansion tank sizing", "thermal expansion tank", "potable dhw", "hydronic closed loop", "propylene glycol", "ethylene glycol", "acceptance factor", "plain steel tank", "diaphragm tank", "bladder tank", "IPC 607.3", "ASHRAE Ch. 13", "relief valve margin", "plumbing.expansion_tank_sizing", "plumbing.expansionTankSizing", "plumbing.expansionTankSizingBlock"],
+  },
+  {
+    name: "medgas-pipe-sizing",
+    title: "Size NFPA 99-2024 medical gas and vacuum copper tube piping",
+    builds: "Evaluates four healthcare medical gas and vacuum distribution cases (O2 main riser with ASPE clinical zone diversity, high-pressure N2 Type K surgical boom feeder, Medical Vacuum branch with SCFM-to-ACFM expansion, and an undersized 1/2 in O2 branch refusal) and places live plumbing.medgas_pipe_sizing calculation blocks on sheet P-506.",
+    topics: ["NFPA 99", "NFPA 99-2024", "medical gas", "medgas", "medical vacuum", "WAGD", "oxygen pipe sizing", "nitrogen pipe sizing", "ASTM B819", "Type L copper", "Type K copper", "ASPE diversity", "friction loss", "vacuum loss", "line loss", "P-506"],
+  },
+  {
+    name: "sump-ejector-pump-sizing",
+    title: "IPC §712 commercial sump & sewage ejector pit sizing, duplex pump TDH, and cycle time",
+    builds: "Sizes a commercial basement duplex sewage ejector basin (60 DFU, 3 in. Sch 40 PVC, 48 in. pit) and an ASME A17.1 duplex elevator pit clear-water sump (2 elevators at 50 gpm each, 2.5 in. Sch 40 steel, 36 in. pit), then places live IPC §712 calculation sheet blocks on sheet P-510.",
+    topics: ["sump pump", "sewage ejector", "IPC 712", "duplex pump", "TDH", "scouring velocity", "cycle time", "motor starts per hour", "detention storage", "elevator pit sump", "ASME A17.1", "P-510"],
+  },
+  {
+    name: "oil-interceptor-sizing",
+    title: "IPC 1003.4 sand and oil interceptor sizing with side-by-side live sheet blocks",
+    builds: "Sizes sand and oil separators per IPC 1003.4, ASPE Vol. 2, and API 421 Stokes' Law for an auto repair garage, an undersized car wash bay, a hydraulic elevator pit, and a shallow service bay, then places two side-by-side live calculation blocks (OI-1 and OI-2) on sheet P-515 with a Provenance Storybook note.",
+    topics: ["oil interceptor", "sand oil separator", "oil water separator", "ipc 1003.4", "api 421", "stokes law", "car wash separator", "repair garage", "hydraulic elevator pit", "plumbing.oilInterceptor", "plumbing.oilInterceptorBlock", "P-515"],
+  },
+  {
     name: "acid-neutralization-sizing",
     title: "Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)",
     builds: "Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.",
     topics: ["acid neutralization", "neutralization basin", "limestone chip", "lab acid waste", "corrosive waste", "ipc 803.2", "effluent ph", "hydraulic retention time", "calcium carbonate", "live block", "P-512"],
+  },
+  {
+    name: "compressed-air-receiver-sizing",
+    title: "ASPE / CAGI compressed air receiver, compressor, dryer & header sizing",
+    builds: "Sizes ASME compressed air receiver tanks (pump-down surge storage vs compressor control cycling floor), checks compressor duty-cycle SCFM and specific BHP, adds heatless desiccant dryer purge air, and verifies distribution header velocity and Harris friction loss via plumbing.compressedAirReceiver, placing side-by-side live CA-1 (PASS) and CA-2 (FAIL) calculation blocks on sheet P-513.",
+    topics: ["plumbing calc", "compressed air", "air receiver", "receiver tank", "asme receiver", "cagi", "aspe compressed air", "compressor sizing", "duty cycle", "desiccant dryer", "refrigerated dryer", "purge air", "header velocity", "harris friction loss", "scfm", "acfm", "plumbing.compressedAirReceiver", "plumbing.compressedAirReceiverBlock", "plumbing.compressed_air_receiver"],
   },
 ];
 
