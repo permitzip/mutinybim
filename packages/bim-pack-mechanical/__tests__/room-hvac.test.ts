@@ -118,3 +118,30 @@ test("reads a documented equipment temperature in Fahrenheit and rejects conflic
   expect(read().issues.join(" ")).toMatch(/Reconcile/);
   expect(read().modelTerminals).toBeUndefined();
 });
+
+test("a fire assignment cannot claim a grille through an open return plenum", () => {
+  const { m, read } = office();
+  m.ok({ type: "set_parameters", id: "unit", scope: "instance",
+    connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum" } } });
+  m.ok({ type: "create_zone", zoneId: "fire", purpose: "fire_area", name: "Fire", spaceIds: ["room"], servedBy: "unit" });
+  expect(read().sources.find(t => t.id === "r")?.handlerId).toBeUndefined();
+
+  m.place("other", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");
+  m.ok({ type: "create_zone", zoneId: "air", purpose: "ventilation", name: "Air", spaceIds: ["room"], servedBy: "other" });
+  expect(read().sources.find(t => t.id === "r")?.handlerId).toBe("other");
+});
+
+test("an explicit return link precedes a grille inferred from a plenum", () => {
+  const { m, read } = office();
+  m.ok({ type: "set_parameters", id: "unit", scope: "instance",
+    connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum" } } });
+  m.ok({ type: "create_zone", zoneId: "air", purpose: "thermal", name: "Air", spaceIds: ["room"], servedBy: "unit" });
+  expect(read().sources.find(t => t.id === "r")?.handlerId).toBe("unit");
+  m.place("other", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");
+  m.ok({ type: "create_service_link", linkId: "link", adapter: "mechanical", sourceId: "other", sourcePort: "return",
+    members: [{ elementId: "r", connector: "neck" }], design: { mechanical: { flowCfm: 220 } } });
+  const hvac = read();
+  expect(hvac.issues).toEqual([]);
+  expect(hvac.sources.find(t => t.id === "r")?.handlerId).toBe("other");
+  expect(hvac.sources.find(t => t.id === "s")?.handlerId).toBe("unit");
+});
