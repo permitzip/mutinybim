@@ -30,7 +30,7 @@ import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serv
  */
 
 export const WOOD_MEMBER_CALC_ID = "struct.wood_member";
-export const WOOD_MEMBER_VERSION = "1.2.0";
+export const WOOD_MEMBER_VERSION = "1.3.0";
 
 type Citation = CalcOutput<unknown>["values"][number]["cite"][number];
 
@@ -323,17 +323,21 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   const combinations = loadCombinations({ method: i.method, edition: i.asce7.edition, present, storageLive: i.storage_live_load });
 
   /** The worst of a linear effect under one combination, in one direction, with the patterned loads placed for it. */
-  const worstOf = (factors: LoadCombination["factors"], effect: (u: Unit) => number, sign: 1 | -1): { value: number; active: Active } => {
+  const worstOf = (factors: LoadCombination["factors"], effect: (u: Unit) => number, sign: 1 | -1, fixedLive = 0): { value: number; active: Active } => {
     let value = 0;
     const active: [number, Unit][] = [];
     for (const u of units) {
       const f = factors[u.case];
       if (!f) continue;
-      const e = f * effect(u);
-      const share = sign * e >= 0 ? 1 : 1 - u.optional;
-      if (share === 0) continue;
-      value += share * e;
-      active.push([share * f, u]);
+      const response = effect(u);
+      // Only the transient load can be patterned. A sustained reaction from above
+      // acts at its signed all-spans value, which can lie between its extremes.
+      const fixed = u.case === "L" ? fixedLive : 0;
+      const share = sign * f * response >= 0 ? 1 : 1 - u.optional;
+      const factor = fixed * (u.fullShare ?? 1) + (f - fixed) * share;
+      if (factor === 0) continue;
+      value += factor * response;
+      active.push([factor, u]);
     }
     return { value, active };
   };
@@ -365,7 +369,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   };
 
   /** Search a span for the largest demand over its limit, then close in on the exact place under the loads found. */
-  const search = (span: { from: number; to: number }, combos: readonly LoadCombination[], effect: (u: Unit, x: number, side: -1 | 1) => number, signs: readonly (1 | -1)[], limitOf: (c: LoadCombination, x: number) => number): MemberExtreme => {
+  const search = (span: { from: number; to: number }, combos: readonly LoadCombination[], effect: (u: Unit, x: number, side: -1 | 1) => number, signs: readonly (1 | -1)[], limitOf: (c: LoadCombination, x: number) => number, fixedLive = 0): MemberExtreme => {
     const grid = 36;
     let best: { r: number; c: LoadCombination; sign: 1 | -1; x: number; side: -1 | 1; active: Active; value: number } | null = null;
     const h = (span.to - span.from) / grid;
@@ -375,7 +379,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
         if ((x <= span.from + 1e-6 && side === -1) || (x >= span.to - 1e-6 && side === 1)) continue;
         const at = new Map(units.map((u) => [u, effect(u, x, side)] as const));
         for (const c of combos) for (const sign of signs) {
-          const w = worstOf(c.factors, (u) => at.get(u) ?? 0, sign);
+          const w = worstOf(c.factors, (u) => at.get(u) ?? 0, sign, fixedLive);
           const r = (sign * w.value) / limitOf(c, x);
           if (!best || r > best.r + 1e-12) best = { r, c, sign, x, side, active: w.active, value: w.value };
         }
@@ -462,7 +466,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     spanResults.push({
       name: s.name, overhang: s.overhang, fromFt: s.from / 12, toFt: s.to / 12, positive: pos, negative: neg, shear,
       liveDeflection: liveCombos.length > 0 ? search(s, liveCombos, chord, [1, -1], () => reach / i.live_deflection_limit) : none,
-      totalDeflection: totalCombos.length > 0 ? search(s, totalCombos, chord, [1, -1], () => reach / i.total_deflection_limit) : { ...none, limit: reach / i.total_deflection_limit },
+      totalDeflection: totalCombos.length > 0 ? search(s, totalCombos, chord, [1, -1], () => reach / i.total_deflection_limit, creep * sustained) : { ...none, limit: reach / i.total_deflection_limit },
     });
   });
   const worstSpan = (pick: (s: MemberSpanResult) => MemberExtreme | null) => spanResults.reduce<{ s: MemberSpanResult; e: MemberExtreme } | null>((a, s) => { const e = pick(s); return e && (!a || e.utilisation > a.e.utilisation) ? { s, e } : a; }, null);
@@ -560,7 +564,13 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     const w = worstSpan(pick);
     if (!w || w.e.combination === "none") return;
     const p = at(w);
-    checks.push({ key, label: name, utilisation: w.e.utilisation, cite: [cite(clause, detail)], ...say((t) => t`${inch(w.e.value)} in. vs stated L/${limit} = ${inch(w.e.limit)} in. in ${p.where} at ${p.x} ft (${under(w.e)})`) });
+    // Script readback and the printed table carry the check words, not the citation detail.
+    const basis = key === "total_deflection" && present.includes("L")
+      ? i.storage_live_load && i.sustained_live_fraction === undefined
+        ? "; storage share unknown, 0% used"
+        : `; ${Math.round(sustained * 1000) / 10}% of live load sustained`
+      : "";
+    checks.push({ key, label: name, utilisation: w.e.utilisation, cite: [cite(clause, detail)], ...say((t) => t`${inch(w.e.value)} in. vs stated L/${limit} = ${inch(w.e.limit)} in. in ${p.where} at ${p.x} ft (${under(w.e)})${basis}`) });
   };
   deflection("live_deflection", "Deflection under one live, roof live or snow load", (s) => s.liveDeflection, i.live_deflection_limit, joist ? "7.4.5" : "3.5.1", joist ? "bending and shear deflection of an I-joist" : "deflection by engineering mechanics");
   deflection("total_deflection", "Total deflection with creep", (s) => s.totalDeflection, i.total_deflection_limit, "3.5.2", `long-term deflection times the creep factor, plus short-term deflection${present.includes("L") ? `; ${sustained ? `${Math.round(sustained * 1000) / 10}% of` : "none of"} the live load is taken as long-term` : ""}`);
