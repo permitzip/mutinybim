@@ -105,6 +105,7 @@ import { masonry } from "./kit-masonry";
 import { structuralSheetSet } from "./kit-structural-sheet-set";
 import { steelFraming } from "./kit-steel-framing";
 import { steelDecks } from "./kit-steel-deck";
+import { steelBuilding } from "./kit-steel-building";
 import { steelOptions } from "./kit-steel-options";
 import { woodDesign } from "./kit-wood-design";
 import { woodMembers } from "./kit-wood-member";
@@ -510,4 +511,51 @@ function seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOption
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, serviceability, simpleBeamFromCriteria, simpleBeamReactionBounds, seismicDriftCheck, seismicDriftBlock, equipmentMass, equipmentWeight, metalDeckChecks, steelJoist, ...padFooting, ...rcBeam, ...rcBeamTorsionKit, ...ndsTimberColumn, ...serviceNetworks, ...woodHouse, ...woodPurchase, ...steelFabrication, ...woodFabrication, ...woodEngineering, ...wallFraming, ...woodDesign, ...woodMembers, ...woodProducts, ...floorFraming, ...roofFraming, ...gravityTransfer, ...lateralSystem, ...connectors, ...roofUplift, ...connectorCatalog, ...fireBlocking, ...lumberOrder, ...wallBracing, ...framingCuts, ...serviceRoutes, ...woodOrder, ...houseFraming, ...steelFraming, ...steelDecks, ...steelOptions, ...foundationLayout, ...foundationDepth, ...masonry, ...structuralSheetSet });
+export const structural = Object.freeze({
+  loadCriteria,
+  serviceability,
+  simpleBeamFromCriteria,
+  simpleBeamReactionBounds,
+  seismicDriftCheck,
+  seismicDriftBlock,
+  equipmentMass,
+  equipmentWeight,
+  metalDeckChecks,
+  steelJoist,
+  ...padFooting,
+  ...rcBeam,
+  ...rcBeamTorsionKit,
+  ...ndsTimberColumn,
+  ...serviceNetworks,
+  ...woodHouse,
+  ...woodPurchase,
+  ...steelFabrication,
+  ...woodFabrication,
+  ...woodEngineering,
+  ...wallFraming,
+  ...woodDesign,
+  ...woodMembers,
+  ...woodProducts,
+  ...floorFraming,
+  ...roofFraming,
+  ...gravityTransfer,
+  ...lateralSystem,
+  ...connectors,
+  ...roofUplift,
+  ...connectorCatalog,
+  ...fireBlocking,
+  ...lumberOrder,
+  ...wallBracing,
+  ...framingCuts,
+  ...serviceRoutes,
+  ...woodOrder,
+  ...houseFraming,
+  ...steelFraming,
+  ...steelDecks,
+  ...steelOptions,
+  ...steelBuilding,
+  ...foundationLayout,
+  ...foundationDepth,
+  ...masonry,
+  ...structuralSheetSet,
+});

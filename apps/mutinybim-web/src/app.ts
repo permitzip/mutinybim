@@ -86,6 +86,8 @@ import { ApprovalBook, approvalPicture, approvalTitle, hasReviewPicture, needsRe
 import { PermissionProposals } from "./permission-proposals";
 import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assistant-permissions";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
+import { modelAccessRequestSchema } from "@permitzip/bim-script";
+import { accessPanel, companyAction, companyInventory, creationLimit, resolveAudience } from "./company-access";
 import { modelAccessActions, ModelAccessRefusal, type ForkAction } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { accountModelLimit, localScriptHost, meetingRelayAnswer, reservationLimit, type OAuthProviderConfig, type WebConfig } from "./config";
@@ -124,7 +126,7 @@ import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARK
 import { assignableRole, capabilities, permissions, rolePolicy } from "./organization-permissions";
 import { privateEstimateAnswer } from "@permitzip/bim-editor-contracts/bim/cost-source/private-book";
 import { libraryRequest } from "./organization-library";
-import type { Audience, Directory, OrganizationChange } from "./organizations";
+import type { Directory, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
 import { openingSheet, openHref } from "./model-opening";
 import { organizationMail, oneLine, confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
@@ -1035,14 +1037,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null, start?: string | null): Promise<{ status: number; body: string }> {
-    const [own, shared, linked, pending, inbox, invitations, usage, early, directory, permissions, requests] = await Promise.all([
+    const [own, shared, linked, pending, inbox, invitations, usage, early, directory, permissions, requests, companies, incoming] = await Promise.all([
       db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
       // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
       user.email_confirmed_at ? db.invitations.inbox(user.email) : Promise.resolve([]),
       uploads?.usage(user.id),
       invitationStatus(options.earlyAccess, user.id),
       db.organizations.read(user.id),
-      listForks(user.id), sharedFork ? forkRequestsFor(db, user.id) : null,
+      listForks(user.id), sharedFork ? forkRequestsFor(db, user.id) : null, db.companyModels.list(user.id),
+      sharedFork ? db.companyModels.requests(user.id) : [],
     ]);
     const offer = early?.state === "invite" && (user.email_confirmed_at || mailer) ? options.earlyAccess?.offer : undefined;
     let notice: Flash = null;
@@ -1062,7 +1065,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       console.error("[mutinybim-web] fork origins unavailable");
       return new Map<string, ForkUpdate>();
     }) : new Map<string, ForkUpdate>();
-    return { status, body: modelsPage(config, user, { models: own, shared, directory, upstream, forkRequests: requests ?? [],
+    return { status, body: modelsPage(config, user, { models: own, shared, companies, directory, upstream, forkRequests: [...(requests ?? []), ...incoming],
       forkable: new Map(permissions?.filter(pin => pin.recipientId === user.id).map(pin => [pin.modelId, pin.revision])), flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
   }
 
@@ -1078,11 +1081,24 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
    * here: one that lacks files stays, and sending the form again adds them.
    */
   async function finishCopy(user: UserRow, sourceId: string, copyId: string,
-    approvedFiles?: ReturnType<typeof meshFilesToCopy>): Promise<void> {
+    approvedFiles?: ReturnType<typeof meshFilesToCopy>, templateCompany?: string): Promise<void> {
     const row = await db.modelById(copyId);
     if (!row) throw new Refusal(410, "That copy is gone. Open the original and use a fresh form.");
-    const files = content && row.owner_id === user.id
-      ? approvedFiles ?? meshFilesToCopy(await models.head(copyId), (digest) => showcaseMeshFile(digest) !== null) : [];
+    let files: ReturnType<typeof meshFilesToCopy> = [];
+    if (content && templateCompany) {
+      // A teammate can already edit the destination. Only its original template
+      // records may select files from the creator's private template, even on retry.
+      const binding = await db.companyModels.read(user.id, copyId);
+      if (binding?.team !== templateCompany || binding.creatorId !== user.id || !await ownTemplate(user, sourceId)) {
+        throw new Refusal(403, "Company or template access changed. Check the new model on My models.");
+      }
+      const saved = await models.readRevision?.(copyId, null, 0, user.id);
+      const initial = saved && typeof saved !== "string" ? saved.model : await models.head(copyId);
+      if (initial.revision !== 0) throw new Refusal(409, "The original template revision is unavailable. Check the new model’s imported shapes.");
+      files = meshFilesToCopy(initial, digest => showcaseMeshFile(digest) !== null);
+    } else if (content && row.owner_id === user.id) {
+      files = approvedFiles ?? meshFilesToCopy(await models.head(copyId), digest => showcaseMeshFile(digest) !== null);
+    }
     const copied = !content || files.length === 0 ? "kept"
       : await copyMeshFiles(content, user.id, sourceId, copyId, files).catch((err: unknown) => {
         console.error("[mutinybim-web] a copy's imported shapes weren't stored", { modelId: copyId, err });
@@ -1101,7 +1117,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const { model: source, access } = await reachableModel(user, modelId);
       if (source.id !== modelId) throw new Refusal(404, NOT_YOURS);
       const owner = access === "owner";
-      const pins = owner && request.action === "fork" ? [] : await listForks(user.id);
+      const managing = !owner && request.action !== "fork" && request.action !== "requestFork" &&
+        request.action !== "cancelForkRequest" && (await db.companyModels.read(user.id, modelId))?.canManage === true;
+      const assertManager = async () => {
+        if (owner) return ownModel(user, modelId);
+        if (!managing || !(await db.companyModels.read(user.id, modelId))?.canManage ||
+            (await db.modelById(modelId))?.owner_id !== source.owner_id) throw new Refusal(403, "Only the owner or a company manager can manage forks.");
+        return source;
+      };
+      const pins = owner && request.action === "fork" ? [] : await listForks(managing ? source.owner_id : user.id);
       const matching = pins?.filter(pin => pin.modelId === modelId && pin.ownerId === source.owner_id);
       const permission = owner ? undefined : matching?.find(pin => pin.recipientId === user.id);
       const action = request.action;
@@ -1110,28 +1134,29 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const describe = (pin?: typeof permission) => pin ? { permissionId: pin.id, revision: pin.revision } : null;
         if (isForkDecision(request)) {
           return await decideForkRequest(db, user, source, request, matching,
-            async () => (await summaryOf(modelId)).revision, apply, recheck, previousPermission);
+            async () => (await summaryOf(modelId)).revision, apply, recheck, previousPermission, managing);
         }
         if (action === "forkStatus") {
-          const requests = await forkRequestsFor(db, user.id);
+          const requests = await forkRequestsFor(db, managing ? source.owner_id : user.id);
           const revision = (await summaryOf(modelId)).revision;
           const status = { action, modelId, name: source.name, revision, access, requestsAvailable: requests !== null };
-          if (!owner) {
+          if (!owner && !managing) {
             const direct = await recipientForkStatus(db, user.id, source, requests);
             const current = await reachableModel(user, modelId);
             if (current.model.owner_id !== source.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
             return { ...status, ...direct, permission: describe(permission) };
           }
-          const byGrant = new Map(requests?.filter(r => r.modelId === modelId && r.ownerId === user.id).map(r => [r.grantId, r]));
+          const byGrant = new Map(requests?.filter(r => r.modelId === modelId && r.ownerId === source.owner_id).map(r => [r.grantId, r]));
           const shares = (await db.sharesOf(modelId)).map(({ user_id: recipientId, grant_id: grantId, email }) => ({
             forkRequest: describeRequest(byGrant.get(grantId)),
             recipientId, grantId, email, permission: describe(matching.find(pin => pin.grantId === grantId)),
           }));
           const upstream = (await upstreamFor(user.id, modelId)).get(modelId) ?? null;
-          await ownModel(user, modelId);
-          return { ...status, shares, upstream };
+          const direct = managing ? await recipientForkStatus(db, user.id, source, requests) : null;
+          await assertManager();
+          return { ...status, shares, upstream, ...direct, ...(managing && { canManage: true, permission: describe(permission) }) };
         }
-        if (!owner) throw new Refusal(403, "Only the owner can allow or stop forks.");
+        if ((!owner && !managing) || request.recipientId === user.id) throw new Refusal(403, "Only the owner or company manager can allow or stop forks for another person.");
         const { recipientId, grantId, revision } = request;
         const share = (await db.sharesOf(modelId)).find(row => row.user_id === recipientId && row.grant_id === grantId);
         const current = matching.find(pin => pin.grantId === grantId && pin.recipientId === recipientId);
@@ -1140,16 +1165,19 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (action === "allowFork" && current) throw new Refusal(409,
           "A fork permission already exists. Check forkStatus and use stopFork on the old revision before allowing a new one.");
         if (action === "stopFork" && (current?.id !== request.permissionId || current.revision !== revision)) throw stale;
-        const previous = action === "allowFork" ? (await db.forks.previous(user.id, modelId)).get(grantId) ?? null : null;
+        const previous = action === "allowFork" ? (await db.forks.previous(source.owner_id, modelId)).get(grantId) ?? null : null;
         if (action === "allowFork" && (await summaryOf(modelId)).revision !== revision) {
           throw new Refusal(409, "Main changed. Review the new revision before allowing a fork.");
         }
-        await ownModel(user, modelId);
+        await assertManager();
         await recheck();
         const details = { ...request, modelId, name: source.name, email: share.email, previousPermission: previous };
         if (!apply) return details;
         const id = action === "allowFork" ? randomUUID() : request.permissionId;
-        if (!await db.forks.set({ id, ownerId: user.id, modelId, recipientId, grantId, revision }, action === "allowFork", previousPermission)) throw stale;
+        const pin = { id, ownerId: source.owner_id, modelId, recipientId, grantId, revision };
+        const saved = managing ? await db.companyModels.fork(user.id, pin, action === "allowFork", previousPermission)
+          : await db.forks.set(pin, action === "allowFork", previousPermission);
+        if (!saved) throw stale;
         return { ...details, permissionId: id };
       }
 
@@ -1223,7 +1251,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return refuse(503, "Your model is being created. Reopen My models to see it.");
     }
     if (result.state === "abandoned") return refuse(410, "The starter could not be published. Use a fresh form to create the model.");
-    if (sourceId) await finishCopy(user, sourceId, result.model_id);
+    if (sourceId) await finishCopy(user, sourceId, result.model_id, undefined,
+      result.audience?.company_owned ? result.audience.organization_id : undefined);
     return redirect(res, `/m/${result.model_id}?view=plan`);
   }
 
@@ -1307,8 +1336,23 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
   }
 
-  /** Only the owner can see the roster, pending invitations and ownership offer. */
+  async function managedForkOptions(model: ModelRow, hasShares: boolean) {
+    const owner = model.owner_id;
+    const permissions = hasShares && !model.is_template ? await listForks(owner) : null;
+    if (!permissions) return undefined;
+    const previous = db.forks ? await db.forks.previous(owner, model.id).catch(() => null) : null;
+    const requests = await forkRequestsFor(db, owner);
+    return {
+      requests: requests?.filter(r => r.modelId === model.id && r.ownerId === owner),
+      previous,
+      revision: await summaryOf(model.id).then(summary => summary.revision).catch(() => null),
+      permissions: permissions.filter(pin => pin.ownerId === owner && pin.modelId === model.id),
+    };
+  }
+
+  /** Only the owner can see the full invitation history and ownership offer. */
   async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}, access?: ModelAccess): Promise<string> {
+    const panel = model.is_template ? undefined : await accessPanel(db, user, model.id);
     if (model.owner_id !== user.id) {
       const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
       const permissions = await listForks(user.id);
@@ -1316,9 +1360,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const requests = permissions && !model.is_template ? await forkRequestsFor(db, user.id) : null;
       const direct = await recipientForkStatus(db, user.id, model, requests);
       const revision = pin || direct ? await summaryOf(model.id).then(row => row.revision).catch(() => null) : null;
+      const invitations = panel?.canManage ? await db.invitations.outgoing(model.id, model.owner_id) : [];
+      const managed = panel?.canManage ? await managedForkOptions(model, panel.personal.length > 0) : undefined;
       const current = await reachableModel(user, model.id);
+      if (panel?.canManage && !(await db.companyModels.read(user.id, model.id))?.canManage) throw new Refusal(404, NOT_YOURS);
       if (current.model.owner_id !== model.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
-      return sharePage(config, user, model, [], { ...options, access, companyCovers,
+      return sharePage(config, user, model, [], { ...options, access, panel, invitations, forkOptions: managed, companyCovers,
         ...(direct && { directFork: { ...direct, revision } }),
         mayFork: permissions ? !!pin && pin.revision === revision : undefined, mail: mailer !== null });
     }
@@ -1328,19 +1375,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       db.shareHistoryOf(model.id, user.id, SHARE_HISTORY_LIMIT), db.files.of(model.id),
       db.organizations.read(user.id, model.id),
     ]);
-    const permissions = shares.length && !model.is_template ? await listForks(user.id) : null;
-    const previous = permissions && db.forks ? await db.forks.previous(user.id, model.id).catch(() => null) : null;
-    const requests = permissions ? await forkRequestsFor(db, user.id) : null;
-    const forkOptions = permissions ? {
-      requests: requests?.filter(r => r.modelId === model.id && r.ownerId === user.id),
-      previous,
-      revision: await summaryOf(model.id).then(summary => summary.revision).catch(() => null),
-      permissions: permissions.filter(pin => pin.ownerId === user.id && pin.modelId === model.id),
-    } : undefined;
+    const forkOptions = await managedForkOptions(model, shares.length > 0);
     // A handover can complete while the owner-only records are being read.
     const current = await ownModel(user, model.id);
     const audience = buildModelAudience({ owner: user, shares, teams, accepted, answered, open: invitations, shareEvents, fileCount: files.length });
-    return sharePage(config, user, current, shares, { ...options, forkOptions, offer, invitations, audience, groups: directory.groups, mail: mailer !== null });
+    return sharePage(config, user, current, shares, { ...options, panel, forkOptions, offer, invitations, audience, groups: directory.groups, mail: mailer !== null });
   }
 
   /** The Settings page, which knows whether this server sends email and lists active sessions. */
@@ -2576,7 +2615,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (user && pathname === "/organizations") {
       if (method === "GET") {
         const directory = await db.organizations.read(user.id, undefined, true);
-        return html(res, 200, organizationsPage(config, user, directory, !!mailer));
+        return html(res, 200, organizationsPage(config, user, directory, !!mailer, await companyInventory(db, user.id, directory)));
       }
       if (method === "POST") {
         const form = await readForm(req);
@@ -2731,22 +2770,25 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const key = form.get("creation_key") ?? randomUUID();
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh creation form.");
         const choice = form.get("audience");
-        let audience: Audience | undefined;
-        const directory = choice && user.email_confirmed_at ? await db.organizations.read(user.id) : undefined;
-        if (choice) {
-          const split = choice.indexOf(":");
-          const role = choice.slice(0, split);
-          const team = choice.slice(split + 1);
-          if (split < 0 || (role !== "view" && role !== "edit") || !directory?.groups.some(g => g.id === team && g.role)) {
-            return refuse("That organization is unavailable. Check your membership and try again.");
-          }
-          audience = { organization_id: team, organization_role: role };
+        const directory = await db.organizations.read(user.id);
+        const groups = user.email_confirmed_at ? directory.groups : [];
+        const [kind, team, extra] = choice?.split(":") ?? [];
+        if (choice && choice !== "personal" && (extra !== undefined || !team || (kind !== "company" && kind !== "view" && kind !== "edit"))) {
+          return refuse("Choose a valid model owner.");
         }
-        const limit = reservationLimit(await modelLimit(user.id, directory));
+        if (team && !groups.some(g => g.role && g.id === team)) return refuse("Check your membership of this organization.");
+        const audience = resolveAudience(groups, choice === "" || choice === "personal" ? { ownership: "personal" }
+          : !choice ? {} : kind === "company" ? { ownership: "company", organization: team }
+          : { ownership: "personal", organization: team, grant: kind === "edit" ? "edit" : "view" });
+        const limit = await creationLimit(db, modelLimit, user.id, directory, audience);
         const result = template && templates
           ? await templates.start(user.id, key, name, template, limit, audience)
           : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, limit, audience);
-        if (audience && typeof result !== "string" && result.state === "ready" &&
+        if (audience?.company_owned && typeof result !== "string" && result.state === "ready" &&
+            (await db.companyModels.read(user.id, result.model_id))?.team !== audience.organization_id) {
+          return refuse("Company access changed. Reopen My models and check the model owner.");
+        }
+        if (audience && !audience.company_owned && typeof result !== "string" && result.state === "ready" &&
             !(await db.organizations.read(user.id, result.model_id)).groups.some((g) => g.id === audience.organization_id && g.grant)) {
           return html(res, 409, messagePage(config, user, "Model created without organization access",
             "Your model is saved. Open Share to check its current access.", { href: "/models", label: "My models" }));
@@ -3016,6 +3058,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
     }
 
+    const companyRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/company-access$/);
+    if (user && method === "POST" && companyRoute?.[1]) {
+      if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email to manage this model.");
+      const fields = Object.fromEntries(await readForm(req));
+      const input = modelAccessRequestSchema.safeParse(fields.action === "offerCompany" && ["true", "false"].includes(fields.active ?? "")
+        ? { ...fields, active: fields.active === "true" } : fields);
+      if (!input.success || (input.data.action !== "offerCompany" && input.data.action !== "companyShare" && input.data.action !== "adoptCompany" &&
+          input.data.action !== "personalShare")) throw new Refusal(400, "Reopen Share and check the requested change.");
+      const model = companyRoute[1];
+      await companyAction(db, user, model, input.data, true, async () => {
+        if ((await sessionUser(req))?.id !== user.id) throw new Refusal(404, NOT_YOURS);
+      }, modelLimit, id => refreshOrganizationAccess(undefined, id));
+      return redirect(res, `/models/${model}/share`);
+    }
     const requestRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-request$/);
     if (user && method === "POST" && requestRoute?.[1]) {
       const modelId = requestRoute[1];
@@ -3028,7 +3084,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
     const forkPermissionRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-permission$/);
     if (user && method === "POST" && forkPermissionRoute?.[1]) {
-      const model = await ownModel(user, forkPermissionRoute[1]);
+      const { model } = await reachableModel(user, forkPermissionRoute[1]);
       if (!sharedFork || !db.forks || model.is_template) throw new Refusal(404, NOT_YOURS);
       const form = await readForm(req);
       const action = form.get("action");
@@ -3325,11 +3381,14 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
     const cancelInvite = pathname.match(/^\/models\/([a-z0-9-]+)\/invitations\/([0-9a-f-]{36})\/cancel$/);
     if (user && method === "POST" && cancelInvite?.[1] && cancelInvite[2]) {
-      const model = await ownModel(user, cancelInvite[1]);
-      const cancelled = await db.invitations.cancel(cancelInvite[2], model.id, user.id);
-      if (cancelled) console.log("[mutinybim-web] model invitation cancelled", { modelId: model.id, ownerId: user.id, invitationId: cancelInvite[2] });
+      const { model, access } = await reachableModel(user, cancelInvite[1]);
+      if (access !== "owner" && !(await db.companyModels.read(user.id, model.id))?.canManage) throw new Refusal(403, NOT_YOURS);
+      const cancelled = access === "owner"
+        ? await db.invitations.cancel(cancelInvite[2], model.id, user.id)
+        : await db.companyModels.cancelInvite(user.id, model.id, cancelInvite[2]);
+      if (cancelled) console.log("[mutinybim-web] model invitation cancelled", { modelId: model.id, actorId: user.id, invitationId: cancelInvite[2] });
       return html(res, 200, await shareView(user, model, { flash: { kind: "ok",
-        text: cancelled ? "Invitation cancelled. Its link no longer works." : "That invitation was already answered, replaced or cancelled." } }));
+        text: cancelled ? "Invitation cancelled. Its link no longer works." : "That invitation was already answered, replaced or cancelled." } }, access));
     }
     const unshareRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/share\/([0-9a-f-]{36})\/delete$/);
     if (user && method === "POST" && unshareRoute?.[1] && unshareRoute[2]) {

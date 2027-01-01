@@ -130,6 +130,8 @@ export interface UnitOperatingRunInputs {
 /** The model with the published tables its capacities name, for code that computes with them. */
 export interface UnitOperation {
   readonly model: UnitOperatingModel;
+  /** Common intake before any mode-specific override, for programs accepting one value. */
+  readonly ratedOutdoorAirflow: UnitValue;
   readonly tables?: CoolingCapacityTables;
   /** Why the part type's capacity table can't be used. Empty when it can, or when there is none. */
   readonly tableIssues: readonly string[];
@@ -195,11 +197,22 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
   // A unit that states one outdoor airflow brings it in whatever it is doing.
   const heatingOutdoor: UnitValue = data.heatingOutdoorAirM3s ? stated(airflow(data.heatingOutdoorAirM3s.value), "unit", data.heatingOutdoorAirM3s.from) : outdoor;
 
+  const low = data.lowFanOutdoorAirM3s;
+  const lowParam = HVAC_RATING_PARAMS.lowFanOutdoorAirCfm;
+  const statedLow = param(lowParam);
+  const invalidLow = statedLow !== undefined && (typeof statedLow !== "number" || !Number.isFinite(statedLow) || statedLow < 0);
+  const lowOutdoor = invalidLow ? none("invalid") : low ? stated(airflow(low.value), "unit", low.from) : outdoor;
+
   const modes: UnitOperatingMode[] = [];
   const addMode = (kind: UnitModeKind, stage: number | null, supplyAirflow: UnitValue, capacity: UnitModeCapacity | null): void => {
     const id = stage === null ? kind : `${kind}_stage_${stage}`;
     const label = stage === null ? MODE_WORDS[kind] : `${MODE_WORDS[kind]}, stage ${stage}`;
-    modes.push({ id, kind, stage, label, supplyAirflow, outdoorAirflow: kind === "heating" || kind === "supplemental_heating" ? heatingOutdoor : outdoor, capacity });
+    const heats = kind === "heating" || kind === "supplemental_heating";
+    // The first compressor stage of a multistage unit also sets its first-stage reheat airflow.
+    const lowFan = !heats && (kind === "fan_only" || (stage === 1 && coolingStages > 1));
+    const outdoorAirflow = heats ? heatingOutdoor : lowFan ? lowOutdoor : outdoor;
+    if (lowFan && invalidLow) unusable(`${id}.outdoor_airflow`, "unit", `${lowParam} must be a finite, nonnegative airflow in cfm.`);
+    modes.push({ id, kind, stage, label, supplyAirflow, outdoorAirflow, capacity });
     if (supplyAirflow.value === null) missing(`${id}.supply_airflow`, `${label} has no stated supply airflow. ${kind === "cooling" && stage !== null ? `Set ${coolingStageAirflowParam(stage)}, or give the unit its capacity table.` : `Set ${HVAC_RATING_PARAMS.airflowCfm} on the unit.`}`);
     if (capacity?.kind === "missing") missing(`${id}.capacity`, `${label} has no stated capacity: ${capacity.reason}.${kind !== "heating" ? " Give the unit its capacity table (coolingCapacityTables)." : data.heatingCapacityW ? "" : ` Set ${HVAC_RATING_PARAMS.heatingCapacityBtuh} on the unit.`}`);
   };
@@ -370,7 +383,7 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
 
   const model: UnitOperatingModel = { unitId, unitMark: mark, economizer, modes, controls, gaps, conflicts };
   const damp = dampFreeCooling(model);
-  return { model: damp === null ? model : { ...model, cautions: [damp] }, ...(tables ? { tables } : {}), tableIssues: read.issues, sections };
+  return { model: damp === null ? model : { ...model, cautions: [damp] }, ...(tables ? { tables } : {}), tableIssues: read.issues, sections, ratedOutdoorAirflow: outdoor };
 }
 
 /** How a placed unit runs, or null when the id isn't a placed unit with a type. */
