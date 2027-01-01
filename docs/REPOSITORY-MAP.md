@@ -143,7 +143,7 @@ for details. To change the code, work in this workspace.
 | Package | What it does |
 | --- | --- |
 | `packages/bim-script` | The scripting kit: `defineScript`, typed parameters, a recorder over kernel commands, checks, the runner contract and the `mutinybim-script` command. |
-| `packages/bim-script-runner` | Runs one script per fresh Node process with the kit's caps and an empty environment. Bundles to two files a sealed host bakes into its image; `LocalScriptRunner` runs them on your own computer, and `ContainerScriptRunner` runs them in a fresh sealed container per script for hosting other people's scripts. |
+| `packages/bim-script-runner` | Runs one script per fresh Node process with the kit's caps and an empty environment. Bundles to two files a sealed host bakes into its image; `LocalScriptRunner` runs them on your own computer, and `ContainerScriptRunner` runs them in a fresh sealed container per script for hosting other people's scripts; `FreshMachineScriptRunner` starts a new machine per script at a hosting provider. |
 | `packages/bim-mcp-packs` | **Deprecated.** Legacy single-purpose MCP tool packs (`--packs`), being retired in favor of the core MCP server (`@permitzip/bim-mcp`) + `@permitzip/bim-script`. |
 | `packages/bim-mcp` | The core MCP tool server (at most 10 tools: run/check/apply scripts and core reads), a host interface (identity, permissions, approvals, script runner, model server), and the `mutinybim-mcp` command (stdio or HTTP). |
 | `packages/bim-editor` | The Building Model editor: its screens, vendored shadcn/ui primitives, the host provider and a standalone host for this computer. |

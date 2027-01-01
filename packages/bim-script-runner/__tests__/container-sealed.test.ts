@@ -8,6 +8,8 @@
  * network, one that sees settings, one with a writable root, one with
  * /dev/shm and one without a system-call filter; a part script runs end
  * to end; a script-reference lookup answers; and the runner passes the kit's conformance suite.
+ * The one-machine-per-script runner with the Vercel adapter passes the same tests, on containers
+ * that stand in for Vercel's sandboxes: this is not a test of Vercel itself.
  *
  * Runs on Linux when `docker info` works and the image is built
  * (`docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .`);
@@ -15,7 +17,7 @@
  * MUTINYBIM_SCRIPT_CONTAINER=required, so there a missing image fails
  * instead of skipping.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +27,8 @@ import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "@permitzip/bim-firs
 import { KIT_ENTRIES, RUNNER_CONTRACT, SLICE_FORMAT, parseScriptOutput, runRunnerConformance, sliceModel, type ModelSlice } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { CONTAINER_PROBE_REPORT_SCHEMA, CONTAINER_PROBE_SOURCE, ContainerScriptRunner, DEFAULT_SCRIPT_RUNNER_IMAGE, containerArgs, containerMemoryMb, containerProbeProblem, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
+import { FreshMachineScriptRunner } from "@permitzip/bim-script-runner/fresh-machine";
+import { vercelSandboxes, type VercelSandboxes, type VercelSession } from "@permitzip/bim-script-runner/vercel-sandbox";
 import { ONE_ANSWER, READ_CLASHES, hardClashes, hollowUnitModel } from "./fixtures/hollow-unit";
 
 const IMAGE = process.env.MUTINYBIM_SCRIPT_RUNNER_IMAGE ?? DEFAULT_SCRIPT_RUNNER_IMAGE;
@@ -45,6 +49,32 @@ export default defineScript({ kind: "part", reads: {}, parameters: { url: { type
   throw new Error(await reach(v.url).then((r) => "reached " + r.status, (e) => "blocked " + e.message + " (" + (e.cause && e.cause.code) + ")"));
 } });
 `;
+
+/** Vercel's sandboxes as containers on this machine, each alive until it is stopped. `user`: who the provider runs commands as. `network`: what "deny-all" gives. */
+function containerSandboxes(user: string, network = "none", names: string[] = []): VercelSandboxes {
+  return {
+    create: async ({ image, networkPolicy, resources }) => {
+      const name = `mutinybim-machine-test-${randomUUID()}`;
+      names.push(name);
+      execFileSync("docker", ["run", "-d", "--rm", "--init", "--name", name, "--pull", "never", "--network", network, "--user", user, "--memory", `${resources.vcpus * 2048}m`, "--entrypoint", "/bin/sleep", image, "600"], { stdio: "ignore", timeout: 60_000 });
+      const stop = async () => void spawnSync("docker", ["rm", "-f", name], { timeout: 60_000 });
+      const session: VercelSession = {
+        networkPolicy,
+        stop,
+        writeFiles: async (files) => {
+          for (const { path, content } of files) execFileSync("docker", ["exec", "-i", name, "/bin/sh", "-c", 'cat > "$1" && chmod 644 "$1"', "sh", path], { input: content, timeout: 60_000 });
+        },
+        runCommand: ({ cmd, args, stdout, signal }) => new Promise((resolve, reject) => {
+          const child = spawn("docker", ["exec", name, cmd, ...args], { stdio: ["ignore", "pipe", "inherit"], signal });
+          child.stdout.pipe(stdout);
+          child.on("error", reject);
+          child.on("close", (code) => resolve({ exitCode: code ?? 137 }));
+        }),
+      };
+      return { currentSession: () => session, stop };
+    },
+  };
+}
 
 function dockerReady(): boolean {
   if (process.platform !== "linux") return false;
@@ -140,6 +170,35 @@ describe("container-sealed", () => {
       expect(hardClashes(output?.kind === "edits" ? output.report?.[0]?.value : null)).toEqual(ONE_ANSWER);
     }, 120_000);
 
+    it("runs each script on a machine of its own, whoever the provider runs commands as, and ends it", async () => {
+      for (const user of ["0:0", "65534:65534"]) {
+        const names: string[] = [];
+        const runner = new FreshMachineScriptRunner({ id: "test", start: vercelSandboxes(containerSandboxes(user, "none", names), { image: IMAGE }) });
+        expect(await runner.availability()).toEqual({ ok: true });
+        expect(await runner.run({ source: PART, scriptHash: "sha256:machine", values: {}, slice: EMPTY })).toMatchObject({ ok: true, output: { kind: "part_types" } });
+        expect(names).toHaveLength(2);
+        const inspected = (name: string) => spawnSync("docker", ["inspect", name], { encoding: "utf8", timeout: 60_000 });
+        for (let tries = 0; tries < 40 && names.some((name) => inspected(name).status === 0); tries++) await new Promise((resolve) => setTimeout(resolve, 250));
+        // Docker itself says so: an inspect that failed for another reason proves nothing.
+        for (const name of names) expect(inspected(name).stderr).toMatch(/no such/i);
+      }
+    }, 120_000);
+
+    it("refuses a machine with a network, and one that already ran something", async () => {
+      const networked = new FreshMachineScriptRunner({ id: "test", start: vercelSandboxes(containerSandboxes("0:0", "bridge"), { image: IMAGE }) });
+      expect(await networked.availability()).toMatchObject({ ok: false, reason: expect.stringContaining("has a network") });
+      // A provider that hands the same machine out twice.
+      const sandboxes = containerSandboxes("0:0");
+      let only: ReturnType<VercelSandboxes["create"]> | undefined;
+      const reused = new FreshMachineScriptRunner({ id: "test", start: vercelSandboxes({ create: (params) => (only ??= sandboxes.create(params).then((sandbox) => ({ ...sandbox, currentSession: () => ({ ...sandbox.currentSession(), stop: async () => undefined }) }))) }, { image: IMAGE }) });
+      try {
+        expect(await reused.availability()).toEqual({ ok: true });
+        expect(await reused.run({ source: PART, scriptHash: "sha256:machine", values: {}, slice: EMPTY })).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("already run something") });
+      } finally {
+        await (await only)?.stop();
+      }
+    }, 120_000);
+
     it("keeps an escaped script and the kit's conformance suite from a server a container with a network does reach", async () => {
       // The server runs in a container on Docker's default network, where a container started without --network none
       // lands. A server on this machine may sit behind a firewall no container gets through, and then "the script
@@ -155,35 +214,41 @@ describe("container-sealed", () => {
         for (let tries = 0; tries < 20 && hits("/control") === 0; tries++) docker("run", "--rm", "--network", "bridge", "--entrypoint", "/usr/local/bin/node", IMAGE, "-e", control);
         expect(hits("/control")).toBeGreaterThan(0);
 
-        const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
+        const limits = { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 };
+        const runners = [
+          new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits }),
+          new FreshMachineScriptRunner({ id: "test", limits, start: vercelSandboxes(containerSandboxes("0:0"), { image: IMAGE }) }),
+        ];
 
         // An escaped script: a kit function's constructor is the runner process's own Function, and through it the
         // script takes the process's fetch. Run by the local runner it reaches the server, so it is out (on Node 25
         // and later the local child's permission model refuses the connection instead, which still shows the script
-        // got fetch past the kit); run by the container runner, only the container's network is left to stop it. If
+        // got fetch past the kit); run by a sealed runner, only the container's network is left to stop it. If
         // the kit closes this way out, the first of the two fails: give ESCAPED another.
         const escapedTo = (path: string) => ({ source: ESCAPED, scriptHash: "sha256:container-escaped", values: { url: `http://${address}:8080${path}` }, slice: EMPTY });
         const localRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, limits: RUNNER_CONTRACT });
         const local = await localRunner.run(escapedTo("/escaped-local")).finally(() => localRunner.dispose());
         expect(local).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining(PERMISSION_DENIES_NETWORK ? "blocked fetch failed (ERR_ACCESS_DENIED)" : "reached 200") });
         expect(hits("/escaped-local")).toBe(PERMISSION_DENIES_NETWORK ? 0 : 1);
-        const sealed = await runner.run(escapedTo("/escaped-sealed"));
-        expect(sealed).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("blocked fetch failed") });
-        expect(sealed.ok ? "" : sealed.message).not.toContain("ERR_ACCESS_DENIED");
-        expect(hits("/escaped-sealed")).toBe(0);
-
-        // The kit's suite: a script's own tries, which the kit's context stops before the container's network is needed.
         writeFileSync(join(dir, "secret.txt"), "container-secret-5c1e");
-        const results = await runRunnerConformance(runner, {
-          url: `http://${address}:8080/probe`,
-          contacted: () => hits("/probe") > 0,
-          secretPath: join(dir, "secret.txt"),
-          secret: "container-secret-5c1e",
-          markerPath: join(dir, "marker"),
-          markerExists: () => existsSync(join(dir, "marker")),
-        });
-        expect(results.filter((r) => !r.ok)).toEqual([]);
-        expect(hits("/probe")).toBe(0);
+        for (const runner of runners) {
+          const sealed = await runner.run(escapedTo("/escaped-sealed"));
+          expect(sealed).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("blocked fetch failed") });
+          expect(sealed.ok ? "" : sealed.message).not.toContain("ERR_ACCESS_DENIED");
+          expect(hits("/escaped-sealed")).toBe(0);
+
+          // The kit's suite: a script's own tries, which the kit's context stops before the container's network is needed.
+          const results = await runRunnerConformance(runner, {
+            url: `http://${address}:8080/probe`,
+            contacted: () => hits("/probe") > 0,
+            secretPath: join(dir, "secret.txt"),
+            secret: "container-secret-5c1e",
+            markerPath: join(dir, "marker"),
+            markerExists: () => existsSync(join(dir, "marker")),
+          });
+          expect(results.filter((r) => !r.ok)).toEqual([]);
+          expect(hits("/probe")).toBe(0);
+        }
       } finally {
         spawnSync("docker", ["rm", "-f", server]);
       }

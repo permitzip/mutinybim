@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { meshFileBodies, meshFileDigestsOf, shapeFileDigestsIn, skinGeometryFile } from "@permitzip/bim-kernel";
-import { type PackSet } from "@permitzip/bim-kernel/packs";
-import { DISCOVERY_CAPS, DISCOVERY_LIMIT, type RunnerLimits, type DiscoveryRequest, type ScriptRunRequest, ScriptOutputError, parseScriptOutput, scriptRefusalSchema, type ScriptRunResult } from "@permitzip/bim-script";
+import { modelStatePackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { DISCOVERY_CAPS, DISCOVERY_LIMIT, type RunnerLimits, type DiscoveryRequest, type ScriptRunRequest, ScriptOutputError, parseScriptOutput, scriptRefusalSchema, sliceAsModel, type ScriptRunResult } from "@permitzip/bim-script";
 import { scriptManifestSchema } from "@permitzip/bim-library";
 import type { ScriptRunnerRequestFile } from "./protocol";
 
@@ -94,4 +94,20 @@ export function toDiscoveryResult(line: RunnerResultLine): ScriptRunResult {
     }
   }
   return { ok: false, code: "runner_error", message: "Invalid discovery response.", ms };
+}
+
+/** The one line a sealed runner printed, as the run's result. `where`: what ran it. */
+export function resultFromAnswer(request: ScriptRunRequest | DiscoveryRequest, text: string, ms: () => number, where: "container" | "machine"): ScriptRunResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    console.error(`[script-runner] the script ${where} printed something that isn't JSON`, { err });
+  }
+  const line = RUNNER_RESULT_SCHEMA.safeParse(parsed);
+  if (!line.success) return { ok: false, code: "runner_error", message: `the script ${where}'s answer isn't a run result`, ms: ms() };
+  // The supervisor reports its child's out-of-memory kill as an exit by SIGKILL.
+  if (!line.data.ok && line.data.code === "runner_error" && /exited SIGKILL/.test(line.data.message)) return { ok: false, code: "cap_memory", message: `the script used more memory than this ${where} allows`, ms: line.data.ms };
+  if ("discover" in request) return toDiscoveryResult(line.data);
+  return toScriptRunResult(line.data, ms, modelStatePackSet(sliceAsModel(request.slice)));
 }

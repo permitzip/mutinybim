@@ -29,17 +29,18 @@ different kit.
 A lookup that names an add-on or version the catalog lacks is refused in the
 same words as a run.
 
-Three ways to run them:
+Four ways to run them:
 
 | Runner | Where | For |
 | --- | --- | --- |
 | `LocalScriptRunner` | A fresh Node process on this computer | Your own scripts only. Node can't deny a process the network. |
 | `ContainerScriptRunner` | A fresh sealed container per run (Docker) | Any host that runs other people's scripts. |
+| `FreshMachineScriptRunner` | A new machine per run at a hosting provider, such as Vercel Sandbox | A host that can't run Docker itself. |
 | The hosted app's box (`apps/mutinybim-web/src/script-sandbox.ts`) | bubblewrap on the hosted server | The hosted app. |
 
-`LocalScriptRunner` and `ContainerScriptRunner` implement `ScriptRunner` from
-`@permitzip/bim-script`. The container runner's tests run the kit's
-conformance suite (`runRunnerConformance`) against it.
+`LocalScriptRunner`, `ContainerScriptRunner` and `FreshMachineScriptRunner`
+implement `ScriptRunner` from `@permitzip/bim-script`. The tests of the last
+two run the kit's conformance suite (`runRunnerConformance`) against them.
 
 ## The sealed container
 
@@ -199,14 +200,84 @@ runner's child the network, so there the local run fails with
 `ERR_ACCESS_DENIED` after the script already has `fetch`, and the test checks
 for that instead.) The kit's conformance suite passes against the same server. It runs on
 Linux when `docker info` works and the image is built, and is skipped
-otherwise. CI builds the image and sets
+otherwise. It runs the machine-per-script runner the same way. CI builds the image and sets
 `MUTINYBIM_SCRIPT_CONTAINER=required`, so there a missing image fails the
 test. `MUTINYBIM_SCRIPT_RUNNER_IMAGE` tests another tag.
 
 The test runs whatever image is tagged on your machine. After you change the
 kit, the kernel or an add-on, rebuild the image before you trust its result.
 
-### Rebuilding a runner
+## A new machine for each script
+
+For a host without Docker or bubblewrap, such as a serverless one. A hosting
+provider starts a machine from the same image for each run, and the machine
+ends with the run:
+
+```ts
+import { Sandbox } from "@vercel/sandbox"; // version 5; your host's own dependency
+import { FreshMachineScriptRunner } from "@permitzip/bim-script-runner/fresh-machine";
+import { vercelSandboxes } from "@permitzip/bim-script-runner/vercel-sandbox";
+
+const runner = new FreshMachineScriptRunner({
+  id: "vercel-sandbox",
+  start: vercelSandboxes(Sandbox, { image: "mutinybim-script-runner:<tag>" }),
+});
+```
+
+Push the image to your Vercel Container Registry first. Give it a new tag for
+each build, and make a new runner when the tag changes: the check below
+covers the image it ran on. To use the runner in the hosted app, pass
+`scripts: scriptMachineScripts(runner, { where: "on a new machine for each script (no network; 1 GB, 30 s, 2 MB)" })`
+to `createApp` (both in `apps/mutinybim-web/src`, `script-sandbox.ts` and
+`app.ts`). Assistants are told `where`. Keep the standard limits there: the app's
+message for a script that hits one always names 1 GB, 30 s or 2 MB. That keeps the
+app's own turns: one run at a time for each person and two at once, counted
+separately in each running copy of the app. A turn ends when its answer does:
+a machine that is slow to stop may still be running when the next one starts.
+
+**Nobody has tried this on Vercel.** The adapter matches the types of
+`@vercel/sandbox` 5.4.1 and passes the conformance suite with Docker
+containers standing in for Vercel's sandboxes. Before other people use it, call
+`availability()` on your account and run the conformance suite there.
+
+Each run:
+
+1. Starts a sandbox with `networkPolicy: "deny-all"`, which also blocks DNS,
+   and `persistent: false`, so Vercel keeps no copy of its disk. If Vercel
+   reports any other network policy, the sandbox is told to stop and the run is
+   refused at once. If the host stops before that, the sandbox, which holds
+   nothing of the person's, ends at its own time limit.
+2. Writes the request to `/tmp/request.json`. Nothing of the person's goes in
+   a command, because Vercel can store those.
+3. Runs the runner as user 65534 with no capabilities, no way to gain any and
+   an empty environment. A machine that already ran something is refused.
+4. Reads the one result line and stops the sandbox, also after a failure. The
+   answer waits up to 5 seconds for that, because a serverless host may freeze
+   once it has answered. The first run also waits for the checked sandbox to
+   stop, up to 5 seconds more. If the host stops first, the sandbox ends at its own
+   time limit, within 3 minutes.
+
+`availability()` checks one machine before the first run. Scripts are refused,
+with the reason, if that machine reaches 1.1.1.1, an IPv6 address or the address
+clouds keep a machine's credentials at; can look up `example.com`; sees an environment
+variable; isn't nobody; keeps a capability or can gain one; has less than 90%
+of the script's cap plus 512 MB; or can't see the runner or its request.
+Later machines aren't checked again. Each one still drops its privileges and
+environment itself, and the Vercel adapter reads each one's network policy.
+Unlike the container check, it doesn't look for writable folders or a
+system-call filter: the machine is used once and must be isolated by its
+provider, as a microVM is.
+
+**Another provider** needs one function, a `StartScriptMachine`: start a new
+machine with no network, write a file on it, run a command and end it. Turn off
+private networks and DNS too. Neither the check nor `runRunnerConformance` can
+see a private network, or a DNS server that answers "no such name", and a
+script can send data out in the names it looks up.
+Run that suite, and the escaped script in `__tests__/container-sealed.test.ts`
+against a server on your own network. Don't use a service that keeps a machine for the
+next request, as AWS Lambda does: one person's run could then find another's.
+
+## Rebuilding a runner
 
 You can build into a folder that is in use, even with two builds at once. Each build works in its own
 `.script-runner-build-…` folder inside the output folder and then moves all its files into place, one

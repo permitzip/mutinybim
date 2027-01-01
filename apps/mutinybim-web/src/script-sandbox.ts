@@ -23,12 +23,21 @@ export function sealedScripts(sandbox: ScriptSandbox): HostedScripts {
  * Sealed scripts in the box on the app's script machine (README "Script
  * machine"): the same box and limits, on processors of its own. Turns are
  * still kept here, one run at a time per person and a few at once, so a
- * person's place in line is the same wherever the box is.
+ * person's place in line is the same wherever the box is. `where`: what an
+ * assistant is told, for a machine that isn't this box or has other limits.
  */
-export function scriptMachineScripts(machine: { run(request: ScriptRunRequest | DiscoveryRequest): Promise<ScriptRunResult> }, options: { readonly maxRunning?: number } = {}): HostedScripts {
+export function scriptMachineScripts(machine: { run(request: ScriptRunRequest | DiscoveryRequest): Promise<ScriptRunResult>; availability?(): Promise<SandboxAvailability> }, options: { readonly maxRunning?: number; readonly where?: string } = {}): HostedScripts {
   const queue = new ScriptRunQueue({ ...(options.maxRunning ? { maxRunning: options.maxRunning } : {}), runNow: (request) => machine.run(request) });
-  const ready: SandboxAvailability = { ok: true };
-  return { sealed: true, where: SEALED_WHERE, availability: async () => ready, run: (userId, request) => queue.enqueue(userId, request), discover: (userId, request) => queue.enqueue(userId, request) };
+  const availability = async (): Promise<SandboxAvailability> => {
+    try {
+      return (await machine.availability?.()) ?? { ok: true };
+    } catch (err) {
+      // The app asks once at start and waits for no answer, so a throw here would end it.
+      console.error("[mutinybim-web] the script machine's check failed", { err });
+      return { ok: false, reason: "the script machine couldn't be checked; try again in a minute" };
+    }
+  };
+  return { sealed: true, where: options.where ?? SEALED_WHERE, availability, run: (userId, request) => queue.enqueue(userId, request), discover: (userId, request) => queue.enqueue(userId, request) };
 }
 
 /** A script machine that is configured but can't be used: every script is refused with its words. */
