@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "../types";
-import { planReconciliation, type ReconcileChoice, type ReconciliationOrigin } from "./reconciliation";
+import { planReconciliation, type ReconcileChoice, type ReconciliationOrigin, type ReconciliationForkBase } from "./reconciliation";
 
 interface Row {
   id: string;
@@ -30,9 +30,9 @@ export function reconciliationDependencies(rows: readonly Row[], choices: readon
 
 /** Resolve the optional closure from exactly the same pinned models as the final plan. */
 export function planReconciliationSelection(local: ModelState, incoming: ModelState,
-  request: { choices: readonly ReconcileChoice[]; includeDependencies?: boolean }, origin?: ReconciliationOrigin) {
+  request: { choices: readonly ReconcileChoice[]; includeDependencies?: boolean }, origin?: ReconciliationOrigin, forkBase?: ReconciliationForkBase) {
   if (!request.includeDependencies || !request.choices.some(c => c.action === "adopt"))
-    return planReconciliation(local, incoming, request.choices, origin);
-  const { rows } = planReconciliation(local, incoming, [], origin);
-  return planReconciliation(local, incoming, reconciliationDependencies(rows, request.choices), origin);
+    return planReconciliation(local, incoming, request.choices, origin, forkBase);
+  const { rows } = planReconciliation(local, incoming, [], origin, forkBase);
+  return planReconciliation(local, incoming, reconciliationDependencies(rows, request.choices), origin, forkBase);
 }

@@ -215,13 +215,39 @@ export interface ReconciliationOrigin {
   readonly revision: number;
 }
 
-export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], origin?: ReconciliationOrigin) {
-  if (origin && (incoming.revision !== 0 || !origin.modelId || origin.modelId === incoming.modelId ||
-      !Number.isSafeInteger(origin.revision) || origin.revision < 0)) throw Error("Only an original fork snapshot can represent an upstream revision.");
-  return withModelStatePacks(local, () => planInDestination(local, incoming, choices, origin ?? incoming));
+/** Server-attested destination r0. Never accept a client-supplied model as the baseline. */
+export interface ReconciliationForkBase extends ReconciliationOrigin {
+  readonly snapshot: ModelState;
 }
 
-function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], identity: ReconciliationOrigin) {
+// Connections live outside element records. Compare actual endpoints, independent
+// of connection IDs or orientation. A changed route needs a separate review.
+function connectionSignatures(model: ModelState) {
+  const index = new Map<ElementId, string[]>();
+  for (const { a, b } of model.connections) {
+    const key = [canonicalJson(a), canonicalJson(b)].sort().join("|");
+    for (const side of [a, b]) {
+      const entries = index.get(side.elementId) ?? [];
+      entries.push(key);
+      index.set(side.elementId, entries);
+    }
+  }
+  return new Map([...index].map(([id, links]) => [id, canonicalJson(links.sort())] as const));
+}
+
+export function planReconciliation(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[],
+  origin?: ReconciliationOrigin, forkBase?: ReconciliationForkBase) {
+  if (origin && (incoming.revision !== 0 || !origin.modelId || origin.modelId === incoming.modelId ||
+      !Number.isSafeInteger(origin.revision) || origin.revision < 0)) throw Error("Only an original fork snapshot can represent an upstream revision.");
+  const identity = origin ?? incoming;
+  if (forkBase && (forkBase.modelId !== identity.modelId || forkBase.snapshot.modelId !== local.modelId ||
+      forkBase.snapshot.revision !== 0 || !Number.isSafeInteger(forkBase.revision) || forkBase.revision < 0 ||
+      forkBase.revision > identity.revision)) throw Error("Choose a source at or after the verified destination fork revision.");
+  return withModelStatePacks(local, () => planInDestination(local, incoming, choices, identity, forkBase));
+}
+
+function planInDestination(local: ModelState, incoming: ModelState, choices: readonly ReconcileChoice[], identity: ReconciliationOrigin,
+  forkBase?: ReconciliationForkBase) {
   if (local.modelId === incoming.modelId || local.modelId === identity.modelId) throw Error("Choose an independent model.");
   const source = hash([local.modelId, identity.modelId]);
   const objects = elementValues(incoming.elements).filter(isLiveElement);
@@ -241,6 +267,19 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       else affected.set(ref, [el.id]);
     }
   }
+  // A fork preserves stable element IDs. Keep these correspondences transient:
+  // explicit accepted mappings win, and a new object cannot claim an inherited
+  // target just because it occupies the old location of a moved object.
+  const inherited = new Map<ElementId, BimElement>();
+  const initialLinks = forkBase && connectionSignatures(forkBase.snapshot);
+  const localLinks = forkBase && connectionSignatures(local);
+  const incomingLinks = forkBase && connectionSignatures(incoming);
+  if (forkBase) for (const original of elementValues(forkBase.snapshot.elements)) {
+    if (!isLiveElement(original) || mapped.has(original.id)) continue;
+    inherited.set(original.id, original);
+    const here = local.elements[original.id];
+    if (isLiveElement(here)) mapped.set(original.id, here);
+  }
   const candidates = reconciliationCandidates(current, objects);
   const ids = new Map<ElementId, ElementId>();
   const assetNames = new Map<ElementId, string>();
@@ -252,21 +291,31 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
   }
   const taken = new Set<string>();
   const rows = objects.map((el, i) => {
-    const match = candidates[i];
-    if (!match) throw Error("Missing correspondence.");
+    const candidate = candidates[i];
+    if (!candidate) throw Error("Missing correspondence.");
     const prev = mapped.get(el.id);
-    const base = prev?.reconciliation?.find(m => m.source === source && m.object === el.id);
+    const original = inherited.get(el.id);
+    const match = !forkBase || prev ? candidate : {
+      ...candidate, candidates: candidate.candidates.filter(id => !inherited.has(id)),
+      target: candidate.target && inherited.has(candidate.target) ? undefined : candidate.target,
+    };
+    const initial = original && stamp(original);
+    const base = initial && forkBase ? { revision: forkBase.revision, local: initial, incoming: initial }
+      : prev?.reconciliation?.find(m => m.source === source && m.object === el.id);
     const choice = decisions.get(el.id);
     decisions.delete(el.id);
     const selected = choice?.target;
     if (selected != null && !match.candidates.some(c => c === selected) && selected !== prev?.id) throw Error("Choose a listed candidate.");
     if (prev && selected !== undefined && selected !== prev.id) throw Error("An accepted mapping cannot be redirected.");
-    const target = prev?.id ?? (selected === undefined ? match.target : selected ? asElementId(selected) : undefined);
+    const target = original ? original.id : prev?.id ?? (selected === undefined ? match.target : selected ? asElementId(selected) : undefined);
     const destination: Tracked | undefined = target ? local.elements[target] : undefined;
     const ambiguous = !target && selected === undefined && (match.crowded || match.candidates.length > 0);
     const action = choice?.action ?? "defer";
-    const changed = base && base.incoming !== stamp(el);
-    const edited = base && prev && base.local !== stamp(prev);
+    const connectionsChanged = original && initialLinks?.get(el.id) !== incomingLinks?.get(el.id);
+    const connectionsEdited = original && initialLinks?.get(el.id) !== localLinks?.get(el.id);
+    const changed = base && (connectionsChanged || base.incoming !== stamp(el));
+    const edited = base && (!prev || connectionsEdited || base.local !== stamp(prev));
+    const invalidForkTarget = original && (!prev || original.kind !== prev.kind || original.kind !== el.kind);
     const state = base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
       : ambiguous ? "ambiguous" : target ? "match" : "new";
     const asset = reconciliationAsset(el);
@@ -274,7 +323,8 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const digest = target ? "" : hash([source, el.id]).slice(7, 39);
     const name = previous?.entry.id ?? "project.rc_" + digest;
     const out = target ?? (asset ? asset.recordId(name) : asElementId("rc-" + digest));
-    const blocked = (!asset && !allowed.has(el.kind) && !surfaceFaceRow(el.kind)) ||
+    const blocked = !!invalidForkTarget || !!connectionsChanged || !!(connectionsEdited && changed) ||
+      (!asset && !allowed.has(el.kind) && !surfaceFaceRow(el.kind)) ||
       (destination?.kind === "service_catalog" && !asset) || (!!asset && !!target && previous?.entry.type !== asset.entry.type) ||
       !!(base && identity.revision < base.revision) ||
       (!target && Object.hasOwn(local.elements, out)) || !!destination?.reconciliation?.some(m => m.source === source && m.object !== el.id);
@@ -292,7 +342,11 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       { [out]: destination }, { [out]: el }, { ids: [out], maxFieldsPerElement: 12 }
     ).modified[0]?.fields ?? [] : [];
     return { differences, id: el.id, kind: el.kind, label: [match.label, title].filter(Boolean).join(" · "), state, action, target, candidates: match.candidates,
-      blocked, baseline: base?.revision, dependencies, impacts: affected.get(out) ?? [],
+      blocked, baseline: base?.revision, ...(original && { inherited: true }), dependencies, impacts: affected.get(out) ?? [],
+      warning: invalidForkTarget ? "An inherited object was deleted or replaced. Resolve it before adopting."
+        : connectionsChanged ? "Upstream connections changed. Resolve the affected route before adopting."
+        : connectionsEdited ? "Local connections changed. Check the affected route before adopting."
+        : undefined,
       caution: /superseded|owner.?s? (?:concept|changes)/i.test(title) ? "Reference drawing. Confirm design authority." : undefined };
   });
   if (decisions.size) throw Error("Source selection changed.");
