@@ -17,6 +17,7 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { OPT_IN_INVENTORY_FILE, checkOptInProbe, optInAddOnNames, optInPacksModule, optInProbeModule, type OptInAddOn, type OptInProbe } from "./opt-in";
@@ -25,6 +26,8 @@ import { CATALOG_LINE, CTX_ENTRIES_LINE, childEnv, childNodeArgs, LOOKUP_MEMORY_
 const HERE = "packages/bim-script-runner/src";
 
 export interface BuildScriptRunnerOptions {
+  /** LocalScriptRunner can read the catalog from its own already loaded kit. */
+  readonly local?: boolean;
   /** A path map for the kit, kernel and add-ons; default: the checkout's tsconfig.json when it has one. */
   readonly tsconfig?: string | null;
   /** The opt-in add-on modules the child carries, each exporting `addOnPack`; default: the packages in `MUTINYBIM_OPT_IN_ADDONS`. */
@@ -368,19 +371,40 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
       });
       return stdout;
     };
-    // Build-time-only full bundle emits the lookup catalog and ctx-first guard list, so a lookup
-    // describes the exact kit beside it while the shipped script program carries no docs or examples.
-    const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot)] });
-    writeFileSync(child + ".bundle", `//${catalogBuilder.length}\n${catalogBuilder}`);
-    const catalogLines = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n");
-    const ctxEntries = catalogLines.findLast((line) => line.startsWith(CTX_ENTRIES_LINE));
-    const catalog = catalogLines.findLast((line) => line.startsWith(CATALOG_LINE));
-    if (!ctxEntries || !catalog) throw new Error("The script machine didn't write its lookup catalog.");
-    const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctxEntries.slice(CTX_ENTRIES_LINE.length))] });
-    const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [makePrebuiltReferencePlugin(catalog.slice(CATALOG_LINE.length))], define: childCommon.define });
+    // A local host has loaded the same first-party kit already. Only use it
+    // when building from this source tree with the default resolution. A sealed
+    // build, another checkout, or a build carrying opt-ins needs its own probe.
+    const localKit = options.local && !optInAddOns.length && options.tsconfig === undefined
+      && !process.env.TSX_TSCONFIG_PATH && import.meta.url === pathToFileURL(resolve(repoRoot, HERE, "build.ts")).href;
+    const catalogData = async () => {
+      if (localKit) {
+        const { ctxEntriesJson, lookupCatalog } = await import("./addons");
+        return { ctx: ctxEntriesJson(), rows: JSON.stringify(await lookupCatalog()) };
+      }
+      const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot)] });
+      writeFileSync(child + ".bundle", `//${catalogBuilder.length}\n${catalogBuilder}`);
+      const catalogLines = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n");
+      const ctxEntries = catalogLines.findLast((line) => line.startsWith(CTX_ENTRIES_LINE));
+      const catalog = catalogLines.findLast((line) => line.startsWith(CATALOG_LINE));
+      if (!ctxEntries || !catalog) throw new Error("The script machine didn't write its lookup catalog.");
+      return { ctx: ctxEntries.slice(CTX_ENTRIES_LINE.length), rows: catalog.slice(CATALOG_LINE.length) };
+    };
+    const { ctx, rows } = await catalogData();
+    const [scripts, lookups] = await Promise.all([
+      program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctx)] }),
+      program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [makePrebuiltReferencePlugin(rows)], define: childCommon.define }),
+    ]);
     writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
     // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.
-    writeFileSync(child + ".cache", Buffer.concat([await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"), await ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery")]));
+    // Wait for both readers before removing the staging directory, even on failure.
+    const caches = await Promise.allSettled([
+      ask(SCRIPT_RUNNER_CAPS.memoryMb, "--warm-cache"),
+      ask(LOOKUP_MEMORY_MB, "--warm-cache", "--discovery"),
+    ]);
+    writeFileSync(child + ".cache", Buffer.concat(caches.map((cache) => {
+      if (cache.status === "rejected") throw cache.reason;
+      return cache.value;
+    })));
     writeFileSync(inventory, `${JSON.stringify(optInAddOns, null, 2)}\n`);
     // Publish only complete files. The scripts and catalog change in a single
     // rename. Readers ignore a cache whose key doesn't match that bundle. The loader

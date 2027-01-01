@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, SLICE_FORMAT, type ScriptAddOn } from "@permitzip/bim-script";
 import { buildScriptRunner } from "../src/build";
+import { LocalScriptRunner } from "../src/local";
 import { LOOKUP_MEMORY_MB, SCRIPT_RUNNER_CAPS, childEnv, childNodeArgs } from "../src/protocol";
 
 /** Called before a build asks its new program for the catalog or a cache. */
@@ -62,6 +63,28 @@ afterEach(() => {
 
 const buildWith = (carried: OptIn) => buildScriptRunner(dir, ROOT, { optInAddOns: [carried.module] });
 const digest = (file: string) => createHash("sha256").update(readFileSync(join(dir, file))).digest("hex");
+
+it("uses the loaded local kit only for its own default build, with identical script and lookup programs", async () => {
+  const options = { repoRoot: ROOT, outDir: dir, optInAddOns: [] };
+  const { child } = await buildScriptRunner(dir, ROOT, { optInAddOns: [] });
+  const standalone = readFileSync(child + ".bundle");
+  const catalogs: string[] = [];
+  mockBeforeAsk = async (args) => {
+    if (args.includes("--catalog")) catalogs.push("catalog");
+  };
+  const local = new LocalScriptRunner(options);
+  const custom = new LocalScriptRunner({ ...options, tsconfig: join(ROOT, "tsconfig.json") });
+  try {
+    expect(await local.availability()).toEqual({ ok: true });
+    expect(catalogs).toHaveLength(0);
+    expect(readFileSync(child + ".bundle").equals(standalone)).toBe(true);
+    expect(await custom.availability()).toEqual({ ok: true });
+    expect(catalogs).toHaveLength(1);
+  } finally {
+    local.dispose();
+    custom.dispose();
+  }
+}, 120_000);
 
 function start(lookup: boolean, request: object) {
   const args = childNodeArgs({ ...SCRIPT_RUNNER_CAPS, ...(lookup ? { memoryMb: LOOKUP_MEMORY_MB } : {}) }, join(dir, "script-child.cjs"));

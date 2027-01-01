@@ -12,7 +12,7 @@
  */
 import { FIRST_PARTY_ADDONS, registerCuratedVisualAssets } from "@permitzip/bim-first-party";
 import type { Pack, PackSet } from "@permitzip/bim-kernel/packs";
-import type { ScriptAddOn } from "@permitzip/bim-script";
+import { ctxFirstKitCalls, KIT_ENTRIES, type ScriptAddOn } from "@permitzip/bim-script";
 import { REFERENCE_SOURCE, buildLookupCatalog, type LookupCatalog } from "@permitzip/bim-script/lookup";
 import { installPinnedAddOns } from "./install-add-ons";
 import { OPT_IN_ADDONS, type CarriedOptInAddOn } from "./opt-in-packs";
@@ -27,4 +27,10 @@ export async function installRunAddOns(addOns: readonly ScriptAddOn[], firstPart
 /** The reference's catalog, for the program that answers lookups (`build.ts`). */
 export function lookupCatalog(): Promise<LookupCatalog> {
   return buildLookupCatalog(REFERENCE_SOURCE, FIRST_PARTY_ADDONS, OPT_IN_ADDONS);
+}
+
+/** The entries the execution program needs after its reference text is removed. */
+export function ctxEntriesJson(): string {
+  const calls = ctxFirstKitCalls();
+  return JSON.stringify(KIT_ENTRIES.filter((entry) => calls.has(entry.name)).map(({ name, signature }) => ({ name, signature })));
 }
