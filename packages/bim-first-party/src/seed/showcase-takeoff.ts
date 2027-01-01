@@ -47,6 +47,7 @@ import { FOUNDATION_LAYOUT_GROUP } from "./showcase-foundation-layout";
 import { MASONRY_GROUP } from "./showcase-masonry";
 import { STEEL_FRAMING_GROUP } from "./showcase-steel-framing";
 import { SLAB_ON_DECK_GROUP } from "./showcase-slab-on-deck";
+import { STEEL_BUILDING_GROUP } from "./showcase-steel-building";
 import { STEEL_DECKS_GROUP } from "./showcase-steel-decks";
 import { FEEDBACK_LOG_GROUP } from "./showcase-finding-trace";
 import { WALL_RECESS_GROUP } from "./showcase-wall-recesses";
@@ -150,6 +151,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     STEEL_FRAMING_GROUP,
     STEEL_DECKS_GROUP,
     SLAB_ON_DECK_GROUP,
+    STEEL_BUILDING_GROUP,
     FEEDBACK_LOG_GROUP,
     MASONRY_GROUP,
     FOUNDATION_LAYOUT_GROUP,

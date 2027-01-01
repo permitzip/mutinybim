@@ -18,7 +18,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
  * size and length, the cuts through it and the NDS edition.
  */
 export interface WoodEngineeringSpec {
-  /** cut_section, fastener_group, truss_analysis or truss_fabrication. */
+  /** cut_section, fastener_group, member_splice, truss_analysis or truss_fabrication. */
   readonly kind: EngineeringKind;
   readonly name: string;
   /** cut_section: the framing set and the member's key in it. */

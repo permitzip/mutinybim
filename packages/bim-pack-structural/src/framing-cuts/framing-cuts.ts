@@ -58,6 +58,8 @@ export interface FramingCut {
   readonly at: P3;
   /** Where it is in the member, inches: across the depth from its lower edge, and along it from its start. */
   readonly inMember: MemberCut;
+  /** Which way `inMember` runs: along the member from its start, and across its depth from its lower or first edge. World unit vectors. */
+  readonly axes: { readonly along: P3; readonly across: P3 };
   /** `not_checked`: no confirmed IRC 2021 Code of Record, so only the size is given. */
   readonly status: CutStatus | "not_checked";
   readonly clause: string;
@@ -429,7 +431,7 @@ export function framingCutsOf(elements: Elements, set: BimElement, units: UnitSy
       const member: CutMember = { kind: box.kind, bearing: box.bearing, exterior: box.exterior ?? null, ...(box.roof ? { roof: true as const } : {}), depthIn: box.depth / IN, thicknessIn: box.thickness / IN, lengthIn: box.length / IN, ...(box.span ? { span: box.span === "several" ? box.span : [box.span[0] / IN, box.span[1] / IN] as const } : {}) };
       const others = (byMember.get(box) ?? []).filter((o) => o.body !== body && o.hit.shape !== "lengthwise" && o.hit.shape !== "stands_in").map((o) => o.hit.cut);
       const base = {
-        member: box.key, role: box.role, size: box.size, shape: hit.shape, cutMm: (cut.to - cut.from) * IN, edgeMm: Math.max(0, Math.min(cut.from, member.depthIn - cut.to)) * IN, depthMm: box.depth, at: hit.at, inMember: cut,
+        member: box.key, role: box.role, size: box.size, shape: hit.shape, cutMm: (cut.to - cut.from) * IN, edgeMm: Math.max(0, Math.min(cut.from, member.depthIn - cut.to)) * IN, depthMm: box.depth, at: hit.at, inMember: cut, axes: { along: box.l, across: box.d },
         shieldPlate: false, ...(body.approximation ? { approximation: body.approximation } : {}),
       };
       if (hit.shape === "stands_in") return { ...base, status: "over", clause: "", why: "it stands inside the member" };

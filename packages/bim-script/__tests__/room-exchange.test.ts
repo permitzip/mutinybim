@@ -109,3 +109,15 @@ it("requests a pressure-driven case without taking opening schedules from the sc
   }
   expect(() => thermal.planRoomExchange(ctx, { ...request, ...{ openings: [] } })).toThrow(/openings/);
 });
+
+it("bounds field playback by final grid, refined cadence and time window", () => {
+  expect(thermal.planRoomExchange(ctx, { ...spec, playbackFrames: 6 })).toMatchObject({
+    spec: { playbackFrames: 6 }, review: expect.arrayContaining([expect.stringContaining("offline report")]),
+  });
+  for (const playbackFrames of [0, -1, 2.5, 7, 60, NaN]) {
+    expect(thermal.planRoomExchange(ctx, { ...spec, playbackFrames })).toHaveProperty("refused");
+  }
+  expect(thermal.planRoomExchange(ctx, { ...spec, intervals: 1, playbackFrames: 1 })).toHaveProperty("refused");
+  expect(thermal.planRoomExchange(ctx, { ...spec, intervals: 24, playbackFrames: 6 })).toHaveProperty("refused");
+  expect(() => thermal.planRoomExchange(ctx, { ...spec, ...{ outputFile: "x" } })).toThrow(/outputFile/);
+});
