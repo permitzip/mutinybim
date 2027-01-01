@@ -116,8 +116,7 @@ function parseKitBarrel(source: string): ParsedKitBarrel {
  * checkout's `packages/bim-script/src/index.ts` so `scriptRuntimeOnlyPlugin` can
  * replace that barrel with lazy `require()` getters without ever hardcoding export names.
  */
-function catalogExportMapPlugin(repoRoot: string): Plugin {
-  const indexPath = join(repoRoot, "packages/bim-script/src/index.ts");
+function catalogExportMapPlugin(indexPath: string): Plugin {
   return {
     name: "mutinybim-kit-export-map",
     setup(b) {
@@ -184,6 +183,9 @@ function lazyKitIndexModule(kitExports: KitExportMap): string {
     "const __kit = {};",
     `const __entries = ${JSON.stringify(entries)};`,
     "for (const [name, [spec, key]] of __entries) {",
+    // The catalog sees the full host API. Check only the two lightweight
+    // lookup stubs here, leaving trade modules unloaded until first use.
+    '  if ((spec === "./reference" || spec === "./discovery") && !Object.hasOwn(__load(spec), key)) continue;',
     "  Object.defineProperty(__kit, name, {",
     "    enumerable: true,",
     "    configurable: true,",
@@ -207,8 +209,7 @@ function lazyKitIndexModule(kitExports: KitExportMap): string {
  * catalog; a running script only loads the namespaces it imports and the tiny list of
  * ctx-first signatures that `guardKitNamespace()` wraps on first access.
  */
-function scriptRuntimeOnlyPlugin(ctxEntriesJson: string, kitExports: KitExportMap | null, repoRoot: string): Plugin {
-  const indexPath = join(repoRoot, "packages/bim-script/src/index.ts");
+function scriptRuntimeOnlyPlugin(ctxEntriesJson: string, kitExports: KitExportMap | null, indexPath: string): Plugin {
   return {
     name: "mutinybim-script-runtime-only",
     setup(b) {
@@ -464,6 +465,10 @@ function publishFiles(staging: string, output: string, files: readonly string[])
 /** `repoRoot`: a source checkout holding `packages/`, or an installed workspace/package root (the kit resolves through its path map, else its node_modules links). */
 export async function buildScriptRunner(outDir: string, repoRoot = process.cwd(), options: BuildScriptRunnerOptions = {}): Promise<BuiltScriptRunner> {
   const entries = entrypoints(repoRoot);
+  // A package install has no packages/ tree. Resolve its kit from the child
+  // that imports it, using the same barrel for the catalog and the lazy child.
+  const workspaceKit = join(repoRoot, "packages/bim-script/src/index.ts");
+  const kitIndex = existsSync(workspaceKit) ? workspaceKit : createRequire(entries.child).resolve("@permitzip/bim-script");
   const listed = options.optInAddOns ?? optInAddOnNames();
   const common = { bundle: true, platform: "node", format: "cjs", target: "node22", logLevel: "error", legalComments: "none", absWorkingDir: repoRoot } as const;
   // The checkout's own path map, so the kit, kernel and add-ons bundled are this checkout's (a worktree's node_modules links can lead to another checkout's packages).
@@ -511,7 +516,7 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     // Build-time-only full bundle emits the lookup catalog, ctx-first guard list, and barrel export map,
     // so lookups describe the exact kit beside them while the shipped script program carries no docs/examples
     // and initializes only the kit namespaces a script actually imports.
-    const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), catalogExportMapPlugin(repoRoot)] });
+    const catalogBuilder = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), catalogExportMapPlugin(kitIndex)] });
     writeFileSync(child + ".bundle", `//${catalogBuilder.length}\n${catalogBuilder}`);
     const catalogLines = (await ask(SCRIPT_RUNNER_CAPS.memoryMb, "--catalog")).toString("utf8").split("\n");
     const ctxEntries = catalogLines.findLast((line) => line.startsWith(CTX_ENTRIES_LINE));
@@ -519,7 +524,7 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     const catalog = catalogLines.findLast((line) => line.startsWith(CATALOG_LINE));
     if (!ctxEntries || !catalog) throw new Error("The script machine didn't write its lookup catalog.");
     const kitExports = kitExportsLine ? kitExportMapSchema.parse(JSON.parse(kitExportsLine.slice(KIT_EXPORTS_LINE.length))) : null;
-    const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctxEntries.slice(CTX_ENTRIES_LINE.length), kitExports, repoRoot)] });
+    const scripts = await program(entries.child, { plugins: [optInPlugin(optInAddOns, repoRoot), scriptRuntimeOnlyPlugin(ctxEntries.slice(CTX_ENTRIES_LINE.length), kitExports, kitIndex)] });
     const lookups = await program(join(dirname(entries.child), "lookup-child.ts"), { plugins: [makePrebuiltReferencePlugin(catalog.slice(CATALOG_LINE.length))], define: childCommon.define });
     writeFileSync(child + ".bundle", `//${scripts.length}\n${scripts}${lookups}`);
     // Each with its own heap cap: on some Node versions the cap decides whether V8 takes the code.

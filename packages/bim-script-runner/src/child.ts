@@ -91,7 +91,12 @@ async function runOnce(raw: string): Promise<ChildLine> {
   // Before any script text runs: the checks in a script then read modeled parts as the host's checks do.
   await (await import("./part-geometry")).loadPartGeometry();
   const exportsSlot: { default?: unknown } = {};
-  runInNewContext(scriptAsPlainCode(source), { __kit: kit, __exports: exportsSlot }, { filename: "script.ts" });
+  // esbuild adds a synthetic default for the lazy CommonJS barrel. Expose
+  // only the kit's named bindings, without evaluating its lazy getters.
+  const bindings = Object.getOwnPropertyDescriptors(kit);
+  Reflect.deleteProperty(bindings, "default");
+  const scriptKit = Object.defineProperties({}, bindings);
+  runInNewContext(scriptAsPlainCode(source), { __kit: scriptKit, __exports: exportsSlot }, { filename: "script.ts" });
   const definition = exportsSlot.default;
   if (!isDefinition(definition)) throw new Error("The script's default export isn't defineScript(...).");
   // A part script makes no edits, so no add-on decides it; every other kind's edits are decided under the model's add-ons.
