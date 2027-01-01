@@ -1,20 +1,23 @@
 import type { Slab } from "@permitzip/bim-kernel";
-import { lowestOf, PAD_SHARE, type SlabLink } from "./building-floors";
+import { lowestOf, PAD_SHARE, type Reached, type SlabLink } from "./building-floors";
 
 // The least area a building can have while damaged records hide which of its slabs are floors, pads or roof decks.
 
+const SQMM_PER_SQFT = 304.8 * 304.8;
 /** What a slab adds to the floors and to the pads, sq ft. */
 export type Sizes = readonly [floors: number, pads: number];
 /** What damaged rooms have to add past their least area to show slabs in use, sq ft: first one of several, then a place for each room. */
 export type RoomSizes = readonly number[];
+/** The same for damaged slabs, to reach the slabs they make a roof deck or a pad. */
+type LostSizes = RoomSizes;
 const NO_ROOMS: RoomSizes = [];
 const mostOf = (a: RoomSizes, b: RoomSizes): RoomSizes => b.length === 0 ? a : a.length === 0 ? b : Array.from({ length: Math.max(a.length, b.length) }, (_, i) => Math.max(a[i] ?? 0, b[i] ?? 0));
 /**
  * A sum of those, whether any slab adds something else than now, and what the damaged rooms have to add for it.
- * `as` has two bits for each slab: counted as a floor, or as a pad. `isTied` tells that other slabs give the same sum.
+ * `as` has two bits for each slab: counted as a floor, or as a pad. `isTied` tells that other slabs give the same sum. `lost` is what the damaged slabs have to add.
  */
-type Sum = readonly [floors: number, pads: number, isChanged: boolean, rooms: RoomSizes, as: bigint, isTied: boolean];
-const NO_SLABS: Sum = [0, 0, false, NO_ROOMS, 0n, false];
+type Sum = readonly [floors: number, pads: number, isChanged: boolean, rooms: RoomSizes, as: bigint, isTied: boolean, lost: LostSizes];
+const NO_SLABS: Sum = [0, 0, false, NO_ROOMS, 0n, false, NO_ROOMS];
 /** Sums closer than this are the same, but for the order they are added in, sq ft. */
 const SAME_SQFT = 1e-7;
 type Sums = ReadonlyMap<string, Sum>;
@@ -25,7 +28,7 @@ export const MIN_FLOOR_SQFT = 1;
 /** True when these floors give the building's area. Without one, its rooms do. */
 export const isAnyFloor = (floorsSqFt: number): boolean => floorsSqFt > MIN_FLOOR_SQFT / 2;
 
-/** How many steps the search takes. More would take too long. */
+/** How many steps the search takes, unless it is given fewer. More would take too long. */
 const MAX_STEPS = 50_000;
 const MAX_HOST_TRIES = 4_096;
 
@@ -63,6 +66,7 @@ function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => numbe
 }
 
 export interface Sorting {
+  readonly maxSteps?: number;
   readonly links: readonly SlabLink[];
   /** True for a slab that is in use whatever was lost. */
   readonly isUsed: (slab: Slab) => boolean;
@@ -91,12 +95,29 @@ export interface Sorting {
  * The least total, over every choice of the slabs that may be in use. That choice sorts the others as main does: what is over a
  * slab in use is a roof deck, and what it serves is a pad. Parts that don't depend on each other are tried apart.
  */
-export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastOf, lostSqFt, totalOf, rounded, keyOf, roundingSqFt }: Sorting): number {
+export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf, roomOf, now, before, leastOf, lostSqFt, totalOf, rounded, keyOf, roundingSqFt }: Sorting): number {
   const isSettled = ({ isUncovered, mayBeUsed, roof, pad }: SlabLink): boolean => !isUncovered && !mayBeUsed && !roof.may && !(roof.isOpen && roof.needs.length > 0) && pad.hosts.length === 0 && [...roof.needs, ...pad.needs].every(isUsed);
   const open = links.filter((link) => !isSettled(link));
   if (open.length === 0) return before;
   const mayUse = new Set(open.filter((link) => link.mayBeUsed).map(({ slab }) => slab));
-  let steps = 0, isCoarse = false;
+  const placeOf = new Map<Slab, number>();
+  /** What a damaged slab has to add to its least to be this large, in its own place. */
+  const growTo = (slab: Slab, sizeSqFt: number): LostSizes => {
+    const moreSqFt = sizeSqFt - (leastOf(slab) ?? Infinity);
+    if (!(moreSqFt > 0)) return NO_ROOMS;
+    const place = placeOf.get(slab) ?? placeOf.size + 1;
+    placeOf.set(slab, place);
+    return Array.from({ length: place + 1 }, (_, at) => (at === place ? moreSqFt : 0));
+  };
+  const sqFtOf = ({ leastMm2 }: Reached): number => leastMm2 / SQMM_PER_SQFT;
+  /** What that is for a slab to be a roof deck over one of these. Only a slab that surely counts has a least. */
+  const growUnder = (over: readonly Reached[]): LostSizes => {
+    const [only, ...others] = over, moreSqFt = lowestOf(over.map((o) => { const least = leastOf(o.slab) ?? 0; return least > 0 ? sqFtOf(o) - least : 0; }));
+    return !only || !(moreSqFt > 0) ? NO_ROOMS : others.length > 0 ? [moreSqFt] : growTo(only.slab, sqFtOf(only));
+  };
+  const underOf = new Map(open.map(({ slab, roof }) => [slab, roof.may ? growUnder(roof.over) : NO_ROOMS]));
+  // Each of those makes for more sums to try, so they are left out when that takes too long.
+  let steps = 0, isCoarse = false, hasGrowth = open.some(({ slab, pad }) => (underOf.get(slab)?.length ?? 0) > 0 || pad.hosts.some((h) => sqFtOf(h) > (leastOf(h.slab) ?? Infinity)));
 
   /** The slabs in use so far: true when one is, false when it isn't, undefined when that isn't chosen yet. */
   type Chosen = ReadonlyMap<Slab, boolean>;
@@ -120,16 +141,16 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
   }));
   const add = (to: Map<string, Sum>, sum: Sum): void => {
     // Rooms only count without a floor.
-    const key = `${isCoarse ? isAnyFloor(sum[0]) : keyOf(sum[0], sum[1])} ${sum[2]} ${isAnyFloor(sum[0]) ? "" : sum[3].join()}`, known = to.get(key);
+    const key = `${isCoarse ? isAnyFloor(sum[0]) : keyOf(sum[0], sum[1])} ${sum[2]} ${isAnyFloor(sum[0]) ? "" : sum[3].join()} ${sum[6].join()}`, known = to.get(key);
     if (known && Math.abs(sum[0] - known[0]) + Math.abs(sum[1] - known[1]) < SAME_SQFT) {
-      if (sum[4] !== known[4] || sum[5]) to.set(key, [known[0], known[1], known[2], known[3], known[4], true]);
+      if (sum[4] !== known[4] || sum[5]) to.set(key, [known[0], known[1], known[2], known[3], known[4], true, known[6]]);
     } else if (!known || sum[0] + sum[1] < known[0] + known[1]) to.set(key, sum);
   };
   const both = (a: Sums, b: Sums): Sums => {
     const sums = new Map<string, Sum>();
-    for (const [f, p, c, r, as, t] of a.values()) for (const [g, q, d, s, bs, u] of b.values()) {
-      if (++steps > MAX_STEPS) return sums;
-      add(sums, [f + g, p + q, c || d, mostOf(r, s), as | bs, t || u]);
+    for (const [f, p, c, r, as, t, l] of a.values()) for (const [g, q, d, s, bs, u, m] of b.values()) {
+      if (++steps > maxSteps) return sums;
+      add(sums, [f + g, p + q, c || d, mostOf(r, s), as | bs, t || u, mostOf(l, m)]);
     }
     return sums;
   };
@@ -138,42 +159,45 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
     const hosted: HostedPad[] = [];
     let sums: Sums = new Map([["", NO_SLABS]]);
     for (const link of group) {
-      const { slab, roof, pad } = link, { now: current, asFloor, asPad } = sizesOf(slab), state = stateOf(slab, chosen), ways: Sizes[] = [];
+      const { slab, roof, pad } = link, { now: current, asFloor, asPad } = sizesOf(slab), state = stateOf(slab, chosen), ways: (readonly [Sizes, LostSizes])[] = [];
+      const go = (as: Sizes, lost: LostSizes = NO_ROOMS): void => void ways.push([as, lost]);
       const areaSqFt = Math.max(asFloor[0], asPad[1]);
       if (state !== true) {
-        if (isRoofFor(link, chosen)) ways.push(NOTHING);
+        if (isRoofFor(link, chosen)) go(NOTHING);
         else {
-          if (roof.may || isAnyUsed(roof.needs, chosen)) ways.push(NOTHING);
-          if (isAnyUsed(pad.needs, chosen)) ways.push(asPad);
+          if (isAnyUsed(roof.needs, chosen)) go(NOTHING);
+          else if (roof.may) go(NOTHING, hasGrowth ? underOf.get(slab) : NO_ROOMS);
+          if (isAnyUsed(pad.needs, chosen)) go(asPad);
           else {
-            ways.push(asFloor);
-            if (pad.hosts.length > 0 && (pad.isNow || pad.hosts.some((h) => { const least = leastOf(h); return least === undefined || least * PAD_SHARE >= areaSqFt - SAME_SQFT; }))) ways.push(asPad);
+            go(asFloor);
+            if (hasGrowth && !pad.isNow) for (const h of pad.hosts) go(asPad, growTo(h.slab, Math.max(areaSqFt / PAD_SHARE - SAME_SQFT, sqFtOf(h))));
+            else if (pad.hosts.length > 0 && (pad.isNow || pad.hosts.some((h) => { const least = leastOf(h.slab); return least === undefined || least * PAD_SHARE >= areaSqFt - SAME_SQFT; }))) go(asPad);
             // Only a damaged slab that has to be larger than is known can serve it. Where pads count too, that adds more than it takes away.
-            else if (pad.hosts.length > 0 && asPad[0] + asPad[1] === 0 && !ways.includes(NOTHING)) {
-              hosted.push({ areaSqFt: asFloor[0], hosts: pad.hosts });
+            else if (pad.hosts.length > 0 && asPad[0] + asPad[1] === 0 && !ways.some(([way]) => way === NOTHING)) {
+              hosted.push({ areaSqFt: asFloor[0], hosts: pad.hosts.map((h) => h.slab) });
               continue;
             }
           }
         }
       }
       const own = new Map<string, Sum>(), exactly = state !== false ? roomOf(slab) : NO_ROOMS, rooms = isCoarse && exactly.length > 0 ? [Math.max(...exactly)] : exactly;
-      const count = ([f, p]: Sizes, by: RoomSizes): void => add(own, [f, p, f !== current[0] || p !== current[1], by, bitsOf(slab, [f, p]), false]);
+      const count = ([f, p]: Sizes, by: RoomSizes, lost: LostSizes): void => add(own, [f, p, f !== current[0] || p !== current[1], by, bitsOf(slab, [f, p]), false, lost]);
       // Only its use needs a room.
-      if (state !== false) count(asFloor, rooms);
-      for (const way of ways) count(way, NO_ROOMS);
+      if (state !== false) count(asFloor, rooms, NO_ROOMS);
+      for (const [way, lost] of ways) count(way, NO_ROOMS, lost);
       sums = both(sums, own);
     }
     if (hosted.length === 0) return sums;
     const all = hosted.reduce((sum, p) => sum + p.areaSqFt, 0), over = mostPadsOver(hosted, (h) => leastOf(h) ?? 0), own = new Map<string, Sum>();
-    add(own, [all, 0, false, NO_ROOMS, 0n, true]);
-    if (over > 0) add(own, [all - over, 0, true, NO_ROOMS, 0n, true]);
+    add(own, [all, 0, false, NO_ROOMS, 0n, true, NO_ROOMS]);
+    if (over > 0) add(own, [all - over, 0, true, NO_ROOMS, 0n, true, NO_ROOMS]);
     return both(sums, own);
   };
   /** Slabs that wait for the same choice, or that the same damaged slab may serve, stay together. */
   const groupsOf = (group: readonly SlabLink[], chosen: Chosen): (readonly SlabLink[])[] => {
     let groups: { links: SlabLink[]; on: Set<Slab> }[] = [];
     for (const link of group) {
-      const on = new Set([...(stateOf(link.slab, chosen) === undefined ? [link.slab, ...link.usedWith] : []), ...waitsFor(link, chosen), ...(canBeHosted(link, chosen) ? link.pad.hosts : [])]);
+      const on = new Set([...(stateOf(link.slab, chosen) === undefined ? [link.slab, ...link.usedWith] : []), ...waitsFor(link, chosen), ...(canBeHosted(link, chosen) ? link.pad.hosts.map((h) => h.slab) : [])]);
       const joined = { links: [link], on };
       groups = [...groups.filter((g) => {
         if (![...on].some((s) => g.on.has(s))) return true;
@@ -202,7 +226,7 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
   const search = (group: readonly SlabLink[], chosen: Chosen): Sums => {
     let sums: Sums = new Map([["", NO_SLABS]]);
     for (const part of groupsOf(group, chosen)) {
-      if ((steps += part.length) > MAX_STEPS) return sums;
+      if ((steps += part.length) > maxSteps) return sums;
       const waits = new Map<Slab, number>();
       for (const link of part) for (const slab of waitsFor(link, chosen)) waits.set(slab, (waits.get(slab) ?? 0) + 1);
       // Of those that most others wait for, always the first in place, so that the same parts come up again.
@@ -247,19 +271,22 @@ export function leastTotal({ links, isUsed, sizesOf, roomOf, now, before, leastO
   };
 
   const rest = open.reduce<Sizes>((sum, { slab }) => { const size = sizesOf(slab).now; return [sum[0] - size[0], sum[1] - size[1]]; }, now);
-  const leastIn = (sums: Sums): number => lowestOf([...sums.values()].flatMap(([floors, pads, isChanged, rooms, as, isTied]) => {
+  const leastIn = (sums: Sums): number => lowestOf([...sums.values()].flatMap(([floors, pads, isChanged, rooms, as, isTied, [oneOf = 0, ...each]]) => {
     if (!isChanged) return [];
     const [building, others] = totalOf(rest[0] + floors, rest[1] + pads, rooms, isTied || isCoarse ? undefined : sortedAs(as));
-    return [isCoarse ? building + others - roundingSqFt : rounded(building) + rounded(others)];
+    const grownSqFt = Math.max(0, Math.max(oneOf, each.reduce((all, sqFt) => all + sqFt, 0)) - SAME_SQFT);
+    return [isCoarse ? building + others - roundingSqFt : rounded(building + grownSqFt) + rounded(others)];
   }));
-  const exact = search(open, new Map());
-  if (steps <= MAX_STEPS) return Math.min(before, leastIn(exact));
-  // Too many different sums: keep only the smallest ones, and allow for their rounding.
-  isCoarse = true;
-  steps = 0;
-  solved.clear();
-  const coarse = search(open, new Map());
-  if (steps <= MAX_STEPS) return Math.min(before, Math.max(0, leastIn(coarse)));
+  // First in full, then without what the damaged slabs have to grow by, then with only the smallest sums, allowing for their rounding.
+  for (const [grow, coarse] of [[true, false], [false, false], [false, true]] as const) {
+    if (grow && !hasGrowth) continue;
+    hasGrowth = grow;
+    isCoarse = coarse;
+    steps = 0;
+    solved.clear();
+    const sums = search(open, new Map());
+    if (steps <= maxSteps) return Math.min(before, Math.max(0, leastIn(sums)));
+  }
   // Too many to try: no total is further under the least sum than rounding takes it.
   return Math.min(before, Math.max(0, rest[0] + rest[1] + leastApart() + lostSqFt - roundingSqFt));
 }

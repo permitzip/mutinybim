@@ -412,7 +412,7 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
       if (!row) return "Clear";
       if (row.buildingConflictIds.length === 0) return "CLEAR";
       // A slab that may be a roof deck or a pad doesn't show a conflict.
-      const sure = row.buildingConflictIds.length - (row.conflictIdsInDoubt?.length ?? 0);
+      const sure = Math.max(row.isSurelyCrossed ? 1 : 0, row.buildingConflictIds.length - (row.conflictIdsInDoubt?.length ?? 0));
       return sure > 0 ? `CONFLICT (${sure})` : "CHECK SCOPE";
     }, { elementKinds: [...SITE_LINT_READS] }),
     derivedQuantity("civil.parking_bay_area", "Bay area", [SITE_LAYOUT_CLASS.parkingBay], "area", "mm2", "Site Layout", (el) => {

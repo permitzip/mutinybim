@@ -93,6 +93,13 @@ describe("site summary blocks", () => {
     expect(block(siteSummary({ basis: BASIS, zoning: crossing }).blocks, "zoning").rows.find((r) => r.key === "setbacks")).toMatchObject({ value: "2 footprints cross" });
   });
 
+  it("counts one crossing when each one is in doubt but the setback is certainly broken", () => {
+    const read = zoning();
+    const setbacks = (setbacksChecked: boolean) => block(siteSummary({ basis: BASIS, zoning: { ...read, setbacks: { ...read.setbacks, passSetbacks: false, encroachments: [{ inDoubt: true }, { inDoubt: true }] as never }, controlBasis: { ...read.controlBasis, setbacksChecked } } }).blocks, "zoning").rows.find((r) => r.key === "setbacks");
+    expect(setbacks(true)).toMatchObject({ value: "1 footprint cross", result: "does_not_meet" });
+    expect(setbacks(false)).toMatchObject({ value: "Not checked", result: null });
+  });
+
   it.each([["text", "x"], ["something with a length", { length: 1 }], ["a crossing marked as certain", [{ inDoubt: false }]]])("counts the crossings in %s", (_, encroachments) => {
     const read = zoning();
     const crossing = { ...read, setbacks: { ...read.setbacks, passSetbacks: false, encroachments: encroachments as never } };

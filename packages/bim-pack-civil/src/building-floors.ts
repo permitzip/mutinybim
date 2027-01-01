@@ -372,6 +372,15 @@ function leastAreaOf(stored: readonly unknown[]): number {
   return Math.max(0, areaOf(limits.left.pieces) - inside - areaNoise(limits.left.outline));
 }
 
+/** The least area a slab that lost one corner can have had if that corner took it to these points, mm². Zero when that isn't known. */
+function leastAreaTo(stored: unknown, points: readonly Vec2[], withinMm = 0): number {
+  const limits = limitsOf(stored), [beyond] = limits?.lines ?? [];
+  if (!limits || !beyond || points.length === 0) return 0;
+  // The corner and the two beside it make a triangle, and nothing in it is further out than that corner.
+  const [a, b] = limits.side, deepMm = lowestOf(points.map(beyond)) - withinMm;
+  return deepMm > 0 ? areaOf(limits.left.pieces) + (Math.hypot(a.x - b.x, a.y - b.y) * deepMm) / 2 - areaNoise(limits.left.outline) : 0;
+}
+
 /** How far off a measured area can be from rounding: products of large coordinates lose their last digits. */
 export const areaNoise = (outline: readonly Vec2[]): number =>
   (outline.length + 1) * Number.EPSILON * Math.max(0, ...outline.map((p) => Math.abs(p.x))) * Math.max(0, ...outline.map((p) => Math.abs(p.y)));
@@ -543,6 +552,12 @@ export interface DamagedRoom {
   readonly leastMm2: number;
 }
 
+/** A damaged slab that may reach another one, and the least area it has if it does, mm². Zero when that isn't known. */
+export interface Reached {
+  readonly slab: Slab;
+  readonly leastMm2: number;
+}
+
 /** What decides whether a sound slab that isn't in use for sure is a floor, a roof deck or a pad. */
 export interface SlabLink {
   readonly slab: Slab;
@@ -556,14 +571,14 @@ export interface SlabLink {
   readonly usedWith: readonly Slab[];
   /** Those rooms and spaces, and the least area each has if it was on this slab. */
   readonly usedBy: readonly DamagedRoom[];
-  /** A roof deck for sure, or when one of `needs` is in use. `isOpen` tells that a damaged slab may cover it, which hides that. It `may` be one over a damaged slab. */
-  readonly roof: { readonly isSure: boolean; readonly needs: readonly Slab[]; readonly isOpen: boolean; readonly may: boolean };
+  /** A roof deck for sure, or when one of `needs` is in use. `isOpen` tells that a damaged slab may cover it, which hides that. It `may` be one over one of the damaged slabs `over`. */
+  readonly roof: { readonly isSure: boolean; readonly needs: readonly Slab[]; readonly isOpen: boolean; readonly may: boolean; readonly over: readonly Reached[] };
   /** If not a roof deck, a pad when one of `needs` is in use. One of the damaged `hosts` may serve it too, if large enough. */
-  readonly pad: { readonly needs: readonly Slab[]; readonly hosts: readonly Slab[]; readonly isNow: boolean };
+  readonly pad: { readonly needs: readonly Slab[]; readonly hosts: readonly Reached[]; readonly isNow: boolean };
 }
 
 /** For a slab that can't be worked out: it may be in use or a roof deck. */
-const ANYTHING: Omit<SlabLink, "slab" | "because"> = { isUncovered: false, mayBeUsed: true, usedWith: [], usedBy: [], roof: { isSure: false, needs: [], isOpen: false, may: true }, pad: { needs: [], hosts: [], isNow: false } };
+const ANYTHING: Omit<SlabLink, "slab" | "because"> = { isUncovered: false, mayBeUsed: true, usedWith: [], usedBy: [], roof: { isSure: false, needs: [], isOpen: false, may: true, over: [] }, pad: { needs: [], hosts: [], isNow: false } };
 
 export interface BuildingSlabs {
   /** Slabs people use as floors: what gross floor area and the building's footprint count. */
@@ -1200,23 +1215,34 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
     const limits = limitsOf(stored);
     return Math.max(MIN_OVERLAP_MM2, limits && !overlaps(s, limits.left) ? areaOf(limits.left.pieces) - areaNoise(limits.left.outline) : 0, leastAreaOf(stored ?? []));
   };
+  /** The least area of a damaged slab that was under `s`, and of one that `s` was a pad of. */
+  const leastUnder = (slab: Slab, s: Floor): number => readOr(() => {
+    const left = limitsOf(slab.outline)?.left;
+    return !left || overlaps(s, left) ? 0 : leastAreaTo(slab.outline, coverable(s.pieces, slab.outline).filter((piece) => areaOf([piece]) > 1).flat());
+  }, 0);
+  const leastBeside = (slab: Slab, s: Floor): number => readOr(() => {
+    const left = limitsOf(slab.outline)?.left;
+    return !left || beside(s.outline, left.outline) ? 0 : leastAreaTo(slab.outline, adjoinable(s.outline, slab.outline), PAD_REACH_MM);
+  }, 0);
   const linkOf = (s: Floor): SlabLink => {
     const isDamagedFloor = (o: Floor): boolean => o.damaged && used.has(o) && !(isSurelyUsed(o) && readOr(() => keepsWhatIsLeft(o), false));
     const canBeUsed = (o: Floor): boolean => (o.damaged ? used.has(o) && !isDamagedFloor(o) : isUsedWithout(o, s) || mayUse(o, s).length > 0);
     const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o)), raised = s.raisedMm > FLOOR_STEP_MM;
     const isCovered = !raised && isSurelyCovered(s);
-    const roof = raised ? { isSure: under.some((o) => !o.damaged), needs: [], isOpen: false, may: under.length + lostUnder(s).length > 0 }
-      : isCovered ? { isSure: false, needs: [], isOpen: false, may: false }
-        : { isSure: false, needs: under.filter(canBeUsed).map((o) => o.slab), may: under.some(isDamagedFloor) || lostUnder(s).length > 0,
+    // What is left of a slab may reach this one already. Then it is no larger for it.
+    const over = isCovered ? [] : [...under.filter((o) => o.damaged).map((o) => ({ slab: o.slab, leastMm2: 0 })), ...lostUnder(s).filter((slab) => !under.some((o) => o.slab === slab)).map((slab) => ({ slab, leastMm2: leastUnder(slab, s) }))];
+    const roof = raised ? { isSure: under.some((o) => !o.damaged), needs: [], isOpen: false, may: under.length + lostUnder(s).length > 0, over }
+      : isCovered ? { isSure: false, needs: [], isOpen: false, may: false, over }
+        : { isSure: false, needs: under.filter(canBeUsed).map((o) => o.slab), may: under.some(isDamagedFloor) || lostUnder(s).length > 0, over,
           isOpen: overhead.some((slab) => mayBeOver(slab, s)) };
     const mayBeUsed = maybeUsed.has(s) || (!used.has(s) && mayBeOn(s).length > 0), by = mayBeUsed ? uses.filter((use) => use.damaged && canUse(use, s)) : [];
     const serves = slabs.filter((o) => canServe(o, s)), needs = serves.filter(canBeUsed);
-    // As a roof deck it adds the least already, so what else may serve it doesn't matter then.
-    const isSettled = roof.isSure || roof.may || needs.some(isSurelyUsed) || (!roof.isOpen && under.some((o) => !raised && !isCovered && canBeUsed(o) && isSurelyUsed(o)));
-    const hosts = isSettled ? [] : [...new Set([...padMaybe(s).of, ...serves.filter(isDamagedFloor).map((o) => o.slab)])];
+    // As a roof deck it adds the least already, so what else may serve it doesn't matter then, unless a damaged slab has to be larger for that.
+    const isSettled = roof.isSure || (roof.may && !over.every((o) => o.leastMm2 > 0)) || needs.some(isSurelyUsed) || (!roof.isOpen && under.some((o) => !raised && !isCovered && canBeUsed(o) && isSurelyUsed(o)));
+    const hosts = isSettled ? [] : [...new Set([...padMaybe(s).of, ...serves.filter(isDamagedFloor).map((o) => o.slab)])].map((slab) => ({ slab, leastMm2: leastBeside(slab, s) }));
     const isUncovered = isCovered && !used.has(s) && readOr(() => isRoof(s), false);
     return {
-      slab: s.slab, isUncovered, because: [...new Set([...(roof.isOpen || isUncovered ? overhead.filter((slab) => mayBeOver(slab, s)) : []), ...(mayBeUsed ? [...by.flatMap((use) => use.damaged ?? []), ...(maybeUsed.get(s) ?? [])] : []), ...(roof.may ? [...lostUnder(s), ...under.filter(isDamagedFloor).map((o) => o.slab)] : []), ...hosts])], mayBeUsed, usedWith: by.length > 0 ? slabs.filter((o) => o !== s && !o.damaged && !isSurelyUsed(o) && !by.some((use) => canUse(use, s, o))).map((o) => o.slab) : [],
+      slab: s.slab, isUncovered, because: [...new Set([...(roof.isOpen || isUncovered ? overhead.filter((slab) => mayBeOver(slab, s)) : []), ...(mayBeUsed ? [...by.flatMap((use) => use.damaged ?? []), ...(maybeUsed.get(s) ?? [])] : []), ...(roof.may ? [...lostUnder(s), ...under.filter(isDamagedFloor).map((o) => o.slab)] : []), ...hosts.map((o) => o.slab)])], mayBeUsed, usedWith: by.length > 0 ? slabs.filter((o) => o !== s && !o.damaged && !isSurelyUsed(o) && !by.some((use) => canUse(use, s, o))).map((o) => o.slab) : [],
       usedBy: by.flatMap((use) => (use.damaged ? [{ el: use.damaged, leastMm2: leastOn(use, s) }] : [])), roof,
       pad: { needs: needs.map((o) => o.slab), hosts, isNow: !used.has(s) && isPad(s) },
     };

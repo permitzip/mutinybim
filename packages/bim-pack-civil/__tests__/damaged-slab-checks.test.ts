@@ -1810,12 +1810,12 @@ describe("a failure that a slab in doubt can't undo", () => {
   });
 
   it("counts what is left of a ground slab that lost a corner", () => {
-    // Half of the 50 m2 slab is left. The deck over its lost corner is 48 m2.
+    // Half of the 50 m2 slab is left, and it is over 32.5 m2 if it reaches the deck over its lost corner, which is 48 m2.
     const lot = damagedAs(smallLot(FLOOR, slab("deck", [-5_000, 3_000], [3_000, 9_000], { offsetMm: 4_000 })), "floor", "one corner lost");
     expect(buildingSlabs(lot).inDoubt?.map((d) => [d.slab.id, d.maybe])).toEqual([["deck", "roof"]]);
     const found = (more: object) => outcome(withLimits(lot, more), false).found;
-    expect(found({ [P.maxFar]: 24.9 / 450, [P.maxImperviousPct]: 24.9 / 4.5, [P.minOpenSpacePct]: 100 - 24.9 / 4.5 })).toMatch(/FAR, impervious, open space/);
-    expect(found({ [P.maxFar]: 25.1 / 450, [P.maxImperviousPct]: 25.1 / 4.5, [P.minOpenSpacePct]: 100 - 25.1 / 4.5 })).not.toMatch(/FAR|impervious|open space/);
+    for (const m2 of [24.9, 25.1, 32.4]) expect(found({ [P.maxFar]: m2 / 450, [P.maxImperviousPct]: m2 / 4.5, [P.minOpenSpacePct]: 100 - m2 / 4.5 })).toMatch(/FAR, impervious, open space/);
+    expect(found({ [P.maxFar]: 32.6 / 450, [P.maxImperviousPct]: 32.6 / 4.5, [P.minOpenSpacePct]: 100 - 32.6 / 4.5 })).not.toMatch(/FAR|impervious|open space/);
   });
 
   it.each<[string, Command]>([
@@ -2068,4 +2068,69 @@ describe("a damaged sloped slab with a very detailed outline", () => {
     const ring = [...across.slice(0, -1), { x: 0, y: 500 }, { x: -500, y: 500 }, { x: -500, y: -500 }, { x: 500, y: -500 }, { x: 500, y: 0 }];
     expect(() => floorsOf(sloped(ring, ring.length - 3, grating, room("rm", [-490, -490], [-10, -10])))).not.toThrow();
   });
+});
+
+it("keeps a setback and an easement failure when whichever slab is the floor breaks them", () => {
+  const plan = smallLot(slab("house", [0, 0], [10_000, 8_000], { offsetMm: -2_500 }), slab("porch", [10_000, 1_000], [14_000, 5_000], { offsetMm: -2_500 }), slab("platform", [10_000, 1_000], [14_000, 5_000]),
+    room("hall", [500, 500], [9_500, 7_500]), room("sunroom", [10_000, 1_000], [13_000, 4_000]), zone("yard", SITE_LAYOUT_CLASS.setback, [-4_000, -4_000], [10_500, 9_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [11_000, -4_000], [13_000, 9_500]));
+  const low = (model: ModelState, id: string, outline?: readonly Vec2[]): ModelState => {
+    const el = model.elements[id];
+    if (el?.kind !== "room") throw new Error(`no room ${id}`);
+    const at = outline ?? el.outline;
+    return { ...model, elements: Object.assign({ ...model.elements }, { [id]: { ...el, outline: at, placement: { kind: "area", levelId: "L1", outline: at, offsetMm: -2_500 } } }) };
+  };
+  const sound = low(plan, "hall"), on = low(sound, "sunroom"), off = low(sound, "sunroom", box([1_000, 1_000], [4_000, 4_000]));
+  const lost = low(sound, "sunroom", [{ x: 10_000, y: 1_000 }, {}, {}, {}] as Vec2[]);
+  for (const model of [on, off, lost]) {
+    const { found, form } = outcome(model);
+    expect(found).toMatch(/setback, easement.*check: setback, check: easement/);
+    expect(form).toBe(outcome(on).form);
+  }
+  // With the platform inside the setback, only one of the two breaks it.
+  const inside = bothStoredAs(lost, "platform", box([10_000, 1_000], [10_400, 5_000]));
+  expect(outcome(inside).found).not.toMatch(/setback/);
+});
+
+describe("a deck over a slab that lost a corner", () => {
+  const P = SITE_LAYOUT_PARAM, shops = [0, 1, 2, 3].map((i) => slab(`shop${i}`, [-15_000 + 3_000 * i, -4_500], [-12_000 + 3_000 * i, 9_000]));
+  const lot = (far: number) => withBounds(build(
+    { type: "set_element_values", elementIds: [asElementId("lot")], values: { [P.maxFar]: far, [P.maxImperviousPct]: 100 * (far + 62.5 / 450), [P.minOpenSpacePct]: 100 * (1 - far - 62.5 / 450), [P.parkingRatioPer1000Sf]: 2.6, [P.requiredLoadingSpaces]: 0 } },
+    ...shops, slab("low", [0, 0], [5_000, 5_000]), slab("deck", [4_000, 4_000], [10_000, 10_000], { offsetMm: 3_000 }),
+    zone("bay", SITE_LAYOUT_CLASS.parkingBay, [0, -5_000], [12_500, 0]), { type: "set_element_values", elementIds: [asElementId("bay")], values: { [P.stallCount]: 5, [P.adaStallCount]: 1, [P.adaVanStallCount]: 1 } },
+  ), "lot", box([-16_000, -5_000], [14_000, 10_000]));
+  const lost = (model: ModelState) => bothStoredAs(model, "low", box([0, 0], [5_000, 5_000]).with(2, {} as Vec2));
+
+  it("counts the area it must have had to reach the deck", () => {
+    // The shops are 162 m2. The slab is 12.5 m2 without its corner, and over 20 m2 if it reaches the deck.
+    expect(outcome(lot(181.5 / 450), false).found).toMatch(/^FAR, impervious, open space, parking/);
+    expect(outcome(lost(lot(181.5 / 450)), false).found).toMatch(/^FAR, impervious, open space, parking/);
+  });
+
+  it("leaves the limits open when that is small enough", () => {
+    const near = bothStoredAs(lot(184 / 450), "low", [...box([0, 0], [5_000, 5_000]).slice(0, 2), { x: 4_330, y: 4_330 }, { x: 0, y: 5_000 }]);
+    expect(outcome(near, false).found).not.toMatch(/FAR|impervious|open space/);
+    expect(outcome(lost(near), false).found).not.toMatch(/FAR|impervious|open space/);
+  });
+});
+
+it("says that the areas can also be too large when the unmeasured slab may be under a deck", () => {
+  const plan = smallLot(slab("low", [0, 0], [5_000, 5_000]), slab("deck", [4_000, 4_000], [14_000, 9_000], { offsetMm: 4_000 }));
+  const said = (model: ModelState): string => {
+    const done = runPackCalc(SET, { calc: "civil.site_statistics", inputs: {}, model });
+    return done.ok ? done.run.issues.map((i) => i.message).join("\n") : done.reason;
+  };
+  expect(said(bothStoredAs(plan, "low", box([0, 0], [5_000, 5_000]).with(2, {} as Vec2)))).toContain('The areas may leave out slab "low", because its outline is damaged. The totals may be short, or too large:');
+  expect(said(outlineLost(smallLot(slab("low", [0, 0], [5_000, 5_000])), "low"))).toContain("The totals may be short. Redraw");
+});
+
+it("gives no required number of stalls while the floor area isn't certain", () => {
+  const P = SITE_LAYOUT_PARAM, plan = build({ type: "set_element_values", elementIds: [asElementId("lot")], values: { [P.parkingRatioPer1000Sf]: 3 } },
+    slab("low", [0, 0], [5_000, 5_000]), slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), room("rm", [500, 500], [4_500, 4_500]));
+  const rm = plan.elements["rm"], lost = { ...plan, elements: Object.assign({ ...plan.elements }, { rm: { ...rm, outline: [{ x: 500, y: 500 }, {}, {}, {}] } }) };
+  const required = (model: ModelState) => withPackSet(SET, () => evaluateCivilSiteStatisticsForm(model, { kind: "civil_site_statistics", template: CIVIL_SITE_STATISTICS_TEMPLATE })).grid.rows.find((row) => row.some((cell) => cell.includes("Parking Stalls")))?.join(" | ");
+  const lint = (model: ModelState) => runPackLint(model, SET).filter((f) => f.rule === "civil.parking_ada_compliance").map((f) => f.message).join();
+  expect(required(plan)).toContain(">= 1 (");
+  expect(lint(plan)).toContain("total 0/1");
+  expect(required(lost)).toContain("Not certain (");
+  expect(lint(lost)).toContain("total 0, required count not certain");
 });

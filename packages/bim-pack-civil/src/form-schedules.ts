@@ -81,7 +81,7 @@ export function evaluateCivilSiteStatisticsForm(
   // These three are shares of the parcel, so without its area there is nothing to compare.
   const { controlBasis: basis, scope } = s;
   // A slab that may be a roof deck or a pad doesn't show an encroachment.
-  const crossing = s.setbacks.encroachments, crossingInDoubt = crossing.filter((e) => e.inDoubt).length;
+  const crossing = s.setbacks.encroachments, crossingInDoubt = Math.min(crossing.filter((e) => e.inDoubt).length, crossing.length - (crossing.length > 0 && scope.setbacks ? 1 : 0));
   const conflicts = s.easements.filter((e) => e.buildingConflictIds.length > 0), conflictsInDoubt = conflicts.filter((e) => !hasSureConflict(e)).length;
   const ofParcel = (key: ZoningLimitKey, pass: boolean, measured: boolean) =>
     !s.parcelMeasured ? "NO PARCEL AREA" : !measured ? "CHECK SCOPE" : against(key, pass);
@@ -130,7 +130,7 @@ export function evaluateCivilSiteStatisticsForm(
     {
       parameter: "Off-Street Parking Stalls",
       provided: `${s.parking.providedTotal} stalls (${s.parking.providedStandard} std + ${s.parking.providedAda} ADA)`,
-      required: limit("parkingRatioPer1000Sf", `>= ${s.parking.requiredTotal} (${perFloorAreaText(s.parking.ratioPer1000Sf, units)})`),
+      required: limit("parkingRatioPer1000Sf", `${basis.floorsInDoubt && !s.parking.passParking ? "Not certain" : `>= ${s.parking.requiredTotal}`} (${perFloorAreaText(s.parking.ratioPer1000Sf, units)})`),
       status: scope.parking ? against("parkingRatioPer1000Sf", s.parking.passParking) : "CHECK SCOPE",
       ids: s.parking.bays.map((b) => b.id),
     },
