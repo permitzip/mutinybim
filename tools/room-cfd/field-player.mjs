@@ -68,6 +68,13 @@ function playFields(makeMesh, format) {
     plot = {
       x:m => left+m*ppm, y:m => top+(h-m)*ppm, left,top,ppm,width,height:h*ppm+66,
     };
+    const clip = new Path2D();
+    for (const ring of section.outlines()) {
+      clip.moveTo(plot.x(ring[0][0]),plot.y(ring[0][1]));
+      for (const [x,y] of ring.slice(1)) clip.lineTo(plot.x(x),plot.y(y));
+      clip.closePath();
+    }
+    plot.clip = clip;
     const surface = document.createElement("canvas");
     const nx = surface.width = Math.max(1,Math.min(384,Math.ceil(w*ppm)));
     const ny = surface.height = Math.max(1,Math.min(240,Math.ceil(h*ppm)));
@@ -75,14 +82,24 @@ function playFields(makeMesh, format) {
     const image = buffer.createImageData(nx,ny);
     const xs = Array.from({length:nx},(_,i) => section.across(w*(i+0.5)/nx));
     const ys = Array.from({length:ny},(_,i) => section.up(h*(1-(i+0.5)/ny)));
-    steps = {xs,ys,surface,buffer,image};
+    // Clip a diagonal only when the section moves. Cache the compact
+    // sample offsets so animation cost stays independent of wall count.
+    const offsets = data.footprintM && new Int32Array(nx*ny);
+    if (offsets) {
+      let k = 0;
+      for (const y of ys) for (const x of xs) {
+        const i = section.bilinear(x,y,n=>n);
+        offsets[k++] = Number.isFinite(i) ? i : -1;
+      }
+    }
+    steps = {xs,ys,surface,buffer,image,offsets};
     ctx.clearRect(0,0,width,plot.height);
     ctx.fillText(axis(u)+" · "+format(data.originM[u])+" to "+format(data.originM[u]+w)+" m",width/2,plot.height-10);
     ctx.fillText(axis(v)+" · "+format(data.originM[v])+" to "+format(data.originM[v]+h)+" m ↑",width/2,14);
   }
 
   function drawField() {
-    const {xs,ys,surface,buffer,image} = steps;
+    const {xs,ys,surface,buffer,image,offsets} = steps;
     // A cell can contribute to thousands of raster samples. Evaluate its
     // scalar once per draw, even for a very coarse grid.
     const scalar = speedMode() ? field.speed : field.celsius;
@@ -91,7 +108,9 @@ function playFields(makeMesh, format) {
     const sample = i => Number.isNaN(values[i]) ? (values[i] = scalar(i)) : values[i];
     let k = 0;
     for (const y of ys) for (const x of xs) {
-      const value = section.bilinear(x,y,sample);
+      const i = offsets?.[k/4];
+      const value = i===undefined ? section.bilinear(x,y,sample) : i<0 ? NaN : sample(i);
+      if (!Number.isFinite(value)) { image.data[k+3]=0; k+=4; continue; }
       const t = max===min ? (speedMode() ? 0 : 0.5) : (value-min)/(max-min);
       const p = 4*Math.round(255*Math.max(0,Math.min(1,t)));
       image.data[k++] = palette[p];
@@ -103,7 +122,11 @@ function playFields(makeMesh, format) {
     // Include the previous terminal strokes and probe halos beyond the wall.
     const w = section.w*plot.ppm, h = section.h*plot.ppm;
     ctx.clearRect(plot.left-9,plot.top-9,w+18,h+18);
+    ctx.imageSmoothingEnabled = !data.activeCells;
+    ctx.save();
+    ctx.clip(plot.clip);
     ctx.drawImage(surface,plot.left,plot.top,w,h);
+    ctx.restore();
   }
 
   function reseed() {
@@ -117,13 +140,11 @@ function playFields(makeMesh, format) {
     const mid = mesh.at(time-dt/2<times[0] ? times[0] : time-dt/2);
     const {x,y,ppm} = plot;
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(plot.left,plot.top,section.w*ppm,section.h*ppm);
-    ctx.clip();
+    ctx.clip(plot.clip);
     ctx.beginPath();
     for (const dot of dots) {
       let [a,b,age] = dot;
-      if (dt) {
+      if (dt && !data.activeCells) {
         const next = age<2 && section.advance(start,mid,a,b,dt);
         if (next) [a,b] = next;
         else { a = Math.random()*section.w; b = Math.random()*section.h; age = 0; }
@@ -135,7 +156,7 @@ function playFields(makeMesh, format) {
       const component = d => section.bilinear(i,j,k => field.velocity(k,d));
       const du = component(section.u), dv = -component(section.v);
       const mag = Math.hypot(du,dv);
-      if (mag<1e-6) continue;
+      if (!Number.isFinite(mag) || mag<1e-6) continue;
       const l = Math.min(16,4+mag*ppm*0.4);
       const dx = du/mag, dy = dv/mag;
       const px = x(a), py = y(b);
@@ -152,10 +173,9 @@ function playFields(makeMesh, format) {
   }
 
   function drawPorts() {
-    const {x,y,ppm} = plot;
-    const {w,h} = section;
+    const {x,y} = plot;
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(x(0),y(h),w*ppm,h*ppm);
+    ctx.stroke(plot.clip);
     const {terminals=[],outdoorFlowKgS:oa} = field.frame;
     if (lastBoundary!==field.frame) {
       write("outdoor",oa===undefined ? "" : "Outdoor air · "+format(oa)+" kg/s");
@@ -167,14 +187,21 @@ function playFields(makeMesh, format) {
         const {id,kind,patch,openingId,band,fraction,flowM3s,temperatureK} = port;
         const sense = flowM3s===0 ? "idle" : kind==="supply" ? "in" : "out";
         const caption = openingId ? [openingId,band,sense].filter(Boolean).join(" · ") : id+" · "+kind;
-        button.textContent = caption+" · "+patch+" · "+format(flowM3s*1000)+" L/s"+
+        const location = port.wallM ? "wall opening" : patch;
+        button.textContent = caption+" · "+location+" · "+format(flowM3s*1000)+" L/s"+
           (temperatureK===undefined || !flowM3s ? "" : " · "+format(temperatureK-273.15)+" °C")+
           (fraction===undefined ? "" : " · "+format(fraction*100)+"% open");
         button.onclick = () => {
           const d = "xyz".indexOf(patch[0]);
-          position = port.fromM.map((m,j) => (m+port.toM[j])/2);
-          position.splice(d,0,patch.endsWith("Max") ? centres[d].at(-1) : centres[d][0]);
-          plane.value = d===1 ? 0 : 1;
+          if (port.wallM) {
+            const [a,b] = port.wallM;
+            position = [(a[0]+b[0])/2,(a[1]+b[1])/2,(port.fromM[1]+port.toM[1])/2];
+            plane.value = 2;
+          } else {
+            position = port.fromM.map((m,j) => (m+port.toM[j])/2);
+            position.splice(d,0,patch.endsWith("Max") ? centres[d].at(-1) : centres[d][0]);
+            plane.value = d===1 ? 0 : 1;
+          }
           probe.value = "";
           cut();
         };
@@ -200,6 +227,11 @@ function playFields(makeMesh, format) {
     const i = mesh.index(position);
     const coordinates = mesh.absolute(position).map(format).join(", ");
     write("location","XYZ · "+coordinates+" m");
+    if (i<0) {
+      write("vector","");
+      write("reading","Outside the solved air volume");
+      return;
+    }
     write("vector","U · "+[0,1,2].map(d => format(field.velocity(i,d))).join(", ")+" m/s");
     write("reading",field.celsius(i).toFixed(2)+" °C · "+format(field.speed(i))+" m/s");
     const x = plot.x(position[u]), y = plot.y(position[v]);
@@ -233,7 +265,7 @@ function playFields(makeMesh, format) {
     const d = +plane.value;
     slice.max = centres[d].length-1;
     slice.value = mesh.cell(d,position[d]);
-    section = mesh.section(d,+slice.value);
+    section = mesh.section(d,+slice.value,data.footprintM ? position[d] : undefined);
     write("offset",axis(d)+" = "+format(section.sliceM+data.originM[d])+" m");
     geometry(); reseed(); draw();
   }
