@@ -73,6 +73,8 @@ export interface SpanNode {
   readonly supports: readonly [Target, Target];
   /** How each end is carried: on a seat, or hung in a hanger. */
   readonly vias: readonly [TransferVia, TransferVia];
+  /** Actual contact centroids can be off the span axis, and at different heights. */
+  readonly seats?: readonly [{ readonly at: Vec2; readonly z: number }, { readonly at: Vec2; readonly z: number }];
   /** Its own load by case, N: the stated area loads (`loadIds`) over its net tributary area. */
   readonly ownLoad: CaseForces;
   /** Where that load's centroid is, mm from `a` along the span (it can be past an end: an overhang). */
@@ -92,7 +94,7 @@ export interface SpanNode {
    * don't settle.
    */
   readonly continuous?: {
-    readonly between: readonly { readonly station: number; readonly target: Target; readonly via: TransferVia }[];
+    readonly between: readonly { readonly station: number; readonly target: Target; readonly via: TransferVia; readonly at?: Vec2; readonly z?: number }[];
     readonly pieces: readonly { readonly from: number; readonly to: number; readonly load: CaseForces }[];
   };
   /** How far the member itself runs past `a` and `b`, mm, where it cantilevers: what lands there acts there, not at the bearing. */
@@ -154,7 +156,7 @@ export type TransferNode = SpanNode | WallNode | PostNode | TrussNode;
 export interface AddedLoad { readonly id: string; readonly label: string; readonly at: Vec2; readonly z: number; readonly target: Target; readonly load: CaseForces; readonly concentrated: boolean }
 
 /** What carries a load leaving a wall or post at a point: one target, or a few sharing it (shares add to 1). */
-export type BelowResolver = (node: WallNode | PostNode, at: Vec2) => readonly { readonly target: Target; readonly share: number; readonly via: TransferVia }[];
+export type BelowResolver = (node: WallNode | PostNode, at: Vec2) => readonly { readonly at?: Vec2; readonly target: Target; readonly share: number; readonly via: TransferVia }[];
 
 /** A load put straight onto a wall, post or member where it stands, not worked out from a member's area: a truss supplier's reaction, or a wall's own weight. */
 export interface AppliedLoad {
@@ -173,6 +175,8 @@ export interface TransferGraph {
   readonly below: BelowResolver;
   /** A wall a load reaches that is not in `nodes`: made when first reached. */
   readonly wall?: (id: string) => WallNode | null;
+  /** Zero-own-load members first discovered beneath a wall or post. */
+  readonly member?: (id: string) => SpanNode | PostNode | undefined;
   readonly added?: readonly AddedLoad[];
 }
 
@@ -348,6 +352,7 @@ interface Packet {
   /** Concentrated where it lands: a girder's, header's or ridge beam's reaction, a post's load, or a jamb's. */
   readonly concentrated: boolean;
   readonly hops: number;
+  readonly route?: readonly string[];
   /** The walls it came down through, highest first: a load passed on by a wall, floor member or post keeps them. */
   readonly through: readonly WallPass[];
 }
@@ -515,7 +520,14 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
 
   // Highest first, so most nodes have all their loads when they are read (fewer, larger packets); the answer is the same either way.
   const queue = new LoadQueue(byId);
-  const push = (p: Packet) => queue.push(p);
+  // Cut a repeated node on this packet's route before a split cycle can multiply or decay away.
+  let route: readonly string[] = [];
+  const push = (p: Packet) => queue.push({ ...p, route });
+  function initSpan(n: SpanNode) {
+    spanIn.set(n.id, []);
+    spanR.set(n.id, { a: NO_FORCE, b: NO_FORCE });
+    if (n.continuous) betweenR.set(n.id, n.continuous.between.map(() => NO_FORCE));
+  }
 
   for (const a of graph.added ?? []) {
     if (!addedLabels.has(a.id)) addedLabels.set(a.id, a.label);
@@ -534,9 +546,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
     const length = Math.hypot(n.b.x - n.a.x, n.b.y - n.a.y);
     const total = n.ownLoad;
     applied = addForces(applied, total);
-    spanIn.set(n.id, []);
-    spanR.set(n.id, { a: NO_FORCE, b: NO_FORCE });
-    if (n.continuous) betweenR.set(n.id, n.continuous.between.map(() => NO_FORCE));
+    initSpan(n);
     if (isZero(total)) continue;
     if (n.continuous && n.continuous.pieces.length > 0) {
       const pieces = n.continuous.pieces.filter((x) => x.to - x.from > 1e-6);
@@ -560,8 +570,8 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
 
   function send(n: SpanNode, end: 0 | 1, load: CaseForces, hops: number, through: readonly WallPass[]) {
     const to = n.allToA && end === 1 ? n.supports[0] : n.supports[end];
-    const at = end === 0 ? n.a : n.b;
-    push({ to, from: n.id, at, z: n.baseZ, load, via: n.allToA ? "ridge_board" : n.vias[end], concentrated: !!n.concentrated, hops: hops + 1, through });
+    const at = n.seats?.[end].at ?? (end === 0 ? n.a : n.b);
+    push({ to, from: n.id, at, z: n.seats?.[end].z ?? n.baseZ, load, via: n.allToA ? "ridge_board" : n.vias[end], concentrated: !!n.concentrated, hops: hops + 1, through });
   }
 
   /** Put a load on a continuous member's supports by their shares of it. */
@@ -578,12 +588,15 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
       const had = betweenR.get(n.id) as CaseForces[];
       had[i - 1] = addForces(had[i - 1] as CaseForces, part);
       const t = mid.station / (Math.hypot(n.b.x - n.a.x, n.b.y - n.a.y) || 1);
-      push({ to: mid.target, from: n.id, at: lerp(n.a, n.b, t), z: n.baseZ, load: part, via: mid.via, concentrated: !!n.concentrated, hops: hops + 1, through });
+      push({ to: mid.target, from: n.id, at: mid.at ?? lerp(n.a, n.b, t), z: mid.z ?? n.baseZ, load: part, via: mid.via, concentrated: !!n.concentrated, hops: hops + 1, through });
     });
   }
 
   for (let p = queue.take(); p; p = queue.take()) {
-    if (p.hops > MAX_HOPS) {
+    const prior = p.route ?? [];
+    const loop = p.to.kind === "node" && prior.includes(p.to.id);
+    route = p.to.kind === "node" ? [...prior, p.to.id] : prior;
+    if (loop || p.hops > MAX_HOPS) {
       find(`cycle:${p.from}`, { code: "transfer-cycle", severity: "error", ids: [p.from], at: p.at, z: p.z, message: `The supports loop (${labelOf(p.from)} is carried, through others, by itself): its load reaches no foundation. Check what each member bears on.` });
       land({ ...p, to: { kind: "missing", why: "the supports loop" } });
     } else land(p);
@@ -632,8 +645,9 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
     }
     let n = byId.get(t.id);
     if (!n) {
-      const w = graph.wall?.(t.id);
-      if (w) byId.set(w.id, (n = w));
+      n = graph.member?.(t.id) ?? graph.wall?.(t.id) ?? undefined;
+      if (n) byId.set(n.id, n);
+      if (n?.kind === "span") initSpan(n);
     }
     if (!n || n.kind === "truss") {
       land({ ...p, to: { kind: "missing", why: n ? `it is truss ${n.label}, which carries only what its supplier designed it for` : `it names ${t.id}, which the transfer does not include` } });
@@ -661,6 +675,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
       share(n, shares[0] as readonly number[], p.load, p.hops, p.through);
       return;
     }
+    if (n.continuous) find(`cont:${n.id}`, { code: "continuous-not-solved", severity: "error", ids: [n.id], at: n.a, z: n.baseZ, message: `Check the supports of ${n.label}. Its point loads could only be carried as a simple span.` });
     const toB = scaleForces(p.load, station / length);
     const toA = scaleForces(p.load, 1 - station / length);
     r.a = addForces(r.a, toA);
@@ -764,7 +779,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
         propose(`post:${n.id}`, { kind: "post", in: below.id, at, z: n.baseZ, load: part, reason: `carry post ${n.label} down through the floor to a support` });
       }
       if (concentrated && sh.via === "through_floor") propose(`blocking:${n.id}:${Math.round(at.x)},${Math.round(at.y)}`, { kind: "blocking", in: n.id, at, z: n.baseZ, load: part, reason: `solid blocking or squash blocks through the floor under ${n.label}, so its concentrated load doesn't bear on the rim or sheathing alone` });
-      push({ to: target, from: n.id, at, z: n.baseZ, load: part, via: sh.via, concentrated, hops: p.hops + 1, through });
+      push({ to: target, from: n.id, at: sh.at ?? at, z: n.baseZ, load: part, via: sh.via, concentrated, hops: p.hops + 1, through });
     }
   }
 
@@ -806,7 +821,10 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
       posts.push({ id: n.id, label: n.label, load: postLoad.get(n.id) ?? NO_FORCE, from: [] });
     }
   }
-  const residual = addForces(applied, scaleForces(addForces(addForces(atFoundations, handedOff), missed), -1));
+  const residual = byCase(c => {
+    const delta = applied[c] - (atFoundations[c] + handedOff[c] + missed[c]);
+    return Math.abs(delta) < 1e-8 ? 0 : delta;
+  });
   const severity = (f: TransferFinding) => (f.severity === "error" ? 0 : 1);
   return {
     spans, walls, posts, trusses: graph.nodes.filter((n): n is TrussNode => n.kind === "truss"), foundations, handoffs, missing,

@@ -15,7 +15,7 @@ export class ModelAccessRefusal extends Error {
   constructor(readonly status: number, readonly words: string) { super(words); }
 }
 
-type ForkRequest = Extract<ModelAccessRequest, { action: "fork" | "allowFork" | "stopFork" | "forkStatus" }>;
+type ForkRequest = Extract<ModelAccessRequest, { action: "fork" | "allowFork" | "stopFork" | "forkStatus" | "requestFork" | "cancelForkRequest" | "approveForkRequest" | "declineForkRequest" }>;
 export type ForkAction = (user: UserRow, model: string, request: ForkRequest,
   apply: boolean, recheck: () => Promise<void>, previousPermission?: string | null) => Promise<Record<string, unknown>>;
 
@@ -56,6 +56,19 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       const access = await db.accessTo(user.id, id);
       if (access?.access !== "owner" || access.model.id !== id || access.model.is_template) throw unavailable;
       return access.model;
+    }
+
+    if (action === "forkRequests") {
+      if (!fork || modelId !== "new") throw new ModelAccessRefusal(400, 'Use model_id "new" for fork requests.');
+      const rows = await db.forks?.requests?.list(user.id);
+      if (!rows) throw new ModelAccessRefusal(503, "Fork requests are unavailable. Check Share.");
+      await recheck();
+      const requests = rows.filter(row => row.state === "pending" || row.recipientId === user.id)
+        .sort((a, b) => Number(b.state === "pending") - Number(a.state === "pending") || a.id.localeCompare(b.id));
+      return { action, requests: requests.slice(0, 100).map(row => ({
+        requestId: row.id, modelId: row.modelId, revision: row.revision, state: row.state,
+        direction: row.ownerId === user.id ? "incoming" : "outgoing",
+      })), moreRequests: requests.length > 100 };
     }
 
     if (action === "inbox" || action === "answerInvite") {
@@ -112,7 +125,8 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       return { action, modelId, name: model.name, ...invitation };
     }
 
-    if (action === "forkStatus" || action === "fork" || action === "allowFork" || action === "stopFork") {
+    if (action === "requestFork" || action === "cancelForkRequest" || action === "approveForkRequest" || action === "declineForkRequest" ||
+        action === "forkStatus" || action === "fork" || action === "allowFork" || action === "stopFork") {
       if (!fork || modelId === "new" || parseBranchModelId(modelId) || isLinkedAlias(modelId)) {
         throw new ModelAccessRefusal(403, "Choose a native Main model with fork support.");
       }
