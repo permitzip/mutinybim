@@ -6,7 +6,8 @@ first. Update a row in the same change that alters it.
 **Status** is Complete (built and tested within the limits named), Partial, or
 Not started. Every decision here is the implementing agent's and is
 **proposed** until the owner approves it. Independent engineering check: none
-recorded.
+recorded. [What each calculation was compared with](WOOD-VERIFICATION.md) is
+listed apart.
 
 ## Loads and members
 
