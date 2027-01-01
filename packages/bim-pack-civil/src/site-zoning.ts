@@ -365,7 +365,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   readonly measuredSlabsWithinParcel: boolean;
   /** A counted floor may be a roof deck or a pad, so the measured area can be larger than the building's. */
   readonly floorsInDoubt: boolean;
-  /** A counted floor on the ground level may be a roof deck, so the footprint can be too large as well. */
+  /** A floor or a pad counted on the ground level may be a roof deck, so the impervious area can be too large as well. */
   readonly footprintInDoubt: boolean;
   /** Every counted slab that may be a roof deck or a pad. Neither one breaks a setback or an easement. */
   readonly slabsInDoubt: ReadonlySet<string>;
@@ -430,6 +430,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   }
 
   let padSqFt = 0;
+  const countedPads = new Set<Slab>();
   for (const pad of pads) {
     if (inMassingStudy(model.elements, pad)) continue;
     if (!isOnGround(pad)) continue;
@@ -440,6 +441,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       continue;
     }
     padSqFt += areaSqFt;
+    countedPads.add(pad);
     // Pads are in the impervious cover, which reads whether the footprint is all on the parcel.
     if (parcel && footprintWithinParcel && !containsOutline(parcel, pad.outline)) footprintWithinParcel = false;
   }
@@ -553,15 +555,16 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
 
   const doubtful = inDoubt.filter(({ slab }) => counted.has(slab));
   // A damaged slab is at least four times its pad and would count itself, unless it belongs to a massing study.
+  const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
   const mayDropArea = doubtful.some(({ maybe, because }) => maybe === "roof" || because.some((el) => el.kind !== "slab" || inMassingStudy(model.elements, el)));
   return {
     floorsWithinParcel: floorsWithinParcel && !missingFloor,
     footprintWithinParcel: footprintWithinParcel && !missingFootprint,
     measuredSlabsWithinParcel: groundSlabSqFt > 0 && floorsWithinParcel && footprintWithinParcel,
     floorsInDoubt: mayDropArea,
-    footprintInDoubt: doubtful.some(({ slab, maybe }) => maybe === "roof" && isOnGround(slab)),
+    footprintInDoubt: mayBeRoof.length > 0,
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
-    doubtCauses: [...new Set(doubtful.flatMap(({ because }) => because))].map((el) => ({ id: el.id, name: (el.kind === "slab" ? "" : el.name) || el.id, kind: el.kind })),
+    doubtCauses: [...new Set([...doubtful, ...mayBeRoof].flatMap(({ because }) => because))].map((el) => ({ id: el.id, name: (el.kind === "slab" ? "" : el.name) || el.id, kind: el.kind })),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
@@ -1106,7 +1109,7 @@ export function evaluateSiteStatistics(
     setbacks: passSetbacks || encroachments.some((e) => !e.inDoubt),
     easements: passEasements || easements.some(hasSureConflict),
   };
-  const withheld = !scope.setbacks || !scope.easements || (building.floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && passOpenSpace));
+  const withheld = encroachments.some((e) => e.inDoubt) || easements.some((e) => e.conflictIdsInDoubt) || (building.floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && passOpenSpace));
   const doubtCauses = withheld ? building.doubtCauses.filter((o) => !unmeasured.has(o.id)) : [];
   const overallPass = unmeasured.size === 0 && allLimitsSet && Object.values(scope).every(Boolean)
     && passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
