@@ -232,6 +232,7 @@ viewsEquipmentBelowBottom = views:equipment_below_bottom
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
 viewsFlythroughReveal = views:flythrough-reveal
+viewsFlythroughScene = views:flythrough-scene
 viewsFlythroughTheme = views:flythrough-theme
 viewsFullInkElements = views:full_ink_elements
 viewsGridHeads = views:grid_heads
@@ -481,6 +482,7 @@ views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
 views:flythrough-reveal
+views:flythrough-scene
 views:flythrough-theme
 views:full_ink_elements
 views:grid_heads
@@ -731,6 +733,7 @@ views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
 views:flythrough-reveal
+views:flythrough-scene
 views:flythrough-theme
 views:full_ink_elements
 views:grid_heads

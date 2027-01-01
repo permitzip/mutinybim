@@ -35,6 +35,16 @@ export const VIEW_FLYTHROUGH_FEATURE = "views:flythrough";
 export const VIEW_FLYTHROUGH_THEME_FEATURE = "views:flythrough-theme";
 /** Peers that store and read per-shot reveal and state-comparison fields (`visualStyle`, `cropBox3d`, `finishReveal`, `stateBadge`). */
 export const VIEW_FLYTHROUGH_REVEAL_FEATURE = "views:flythrough-reveal";
+/** The ordinary camera track alone cannot identify a moving door or opt in to a spatial reveal. */
+export const VIEW_FLYTHROUGH_SCENE_FEATURE = "views:flythrough-scene";
+
+/** Never offer a path through a closed doorway to a player that cannot move its leaf. */
+export function lowerFlythroughSceneForOlderPeer(el: BimElement, readsCuts = true): BimElement {
+  if (el.kind !== "view" || !el.props?.flythrough?.sceneEffect) return el;
+  const { flythrough, ...props } = el.props;
+  const { sceneEffect, ...plain } = flythrough;
+  return { ...el, props: !readsCuts || sceneEffect?.kind === "arrival" ? props : { ...props, flythrough: plain } };
+}
 
 /** Explicit comparison role for state-comparison storyboard shots. */
 export const FLYTHROUGH_STATE_ROLES = ["before", "after", "reference"] as const;
@@ -348,6 +358,10 @@ export const flythroughSchema = z
     fps: z.number().int().min(10).max(60),
     /** Two or more shots with non-decreasing `timeSec` (path time; holds and title cards add to it). */
     shots: z.array(flythroughShotSchema).min(2).max(120),
+    sceneEffect: z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("arrival"), openingId: z.string().trim().min(1).max(200) }),
+      z.strictObject({ kind: z.literal("material_sweep") }),
+    ]).optional(),
     titleCards: z.array(flythroughTitleCardSchema).max(FLYTHROUGH_MAX_TITLE_CARDS).optional(),
     soundtrack: flythroughSoundtrackSchema.optional(),
     /** Optional presentation theme for title cards, captions, safe margins and reduced-motion transitions. Omit to preserve classic styling. */
@@ -355,6 +369,12 @@ export const flythroughSchema = z
   })
   .strict()
   .superRefine((f, ctx) => {
+    if (f.sceneEffect?.kind === "material_sweep" && f.shots.some(s => !s.cropBox3d || s.finishReveal === undefined)) {
+      ctx.addIssue({ code: "custom", path: ["shots"], message: "Set a crop box and finish reveal on every shot of a material sweep." });
+    }
+    if (f.sceneEffect?.kind === "arrival" && f.shots.some(s => s.cropBox3d || s.finishReveal !== undefined || s.visualStyle)) {
+      ctx.addIssue({ code: "custom", path: ["shots"], message: "An arrival needs one continuous, uncut view of its doorway." });
+    }
     for (const [i, shot] of f.shots.entries()) {
       const before = f.shots[i - 1];
       if (before && shot.timeSec < before.timeSec) {

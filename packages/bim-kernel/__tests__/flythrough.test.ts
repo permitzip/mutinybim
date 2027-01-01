@@ -15,6 +15,8 @@ import {
   VIEW_FLYTHROUGH_FEATURE,
   VIEW_FLYTHROUGH_REVEAL_FEATURE,
   VIEW_FLYTHROUGH_THEME_FEATURE,
+  VIEW_FLYTHROUGH_SCENE_FEATURE,
+  lowerFlythroughSceneForOlderPeer,
   VIEW_TEMPLATES_FEATURE,
   asElementId,
   asRevision,
@@ -374,6 +376,44 @@ describe("buildPresentationTemplateStoryboard", () => {
       },
     };
   }
+
+  test("scene motion is opt-in, survives a saved view, and does not send an unsafe path to an older peer", () => {
+    const model = syntheticHouse();
+    const base = [VIEW_FLYTHROUGH_FEATURE, VIEW_FLYTHROUGH_THEME_FEATURE, VIEW_FLYTHROUGH_REVEAL_FEATURE];
+    for (const template of ["arrival", "drawing_to_building"] as const) {
+      const generate = (animateScene?: boolean) => buildPresentationTemplateStoryboard(model, { template, animateScene }).flythrough;
+      expect(generate(false)).toEqual(generate());
+      expect(generate().sceneEffect).toBeUndefined();
+      const flythrough = generate(true);
+      const edit = { type: "create_view", viewId: "motion", name: "Motion", viewType: "three_d", props: { flythrough } };
+      expect(refusal(model, edit, base)).toMatch(/animated storyboard/);
+      const after = commit(model, edit, [...base, VIEW_FLYTHROUGH_SCENE_FEATURE]);
+      const view = after.elements[asElementId("motion")];
+      if (view?.kind !== "view") throw Error("Expected a saved storyboard");
+      expect(flythroughSchema.parse(JSON.parse(JSON.stringify(view.props?.flythrough)))).toEqual(flythrough);
+      const lowered = lowerFlythroughSceneForOlderPeer(view);
+      if (lowered.kind !== "view") throw Error("Expected a view");
+      const sampler = createFlythroughSampler(flythrough);
+      if (template === "arrival") {
+        expect(flythrough.sceneEffect).toEqual({ kind: "arrival", openingId: "d-entry" });
+        expect(sampler.sample(9.72).pose.eyeMm).toEqual({ x: 5000, y: 0, z: 1580 });
+        expect(lowered.props?.flythrough).toBeUndefined();
+      } else {
+        expect(flythrough.sceneEffect).toEqual({ kind: "material_sweep" });
+        expect(sampler.sample(5.45).finishReveal).toBeCloseTo(0.675);
+        expect(lowered.props?.flythrough?.shots).toEqual(flythrough.shots);
+      }
+      expect(lowered.props?.flythrough?.sceneEffect).toBeUndefined();
+      expect(view.props?.flythrough).toEqual(flythrough);
+    }
+  });
+
+  test("rejects missing door IDs, incomplete sweeps and incompatible cuts", () => {
+    for (const sceneEffect of [{ kind: "arrival", openingId: "" }, { kind: "material_sweep" }, { kind: "unknown" }])
+      expect(flythroughSchema.safeParse({ ...STORYBOARD, sceneEffect }).success).toBe(false);
+    expect(() => buildPresentationTemplateStoryboard(syntheticHouse(),
+      { template: "drawing_to_building", cutMode: "section", animateScene: true })).toThrow(/plan cut/);
+  });
 
   test("generates an editable Arrival storyboard from native bounds, door and room without mutating model elements", () => {
     const house = syntheticHouse();

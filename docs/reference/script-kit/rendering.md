@@ -1331,7 +1331,7 @@ export default defineScript({
 
 ## rendering.presentationTemplate
 
-Generates a reusable, editable presentation storyboard from the native model's actual bounding box, entrance, saved 3D views and rooms (`"arrival"`, `"plan_to_room"`, `"drawing_to_building"` with plan/section cut + 3D + finish reveal, or `"design_alternatives"` with matched viewpoints and explicit before/after state badges) with an optional `presentationTheme` (`editorial_light`, `editorial_dark`, `blueprint_minimal`, typography, palette, placement, safe margins, reduced-motion mode). Saves onto a 3D view by default without modifying any native building elements, or pass `save: false` to inspect and edit shots/captions before saving with `rendering.saveFlythrough`. Requires `reads: { all: true }`.
+Generates a reusable, editable presentation storyboard from the native model's actual bounding box, entrance, saved 3D views and rooms (`"arrival"`, `"plan_to_room"`, `"drawing_to_building"` with plan/section cut + 3D + finish reveal, or `"design_alternatives"` with matched viewpoints and explicit before/after state badges) with an optional `presentationTheme` (`editorial_light`, `editorial_dark`, `blueprint_minimal`, typography, palette, placement, safe margins, reduced-motion mode). Set `animateScene: true` for a door-aware Arrival or a plan cut with a spatial finish sweep. Saves onto a 3D view by default without modifying any native building elements, or pass `save: false` to inspect and edit shots/captions before saving with `rendering.saveFlythrough`. Requires `reads: { all: true }`.
 
 ```ts
 presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): PresentationTemplateInfo
@@ -1339,7 +1339,7 @@ presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): P
 
 Topics: rendering, presentation, presentation template, architectural presentation, storytelling, arrival, plan to room, plan_to_room, drawing to building, drawing_to_building, section cut reveal, material reveal, finish reveal, design alternatives, design_alternatives, before after, before and after, compare revisions, matched viewpoints, storyboard, flythrough, presentationTheme, editorial_light, editorial_dark, blueprint_minimal, title card, caption, safe margin, portrait, landscape, reduced motion
 
-Search phrases: presentation template, arrival template, plan to room template, drawing to building template, design alternatives template, before and after comparison storyboard, material finish reveal storyboard, model storytelling, generate storyboard from model, themed presentation storyboard
+Search phrases: presentation template, arrival, animate doors, arrival template, plan to room template, drawing to building template, design alternatives template, before and after comparison storyboard, material finish reveal storyboard, model storytelling, generate storyboard from model, themed presentation storyboard
 
 <details><summary>Example script</summary>
 
@@ -1355,6 +1355,7 @@ export default defineScript({
     const reveal = rendering.presentationTemplate(ctx, {
       template: "drawing_to_building",
       cutMode: "plan",
+      animateScene: true,
       title: "Showcase Campus",
       presentationTheme: { preset: "blueprint_minimal", safeMarginRatio: 0.06 },
     });

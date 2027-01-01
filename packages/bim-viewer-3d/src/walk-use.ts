@@ -622,7 +622,7 @@ export interface WalkTargetHost {
 const meshBoxes = new WeakMap<Float32Array, THREE.Box3>();
 
 /** A box round a solid, whichever way it is turned. A mesh may stand well away from the point it is placed by. */
-function roundBox({ center, size: [length, height, width], yaw, mesh }: Solid): THREE.Box3 {
+export function roundBox({ center, size: [length, height, width], yaw, mesh }: Solid): THREE.Box3 {
   const at = new THREE.Vector3(...center);
   if (mesh) {
     let own = meshBoxes.get(mesh.positions);

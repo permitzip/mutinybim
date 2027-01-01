@@ -70437,6 +70437,7 @@ Run it: `npm run example -- presentation-reveal-alternatives --showcase`, or pas
  *   1. "drawing_to_building": clean plan cut (hidden_line + horizontal
  *      cropBox3d) -> smooth 3D cut expansion (shaded_edges) -> real physical
  *      material finishes (realistic), styled with `blueprint_minimal`.
+ *      Enable animateScene for a moving material boundary and descent into the room.
  *   2. "design_alternatives": matched before/after viewpoints with explicit
  *      revision/branch state badges (`stateBadge`), styled with
  *      `editorial_light`.
@@ -70454,8 +70455,8 @@ const m = units.m;
 export default defineScript({
   kind: "layout",
   reads: { all: true },
-  parameters: {},
-  run(ctx) {
+  parameters: { animateScene: { type: "boolean", label: "Sweep finishes across the model and move inside", default: false } },
+  run(ctx, { animateScene }) {
     ctx.note({
       publicNote:
         "Saved Drawing-to-Building reveal and Design-Alternatives comparison storyboards without modifying existing native building elements.",
@@ -70492,6 +70493,7 @@ export default defineScript({
       id: "view-3d-template-drawing-to-building",
       template: "drawing_to_building",
       cutMode: "plan",
+      animateScene,
       name: "Presentation — Drawing to Building (Plan Cut Reveal)",
       title: hasExistingBuilding ? "Showcase Campus" : "Courtyard House",
       subtitle: "Plan cut to 3D geometry and material finishes",

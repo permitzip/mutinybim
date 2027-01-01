@@ -35144,6 +35144,8 @@ export interface PresentationTemplateTargetRoom {
   readonly id: string; readonly name: string; readonly levelName?: string; readonly floorMm: number; readonly areaM2: number;
 }
 export interface PresentationTemplateSpecInput {
+  /** Animate the entrance or a plan cut with a moving finish boundary. Off by default. */
+  readonly animateScene?: boolean;
   readonly template: PresentationTemplateId;
   readonly id?: string; readonly name?: string;
   readonly title?: string; readonly subtitle?: string;
@@ -35158,6 +35160,7 @@ export interface PresentationTemplateSpecInput {
   readonly save?: boolean;
 }
 export interface PresentationTemplateInfo {
+  readonly sceneEffect?: { readonly kind: "arrival"; readonly openingId: string } | { readonly kind: "material_sweep" };
   readonly id?: string; readonly saved: boolean; readonly template: PresentationTemplateId;
   readonly name: string; readonly fps: number; readonly durationSec: number;
   readonly presentationTheme?: FlythroughPresentationTheme;
@@ -35169,6 +35172,7 @@ export interface PresentationTemplateInfo {
   readonly soundtrack?: FlythroughSoundtrackInput;
 }
 export interface FlythroughSpecInput {
+  readonly sceneEffect?: { readonly kind: "arrival"; readonly openingId: string } | { readonly kind: "material_sweep" };
   readonly id?: string; readonly name: string; readonly fps?: number;
   readonly shots: readonly FlythroughShotInput[];
   readonly titleCards?: readonly FlythroughTitleCardInput[];
@@ -35177,6 +35181,7 @@ export interface FlythroughSpecInput {
   readonly atmosphere?: ViewAtmosphere;
 }
 export interface SavedFlythroughInfo {
+  readonly sceneEffect?: { readonly kind: "arrival"; readonly openingId: string } | { readonly kind: "material_sweep" };
   readonly id: string; readonly name: string; readonly fps: number; readonly durationSec: number;
   readonly atmosphere?: ViewAtmosphere;
   readonly presentationTheme?: FlythroughPresentationTheme;

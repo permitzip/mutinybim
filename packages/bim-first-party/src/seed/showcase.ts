@@ -70,6 +70,7 @@ import {
   type UnitSystem,
   type Vec2,
   type ViewElement,
+  buildPresentationTemplateStoryboard,
   flythroughSchema,
   viewCamera3d,
 } from "@permitzip/bim-kernel";
@@ -11694,6 +11695,9 @@ function addPresentationFlythrough(model: ModelState): ModelState {
   if (!first) throw new Error("showcase: the flythrough has no shots");
   const hero = model.elements["view-3d-hero"];
   if (hero?.kind !== "view") throw new Error("showcase: missing view-3d-hero");
+  // G-028 lists the two optional camera tracks alongside the unchanged campus tour.
+  const tracks = (["arrival", "drawing_to_building"] as const).map(template =>
+    buildPresentationTemplateStoryboard(model, { template, animateScene: true }).flythrough);
   const shotLines = SHOWCASE_FLYTHROUGH_SHOTS.map((shot, i) => ({ runs: [{ text: `${i + 1}. ${shot.label}${shot.holdSec ? ` (hold ${shot.holdSec} s)` : ""}: "${shot.caption}"` }] }));
   return runCmds(model, [
     {
@@ -11727,6 +11731,9 @@ function addPresentationFlythrough(model: ModelState): ModelState {
         { runs: [{ text: "• Open 3D, Render & Export, Flythrough: pick this flythrough to preview it or export WebM with its soundtrack, or PNG frames." }] },
         { runs: [{ text: "• A script saves the same thing with rendering.saveFlythrough and reads it back with rendering.flythroughs." }] },
         { runs: [{ text: "• The viewport shows the opening shot from the view's 3D box." }] },
+        { runs: [{ text: "OPTIONAL MOTION IN RENDER & EXPORT", bold: true }] },
+        ...tracks.map(track => ({ runs: [{ text: (track.sceneEffect?.kind === "material_sweep" ? "Drawing to Building" : "Arrival")
+          + " — " + track.shots.map(s => s.label).join(" → ") }] })),
       ],
     },
   ]);
