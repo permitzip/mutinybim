@@ -1590,6 +1590,7 @@ structural.rcBeamBlock :: rcBeamBlock(spec: RcBeamCheckSpec): RcBeamBlockResult
 structural.rcBeamCheck :: rcBeamCheck(ctx: ScriptContext, spec: RcBeamCheckSpec): RcBeamCheckResult
 structural.rcBeamTorsion :: rcBeamTorsion(ctx: ScriptContext, spec: RcBeamTorsionSpec): RcBeamTorsionCheckResult
 structural.rcBeamTorsionBlock :: rcBeamTorsionBlock(spec: RcBeamTorsionBlockSpec): RcBeamTorsionBlockResult
+structural.removeSteelFrameJob :: removeSteelFrameJob(ctx: ScriptContext, name: string): void
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
@@ -1600,6 +1601,7 @@ structural.saveFireBlocking :: saveFireBlocking(ctx: ScriptContext, id: string):
 structural.saveFloorFraming :: saveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveRoofFraming :: saveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveSteelFloor :: saveSteelFloor(ctx: ScriptContext, idOrFloor: string): { parts: string[]; replaced: number }
+structural.saveSteelFrameJob :: saveSteelFrameJob(ctx: ScriptContext, name: string, job: Omit<SteelFrameJob, "issue" | "previous" | "keepAs">): void
 structural.saveSteelRoof :: saveSteelRoof(ctx: ScriptContext, idOrRoof: string): { parts: string[]; replaced: number }
 structural.saveWallFraming :: saveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveWoodDesign :: saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string
@@ -1619,6 +1621,7 @@ structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): s
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelFrameIssues :: steelFrameIssues(ctx: ScriptContext, keepAs: string): readonly SteelFrameIssue[]
+structural.steelFrameJobs :: steelFrameJobs(ctx: ScriptContext): readonly SteelFrameKeptJob[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
 structural.steelJoist :: steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
 structural.steelMember :: steelMember(input: CfsMemberInput): SteelMemberResult
@@ -2044,9 +2047,11 @@ split_run (kernel)
 split_space (kernel)
 stretch_to_side (kernel)
 struct.create_column_head_contact (add-on)
+struct.delete_fabrication_job (add-on)
 struct.delete_pad_calc (add-on)
 struct.delete_wood_design (add-on)
 struct.save_fabrication_issue (add-on)
+struct.save_fabrication_job (add-on)
 struct.save_pad_calc (add-on)
 struct.save_wood_design (add-on)
 struct.set_w_beam_section (add-on)
