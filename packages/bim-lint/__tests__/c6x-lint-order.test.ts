@@ -24,7 +24,7 @@ const ADDED_STRUCTURE_1226 = ["struct.member_clash", "struct.bearing_length", "s
 /** Structural's base plate and anchor rod assembly checks: an error rule and a warning rule under their own ids, unranked, after the column head contact check. */
 const ADDED_ANCHOR_ASSEMBLY = ["struct.anchor_assembly_geometry", "struct.anchor_assembly_review"];
 // Wood framing: the Structural pack's wall, floor and roof framing checks, then its load path, connector, fire blocking, wall bracing, framing cut, steel wall and deck framing, masonry and foundation layout checks, after the anchor assembly ones.
-const ADDED_WALL_FRAMING = ["struct.wall_framing_inputs", "struct.wall_framing_review", "struct.wood_design_review", "struct.wood_member_catalog_review", "struct.floor_framing_inputs", "struct.floor_framing_review", "struct.floor_framing_clash", "struct.roof_framing_inputs", "struct.roof_framing_review", "struct.roof_framing_clash", "struct.gravity_transfer_path", "struct.gravity_transfer_review", "struct.gravity_transfer_coordination", "struct.lateral_load_path", "struct.lateral_review", "struct.lateral_coordination", "struct.wood_connector_check", "struct.wood_connector_review", "struct.fire_blocking_inputs", "struct.fire_blocking_review", "struct.fire_blocking_services", "struct.wall_bracing_inputs", "struct.wall_bracing_length", "struct.lumber_order_open", "struct.wood_panels_open", "struct.wood_purchase_open", "struct.wood_fabrication_open", "struct.wood_engineering_review", "struct.framing_cut_limits", "struct.framing_cut_review", "struct.cfs_wall_inputs", "struct.cfs_wall_review", "struct.cfs_wall_clash", "struct.cfs_deck_inputs", "struct.cfs_deck_review", "struct.cfs_deck_clash", "struct.masonry_wall_inputs", "struct.masonry_wall_review", "struct.foundation_moved", "struct.foundation_depth_short", "struct.foundation_depth_review", "struct.foundation_check_stale", "struct.roof_uplift_path", "struct.roof_uplift_review"];
+const ADDED_WALL_FRAMING = ["struct.wall_framing_inputs", "struct.wall_framing_review", "struct.wood_design_review", "struct.wood_member_catalog_review", "struct.floor_framing_inputs", "struct.floor_framing_review", "struct.floor_framing_clash", "struct.roof_framing_inputs", "struct.roof_framing_review", "struct.roof_framing_clash", "struct.gravity_transfer_path", "struct.gravity_transfer_review", "struct.gravity_transfer_coordination", "struct.lateral_load_path", "struct.lateral_review", "struct.lateral_coordination", "struct.wood_connector_check", "struct.wood_connector_review", "struct.fire_blocking_inputs", "struct.fire_blocking_review", "struct.fire_blocking_services", "struct.wall_bracing_inputs", "struct.wall_bracing_length", "struct.lumber_order_open", "struct.wood_panels_open", "struct.wood_purchase_open", "struct.wood_fabrication_open", "struct.wood_engineering_review", "struct.framing_cut_limits", "struct.framing_cut_review", "struct.cfs_wall_inputs", "struct.cfs_wall_review", "struct.cfs_wall_clash", "struct.cfs_wall_path_loads", "struct.cfs_deck_inputs", "struct.cfs_deck_review", "struct.cfs_deck_clash", "struct.masonry_wall_inputs", "struct.masonry_wall_review", "struct.foundation_moved", "struct.foundation_depth_short", "struct.foundation_depth_review", "struct.foundation_check_stale", "struct.roof_uplift_path", "struct.roof_uplift_review"];
 
 /** Plumbing WS-2 (#206) clear-water, backflow taxonomy and code lint rules (IPC 604.8 / 607.3 / 608 / 803.2 / 903.5 / 1003.3, IFGC 402.4 / 408.4 / 501.2). */
 const ADDED_PLUMBING_WS2 = [
@@ -209,12 +209,18 @@ const WATER_DROP: Row = [
   "water-straight-drop", "info", "systems", 1, undefined,
   "An open domestic water drop turns under its own main",
 ];
+/** #4886: a part whose symbol or connector formula has no answer, before the part that draws nothing. */
+const PART_FORMULA: Row = [
+  "part-formula-fails", "error", "systems", 1, undefined,
+  "A part whose plan symbol or connector has a formula that can't be worked out, so plans draw its body instead of the symbol",
+];
 const SAVED_OPERATION: Row = [
   "saved-operation-blocked", "warning", "clearance", 1, undefined,
   "A saved operation is blocked or could not be checked",
 ];
 const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
   if (row[0] === "dedicated-space-intrusion") return [row, SAVED_OPERATION];
+  if (row[0] === "part-draws-nothing") return [PART_FORMULA, row];
   if (row[0] === "stale-print-before-issue") return [WATER_DROP, row];
   if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR, NOTE_ABOUT_MISSING];
   if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];

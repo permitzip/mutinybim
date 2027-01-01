@@ -1,5 +1,6 @@
 import { isLiveElement } from "../store";
 import { withoutOpenEndMark } from "../connections/open-end-keys";
+import { connectorFormulaFailures } from "../part-connector-failures";
 import { livePartType, partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
 import { mountPoint } from "../part-mount";
 import type { BimElement, ElementId, PartInstance, PartTypeElement } from "../types";
@@ -138,17 +139,23 @@ export function partConnector(part: PartInstance, type: PartTypeElement, connect
   if (!isLiveElement(type) || typeof connectorId !== "string" || !connectorId) return null;
   const c = resolveConnectors(type.definition, part.values, connectorId)[0];
   if (!c) return null;
+  // Whoever needs the value that has no answer can then say whose it is.
+  for (const failed of connectorFormulaFailures(c)) failed.part = { id: part.id, name: part.mark || type.definition.typeName };
   return worldConnector(part, c);
+}
+
+/** A direction of the type as the part stands. */
+export function worldDirection(part: PartInstance, direction: ResolvedConnector["direction"]): RunPoint {
+  const a = (part.rotationDeg * Math.PI) / 180;
+  const [dx, dy, dz] = mountPoint(part.mount, direction);
+  return dir3(p3(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a), dz));
 }
 
 /** `c` as the type draws it (resolveConnectors); the part's mount is applied here. */
 export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldConnector {
   const position = mountPoint(part.mount, c.position);
   const plan = partToWorld(part, { x: position[0], y: position[1] });
-  const a = (part.rotationDeg * Math.PI) / 180;
-  const [dx, dy, dz] = mountPoint(part.mount, c.direction);
-  const d = dir3(p3(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a), dz));
-  return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: d };
+  return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: worldDirection(part, c.direction) };
 }
 
 /** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
@@ -364,13 +371,16 @@ export function hostedPoints(
     outward = dir3(scale3(left, side));
   }
   const at = t === 0 || vertical ? onAxis : round3(add3(onAxis, p3(0, 0, -side * t)));
-  const half =
-    vertical && riserWidthAxis && (host.size.shape === "rect" || host.size.shape === "oval")
-      ? Math.abs(dot3(outward, unit3(riserWidthAxis))) > 0.5
-        ? host.size.width / 2
-        : host.size.height / 2
-      : hostHalfWidth(host.size);
+  const half = vertical ? riserHalfWidth(host.size, outward, riserWidthAxis) : hostHalfWidth(host.size);
   return { onAxis: at, branch: round3(add3(at, scale3(outward, half))), outward };
+}
+
+/** Distance from a riser's axis to the face that a square branch leaves. */
+export function riserHalfWidth(size: RunSize, outward: RunPoint, widthAxis?: RunPoint): number {
+  if (widthAxis && (size.shape === "rect" || size.shape === "oval")) {
+    return Math.abs(dot3(outward, unit3(widthAxis))) > 0.5 ? size.width / 2 : size.height / 2;
+  }
+  return hostHalfWidth(size);
 }
 
 /** Half the drawn height of a level run (its top or bottom face from the centreline); a single-line run's is 0. */

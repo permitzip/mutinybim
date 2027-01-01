@@ -20,6 +20,9 @@ import { Button } from '../../ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Spinner } from '../../ui/spinner'
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '../../ui/table'
+import { useLinkedEstimate } from '../cost/LinkedEstimate'
+import { PrivateBreakdown } from '../cost/PrivateBreakdown'
+import type { PrivatePriceBook } from '@permitzip/bim-editor-contracts/bim/cost-source/private-book'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { priceBooksApiFrom } from '../../contracts/bim/cost-source/client'
 import { comparePriceBooks, priceBookCostSource, priceWithBook } from '../../contracts/bim/cost-source/cost-source'
@@ -36,6 +39,7 @@ type Books =
   | { readonly kind: 'ready'; readonly books: readonly PriceBookSummary[]; readonly hasCompany: boolean }
 
 type Picked =
+  | { readonly kind: 'linked' }
   | { readonly kind: 'none' }
   | { readonly kind: 'loading'; readonly id: string }
   | { readonly kind: 'error'; readonly id: string; readonly message: string }
@@ -47,6 +51,9 @@ type CompareState =
   | { readonly kind: 'error'; readonly message: string }
   | { readonly kind: 'ready'; readonly readables: readonly ReadablePriceBook[] }
 
+const LINKED = '__linked__'
+// A host book's identifier can also be '__linked__' or '__not_priced__'.
+const HOST_BOOK = 'book:'
 const NOT_PRICED = '__not_priced__'
 const ALL_PHASES = '__all_phases__'
 const phaseOption = (id: string) => `phase:${id}`
@@ -61,26 +68,41 @@ function bookLabel(b: PriceBookSummary): string {
   return `${b.name} (${b.mine ? 'your company' : (b.owner.name ?? 'another company')})`
 }
 
+interface PriceWithProps {
+  readonly projectId: string
+  readonly model: ModelState | null
+  readonly onShowInModel?: (ids: readonly string[]) => void
+}
+
 /**
  * Takeoff › Price with: multiply this model's quantities by any readable price book
  * (schematic UniFormat II, Engineer's Estimate CSI 2018, or GC Contractor Bids)
  * purely in the browser. Supports Material/Labor/Equipment/OH&P breakdown, side-by-side
  * Contractor Bid Leveling (flagging scope exclusions), and Pricing Integrity Audits.
  */
-export function PriceWith({
+export function PriceWith(props: PriceWithProps) {
+  const linked = useLinkedEstimate()
+  // Drop the previous reader's books, pending reads, comparisons and pinned rates together.
+  return <ScopedPriceWith key={JSON.stringify([props.projectId, linked?.scope])} {...props} linked={linked} />
+}
+
+function ScopedPriceWith({
   projectId,
   model,
   onShowInModel,
-}: {
-  readonly projectId: string
-  readonly model: ModelState | null
-  readonly onShowInModel?: (ids: readonly string[]) => void
-}) {
+  linked,
+}: PriceWithProps & { readonly linked: ReturnType<typeof useLinkedEstimate> }) {
   const costSource = useEditorHost().data.costSource
   const priceBooksApi = useMemo(() => priceBooksApiFrom(costSource), [costSource])
   const [books, setBooks] = useState<Books>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
-  const [picked, setPicked] = useState<Picked>({ kind: 'none' })
+  const [picked, setPicked] = useState<Picked>({ kind: 'linked' })
+  const following = picked.kind === 'linked'
+  // A schedule may still be showing a previous copy. Gate the name and rows on the same snapshot.
+  const linkedBook = model && linked?.model === model ? linked.book : null
+  const privateBook = following ? linkedBook : null
+  const result = privateBook ? linked?.result : null
+  const waiting = following && (linked?.waiting || (linked?.book && !result))
   const [compare, setCompare] = useState<CompareState>({ kind: 'closed' })
   const [baseline, setBaseline] = useState<PricingBaseline | null>(null)
   const [pickedPhase, setPickedPhase] = useState(ALL_PHASES)
@@ -110,8 +132,14 @@ export function PriceWith({
   }, [priceBooksApi, projectId, attempt])
 
   const pick = useCallback(
-    (id: string) => {
-      if (id === NOT_PRICED) return setPicked({ kind: 'none' })
+    (choice: string) => {
+      if (choice === LINKED) {
+        setBaseline(null)
+        return setPicked({ kind: 'linked' })
+      }
+      if (choice === NOT_PRICED) return setPicked({ kind: 'none' })
+      if (!choice.startsWith(HOST_BOOK)) return
+      const id = choice.slice(HOST_BOOK.length)
       setPicked({ kind: 'loading', id })
       priceBooksApi
         .read(id, projectId)
@@ -178,13 +206,18 @@ export function PriceWith({
     setBaseline(capturePricingBaseline(model, priced.value))
   }, [model, priced])
 
-  const pickedId = picked.kind === 'none' ? NOT_PRICED : picked.kind === 'ready' ? picked.readable.book.id : picked.id
+  // Company pricing is independent. A delayed company list must not lock users into private pricing.
+  const companyBooks = books.kind === 'ready' ? books.books : []
+  const pickedId = picked.kind === 'linked' ? (privateBook ? LINKED : NOT_PRICED)
+    : picked.kind === 'none' ? NOT_PRICED : HOST_BOOK + (picked.kind === 'ready' ? picked.readable.book.id : picked.id)
 
   return (
     <section className="mb-3 flex flex-col gap-2 rounded-md border p-3" aria-label="Price with" data-testid="price-with">
       <div className="flex flex-wrap items-center gap-2">
         <Calculator className="size-4 text-muted-foreground" aria-hidden />
         <span className="text-sm font-medium">Price with</span>
+        {waiting && <span className="text-sm text-muted-foreground" role="status">Loading estimate…</span>}
+        {following && linked?.unavailable && <span role="alert">Linked estimate unavailable. Check your access.</span>}
         {books.kind === 'loading' && (
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner /> Loading the price books you can use here…
@@ -198,7 +231,7 @@ export function PriceWith({
             </Button>
           </>
         )}
-        {books.kind === 'ready' && books.books.length === 0 && (
+        {books.kind === 'ready' && books.books.length === 0 && !linkedBook && !waiting && !linked?.unavailable && (
           <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="price-with-empty">
             {books.hasCompany ? 'Your company has no price books yet, and none are shared with it on this project.' : "You aren't part of a company with price books yet."}
             <Button asChild size="sm" variant="link" className="h-auto p-0">
@@ -206,7 +239,7 @@ export function PriceWith({
             </Button>
           </span>
         )}
-        {books.kind === 'ready' && books.books.length > 0 && (
+        {(companyBooks.length > 0 || linkedBook) && (
           <>
             <Select value={pickedId} onValueChange={pick}>
               <SelectTrigger className="w-80" aria-label="Price book" data-testid="price-with-select">
@@ -214,16 +247,17 @@ export function PriceWith({
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
+                  {linkedBook && <SelectItem value={LINKED}>Private · {linkedBook.name}</SelectItem>}
                   <SelectItem value={NOT_PRICED}>Not priced (quantities only)</SelectItem>
-                  {books.books.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
+                  {companyBooks.map((b) => (
+                    <SelectItem key={b.id} value={HOST_BOOK + b.id}>
                       {bookLabel(b)}
                     </SelectItem>
                   ))}
                 </SelectGroup>
               </SelectContent>
             </Select>
-            {phases.length >= 2 && (
+            {!privateBook && phases.length >= 2 && (
               <Select value={phaseId === undefined ? ALL_PHASES : pickedPhase} onValueChange={pickPhase}>
                 <SelectTrigger className="w-56" aria-label="Phase to price" data-testid="price-with-phase">
                   <SelectValue />
@@ -240,7 +274,7 @@ export function PriceWith({
                 </SelectContent>
               </Select>
             )}
-            {books.books.length >= 2 && (
+            {companyBooks.length >= 2 && (
               <Button size="sm" variant={compare.kind !== 'closed' ? 'secondary' : 'outline'} onClick={toggleCompare} data-testid="price-with-compare-bids">
                 <GitCompare className="mr-1.5 size-3.5" aria-hidden />
                 {compare.kind !== 'closed' ? 'Hide bid leveling' : 'Compare bids'}
@@ -257,6 +291,24 @@ export function PriceWith({
         {(picked.kind === 'loading' || compare.kind === 'loading') && <Spinner aria-label="Loading price books" />}
       </div>
       <p className="text-xs text-muted-foreground">Prices are worked out here in your browser from each party&apos;s book. They are never saved to the model or shared without permission.</p>
+
+      {typeof result === 'string' && <p role="alert">{result}</p>}
+      {result && typeof result !== 'string' && privateBook && model && (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">Private linked estimate · {privateBook.name}</h3>
+            <strong className="text-xl tabular-nums">
+              {result.priced.coverage.status === 'unpriced' ? 'No price' : formatMoney(result.priced.total)}
+            </strong>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Model revision {model.revision} · {privateBook.phaseId ? 'Phase ' + privateBook.phaseId : 'All work after Existing'} · Updates automatically
+            {result.estimate.summary.missing > 0 && <> · {result.estimate.summary.missing} unpriced groups excluded</>}
+          </p>
+          <PrivateBreakdown estimate={result.estimate} />
+          <PricedTable model={model} readable={privateBook} priced={result.priced} />
+        </>
+      )}
 
       {integrityAudit && (
         <PricingIntegrityBanner
@@ -279,7 +331,7 @@ export function PriceWith({
           <AlertTitle>That book didn&apos;t load</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
             {picked.message}
-            <Button size="sm" variant="outline" onClick={() => pick(picked.id)}>
+            <Button size="sm" variant="outline" onClick={() => pick(pickedId)}>
               Retry
             </Button>
           </AlertDescription>
@@ -539,10 +591,12 @@ export function TemporaryWorkNotice({ temporary }: { readonly temporary: PricedT
   )
 }
 
-export function PricedTable({ model, readable, priced }: { readonly model: ModelState; readonly readable: ReadablePriceBook; readonly priced: PricedTakeoff }) {
-  const { book } = readable
-  const owner = book.owner.name ?? 'another company'
-  const whose = `${book.name}, ${owner}'s ${PRICE_BOOK_BASIS_LABELS[book.basis].toLowerCase()} as of ${book.effectiveDate}`
+export function PricedTable({ model, readable, priced }: { readonly model: ModelState; readonly readable: ReadablePriceBook | PrivatePriceBook; readonly priced: PricedTakeoff }) {
+  const book = 'book' in readable ? readable.book : readable
+  const owner = 'owner' in book ? (book.owner.name ?? 'another company') + "'s" : 'your private'
+  const whose = 'basis' in book
+    ? `${book.name}, ${owner} ${PRICE_BOOK_BASIS_LABELS[book.basis].toLowerCase()} as of ${book.effectiveDate}`
+    : `${book.name}, your private estimate as of ${book.effectiveDate}`
   const fmt = (minor: number) => formatMoney(money(minor, book.currency))
   const hasBreakdown = priced.breakdownTotals !== undefined
 
@@ -557,7 +611,7 @@ export function PricedTable({ model, readable, priced }: { readonly model: Model
       <AssumedQuantitiesNotice items={priced.assumed} />
       <TemporaryWorkNotice temporary={priced.temporary} />
       {priced.breakdownTotals && (
-        <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-2 text-xs sm:grid-cols-6" data-testid="price-with-breakdown-summary">
+        <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-2 text-xs sm:grid-cols-4 xl:grid-cols-7" data-testid="price-with-breakdown-summary">
           <div>
             <div className="text-muted-foreground">Material</div>
             <div className="font-semibold tabular-nums">{fmt(priced.breakdownTotals.material.minor)}</div>
@@ -573,6 +627,10 @@ export function PricedTable({ model, readable, priced }: { readonly model: Model
           <div>
             <div className="text-muted-foreground">Equipment</div>
             <div className="font-semibold tabular-nums">{fmt(priced.breakdownTotals.equipment.minor)}</div>
+          </div>
+          <div>
+            <div className="text-muted-foreground">Subcontract</div>
+            <div className="font-semibold tabular-nums">{fmt(priced.breakdownTotals.subcontract.minor)}</div>
           </div>
           <div>
             <div className="text-muted-foreground">Indirects (GCs)</div>
@@ -675,8 +733,8 @@ export function PricedTable({ model, readable, priced }: { readonly model: Model
           <TableRow>
             <TableCell colSpan={hasBreakdown ? 6 : 4}>
               {priced.coverage.status === 'unpriced'
-                ? `Nothing priced (${owner}'s prices — no rates matched these elements)`
-                : `Total of priced lines (${owner}'s prices${priced.noRate.length + priced.unpriced.length > 0 ? '; lines with no price are not included' : ''})`}
+                ? `Nothing priced (${owner} prices — no rates matched these elements)`
+                : `Total of priced lines (${owner} prices${priced.noRate.length + priced.unpriced.length > 0 ? '; lines with no price are not included' : ''})`}
             </TableCell>
             <TableCell className="text-right font-semibold tabular-nums" data-testid="price-with-total">
               {priced.coverage.status === 'unpriced' ? 'No price' : fmt(priced.total.minor)}

@@ -1,4 +1,5 @@
-import { isBuildingSurfaceSlab } from "./placement/building-floor";
+import { hasSurfaceArea } from "./placement/area-pieces";
+import { isBuildingSlab, isBuildingSurfaceSlab } from "./placement/building-floor";
 import { isReadonlyArray } from "./is-readonly-array";
 import { relativeLuminance } from "./materials/luminance";
 import { isOpenToStructure } from "./ceilings/read";
@@ -6,7 +7,7 @@ import type { Ceiling } from "./ceilings/types";
 import { elementTypeOf } from "./elements/types";
 import { readSuffixedValue } from "./elements/suffix-value";
 import { findLevelByName } from "./levels";
-import { glazingMaterialOf, materialIn, parseHexColor, resolveElementMaterial, type MaterialDef } from "./materials";
+import { glazingMaterialOf, isProjectAssetRecord, materialIn, parseHexColor, resolveElementMaterial, type MaterialDef } from "./materials";
 import { registerRevisionCarry } from "./revision-carry";
 import { elementsOfKind } from "./store";
 import { openingSillMm, PLAIN_OPENING_TYPES } from "./hosting/rows";
@@ -601,7 +602,7 @@ export function fitSurfacePlane(
   outline: readonly Vec2[],
   faceAt: (p: Vec2) => FacePair | null,
 ): { readonly plane?: SpatialSlabPlane; readonly zBottom: number; readonly zTop: number } | null {
-  if (outline.length < 3) return null;
+  if (!hasSurfaceArea(outline)) return null;
   const faces: { readonly p: Vec2; readonly f: FacePair }[] = [];
   let zBottom = Infinity;
   let zTop = -Infinity;
@@ -767,18 +768,7 @@ const SPATIAL_OCCLUSION_CACHE = new WeakMap<Elements, SpatialOcclusionIndex>();
 
 export function affectsSpatialOcclusion(el: BimElement | undefined): boolean {
   if (!el) return false;
-  const k = el.kind as string;
-  return (
-    k === "wall" ||
-    k === "opening" ||
-    k === "column" ||
-    k === "slab" ||
-    k === "ceiling" ||
-    k === "level" ||
-    k === "element_type" ||
-    k === "part_type" ||
-    k.endsWith(".roof")
-  );
+  return affectsSpatialSurfaces(el) || el.kind === "opening" || el.kind === "column" || el.kind.endsWith(".roof");
 }
 
 registerRevisionCarry("spatial.occlusion", (from, to, changedIds) => {
@@ -941,8 +931,12 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
   }
 
   for (const slab of elementsOfKind(elements, "slab") as Iterable<Slab>) {
-    if (!isBuildingSurfaceSlab(slab)) continue;
+    if (!isBuildingSlab(slab)) continue;
     const slabIsRoof = isRoofSlab(elements, slab);
+    if (!hasSurfaceArea(slab.outline)) {
+      if (slabIsRoof) unreadRoofs.push(slab.id);
+      continue;
+    }
     const slabRow = surfaceFaceRow("slab");
     const fitted =
       slabRow && slab.placement?.kind === "area" && slab.placement.slope
@@ -982,7 +976,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
     });
   }
   for (const ceil of elementsOfKind(elements, "ceiling") as Iterable<Ceiling>) {
-    if (ceil.outline.length < 3 || isOpenToStructure(ceil)) continue;
+    if (isOpenToStructure(ceil) || !hasSurfaceArea(ceil.outline)) continue;
     const baseZ = levels.get(ceil.levelId) ?? 0;
     const zBottom = baseZ + ceil.heightMm;
     const zTop = zBottom + 40;
@@ -1021,7 +1015,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
 
     if (isRegisteredRoof && faceRow) {
       const footprint = faceRow.footprint(el, elements);
-      if (!footprint || footprint.length < 3) {
+      if (!footprint || !hasSurfaceArea(footprint)) {
         unreadRoofs.push(el.id);
         continue;
       }
@@ -1088,7 +1082,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
       baseOffsetMm?: number;
       slope?: { directionDeg: number; rise: number };
     };
-    if (!isReadonlyArray(raw.outline) || raw.outline.length < 3) {
+    if (!isReadonlyArray(raw.outline) || !hasSurfaceArea(raw.outline)) {
       unreadRoofs.push(el.id);
       continue;
     }
@@ -1574,14 +1568,16 @@ const SPATIAL_SURFACE_CACHE = new WeakMap<Elements, SpatialSurfaceIndex>();
 
 function affectsSpatialSurfaces(el: BimElement | undefined): boolean {
   if (!el) return false;
-  const k = el.kind as string;
+  const k = el.kind;
+  // Both indexes resolve the optical properties of materials referenced by id.
   return (
     k === "wall" ||
     k === "slab" ||
     k === "ceiling" ||
     k === "level" ||
     k === "element_type" ||
-    k === "part_type"
+    k === "part_type" ||
+    isProjectAssetRecord(el)
   );
 }
 
@@ -1628,7 +1624,7 @@ function buildSpatialSurfaceIndex(model: Pick<ModelState, "elements">): SpatialS
 
   const ceilings: IndexedSurfaceCeiling[] = [];
   for (const clg of elementsOfKind(elements, "ceiling") as Iterable<Ceiling>) {
-    if (clg.outline.length < 3) continue;
+    if (!hasSurfaceArea(clg.outline)) continue;
     const z = resolveElementBaseZ(clg, levels, sortedLevels);
     let minX = Infinity;
     let maxX = -Infinity;

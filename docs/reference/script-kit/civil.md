@@ -23,7 +23,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.gradingDiagnostics`](#civilgradingdiagnostics): Reads authored feature lines, live grading spot/slope annotations (`spot_count`, `spot_labels`, `elevation_datum`), and drainage/ADA compliance findings (`civil.grading_diagnostics`).
 - [`civil.timeOfConcentration`](#civiltimeofconcentration): Computes catchment Time of Concentration using Kirpich or multi-segment TR-55 (sheet, shallow concentrated, open channel) with optional IDF rainfall intensity and composite C (`civil.time_of_concentration`).
 - [`civil.stormHydraulics`](#civilstormhydraulics): Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results from the model's storm network (`civil.storm_hydraulics`).
-- [`civil.hec22Hgl`](#civilhec22hgl): Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`).
+- [`civil.hec22Hgl`](#civilhec22hgl): Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`).
 - [`civil.inletCapacity`](#civilinletcapacity): Evaluates FHWA HEC-22 on-grade and sag grate, curb-opening, or combination inlet capture, bypass, gutter spread, and ponding depth (`civil.inlet_capacity`).
 - [`civil.designStorm`](#civildesignstorm): Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`).
 - [`civil.detentionRouting`](#civildetentionrouting): Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).
@@ -62,6 +62,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.scaleFigure`](#civilscalefigure): Places a scale figure: standing adult 1750 mm tall, or seated with hips on an 18 in. seat (on a bench or chair).
 - [`civil.siteLight`](#civilsitelight): Places a dusk light with an emissive lens: in-grade uplight 2700K or 3000K, string lights (span, hangHeight, sag), or surface-mount pool light on a pool wall (onWall, height).
 - [`civil.siteZone`](#civilsitezone): Creates a civil parcel, setback, easement, parking bay, pavement, open-space, E&SC, or landscape zone.
+- [`civil.redrawSiteZone`](#civilredrawsitezone): Change a drawn parcel, parking bay or setback outline without deleting it.
 - [`civil.siteStatistics`](#civilsitestatistics): Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`).
 - [`civil.escTakeoff`](#civilesctakeoff): Phased E&SC BMP takeoffs (SF, SSF, CE, IP, LOD, seeding), soils & inlet checks (`civil.esc_quantities`).
 - [`civil.landscapeCompliance`](#civillandscapecompliance): Live Plant Schedule & interior/peripheral parking lot landscaping compliance (`civil.landscape_compliance`).
@@ -74,6 +75,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.roadReport`](#civilroadreport): A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave.
 - [`civil.roadPoints`](#civilroadpoints): Where to put a sign, a light or a tree beside a road, or the end of a sight triangle.
 - [`civil.pool`](#civilpool): Lay out a pool: a rectangle or a freeform outline with rounded corners, water depths along a line (level, sloped and deep stretches), steps, benches and ledges standing off its straight sides, an interior finish, a coping and a deck.
+- [`civil.soilBoring`](#civilsoilboring): Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on).
+- [`civil.reviseSoilBoring`](#civilrevisesoilboring): Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on).
+- [`civil.readDiggs`](#civilreaddiggs): Read the boreholes in the text of a DIGGS file (requires the @permitzip/bim-pack-geotech opt-in add-on).
 - [`civil.poolReport`](#civilpoolreport): A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave.
 - [`civil.roadGround`](#civilroadground): A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all.
 - [`civil.gradeRoad`](#civilgraderoad): Make a proposed grading surface from a road: the underside of its layers, or its finished top, with side slopes out to the ground you name.
@@ -655,7 +659,7 @@ export default defineScript({
 
 ## civil.hec22Hgl
 
-Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`).
+Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across storm pipe segments (`civil.hec22_hgl`). List pipes toward the outfall with nonblank structure IDs. Each `to` must match the next `from` exactly after trimming whitespace. A path to an outfall cannot revisit a structure.
 
 ```ts
 hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult
@@ -2086,6 +2090,35 @@ export default defineScript({
 
 </details>
 
+## civil.redrawSiteZone
+
+Change a drawn parcel, parking bay or setback outline without deleting it. The same ID, level, heights and parameters remain. A zone made of spaces or derived from equipment cannot be redrawn.
+
+```ts
+redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string
+```
+
+Topics: civil, redraw existing site zone outline, edit parking bay, reshape parcel, setback, change boundary
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    const point = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const outline = (depth: number) => [point(0, 0), point(90, 0), point(90, depth), point(0, depth)];
+    const bay = civil.siteZone(ctx, { level: "L1", name: "North row", purpose: "civil.parking_bay", outline: outline(17) });
+    civil.redrawSiteZone(ctx, bay, outline(18));
+  },
+});
+```
+
+</details>
+
 ## civil.siteStatistics
 
 Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`). Use `parcelId` to select the parcel for its boundary and limits. Omit it for the first parcel. A missing ID gives CHECK. Building and parking totals still cover the model. An option wins over the parcel's own limit. A limit nobody set falls back to a built-in value, which isn't the site's zoning: a warning names it, `status` stays CHECK, and `detail.limits` gives each limit's source (`option`, `parcel` or `built_in`). With no parcel, or one with no area, FAR and the percentages can't be measured, so `status` stays CHECK whatever the limits. See the zoning-limit-sources example.
@@ -2733,6 +2766,121 @@ export default defineScript({
     documents.place(ctx, sheet, section, { x: mm(97), y: mm(150) });
     // Live: changing the pool redraws the table.
     documents.placeCalcBlock(ctx, sheet, "civil.pool_quantities", { x: mm(182), y: mm(20) }, { subjectId: pool, title: "GARDEN POOL QUANTITIES" });
+  },
+});
+```
+
+</details>
+
+## civil.soilBoring
+
+Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on). Give layers, samples and every water reading by depth in the log's own unit, and the collar elevation with its datum. A stretch nobody logged stays a gap, and nothing is drawn between holes. Sections draw it at its real place with its offset from the cut. Read geotech.borings for contacts, elevations and cover under the proposed ground.
+
+```ts
+soilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string
+```
+
+Topics: soil boring, borehole, geotechnical, boring log, soil layers, groundwater, water level, test boring, subsurface
+
+Search phrases: add a soil boring, draw boring logs on a section, enter a borehole log, depth to groundwater
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+  },
+});
+```
+
+</details>
+
+## civil.reviseSoilBoring
+
+Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on). Give the whole log: it takes the place of the old one, and the boring keeps its place.
+
+```ts
+reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void
+```
+
+Topics: soil boring, borehole, geotechnical, boring log, soil layers, groundwater, water level, test boring, subsurface
+
+Search phrases: correct a boring log, change a soil layer depth
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const boring = civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+    civil.reviseSoilBoring(ctx, { boring, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 9, description: "Made ground" }, { top: 9, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+  },
+});
+```
+
+</details>
+
+## civil.readDiggs
+
+Read the boreholes in the text of a DIGGS file (requires the @permitzip/bim-pack-geotech opt-in add-on). Each comes back as a log for civil.soilBoring, or with log null and the problems that stop it. Units and datums stay as written, and notes and notRead give the line of whatever was left out: show them before saving. You give each boring's place in the model, because the file's coordinates aren't converted. holes settles by borehole id what the file leaves open: the collar, that a hole is vertical, or which set of layers to use. Edits nothing. An inline script holds 200,000 characters, so cut a larger file down to the boreholes you need.
+
+```ts
+readDiggs(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport
+```
+
+Topics: DIGGS, soil boring, borehole, geotechnical, boring log, XML, import, subsurface
+
+Search phrases: import borings from a DIGGS file, read a DIGGS XML file, import borehole logs
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run on a model that pins @permitzip/bim-pack-geotech (MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-geotech).
+// Reads a made-up DIGGS file with two boreholes. One gives its collar in no datum, so the script states it.
+import { civil, defineScript, units } from "@permitzip/bim-script";
+
+/** A synthetic borehole, down to `bottom` feet. Paste a real file's text in place of `DIGGS`. */
+const hole = (id: string, crs: string, x: number, bottom: number) => `
+<samplingFeature><Borehole gml:id="${id}"><gml:name>${id}</gml:name>
+<referencePoint><PointLocation><gml:pos srsName="${crs}">${x} 80 12</gml:pos></PointLocation></referencePoint>
+<centerLine><LinearExtent gml:id="${id}-line"><gml:posList srsName="${crs}">${x} 80 12 ${x} 80 ${12 - bottom}</gml:posList></LinearExtent></centerLine>
+<linearReferencing><LinearSpatialReferenceSystem gml:id="${id}-depths"><glr:linearElement xlink:href="#${id}-line"/><glr:lrm><glr:LinearReferencingMethod><glr:type>absolute</glr:type><glr:units>ft</glr:units></glr:LinearReferencingMethod></glr:lrm></LinearSpatialReferenceSystem></linearReferencing>
+<totalMeasuredDepth uom="ft">${bottom}</totalMeasuredDepth></Borehole></samplingFeature>
+<observation><LithologySystem gml:id="${id}-soil"><samplingFeatureRef xlink:href="#${id}"/>${[[0, 6, "Loose silty sand"], [6, bottom, "Stiff clay"]].map(([from, to, words]) => `
+<lithologyObservation><LithologyObservation><location><LinearExtent><gml:posList srsName="#${id}-depths">${from} ${to}</gml:posList></LinearExtent></location><primaryLithology><Lithology><lithDescription>${words}</lithDescription></Lithology></primaryLithology></LithologyObservation></lithologyObservation>`).join("")}
+</LithologySystem></observation>`;
+const DIGGS = `<Diggs xmlns="http://diggsml.org/schemas/2.6" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:glr="http://www.opengis.net/gml/3.3/lr" xmlns:xlink="http://www.w3.org/1999/xlink">
+${hole("D-1", "urn:diggs:def:crs:DIGGS:0.1:26917_8228", 120, 20)}${hole("D-2", "site grid", 160, 25)}
+</Diggs>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) throw new Error("This example needs a level.");
+    ctx.note({ publicNote: "Read two borings from a DIGGS file and place them." });
+    const file = civil.readDiggs(ctx, { diggs: DIGGS, fileName: "made-up.xml", holes: { "D-2": { collar: { elevation: 12, unit: "ft", datum: "NAVD88" } } } });
+    // The file's coordinates aren't converted, so each hole's place in the model is given here.
+    const places = new Map([["D-1", { x: units.m(6), y: units.m(-220) }], ["D-2", { x: units.m(18), y: units.m(-220) }]]);
+    for (const { id, log } of file.borings) {
+      const at = places.get(id);
+      if (log && at) civil.soilBoring(ctx, { level: level.name, at, log });
+    }
+    ctx.report("Borings in the file", file.borings.map((b) => ({ name: b.name, placed: b.log !== null && places.has(b.id), problems: b.problems })));
+    ctx.report("Notes", file.notes.slice(0, 40));
+    ctx.report("Not read", file.notRead.slice(0, 40).map((n) => ({ element: n.element, line: n.lines[0], times: n.lines.length })));
   },
 });
 ```

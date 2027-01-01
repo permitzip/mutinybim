@@ -11,7 +11,7 @@ import { checks, runClashCheck, type RiskReport, type RiskReportSpec } from "./k
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifferencesResult, type AsBuiltDifferencesSpec, type FeedbackLogScheduleResult, type FeedbackLogScheduleSpec } from "./kit-as-built";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
-import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
+import type { ElementCoordinationTrace, MovedRunLabel } from "@permitzip/bim-kernel";
 import {
   compareSubmittalRevisions,
   submittalCoverage,
@@ -215,7 +215,7 @@ import {
   preparePublicationReview,
   projectIssueVariant,
   resolveUnderlayFrame,
-  resolveViewProps,
+  elementInkIn, type ElementInk, resolveViewProps,
   reviewSourceIntake,
   type HideDrafting,
   reviewAudienceDates,
@@ -697,7 +697,7 @@ import {
 import { billOfMaterialsSchedule, longLeadTimelineSchedule, runBillOfMaterialsSchedule } from "./kit-bill-of-materials";
 import { ffeScheduleView } from "./kit-ffe";
 import { placeOpeningMark as placeOpeningMarkImpl, resetOpeningTags as resetOpeningTagsImpl, type PlaceOpeningMarkSpec, type ResetOpeningTagsSpec } from "./kit-opening-marks";
-import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
+import { moveRunLabel as moveRunLabelImpl, resetRunLabel as resetRunLabelImpl, runLabelMoves as runLabelMovesImpl, type MoveRunLabelSpec, type ResetRunLabelSpec } from "./kit-run-labels";
 import { spoolInstallSequenceRead, spoolSheets } from "./kit-spools";
 import { assetRegisterSchedule } from "./kit-asset-register";
 import {
@@ -2689,11 +2689,19 @@ export interface ViewChanges {
   /** Replaces the individual element ids hidden in this view (`[]` shows all). A level's id hides its line and head in a section or elevation. */
   readonly hideElements?: readonly string[];
   /**
-   * Replaces the individual element ids drawn halftone (greyed) in this view only (`[]` puts them back in ink), whatever
+   * Replaces the individual element ids drawn halftone (greyed) in this view only (`[]` ends those greys and no others), whatever
    * their category or discipline says, in the view and where it prints; a hidden element stays hidden. Install sheets
    * grey what earlier steps put in this way.
    */
   readonly halftoneElements?: readonly string[];
+  /**
+   * Replaces the individual element ids drawn in full ink in this view only, over whatever would grey them: the view's
+   * discipline, a category, a group, a phase or `halftoneElements`. A hidden element stays hidden, and its own discipline
+   * doesn't change. Take an id off (`[]` for all) and the view's normal rules decide again. Naming an id here takes it off
+   * `halftoneElements`, and the other way round; naming it in both at once is refused. `documents.elementInk` says which
+   * rule decides.
+   */
+  readonly fullInkElements?: readonly string[];
   /**
    * Replaces the individual element ids whose seen faces this view hatches (`[]` clears them): diagonal lines, as a
    * drafting region draws them, hidden where something nearer covers the face, so the elements read on a black and
@@ -2761,7 +2769,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
-  hideElements: true, halftoneElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, roomLabelFormat: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
+  hideElements: true, halftoneElements: true, fullInkElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, roomLabelFormat: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
 
@@ -4612,6 +4620,8 @@ export interface ViewSettingsReport {
   readonly hiddenElementIds: readonly string[];
   /** Elements this view draws halftone by id (`setView`'s `halftoneElements`). */
   readonly halftoneElementIds: readonly string[];
+  /** Elements this view draws in full ink by id (`setView`'s `fullInkElements`). */
+  readonly fullInkElementIds: readonly string[];
   /** Elements whose seen faces this view hatches by id (`setView`'s `hatchedElements`). */
   readonly hatchedElementIds: readonly string[];
   /** Saved installed-status filter on this view (`setView`'s `installStatusFilter`), or null when none is set. */
@@ -6788,8 +6798,9 @@ export const documents = {
   },
   /**
    * Moves a label a plan prints on a run by itself, in that view only: the code in the line (`code`, along the pipe)
-   * or the size beside it (`size`). Distances are on paper. The run doesn't move, the label stays its run's when the
-   * drawing is made again, and a code stops at the end of its straight piece. Call it again to replace the move.
+   * or the size beside it (`size`). `aside` moves a code off its line, up the page, or left on a line that runs up it.
+   * Distances are on paper. The run doesn't move, and the label stays its run's when the drawing is made again.
+   * Call it again to replace the move.
    */
   moveRunLabel(ctx: ScriptContext, spec: MoveRunLabelSpec): void {
     moveRunLabelImpl(ctx, spec);
@@ -6808,6 +6819,10 @@ export const documents = {
   /** Prints moved or hidden door and window marks as the plan does by itself: those named, or every one in the view. Returns the openings. */
   resetOpeningTags(ctx: ScriptContext, spec: ResetOpeningTagsSpec): readonly string[] {
     return resetOpeningTagsImpl(ctx, spec);
+  },
+  /** Every run label moved in a plan and whether it prints: `placed`, `nudged` to a clear spot, `outside_crop` or `not_printed`. Needs reads: { all: true }. */
+  runLabelMoves(ctx: ScriptContext, spec: { readonly view: string }): readonly MovedRunLabel[] {
+    return runLabelMovesImpl(ctx, spec);
   },
   /** Sets a view's crop box, fits it to what the view draws (`fit: true`), or sets a custom polygonal crop region (and optionally crop on/off, far clip depth, level datum extensions, or section head/tail/split). */
   setCrop(ctx: ScriptContext, viewRef: string, spec: CropBoxSpec): void {
@@ -6924,6 +6939,7 @@ export const documents = {
         ...(changes.hide !== undefined ? { hiddenCategories: changes.hide } : {}),
         ...(changes.hideElements !== undefined ? { hiddenElementIds: [...changes.hideElements] } : {}),
         ...(changes.halftoneElements !== undefined ? { halftoneElementIds: [...changes.halftoneElements] } : {}),
+        ...(changes.fullInkElements !== undefined ? { fullInkElementIds: [...changes.fullInkElements] } : {}),
         ...(changes.hatchedElements !== undefined ? { hatchedElementIds: [...changes.hatchedElements] } : {}),
         ...(changes.installStatusFilter !== undefined ? { installStatusFilter: changes.installStatusFilter } : {}),
         ...(changes.showClearanceOutlines !== undefined ? { showClearanceOutlines: changes.showClearanceOutlines } : {}),
@@ -7235,10 +7251,23 @@ export const documents = {
         hiddenCategories: props.hiddenCategories ?? [],
         hiddenElementIds: props.hiddenElementIds ?? [],
         halftoneElementIds: props.halftoneElementIds ?? [],
+        fullInkElementIds: props.fullInkElementIds ?? [],
         hatchedElementIds: props.hatchedElementIds ?? [],
         installStatusFilter: props.installStatusFilter ?? null,
         categoryOverrides: props.categoryOverrides ?? {},
       };
+    });
+  },
+  /**
+   * Whether a view draws an element in ink or grey, and the rule that decides: `full_ink` or `halftone_elements` (a list
+   * names it), `group_or_phase`, `install_status`, `category`, `discipline` or `default`; `hidden` with a null tone when the view hides it.
+   * Read it before `documents.setView(ctx, view, { fullInkElements })` to see why something prints grey.
+   */
+  elementInk(ctx: ScriptContext, viewRef: string, elementId: string): ElementInk {
+    return onWorking(ctx, "documents.elementInk", (model) => {
+      const element = model.elements[elementId];
+      if (!element || !isLiveElement(element)) throw new ScriptRunError(`No element has the id "${elementId}".`);
+      return elementInkIn(model, viewIn(model, viewRef, "view"), element);
     });
   },
   /**

@@ -94,7 +94,7 @@ import { boundScheduleViewRenames } from "./schedules/bound-view-name";
 import { PART_MOUNTS, type PartMount } from "./part-mount";
 import { INTAKE_KINDS, INTAKE_LABELS, takesIntake, type IntakeChoice } from "./part-model/intake-hood";
 import { onMountingPlane } from "./mounting-plane";
-import { PACK_PARAMETER_KEY, resolveConnectors } from "./parts";
+import { PACK_PARAMETER_KEY } from "./parts";
 import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 import { leftOutLine, partTypeFor, retypeParts } from "./part-retype";
@@ -496,9 +496,9 @@ function membersOf(model: ModelState, ids: ReadonlySet<string>, had: ModelState 
   return [...seen];
 }
 
-/** A part's hood / louver / screen choices, checked against its type's duct openings. */
+/** A part's hood / louver / screen choices, checked against its type's duct openings. Sizes aren't read: a type may have none until a part gives its values. */
 function intakeChoices(type: PartTypeElement, asked: Readonly<Record<string, IntakeChoice | null>>, partId: ElementId, current: Readonly<Record<string, IntakeChoice>> = {}): Record<string, IntakeChoice> {
-  const connectors = resolveConnectors(type.definition);
+  const connectors = type.definition.connectors;
   const next: Record<string, IntakeChoice> = { ...current };
   for (const [id, choice] of Object.entries(asked)) {
     const c = connectors.find((x) => x.id === id);
@@ -751,7 +751,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         const along = d.x * ux + d.y * uy;
         const across = d.x * nx + d.y * ny;
         const requested = el.offset + along;
-        const nextOffset = movedOpeningOffset(el, p.working, requested, len);
+        const nextOffset = movedOpeningOffset(el, p.working, requested, len, len);
         const nextPos = roundVec(openingPosition(host, nextOffset, el));
         const flipSide = Math.abs(across) > host.thickness * 1.1 && Math.abs(across) > Math.abs(along) * 1.5;
         const currentSide = el.values?.["host.side"] === -1 ? -1 : 1;
@@ -1299,15 +1299,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // The same for a view that greys it by id (`halftoneElementIds`).
   const removedFrom = (ids: readonly string[] | undefined) => ids?.some((id) => plan.removed.has(id as ElementId)) === true;
   for (const view of elementsOfKind(model.elements, "view")) {
-    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
+    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.fullInkElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
     const current = working[view.id];
     if (current?.kind !== "view") continue;
     reader.get(view.id);
-    const { hiddenElementIds: hidden, halftoneElementIds: greyed, hatchedElementIds: hatched, ...props } = current.props ?? {};
+    const { hiddenElementIds: hidden, halftoneElementIds: greyed, fullInkElementIds: inked, hatchedElementIds: hatched, ...props } = current.props ?? {};
     const keptHidden = (hidden ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptGreyed = (greyed ?? []).filter((id) => !plan.removed.has(id as ElementId));
+    const keptInked = (inked ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptHatched = (hatched ?? []).filter((id) => !plan.removed.has(id as ElementId));
-    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
+    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptInked.length > 0 ? { fullInkElementIds: keptInked } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
     viewsUnhidden.push(view.id);
   }
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
@@ -1831,6 +1832,15 @@ function wholeImportChange(history: readonly Changeset[], first: Changeset): { r
   };
 }
 
+/** Each element as it stood just before `revision`, whose own prior records are `before`: what the first later change to it found, or what the model holds now. */
+function heldBefore(model: ModelState, before: Readonly<Record<string, BimElement | null>>, history: readonly Changeset[], revision: number): (id: ElementId) => BimElement | undefined {
+  const later = history.filter((cs) => cs.revision > revision).sort((a, b) => a.revision - b.revision);
+  return (id) => {
+    const found = [before, ...later.map((cs) => cs.before ?? {})].find((records) => Object.hasOwn(records, id));
+    return (found ? found[id] : model.elements[id]) ?? undefined;
+  };
+}
+
 /**
  * Collaborative undo: apply the inverse of one of your own changes (or of a
  * whole import, `wholeImport`) against the current revision. Refused, and
@@ -1947,6 +1957,7 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   const result = finish(reader, working, restored, authored, fieldIntents(authored), {
     removedIds: removed,
     restoredIds: restored,
+    heldBefore: heldBefore(model, before, history, target.revision),
     removedConnections: target.addedConnections ?? [],
     addedConnections: target.removedConnections ?? [],
   });
