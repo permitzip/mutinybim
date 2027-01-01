@@ -33451,6 +33451,8 @@ export interface DesignValueDecisionInput {
   readonly to: "model" | ScenarioOverlay;
 }
 export interface WalkDeckOptions {
+  /** Preview the same report after changing a room's headcount on an isolated copy. */
+  readonly occupancy?: { readonly spaceId: string; readonly people: number };
   /** A captured view or selection. An empty selection must stay empty. */
   readonly ids?: readonly string[];
   readonly discipline?: string;
