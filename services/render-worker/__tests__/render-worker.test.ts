@@ -263,11 +263,12 @@ describe("a render worker that can't make it", () => {
   });
 
   it("is waited for while it runs another build, then names both", async () => {
-    const lines: string[] = [];
-    expect(await refusal(still, runner(await worker({ build: "aaaaaaaaaaaaaaaa" }), { build: "bbbbbbbbbbbbbbbb", wakeMs: 300, log: (l) => lines.push(l) }))).toMatch(/runs build aaaaaaaaaaaa and this server runs bbbbbbbbbbbb/);
-    expect(lines.join()).toMatch(/builds differ/);
+    // Its own list: another part's answer may still come in, and be told of, after the render is refused.
+    const differ: string[] = [];
+    expect(await refusal(still, runner(await worker({ build: "aaaaaaaaaaaaaaaa" }), { build: "bbbbbbbbbbbbbbbb", wakeMs: 300, log: (l) => differ.push(l) }))).toMatch(/runs build aaaaaaaaaaaa and this server runs bbbbbbbbbbbb/);
+    expect(differ.join()).toMatch(/builds differ/);
     // Without one on each side nothing can be compared, which the operator is told once.
-    lines.splice(0);
+    const lines: string[] = [];
     const unnamed = runner(await worker({ build: "aaaaaaaaaaaaaaaa" }), { parallel: 2, log: (l) => lines.push(l) });
     for (let i = 0; i < 2; i += 1) await render(still, unnamed);
     expect(lines).toEqual([expect.stringMatching(/its build isn't compared with this server's, because MUTINYBIM_BUILD isn't set here\./)]);
