@@ -72,7 +72,7 @@ export function showcaseMepRunsHiddenSheet(): Command[] {
       paragraphs: [
         { runs: [{ text: "SHOWCASE: DUCTS, PIPES AND EQUIPMENT HIDDEN BY CATEGORY, FOR A LINKED FILE TOO", bold: true }] },
         { runs: [{ text: `Plan 2 hides ${MEP_HIDDEN_CATEGORIES.map((c) => VIEW_CATEGORY_LABELS[c]).join(", ")}. Conduit draws under ${VIEW_CATEGORY_LABELS.pipe}. Panels, devices and lights have switches of their own and stay. The same switches now cover a linked IFC file.` }] },
-        { runs: [{ text: "Script: documents.setView(ctx, view, { hide: [\"duct\", \"duct_fitting\", \"pipe\", \"equipment\"] }). See the hide-mep-runs example." }] },
+        { runs: [{ text: `For Plan 2, use documents.setView(ctx, view, { hide: ${JSON.stringify(MEP_HIDDEN_CATEGORIES)} }). The hide-mep-runs example leaves air terminals visible.` }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g861-shown", sheetId: SHEET, viewId: SHOWN, center: { x: 92, y: 98 }, scale: 75, northArrowOffsetMm: { x: -10, y: 0 } },

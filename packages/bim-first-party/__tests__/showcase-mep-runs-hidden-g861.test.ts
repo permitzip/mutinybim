@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 /** Showcase G-861 (#444): the MEP categories hidden in a plan, and what a linked services file leaves out with them. */
-import { buildViewScene, elementViewCategory, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { buildViewScene, elementViewCategory, noteText, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 import { MEP_HIDDEN_CATEGORIES, MEP_HIDDEN_SHOWCASE_SHEET, MEP_HIDDEN_SHOWCASE_VIEWS, showcaseLinkedMepRows } from "../src/seed/showcase-mep-runs-hidden";
 
@@ -17,6 +17,14 @@ it("draws the ducts, pipes and equipment in the first plan and none of them in t
   const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === MEP_HIDDEN_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
   expect(new Set(placed)).toEqual(new Set(Object.values(MEP_HIDDEN_SHOWCASE_VIEWS)));
   expect(validateModel(model).filter((i) => i.elementIds?.some((id) => id.includes("g861")))).toEqual([]);
+});
+
+it("prints the same five MEP switches used in the hidden plan", () => {
+  const item = model.elements["note-g861-mep-hidden"];
+  if (item?.kind !== "drawing_item" || !item.note) throw new Error("Missing G-861 instructions");
+  const note = noteText(item.note.paragraphs);
+  expect(note).toContain(`hide: ${JSON.stringify(MEP_HIDDEN_CATEGORIES)}`);
+  expect(note).toContain("hide-mep-runs example leaves air terminals visible");
 });
 
 it("tables the linked pipe, the shared IFC2x3 class and the fan each under its own switch, and keeps the building", () => {
