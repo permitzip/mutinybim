@@ -619,8 +619,10 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
 }
 
 /** The spaces that storey walls enclose, as `walledIn` finds them: each shows a use of a floor at the heights where the same walls stand near it. */
-function enclosedUses(elements: Elements, walls: readonly StoreyWall[]): Use[] {
+function enclosedUses(all: Elements, walls: readonly StoreyWall[]): Use[] {
   const uses: Use[] = [];
+  // A wall with no end stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in a copy only this uses.
+  const elements: Elements = Object.fromEntries(Object.entries(all).filter(([, el]) => el?.kind !== "wall" || (hasCoordinates(el.start) && hasCoordinates(el.end))));
   for (const levelId of new Set(walls.map((w) => w.levelId))) {
     if (!levelId) continue;
     const onLevel = walls.filter((w) => w.levelId === levelId);
@@ -813,7 +815,7 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   const lost = [...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab)].map((slab): Lost => {
     const reaches = new Map<Use, Reach | false | undefined>();
     return { slab, top: topOfDamaged(elements, slab), to: (use) => {
-      if (!reaches.has(use)) reaches.set(use, use.reach?.(slab.outline));
+      if (!reaches.has(use)) reaches.set(use, readOr(() => use.reach?.(slab.outline), undefined));
       return reaches.get(use);
     } };
   });

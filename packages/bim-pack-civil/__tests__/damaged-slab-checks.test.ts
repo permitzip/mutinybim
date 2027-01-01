@@ -1325,3 +1325,13 @@ describe("a failure that a slab in doubt can't undo", () => {
     expect(outcome(withBounds(bothStoredAs(sloped, "low", []), "sp", []), false).found).not.toMatch(/FAR|parking/);
   });
 });
+
+it("finishes when a parapet with no start stands in line with walls beside a damaged slab", () => {
+  const north = (elementId: string, from: number, heightMm: number) => wall(elementId, { x: from, y: 0 }, { x: from + 1_000, y: 0 }, heightMm);
+  const sound = smallLot(slab("low", [0, 0], [4_000, 4_000]), slab("deck", [0, 3_000], [10_000, 8_000], { levelId: "L2" }), north("w0", 0, 3_000), north("w1", 1_000, 3_000), north("w2", 2_000, 3_000), north("w3", 3_000, 1_000));
+  const lost = bothStoredAs(sound, "low", [{ x: 0, y: 0 }, { x: 4_000, y: 0 }, {}, {}]);
+  const { w3 } = lost.elements;
+  const broken: ModelState = { ...lost, elements: { ...lost.elements, w3: { ...w3, start: null } as unknown as NonNullable<typeof w3> } };
+  expect(areas(broken)).toMatchObject({ floor: 50 });
+  expect(outcome(broken, false).found).toContain("totals");
+});
