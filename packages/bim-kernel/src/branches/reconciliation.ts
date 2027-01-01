@@ -12,6 +12,8 @@ import { serviceNeighbours } from "../connections/links";
 import type { ValidationIssue } from "../validate";
 import { draftElements, elementValues, isLiveElement } from "../store";
 import { asConnectionId, asElementId, type BimElement, type ElementId, type ModelElementBase, type ModelState } from "../types";
+import { projectAssetRecordRefs, remapProjectAssetRefs } from "../materials/record-refs";
+import { reconciliationAsset } from "./reconciliation-materials";
 import { mergeTargetLocks } from "./merge-locks";
 import { recordRefs } from "./merge-deps";
 import { mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
@@ -80,6 +82,9 @@ function signature(el: BimElement, all: Map<string, BimElement>) {
 
 type Signature = ReturnType<typeof signature>;
 function buckets(s: Signature, search: boolean) {
+  // Identical catalog names do not establish shared definitions or grant permission to
+  // change every local user. Only an accepted mapping may update an existing asset.
+  if (s.el.kind === "service_catalog") return [];
   const keys: string[] = [];
   if (s.datum !== undefined) keys.push("datum/" + s.datum);
   if (s.label) keys.push("name/" + s.label);
@@ -157,7 +162,9 @@ function rewrite(el: BimElement, lookup: (id: ElementId) => ElementId): BimEleme
   const refs = new Set([...requiredMergeIds(el), ...recordRefs(el)]);
   function visit(v: unknown, k: string, parent: string): unknown {
     // Parameter names are user-defined, even when they look like reference fields.
-    // recordRefs already accounts for typed material and layer-set dependencies.
+    // Project material keys, parts and catalog entries are remapped by their own schema.
+    if (el.kind === "service_catalog" && k === "entry" &&
+        (el.entry?.type === "material" || el.entry?.type === "material_layer_set")) return v;
     if (typeof v === "object" && (k === "values" || k === "typeValues" || k === "authoredRev")) return v;
     if (typeof v === "string" && (referenceField.test(k) || parent === "served" || (k === "id" && parent === "subject")) && k !== "classId") return lookup(asElementId(v));
     if (Array.isArray(v)) return v.map(item => visit(item, k, parent));
@@ -172,7 +179,8 @@ const allowed = new Set(["wall", "slab", "opening", "grid", "column", "beam", "r
   "sheet", "sheet_set", "viewport", "tag", "dimension", "drawing_item", "reference_plane", "mounting_plane"]);
 
 export function reconciliationRefs(el: BimElement, model: ModelState) {
-  const ids = new Set<ElementId>();
+  // A dangling project key must not accidentally bind to a same-named destination asset.
+  const ids = new Set(projectAssetRecordRefs(el));
   rewrite(el, id => {
     if (id !== el.id && Object.hasOwn(model.elements, id)) ids.add(id);
     return id;
@@ -235,6 +243,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
   }
   const candidates = reconciliationCandidates(current, objects);
   const ids = new Map<ElementId, ElementId>();
+  const assetNames = new Map<ElementId, string>();
   const peers = new Map<string, Set<ElementId>>();
   for (const { a, b } of incoming.connections) for (const [from, to] of [[a, b], [b, a]] as const) {
     const ends = peers.get(from.elementId) ?? new Set<ElementId>();
@@ -260,8 +269,14 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     const edited = base && prev && base.local !== stamp(prev);
     const state = base ? changed ? edited ? "conflict" : "updated" : edited ? "local edits" : "accepted"
       : ambiguous ? "ambiguous" : target ? "match" : "new";
-    const out = target ?? asElementId("rc-" + hash([source, el.id]).slice(7, 39));
-    const blocked = (!allowed.has(el.kind) && !surfaceFaceRow(el.kind)) || !!(base && identity.revision < base.revision) ||
+    const asset = reconciliationAsset(el);
+    const previous = asset && reconciliationAsset(destination);
+    const digest = target ? "" : hash([source, el.id]).slice(7, 39);
+    const name = previous?.entry.id ?? "project.rc_" + digest;
+    const out = target ?? (asset ? asset.recordId(name) : asElementId("rc-" + digest));
+    const blocked = (!asset && !allowed.has(el.kind) && !surfaceFaceRow(el.kind)) ||
+      (destination?.kind === "service_catalog" && !asset) || (!!asset && !!target && previous?.entry.type !== asset.entry.type) ||
+      !!(base && identity.revision < base.revision) ||
       (!target && Object.hasOwn(local.elements, out)) || !!destination?.reconciliation?.some(m => m.source === source && m.object !== el.id);
     if (action !== "defer") {
       if (blocked || ambiguous || (!target && action === "keep")) throw Error("Resolve or defer " + el.id);
@@ -270,6 +285,7 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       ids.set(el.id, out);
     }
     if (prev && !blocked && !changed) ids.set(el.id, prev.id);
+    if (asset && ids.has(el.id)) assetNames.set(el.id, name);
     const title = String(field(el, "title") ?? (el.kind === "sheet" ? field(el, "name") : "") ?? "");
     const dependencies = [...new Set([...reconciliationRefs(el, incoming), ...(peers.get(el.id) ?? [])])];
     const differences = destination && state !== "accepted" ? compareModelSnapshots(
@@ -294,6 +310,8 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
     if (take) {
       adopted.add(el.id);
       for (const dep of row.dependencies) if (!ids.has(dep)) missing.add(dep);
+      // An ordinary element occupying a reserved record ID is not a valid material.
+      for (const dep of projectAssetRecordRefs(el)) if (!assetNames.has(dep)) missing.add(dep);
     }
     const next = take ? rewrite(el, ref => {
       if (!Object.hasOwn(incoming.elements, ref)) return ref;
@@ -301,7 +319,11 @@ function planInDestination(local: ModelState, incoming: ModelState, choices: rea
       return ids.get(ref) ?? ref;
     }) : old;
     if (!next) throw Error("Choose an existing record to keep.");
-    const record = { ...next, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
+    const asset = assetNames.get(el.id);
+    const rebound = take ? remapProjectAssetRefs(next, assetNames) : next;
+    const resolved = take && asset && rebound.kind === "service_catalog"
+      ? { ...rebound, entry: { ...rebound.entry, id: asset } } : rebound;
+    const record = { ...resolved, id, version: old?.version ?? 0, authoredRev: old?.authoredRev ?? {} };
     const baseline = { source, object: el.id, revision: identity.revision, incoming: stamp(el), local: stamp(record) };
     const tracked: Tracked = { ...record, reconciliation: [...(old?.reconciliation ?? []).filter(m => m.source !== source), baseline] };
     if (take) changes.push(tracked);
