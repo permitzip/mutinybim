@@ -40,6 +40,7 @@ RUN node --import tsx --input-type=module -e 'import { packagePlanWorker } from 
 
 # Compile the proposal reader once. Each read still forks a fresh process.
 RUN node --import tsx --input-type=module -e 'import { packageLinkedReader } from "./apps/mutinybim-web/src/ifc-plan-package.ts"; await packageLinkedReader("apps/mutinybim-web/src");' \
+  && chmod 0444 apps/mutinybim-web/src/linked-read.mjs \
   && node --check apps/mutinybim-web/src/linked-read.mjs
 
 # The script runner files, root-owned and read-only: the box runs only this copy.
