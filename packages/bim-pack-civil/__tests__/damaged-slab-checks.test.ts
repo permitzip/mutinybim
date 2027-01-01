@@ -763,6 +763,24 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot([4_200, 4_200])).found).toBe("FAR, easement, check: easement");
     expect(outcome(without(lot([4_200, 4_200]))).found).toMatch(/^FAR, easement, (totals, )?check: easement$/);
   });
+  // A corridor with a return wing.
+  const hall = [[0, 0], [18_000, 0], [18_000, -2_000], [0, -2_000], [0, -3_200], [19_200, -3_200], [19_200, 1_200], [1_200, 1_200], [1_200, 6_000], [0, 6_000]].map(([x = 0, y = 0]) => ({ x, y }));
+  it("breaks no limit or easement with a landing beside a corridor room that lost an outside corner", () => {
+    const lot = (x: number) => roomy(roomStored(bothStoredAs(smallLot(slab("low", [0, 0], [5_000, 5_000]), room("rm", [0, 0], [5_000, 5_000]), slab("landing", [x, x], [x + 1_500, x + 1_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [1_500, 1_500], [2_500, 2_500])), "low", hall), "rm", { outline: hall, areaSqM: 52 }), 0.123);
+    const without = (model: ModelState) => roomStored(model, "rm", { outline: hall.map((p, i) => (i === 0 ? {} : p)) });
+    expect(outcome(lot(1_220)).found).toBe("");
+    expect(outcome(without(lot(1_220))).found).toBe("totals");
+    // A landing that the room reaches with every corner in place is in use.
+    expect(outcome(lot(1_000)).found).toBe("FAR, easement, check: easement");
+    expect(outcome(without(lot(1_000))).found).toMatch(/^FAR, easement, (totals, )?check: easement$/);
+  });
+  it("counts no deck as proof under a corridor roof that lost an outside corner, when its placement is out of date", () => {
+    const lot = (ring: unknown) => store(roomy(smallLot(...HOME, slab("deck", [700, 700], [1_900, 1_900], { levelId: "L2" }), slab("top", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_000 })), 0.057), "top", () => ({ role: "roof", outline: ring }));
+    expect(outcome(lot(hall), false).found).toBe("");
+    expect(outcome(lot(hall.map((p, i) => (i === 0 ? {} : p))), false).found).toBe("totals, unread");
+    // A roof with that corner and no recess covers the deck, so the deck is a floor.
+    expect(outcome(lot(box([0, 0], [10_000, 5_000])), false).found).toBe("FAR");
+  });
   it("names a damaged room by its id when its stored name isn't text", () => {
     const lot = roomy(smallLot(...HOME, ABOVE), 0.06);
     const damaged = roomStored(lot, "rm", { outline: [{}, {}], name: { toString: null } });

@@ -130,7 +130,7 @@ function overlaps(a: Shape, b: Shape): boolean {
 const OVERLAP_SPLITS = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1];
 
 /** Where an outside corner is tried, as shares of the distance between the corners beside it: along that line and out from it. */
-const OUTSIDE_CORNERS = [0, 0.25, 0.5, 0.75, 1].flatMap((on) => [0.1, 0.25, 0.5, 1, 2].map((out) => [on, out] as const));
+const OUTSIDE_CORNERS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].flatMap((on) => [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 1, 2].map((out) => [on, out] as const));
 
 const areaOf = (rings: readonly (readonly Vec2[])[]): number => rings.reduce((sum, ring) => sum + Math.abs(signedPolygonArea(ring)), 0);
 
@@ -156,6 +156,19 @@ function isSquarePlan(corners: readonly unknown[], at: number): boolean {
     if (Math.abs(u.x * v.x + u.y * v.y) > 0.02 * Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y)) return false;
   }
   return true;
+}
+
+/** The outline with its lost corner where the sides beside it make it, and the corners next to it, square. Undefined when nowhere does, or when it would cross itself there. */
+function withSquareCorner(corners: readonly unknown[], at: number): readonly Vec2[] | undefined {
+  const [a, before, after, d] = [-2, -1, 1, 2].map((k) => corners.at((at + k) % corners.length));
+  const sound = corners.filter(hasCoordinates);
+  if (sound.length !== corners.length - 1 || !hasCoordinates(a) || !hasCoordinates(before) || !hasCoordinates(after) || !hasCoordinates(d)) return undefined;
+  const u = { x: before.x - a.x, y: before.y - a.y }, v = { x: d.x - after.x, y: d.y - after.y };
+  const turn = u.x * v.y - u.y * v.x;
+  if (Math.abs(turn) <= 0.02 * Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y)) return undefined;
+  const t = ((after.x - before.x) * v.x + (after.y - before.y) * v.y) / turn;
+  const ring = sound.toSpliced(at, 0, { x: before.x - u.y * t, y: before.y + u.x * t });
+  return selfIntersects(ring) ? undefined : ring;
 }
 
 /** True when all of what is left is on one side of the line between the lost corner's neighbours, so a corner far out on that side would go round it. */
@@ -192,10 +205,11 @@ function lostCorner(stored: readonly Vec2[]): LostCorner | "anything" | "nothing
     left, length, whole, deep,
     along: (p) => (p.x - before.x) * u.x + (p.y - before.y) * u.y,
     round: () => {
-      const reach = Math.max(length, ...left.outline.map(deep));
-      const far = meetsItself(left.outline, before, after) ? OUTSIDE_CORNERS.flatMap(([on, out]) => [[on, length * out], [on, -length * out]] as const)
+      const reach = Math.max(length, ...left.outline.map(deep)), meets = meetsItself(left.outline, before, after);
+      const exact = meets ? withSquareCorner(corners, at) : undefined;
+      const far = meets ? OUTSIDE_CORNERS.flatMap(([on, out]) => [[on, length * out], [on, -length * out]] as const)
         : !square && isBite(left.outline, deep) ? OUTSIDE_CORNERS.map(([on, out]) => [on, reach * (1 + out * 4)] as const) : [];
-      return far.flatMap(([on, up]) => { const ring = whole(length * on, up); return ring ? [ring] : []; });
+      return [...(exact ? [exact] : []), ...far.flatMap(([on, up]) => { const ring = whole(length * on, up); return ring ? [ring] : []; })];
     },
   };
 }
