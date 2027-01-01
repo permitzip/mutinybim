@@ -16,6 +16,7 @@ import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
 import { WalkGames } from '../WalkGameHud'
 import type { WalkPhotos } from '../views-sheets/project-photos'
+import { PresentedSlide, WalkDeckButton, type DeckSource } from './WalkDeck'
 import { WalkInspection } from './WalkInspection'
 import { WalkInside } from './WalkInside'
 import {
@@ -46,6 +47,7 @@ export {
 const MeetPanel = clientOnly(() => import('../meet/MeetPanel'), { ssr: false })
 
 interface Props {
+  readonly deck?: DeckSource | undefined
   readonly walk: Walk
   readonly album?: WalkPhotos | undefined
   /** The 3D model is showing, not a drawing or a plan laid over it. */
@@ -75,6 +77,7 @@ type WalkHint = { text: string; usable: boolean; driving?: WalkDriving | undefin
 
 /** Everything drawn over a walk: what you can use, the course, the meeting and the keys. */
 export function WalkShell({
+  deck,
   walk,
   album,
   shown,
@@ -105,11 +108,12 @@ export function WalkShell({
     <>
       {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} edit={edit} hint={hint} liveEditActive={liveEditActive} />}
       {/* The keys take the height they need, more lines in a narrow window, and the panels end above them. */}
-      <div className={cn('pointer-events-none absolute inset-0 pb-3 pt-12 z-30 flex flex-col @container/walk', alone && 'max-[32rem]:pt-32')} data-testid="walk-stack">
+      <div className={cn('pointer-events-none absolute inset-0 pb-3 pt-12 z-30 flex flex-col @container/walk [&:has([data-deck-open])_[data-testid=walk-live-edit-bar]]:hidden [&:has([data-deck-open])_[data-testid=walk-controls-hud]]:hidden', alone && 'max-[32rem]:pt-32')} data-testid="walk-stack">
         {/* One column, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
         <div className={cn('ml-1 flex min-h-0 max-w-[calc(100%-0.5rem)] flex-1 flex-col items-start gap-2 self-start overflow-y-auto p-2', !walking && 'mb-23')} data-testid="walk-panels">
           {walking && viewer && shown && <WalkGames viewer={viewer} games={walk.games} units={units} />}
           {walking && viewer && shown && <WalkStressPanel viewer={viewer} />}
+          {meet.room && <PresentedSlide room={meet.room} />}
           {meet.room && <PresentedCost room={meet.room} />}
           {meet.room && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} assistant={assistant} open={walk.panelOpen} onOpen={walk.openPanel} onClose={walk.closePanel} />}
         </div>
@@ -128,7 +132,7 @@ export function WalkShell({
             onSubmitSuggestion={onSubmitSuggestion}
           />
         )}
-        {walking && viewer && shown && <Keys album={album} viewer={viewer} walk={walk} hint={hint} units={units} />}
+        {walking && viewer && shown && <Keys deck={liveEditActive ? undefined : deck} album={album} viewer={viewer} walk={walk} hint={hint} units={units} />}
       </div>
       {alone && viewer && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-1.5">
@@ -209,7 +213,7 @@ function OnFoot({ viewer, edit, hint, liveEditActive, walk: { me, view } }: Pick
   )
 }
 
-function Keys({ viewer, hint, album, units, walk: { me, view } }: Pick<Props, 'walk' | 'units' | 'album'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
+function Keys({ deck, viewer, hint, album, units, walk: { me, view, meet } }: Pick<Props, 'walk' | 'units' | 'album' | 'deck'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -229,7 +233,7 @@ function Keys({ viewer, hint, album, units, walk: { me, view } }: Pick<Props, 'w
   return (
     <>
       <TouchWalkKeys light={light !== 'none'} driving={hint.driving} />
-      <WalkInspection album={album} key={view?.id} viewer={viewer} units={units} />
+      <WalkInspection deck={deck && <WalkDeckButton viewer={viewer} source={deck} room={meet.room} />} album={album} key={view?.id} viewer={viewer} units={units} />
       <div
         className="pointer-coarse:hidden flex w-max max-w-[62%] shrink-0 flex-wrap justify-center gap-x-3 gap-y-1 self-center text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
         data-testid="walk-controls-hud"

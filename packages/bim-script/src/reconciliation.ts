@@ -26,6 +26,7 @@ export interface ReconciliationRequest {
   readonly name?: string;
   readonly choices?: readonly ReconcileChoice[];
   readonly markReviewed?: boolean;
+  readonly confirm?: boolean;
   readonly unlink?: boolean;
   readonly includeDependencies?: boolean;
   readonly state?: "new" | "ambiguous" | "match" | "accepted" | "updated" | "local edits" | "conflict";
@@ -43,6 +44,7 @@ export interface ReconciliationCall {
 }
 
 const filters = {
+  confirm: z.boolean().optional(),
   markReviewed: z.boolean().optional(),
   unlink: z.boolean().optional(),
   includeDependencies: z.boolean().optional(),
@@ -62,7 +64,7 @@ export const reconciliationValuesSchema = z.looseObject({
   ...filters,
   offset: z.int().nonnegative().default(0),
   limit: z.int().min(1).max(50).default(20),
-}).transform(({ source, snapshot, revision, destination, name, markReviewed, unlink, includeDependencies, state, kind, query, focus, offset, limit, ...rest }, ctx) => {
+}).transform(({ source, snapshot, revision, destination, name, confirm, markReviewed, unlink, includeDependencies, state, kind, query, focus, offset, limit, ...rest }, ctx) => {
   const choices: ReconcileChoice[] = [];
   const assigned = new Set<string>();
   if (snapshot && (snapshot === source || revision === null || destination === undefined || markReviewed || unlink)) {
@@ -77,6 +79,7 @@ export const reconciliationValuesSchema = z.looseObject({
     ctx.addIssue({ code: "custom", message: "Mark a pinned comparison as reviewed separately from branch choices." });
     return z.NEVER;
   }
+  if (confirm && !name) ctx.addIssue({ code: "custom", message: "Use confirm with a named branch." });
   if (name && (revision === null || destination === undefined)) {
     ctx.addIssue({ code: "custom", message: "Compare first, then provide both revision and destination with the branch name." });
     return z.NEVER;
@@ -94,7 +97,7 @@ export const reconciliationValuesSchema = z.looseObject({
     assigned.add(object);
     choices.push({ id: object, action, ...(target !== true && { target: target === false ? null : target }) });
   }
-  return { source, revision, destination, name, choices, ...(snapshot && { snapshot }), ...(unlink && { unlink }), ...(includeDependencies && { includeDependencies }), ...(markReviewed && { markReviewed }), state, kind, query, focus, offset, limit };
+  return { source, revision, destination, name, choices, ...(confirm && { confirm }), ...(snapshot && { snapshot }), ...(unlink && { unlink }), ...(includeDependencies && { includeDependencies }), ...(markReviewed && { markReviewed }), state, kind, query, focus, offset, limit };
 });
 
 export function reconciliationCall(modelId: string, request: ReconciliationRequest): ReconciliationCall {

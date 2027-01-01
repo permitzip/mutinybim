@@ -97,7 +97,7 @@ export function independentFork(source: ModelState, modelId: string): ModelState
   if (settings.branchApprovals !== undefined && settings.branchApprovals !== DEFAULT_BRANCH_APPROVALS) {
     settings = { ...settings, branchApprovals: DEFAULT_BRANCH_APPROVALS };
   }
-  if ((settings.branchReviewRules?.autoSubmitBranches.length ?? 0) > 0) {
+  if (settings.branchReviewRules?.autoCreateBranches || (settings.branchReviewRules?.autoSubmitBranches.length ?? 0) > 0) {
     settings = { ...settings, branchReviewRules: DEFAULT_BRANCH_REVIEW_RULES };
   }
   return {

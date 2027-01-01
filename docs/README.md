@@ -46,6 +46,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: residential foundation layout](structural-decisions/foundation-layout.md)
 - [Decisions: frost depth, slopes and sill anchorage](structural-decisions/frost-and-anchorage.md)
 - [Decisions: roof uplift and overturning](structural-decisions/roof-uplift.md)
+- [Decisions: hips and valleys on a ridge board](structural-decisions/hip-support.md)
 - [Decisions: holes in engineered wood](structural-decisions/engineered-wood-holes.md)
 - [Decisions: a deck note on something drawn as a slab](structural-decisions/slab-or-deck.md)
 - [Decisions: shear and chords across a diaphragm](structural-decisions/diaphragm-sections.md)

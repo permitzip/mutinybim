@@ -23,19 +23,42 @@ decisions remain authoritative.
 | Future energy options | [#4250](https://github.com/permitzip/mutinybim/issues/4250), [#190](https://github.com/permitzip/mutinybim/issues/190), [#2262](https://github.com/permitzip/mutinybim/issues/2262) | Two options on one hourly basis with a deterministic energy balance. |
 | Evidence and issue lifecycle | [#820](https://github.com/permitzip/mutinybim/issues/820), [#220](https://github.com/permitzip/mutinybim/issues/220), [#3449](https://github.com/permitzip/mutinybim/issues/3449), [#2294](https://github.com/permitzip/mutinybim/issues/2294) | A held-out native edit, selective review, stale-result refusal and issued-sheet evidence. |
 
-## Working together
+## Take one step
 
-- Check current main, the linked issue and in-flight PRs before proposing a
-  new implementation. If another contributor is already working on it, discuss
-  joining or extending that work there.
-- Propose one small synthetic shared fixture, an interface between disciplines
-  and a control that should fail. Keep independent checks and existing APIs.
-- Land individually reviewable slices using the usual
-  [contribution rules](../CONTRIBUTING.md) and
-  [governance](../GOVERNANCE.md). Keep decision, owner and progress updates in
-  the relevant GitHub thread rather than maintaining a second status tracker.
-- State what was and was not verified. Unknown evidence is not a pass. Do not
-  publish private project data or claim field, design or operational approval.
+1. Check current main, open work and the issue's owner. A closed PR may
+   have landed through a replacement. Test the remaining gap before
+   starting over. If someone has claimed it, discuss joining them there.
+2. Reuse the issue for a matching gap. If a demonstration needs several
+   independent changes, use a parent issue and link each change as a
+   sub-issue. Follow the [claim rules](../CONTRIBUTING.md#claiming-an-issue)
+   on the specific change. Keep progress and decisions in that thread.
+3. Agree on one synthetic case. Record the input and units, what changes,
+   what should stay fixed across callers, and a control that should fail
+   or remain unknown. Preserve independent methods and existing APIs.
+4. Follow the [contribution rules](../CONTRIBUTING.md) and
+   [governance](../GOVERNANCE.md). Link the parent for context and close
+   only the issue the PR resolves. Report the tested revision, command,
+   expected and observed results, and limits. Verify the combined study
+   on main before closing the parent. Cite any release separately.
+
+The [fire pump study](https://github.com/permitzip/mutinybim/issues/5074)
+uses two different supply inputs. Pick the one in the issue you claim.
+
+- [Rated discharge (#5075)](https://github.com/permitzip/mutinybim/issues/5075).
+  Use a 750 gpm pump with 100 psi rated boost. Supply is 55 psi static
+  and 40 psi at 1,000 gpm. Change demand from 750 to 900 gpm at 110 psi.
+  The script and reopened sheet should both show 146.2 psi at rated flow
+  in both runs. With only a suction reading at a different flow and no
+  supply curve, the rated discharge is unknown.
+- [Pump curve (#5076)](https://github.com/permitzip/mutinybim/issues/5076).
+  Here the 40 psi suction reading applies directly at 750 gpm. With
+  120, 100 and 65 psi of boost at churn, rated flow and 150% of rated
+  flow, expect 140 psi discharge at 750 gpm and 65 psi **boost** at
+  1,125 gpm. Changing those boosts to 80, 100 and 85 psi must flag
+  the conflict and preserve the supplied values on reopen.
+
+Unknown evidence is not a pass. Do not publish private project data or
+claim field, design or operational approval.
 
 Use the tracking issue to suggest a shared fixture, offer to collaborate or
 link a public reusable branch. An entry here does not assign work or

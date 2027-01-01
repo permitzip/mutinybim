@@ -128,7 +128,7 @@ export function roomSnapshot(plan,current,extended=false) {
   if (domain && openings && !(spec.withAirLoops && spec.withModelHVAC && liveHVAC?.airLoops)) {
     throw Error("Use detailed model air loops for openings in a fitted room.");
   }
-  const core = mesh.domain ? domainCore(mesh.domain,spec.maxCellM,terminals,spec.withModelHVAC,openings) : mesh.counts;
+  const core = mesh.domain ? domainCore(mesh.domain,spec.maxCellM,terminals,spec.withModelHVAC,openings,Boolean(turbulence)) : mesh.counts;
   const grid = roomExchangeGrid(dimensionsM,core,6);
   if ("refused" in grid) throw Error(grid.refused);
   const {counts,cells} = grid;
@@ -171,7 +171,7 @@ export function roomSnapshot(plan,current,extended=false) {
     scope:"Dry opaque room with balanced prescribed terminals, laminar air. Passive parent excludes terminal heat. Research only."}};
   const receipt = {modelId:model.modelId,revision:model.revision,spec,originM,dimensionsM,counts,cells,
     protocol,epJSON,epw,occupied,...active,...(playback && {playback}),...(radiation && {radiation}),
-    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean((mesh.domain || turbulence) && spec.withModelHVAC))}),
+    ...(spec.adaptiveTimeStep && {timeControl:timeReview(spec,rate,epJSON.Timestep,Boolean(mesh.domain && spec.withModelHVAC))}),
     ...(hvacReview && {hvacReview}),
     ...(derived && {modelTerminalFaces:derived.faces,
       terminalReview:"Compare the mapped terminal plates with their centered clear rectangles, neck flows and supply temperatures. Check all active terminals."}),
@@ -188,7 +188,9 @@ export function roomSnapshot(plan,current,extended=false) {
     receipt.domainReview = domainReview;
     const angled = angledFootprint(domain);
     receipt.protocol = {...receipt.protocol,version:11,
-      ...(!domain.splitBox && spec.withModelHVAC && terminals?.length && {wallGrading:"Fitted wall bands span up to 0.24 m. The last to first cell width ratios are 2.25 and 1.5. Compare four and six layers and repeat with half the air timestep."}),
+      ...(!domain.splitBox && spec.withModelHVAC && terminals?.length && {wallGrading:turbulence
+        ? "Split single-cell terminal spans. Start floor and ceiling bands at up to 0.30 m or 60% of the end cell. Smooth "+(angled ? "vertical transitions only" : "outer transitions")+". Check first layer depth and four and six layers at matched steps. Repeat with half the air timestep."
+        : "Fitted wall bands span up to 0.24 m. The last to first cell width ratios are 2.25 and 1.5. Compare four and six layers and repeat with half the air timestep."}),
       scope:(domain.splitBox ? "Check the compiled wall divisions on the original rectangular grid. " : angled ? "Angled walls use clipped prisms. Check diagonal cell sizes and mesh quality. " : "Orthogonal room. ")+
         (openings ? "Check jamb coordinates, band elevations and observed flow for each fitted opening. " : "")+
         "Fixed obstructions are insulated no-slip boundaries. Check the net air volume, "+
