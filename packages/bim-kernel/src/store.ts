@@ -626,6 +626,36 @@ export function isFrozenElements(record: Readonly<Elements>): boolean {
 }
 
 /**
+ * Consecutive groups of a committed record in key order. A shared chunk has
+ * the same live slots and keys even when a sibling appends to the table or
+ * forks it. Read only the groups whose identity the caller hasn't seen.
+ * Plain records and drafts have no stable groups. Use `key` only to compare.
+ */
+export function committedElementChunks(record: Readonly<Elements>): readonly {
+  readonly key: object;
+  read(): Readonly<Elements>;
+}[] | null {
+  const store = storeOfRecord.get(record);
+  if (!store) return null;
+  return store.chunks.map((chunk, index) => {
+    return {
+      key: chunk,
+      read() {
+        const elements = Object.create(null) as Elements;
+        for (let offset = 0; offset < chunk.length; offset++) {
+          const el = chunk[offset];
+          if (el === undefined) continue;
+          const id = store.table.keys[index * CHUNK + offset];
+          if (id === undefined) throw new Error("A committed element has no key in the slot table.");
+          elements[id] = el;
+        }
+        return elements;
+      },
+    };
+  });
+}
+
+/**
  * A record's slot layout, read-only: `table.keys[s]` is the id at slot `s`,
  * `at(s)` its element (undefined where this revision removed it). Slots below
  * `size` are this record's, in key order. The table is shared with sibling
