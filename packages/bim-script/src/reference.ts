@@ -6179,16 +6179,24 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
 /** Values for host.model-access. On create, supply both organization and grant or neither.
- * For forks, read forkStatus on Main first. Only the owner can omit permissionId when making a copy.
+ * Read forkStatus on source Main. Use its grantId and revision to request a fork.
+ * On "new" use forkRequests for your incoming and outgoing requests. Check forkStatus on the source Main.
+ * Use forkRequest.requestId and forkRequest.revision to cancel, approve or decline a pending request.
+ * A copy is a separate action. Only the owner can omit permissionId when making a copy.
  * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
   | { action: "inbox" }
+  | { action: "forkRequests" }
   | { action: "outgoing" }
   | { action: "invite"; email: string; role: "view" | "edit" }
   | { action: "cancelInvite"; invitationId: string }
   | { action: "answerInvite"; invitationId: string; answer: "accept" | "decline" }
   | { action: "forkStatus" }
+  | { action: "requestFork"; grantId: string; revision: number }
+  | { action: "cancelForkRequest"; requestId: string; revision: number }
+  | { action: "approveForkRequest"; requestId: string; revision: number }
+  | { action: "declineForkRequest"; requestId: string; revision: number }
   | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
   | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
   | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
