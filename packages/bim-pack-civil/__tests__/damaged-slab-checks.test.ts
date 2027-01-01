@@ -920,6 +920,19 @@ describe("a deck or a pad that only a damaged record turns into a floor", () => 
     expect(outcome(lot, false).found).toBe(isUsed ? "" : "FAR");
     expect(outcome(bothStoredAs(lot, "low", box([1_000, -180 + by], [9_000, by]).map((p, i) => (i === 0 ? {} : p))), false).found).toMatch(isUsed ? /^totals, unread$/ : /^FAR, (totals, )?unread$/);
   });
+  it("still fails for a floor under an equal roof, whichever corner the roof lost", () => {
+    const plan = box([0, 0], [4_000, 4_000]);
+    const sound = roomy(smallLot(slab("low", [0, 0], [4_000, 4_000]), room("rm", [100, 100], [3_900, 3_900]), slab("upper", [0, 0], [4_000, 4_000], { levelId: "L2" }), slab("top", [0, 0], [4_000, 4_000], { levelId: "L2", offsetMm: 3_000 })), 0.05);
+    for (const at of [0, 1, 2, 3]) expect(outcome(store(sound, "top", () => ({ role: "roof", outline: plan.map((p, i) => (i === at ? {} : p)) })), false).found).toMatch(/^FAR, (totals, )?unread$/);
+  });
+  it.each([[0, 0], [4_000_000_072, 4_000_000_015], [-8_230_000_000, 4_970_000_078]])("breaks no easement with a pad of just a quarter of a damaged ramp, %i and %i mm from the origin", (east, north) => {
+    const moved = (ring: readonly Vec2[]) => ring.map((p) => ({ x: p.x + east, y: p.y + north }));
+    const plan = { low: box([0, 0], [6_000, 6_000]), pad: box([6_000, 0], [9_000, 3_000]) };
+    const near = roomy(smallLot(slab("low", [0, 0], [6_000, 6_000], { offsetMm: 400 }), room("rm", [100, 100], [5_900, 5_900]), slab("pad", [6_000, 0], [9_000, 3_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [7_000, 500], [8_000, 2_500])));
+    const far = [["lot", box([-5_000, -5_000], [25_000, 10_000])], ["ease", box([7_000, 500], [8_000, 2_500])]].reduce((m, [id, ring]) => withBounds(m, String(id), moved(ring as Vec2[])), Object.entries(plan).reduce((m, [id, ring]) => bothStoredAs(m, id, moved(ring)), roomStored(near, "rm", { outline: moved(box([100, 100], [5_900, 5_900])) })));
+    const sloped = (ring: unknown) => store(far, "low", (el) => ({ outline: ring, placement: { ...el.placement, outline: ring, slope: { directionDeg: 45, rise: Math.SQRT2 * 0.1 } } }));
+    expect(outcome(sloped(moved(plan.low).map((p, i) => (i === 2 ? {} : p)))).found).not.toContain("easement");
+  });
   it("counts no deck as proof over a strip under the pointed corner where two walls meet", () => {
     const ring = [{ x: 0, y: -4_000 }, { x: 10_000, y: 0 }, { x: 0, y: 4_000 }], low = box([10_300, -750], [10_700, 750]);
     const walls = ring.map((p, i) => ({ ...wall(`w-${i}`, p, ring[(i + 1) % 3] ?? p, 3_500, -1_500), size: { heightMm: 3_500, thicknessMm: 400 } }) as Command);

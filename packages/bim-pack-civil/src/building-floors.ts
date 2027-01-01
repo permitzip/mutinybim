@@ -258,8 +258,11 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   const p = middleOf(s);
   const isIn = (): boolean => {
     const lost = lostCorner(slab.outline);
-    if (lost === "anything" || !pointInOutline(p, slab.outline.filter(hasCoordinates))) return false;
-    if (lost === "nothing") return true;
+    if (lost === "anything") return false;
+    const isLeft = pointInOutline(p, slab.outline.filter(hasCoordinates));
+    // The side between the corners beside the lost one ran through the slab, so a point on it was covered. That is the middle of a slab under an equal one.
+    if (lost === "nothing") return isLeft || distanceToOutline(p, limitsOf(slab.outline)?.side ?? []) <= SAME_HEIGHT_MM;
+    if (!isLeft) return false;
     // An inside corner just past the point leaves it out, if the outline can reach there at all.
     const near = lost.deep(p) > -1 ? lost.whole(lost.along(p), lost.deep(p) + 1) : undefined;
     return !(near ? [near, ...lost.round()] : lost.round()).some((ring) => !pointInOutline(p, ring));
@@ -290,6 +293,9 @@ function limitsOf(stored: unknown): Limits | undefined {
   // With four sides and no inside corner, it also lies between the lines of the two sides that are left.
   return { left, side: [before, after], lines: corners.length === 4 && square && hasCoordinates(across) ? [beyond, line(across, before), line(after, across)] : [beyond] };
 }
+
+/** How far off a measured area can be from rounding: products of large coordinates lose their last digits. */
+const areaNoise = (outline: readonly Vec2[]): number => 8 * Number.EPSILON * Math.max(0, ...outline.map((p) => (Math.abs(p.x) + Math.abs(p.y)) ** 2));
 
 /** Further than any site reaches from one of its corners, mm. */
 const FAR_MM = 1e8;
@@ -323,7 +329,7 @@ function carryable(wall: StoreyWall, stored: unknown): Vec2[] {
   // A gap ends a side. Where a list with no gap lost its corners isn't known, so none of its sides is either.
   const sides = (corners.includes(undefined) ? corners : []) as Vec2[];
   const within = (p: Vec2): boolean => !limits || limits.lines.every((line) => line(p) > EDGE_MM) || pointInOutline(p, limits.left.outline) || distanceToOutline(p, limits.side) <= EDGE_MM;
-  return wallPoints(wall).filter((p) => distanceToOutline(p, sides) > EDGE_MM && within(p));
+  return [...wallPoints(wall)].filter((p) => distanceToOutline(p, sides) > EDGE_MM && within(p));
 }
 
 /** The part of an outline that a damaged slab could have come within a pad's reach of. */
@@ -334,14 +340,12 @@ function adjoinable(outline: readonly Vec2[], stored: unknown): readonly Vec2[] 
 }
 
 /** Where a wall's centreline is checked against a slab. */
-function wallPoints(wall: StoreyWall): Vec2[] {
+function* wallPoints(wall: StoreyWall): Generator<Vec2, void> {
   const steps = Math.max(2, Math.ceil(Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y) / WALL_STEP_MM));
-  const points: Vec2[] = [];
   for (let i = 0; i < steps; i++) {
     const t = (i + 0.5) / steps;
-    points.push({ x: wall.a.x + (wall.b.x - wall.a.x) * t, y: wall.a.y + (wall.b.y - wall.a.y) * t });
+    yield { x: wall.a.x + (wall.b.x - wall.a.x) * t, y: wall.a.y + (wall.b.y - wall.a.y) * t };
   }
-  return points;
 }
 
 /** True when a wall's centreline runs over the slab, not only along its edge. */
@@ -869,13 +873,13 @@ function sortSlabs(model: Pick<ModelState, "elements">, slabs: readonly Floor[],
   };
   /** The damaged records that hide whether `s` is a pad. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
   const mayPad = (s: Floor): (Slab | Room | Space)[] => {
-    const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM;
+    const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM, noise = areaNoise(s.outline);
     return [
       ...lost.filter((o) => {
         const edge = toNeighbour(adjoinable(s.outline, o.slab.outline));
         // The slab is no higher than what shows its use allows, and so no larger than its slope lets it be there.
         return edge && uses.some((use) => (besideBox(s.outline, withSoundCorners(o.slab).outline) || besideBox(s.outline, use.at ?? [])) && canStand(o, use, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest)
-          && s.areaMm2 <= o.top.largestMm2(Math.min(highest, use.toMm)) * PAD_SHARE);
+          && s.areaMm2 - noise <= (o.top.largestMm2(Math.min(highest, use.toMm)) + noise) * PAD_SHARE);
       }).map((o) => o.slab),
       ...slabs.filter((o) => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && beside(s.outline, o.outline)).flatMap((o) => mayUse(o, s)),
     ];
