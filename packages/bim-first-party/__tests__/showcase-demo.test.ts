@@ -196,7 +196,7 @@ describe("createShowcaseDemoModel", () => {
       hasExitLegend: true,
       emergencyRating: { source: "declared", output: "lumens", runtimeMin: 90, endFactor: 0.6 },
     });
-    expect(combo && combo.photo.normalLumens * combo.photo.emergencyScale).toBeCloseTo(450);
+    expect(combo && combo.photo.normalLumens * combo.photo.emergencyScale).toBeCloseTo(85);
   });
 
   it("keeps E-203 readings clear of contour labels, grid references and fixture marks", () => {

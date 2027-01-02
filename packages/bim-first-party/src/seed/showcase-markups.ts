@@ -559,7 +559,7 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "status": "open",
       "author": "local-you",
       "createdAt": "2026-11-26T00:33:57.111Z",
-      "note": "EX-2, 2'-4\" north of F1-10, is a combo exit sign with its own emergency heads. Change F1-10 to a standard F1 downlight with no battery pack."
+      "note": "EX-2, 3'-1\" north of F1-10, is a combo exit sign with its own emergency heads. Change F1-10 to a standard F1 downlight with no battery pack."
     }
   },
   {
@@ -587,7 +587,7 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "status": "open",
       "author": "local-you",
       "createdAt": "2026-11-26T00:33:58.079Z",
-      "note": "EX-2, 2'-4\" north of F1-10, is a combo exit sign with its own emergency heads. Change F1-10 to a standard F1 downlight with no battery pack."
+      "note": "EX-2, 3'-1\" north of F1-10, is a combo exit sign with its own emergency heads. Change F1-10 to a standard F1 downlight with no battery pack."
     }
   }
 ];
