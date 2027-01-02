@@ -141,6 +141,19 @@ it("refuses to start without the lookup program from the same build", () => {
   expect(stderr).toContain("The script machine's program is incomplete. Build the script runner again.");
 }, 60_000);
 
+it.each(["-6", "0", "1.5", "99999", ""])("refuses a program whose first line says its length is '%s'", (length) => {
+  const cut = join(dir, "length", "script-child.cjs");
+  mkdirSync(join(dir, "length"), { recursive: true });
+  copyFileSync(child, cut);
+  writeFileSync(`${cut}.bundle`, `//${length}\n(function(){console.log("ran")})\n`);
+  for (const flags of [[], ["--discovery"]]) {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, cut), ...flags], { env: childEnv(), input: "{}", encoding: "utf8" });
+    expect(status).not.toBe(0);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("The script machine's program is incomplete. Build the script runner again.");
+  }
+}, 60_000);
+
 it.each(["@permitzip/bim-kernel", "@permitzip/bim-calc"])("won't build a lookup program that loads %s, and says where its values go", async (name) => {
   const contents = `import * as loaded from "${name}"; console.log(loaded);`;
   await expect(build({ stdin: { contents, resolveDir: __dirname, sourcefile: "reference-new.ts" }, bundle: true, write: false, logLevel: "silent", plugins: [prebuiltReferencePlugin] }))

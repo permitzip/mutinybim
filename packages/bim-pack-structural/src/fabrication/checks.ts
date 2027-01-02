@@ -3,22 +3,28 @@ import type { Vec2 } from "@permitzip/bim-kernel/types";
 import type { CoreResult } from "./core.js";
 import type { FabricationMembers } from "./members";
 import { printStep, SAME_MM, type ShearPlateRequest } from "./request";
+import type { SectionKind } from "./section-contour";
 
 /**
  * Checks on the finished files. The expected sizes are worked out here from the model and the request, never taken from
  * the copied drawing code, and the PDFs and NC1 files are read back from their own bytes. One failure stops the package.
  */
+/** A hole with no diameter of its own has the piece's. */
+export type PieceHole = Vec2 & { readonly diameter?: number; /** The part of the section it goes through: the web when it is left out. Across a flange, or along an angle's shorter leg, `y` runs along the section's width. */ readonly face?: "web" | "top" | "bottom" };
 export interface ExpectedPiece {
   readonly lengthMm: number; readonly heightMm: number; readonly flangeMm: number; readonly flangeThicknessMm: number; readonly thicknessMm: number;
-  readonly profile: "I" | "B"; readonly grade: string; readonly quantity: number; readonly holeMm: number;
+  /** A piece of a rolled shape, or "B" for a plate. For an angle the height is its longer leg and the flange its other. */
+  readonly profile: "B" | SectionKind; readonly radiusMm?: number; readonly grade: string; readonly quantity: number; readonly holeMm: number;
   /** Along the piece and up its face, from the lower left corner. */
-  readonly holes: readonly Vec2[];
+  readonly holes: readonly PieceHole[];
+  /** Cut out of a beam's top corners: in from that end, down from its top, and the radius of the inside corner. */
+  readonly copes?: readonly { readonly end: "start" | "end"; readonly length: number; readonly depth: number; readonly radius: number }[];
 }
 type Vec3 = readonly [number, number, number];
 export interface Expected { readonly beam: ExpectedPiece; readonly plate: ExpectedPiece; readonly beamHolesInModel: readonly Vec3[]; readonly plateHolesInModel: readonly Vec3[]; readonly weldLengthMm: number; readonly gripMm: number }
 export interface Check { readonly check: string; readonly problems: readonly string[] }
 
-const near = (a: number, b: number, t = SAME_MM): boolean => Math.abs(a - b) <= t + 1e-9;
+export const near = (a: number, b: number, t = SAME_MM): boolean => Math.abs(a - b) <= t + 1e-9;
 const n3 = (v: number): string => String(Number(v.toFixed(3)));
 
 /** Where everything has to be, by hand arithmetic. Also what cannot be built as asked. */
@@ -57,7 +63,7 @@ export function expectedPieces(m: FabricationMembers, r: ShearPlateRequest): { r
 }
 
 /** Pairs every point with one of the others, each used once. */
-function samePoints(got: readonly (readonly number[])[], want: readonly (readonly number[])[], tolerance = SAME_MM): boolean {
+export function samePoints(got: readonly (readonly number[])[], want: readonly (readonly number[])[], tolerance = SAME_MM): boolean {
   const left = [...want];
   return got.length === want.length && got.every((p) => {
     const i = left.findIndex((q) => q.length === p.length && q.every((v, k) => near(v, p[k] ?? Number.NaN, tolerance)));
@@ -90,7 +96,7 @@ export function checkBuilt(core: CoreResult, e: Expected, m: FabricationMembers,
   const plateMarks = new Set(plates.flatMap((p) => markOf(p.id).map((q) => q.mark)));
   no(marks, plateMarks.size !== 1 || plates.some((p) => markOf(p.id).length !== 1), "the two identical plates do not have one mark");
   no(marks, !beam || markOf(beam.id).length !== 1 || markOf(beam.id)[0]?.count !== 1, "the beam does not have a mark of its own");
-  no(marks, new Set(core.marks.map((q) => q.mark)).size !== core.marks.length || core.marks.some((q) => !q.mark.startsWith("TEMP-")), "a mark is repeated or not written as provisional");
+  no(marks, new Set(core.marks.map((q) => q.mark)).size !== core.marks.length || core.marks.some((q) => !/^[a-z]+\d+$/.test(q.mark)), "a mark is repeated or not a letter and a number");
   no(marks, plates.some((p) => !sameUpToTurns(p.holes.map((h) => ({ x: h.x, y: h.y + e.plate.heightMm / 2 })), e.plate)), "a plate under the shared mark differs from the plate asked for");
   no(marks, core.missingText.length > 0, `the sheets lack the text for ${core.missingText.join(", ")}`);
   return [
@@ -103,13 +109,15 @@ export function checkBuilt(core: CoreResult, e: Expected, m: FabricationMembers,
 }
 
 /** A plate turned over or end for end is the same plate. */
-function sameUpToTurns(holes: readonly Vec2[], p: ExpectedPiece): boolean {
+export function sameUpToTurns(holes: readonly Vec2[], p: ExpectedPiece): boolean {
   return [[0, 0], [1, 0], [0, 1], [1, 1]].some(([fx, fy]) => samePoints(holes.map((h) => [fx ? p.lengthMm - h.x : h.x, fy ? p.heightMm - h.y : h.y]), p.holes.map((h) => [h.x, h.y])));
 }
 
-export interface ReadNc1 { readonly mark: string; readonly grade: string; readonly quantity: number; readonly profile: string; readonly order: string; readonly header: readonly number[]; readonly contours: Readonly<Record<string, readonly number[]>>; readonly holes: readonly (Vec2 & { readonly face: string; readonly diameter: number })[]; readonly problems: readonly string[] }
+/** A corner of an outline. With a radius, a curve runs from it to the next corner, inward where it is negative. */
+interface Corner { readonly x: number; readonly y: number; readonly radius: number }
+export interface ReadNc1 { readonly mark: string; readonly grade: string; readonly quantity: number; readonly profile: string; readonly order: string; readonly header: readonly number[]; readonly contours: Readonly<Record<string, readonly number[]>>; readonly outlines: Readonly<Record<string, readonly Corner[]>>; readonly holes: readonly (Vec2 & { readonly face: string; readonly diameter: number })[]; readonly problems: readonly string[] }
 
-/** A strict reader for the NC1 files this package writes: square-ended pieces with round holes. Anything else in the file is a problem. */
+/** A strict reader for the NC1 files this package writes: closed outlines and round holes. Anything else in the file is a problem. */
 export function readNc1(source: string): ReadNc1 {
   const problems: string[] = [], no = (bad: boolean, words: string) => { if (bad) problems.push(words); };
   no(/[^\x20-\x7e\r\n]/.test(source), "has characters outside plain ASCII");
@@ -119,23 +127,24 @@ export function readNc1(source: string): ReadNc1 {
   const body = all.slice(1, -1).filter((l) => !l.startsWith("**")), head = body.slice(0, 24).map((l) => l.trim());
   no(body.length < 24 || body.slice(0, 24).some((l) => !l.startsWith("  ")), "has no 24-line header");
   const number = (s: string): number => { const v = /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : Number.NaN; no(Number.isNaN(v), `has "${s}" where a number belongs`); return v; };
-  const contours: Record<string, readonly number[]> = {}, holes: (Vec2 & { face: string; diameter: number })[] = [];
-  let block = "", points: { face: string; x: number; y: number }[] = [];
+  const contours: Record<string, readonly number[]> = {}, outlines: Record<string, readonly Corner[]> = {}, holes: (Vec2 & { face: string; diameter: number })[] = [];
+  let block = "", points: (Corner & { face: string })[] = [];
   const close = () => {
     if (block !== "AK") return;
     const [p0] = points, end = points.at(-1), xs = points.map((p) => p.x), ys = points.map((p) => p.y);
     const face = p0?.face ?? "?", x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const area = points.slice(1).reduce((s, p, i) => { const q = points[i]; return q ? s + (q.x * p.y - p.x * q.y) / 2 : s; }, 0);
-    no(points.length !== 5 || p0?.x !== end?.x || p0?.y !== end?.y || points.some((p) => p.face !== face), `has an open or many-sided outline on face ${face}`);
-    no(!near(area, (x1 - x0) * (y1 - y0), 0.5), `has an outline on face ${face} that is not a rectangle drawn counter-clockwise`);
+    no(points.length < 5 || p0?.x !== end?.x || p0?.y !== end?.y || points.some((p) => p.face !== face), `has an open outline on face ${face}`);
+    no(!(area > 0), `has an outline on face ${face} that is not drawn counter-clockwise`);
     no(contours[face] !== undefined, `has two outlines on face ${face}`);
     contours[face] = [x0, x1, y0, y1];
+    outlines[face] = points.slice(0, -1).map(({ x, y, radius }) => ({ x, y, radius }));
   };
   for (const line of body.slice(24)) {
     if (!line.startsWith(" ")) { close(); block = line; points = []; no(block !== "AK" && block !== "BO", `has a ${block} block that was not asked for`); continue; }
     const [face = "", x = "", y = "", v = "", ...more] = line.trim().split(/\s+/);
-    no(!/^[vou]$/.test(face) || (block === "BO" ? more.length !== 1 : more.length !== 0), `has a bad row "${line.trim()}"`);
-    if (block === "AK") { points.push({ face, x: number(x), y: number(y) }); no(number(v) !== 0, "has a rounded corner"); }
+    no(!/^[vouh]$/.test(face) || (block === "BO" ? more.length !== 1 : more.length !== 0), `has a bad row "${line.trim()}"`);
+    if (block === "AK") { points.push({ face, x: number(x), y: number(y), radius: number(v) }); }
     if (block === "BO") { holes.push({ face, x: number(x), y: number(y), diameter: number(v) }); no(number(more[0] ?? "") !== 0, "has a hole that does not go through"); }
   }
   close();
@@ -144,24 +153,59 @@ export function readNc1(source: string): ReadNc1 {
     no(!(h.diameter > 0) || !box || h.x - q < (box[0] ?? 0) || h.x + q > (box[1] ?? 0) || h.y - q < (box[2] ?? 0) || h.y + q > (box[3] ?? 0), `has a hole outside its face at ${h.x}, ${h.y}`);
     no(holes.slice(0, i).some((k) => k.face === h.face && k.x === h.x && k.y === h.y), `has the same hole twice at ${h.x}, ${h.y}`);
   }
-  return { order: head[0] ?? "", mark: head[1] ?? "", grade: head[4] ?? "", quantity: number(head[5] ?? ""), profile: head[7] ?? "", header: head.slice(8, 20).map(number), contours, holes, problems };
+  return { order: head[0] ?? "", mark: head[1] ?? "", grade: head[4] ?? "", quantity: number(head[5] ?? ""), profile: head[7] ?? "", header: head.slice(8, 20).map(number), contours, outlines, holes, problems };
 }
 
+/** The outline a face has to have, counter-clockwise from its lower left corner. A cope goes through a beam's top flange and into its web. */
+function outlineOf(e: ExpectedPiece, face: string, high: number): readonly Corner[] {
+  const cut = (end: "start" | "end") => e.copes?.find((c) => c.end === end), a = cut("start"), z = cut("end"), at = (x: number, y: number, radius = 0): Corner => ({ x, y, radius }), L = e.lengthMm;
+  if (face === "o") { const x0 = a?.length ?? 0, x1 = L - (z?.length ?? 0); return [at(x0, 0), at(x1, 0), at(x1, high), at(x0, high)]; }
+  if (face === "u" || (!a && !z)) return [at(0, 0), at(L, 0), at(L, high), at(0, high)];
+  return [at(0, 0), at(L, 0),
+    ...(z ? [at(L, high - z.depth), at(L - z.length + z.radius, high - z.depth, -z.radius), at(L - z.length, high - z.depth + z.radius), at(L - z.length, high)] : [at(L, high)]),
+    ...(a ? [at(a.length, high), at(a.length, high - a.depth + a.radius, -a.radius), at(a.length - a.radius, high - a.depth), at(0, high - a.depth)] : [at(0, high)])];
+}
+/** The same corners in the same order, wherever the list starts. */
+const sameLoop = (got: readonly Corner[], want: readonly Corner[]): boolean => got.length === want.length && got.some((_, from) => want.every((w, i) => { const g = got[(from + i) % got.length]; return !!g && near(g.x, w.x) && near(g.y, w.y) && near(g.radius, w.radius); }));
+
+/** The letter a machine file has for each kind of piece. */
+const NC1_KIND: Readonly<Record<ExpectedPiece["profile"], string>> = { I: "I", C: "U", L: "L", RHS: "M", CHS: "RO", B: "B" };
 export function checkNc1(source: string, e: ExpectedPiece, mark: string, label: string): Check {
   const f = readNc1(source), problems = [...f.problems], no = (bad: boolean, words: string) => { if (bad) problems.push(words); };
   const size = (name: string, got: number | undefined, want: number) => no(got === undefined || !near(got, want), `${name} is ${got}, not ${n3(want)}`);
-  no(f.order !== label, "is not labeled"); no(f.mark !== mark, "has the wrong mark"); no(f.grade !== e.grade, "has the wrong grade"); no(f.quantity !== e.quantity, "has the wrong quantity"); no(f.profile !== e.profile, "has the wrong kind of profile");
-  size("length", f.header[0], e.lengthMm); size("height", f.header[1], e.heightMm); size("flange width", f.header[2], e.flangeMm); size("flange thickness", f.header[3], e.flangeThicknessMm); size("thickness", f.header[4], e.thicknessMm);
+  no(f.order !== label, "is not labeled"); no(f.mark !== mark, "has the wrong mark"); no(f.grade !== e.grade, "has the wrong grade"); no(f.quantity !== e.quantity, "has the wrong quantity"); no(f.profile !== NC1_KIND[e.profile], "has the wrong kind of profile");
+  // An angle lies on its shorter leg, so that leg is face v and the header's height.
+  const angle = e.profile === "L";
+  size("length", f.header[0], e.lengthMm); size("height", f.header[1], angle ? e.flangeMm : e.heightMm); size("flange width", f.header[2], angle ? e.heightMm : e.flangeMm); size("flange thickness", f.header[3], e.flangeThicknessMm); size("thickness", f.header[4], e.thicknessMm);
+  if (e.radiusMm !== undefined) no(!near(f.header[5] ?? Number.NaN, e.radiusMm, 0.006), `radius is ${f.header[5]}, not ${n3(e.radiusMm)}`);
   no(f.header.slice(8, 12).some((v) => v !== 0), "has a skewed end");
-  const faces: Readonly<Record<string, number>> = e.profile === "I" ? { v: e.heightMm, o: e.flangeMm, u: e.flangeMm } : { v: e.heightMm };
+  const faces: Readonly<Record<string, number>> = e.profile === "I" || e.profile === "C" ? { v: e.heightMm, o: e.flangeMm, u: e.flangeMm } : e.profile === "RHS" ? { v: e.heightMm, h: e.heightMm, o: e.flangeMm, u: e.flangeMm } : angle ? { v: e.flangeMm, u: e.heightMm } : { v: e.heightMm };
   no(Object.keys(f.contours).sort().join() !== Object.keys(faces).sort().join(), "has outlines on the wrong faces");
-  for (const [face, high] of Object.entries(faces)) no(!f.contours[face]?.every((v, i) => near(v, [0, e.lengthMm, 0, high][i] ?? Number.NaN)), `has the wrong outline on face ${face}`);
-  no(f.holes.some((h) => h.face !== "v" || !near(h.diameter, e.holeMm)), "has a hole of the wrong size or on the wrong face");
-  no(e.profile === "I" ? !samePoints(f.holes.map((h) => [h.x, h.y]), e.holes.map((h) => [h.x, h.y])) : !sameUpToTurns(f.holes, e), "has a hole missing or out of place");
+  for (const [face, high] of Object.entries(faces)) no(!sameLoop(f.outlines[face] ?? [], outlineOf(e, face, high)), `has the wrong outline on face ${face}`);
+  // A flange's holes run from its behind edge, on its outside face. An angle's run up from the heel on each leg.
+  const own = e.holes.map((h) => { const at = h.face ?? "web", face = angle ? (at === "web" ? "u" : "v") : at === "web" ? "v" : at === "top" ? "o" : "u"; return { face, x: h.x, y: !angle && at !== "web" ? e.flangeMm - h.y : h.y, diameter: h.diameter ?? e.holeMm }; });
+  no(f.holes.some((h) => !own.some((w) => h.face === w.face && near(h.diameter, w.diameter))), "has a hole of the wrong size or on the wrong face");
+  no(e.profile === "B" ? !sameUpToTurns(f.holes, e) : ["v", "o", "u"].some((face) => !samePoints(f.holes.filter((h) => h.face === face).map((h) => [h.x, h.y, h.diameter]), own.filter((h) => h.face === face).map((h) => [h.x, h.y, h.diameter]))), "has a hole missing or out of place");
   return { check: `NC1 file ${mark}: format, sizes, outlines and every hole, read back from the file, within 0.01 mm`, problems };
 }
 
-interface SheetText { readonly text: string; readonly x: number; readonly y: number; readonly turned: boolean }
+/** A plate's cutting file: one closed outline and its round holes, in millimeters, as a drawing exchange file of release 12. */
+export function checkDxf(source: string, e: ExpectedPiece, mark: string, label: string): Check {
+  const problems: string[] = [], no = (bad: boolean, words: string) => { if (bad) problems.push(words); }, lines = source.replace(/\r?\n$/, "").split(/\r?\n/);
+  const pairs = Array.from({ length: Math.floor(lines.length / 2) }, (_, i) => [Number(lines[2 * i]), (lines[2 * i + 1] ?? "").trim()] as const), entities: Map<number, string>[] = [];
+  no(pairs[0]?.[0] !== 999 || !pairs[0][1].startsWith(label), "is not labeled");
+  no(lines.length % 2 !== 0 || pairs.some(([code]) => !Number.isInteger(code)) || pairs.at(-1)?.[1] !== "EOF", "is cut short or damaged");
+  no(!pairs.some(([code, v], i) => code === 9 && v === "$INSUNITS" && Number(pairs[i + 1]?.[1]) === 4), "does not say it is in millimeters");
+  for (const [code, v] of pairs.slice(pairs.findIndex(([c, v2]) => c === 2 && v2 === "ENTITIES") + 1)) { if (code === 0) entities.push(new Map([[0, v]])); else entities.at(-1)?.set(code, v); }
+  const kinds = (k: string) => entities.filter((q) => q.get(0) === k), n = (q: Map<number, string>, code: number) => Number(q.get(code) ?? Number.NaN), steel = entities.filter((q) => !["VERTEX", "SEQEND", "ENDSEC", "EOF"].includes(q.get(0) ?? ""));
+  const corners = kinds("VERTEX").map((q) => [n(q, 10), n(q, 20)]), holes = kinds("CIRCLE").map((q) => ({ x: n(q, 10), y: n(q, 20), d: 2 * n(q, 40) }));
+  no(steel.some((q) => !["POLYLINE", "CIRCLE"].includes(q.get(0) ?? "")) || kinds("POLYLINE").length !== 1 || kinds("POLYLINE")[0]?.get(70) !== "1", "is not one closed outline with round holes");
+  no(!samePoints(corners, [[0, 0], [e.lengthMm, 0], [e.lengthMm, e.heightMm], [0, e.heightMm]]) || kinds("VERTEX").some((q) => q.has(42)), "has the wrong outline");
+  no(holes.some((h) => !near(h.d, e.holeMm)) || !sameUpToTurns(holes, e), "has a hole missing, out of place or of the wrong size");
+  return { check: `Cutting file ${mark}: outline and every hole, read back from the file, within 0.01 mm`, problems };
+}
+
+export interface SheetText { readonly text: string; readonly x: number; readonly y: number; readonly turned: boolean; readonly end?: { readonly x: number; readonly y: number } }
 /** The words on a sheet with their places, from the PDF's own bytes. */
 export function readSheet(pdf: Uint8Array): readonly SheetText[] {
   const source = Array.from(pdf, (b) => String.fromCharCode(b)).join("");
@@ -211,21 +255,25 @@ function rows(items: readonly SheetText[], by: "x" | "y", turned: boolean, inche
   return [...lines.values()].map((line) => [...line].sort((a, b) => a[along] - b[along]).map((t) => t.text));
 }
 
-export function checkSheet(pdf: Uint8Array, nc1: string, e: ExpectedPiece, words: readonly string[], name: string, inches: boolean): Check {
-  const items = readSheet(pdf), problems: string[] = [], left = items.map((t) => t.text);
+export function checkSheet(items: readonly SheetText[], nc1: string | null, e: ExpectedPiece, words: readonly string[], name: string, inches: boolean, also: readonly number[] = []): Check {
+  const problems: string[] = [], left = items.map((t) => t.text);
   for (const w of words) { const i = left.indexOf(w); if (i < 0) problems.push(`does not print "${w}"`); else left.splice(i, 1); }
-  // The sheet is drawn the way the machine file lies, so its rows are read against that file's own holes, already checked.
-  const holes = readNc1(nc1).holes, step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3;
+  // The sheet is drawn the way the machine file lies, so its rows are read against that file's own holes, already checked. Each face with holes has its own.
+  const holes = nc1 === null ? [] : readNc1(nc1).holes, step = printStep(inches ? "feet_inches" : "millimeters"), whole = (v: number) => Math.abs(v - Math.round(v / step) * step) < 1e-3;
   const places = (vals: readonly number[], end: number) => [0, ...vals, end].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - (a[i - 1] ?? 0) > 0.5);
-  const spans: number[] = [0, e.lengthMm, e.heightMm, e.flangeMm];
-  for (const [up, at, what] of [[false, places(holes.map((h) => h.x), e.lengthMm), "along"], [true, places(holes.map((h) => h.y), e.heightMm), "up"]] as const) {
+  const spans: number[] = [...also, 0, e.lengthMm, e.heightMm, e.flangeMm, e.thicknessMm, e.flangeThicknessMm, ...(e.radiusMm ? [e.radiusMm] : []), ...(e.copes ?? []).flatMap((c) => [c.length, c.depth])];
+  const web = e.profile === "L" ? "u" : "v", faces = [...new Set([...(holes.length ? holes.map((h) => h.face) : [web])])].map((face) => ({ wide: face !== web, on: holes.filter((h) => h.face === face) }));
+  // A flange's rows are drawn from its other edge than the file's.
+  const across = ({ wide, on }: (typeof faces)[number]) => places(on.map((h) => (wide && e.profile !== "L" ? e.flangeMm - h.y : h.y)), wide ? e.flangeMm : e.heightMm);
+  const tests = [...new Map([...faces.map((f) => [false, places(f.on.map((h) => h.x), e.lengthMm), "along"] as const), ...faces.map((f) => [true, across(f), "up"] as const)].map((t) => [JSON.stringify(t.map((v) => (typeof v === "object" ? v.map((n) => n.toFixed(1)) : v))), t])).values()];
+  for (const [up, at, what] of tests) {
     spans.push(...at.flatMap((v, i) => at.slice(0, i).map((u) => v - u)));
     // Spaces stand in one row beside the piece. Where one has no room, the running positions from the corner stand across that row.
-    const spaces = rows(items, up ? "x" : "y", up, inches), running = rows(items, up ? "x" : "y", !up, inches);
+    const spaces = rows(items, up ? "x" : "y", up, inches), across = up ? "x" : "y", running = [...rows(items, across, !up, inches), ...rows(items.map((t) => ({ ...t, ...t.end })), across, !up, inches)];
     const positions = (row: readonly string[]) => row.length === at.length && row.every((s, i) => near(printedMm(s, inches) ?? Number.NaN, at[i] ?? 0, whole(at[i] ?? 0) ? 0.005 : step / 2));
     if (!spaces.some((row) => rowPlaces(row, at, inches)) && !running.some(positions)) problems.push(`does not dimension the holes ${what} the piece correctly. Its rows read ${[...spaces, ...running].map((row) => row.join(" + ")).join(" / ")}`);
-    if (!spaces.some((row) => row.length === 1 && near(printedMm(row[0] ?? "", inches) ?? Number.NaN, at.at(-1) ?? 0, step / 2))) problems.push(`does not print the overall size ${what} the piece`);
   }
+  for (const [up, size, what] of [[false, e.lengthMm, "along"], [true, e.heightMm, "up"]] as const) if (!rows(items, up ? "x" : "y", up, inches).some((row) => row.length === 1 && near(printedMm(row[0] ?? "", inches) ?? Number.NaN, size, step / 2))) problems.push(`does not print the overall size ${what} the piece`);
   // No other figure may say something else. A space between two rounded positions can be one step off its own length.
   for (const { text } of items) {
     const run = /^(\d+) @ (.+) = (.+)$/.exec(text), total = printedMm(run?.[3] ?? text, inches);
@@ -233,4 +281,17 @@ export function checkSheet(pdf: Uint8Array, nc1: string, e: ExpectedPiece, words
     if (!spans.some((v) => near(total, v, whole(v) ? 0.005 : step))) problems.push(`prints ${text}, which is no distance on the piece`);
   }
   return { check: `${name}: labels, marks, sizes and every hole dimension, read back from the PDF`, problems };
+}
+
+/** An exact number of sixteenths, as the sheets write it: 5 5/8", and from a foot up 1'-2". What is laid out in inches alone takes its feet from eight feet up. The request was refused earlier if it was not one. */
+export function inchText(mm: number, feetFrom = 12): string {
+  const n = Math.round((mm / 25.4) * 16), feet = n < feetFrom * 16 ? 0 : Math.floor(n / 192), left = n - feet * 192, rest = left % 16, whole = Math.floor(left / 16);
+  let top = rest, under = 16;
+  while (top && top % 2 === 0) { top /= 2; under /= 2; }
+  return `${feet ? `${feet}'-` : ""}${[whole || feet || !rest ? String(whole) : "", rest ? `${top}/${under}` : ""].filter(Boolean).join(" ")}"`;
+}
+
+/** A CSV's rows and cells. */
+export function csvRows(csv: string): readonly (readonly string[])[] {
+  return csv.split("\r\n").map((l) => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,"]*))(?=,|$)/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("\"\"", "\"")));
 }

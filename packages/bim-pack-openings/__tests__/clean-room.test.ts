@@ -28,7 +28,9 @@ function walk(dir: string): string[] {
   });
 }
 
-const FILES = walk(ROOT).map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, "utf8") }));
+/** A package-relative path with forward slashes whatever the platform's separator, so "src/" and the named files match on Windows too. */
+const repoPath = (p: string) => p.split("\\").join("/");
+const FILES = walk(ROOT).map((p) => ({ path: repoPath(relative(ROOT, p)), text: readFileSync(p, "utf8") }));
 const SRC_FILES = FILES.filter((f) => f.path.startsWith("src/") && f.path.endsWith(".ts"));
 
 function linesMatching(re: RegExp, files = FILES): string[] {
@@ -86,6 +88,13 @@ describe("clean room: public checks", () => {
   it("holds no home paths and no e-mail addresses", () => {
     expect(linesMatching(/\/(?:Users|home)\/\S/)).toEqual([]);
     expect(linesMatching(/[\w.+-]+@[\w-]+\.[a-z]{2,}/i)).toEqual([]);
+  });
+
+  it("names files with forward slashes on every platform, so the checks below see src", () => {
+    expect(repoPath("__tests__\\isolation.test.ts")).toBe("__tests__/isolation.test.ts");
+    expect(repoPath("src/index.ts")).toBe("src/index.ts");
+    expect(SRC_FILES.length).toBeGreaterThan(0);
+    expect(FILES.filter((f) => f.path.includes("\\"))).toEqual([]);
   });
 
   it("only the two bare-kernel test files carry the bare-kernel marker", () => {

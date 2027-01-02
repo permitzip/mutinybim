@@ -103,10 +103,10 @@ function withStudyNote(def: FormScheduleDefinition, title: string, result:Return
     else {
       const input = (n: number) => u.metric ? printed(n,3) : String(n);
       notes.push({mark:"S",text:sourceText(curve.source)+" / Static "+input(u.p(curve.staticPsi))+" "+u.pressure+
-        ", residual "+input(u.p(curve.residualPsi))+" "+u.pressure+" at "+input(u.q(curve.residualGpm))+" "+u.flow+". Exponent 1.852."});
+        ", residual "+input(u.p(curve.residualPsi))+" "+u.pressure+" at "+input(u.q(curve.residualGpm))+" "+u.flow+". Exponent "+curve.exponent+"."});
       const available = curve.availablePsi;
       const answer = available === null ? "Demand exceeds tested flow. Available pressure and margin unknown." :
-        "Available "+printed(u.p(available),3)+" "+u.pressure+" at "+printed(u.q(result.totalGpm),3)+" "+u.flow+". "+
+        "Within test. Available "+printed(u.p(available),3)+" "+u.pressure+" at "+printed(u.q(result.totalGpm),3)+" "+u.flow+". "+
         (curve.marginPsi === null ? "Supply margin withheld because tee losses are omitted." :
           "Margin "+printed(u.p(curve.marginPsi),3)+" "+u.pressure+"."+(curve.marginPsi<0 ? " PRESSURE DEFICIT" : ""));
       notes.push({mark:"P",text:answer});

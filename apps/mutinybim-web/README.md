@@ -1034,6 +1034,11 @@ PDF markups live on the current branch. In a model script, use
 by upload ID. Use `markups.addPdf`, `markups.updatePdf` and `markups.removePdf`
 to edit them. Match the content digest and page before overlaying a region.
 
+Choose a tool above the page or press its key: **M** highlight, **R** box,
+**C** revision cloud, **A** arrow, **N** leader and **H** pan. Pull a leader
+from what it points at to a clear spot and type the note, which is printed
+there. Shift-click adds another arrowhead to it.
+
 To organize uploaded files, call `bim_script_reference({topic:"upload-folders"})`.
 The hosted script lists the same uploads and folders as **Files**. Run it
 on Main, since the result applies to all branches.
@@ -1387,6 +1392,14 @@ marking the model ready. A failed flush leaves the reservation pending for
 retry. The Windows path does not guarantee directory metadata survives a
 power loss. Use a persistent Linux volume for the hosted server.
 
+Every later save does the same before anybody is told it is saved: it flushes
+the new file, renames it over the old one, then flushes the folder. If only
+the folder's flush fails, the save is tried again until it lands. Where the
+app can't flush that folder at all, an existing model still saves, without that
+last protection. On a slow disk an edit takes longer to show as saved, and an
+assistant's request to confirm an exact revision is refused more often, because
+somebody else's edit is likelier to land first.
+
 An editor tab left open across a deploy keeps running the page it loaded. When
 it reconnects it reads `/dist/build.json`, a digest of the served editor files,
 and if that differs it offers to reload. A deploy that leaves the editor's
@@ -1430,6 +1443,22 @@ only the verified bytes. A missing, changed or incompatible selection stops
 startup. Keep the previous file to roll back by restoring its digest.
 Disable the setting only when the ordinary app can safely run on its own.
 
+Two of the options choose where heavy work runs. Pass either one alone; the
+other still comes from the settings. The start-up log's `scripts` and `renders`
+name what was chosen; an adapter that wraps the app keeps them by passing on
+its `compute`.
+
+- `renderer` makes presentation renders in place of this machine or the
+  [render machine](#render-machine). It is called with the saved revision and
+  the request and returns the file (`PresentationRenderer` in
+  `@permitzip/bim-mcp`). Throw an error whose message says what happened and
+  that nothing was rendered: the person who asked reads those words.
+- `scripts` runs assistants' scripts in place of this machine's sealed box or
+  the [script machine](#script-machine) (`HostedScripts` in
+  `src/script-sandbox.ts`). `sealed: true` is your promise that a script there
+  reaches no network and nothing but its request. The app does not check it.
+  The adapter also keeps each person's turns.
+
 ### Fly.io
 
 `fly.toml` is the deployment at `https://app.mutinybim.com`: one machine, one
@@ -1451,6 +1480,30 @@ Operator commands run as the app's user:
 `fly ssh console --app mutinybim-web --user mutinybim -C "sh -c 'cd /app && HOME=/tmp MUTINYBIM_WEB_DATA=/data MUTINYBIM_WEB_ORIGIN=https://app.mutinybim.com npm run web:reset-password -- person@example.com'"`.
 
 ### Diagnosing web timeouts
+
+While the event-loop watcher is running, look for `[mutinybim-web] latency`.
+Each active operation gets one JSON line per minute and a partial window at
+shutdown. The build is a 12 or 40 character lowercase Git hash when supplied,
+otherwise null. The lines contain no model, account, session or URL values.
+Each entry in `counts` covers times above the preceding bound and up to and
+including the matching `boundsMs` value. The first bucket includes zero. The
+last counts everything over 30 seconds. `maxMs` rounds up. Add the counts for
+the same build, operation and bounds across windows. For a p95 upper bound,
+find the first bucket whose cumulative count reaches 95% of all observations.
+Report overflow as over 30 seconds. Check sample counts before comparing releases.
+
+- `socket upgrade` measures the server's upgrade handler, including refusals.
+  `model message hello` and `model message command` time handler attempts on
+  model and assistant connections, including unsuccessful attempts. They exclude
+  earlier socket queueing, network transfer and browser rendering. They cannot
+  establish whether an edit was saved.
+- `model read wait` covers file stat, queue and initial heap admission.
+  `model file read` includes decoding and any further memory waits. Encode and
+  install times describe completed stages of local snapshot writes. A file
+  install alone does not prove a durable receipt.
+- Compare these with `GET /healthz`, `GET /m`, and the summary, element query
+  and script tool timings. HTTP timings measure local handling. Tool timings
+  end on response close, including early disconnects. Stages can overlap.
 
 For a slow Approvals page, inspect the `Server-Timing` response header on
 `GET /approvals` in the browser's Network panel. `assistant` measures the
@@ -2085,8 +2138,18 @@ async function previewPdf(call, model_id, name, bytes) {
 }
 ```
 
-Show the file name, size, SHA-384 digest and shared destination. On approval,
-pass `preview.apply_with.args` unchanged to `bim_apply_output`. The host checks
+The default is to ask for every upload. On **Connect → Assistants signed in**,
+an owner can expand **Shared PDF uploads** on one connection and choose
+**Allow PDF uploads** for a model they own. Everyone with access to that
+model can read the files on all branches. This covers only new PDF uploads.
+Choose **Revoke PDF permission** there to restore prompting. Switching the
+setting invalidates pending previews. Disconnecting ends the permission.
+Ordinary branch rules never authorize these shared uploads.
+
+Show the file name, size, SHA-384 digest and shared destination. Pass
+`preview.apply_with.args` unchanged to `bim_apply_output`. When
+`preview.standingApproval` is true the host can apply the upload without
+a separate prompt. Otherwise it asks for approval. The host checks
 access again, verifies the stored bytes, then commits the file. Use the resulting
 `assetRef` and `digest` for PDF page evidence. A preview does not edit the model.
 

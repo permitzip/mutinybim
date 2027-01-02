@@ -13,6 +13,7 @@
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
 import { showcaseOpeningsAtEndsRows } from "../src/seed/showcase-openings-at-ends";
+import { showcaseCombinedOpeningsRows } from "../src/seed/showcase-combined-openings";
 import { VEHICLE_STEER_SHOWCASE } from "../src/seed/showcase-vehicle-steer";
 import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
@@ -30,6 +31,8 @@ import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHEAR_PLATE_IDS } from "../src/seed/showcase-shear-plate-fabrication";
+import { STEEL_FRAME_IDS, STEEL_PIECE_IDS } from "../src/seed/showcase-steel-frame-fabrication";
+import { STEEL_SPLICES_COLUMN_IDS } from "../src/seed/showcase-steel-splices";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
@@ -1167,7 +1170,7 @@ describe("createShowcaseDemoModel", () => {
     for (const axis of hallAxes) {
       expect(model.elements[`propagation-hall-axis-${axis}`]).toMatchObject({ kind: "grid", label: `H-${axis.slice(2).toUpperCase()}` });
     }
-    expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length + 8); // Warehouse axes on A-1120.
+    expect(count("grid")).toBe(30 + hallAxes.length + DEFAULT_CROP_GRIDS.length + RING_GRID_IDS.rings.length + RING_GRID_IDS.radials.length + 8 + 5 + 5); // Warehouse axes on A-1120, and five each on S-546 and S-547.
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
     // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
     // sloped wall follows, A-205's three, the A-1109 gable roof with openings and the lean-to beside it,
@@ -1973,6 +1976,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-613",
       "FP-614",
       "FP-615",
+      "FP-616",
       "G-011",
       "G-012",
       "G-019",
@@ -2039,6 +2043,7 @@ describe("createShowcaseDemoModel", () => {
       "G-477",
       "G-478",
       "G-479",
+      "G-480",
       "G-499",
       "G-700",
       "G-704",
@@ -2204,6 +2209,9 @@ describe("createShowcaseDemoModel", () => {
       "M-715",
       "M-720",
       "M-730",
+      "M-732",
+      "M-733",
+      "M-734",
       "M-794",
       "P-001",
       "P-101",
@@ -2303,6 +2311,8 @@ describe("createShowcaseDemoModel", () => {
       "S-543",
       "S-544",
       "S-545",
+      "S-546",
+      "S-547",
       "S-601",
       "S-602",
       "S-603",
@@ -2370,6 +2380,7 @@ describe("createShowcaseDemoModel", () => {
       "S-705",
       sweepPrecisionSheet,
       "A-1195",
+      "A-1196",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2408,9 +2419,21 @@ describe("createShowcaseDemoModel", () => {
     expect(egress.pass90Min).toBe(true);
     expect(egress.pass).toBe(true);
 
+    const installPages = new Map([
+      ["M-732", ["STEP 1 OF 3 / RTU-1", "Lift onto the curb", "Rooftop unit, packaged DX"]],
+      ["M-733", ["STEP 2 OF 3 / RTU-1", "Seal both curb joints", "sa-main-s1", "ra-curb-s1"]],
+      ["M-734", ["STEP 3 OF 3 / RTU-1", "On the east parapet", "SD-RTU-1"]],
+    ]);
     for (const sh of sheets) {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
-      if (sh.number === "FP-601") {
+      const step = installPages.get(sh.number);
+      if (step) {
+        // A guide page has one isolated view. Check the task and its parts, including the sparse duct step.
+        expect(sheetViewports(model, sh).map(({ view }) => view.viewType)).toEqual(["three_d"]);
+        const words = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []).join(" ");
+        for (const label of step) expect(words).toContain(label);
+        expect(sheetProof(model, sh.id, { projectName: "MutinyBIM Showcase" }).findings).toEqual([]);
+      } else if (sh.number === "FP-601") {
         const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
         expect(labels).toEqual(expect.arrayContaining(["FP601-1", "14.82", "Unrated", "N/A"]));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
@@ -2429,6 +2452,11 @@ describe("createShowcaseDemoModel", () => {
         for (const label of ["AS MODELED", "T606-A-type", "T606-B-type", "ex-fp606", "raises one type by 1 psi", "Study only"])
           expect(plan).toContain(drawingCaps(label));
         expect(plan).not.toContain(drawingCaps("Unknown"));
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-616") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["ex-fp606", "sys-fp602", "sys-fp601", "Solved", "Rows are never added"])
+          expect(plan).toContain(drawingCaps(label));
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-607") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -2558,13 +2586,13 @@ describe("createShowcaseDemoModel", () => {
           expect(type?.kind === "part_type" ? playInteractions(type.definition).length : 0).toBeGreaterThan(0);
         }
       } else if (sh.number === "G-442") {
-        // The built-in avatars, walking, standing, climbing and flying. Each can be worn while walking.
+        // The built-in avatars, walking, running, standing, climbing and flying. Each can be worn while walking.
         const svg = sceneToSvg(scene);
-        for (const mark of ["AVATAR-1", "AVATAR-2", "AVATAR-3", "AVATAR-4", "AVATAR-5"]) expect(svg).toContain(mark);
+        for (const mark of ["AVATAR-1", "AVATAR-2", "AVATAR-3", "AVATAR-4", "AVATAR-5", "AVATAR-6"]) expect(svg).toContain(mark);
         for (const id of ["worker", "robot", "dragon"]) {
           const part = model.elements[`showcase-avatar-${id}`];
           const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
-          expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", "crouch", "air", "climb", ...(id === "dragon" ? [] : ["use"])]);
+          expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", ...(id === "dragon" ? [] : ["run"]), "crouch", "air", "climb", ...(id === "dragon" ? [] : ["use"])]);
         }
       } else if (sh.number === "G-449") {
         // One part down and raised: its hoses follow both of its bodies.
@@ -2762,7 +2790,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-477") {
         // bim-script's trailer-hitch-check test replays these answers.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const text of ["WITHIN", "OUTSIDE", "NOT PROVEN", "25.34°", "DECLARED LIMIT 0.3 RAD"]) expect(svg).toContain(text);
+        for (const text of ["WITHIN", "OUTSIDE", "NOT PROVEN", "25.34°", "DECLARED LIMIT 0.3 RAD", "HITCH 2.2 m BEHIND IT", "43.32°", "SECOND JOINT", "DECLARED LIMIT 0.6 RAD"]) expect(svg).toContain(text);
       } else if (sh.number === "G-479") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["DECLARED START POSES", "Remote post: Clear", "Diagonal post: Blocked", "check-vehicle-steer"]) expect(printed).toContain(drawingCaps(text));
@@ -2771,6 +2799,11 @@ describe("createShowcaseDemoModel", () => {
         expect(printedEnd).toBeLessThanOrEqual(proofEnd);
         expect(printedEnd).toBeGreaterThan(proofEnd - 0.001);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-480") {
+        // The dumper from G-452, twice. bim-script's wheel-loads test works the recorded loads out again.
+        const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
+        for (const text of ["WHEELS-1", "WHEELS-2", "Front left", "4.0 to 24.1", "MET", "NOT PROVEN", "SHORT", "never an even split"]) expect(printed).toContain(drawingCaps(text));
+        for (const show of [model, showcaseInUnits(model, "metric")]) expect(sheetProof(show, sh.id, { projectName: "Showcase" }).findings).toEqual([]);
       } else if (sh.number === "G-499") {
         const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
         for (const text of ["SERVICE BAY", "1,200 mm", "900 mm", "No lifting capacity is implied"]) expect(printed).toContain(drawingCaps(text));
@@ -2864,6 +2897,12 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-1195") {
         // Both walls keep no wall outside either opening, and lose just the two holes.
         expect(showcaseOpeningsAtEndsRows(model)).toEqual([{ start: 0, end: 0, area: 15 }, { start: 0, end: 0, area: 15 }]);
+      } else if (sh.number === "A-1196") {
+        // Raising B changed no opening. LV-C adds its own area less what LV-B already cut.
+        expect(showcaseCombinedOpeningsRows(model)).toEqual([
+          { heightMm: 2800, openings: ["LV-A 800 x 400 at 2300"], cut: 2.241 },
+          { heightMm: 3600, openings: ["LV-B 800 x 400 at 2300", "LV-C 500 x 700 at 2550"], cut: 2.539 },
+        ]);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === sweepPrecisionSheet) {
         // At 1:1 each of the two trims must draw two ends exactly 6.35 mm wide on paper.
@@ -4752,9 +4791,12 @@ describe("createShowcaseDemoModel", () => {
     const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), STEEL_DECKS.ell.supports[2],
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers, ...HUNG_PANELS_IDS.purlins,
       // G-465's beam only stands over a round duct to show its clearance range; it carries nothing.
-      ROUND_CLEARANCE_BEAM];
+      ROUND_CLEARANCE_BEAM,
+      // S-546's eight short pieces show the shapes a shop drawing can be made of; they carry nothing and rest on nothing.
+      ...STEEL_PIECE_IDS];
+    // S-547's beam is in two lengths that hold each other up at a splice, which the load path doesn't follow.
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
-      unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
+      [...unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]), "s547-g1:end", "s547-g2:start"].sort(),
     );
     // S-501 precast bay (#1214): three 12DT30s bear on L42/24 and IT42/24 ledges, SP72/8 spandrels bear on PC24X24 column faces,
     // and every member's self-weight reaches the four columns and footings with zero unsupported ends.
@@ -4792,7 +4834,7 @@ describe("createShowcaseDemoModel", () => {
     }
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(70); // E-207's one + 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one + A-1120's three warehouse columns + G-962's two + S-545's two
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(83); // E-207's one + 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one + A-1120's three warehouse columns + G-962's two + S-545's two + S-546's six + S-547's seven
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(45); // E-207's one + 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
@@ -4810,10 +4852,10 @@ describe("createShowcaseDemoModel", () => {
     const strips = frame.beams.flatMap((b) => beamStrips(frame, b));
     expect(strips.length).toBeGreaterThanOrEqual(10);
 
-    // Campus columns bear on pads or the pile cap. The S-506, S-507, S-510, S-533, S-545, A-203, A-204 and G-962 samples and A-1120's warehouse columns have no foundation.
+    // Campus columns bear on pads or the pile cap. The S-506, S-507, S-510, S-533, S-545, S-546, S-547, A-203, A-204 and G-962 samples and A-1120's warehouse columns have no foundation.
     // S-508's TP-9 stands on a beam, which footingUnsupportedAll does not follow.
     expect(footingUnsupportedAll(model).flatMap((f) => f.elementIds).sort()).toEqual([
-      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], SHEAR_PLATE_IDS.start, SHEAR_PLATE_IDS.end, POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
+      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], SHEAR_PLATE_IDS.start, SHEAR_PLATE_IDS.end, ...STEEL_FRAME_IDS.filter((id) => id.startsWith("s546-c")), ...STEEL_SPLICES_COLUMN_IDS.filter((id) => id !== "s547-w1-upper"), POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
       "a1120-column-b2", "a1120-column-b3", "a1120-column-b4", "a1177-column",
     ].sort());
   });

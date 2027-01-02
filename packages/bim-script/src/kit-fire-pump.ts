@@ -97,6 +97,14 @@ export interface FirePumpNfpa20Result {
   readonly overloadRatio: number;
   readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number;
+  readonly pumpBoostAtOverloadPsi: number;
+  readonly curveAnchorsOk: boolean;
+  readonly curveConflicts: readonly string[];
+  /** Total discharge at the rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtRatedPsi: number | null;
+  /** Total discharge at 150% rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtOverloadPsi: number | null;
   readonly pumpBoostAtDemandPsi: number;
   readonly dischargePressureAtDemandPsi: number;
   readonly demandPressureMarginPsi: number;

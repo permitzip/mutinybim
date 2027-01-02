@@ -1,5 +1,6 @@
 import { isLiveElement } from "../store";
 import { withoutOpenEndMark } from "../connections/open-end-keys";
+import { connectorFormulaFailures } from "../part-connector-failures";
 import { livePartType, partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
 import { mountPoint } from "../part-mount";
 import type { BimElement, ElementId, PartInstance, PartTypeElement } from "../types";
@@ -138,24 +139,38 @@ export function partConnector(part: PartInstance, type: PartTypeElement, connect
   if (!isLiveElement(type) || typeof connectorId !== "string" || !connectorId) return null;
   const c = resolveConnectors(type.definition, part.values, connectorId)[0];
   if (!c) return null;
+  // Whoever needs the value that has no answer can then say whose it is.
+  for (const failed of connectorFormulaFailures(c)) failed.part = { id: part.id, name: part.mark || type.definition.typeName };
   return worldConnector(part, c);
+}
+
+/** A direction of the type as the part stands. */
+export function worldDirection(part: PartInstance, direction: ResolvedConnector["direction"]): RunPoint {
+  const a = (part.rotationDeg * Math.PI) / 180;
+  const [dx, dy, dz] = mountPoint(part.mount, direction);
+  return dir3(p3(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a), dz));
 }
 
 /** `c` as the type draws it (resolveConnectors); the part's mount is applied here. */
 export function worldConnector(part: PartInstance, c: ResolvedConnector): WorldConnector {
   const position = mountPoint(part.mount, c.position);
   const plan = partToWorld(part, { x: position[0], y: position[1] });
-  const a = (part.rotationDeg * Math.PI) / 180;
-  const [dx, dy, dz] = mountPoint(part.mount, c.direction);
-  const d = dir3(p3(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a), dz));
-  return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: d };
+  return { connector: c, position: round3(p3(plan.x, plan.y, part.offsetMm + position[2])), direction: worldDirection(part, c.direction) };
 }
 
 /** Optional material restriction on a size-specific port. Unspecified ports keep their existing size rules. */
 export const CONNECTOR_RUN_MATERIAL = "kernel.run_material";
 
+/** A mounting port can mate with equipment but cannot terminate a routed run of any size. */
+export const CONNECTOR_MOUNT_ONLY = "kernel.mount_only";
+
+export function connectorMountOnly(c: ResolvedConnector): boolean {
+  return c.values?.[CONNECTOR_MOUNT_ONLY] === true;
+}
+
 /** Only a dimensional mismatch may be resolved by the router's ordinary transition. */
 export function connectorRunFit(c: ResolvedConnector, size: RunSize): "direct" | "transition" | { refused: string } {
+  if (connectorMountOnly(c)) return { refused: `${c.label} is a mounting port and cannot take a routed run` };
   const required = c.values?.[CONNECTOR_RUN_MATERIAL];
   if (required !== undefined) {
     const actual = size.shape === "pipe" ? size.material : size.shape === "conduit" ? size.conduitType : undefined;
@@ -188,6 +203,7 @@ function connectorDimensionsFit(c: ResolvedConnector, size: RunSize): boolean {
 
 /** The run size a connector itself has, for a run of `like`'s domain and material (null: no size of its own). */
 export function connectorSize(c: ResolvedConnector, like: RunSize): RunSize | null {
+  if (connectorMountOnly(c)) return null;
   if (c.shape === "rect" && c.width !== undefined && c.height !== undefined) return { shape: "rect", width: c.width, height: c.height };
   if (c.shape === "round" && c.diameter !== undefined) {
     if (like.shape === "pipe") return { shape: "pipe", nominalMm: c.diameter, material: like.material };

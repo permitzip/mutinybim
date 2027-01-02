@@ -63,6 +63,7 @@ import {
   type StorybookEntry,
   type StorybookIndex,
   type StorybookIndexOptions,
+  sameCanonicalJson,
 } from "@permitzip/bim-kernel";
 import { exportRecordEvidenceIds } from "@permitzip/bim-kernel/formats";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
@@ -412,6 +413,16 @@ export interface RunScriptInput {
    */
   readonly reviewDelegationLookup?: ReviewDelegationLookup;
 }
+/** Where a plain opening was refused for running into another one: how to say that it should (#492). */
+function combineHint(working: ModelState, step: Command, error: { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }): string {
+  const helper = step.type === "create_hosted" && step.openingType === "opening" ? "building.wallOpening"
+    : step.type === "set_opening_size" && step.elementIds.every((id) => { const el = working.elements[id]; return el?.kind === "opening" && el.openingType === "opening"; }) ? "building.resizeOpening" : null;
+  if (!helper || error.code !== "invalid_value" || !error.message.includes("would overlap")) return "";
+  const mine = step.type === "set_opening_size" ? step.elementIds : [];
+  const met = error.elementIds.find((id) => { const el = working.elements[id]; return !mine.includes(id) && el?.kind === "opening" && el.openingType === "opening"; });
+  return met ? `. If they are meant to run into each other, pass combineWith: ${JSON.stringify(met)} to ${helper}: each keeps its own record and the wall is cut once` : "";
+}
+
 function missingTradesWords(slice: ModelSlice): string {
   if (!slice.addOns) return "";
   const missing = FIRST_PARTY_PACK_IDS.filter((id) => !slice.addOns?.some((a) => a.id === id)).map((id) => firstPartyPackName(id) ?? id);
@@ -1220,6 +1231,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
           complete: input.slice.complete === true && !input.slice.areaOnly,
           holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+          unsaved: (id) => !sameCanonicalJson(working.elements[id], initialModel.elements[id]),
           ...(policy !== undefined ? { policy } : {}),
         })),
       );
@@ -1332,7 +1344,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           ? " To reuse a printed number across packages, give each package a distinct numberingScope on its sheets. Groups and sheet sets do not change numbering."
           : "";
         // Adding a trade cannot resolve an existing ID or number.
-        const hint = result.error.code === "already_exists" ? scopeHint : missingTradesWords(input.slice);
+        const hint = result.error.code === "already_exists" ? scopeHint : combineHint(working, step, result.error) || missingTradesWords(input.slice);
         throw markScriptRefusal(new ScriptRunError(`Step ${n} (${command.type}) was refused: ${notOffered(step) ?? result.error.message}${hint}`), result.error, site);
       }
       if (step.type === "undo") {

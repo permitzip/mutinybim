@@ -1,5 +1,5 @@
 import { bodyJoint, coexist } from "./body-pairs";
-import { documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, studSpaceChanges, timedSteps, timedWork, unitSystemOf, wallsOfMaterials, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
+import { documentIndex, elementCount, elementValues, evaluateDiagram, FormulaError, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, studSpaceChanges, timedSteps, timedWork, unitSystemOf, wallsOfMaterials, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { modelPolicyFor, policyForModel, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import { scheduleRowsOf, scheduleV1ToV2 } from "@permitzip/bim-kernel/schedules";
@@ -10,6 +10,8 @@ import { clashComparisonKey, effectiveRuleParams, findingAccepted, findingId, gr
 import { summarizeVerificationCoverage, type LintCoverageOptions, type VerificationCoverageItem, type VerificationCoverageReport } from "./coverage";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
+import { clip } from "./rules/format";
+import { emitNotChecked } from "./rules/not-checked";
 import { elementName, elementShape, openingVoidBox } from "./shapes";
 import { finish, inPacksOf, packsOf, type Steps } from "./turns";
 import { lintStageProblem, type Finding, type LintConfig, type LintStage, type LinkedGap, type LinkedModelIndex, type LinkedRef } from "./types";
@@ -525,6 +527,16 @@ export class LintEngine {
         yield;
       }
     }
+    // A part whose formula has no answer stops the rules that read it on that element, never the whole check:
+    // each says it couldn't look, and `part-formula-fails` names the part and the formula.
+    const runRule = (r: RuleDef, el: BimElement): void => {
+      try {
+        r.run(ctx, el);
+      } catch (err) {
+        if (!(err instanceof FormulaError)) throw err;
+        emitNotChecked(ctx, r.id, el.id, `${clip(ctx.name(el.id), 60)} not checked`, err);
+      }
+    };
     const elementRules = rules.filter((r) => r.scope === "element");
     const systemRules = rules.filter((r) => r.scope === "system");
     const pairsFrom = ctx.pairsFrom;
@@ -577,7 +589,7 @@ export class LintEngine {
       if (!el) continue;
       for (const r of rulesHere(id, el.kind)) {
         if (r.prepare) yield* r.prepare(ctx, el);
-        timedWork(`rule ${r.id}`, undefined, () => r.run(ctx, el));
+        timedWork(`rule ${r.id}`, undefined, () => runRule(r, el));
       }
       tick();
       yield;
@@ -595,7 +607,7 @@ export class LintEngine {
       for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
         if (inScope.has(id)) continue;
         const owner = model.elements[id];
-        if (owner) for (const r of zoneRules) if (r.kinds?.some(kind => kind === owner.kind)) r.run(ctx, owner);
+        if (owner) for (const r of zoneRules) if (r.kinds?.some(kind => kind === owner.kind)) runRule(r, owner);
         tick();
         yield;
       }
@@ -615,7 +627,7 @@ export class LintEngine {
         } else continue;
         for (const el of targets) {
           if (ran.has(el.id) || !rulesHere(el.id, el.kind).includes(r)) continue;
-          r.run(ctx, el);
+          runRule(r, el);
           yield;
         }
         tick();
@@ -633,7 +645,7 @@ export class LintEngine {
         const sys = model.elements[id];
         if (!sys) continue;
         for (const r of systemRules) {
-          r.run(ctx, sys);
+          runRule(r, sys);
           yield;
         }
         tick();
@@ -649,7 +661,7 @@ export class LintEngine {
         for (const r of docRules) {
           if (r.kinds && !r.kinds.includes(el.kind)) continue;
           if (r.documentTarget && !r.documentTarget(model, el)) continue;
-          r.run(ctx, el);
+          runRule(r, el);
           yield;
         }
         tick();
@@ -663,7 +675,7 @@ export class LintEngine {
         if (!el) continue;
         for (const r of editRules) {
           if (r.kinds && !r.kinds.includes(el.kind)) continue;
-          r.run(ctx, el);
+          runRule(r, el);
           yield;
         }
       }
@@ -1008,6 +1020,16 @@ export class LintEngine {
     // Resolve the emitted rule, including add-on rules, once per run. Version 1
     // keeps its legacy representation. An explicit finding version still wins.
     let versions: Map<string, string> | undefined;
+    // Reports, groups and level filters read a finding's level by name. A rule may hold only the level's id.
+    let levels: { readonly names: ReadonlySet<string>; readonly byId: ReadonlyMap<string, string> } | undefined;
+    const levelName = (given: string): string => {
+      if (given === "") return given;
+      if (!levels) {
+        const all = recordsOfKinds(elements, ["level"]).flatMap((el) => (el.kind === "level" ? [el] : []));
+        levels = { names: new Set(all.map((el) => el.name)), byId: new Map(all.map((el) => [el.id, el.name])) };
+      }
+      return levels.names.has(given) ? given : levels.byId.get(given) ?? given;
+    };
     const resolvedPolicy = policyForModel(opts.policy ?? modelPolicyFor(model.modelId), model.modelId);
     const ctx: RuleContext = {
       model,
@@ -1066,7 +1088,8 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const { subject: said, group, ...rest } = f;
+        const { subject: said, group, ...given } = f;
+        const rest = { ...given, at: { ...given.at, level: levelName(given.at.level) } };
         const subject = said?.trim();
         const keys = group ? groupFindingKeys(f.rule, group, linked, subject) : { id: findingId(f.rule, elementIds, linked ?? [], subject) };
         const { id } = keys;

@@ -17,6 +17,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.scissorLift`](#checksscissorlift): Check a declared symmetric scissor lift over the entire angle interval.
 - [`checks.momentBalance`](#checksmomentbalance): Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges.
+- [`checks.wheelLoads`](#checkswheelloads): How hard each wheel of a placed vehicle presses on the ground, level or on a grade and cross slope together, and whether it tips.
 - [`checks.trailerHitch`](#checkstrailerhitch): Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.safetyZones`](#checkssafetyzones): Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`.
@@ -614,21 +615,96 @@ export default defineScript({
 
 </details>
 
-## checks.trailerHitch
+## checks.wheelLoads
 
-Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.
+How hard each wheel of a placed vehicle presses on the ground, level or on a grade and cross slope together, and whether it tips. Wheel places and sizes come from the part's own model. Say which wheels are on which axle, and give its weight and center of mass as ranges: nothing is assumed for them. Each load is the lowest and the highest over every case of what you gave. Balance can't settle how four wheels share, so each gets a range, never an even split. `balanced` names wheels a linkage makes share alike, such as a tandem's two on one side. It is refused on a slope or under a pull, where that no longer holds: leave it out there. `springs` narrows it with spring rates on a stiff frame, if no wheel can leave the ground. `drawbar` adds a steady pull: it takes load off the front. `limits` answers met, short or not_proven. `mayLift` marks a wheel or axle that may carry nothing, and `tipping` says over which wheels it goes. Steady only: no sliding, braking, turning, bumps, tire squash or floor strength. Compare it with wheel scales.
 
 ```ts
-trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
+wheelLoads(ctx: ScriptContext, spec: WheelLoadSpec): Promise<WheelLoadReport>
 ```
 
-Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, checks.trailerHitch, G-477
+Topics: wheel load, axle load, center of mass, center of gravity, ramp, grade, cross slope, tip over, towing, drawbar, tandem, tire, forklift, floor load, checks.wheelLoads, G-480
+
+Search phrases: how much load is on each wheel, axle weight on a ramp, will the forklift tip, weight transfer when towing
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+/**
+ * How hard each wheel of the two site dumpers on Showcase sheet G-480 presses on the ground.
+ *
+ * The wheels' places and sizes are read from the modeled dumper. The weights, centers of mass, pull and limits are
+ * samples typed here, no maker's: weigh the real machine and replace them. Loads are in kN, each the lowest and the
+ * highest it can be, rounded outward. Zero means that wheel may carry nothing. It changes nothing.
+ *
+ * Run it: `npm run example -- check-wheel-loads`.
+ */
+import { checks, defineScript, units, type WheelLoadSpec } from "@permitzip/bim-script";
+
+const meters = (low: number, high: number) => [units.m(low), units.m(high)] as const;
+const kN = (value: number) => units.of("force", value, "kN");
+const percent = (value: number) => units.of("slope", value, "%");
+
+const loaded: Omit<WheelLoadSpec, "part"> = {
+  axles: [
+    { id: "front", wheels: ["front_wheel_left", "front_wheel_right"] },
+    { id: "rear", wheels: ["rear_wheel_left", "rear_wheel_right"] },
+  ],
+  weight: [units.of("mass", 4200, "kg"), units.of("mass", 4600, "kg")],
+  // From the part's own middle: x to the right, y ahead, z up from the ground.
+  center: { x: meters(-0.05, 0.05), y: meters(0.2, 0.35), z: meters(0.85, 1) },
+  ground: "level",
+  // The most the front axle should carry, and the least the rear one should, since it steadies the machine.
+  limits: [{ axle: "front", max: kN(34) }, { axle: "rear", min: kN(9) }],
+};
+const cases: readonly { readonly label: string; readonly mark: string; readonly more: Partial<WheelLoadSpec> }[] = [
+  { label: "Level, loaded", mark: "WHEELS-1", more: {} },
+  { label: "Level, rear axle pivots at its middle", mark: "WHEELS-1", more: { balanced: [["rear_wheel_left", "rear_wheel_right"]] } },
+  { label: "Up 15%, left side high by 5%", mark: "WHEELS-1", more: { ground: { grade: percent(15), crossSlope: percent(5) } } },
+  { label: "Down 15%", mark: "WHEELS-1", more: { ground: { grade: percent(-15), crossSlope: percent(0) } } },
+  { label: "Level, towing 6 to 8 kN", mark: "WHEELS-1", more: { drawbar: { pull: [kN(6), kN(8)], down: [kN(0), kN(0.5)], at: { x: meters(0, 0), y: meters(-1.6, -1.5), z: meters(0.45, 0.55) } } } },
+  { label: "Skip raised, load still in it", mark: "WHEELS-2", more: { center: { x: meters(-0.05, 0.05), y: meters(0.95, 1.1), z: meters(1.2, 1.5) } } },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Worked out how hard each wheel of two dumpers presses." },
+  reads: { kinds: ["part"] },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    for (const { label, mark, more } of cases) {
+      const part = parts.find((p) => p.mark === mark);
+      if (!part) {
+        ctx.report("Open Showcase", "Use the dumpers on G-480 for this check.");
+        return;
+      }
+      const { verdict, tips, sharing, wheels, axles, reasons } = await checks.wheelLoads(ctx, { ...loaded, ...more, part });
+      const loads = [...axles, ...wheels].map(({ id, load }) => [id, load && [Math.floor(units.in_(load[0], "kN") * 10) / 10, Math.ceil(units.in_(load[1], "kN") * 10) / 10]] as const);
+      ctx.report(label, { verdict, tips, sharing, kN: Object.fromEntries(loads), reasons });
+    }
+  },
+});
+```
+
+</details>
+
+## checks.trailerHitch
+
+Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle. Its hitch is over the towing vehicle's unsteered axle unless hitchSetBackM says how far behind it is (up to 5 m, negative for ahead, as on a fifth wheel). For a wagon or dolly whose front axle steers with its tongue, trailerAxleDistanceM is hitch to front axle and secondJoint gives the distance from there to the rear axle, its own start angle and its own limit. The verdict then covers both joints, with each joint's own under hitchVerdict and secondJoint. At the hitch the angle is towing heading minus trailer or tongue heading, and at the second joint tongue heading minus body heading, left turns positive. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven, and so does a range too wide to tell. With a set back or a second joint, a not_proven verdict comes with a reason. Pass { witness } to replay a receipt against the current declaration. Flat ground, no tire slip. Two fixed axles can be given as one midway between them only when they carry equal load. This is the angle only: no swept path, clearance, grip or equipment rating.
+
+```ts
+trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
+```
+
+Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, hitch offset, fifth wheel, wagon, dolly, checks.trailerHitch, G-477
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared paths on G-477: how far a trailer folds at its hitch, and a wagon at both its joints. The angles only, not what the trailer sweeps. */
 import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -641,15 +717,26 @@ export default defineScript({
       trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
       segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
     };
+    // 2.8 m around a 4 m radius is 40 degrees of turn.
+    const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+    const wagon: TrailerHitchInput = {
+      trailerAxleDistanceM: 2, hitchSetBackM: 1, initialAngleRad: [0.05, 0.05], limitRad: 0.6,
+      secondJoint: { axleDistanceM: 3, initialAngleRad: [-0.05, -0.05], limitRad: 0.6 },
+      segments: [{ signedLengthM: -4.5, curvaturePerM: 0 }],
+    };
     const cases: readonly (readonly [string, TrailerHitchInput])[] = [
       ["Pull forward", forward],
       ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
       ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+      ["Tight turn, hitch over the axle", turn],
+      ["Tight turn, hitch 2.2 m behind it", { ...turn, hitchSetBackM: 2.2 }],
+      ["Back up a wagon", wagon],
     ];
     for (const [name, input] of cases) {
       const { witness } = await checks.trailerHitch(input);
       const { check } = await checks.trailerHitch(input, { witness });
       ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+      if (check.status === "accepted" && check.secondJoint) ctx.report(`${name}, second joint`, check.secondJoint.verdict);
     }
   },
 });
@@ -836,15 +923,15 @@ export default defineScript({
 
 ## checks.move
 
-Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A part made of several moving bodies, such as a forklift, is checked as one piece with its joints held where they are saved; its round wheels can rule contact out but never prove it. Wheels stay at their saved turn and don't roll as the part moves, so a part of a wheel that sticks out past its round could hit something this check reads as clear. Nothing travels with the part: a load on a forklift's forks counts as contact from the start. Every solid in such a part must be a straight extrusion of a convex four-sided or round outline: with a cut, pattern, mirror, revolve or loft it reads not-proven. Parked, it keeps every other part's move from being proven unless every solid in it is a straight extrusion of a rectangle. Name the floor it stands on in restsOn, or that floor stops the move at 0: as contact under a flat base, as not-proven under round wheels. A named element is excused only from a level slide or a turn about a vertical world axis, and only if all of it lies at or below the part's lowest point or, for a turn, at or below everything that passes over it, such as curved rails at two heights; coverage says which were. If a name is missing or identifies only a reference, the move is uncertain from the start. Other contacts are still reported. It doesn't check that the floor reaches or holds the part. A plain opening in a wall is a way through; a door or window fills its hole. For a straight slide, touching (including point contact) is reported as contact (`blocked`) and excluded from the proven travel prefix (`prefix.includesLimit: false`), whereas a 1 mm separation — or any gap wider than coordinate rounding (under a nanometre within 100 km of the origin; `basis.contact: "closed"`, `basis.toleranceMm: 0`) — remains `clear` (`prefix.includesLimit: true`). Contrast with `checks.uses`, which measures intrusion and does not block flush touching (0 mm intrusion). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear. Distances and angles count from where the part is parked. A slide or turn that starts anywhere else reads clear only if the way there is clear too; what may be met on it is in unresolvedEvidence as `way-to-the-start-not-clear`. To ask about a part that got there some other way, place it at the start and ask from 0. kind 'vehicle' drives a rigid vehicle along straight runs and arcs instead, such as a van into a bay or a forklift between racks. Give upright boxes measured from the middle of the axle that doesn't steer (x ahead, y left, z above the level's floor), the wheelbase and the steering lock. Rear steer needs no setting: a forklift's origin is its front axle. Start the boxes just above the floor: touching a modelled slab counts as contact. kind 'sequence' checks up to 32 slides and turns of any placed parts in order, such as a door that opens, a cart that rolls through and the door that shuts behind it. Each step sees the parts moved by earlier steps where they were left, and `by` counts from there, along the part's own axes, which turn with it. The order is clear only if every step is. A step that isn't proven doesn't stop the check: later answers take it as done, so they can still show that the order is blocked, but it never reads clear. Only one part moves at a time. A moved part's typical copies, and whatever is mounted on it or connected to it, stay where the model has them. Nothing here keeps people to the order. contacts name the piece and the obstacle, a distance proven clear and one by which they surely touch, normally within 0.01 mm of each other. closest gives the gap a clear drive surely keeps, beside it, over it or under it, leaving out the floor. A near graze or a solid that isn't an upright box can read not-proven, never clear. A turn tighter than the lock ends the check there (halt). Leaves out trailers, turning on the spot, steering while rolling and tyre slip. To turn an arm's joints together, give frames of two or three independent angular instance parameters, from a placed schema 3 part with rectangular extrusions and direct revolute joints. Each leg takes equal time. Angles interpolate together without wrapping. Checks the current model, fixed pieces and self-contact. Only the end strips at a shared pin between end-centred moving links may overlap. Each strip extends one larger link width, capped at a quarter of either length. A blocked answer gives one strict overlap at normalized atS. Touch alone stays not-proven. Unknown objects or links prevent clear. maxPoses limits the total number of interval leaves. To compare two vehicle drives on the same complete model, pass them together as a pair of plain data records. Each answer has its own contacts and receipt.
+Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A part made of several moving bodies, such as a forklift, is checked as one piece with its joints held where they are saved; its round wheels can rule contact out but never prove it. Wheels stay at their saved turn and don't roll as the part moves, so a part of a wheel that sticks out past its round could hit something this check reads as clear. Nothing travels with the part: a load on a forklift's forks counts as contact from the start. Every solid in such a part must be a straight extrusion of a convex four-sided or round outline: with a cut, pattern, mirror, revolve or loft it reads not-proven. Parked, it keeps every other part's move from being proven unless every solid in it is a straight extrusion of a rectangle. Name the floor it stands on in restsOn, or that floor stops the move at 0: as contact under a flat base, as not-proven under round wheels. A named element is excused only from a level slide or a turn about a vertical world axis, and only if all of it lies at or below the part's lowest point or, for a turn, at or below everything that passes over it, such as curved rails at two heights; coverage says which were. If a name is missing or identifies only a reference, the move is uncertain from the start. Other contacts are still reported. A straight slide that comes down on to a named support is `seated`, an answer of its own, when nothing is met before the very end and only named supports are touched there: a proven touch, no deeper than coordinate rounding, with all of the support at or below the part's underside. A touch any earlier, rubbing along the way, pressing in or landing on anything unnamed is still `blocked`, and stopping short of the support is `clear`. A part known only by its outline, such as one with a round foot, can't prove the touch and stays not-proven. It doesn't check that the floor reaches or holds the part. A plain opening in a wall is a way through; a door or window fills its hole. For a straight slide, touching (including point contact) is reported as contact (`blocked`) and excluded from the proven travel prefix (`prefix.includesLimit: false`), whereas a 1 mm separation — or any gap wider than coordinate rounding (under a nanometre within 100 km of the origin; `basis.contact: "closed"`, `basis.toleranceMm: 0`) — remains `clear` (`prefix.includesLimit: true`). Contrast with `checks.uses`, which measures intrusion and does not block flush touching (0 mm intrusion). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. An outer bound never witnesses contact. Clear needs every obstacle read, a host whose list of linked models is empty when the script starts, and no record that still names one; otherwise `$linked-inventory` keeps the answer not-proven. A model file opened with `mutiny mcp` has no such list, so a free move there stays not-proven. Views, decisions, control points and other records are never obstacles. Site context (nearby buildings, scattered trees and furnishings) is not checked, even for clear; `coverage` lists it. kind 'turn' swings the part about localAxis through localPivot instead (both in its own frame, the insertion point if left out), such as a door leaf that meets a duct or a column: it gives the angle of first contact to 0.001 degrees. When the whole turn is clear, minimumClearance.lowerMm is a gap proven for all of it and upperMm the smallest gap measured (null if none could be measured). The two normally agree to 0.01 mm. The proven one can be far lower when the axis is tilted to the part's faces, or when a body is known only by its outline. A turn that only just touches in passing reads not-proven, never clear. Distances and angles count from where the part is parked. A slide or turn that starts anywhere else reads clear only if the way there is clear too; what may be met on it is in unresolvedEvidence as `way-to-the-start-not-clear`. To ask about a part that got there some other way, place it at the start and ask from 0. kind 'vehicle' drives a rigid vehicle along straight runs and arcs instead, such as a van into a bay or a forklift between racks. Give upright boxes measured from the middle of the axle that doesn't steer (x ahead, y left, z above the level's floor), the wheelbase and the steering lock. Rear steer needs no setting: a forklift's origin is its front axle. Start the boxes just above the floor: touching a modelled slab counts as contact. kind 'sequence' checks up to 32 slides and turns of any placed parts in order, such as a door that opens, a cart that rolls through and the door that shuts behind it. Each step sees the parts moved by earlier steps where they were left, and `by` counts from there, along the part's own axes, which turn with it. The order is clear only if every step is. A step that isn't proven doesn't stop the check: later answers take it as done, so they can still show that the order is blocked, but it never reads clear. Only one part moves at a time. A moved part's typical copies, and whatever is mounted on it or connected to it, stay where the model has them. Give a step `gone`, a list of ids, for what has been taken away before it starts: from there on it is no longer in the way. That says it left, and doesn't check how. A wall takes its doors and windows along; anything else hosted on, mounted on, connected to or standing on what is gone stays in the way until it is named too. An id that isn't in the model, or is a level or a linked model, is refused by name in unresolvedEvidence as `gone-piece-not-found`, and no later step is asked. The order is `seated` when every step is clear or seated and at least one is seated. Nothing here keeps people to the order. contacts name the piece and the obstacle, a distance proven clear and one by which they surely touch, normally within 0.01 mm of each other. closest gives the gap a clear drive surely keeps, beside it, over it or under it, leaving out the floor. A near graze or a solid that isn't an upright box can read not-proven, never clear. A turn tighter than the lock ends the check there (halt). Leaves out trailers, turning on the spot, steering while rolling and tyre slip. To turn an arm's joints together, give frames of two or three independent angular instance parameters, from a placed schema 3 part with rectangular extrusions and direct revolute joints. Each leg takes equal time. Angles interpolate together without wrapping. Checks the current model, fixed pieces and self-contact. Only the end strips at a shared pin between end-centred moving links may overlap. Each strip extends one larger link width, capped at a quarter of either length. A blocked answer gives one strict overlap at normalized atS. Touch alone stays not-proven. Unknown objects or links prevent clear. maxPoses limits the total number of interval leaves. To compare two vehicle drives on the same complete model, pass them together as a pair of plain data records. Each answer has its own contacts and receipt.
 
 ```ts
 move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<MoveAnswer>; move(ctx: ScriptContext, spec: { partId: string; kind: 'turn'; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; from: Measure; to: Measure; restsOn?: readonly string[] }): Promise<TurnMoveAnswer>; move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>; move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>; move(ctx: ScriptContext, spec: MoveSequenceSpec): Promise<MoveSequenceAnswer>; move(ctx: ScriptContext, spec: readonly [VehicleCheckSpec, VehicleCheckSpec]): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>
 ```
 
-Topics: jointed arm, excavator, boom, stick, bucket, synchronized joints, self collision, move, translation, stroke, service pull-out, forklift, drive, aisle, stands on a floor, door swing, hinge, door opens and hits a duct, vehicle, truck, swept path, turning radius, tail swing, rear steer, steering lock, sequence, order of moves, one after another, wrong order, includesLimit, prefix, contact boundary, point contact, touching
+Topics: jointed arm, excavator, boom, stick, bucket, synchronized joints, self collision, move, translation, stroke, service pull-out, forklift, drive, aisle, stands on a floor, door swing, hinge, door opens and hits a duct, vehicle, truck, swept path, turning radius, tail swing, rear steer, steering lock, sequence, order of moves, one after another, wrong order, gone, taken away, seated, set down on, includesLimit, prefix, contact boundary, point contact, touching
 
-Search phrases: slide a part, does a part collide, swing a door, check paths, will it fit, move a part up a slope, will a carrier clear the crossbar, move arm joints together, boom and stick collision, open a door then roll a cart through, check moves in order, checks.move includesLimit, prefix includesLimit, straight slide point contact boundary
+Search phrases: slide a part, does a part collide, swing a door, check paths, will it fit, move a part up a slope, will a carrier clear the crossbar, move arm joints together, boom and stick collision, open a door then roll a cart through, check moves in order, remove a piece then move another, lower a part onto its support, checks.move includesLimit, prefix includesLimit, straight slide point contact boundary
 
 <details><summary>Example script</summary>
 

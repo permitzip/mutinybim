@@ -42,6 +42,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { branchApprovalsOf, branchModelId, canonicalJson, baseModelOf, parseBranchModelId, type Command, type ReviewPicture, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
+import { hostedApprovalBinding } from "./approval-binding";
 import { approvalIoFromRequest, proposalLines, branchReviewRuleApplies, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
@@ -84,6 +85,7 @@ import { z } from "zod";
 import type { PermissionProposals } from "./permission-proposals";
 import { permissionReference, requiredPermissions, type StandingPermission } from "./assistant-permissions";
 import { modelAccessHelp, modelAccessPreviews, modelAccessScript } from "./model-access-script";
+import { publishingCompany } from "./showcase-authority";
 import { ReleaseRefusal, type showcaseActions } from "./showcase-actions";
 import { assistantTokenDigest, digest, digestSha512 } from "./secrets";
 import { MergeRefusal, stale } from "./hosted-pull-access";
@@ -645,8 +647,18 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
     const askInBox = canForm && !spec.plan && !spec.browserOnly;
     const boxQuestion = () => [`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.`, ...(spec.includeDetailsInPrompt ? spec.details : (spec.elicitationDetails ?? [])), "Approve?"].join("\n");
+    const tracking = approvedInCall.getStore();
+    const retry = spec.key ? await approvals.retryAtPrompt(person.id, spec.key, tracking !== undefined) : null;
+    const pending = retry?.item;
+    if (retry?.claimed) {
+      tracking?.add(retry.item.id);
+      return { answer: "approved", item: retry.item };
+    }
+    if (pending?.state === "approved") {
+      return { answer: "waiting", saved: true, item: { ...pending, outcome: "Already approved. Check the original request for the save result." } };
+    }
     // A call that can answer pending (bim_apply_output) gets the approvals link at once and asks in the box beside it.
-    if (askInBox && !spec.waiting) {
+    if (askInBox && !spec.waiting && !pending) {
       try {
         const askedAt = Date.now();
         const said = await approvalIoFromRequest(extraValue).confirm(boxQuestion());
@@ -660,13 +672,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         console.error("[mutinybim-web] the assistant's approval box failed; asking on the approvals page", { userId: person.id, err });
       }
     }
-    const pending = spec.key ? await approvals.waitingRetry(person.id, spec.key) : null;
     const recipient = pending ? requestedPlanReview(pending.landing)?.recipientGrant : undefined;
     if (pending && recipient && recipient !== spec.plan?.recipientGrant) return { answer: "waiting", item: pending };
     const item = pending ?? (await approvals.create({ userId: person.id, clientName, modelId: spec.modelId, modelName: spec.modelName, summary: spec.summary, details: spec.details, kind: spec.kind, key: spec.key, landing: withApprovalProvenance(spec.plan ?? spec.landing, spec.provenance) }));
     const link = `${origin}/approvals/${item.id}`;
     spec.waiting?.({ url: link, message: `Waiting for ${person.display_name} to approve it at ${link}` });
-    if (askInBox && spec.waiting) {
+    if (askInBox && spec.waiting && !pending) {
       // The person may answer in the box or on the page: the box's answer is recorded on the page, so one answer decides.
       // A box that closed without an answer decides nothing: the page still asks.
       const askedAt = Date.now();
@@ -677,7 +688,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         else if (said === "unanswered" || said === "timed_out") console.log(BOX_UNANSWERED, { userId: person.id, clientName });
       }).catch((err: unknown) => console.error("[mutinybim-web] the assistant's approval box failed; the approvals page still asks", { userId: person.id, err }))
         .finally(() => work.end(server, item));
-    } else if (elicitation?.url && extra.sendRequest) {
+    } else if (!pending && elicitation?.url && extra.sendRequest) {
       extra
         .sendRequest({ method: "elicitation/create", params: { mode: "url", elicitationId: item.id, url: link, message: `Approve or decline ${clientName}'s change to “${spec.modelName}” in MutinyBIM.` } }, ElicitResultSchema)
         .catch((err: unknown) => console.error("[mutinybim-web] asking the assistant to open the approval link failed", { err }));
@@ -876,11 +887,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (!initial) throw denied;
         // Authority comes from the signed-in person's Connect page only.
         // Never infer it from an assistant name, a script flag or a branch rule.
-        const delegated = initial.access !== "owner";
+        const company = await publishingCompany(db, person.id, modelId, initial.access);
+        const delegated = initial.access !== "owner" && !company;
         if (delegated && request.action !== "status" && !publicCover) throw denied;
         const checkAccess = async () => {
           const current = await accessTo(modelId);
-          if (!current || (current.access !== "owner") !== delegated) throw denied;
+          if (!current || current.access !== initial.access ||
+              (await publishingCompany(db, person.id, modelId, current.access))?.id !== company?.id) throw denied;
           if (!await db.assistantGrantExists(grant.grantId)) throw new ReleaseRefusal(403, DISCONNECTED);
         };
         await checkAccess();
@@ -977,18 +990,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const companyCover = companyCoverBinding !== undefined && companyCoverBinding === proposal.previewBinding;
         if (found?.access === "view" && !companyCover) return { approved: false, message: `Not applied: ${viewOnlyWords(found.model.name)}` };
         const where = found ? found.model.name : proposal.tool === "bim_apply_output" ? "My models" : LIBRARY_NAME;
-        const displayed = { tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [], ...(proposal.previewBinding ? { previewBinding: proposal.previewBinding } : {}), ...(proposal.reviewedActionReceipt ? { reviewedActionReceipt: proposal.reviewedActionReceipt } : {}) };
-        // Keep the checked identity in the retry key. Similar-looking actions
-        // may queue different files, target a different branch or use a different revision.
-        const binding = proposal.outputEvidence ? {
-          version: "mutiny-hosted-output-approval/v1",
-          userId: person.id,
-          projectId: proposal.projectId,
-          target: parseBranchModelId(modelId) ?? { baseModelId: modelId, branchId: null },
-          ...displayed,
-          ...proposal.outputEvidence,
-        } : displayed;
-        const key = createHash("sha256").update(canonicalJson(cli || proposal.pullComment ? { grantId: grant.grantId, binding } : binding)).digest("hex");
+        const binding = hostedApprovalBinding(proposal, person.id, grant.grantId, !!cli);
+        const key = createHash("sha256").update(canonicalJson(binding)).digest("hex");
         async function reviewReturned(): Promise<ApprovalDecision | undefined> {
           if (!proposal.outputEvidence) return undefined;
           const returned = await approvals.returnedReview(person.id, key);
@@ -1192,7 +1195,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           const store = await proposalStore(branch.modelId);
           if (!store) return { status: "refused", message: MERGE_REVIEWS_UNAVAILABLE_MESSAGE };
           try {
-            const { pin, targetName, parts, conflicts, checks, left, recordsApproval } = await store.merges.planMergeForAgent(store.login, branch.branchId, proposalId);
+            const { pin, targetName, parts, conflicts, checks, left, recordsApproval, publicDeterminationsOnly } = await store.merges.planMergeForAgent(store.login, branch.branchId, proposalId);
             return {
               status: "planned",
               checkResults: scriptPullRequestSchema.shape.checks.parse(checks),
@@ -1210,6 +1213,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 ...(pin.proposalId ? { proposalId: pin.proposalId } : {}),
                 ...(pin.pull ? { pull: pin.pull } : {}),
                 recordsApproval,
+                publicDeterminationsOnly,
                 checksWords: checks.words,
               },
             };
@@ -1239,6 +1243,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 branchHead: plan.branchHead,
                 mainHead: plan.targetHead,
                 digests: plan.parts.map((p) => p.deltaDigest),
+                recordsApproval: plan.recordsApproval,
+                publicDeterminationsOnly: plan.publicDeterminationsOnly,
                 ...(plan.proposalId ? { proposalId: plan.proposalId } : {}),
                 ...(plan.pull ? { pull: plan.pull } : {}),
               },

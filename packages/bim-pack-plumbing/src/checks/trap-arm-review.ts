@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
-import { elementsOfKind, resolveConnectors } from "@permitzip/bim-kernel";
+import { elementsOfKind, partFormulaIssues, resolveConnectors } from "@permitzip/bim-kernel";
 import { measure, type Measure } from "@permitzip/bim-units";
 import { z } from "zod";
 import { projectPlumbingSettings, savedPlumbingSettings } from "../routing/pipe/plumbing-catalog";
@@ -109,9 +109,11 @@ export function reviewTrapArms(model: ModelState, input: unknown, scope?: PackRe
     if (!f) {
       const def = partDefOf(elements, part);
       const indirect = def !== null && def !== undefined && !resolveConnectors(def, part.values).some((c) => c.domain === "pipe" && (c.systemKind === "sanitary" || c.systemKind === "grease_waste"));
+      // Its drain is there, with a place or size no formula can give: the kernel's own words say whose it is.
+      const failed = def ? partFormulaIssues(def, part.values) : [];
       return {
         id: part.id, mark: part.mark.trim() || part.id, trapSize: null, ventedBy: null, length: null, measuredFrom: null, fall: null, limit: null, status: "not_known", pipeIds: [], problems: [],
-        why: indirect ? "Its drain is indirect waste, which this doesn't measure." : "No drain pipe is on it.",
+        why: indirect ? "Its drain is indirect waste, which this doesn't measure." : failed.length > 0 && Object.keys(part.links ?? {}).length > 0 ? `It isn't measured: ${failed.join("; ")}.` : "No drain pipe is on it.",
       };
     }
     const own = byFixture.get(part.id) ?? [];

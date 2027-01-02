@@ -55,7 +55,7 @@ export const ENDPLATE_DEFAULTS = Object.freeze({
 });
 export const SHEARTAB_DEFAULTS = Object.freeze({
   tp: 10, width: 115, boltD: 20, hole: 22, grade: 'A325', rows: 3, pitch: 75, edge: 38, ev: 0, gap: 13, eh: 65, allowance: 30,
-  weld: 6, plateGrade: 'A36', girder: 0, full: 0, lift: 0, flip: 0, boltL: 0, slot: 0, slotUp: 0,   // slotUp 1: the slots run up and down; lift: the plate's bolted part set higher (or lower, under 0) than the middle of its bolts; flip 1: on the other side of the beam's web; boltL: the bolts' length, 0 = from the grip
+  weld: 6, plateGrade: 'A36', girder: 0, full: 0, lift: 0, flip: 0, boltL: 0, slot: 0, slotUp: 0, copeL: 0, copeD: 0, copeR: 0,   // copeL, copeD, copeR: MutinyBIM change, a top cope's stated length, depth and corner radius; 0 = worked out here. slotUp 1: the slots run up and down; lift: the plate's bolted part set higher (or lower, under 0) than the middle of its bolts; flip 1: on the other side of the beam's web; boltL: the bolts' length, 0 = from the grip
   // at a girder's web: girder 0 the plate reaches past the flange, 1 the beam is coped; full 1 the plate fills the girder between its flanges
 });
 export const CLIPANGLE_DEFAULTS = Object.freeze({
@@ -524,6 +524,7 @@ function flangeGrooves(conn, p, member, plateKey, prof, out, where, problems) {
  */
 function columnFace(C, awayH, voff = 0) {
   const fc = C.frame, cp = C.profile, dv = dot(awayH, fc.v), du = dot(awayH, fc.u), onWeb = Math.abs(du) > Math.abs(dv), sg = Math.sign(onWeb ? du : dv);
+  if (cp.kind === 'RHS') return { n: mul(onWeb ? fc.u : fc.v, sg), off: (onWeb ? cp.width : cp.depth) / 2, onWeb: false };   // MutinyBIM change: a tube has a flat wall on every side
   return { n: mul(onWeb ? fc.u : fc.v, sg), off: onWeb ? cp.tw / 2 : cp.d / 2 + sg * voff, onWeb };
 }
 
@@ -747,7 +748,7 @@ function copesAt(conn, B, S, dir, stop, gap) {
   const bp = B.profile, g = S.girder, h = bp.depth / 2, cosA = dot(dir, S.n), edge = Math.max(...[-1, 1].map((sg) => (g.half + gap - dot(mul(B.frame.u, sg * bp.width / 2), S.n)) / cosA));
   let lo = -h + bp.tf + (bp.r || 0), hi = h - bp.tf - (bp.r || 0);
   const cuts = [], length = ceil5(edge - stop);
-  if (g.hitTop) { const depth = ceil5(h - g.hi); cuts.push({ kind: 'cope', end: conn.end, side: 'top', length, depth }); hi = h - depth; }
+  if (g.hitTop) { const own = conn.params.copeD > 0, depth = own ? conn.params.copeD : ceil5(h - g.hi); cuts.push({ kind: 'cope', end: conn.end, side: 'top', length: own ? conn.params.copeL : length, depth, ...(own ? { r: conn.params.copeR } : {}) }); hi = h - depth; }   // MutinyBIM change: a stated cope is cut as stated, never rounded
   if (g.hitBottom) { const depth = ceil5(g.lo + h); cuts.push({ kind: 'cope', end: conn.end, side: 'bottom', length, depth }); lo = -h + depth; }
   return { cuts, lo, hi };
 }
@@ -764,7 +765,7 @@ export function buildShearTab(conn, ctx) {
   const p = conn.params;
   if (!B || !C) return { problems: [t('conn.err.part-missing')] };
   if (B.profile.kind !== 'I' && B.profile.kind !== 'C') return { problems: [t('conn.err.st-beam')] };
-  if (C.profile.kind !== 'I') return { problems: [t('conn.err.st-column-i')] };
+  if (C.profile.kind !== 'I' && !(C.profile.kind === 'RHS' && C.m.type !== 'beam' && conn.type !== 'moment')) return { problems: [t('conn.err.st-column-i')] };   // MutinyBIM change: also at a rectangular tube column's wall
   const toGirder = C.m.type === 'beam' && conn.type !== 'moment';   // a shear tab at a girder's web
   if (!toGirder && !isVertical(C.m)) return { problems: [t('conn.err.column-not-vertical')] };
   const N = B.m[conn.end], O = conn.end === 'start' ? B.m.end : B.m.start;
@@ -810,7 +811,7 @@ export function buildShearTab(conn, ctx) {
   const rows = Math.max(1, Math.round(p.rows));
   const cope = coped ? copesAt(conn, B, S, dir, setback, p.gap) : null;
   const vc = p.ev + (cope ? (cope.lo + cope.hi) / 2 : 0), len_ = (rows - 1) * p.pitch + 2 * p.edge, vt = vc + (p.lift || 0);   // vc the middle of the bolts, vt of the plate there
-  const ext = reach ? (cp.bf / 2 - faceOff) / (plumb ? 1 : cosA) : 0, W = ext ? Math.round((p.width + ext) * 10) / 10 : p.width;   // ext: how much longer the plate is to reach past the flange
+  const ext = reach ? (cp.bf / 2 - faceOff) / (plumb ? 1 : cosA) : 0, W = p.width + ext;   // ext: how much longer the plate is to reach past the flange. MutinyBIM change: not rounded to 0.1 mm, so the plate is as wide as it was asked to be
   const sMid = sFace + W / 2, sBolt = sFace + ext + p.eh;
   // between the column's flanges it can be taller than at the bolts
   const tall = !gd && reach && p.baseH > 2 * Math.abs(vt) + len_ && (level || plumb) && plan;
@@ -895,7 +896,8 @@ export function buildShearTab(conn, ctx) {
     setbacks: [{ member: conn.beam, end: conn.end, by: setback }],
     ...(cope ? { cuts: cope.cuts.map((c) => ({ ...c, member: conn.beam })) } : {}),
     plates: [plate], holes, bolts,
-    welds: [{ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, plate.key], length: full ? 2 * (pHi - pLo - 2 * clip) + 4 * (base - clip) : 2 * (pHi - pLo), where: t('conn.weld.tab'), ...(moment ? { both: true, moment: true, ...(p.weld ? {} : { pending: true }) } : {}) }],
+    // MutinyBIM change: `both` on every tab's weld, not only a moment connection's, so its symbol shows both sides and its size counts in the assembly mark.
+    welds: [{ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, plate.key], length: full ? 2 * (pHi - pLo - 2 * clip) + 4 * (base - clip) : 2 * (pHi - pLo), where: t('conn.weld.tab'), both: true, ...(moment ? { moment: true, ...(p.weld ? {} : { pending: true }) } : {}) }],
     problems: [...new Set(problems)],
     info: { face: onWeb ? 'web' : 'flange', skew, slope, ...(gd ? { girder: coped ? 'coped' : reach ? 'reach' : 'clear' } : {}) },
   };
@@ -906,13 +908,13 @@ export function buildShearTab(conn, ctx) {
  * the same piece: the second is the first turned half round about the beam's axis.
  */
 export function buildClipAngles(conn, ctx) {
-  const B = ctx.parts.get(conn.beam), C = ctx.parts.get(conn.column), p = conn.params;
+  const B = ctx.parts.get(conn.beam), C = ctx.parts.get(conn.column), p = conn.params;   // MutinyBIM change: boltLc and boltLw are bolt lengths the design states, and ctx.profiles the caller's own sections
   if (!B || !C) return { problems: [t('conn.err.part-missing')] };
   if (B.profile.kind !== 'I') return { problems: [t('conn.err.ca-beam-i')] };
   if (C.profile.kind !== 'I') return { problems: [t('conn.err.ca-column-i')] };
   if (p.seat === 1) return buildSeat(conn, p, B, C);
   let a = null;
-  try { a = getProfile(p.angle); } catch { a = null; }
+  try { a = getProfile(p.angle, ctx.profiles); } catch { a = null; }
   if (!a || a.kind !== 'L') return { problems: [t('conn.err.ca-angle', { name: String(p.angle) })] };
   const N = B.m[conn.end], O = conn.end === 'start' ? B.m.end : B.m.start;
   const dir = norm(sub(O, N)), S = supportFace(conn, B, C, dir);
@@ -945,7 +947,7 @@ export function buildClipAngles(conn, ctx) {
       const s0 = sg * (w2 + p.gCol);
       holes.push({ target: key, world: at(face + a.t / 2, s0, z), face: p.legs ? 'web' : 'bottom', d: p.hole, ...(sl.run ? { slot: { run: sl.run, dir: p.slotUp ? [0, 0, 1] : B.frame.u } } : {}) }, { target: conn.column, world: at(face, s0, z), face: faceName, d: p.hole });
       const grip = a.t + tCol;
-      bolts.push({ conn: conn.id, d: p.boltD, length: ceil5(grip + p.allowance), grip, grade: p.grade, head: at(face + a.t, s0, z), axis: mul(n, -1), kind: 'BOLT' });
+      bolts.push({ conn: conn.id, d: p.boltD, length: p.boltLc || ceil5(grip + p.allowance), grip, grade: p.grade, head: at(face + a.t, s0, z), axis: mul(n, -1), kind: 'BOLT' });
     }
     if (p.webWeld) welds.push({ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.beam, key], length: L + 2 * (onBeam - p.gap), where: t('conn.weld.clipangle') });
     // on site: one fillet down the outer edge of the leg on the column, as long as the angle (returns at its ends are not counted); toe: its middle,
@@ -955,7 +957,7 @@ export function buildClipAngles(conn, ctx) {
   if (!p.webWeld) for (const z of vs) {
     const grip = bp.tw + a.t * sides.length;
     holes.push({ target: conn.beam, world: at(face + p.gWeb, 0, z), face: 'web', d: p.hole });
-    bolts.push({ conn: conn.id, d: p.boltD, length: ceil5(grip + p.allowance), grip, grade: p.grade, head: at(face + p.gWeb, w2 + a.t, z), axis: mul(B.frame.u, -1), kind: 'BOLT', shop: true });   // shop: put in before the beam leaves
+    bolts.push({ conn: conn.id, d: p.boltD, length: p.boltLw || ceil5(grip + p.allowance), grip, grade: p.grade, head: at(face + p.gWeb, w2 + a.t, z), axis: mul(B.frame.u, -1), kind: 'BOLT', shop: true });   // shop: put in before the beam leaves
   }
   // checks (warnings; EN 1993-1-8 Table 3.3 minimums as for the other connections). Sizes of the fillets: constructability.js (AISC 360-16)
   const d0 = p.hole, low = (e, code) => { if (e < enEdge(1.2, p.boltD, d0)) problems.push(t(code, { e: num(e), min: num(1.2 * d0) })); };
@@ -1136,7 +1138,7 @@ export function buildBasePlate(conn, ctx) {
   const zc = Bn[2] + p.tp / 2;
   const s = add(add(Bn, mul(cv, -p.length / 2)), [0, 0, p.tp / 2]), e = add(add(Bn, mul(cv, p.length / 2)), [0, 0, p.tp / 2]);
   // plate x runs along the column depth; its u must be the column's u (or −u): rotation 0 gives u = Z × x
-  const plate = { key: conn.id + '.plate', role: t('conn.role.baseplate'), profileName: 'PL' + num(p.tp) + 'x' + num(p.width), material: p.plateGrade || 'A36',
+  const plate = { key: conn.id + '.plate', role: t('conn.role.baseplate'), profileName: plateName(p.tp, p.width), material: p.plateGrade || 'A36',   // MutinyBIM change: plate sizes to 0.01 mm; upstream rounds a base's plates to 0.1 mm, which moves 3/4 in by 0.05 mm
     start: [s[0], s[1], zc], end: [e[0], e[1], zc], rotation: 0, position: 'middle', attachTo: conn.column };
   const holes = [], bolts = [];
   const grout = p.grout || 0;
@@ -1160,7 +1162,7 @@ export function buildBasePlate(conn, ctx) {
     runs.forEach(([dir, from, to], i) => {
       if (to - from < 20) { problems.push(t('conn.warn.stiff-room')); return; }
       const a = add(Bn, mul(dir, from)), b = add(Bn, mul(dir, to)), z = top + p.stiffH / 2;
-      const st = { key: conn.id + '.st' + (i + 1), role: t('conn.role.stiffener'), profileName: 'PL' + num(p.stiffT) + 'x' + num(p.stiffH), material: p.plateGrade || 'A36',
+      const st = { key: conn.id + '.st' + (i + 1), role: t('conn.role.stiffener'), profileName: plateName(p.stiffT, p.stiffH), material: p.plateGrade || 'A36',
         start: [a[0], a[1], z], end: [b[0], b[1], z], rotation: 90, position: 'middle', attachTo: conn.column };
       plates.push(st);
       welds.push({ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, st.key], length: 2 * (p.stiffH + (to - from)), where: t('conn.weld.stiffener') });
@@ -1169,7 +1171,7 @@ export function buildBasePlate(conn, ctx) {
   // shear lug: a vertical plate under the base plate, in line with the column depth
   if (p.lugD > 0) {
     const a = add(Bn, mul(cv, -p.lugW / 2)), b = add(Bn, mul(cv, p.lugW / 2)), z = Bn[2] - p.lugD / 2;
-    const lug = { key: conn.id + '.lug', role: t('conn.role.lug'), profileName: 'PL' + num(p.lugT) + 'x' + num(p.lugD), material: p.plateGrade || 'A36',
+    const lug = { key: conn.id + '.lug', role: t('conn.role.lug'), profileName: plateName(p.lugT, p.lugD), material: p.plateGrade || 'A36',
       start: [a[0], a[1], z], end: [b[0], b[1], z], rotation: 90, position: 'middle', attachTo: conn.column };
     plates.push(lug);
     welds.push({ conn: conn.id, kind: 'fillet', size: p.weld, between: [conn.column, lug.key], length: 2 * (p.lugW + p.lugT), where: t('conn.weld.lug'), allRound: true });
@@ -1184,8 +1186,8 @@ export function buildBasePlate(conn, ctx) {
     else {
       bolts.forEach((bt, i) => {
         const c0 = [bt.head[0], bt.head[1]], z = top + wt / 2;
-        const w = { key: conn.id + '.w' + (i + 1), role: t('conn.role.washer'), profileName: 'PL' + num(wt) + 'x' + num(ws), material: p.plateGrade || 'A36',
-          start: [c0[0] - cv[0] * ws / 2, c0[1] - cv[1] * ws / 2, z], end: [c0[0] + cv[0] * ws / 2, c0[1] + cv[1] * ws / 2, z], rotation: 0, position: 'middle', attachTo: conn.column, loose: true };
+        const w = { key: conn.id + '.w' + (i + 1), role: t('conn.role.washer'), profileName: plateName(wt, ws), material: p.plateGrade || 'A36',
+          start: [c0[0] - cv[0] * ws / 2, c0[1] - cv[1] * ws / 2, z], end: [c0[0] + cv[0] * ws / 2, c0[1] + cv[1] * ws / 2, z], rotation: 0, position: 'middle', loose: true };   // MutinyBIM change: attached to nothing, so a loose washer is a shipping piece of its own
         plates.push(w);
         holes.push({ target: w.key, world: [c0[0], c0[1], z], face: 'plate', d: p.rodD + 25.4 / 16 });
       });
@@ -1202,7 +1204,7 @@ export function buildBasePlate(conn, ctx) {
 /** Bolted splice with flange and web cover plates (0.4 D21). */
 export function buildSplice(conn, ctx) {
   const A = ctx.parts.get(conn.a), B = ctx.parts.get(conn.b);
-  const p = conn.params;
+  const p = conn.params;   // MutinyBIM change: flangeW, boltLf and boltLw are a plate width and bolt lengths the design states, and loose plates are shipping pieces of their own
   if (!A || !B) return { problems: [t('conn.err.part-missing')] };
   if (A.profile.kind !== 'I' || B.profile.kind !== 'I') return { problems: [t('conn.err.sp-i')] };
   const ap = A.profile, bpf = B.profile;
@@ -1231,7 +1233,7 @@ export function buildSplice(conn, ctx) {
     const c0 = W(s0, u, v), c1 = W(s0 + length, u, v);
     const f0 = frame(c0, c1, 0);
     const rot = Math.atan2(dot(Wdir, f0.v), dot(Wdir, f0.u)) * 180 / Math.PI;
-    const pl = { key: conn.id + '.' + key, role, profileName: 'PL' + num(t_) + 'x' + num(width), material: p.plateGrade || 'A36', start: c0, end: c1, rotation: rot, position: 'middle', attachTo: on };
+    const pl = { key: conn.id + '.' + key, role, profileName: plateName(t_, width), material: p.plateGrade || 'A36', start: c0, end: c1, rotation: rot, position: 'middle', ...(p.loose ? { loose: true } : { attachTo: on }) };
     plates.push(pl);
     return pl;
   };
@@ -1242,12 +1244,12 @@ export function buildSplice(conn, ctx) {
   const gF = p.flangeGauge || bfMin - 80;
   const sideOf = (side) => (side < 0 ? { id: conn.a, part: A, q: ap } : { id: conn.b, part: B, q: bpf });
   for (const sg of [1, -1]) {
-    const pl = plateAlong(sg > 0 ? 'ft' : 'fb', t(sg > 0 ? 'conn.role.sp-flange-top' : 'conn.role.sp-flange-bottom'), p.flangeT, bfMin, LF, 0, sg * (d2 + p.flangeT / 2), U);
+    const pl = plateAlong(sg > 0 ? 'ft' : 'fb', t(sg > 0 ? 'conn.role.sp-flange-top' : 'conn.role.sp-flange-bottom'), p.flangeT, p.flangeW || bfMin, LF, 0, sg * (d2 + p.flangeT / 2), U);
     for (const side of [-1, 1]) {
       const { id, part, q } = sideOf(side), f = fillF(q);
       // a filler under the plate on the shallower piece, from the joint's edge to the plate's end
       const fl = f >= FILLER_MIN ? plateAlong((sg > 0 ? 'ft' : 'fb') + (side < 0 ? 'a' : 'b'), t('conn.role.sp-filler'), f, bfMin, LF / 2 - gap / 2, 0, sg * (q.d / 2 + f / 2), U, side < 0 ? -LF / 2 : gap / 2, id) : null;
-      const grip = q.tf + p.flangeT + (fl ? f : 0), bl = ceil5(grip + p.allowance);
+      const grip = q.tf + p.flangeT + (fl ? f : 0), bl = p.boltLf || ceil5(grip + p.allowance);
       for (let i = 0; i < nF; i++) for (const gu of [-gF / 2, gF / 2]) {
         const sx = side * (gap / 2 + p.flangeEdge + i * p.flangePitch);
         holes.push({ target: id, world: W(sx, gu, sg * (q.d / 2 - q.tf / 2)), face: faceOf(part, mul(V, sg)), d: p.hole });
@@ -1267,7 +1269,7 @@ export function buildSplice(conn, ctx) {
   for (const side of [-1, 1]) {
     const { id, q } = sideOf(side), f = fillW(q);
     const fls = f >= FILLER_MIN ? [1, -1].map((sg) => plateAlong('w' + (sg > 0 ? '1' : '2') + (side < 0 ? 'a' : 'b'), t('conn.role.sp-filler'), f, HW, LW / 2 - gap / 2, sg * (q.tw / 2 + f / 2), 0, V, side < 0 ? -LW / 2 : gap / 2, id)) : [];
-    const gripW = q.tw + 2 * p.webT + (fls.length ? 2 * f : 0), blW = ceil5(gripW + p.allowance);
+    const gripW = q.tw + 2 * p.webT + (fls.length ? 2 * f : 0), blW = p.boltLw || ceil5(gripW + p.allowance);
     for (let j = 0; j < cW; j++) for (let i = 0; i < nW; i++) {
       const sx = side * (gap / 2 + p.webEdge + j * p.webPitchX), v = ((nW - 1) / 2 - i) * p.webPitch;
       holes.push({ target: id, world: W(sx, 0, v), face: 'web', d: p.hole });
@@ -1283,7 +1285,7 @@ export function buildSplice(conn, ctx) {
   if (nW > 1 && p.webPitch < enMin(2.4, d0)) problems.push(t('conn.warn.pitch', { pitch: num(p.webPitch), min: num(2.4 * d0) }));
   if (cW > 1 && p.webPitchX < enMin(2.2, d0)) problems.push(t('conn.warn.pitch', { pitch: num(p.webPitchX), min: num(2.2 * d0) }));
   if (gF < enMin(2.4, d0)) problems.push(t('conn.warn.sp-gauge', { g: num(gF), min: num(2.4 * d0) }));
-  if ((bfMin - gF) / 2 < enEdge(1.2, p.boltD, d0)) problems.push(t('conn.warn.sp-gauge-edge', { e: num((bfMin - gF) / 2), min: num(1.2 * d0) }));
+  if (((p.flangeW || bfMin) - gF) / 2 < enEdge(1.2, p.boltD, d0)) problems.push(t('conn.warn.sp-gauge-edge', { e: num(((p.flangeW || bfMin) - gF) / 2), min: num(1.2 * d0) }));
   if (gF / 2 - d0 / 2 < Math.max(ap.tw / 2 + (ap.r || 0), bpf.tw / 2 + (bpf.r || 0))) problems.push(t('conn.warn.sp-gauge-web'));
   // AISC 360 J5.2: a filler over 6 mm (1/4 in.) under bolts lowers their shear strength unless it is developed; the engineer decides
   const thick = Math.max(fillF(ap), fillF(bpf), fillW(ap), fillW(bpf));

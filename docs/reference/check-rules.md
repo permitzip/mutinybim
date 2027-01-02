@@ -322,6 +322,7 @@ Built in.
 | `zero-flow-terminal` | warning | 2 | `default`, `issue` | none | An air terminal with no airflow |
 | `open-validation-issue` | warning | 1 | `default`, `issue` | none | An open validation issue near the edit (it can block later saves that touch it) |
 | `unit-sanity` | warning | 2 | `default`, `issue` | none | A value outside any plausible range for its kind (often a unit mix-up) |
+| `part-formula-fails` | error | 1 | `default`, `issue` | none | A part whose plan symbol or connector has a formula that can't be worked out, so plans draw its body instead of the symbol |
 | `part-draws-nothing` | error | 1 | `default`, `issue` | none | A part whose geometry doesn't resolve or draws nothing in 3D and print |
 | `load-unserved` | info | 1 | `default`, `issue` | none | A load typed before it is drawn that names no source (panel, meter, heater, unit) yet |
 | `load-status-mismatch` | warning | 1 | `default`, `issue` | none | A load whose drawing disagrees with its source, or whose source, space or fixture was deleted |

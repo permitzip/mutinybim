@@ -47,7 +47,7 @@ it('shows whoever chose nobody who they are, as soon as it is known, and leaves 
   let given: string | null = null
   const heard = new Set<() => void>()
   const viewer = {
-    avatarChoices: () => [...(given ? [{ id: '', name: 'Plain person' }] : []), { id: 'people.ann', name: 'Woman in work clothes' }],
+    avatarChoices: () => [{ id: 'low-poly.man', name: 'Low-poly man' }, { id: 'people.ann', name: 'Woman in work clothes' }],
     wearAvatar: jest.fn(), avatarNow: () => given, avatarPlainHere: () => given !== null, onAvatarsChange: (tell: () => void) => { heard.add(tell); return () => { heard.delete(tell) } },
   }
   const { unmount } = render(<WalkAvatarPicker viewer={viewer} />)
@@ -59,33 +59,36 @@ it('shows whoever chose nobody who they are, as soon as it is known, and leaves 
   open()
   expect(await screen.findByRole('menuitemradio', { name: 'Default: Woman in work clothes' })).toHaveAttribute('aria-checked', 'true')
   // This computer can't draw them, and says so.
-  expect(screen.getByText(/you see the plain person/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Plain person' }))
-  expect(viewer.wearAvatar).toHaveBeenLastCalledWith('', 'You')
-  expect(button()).toHaveTextContent('Plain person')
+  expect(screen.getByText(/you see a low-poly worker/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Low-poly man' }))
+  expect(viewer.wearAvatar).toHaveBeenLastCalledWith('low-poly.man', 'You')
+  expect(button()).toHaveTextContent('Low-poly man')
   unmount()
   expect(heard.size).toBe(0)
   render(<WalkAvatarPicker viewer={viewer} />)
-  expect(viewer.wearAvatar).toHaveBeenLastCalledWith('')
+  expect(viewer.wearAvatar).toHaveBeenLastCalledWith('low-poly.man')
 })
 
-it("never takes a model's own avatar for the plain person or the default, whatever its id", async () => {
-  // Saved before anyone could choose the plain person.
+it('shows whoever chose the one plain figure of before the low-poly worker they are now', async () => {
+  window.localStorage.setItem('mutinybim:walk-avatar:v1', PLAIN_PERSON)
+  const viewer = { avatarChoices: () => [{ id: 'low-poly.man', name: 'Low-poly man' }, { id: 'people.ann', name: 'Woman in work clothes' }], wearAvatar: jest.fn(), avatarNow: () => 'low-poly.man' }
+  render(<WalkAvatarPicker viewer={viewer} />)
+  expect(viewer.wearAvatar).toHaveBeenLastCalledWith(PLAIN_PERSON)
+  expect(screen.getByRole('button', { name: 'Avatar' })).toHaveTextContent('Low-poly man')
+  open()
+  expect(await screen.findByRole('menuitemradio', { name: 'Low-poly man' })).toHaveAttribute('aria-checked', 'true')
+})
+
+it("never takes a model's own avatar for the default, whatever its id", async () => {
   window.localStorage.setItem('mutinybim:walk-avatar:v1', 'plain-person')
-  const viewer = { avatarChoices: () => [{ id: PLAIN_PERSON, name: 'Plain person' }, { id: 'plain-person', name: 'Somebody in grey' }, { id: 'default', name: 'Somebody in red' }], wearAvatar: jest.fn(), avatarNow: () => null }
-  const { unmount } = render(<WalkAvatarPicker viewer={viewer} />)
+  const viewer = { avatarChoices: () => [{ id: 'plain-person', name: 'Somebody in grey' }, { id: 'default', name: 'Somebody in red' }], wearAvatar: jest.fn(), avatarNow: () => null }
+  render(<WalkAvatarPicker viewer={viewer} />)
   expect(viewer.wearAvatar).toHaveBeenLastCalledWith('plain-person')
-  const names = { 'Plain person': PLAIN_PERSON, 'Somebody in red': 'default', 'Somebody in grey': 'plain-person', 'Default person': null }
+  const names = { 'Somebody in red': 'default', 'Somebody in grey': 'plain-person', 'Default person': null }
   for (const [name, id] of Object.entries(names)) {
     open()
     fireEvent.click(await screen.findByRole('menuitemradio', { name }))
     expect(viewer.wearAvatar).toHaveBeenLastCalledWith(id, 'You')
     expect(screen.getByRole('button', { name: 'Avatar' })).toHaveTextContent(name)
   }
-  open()
-  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Plain person' }))
-  unmount()
-  render(<WalkAvatarPicker viewer={viewer} />)
-  expect(viewer.wearAvatar).toHaveBeenLastCalledWith(PLAIN_PERSON)
-  expect(screen.getByRole('button', { name: 'Avatar' })).toHaveTextContent('Plain person')
 })

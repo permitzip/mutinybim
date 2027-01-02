@@ -8,7 +8,7 @@
  */
 import { buildSheetSceneFor, executeCommand, renderCalcBlock, sceneToSvg, scheduleV2Paper, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { DEFAULT_LINT_CONFIG, lintEdit, LintEngine } from "@permitzip/bim-lint";
+import { DEFAULT_LINT_CONFIG, finish, lintEdit, LintEngine } from "@permitzip/bim-lint";
 import { structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
@@ -18,22 +18,25 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { HSS_TUBE_IDS } from "../src/seed/showcase-hss-tubes";
 import { SHEAR_PLATE_IDS } from "../src/seed/showcase-shear-plate-fabrication";
+import { STEEL_FRAME_IDS } from "../src/seed/showcase-steel-frame-fabrication";
+import { STEEL_SPLICES_COLUMN_IDS } from "../src/seed/showcase-steel-splices";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { POST_ON_BEAM_CALC_BLOCK, POST_ON_BEAM_IDS, POST_ON_BEAM_SCHEDULE, POST_ON_BEAM_SHEET } from "../src/seed/showcase-post-on-beam";
+import { checkAsBuilt } from "../testing/showcase";
 
 const model: ModelState = createShowcaseDemoModel("showcase-s508");
 const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.footing_unsupported", "struct.column_on_beam"] };
 const [, , , , onBeam] = POST_ON_BEAM_IDS.upperPosts;
 const [beam] = POST_ON_BEAM_IDS.beams;
 
-it("reports the one post on a beam and preserves the twenty unsupported columns on S-506, S-507, S-510, S-533, S-545, A-203, G-962, A-1120 and A-1177", () => {
+it("reports the one post on a beam and preserves the thirty-two unsupported columns on S-506, S-507, S-510, S-533, S-545, S-546, S-547, A-203, G-962, A-1120 and A-1177", () => {
   withModelStatePacks(model, () => {
     const engine = new LintEngine();
     engine.build(model, []);
     const findings = engine.check(options);
     expect(findings.filter((f) => f.rule === "struct.footing_unsupported").flatMap((f) => f.elementIds).sort()).toEqual([
-      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], SHEAR_PLATE_IDS.start, SHEAR_PLATE_IDS.end,
+      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], SHEAR_PLATE_IDS.start, SHEAR_PLATE_IDS.end, ...STEEL_FRAME_IDS.filter((id) => id.startsWith("s546-c")), ...STEEL_SPLICES_COLUMN_IDS.filter((id) => id !== "s547-w1-upper"),
       ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts, ...FEEDBACK_LOG_COLUMNS,
       "a1120-column-b2", "a1120-column-b3", "a1120-column-b4", "a1177-column",
     ].sort());
@@ -41,7 +44,7 @@ it("reports the one post on a beam and preserves the twenty unsupported columns 
       ["struct.column_on_beam", "warning", "TP-9 stands on TB-1; check the transfer beam and bearing seat"],
     ]);
     const mine = new Set<string>(Object.values(POST_ON_BEAM_IDS).flat());
-    expect(engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule !== "struct.column_on_beam" && f.elementIds.some((id) => mine.has(id))).map((f) => f.message)).toEqual([]);
+    expect(checkAsBuilt(engine, { config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule !== "struct.column_on_beam" && f.elementIds.some((id) => mine.has(id))).map((f) => f.message)).toEqual([]);
   });
 });
 
@@ -51,7 +54,11 @@ it("becomes the error when a saved edit deletes the beam", () => {
     if (!done.ok) throw new Error("the beam could not be deleted");
     const engine = new LintEngine();
     engine.build(model, []);
+    // Build the body dependency index with the model, before timing the saved
+    // edit. The real edit must finish and report the unsupported post.
+    finish(engine.readyToMoveSteps());
     const block = lintEdit(engine, { budgetMs: 5_000, before: model, after: done.model, changedIds: [beam], options });
+    expect(block.status).toBe("ok");
     expect(block.new).toEqual([expect.objectContaining({ rule: "struct.footing_unsupported", sev: "error", ids: [onBeam], msg: "TP-9 has no footing below it, so its load reaches no foundation" })]);
     expect(block.resolved).toHaveLength(1);
   });

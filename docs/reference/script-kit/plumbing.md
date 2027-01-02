@@ -19,6 +19,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.markWetSupply`](#plumbingmarkwetsupply): With complete reads, use fire_protection.prepare_supply to place a disconnected study marker at the free entry of a wet tree.
 - [`plumbing.wetTree`](#plumbingwettree): Use reads: { all: true } on a complete model.
 - [`plumbing.compareWetCases`](#plumbingcomparewetcases): Ask what other minimum pressures do to a wet sprinkler tree without editing it.
+- [`plumbing.wetSystems`](#plumbingwetsystems): Study several wet sprinkler systems at once, each alone, on the same working snapshot.
 - [`plumbing.reviewIndirectWaste`](#plumbingreviewindirectwaste): Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor.
 - [`plumbing.boosterPumpSizing`](#plumbingboosterpumpsizing): Size a domestic cold water booster pump package per ASPE Vol. 2 Ch. 5 and IPC 604.3 / 604.8 (`plumbing.booster_pump_sizing`).
 - [`plumbing.boosterPumpSizingBlock`](#plumbingboosterpumpsizingblock): Build a live `plumbing.booster_pump_sizing` calculation sheet block specification (`{ template, options }`) for `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
@@ -54,7 +55,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.acidNeutralization`](#plumbingacidneutralization): IPC §803.2 / ASPE Vol. 2 / NFPA 45 laboratory acid waste neutralization basin and point-of-use trap calculator (`plumbing.acid_neutralization`).
 - [`plumbing.acidNeutralizationBlock`](#plumbingacidneutralizationblock): Places a live IPC §803.2 laboratory acid waste neutralization calculation sheet block (`plumbing.acid_neutralization`) on a sheet: design basis, hydraulic retention and basin sizing schedule, limestone bed stoichiometry and recharge interval, and POTW effluent pH / vent compliance summary (`PASS`/`FAIL`).
 - [`plumbing.fireHydraulics`](#plumbingfirehydraulics): NFPA 13 (2022) Hazen-Williams fire sprinkler remote branch-line and feed-main hydraulic demand calculator (`plumbing.fire_hydraulics`).
-- [`plumbing.fireHydraulicsBlock`](#plumbingfirehydraulicsblock): Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary with the heads that run short and the overall `PASS`/`FAIL`.
+- [`plumbing.fireHydraulicsBlock`](#plumbingfirehydraulicsblock): Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary with the heads that run short, tested flow, range and overall `PASS`, `FAIL` or `UNVERIFIED` result.
 - [`plumbing.waterHeaterSizing`](#plumbingwaterheatersizing): Commercial domestic hot water (DHW) heater recovery & storage tank sizing (`plumbing.water_heater_sizing`) per ASHRAE Applications Chapter 50 Table 7 and ASPE PEDH Vol. 2.
 - [`plumbing.placeWaterHeaterSizing`](#plumbingplacewaterheatersizing): Places a live commercial DHW water heater & storage tank sizing calculation block (`plumbing.water_heater_sizing`) on a sheet at `at`, validated through the exact same ASHRAE Ch. 50 / ASPE Vol. 2 schema and solver as `plumbing.waterHeaterSizing`.
 - [`plumbing.rainwaterHarvesting`](#plumbingrainwaterharvesting): Run ARCSA/ASPE/ANSI 63-2020, CSA B805, and IPC Chapter 13 commercial rainwater harvesting cistern sizing, first-flush diversion, steady-state 12-month water balance, annual potable water offset, capture efficiency, recommended commercial cistern volume, and potable makeup air-gap refill check via `plumbing.rainwater_harvesting`.
@@ -553,7 +554,7 @@ import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-s
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { all: true, calc: ["plumbing.fire_hydraulics"] },
   parameters: {},
   run(ctx) {
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
@@ -581,7 +582,13 @@ export default defineScript({
     if (!pipe) throw Error("Missing listed pipe for the entry run");
     if (!curve || curve.id !== markerId || curve.availablePsi === null || curve.marginPsi === null)
       throw Error("Expected an in-range entry comparison with complete loss coverage");
-    ctx.report("Entry supply", {curve, receipt:result.receipt});
+    // Same branch and pressure minimum. Keep the two methods and their full-precision margins separate.
+    const explicit = plumbing.fireHydraulics(ctx, {
+      design_density_gpm_sqft:0.1, c_factor:120, min_operating_psi:10,
+      branch_heads:[{id,k_factor:5.6,coverage_area_sqft:100,length_to_next_ft:5000/304.8,internal_diameter_in:pipe.listedBoreMm/25.4}],
+      water_supply:{static_psi:curve.staticPsi,residual_psi:curve.residualPsi,test_flow_gpm:curve.residualGpm,source:curve.source},
+    });
+    ctx.report("Entry supply", {curve, explicit:explicit.supply, receipt:result.receipt});
     const sheetId = "sheet-fp605";
     ctx.edit({type:"create_sheet",sheetId,number:"FP-605",name:"WET ENTRY SUPPLY",
       discipline:"fire_protection",group:"Fire protection",titleBlock:"ansi_b_mutinybim"});
@@ -600,6 +607,8 @@ export default defineScript({
       "Pressure drop scales with (flow / residual flow) raised to "+curve.exponent+". No extrapolation.",
     ]);
     note("demand",126,3.2,[
+      "Explicit Q^"+explicit.supply.exponent+"   /   "+explicit.supply.marginPsi.toFixed(3)+" psi margin   /   "+
+        (explicit.supply.extrapolated ? "extrapolated beyond " : "within ")+explicit.supply.testFlowGpm+" gpm test   /   "+explicit.status,
       id+"   /   K = 5.6 gpm per square root psi   /   10 psi minimum",
       "5000 mm level run   /   "+pipe.listedBoreMm.toFixed(3)+" mm bore, Schedule 40 black steel   /   Hazen-Williams C = 120",
     ]);
@@ -617,7 +626,7 @@ export default defineScript({
 
 ## plumbing.wetTree
 
-Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. For open study valves and same-material reducers, each body needs an authored K and explicit pipe spec. audit.fittings reports incoming bore, flow, source and loss in psi. See fp-fitting-loss. If marked, audit.supplyCurve compares availablePsi with required entryPsi at totalGpm. Interpolate with exponent 1.852 from zero to residualGpm only. Above that range, pressure available and margins are null. With omitted tees only modeledMarginPsi is shown in range. No compliance assessment. Rerun after edits or saving.
+Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. For open study valves and same-material reducers, each body needs an authored K and explicit pipe spec. audit.fittings reports incoming bore, flow, source and loss in psi. See fp-fitting-loss. If marked, audit.supplyCurve compares availablePsi with required entryPsi at totalGpm. Interpolate with exponent 1.852 from zero to residualGpm only. Above that range, pressure available and margins are null. The separate plumbing.fireHydraulics calculation uses exponent 1.85 and reports extrapolation. Near zero, the two methods can give opposite margin signs. With omitted tees only modeledMarginPsi is shown in range. No compliance assessment. Rerun after edits or saving.
 
 ```ts
 wetTree(ctx: ScriptContext, systemId: string): WetTreeReport
@@ -719,7 +728,7 @@ export default defineScript({
       {label:"Both at 15 psi",minimums:[{typeId:"T612-A-type",minimumPsi:15},{typeId:"T612-B-type",minimumPsi:15}]},
     ]});
     ctx.report("Cases",rows.map(row => "refused" in row ? row : {
-      label:row.label,entryPsi:row.report.entryPsi,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
+      label:row.label,entryPsi:row.report.entryPsi,supply:row.report.audit.supplyCurve ?? null,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
       change:row.delta,perPsi:row.sensitivity,withheld:row.withheld,snapshot:row.report.receipt.snapshotDigest,
     }));
     const sheet = documents.sheet(ctx,{id:"sheet-fp615",number:"FP-615",name:"WET PRESSURE CASES",
@@ -727,6 +736,63 @@ export default defineScript({
     const view = documents.formSchedule(ctx,{kind:"fire_protection.minimum_cases",element:system.id});
     documents.place(ctx,sheet,view,{x:units.mm(176),y:units.mm(100)},1,"none");
     ctx.note({publicNote:"Synthetic cases only. The model keeps its own minimum pressures."});
+  },
+});
+```
+
+</details>
+
+## plumbing.wetSystems
+
+Study several wet sprinkler systems at once, each alone, on the same working snapshot. Use reads: { all: true } on a complete model. Pass systemIds, each once. Runs fire_protection.wet_systems. Returns one snapshotDigest and a row per system in your order: a full wetTree report, or refused with the reason. A refused system doesn't stop the others. Pass the snapshotDigest of an earlier answer to refuse a model that has changed since. Rows are never added, and no shared supply is assumed. The live form fire_protection.wet_systems lists every wet system in the model: see Showcase FP-616. A system whose ID it can't print as written, such as one with a space or one that reads as a link, shows as a refused row by its number. A governing sprinkler's ID like that refuses its system's row. No compliance assessment.
+
+```ts
+wetSystems(ctx: ScriptContext, spec: WetSystemsSpec): WetSystemsReport
+```
+
+Topics: wet systems, several systems, independent systems, all sprinkler systems, sprinkler, wet tree, fire_protection.wet_systems, FP-616
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic wet systems, one of them unfinished, each answered on its own row. Run once on a scratch copy. */
+import { building, defineScript, documents, parts, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
+    const x = 331000;
+    for (const [key,y] of [["north",289000],["south",292000]] as const) {
+      const system = {id:"ex-fp616-"+key,name:"Synthetic "+key+" system",kind:"fire_protection_wet"} as const;
+      const id = "S616-"+key, main = "s616-"+key;
+      ctx.edit({type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
+        size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"},
+        idPrefix:main,points:[{x,y},{x:x+5000,y}]});
+      const head = parts.part("FP-616 sprinkler",{category:"pipe_accessory",type:id});
+      head.cylinder({diameter:units.mm(40),height:units.mm(50)});
+      head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
+        at:[units.mm(0),units.mm(0),units.mm(50)],facing:[-1,0,0],flowDirection:"in",role:"load"});
+      const partType = parts.fpDeviceType(head.build(),"sprinkler",
+        units.of("k_factor",5.6,"gpm/psi^0.5"),units.of("pressure",10,"psi"));
+      ctx.edit({type:"place_part",partId:id,typeId:id+"-type",mark:id,partType,levelId,
+        position:{x:x+5000,y},offsetMm:2450,discipline:"fire_protection"});
+      ctx.edit({type:"connect_runs",a:{elementId:main+"-s1",port:"end"},b:{elementId:id,port:"inlet"}});
+      // The south pipes have no Hazen-Williams C yet, so that system refuses. It doesn't borrow the north's.
+      if (key === "north") ctx.edit({type:"set_system_design",systemId:system.id,
+        design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
+    }
+    const result = plumbing.wetSystems(ctx,{systemIds:["ex-fp616-north","ex-fp616-south"]});
+    ctx.report("Wet systems",{snapshot:result.snapshotDigest,rows:result.rows.map(({systemId,report,refused}) =>
+      report ? {systemId,entryPsi:report.entryPsi,flowGpm:report.totalGpm} : {systemId,refused})});
+    const sheet = documents.sheet(ctx,{id:"sheet-fp616",number:"FP-616",name:"WET SYSTEMS",
+      titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
+    const view = documents.formSchedule(ctx,{kind:"fire_protection.wet_systems"});
+    documents.place(ctx,sheet,view,{x:units.mm(165),y:units.mm(100)},1,"none");
+    ctx.note({publicNote:"Synthetic systems only. Each is solved alone and nothing is added up."});
   },
 });
 ```
@@ -2837,7 +2903,7 @@ export default defineScript({
 
 ## plumbing.fireHydraulics
 
-NFPA 13 (2022) Hazen-Williams fire sprinkler remote branch-line and feed-main hydraulic demand calculator (`plumbing.fire_hydraulics`). Balances K-factor discharge from remote end head #1 (with the 7.0 psi minimum operating pressure floor per §28.2.4.11) back to the cross main, computes Table 28.2.3.1.1 fitting equivalent lengths with the Table 28.2.3.2.1 (C/120)^1.85 multiplier, marches through cross main, feed main, riser, elevation head (0.433 psi/ft), and explicit backflow/device losses, and compares combined sprinkler + hose demand against a hydrant flow test supply curve. `status` is `PASS` only when the supply margin holds and every head, on the remote branch and on branches added by `add_equivalent_branch_lines`, gets its design density and minimum pressure; `warnings` names what is short, and `supply.status` is the supply margin alone. Tree/remote-branch scope only (looped Hardy-Cross grids are out of scope).
+NFPA 13 (2022) Hazen-Williams fire sprinkler remote branch-line and feed-main hydraulic demand calculator (`plumbing.fire_hydraulics`). Balances K-factor discharge from remote end head #1 (with the 7.0 psi minimum operating pressure floor per §28.2.4.11) back to the cross main, computes Table 28.2.3.1.1 fitting equivalent lengths with the Table 28.2.3.2.1 (C/120)^1.85 multiplier, marches through cross main, feed main, riser, elevation head (0.433 psi/ft), and explicit backflow/device losses, and compares combined sprinkler + hose demand against a Q^1.85 hydrant flow test curve. Read full precision from `supply` (psi, gpm). Beyond `testFlowGpm`, `extrapolated` is true and an otherwise passing result is `UNVERIFIED`. A shortfall still fails. `status` is `PASS` only when the supply margin holds within the tested range and every head, on the remote branch and on branches added by `add_equivalent_branch_lines`, gets its design density and minimum pressure; `warnings` names what is short, and `supply.status` is the supply margin alone. Tree/remote-branch scope only (looped Hardy-Cross grids are out of scope).
 
 ```ts
 fireHydraulics(ctx: ScriptContext, spec: FireHydraulicsSpec): FireHydraulicsResult
@@ -2883,7 +2949,7 @@ export default defineScript({
 
 ## plumbing.fireHydraulicsBlock
 
-Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary with the heads that run short and the overall `PASS`/`FAIL`. Validates all inputs through `plumbing.fire_hydraulics` before placing.
+Places a live NFPA 13 (2022) fire sprinkler hydraulic demand calculation sheet block (`plumbing.fire_hydraulics`) on a sheet: design basis, remote branch and main segment friction/elevation/velocity schedule, and water supply margin summary with the heads that run short, tested flow, range and overall `PASS`, `FAIL` or `UNVERIFIED` result. Validates all inputs through `plumbing.fire_hydraulics` before placing.
 
 ```ts
 fireHydraulicsBlock(ctx: ScriptContext, spec: FireHydraulicsBlockSpec): FireHydraulicsBlockResult

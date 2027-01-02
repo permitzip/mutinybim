@@ -12,7 +12,7 @@ Read these guides directly or use them with a coding agent in this checkout.
 
 - [Design Contributor](.agents/skills/design-contributor/SKILL.md) helps you
   keep modeling while a contributor investigates a reproducible tool gap.
-  Delegation and opening draft PRs each require user authorization.
+  Delegation and opening PRs each require user authorization.
 - [Kernel Lens](.agents/skills/kernel-lens/SKILL.md) helps you decide where
   a rule belongs before you write code. Start with the
   [MutinyBIM layer guide](.agents/skills/kernel-lens/references/mutiny-os.md).
@@ -157,7 +157,7 @@ lists the source guards, and fails if a test that only reads files is missing
 from it.
 
 `packages/bim-mcp/__tests__/examples-run.test.ts` takes many minutes, so
-`npm test` and CI run it as four parts, several at once. Add tests to that
+`npm test` and CI run it in parts, several at once. Add tests to that
 file as usual, and each gets a part by itself. To run it by hand, name the
 file, with `-t "<test name>"` for one test.
 [tools/jest/parts.cjs](tools/jest/parts.cjs) explains how it works.

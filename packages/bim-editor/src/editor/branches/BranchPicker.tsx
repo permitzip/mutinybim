@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { branchCreator, branchNameMatchesReviewRules, type BranchRef } from '@permitzip/bim-kernel'
+import { branchPatternsText } from './branch-patterns'
 import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
 import { Badge } from '@permitzip/bim-ui'
 import CheckIcon from 'lucide-react/icons/check'
@@ -78,15 +79,17 @@ export function approvalRuleWords(state: BranchListState, onBranch: boolean): st
 export function reviewRuleWords(state: BranchListState, current: BranchRef | null): string | null {
   if (state.status !== 'ready' || state.refreshing) return null
   const patterns = state.reviewRules?.autoSubmitBranches
-  if (!patterns || patterns.length === 0) return null
   if (current) {
     return branchNameMatchesReviewRules(current.name, state.reviewRules)
       ? 'Reviews for this branch submit and update automatically. Merge checks still apply.'
       : null
   }
-  const shown = patterns.slice(0, 3).join(', ')
-  const more = patterns.length > 3 ? ` +${patterns.length - 3} more` : ''
-  return `Auto-submit reviews: ${shown}${more}.`
+  const names = (list: readonly string[]) => branchPatternsText(list.slice(0, 3)) + (list.length > 3 ? ` +${list.length - 3} more` : '')
+  const create = state.reviewRules?.autoCreateBranches
+  return [
+    create && (create.length ? `Automatic creation and reconciliation for ${names(create)}.` : 'Ask before creating a branch.'),
+    patterns?.length ? `Auto-submit reviews for ${names(patterns)}.` : null,
+  ].filter(Boolean).join(' ') || null
 }
 
 /** What a branch's row says beside its name: null for an open branch with nothing waiting. */
@@ -193,7 +196,7 @@ export function BranchPicker({ current, currentActions, creatorNames, state, onO
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground" data-testid="branch-approval-rule">
               {rule}{' '}
               {reviewRule && <span className="block" data-testid="branch-review-rule">{reviewRule}</span>}
-              {manager === false && <span className="block">Only the model&apos;s owner can change this{current ? ', on Main' : ''}.</span>}
+              {manager === false && <span className="block">Only a model manager can change this{current ? ', on Main' : ''}.</span>}
             </DropdownMenuLabel>
           )}
           {onApprovals && (

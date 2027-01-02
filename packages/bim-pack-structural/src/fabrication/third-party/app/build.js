@@ -46,7 +46,7 @@ const CONN_BUILDERS = {
   purlin: (c, parts) => buildPurlinCleat(c, { parts }),
   endplate: (c, parts) => buildEndPlate(c, { parts }),
   sheartab: (c, parts) => buildShearTab(c, { parts }),
-  clipangle: (c, parts) => buildClipAngles(c, { parts }),
+  clipangle: (c, parts, _conns, profiles) => buildClipAngles(c, { parts, profiles }),   // MutinyBIM change: an angle may be one the caller gave the sizes of
   moment: (c, parts) => buildMoment(c, { parts }),
   baseplate: (c, parts) => buildBasePlate(c, { parts }),
   splice: (c, parts) => buildSplice(c, { parts }),
@@ -147,14 +147,14 @@ export function build(state, opts = {}) {
       ck = c.id + '#' + code + cv + '#' + membersOf(c).map((id) => cache.mver.get(id) ?? '-').join(',');
       r = cache.conns.get(ck);
     }
-    if (!r) r = Object.hasOwn(CONN_BUILDERS, c.type) ? underCode(code, () => CONN_BUILDERS[c.type](c, drafts, state.connections)) : { problems: [t('build.err.connection')] };   // 0.11 PERF.78: the table above build()
+    if (!r) r = Object.hasOwn(CONN_BUILDERS, c.type) ? underCode(code, () => CONN_BUILDERS[c.type](c, drafts, state.connections, state.profiles)) : { problems: [t('build.err.connection')] };   // 0.11 PERF.78: the table above build()
     if (ck) { seen.set(ck, r); if (!cache.rsn.has(r)) cache.rsn.set(r, ++cache.n); }
     for (const text of r.problems || []) problems.push({ ref: c.id, text, hard: !r.plates });
     if (r.welds?.some((w) => w.pending)) problems.push({ ref: c.id, text: t('conn.warn.weld-pending'), hard: false });
     if (r.info) infos.set(c.id, r.info);
     if (!r.plates) continue;
     for (const s of r.setbacks) { const d = drafts.get(s.member); if (d) d.setback[s.end] = Math.max(d.setback[s.end], s.by); }
-    for (const c of r.cuts || []) { const d = drafts.get(c.member); if (d && !d.m.cuts.some((x) => x.kind === c.kind && x.end === c.end && x.side === c.side)) d.cuts.push({ kind: c.kind, end: c.end, side: c.side, length: c.length, depth: c.depth, conn: true }); }   // a cope typed at that corner stays as typed
+    for (const c of r.cuts || []) { const d = drafts.get(c.member); if (d && !d.m.cuts.some((x) => x.kind === c.kind && x.end === c.end && x.side === c.side)) d.cuts.push({ kind: c.kind, end: c.end, side: c.side, length: c.length, depth: c.depth, ...(c.r > 0 ? { r: c.r } : {}), conn: true });   /* MutinyBIM change: a connection's cope keeps its corner radius */ }   // a cope typed at that corner stays as typed
     for (const pl of r.planes || []) { const d = drafts.get(pl.member); if (d) d.plane[pl.end] = pl; }
     for (const g of r.bevels || []) { const d = drafts.get(g.member); if (d) d.bevels[g.end] = g.groove; }   // an end whose flanges are beveled for a groove weld to a plate
     r.plates.forEach((p, i) => plates.push({ ...p, conn: c.id, r, i }));   // r, i: where a kept plate part is found again (0.11 PERF.36)

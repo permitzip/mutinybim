@@ -5,6 +5,7 @@ export { checkFrameMember, frameMemberSchema, stiffnessOf, type FrameMemberInput
 export * from "./sloped-member";
 export * from "./fastener-group";
 export * from "./member-splice";
+export * from "./multiple-shear";
 export * from "./truss-analysis";
 export * from "./truss-fabrication";
 export * from "./engineering-record";

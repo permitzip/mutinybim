@@ -105,7 +105,7 @@ export function OriginOverlay({ viewer, model, site, which, editing, toolArmed =
       })
     }
     schedule()
-    const off = viewer.onCameraChange(schedule)
+    const off = viewer.onProjectionChange(schedule)
     return () => {
       off()
       if (frame) cancelAnimationFrame(frame)

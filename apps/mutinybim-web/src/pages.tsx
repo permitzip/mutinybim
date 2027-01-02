@@ -9,7 +9,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
 import { StorageCard, UploadCard, type UploadListing } from "./upload-views";
 import type { Usage } from "./uploads";
-import { assistantAnchor, labels as permissionLabels, groups as permissionGroups, type Choices } from "./assistant-permissions";
+import { assistantAnchor, labels as permissionLabels, groups as permissionGroups, type Choices, type PdfChoice } from "./assistant-permissions";
 import type { PermissionReview } from "./permission-proposals";
 import { cliGrant } from "./cli-grant";
 import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
@@ -1172,6 +1172,7 @@ export interface ShareOptions {
   readonly flash?: Flash;
   readonly offer?: Transfer | null;
   readonly companyCovers?: boolean;
+  readonly companyReleases?: boolean;
   readonly invitations?: readonly Invitation[];
   /** Whether this server emails invitations. Without mail, the inviter copies each link. */
   readonly mail?: boolean;
@@ -1446,7 +1447,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
         </CardHeader>
         <CardContent><Button asChild variant="outline"><a href={`/models/${model.id}/releases`}>Manage showcase covers</a></Button></CardContent>
       </Card>}
-      {owner && !model.is_template && <Card>
+      {(owner || options.companyReleases) && !model.is_template && <Card>
         <CardHeader><CardTitle>Showcase releases</CardTitle>
           <CardDescription>Freeze a walk and optional drawings. Review it privately before sharing a link or listing it publicly.</CardDescription>
         </CardHeader>
@@ -1909,6 +1910,7 @@ function Code({ children }: { children: ReactNode }) {
 export interface ConnectView {
   readonly savedAssistant?: string;
   readonly choices?: ReadonlyMap<string, Choices>;
+  readonly pdfChoices?: ReadonlyMap<string, ReadonlyMap<string, PdfChoice>>;
   readonly models: readonly ModelRow[];
   readonly keys: readonly AgentKeyRow[];
   readonly assistants: readonly AssistantGrantRow[];
@@ -2036,6 +2038,40 @@ export function permissionReviewPage(config: WebConfig, user: UserRow, review: P
   );
 }
 
+function SharedPdfChoices({ assistant, models, choices }: {
+  assistant: AssistantGrantRow; models: readonly ModelRow[]; choices: ReadonlyMap<string, PdfChoice> | undefined;
+}) {
+  if (!choices || !models.length) return null;
+  const count = models.filter(model => choices.get(model.id)?.enabled).length;
+  return (
+    <details className="w-full border-t border-(--mutiny-border) pt-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Shared PDF uploads · {count ? `Allowed on ${count} of ${models.length} models` : "Ask every time"}</summary>
+      <p className="my-3">
+        Allow this connection to add new PDFs without asking each time. Everyone with model access can read them on all branches.
+        Files use your storage quota. Each choice takes effect immediately and stays on until you revoke it or disconnect.
+        File changes, deletions and model edits keep their existing rules.
+      </p>
+      {models.map(model => {
+        const choice = choices.get(model.id);
+        const allowed = choice?.enabled === true;
+        const label = allowed ? "Revoke PDF permission" : "Allow PDF uploads";
+        return (
+          <ConfirmForm key={model.id} action={`/connect/assistants/${assistant.id}/shared-pdfs`}
+            question={allowed ? `Ask again before adding PDFs to ${model.name}?` :
+              `Allow ${assistant.client_name} to add PDFs to ${model.name} without asking each time? Everyone with access can read them on all branches.`}
+            className="flex flex-wrap items-center gap-2 border-t border-(--mutiny-border) py-2">
+            <input type="hidden" name="model" value={model.id} />
+            <input type="hidden" name="previous" value={choice?.version ?? "initial"} />
+            <input type="hidden" name="action" value={allowed ? "ask" : "allow"} />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{model.name} <span className="text-(--mutiny-muted)">{model.id}</span></span>
+            <Button type="submit" size="sm" variant="outline" aria-label={`${label} for ${model.name}`}>{label}</Button>
+          </ConfirmForm>
+        );
+      })}
+    </details>
+  );
+}
+
 export function connectPage(config: WebConfig, user: UserRow, view: ConnectView, flash?: Flash): string {
   const { models, keys, assistants, newKey } = view;
   const mcpUrl = `${config.origin}/mcp`;
@@ -2122,6 +2158,7 @@ export function connectPage(config: WebConfig, user: UserRow, view: ConnectView,
                   </Button>
                 </ConfirmForm>
                 <PermissionFields assistant={a} choices={view.choices?.get(a.id)} saved={view.savedAssistant === a.id} />
+                <SharedPdfChoices assistant={a} models={models} choices={view.pdfChoices?.get(a.id)} />
               </li>
             ))}
           </ul>
@@ -2613,13 +2650,8 @@ export function messagePage(config: WebConfig, user: UserRow | null, title: stri
 
 type CoverInfo = Pick<Release, "id" | "link" | "title" | "revision" | "company" | "customCover" | "coverVersion"> & { hasPoster?: boolean };
 
-export function companyCoversPage(config: WebConfig, user: UserRow, model: ModelRow, listings: readonly CoverInfo[]) {
-  const route = `/models/${model.id}/releases`;
-  return page(<>
-    <PageTitle lede="Your role lets you update these public pictures. The walkthrough, drawings and listings stay the same.">
-      Showcase covers for {model.name}
-    </PageTitle>
-    {listings.map(item => <Card key={item.id}>
+function companyCoverCards(route: string, listings: readonly CoverInfo[]) {
+  return listings.map(item => <Card key={item.id}>
       <CardHeader>
         <CardTitle>{item.title}</CardTitle>
         <CardDescription>{item.company} · revision {item.revision}</CardDescription>
@@ -2628,7 +2660,16 @@ export function companyCoversPage(config: WebConfig, user: UserRow, model: Model
         <ShowcaseCover item={item} url={route} covers={[]} />
         <a className="underline" href={`/showcase/${item.link}`} target="_blank" rel="noreferrer">Open public walkthrough ↗</a>
       </CardContent>
-    </Card>)}
+    </Card>);
+}
+
+export function companyCoversPage(config: WebConfig, user: UserRow, model: ModelRow, listings: readonly CoverInfo[]) {
+  const route = `/models/${model.id}/releases`;
+  return page(<>
+    <PageTitle lede="Your role lets you update these public pictures. The walkthrough, drawings and listings stay the same.">
+      Showcase covers for {model.name}
+    </PageTitle>
+    {companyCoverCards(route, listings)}
     <a href={`/models/${model.id}/share`}>Back to sharing</a>
   </>, { title: "Company showcase covers", user: frameUser(user), quote: config.quote, flash: null,
     scripts: ["/static/showcase-cover.js"] });
@@ -2678,8 +2719,10 @@ function ShowcaseCover({ item, url, covers }: { item: CoverInfo; url: string; co
 }
 
 export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, revision: number,
-  files: readonly ModelFile[], groups: Directory["groups"], items: readonly Release[], covers: readonly ModelFile[] = []): string {
+  files: readonly ModelFile[], groups: Directory["groups"], items: readonly Release[], covers: readonly ModelFile[] = [],
+  companyCovers: readonly CoverInfo[] = []): string {
   const url = `/models/${model.id}/releases`;
+  const requiredCompany = model.owner_id !== user.id ? groups[0]?.id : undefined;
   return page(<>
     <PageTitle lede="Later edits stay private. Withdraw a link to stop new visits. Anyone with a public link can keep a copy.">
       Releases for {model.name}
@@ -2697,8 +2740,8 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
           <Field><Label htmlFor="description">About this project and company</Label>
             <Textarea id="description" name="description" maxLength={400} /></Field>
           <Field><Label htmlFor="organization">Company credit</Label>
-            <NativeSelect id="organization" name="organization" defaultValue="">
-              <option value="">No company</option>
+            <NativeSelect id="organization" name="organization" defaultValue={requiredCompany ?? ""}>
+              {!requiredCompany && <option value="">No company</option>}
               {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
             </NativeSelect>
             <FieldHint>Only organizations you manage that already have access to this model appear here.</FieldHint>
@@ -2748,7 +2791,8 @@ export function releasesPage(config: WebConfig, user: UserRow, model: ModelRow, 
         </CardContent>
       </Card>;
     })}
+    {companyCovers.length > 0 && <><h2>Company showcase covers</h2>{companyCoverCards(url, companyCovers)}</>}
     <a href={`/models/${model.id}/share`}>Back to sharing</a>
   </>, { title: "Showcase releases", user: frameUser(user), quote: config.quote, flash: null,
-    scripts: items.length ? ["/static/showcase-cover.js"] : [] });
+    scripts: items.length || companyCovers.length ? ["/static/showcase-cover.js"] : [] });
 }

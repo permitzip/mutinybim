@@ -31,6 +31,8 @@ export interface FormScheduleDef {
   readonly kind: string;
   /** A connection-aware form must receive an entire snapshot. Never reuse an elements-only result. */
   readonly requiresWholeModel?: true;
+  /** A form may print the revision when known and still work on a partial read. */
+  readonly readsRevision?: true;
   evaluate(model: Pick<ModelState, "elements"> & Partial<ModelState>, def: FormScheduleDefinition): EvaluatedForm;
   /** Where the cell in the row of `ids` and the column of `field` comes from (`traceFormCell` checks the answer). Null: it can't say. */
   sourceOf?(model: ModelState, def: FormScheduleDefinition, ids: readonly string[], field: string): FormCellSource | null;
@@ -96,7 +98,7 @@ export function evaluateFormSchedule(model: Pick<ModelState, "elements"> & Parti
   const evaluated = set.memo("kernel.form_schedule#evaluated:"+unitSystemOf(model), () => new WeakMap<object, WeakMap<FormScheduleDefinition, EvaluatedForm>>());
   // Whole-model studies also depend on connections, settings and revision.
   // A new immutable snapshot can still share the same elements.
-  const snapshot = row?.requiresWholeModel ? model : model.elements;
+  const snapshot = row?.requiresWholeModel || row?.readsRevision ? model : model.elements;
   let byDef = evaluated.get(snapshot);
   if (!byDef) {
     byDef = new WeakMap();

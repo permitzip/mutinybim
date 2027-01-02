@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mutinybim-review",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Load Design Contributor, Kernel Lens and Feature QC from the MutinyBIM repository to investigate tool gaps during design and review fixes.",
   "repository": "https://github.com/permitzip/mutinybim",
   "author": {

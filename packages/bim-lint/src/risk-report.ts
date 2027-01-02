@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  buildPlanOutlineGrid,
   compareLocationDensity,
   elementsOfKind,
   isLiveElement,
   levelOf,
   planBoxOf,
   planUnionAreaMm2,
-  pointInOutline,
   questionsWithStatus,
   roomOf,
   unitSystemOf,
   type BimElement,
   type Level,
   type ModelState,
+  type PlanOutlineGrid,
   type Question,
   type UnitSystem,
   type Vec2,
@@ -294,28 +295,51 @@ function roomsByLevel(elements: ModelState["elements"]) {
   return { rooms: map, byId };
 }
 
-/** Levels whose id or name is this, case aside. */
-function levelsNamed(elements: ModelState["elements"], name: string): readonly Level[] {
-  const exact = elements[name];
-  if (exact?.kind === "level") return [exact];
-  const q = name.trim().toLowerCase();
-  return q ? elementsOfKind(elements, "level").filter((l) => l.id.toLowerCase() === q || l.name.trim().toLowerCase() === q) : [];
-}
-
-function levelNamed(elements: ModelState["elements"], name: string): Level | null {
-  const found = levelsNamed(elements, name);
-  return found.length === 1 ? (found[0] ?? null) : null;
-}
+const riskSpatialIndexCache = new WeakMap<ModelState["elements"], RiskSpatialIndex>();
 
 /**
- * Build the shared spatial locator and floor-area index for `model`.
- * Reused by `evaluateRiskReport`, `riskSpatialSnapshotOf`, and `constructabilityReview`
- * so room/level placement and floor-area denominators never diverge.
+ * Build (or reuse per immutable `model.elements`) the shared spatial locator
+ * and floor-area index for `model`. Reused by `evaluateRiskReport`,
+ * `riskSpatialSnapshotOf`, `constructabilityReview`, and the editor overlay
+ * so room/level placement and floor-area denominators never diverge, while
+ * avoiding repeated full scans of rooms and levels.
  */
 export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): RiskSpatialIndex {
   const elements = model.elements;
+  const cached = riskSpatialIndexCache.get(elements);
+  if (cached) return cached;
+
   const { rooms, byId } = roomsByLevel(elements);
-  const roomAtPoint = (level: Level, p: Vec2) => rooms.get(level.id)?.find((r) => r.footprints.some((f) => pointInOutline(p, f.outline)));
+  const roomGrids = new Map<string, PlanOutlineGrid<RiskRoomInfo>>();
+  for (const [levelId, list] of rooms) {
+    roomGrids.set(levelId, buildPlanOutlineGrid(list.map((r) => ({ item: r, outlines: r.footprints.map((f) => f.outline) }))));
+  }
+
+  const levelsByLowerKey = new Map<string, Level[]>();
+  const addLevelKey = (key: string, lvl: Level) => {
+    if (!key) return;
+    const list = levelsByLowerKey.get(key);
+    if (!list) levelsByLowerKey.set(key, [lvl]);
+    else list.push(lvl);
+  };
+  for (const l of elementsOfKind(elements, "level")) {
+    const id = l.id.toLowerCase();
+    const name = l.name.trim().toLowerCase();
+    addLevelKey(id, l);
+    if (name !== id) addLevelKey(name, l);
+  }
+  const levelsNamedIndexed = (name: string): readonly Level[] => {
+    const exact = elements[name];
+    if (exact?.kind === "level") return [exact];
+    const q = name.trim().toLowerCase();
+    return q ? (levelsByLowerKey.get(q) ?? []) : [];
+  };
+  const levelNamedIndexed = (name: string): Level | null => {
+    const found = levelsNamedIndexed(name);
+    return found.length === 1 ? (found[0] ?? null) : null;
+  };
+
+  const roomAtPoint = (level: Level, p: Vec2): RiskRoomInfo | undefined => roomGrids.get(level.id)?.findFirst(p);
 
   const locatePoint = (level: Level | null, point: Vec2 | null, by: RiskLocatedBy): RiskFindingLocation => {
     if (!level) return { level: null };
@@ -340,7 +364,7 @@ export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): Ris
   };
 
   const locateFinding = (f: Finding): RiskFindingLocation => {
-    const named = f.at.level ? levelNamed(elements, f.at.level) : null;
+    const named = f.at.level ? levelNamedIndexed(f.at.level) : null;
     const hasPoint = Number.isFinite(f.at.x_ft) && Number.isFinite(f.at.y_ft)
       && (f.at.hasPoint ?? (f.at.x_ft !== 0 || f.at.y_ft !== 0));
     return (named && hasPoint ? locatePoint(named, { x: f.at.x_ft * MM_PER_FT, y: f.at.y_ft * MM_PER_FT }, "point") : null)
@@ -348,8 +372,16 @@ export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): Ris
       ?? (named ? { level: named, by: "level" as const } : { level: null });
   };
 
-  const roomAreaMm2 = (roomId: string): number | null => positiveUnionAreaMm2(byId.get(roomId)?.footprints);
+  const roomAreaCache = new Map<string, number | null>();
+  const roomAreaMm2 = (roomId: string): number | null => {
+    const hit = roomAreaCache.get(roomId);
+    if (hit !== undefined) return hit;
+    const computed = positiveUnionAreaMm2(byId.get(roomId)?.footprints);
+    roomAreaCache.set(roomId, computed);
+    return computed;
+  };
 
+  const levelAreaCache = new Map<string, number | null>();
   // Filter the denominator independently of the findings: selected rooms
   // with zero findings still contribute area, including grouped spaces
   // that are indexed by id but do not participate in point location.
@@ -365,13 +397,17 @@ export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): Ris
       }
       return positiveUnionAreaMm2(selected);
     }
-    return positiveUnionAreaMm2(rooms.get(levelId)?.flatMap((r) => r.footprints));
+    const hit = levelAreaCache.get(levelId);
+    if (hit !== undefined) return hit;
+    const computed = positiveUnionAreaMm2(rooms.get(levelId)?.flatMap((r) => r.footprints));
+    levelAreaCache.set(levelId, computed);
+    return computed;
   };
 
   const levelsMatching = (namesOrIds: readonly string[]): ReadonlySet<string> =>
-    new Set(namesOrIds.flatMap((name) => levelsNamed(elements, name).map((l) => l.id)));
+    new Set(namesOrIds.flatMap((name) => levelsNamedIndexed(name).map((l) => l.id)));
 
-  return {
+  const index: RiskSpatialIndex = {
     roomsByLevelMap: rooms,
     roomById: byId,
     locatePoint,
@@ -381,6 +417,8 @@ export function createRiskSpatialIndex(model: Pick<ModelState, "elements">): Ris
     levelAreaMm2,
     levelsMatching,
   };
+  riskSpatialIndexCache.set(elements, index);
+  return index;
 }
 
 /**

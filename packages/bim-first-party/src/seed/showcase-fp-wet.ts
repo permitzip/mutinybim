@@ -8,6 +8,7 @@ import { readTree } from "../fp-schedule";
 import { FP_BALANCED, FP_LOSSES } from "../fp-balanced";
 import { FP_MINIMUM_CASES } from "../fp-case-forms";
 import { FP_MINIMUM } from "../fp-minimum";
+import { FP_SYSTEMS_FORM } from "../fp-systems";
 
 // Keep the omitted-loss baseline intact. FP-603 is reserved for the standalone script.
 type WetSample = "fp606" | "fp602" | "fp604" | "fp607" | "fp609";
@@ -96,7 +97,7 @@ export function showcaseWetSheet(model: ModelState, key: WetSample = "fp602"): C
       paragraphs:[
         {runs:[{text:"SYNTHETIC WET TREE AT SEED TIME  /  "+result.totalGpm.toFixed(3)+" gpm at "+result.entryPsi.toFixed(3)+" psi at entry",bold:true}]},
         {runs:[{text:"Governing outlet: "+heads+". Hazen-Williams C = 120. "+(losses.length ? "Authored tee losses included." : "Tee losses omitted.")+(supply ? " Synthetic entry supply comparison; no compliance assessment." : " No supply or compliance assessment.")}]},
-        ...(supply && supply.availablePsi !== null && supply.marginPsi !== null ? [{runs:[{text:supply.source+" / "+supply.staticPsi+" psi static; "+supply.residualPsi+" psi at "+supply.residualGpm+" gpm; "+supply.availablePsi.toFixed(3)+" psi available; "+supply.marginPsi.toFixed(3)+" psi margin. No extrapolation."}]}] : []),
+        ...(supply && supply.availablePsi !== null && supply.marginPsi !== null ? [{runs:[{text:supply.source+" / "+supply.staticPsi+" psi static; "+supply.residualPsi+" psi at "+supply.residualGpm+" gpm; "+supply.availablePsi.toFixed(3)+" psi available; "+supply.marginPsi.toFixed(3)+" psi margin. Q^"+supply.exponent+". No extrapolation."}]}] : []),
         ...bodies.map(b => ({ runs: [{ text: b.id+"  /  K = "+b.k+"  /  inlet "+(25.4*b.referenceIn).toFixed(3)+" mm  /  "+
           b.flowGpm.toFixed(3)+" gpm  /  "+(0.3048*b.velocityFps).toFixed(3)+" m/s  /  "+b.psi.toFixed(4)+" psi ("+(6.894757*b.psi).toFixed(3)+" kPa) loss" }] })),
         ...losses.map(l => ({ runs: [{ text: `${l.role.toUpperCase()}  /  ${l.runId}  /  ${l.source}  /  ${l.flowGpm.toFixed(3)} gpm  /  K = ${l.k} based on outgoing velocity  /  ${l.psi.toFixed(4)} psi loss` }] })),
@@ -157,5 +158,18 @@ export function showcaseWetCasesSheet(): Command[] {
       props:{discipline:"fire_protection",formSchedule:{kind:FP_MINIMUM_CASES.kind,elementId:system.id,
         template:builtinFormTemplate(FP_MINIMUM_CASES.kind),textSizeMm:2.5}}},
     {type:"place_viewport",viewportId:"vp-"+viewId,sheetId,viewId,center:{x:176,y:100},title:"none"},
+  ];
+}
+
+/** FP-616: every wet system in the Showcase, each solved alone. Those that can't be solved keep their row. */
+export function showcaseWetSystemsSheet(): Command[] {
+  const sheetId = "sheet-fp616", viewId = "fp616-systems";
+  return [
+    {type:"create_sheet",sheetId,number:"FP-616",name:"WET SYSTEMS",discipline:"fire_protection",
+      group:"Fire protection",titleBlock:"ansi_b_mutinybim"},
+    {type:"create_view",viewId,name:"FP-616 "+FP_SYSTEMS_FORM.label,viewType:"schedule",
+      props:{discipline:"fire_protection",formSchedule:{kind:FP_SYSTEMS_FORM.kind,
+        template:builtinFormTemplate(FP_SYSTEMS_FORM.kind),textSizeMm:2.5}}},
+    {type:"place_viewport",viewportId:"vp-"+viewId,sheetId,viewId,center:{x:165,y:100},title:"none"},
   ];
 }
