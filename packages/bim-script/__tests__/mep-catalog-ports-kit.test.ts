@@ -8,7 +8,7 @@
  * boxes (#324) and a 4 in. RPZ (#325).
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { asRevision, openingBottomOffsetMm, openingSillMm, builtinPartType, DEFAULT_SETTINGS, executeCommand, resolveConnectors, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { asRevision, openingBottomOffsetMm, openingSillMm, builtinPartType, DEFAULT_SETTINGS, executeCommand, resolveConnectors, supportAnchorPoints, supportRods, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { building, defineScript, electrical, equipment, parts, plumbing, routes, runScript, sliceModel, units, type ScriptContext } from "../src";
@@ -301,6 +301,85 @@ describe("hangers with rods (#323)", () => {
     // One of several hangers out of range: none changes.
     const m = await run(build(), (ctx) => { const s = main(ctx).segment(1); routes.placeHanger(ctx, { segment: s, at: mm(1500), rods: mm(600), id: "h1" }); });
     await refused(m, (ctx) => { routes.setRodLength(ctx, { hangers: ["h1", "nope"], rods: mm(500) }); }).toThrow(/not a placed part/);
+  });
+});
+
+describe("hangers for conduit, and a strut of your own (#548)", () => {
+  const slab = (ctx: ScriptContext) => building.floor(ctx, { level: "L2", points: [at(-2000, -2000), at(12_000, -2000), at(12_000, 4000), at(-2000, 4000)], thickness: mm(200), id: "deck" });
+  const conduit = (ctx: ScriptContext, size = 2, to = at(6000, 0)) => routes.along(ctx, { level: "L1", domain: "conduit", size: routes.conduit(inch(size), size > 4 ? "rmc" : "emt"), system: { id: "feeder", kind: "power", name: "Feeder" }, height: mm(2700), points: [at(0, 0), to] }).segment(1);
+  interface Strut { readonly rod?: string; readonly rods?: readonly number[]; readonly base?: number; readonly turned?: boolean; readonly down?: boolean; readonly port?: boolean }
+  /** A 12 in. strut drawn by a script, with a 12 mm rod 120 mm either side of its middle. */
+  const strut = (ctx: ScriptContext, { rod = "rod_length", rods = [-120, 120], base = -60, turned = false, down = false, port = false }: Strut = {}): string => {
+    const b = parts.part("Shop strut", { type: "12 in.", category: "pipe_accessory" });
+    b.instanceParam(rod, { label: "Rod length", kind: "length", default: mm(600) });
+    b.box(turned ? { length: mm(41), width: mm(305), height: mm(41) } : { length: mm(305), width: mm(41), height: mm(41) }, { base: mm(-41) });
+    for (const x of rods) b.cylinder({ diameter: mm(12), height: { param: rod } }, { ...(turned ? { y: mm(x) } : { x: mm(x) }), ...(down ? { z: mm(300) } : { base: mm(base) }) });
+    if (port) b.connector("right", { id: "in", label: "In", domain: "electrical", systemKind: "power", shape: "round", diameter: mm(53) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "shop.strut", definition: b.build() }] });
+    return "shop.strut";
+  };
+  /** Each rod of a hanger where it stands and where it ends. */
+  const rods = (m: ModelState, id: string) => {
+    const p = partOf(m, id), t = m.elements[p.typeId];
+    if (t?.kind !== "part_type") throw new Error("no type");
+    const turn = (p.rotationDeg * Math.PI) / 180;
+    return supportRods(t.definition, p.values).map((r) => ({ x: Math.round(p.position.x + r.x * Math.cos(turn)), y: Math.round(p.position.y + r.x * Math.sin(turn)), top: Math.round(p.offsetMm + r.top) }));
+  };
+
+  it("picks the smallest library strut whose rods stand clear of the conduit", async () => {
+    const chosen: string[] = [];
+    const m = await run(build(), (ctx) => {
+      slab(ctx);
+      [0.5, 2, 4, 5, 6].forEach((size, i) => {
+        const segment = conduit(ctx, size, at(6000, 0));
+        chosen.push(routes.placeHanger(ctx, { segment, rods: "to_structure", id: `h${i}` }).typeId);
+      });
+    });
+    const single = "builtin:hanger-strut-single@1", wide = "builtin:hanger-trapeze-18@1";
+    // A 5 in. conduit reaches the one-rod strut's rod, 3 in. off its middle.
+    expect(chosen).toEqual([single, single, single, wide, wide]);
+    expect(rods(m, "h1")).toEqual([{ x: 3000, y: -77, top: 3800 }]);
+    expect(partOf(m, "h1")).toMatchObject({ rotationDeg: 90, supportedRunId: segments(m)[1]?.id });
+  });
+  it("still asks for a type on a duct, and still picks a clevis for pipe", async () => {
+    await refused(build(), (ctx) => {
+      const segment = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(mm(300), mm(200)), system: { id: "sa", kind: "supply_air", name: "SA" }, height: mm(2700), points: [at(0, 0), at(6000, 0)] }).segment(1);
+      routes.placeHanger(ctx, { segment, rods: mm(600) });
+    }).toThrow(/name a `type` for a duct run/);
+  });
+  it.each([["along x", at(6000, 0), [[3000, -120], [3000, 120]]], ["along y", at(0, 6000), [[120, 3000], [-120, 3000]]]] as const)("hangs a script's own strut across a conduit %s, each rod to the slab", async (_, to, where) => {
+    const m = await run(build(), (ctx) => {
+      slab(ctx);
+      const segment = conduit(ctx, 2, to);
+      const type = strut(ctx);
+      routes.placeHanger(ctx, { segment, type, rods: "to_structure", id: "h" });
+      routes.placeHanger(ctx, { segment, type, rods: mm(700), at: mm(1000), id: "given" });
+    });
+    const spots = where.map(([x, y]) => ({ x, y, top: 3800 }));
+    expect(rods(m, "h")).toEqual(spots);
+    expect(partOf(m, "given").values.rod_length).toBe(700);
+    // The anchor plan reads the same two rods, not one point at the strut's middle.
+    const { points } = supportAnchorPoints(m, { supportIds: ["h"] });
+    expect(points.map((p) => ({ source: p.source, x: p.at.x, y: p.at.y, top: p.at.z }))).toEqual(expect.arrayContaining(spots.map((s) => ({ source: "rod", ...s }))));
+    expect(points).toHaveLength(2);
+  });
+  it("says what a strut of your own is missing, and saves nothing", async () => {
+    const on = (spec: Strut, size = 2, length: "to_structure" | ReturnType<typeof mm> = "to_structure") => refused(build(), (ctx) => { slab(ctx); routes.placeHanger(ctx, { segment: conduit(ctx, size), type: strut(ctx, spec), rods: length }); });
+    await on({ rod: "hanger_rod" }).toThrow(/no adjustable rods.*Its own length parameters are hanger_rod: name the one its rods follow rod_length/);
+    await on({ turned: true }).toThrow(/2 rods of Shop strut 12 in\. would pass through .*Draw the strut along x/);
+    await on({ rods: [-120, 20] }, 2, mm(600)).toThrow(/a rod of Shop strut/);
+    await on({ port: true }).toThrow(/has service connectors \(in\)/);
+    await on({ down: true }).toThrow(/Draw them up from a fixed bottom/);
+  });
+  it("takes a copy of a library strut in another width", async () => {
+    const m = await run(build(), (ctx) => {
+      slab(ctx);
+      const library = builtinPartType("builtin:hanger-trapeze-18@1")?.definition;
+      if (!library) throw new Error("no library strut");
+      ctx.edit({ type: "save_part_types", types: [{ typeId: "shop.wide", definition: { ...library, typeName: '30" wide', typeValues: { ...library.typeValues, width: 762 }, source: { kind: "script" } } as PartTypeDefinition }] });
+      routes.placeHanger(ctx, { segment: conduit(ctx), type: "shop.wide", rods: "to_structure", id: "h" });
+    });
+    expect(rods(m, "h")).toEqual([{ x: 3000, y: -341, top: 3800 }, { x: 3000, y: 341, top: 3800 }]);
   });
 });
 

@@ -61,7 +61,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.previewDelete`](#routespreviewdelete): What `routes.deleteRun` would do with the same options, read from the same command, with nothing changed. `selected`: the pieces named. `alsoRemoved`: what goes with them. `kept`: each run that stays, from the piece that is cut loose (`id`), with every piece still joined to it (`runIds`). `opens`: the ends and part connectors left open, ready for `routes.connectInto`. `capIds`: caps placed. `tags`: tags that go because their target does, with the view or sheet they are on. `refused`: why nothing would be deleted, else null.
 - [`routes.drop`](#routesdrop): The route, then straight down (or up) at its last point to a height above another level; the kernel cuts the riser at each floor.
 - [`routes.setBranchSystem`](#routessetbranchsystem): Puts everything past a takeoff on a system of its own (`set_branch_system`; `takeoff` is what `routes.branch` returned, or the fitting's id), still joined to its trunk: a hot water return drawn as part of the supply gets its own code (HWR), line style and sizing.
-- [`routes.placeHanger`](#routesplacehanger): Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, or a named trapeze (18, 24, 36 in.) or strut. `rods` is a length, or `"to_structure"`: up to the slab, deck or beam above (reads.all).
+- [`routes.placeHanger`](#routesplacehanger): Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, the smallest library strut whose rods clear a conduit, or a named trapeze (18, 24, 36 in.), strut or type of your own.
 - [`routes.setRodLength`](#routessetrodlength): Changes the rods of hangers already placed: a length, or `"to_structure"` to reach the slab, deck or beam above again after it moved.
 - [`routes.connectInto`](#routesconnectinto): Join open ends (part connectors, run segment ends, or open fitting ports) to a run with its fittings and slope.
 - [`routes.legalAngles`](#routeslegalangles): Returns the legal plan headings and discrete elbow turn angles (`allowsAnyAngle`, `turnAnglesDeg`, `planStepsDeg`, `headingsDeg`, `maxTurnDeg`) for any pipe, duct, or conduit run.
@@ -3685,13 +3685,13 @@ export default defineScript({
 
 ## routes.placeHanger
 
-Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, or a named trapeze (18, 24, 36 in.) or strut. `rods` is a length, or `"to_structure"`: up to the slab, deck or beam above (reads.all). The rods are part of the hanger, so they show in 3D, sections and quantities. Refused: a point off the run, a run too steep, a hanger too small for the pipe, rods outside the type's range, or nothing above to hang from. Capacity, spacing and anchors aren't checked.
+Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, the smallest library strut whose rods clear a conduit, or a named trapeze (18, 24, 36 in.), strut or type of your own. A strut of your own lies along x with its top at z 0. Its rods are upright, clear of the run, and as tall as a length instance parameter named `rod_length` (see the conduit-hangers example). `rods` is a length, or `"to_structure"`: up to the slab, deck or beam above (reads.all). The rods are part of the hanger, so they show in 3D, sections and quantities. Refused: a point off the run, a run too steep, a duct with no type, a hanger too small for the run, a type of your own with service connectors or a rod through the run, rods outside the type's range, or nothing above to hang from. Capacity, spacing and anchors aren't checked.
 
 ```ts
 placeHanger(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; type?: string; rods: Measure | "to_structure"; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly rodLengthMm: number }
 ```
 
-Topics: pipe hanger, hanger, hanger rod, threaded rod, rod length, clevis, trapeze, strut, support, all-thread
+Topics: pipe hanger, conduit hanger, custom strut, hanger, hanger rod, threaded rod, rod length, clevis, trapeze, strut, support, all-thread
 
 <details><summary>Example script</summary>
 

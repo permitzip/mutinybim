@@ -1946,10 +1946,10 @@ export default defineScript({
   },
   {
     name: "routes.placeHanger",
-    summary: "Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, or a named trapeze (18, 24, 36 in.) or strut. `rods` is a length, or `\"to_structure\"`: up to the slab, deck or beam above (reads.all). The rods are part of the hanger, so they show in 3D, sections and quantities. Refused: a point off the run, a run too steep, a hanger too small for the pipe, rods outside the type's range, or nothing above to hang from. Capacity, spacing and anchors aren't checked.",
+    summary: "Puts a hanger with its rods on a straight pipe, duct or conduit: the library clevis that fits a pipe its size, the smallest library strut whose rods clear a conduit, or a named trapeze (18, 24, 36 in.), strut or type of your own. A strut of your own lies along x with its top at z 0. Its rods are upright, clear of the run, and as tall as a length instance parameter named `rod_length` (see the conduit-hangers example). `rods` is a length, or `\"to_structure\"`: up to the slab, deck or beam above (reads.all). The rods are part of the hanger, so they show in 3D, sections and quantities. Refused: a point off the run, a run too steep, a duct with no type, a hanger too small for the run, a type of your own with service connectors or a rod through the run, rods outside the type's range, or nothing above to hang from. Capacity, spacing and anchors aren't checked.",
     signature: "placeHanger(ctx: ScriptContext, spec: { segment: string; at?: Measure; fromEnd?: Measure; type?: string; rods: Measure | \"to_structure\"; mark?: string; id?: string }): { readonly id: string; readonly typeId: string; readonly rodLengthMm: number }",
     example: kitExampleSource("hangers-and-pull-box"),
-    topics: ["pipe hanger", "hanger", "hanger rod", "threaded rod", "rod length", "clevis", "trapeze", "strut", "support", "all-thread"],
+    topics: ["pipe hanger", "conduit hanger", "custom strut", "hanger", "hanger rod", "threaded rod", "rod length", "clevis", "trapeze", "strut", "support", "all-thread"],
   },
   {
     name: "routes.setRodLength",

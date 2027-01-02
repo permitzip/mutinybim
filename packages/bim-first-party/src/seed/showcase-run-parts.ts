@@ -31,12 +31,13 @@ export const RUN_PARTS_WATER_SYSTEMS: readonly string[] = [COLD.id, HOT.id, RETU
 export const RUN_PARTS_STORM_SYSTEM = STORM.id;
 
 /** The families only this study places, so the building's legend leaves them out. */
-export const RUN_PARTS_FAMILIES: readonly string[] = ["Roof scupper, through wall", "Downspout nozzle, overflow", "Pipe hanger, clevis", "Trapeze hanger, strut and rods", "Domestic water booster pump"];
+export const RUN_PARTS_FAMILIES: readonly string[] = ["Roof scupper, through wall", "Downspout nozzle, overflow", "Pipe hanger, clevis", "Trapeze hanger, strut and rods", "Strut hanger, one rod", "Domestic water booster pump"];
 
 const SCUPPER = "builtin:roof-scupper-overflow@1";
 const NOZZLE = "builtin:overflow-downspout-nozzle@2";
 const CLEVIS = "builtin:hanger-clevis-4@1";
 const TRAPEZE = "builtin:hanger-trapeze-24@1";
+const STRUT = "builtin:hanger-strut-single@1";
 const BOOSTER = "builtin:plumbing-booster-pump@1";
 
 function library(typeId: string): { readonly typeId: string; readonly partType: PartTypeDefinition } {
@@ -82,7 +83,13 @@ export function showcaseRunPartsSheet(model: ModelState): readonly Command[] {
     { type: "place_part", partId: id, ...library(typeId), levelId: LEVEL, position: at(x, 0), offsetMm: typeId === CLEVIS ? 2700 : 2700 - (4.125 * 25.4) / 2, rotationDeg: typeId === CLEVIS ? 0 : 90, values: { rod_length: 600 } },
     { type: "set_run_support", partId: id, segmentId: x < 5000 ? RUN_PARTS_SERVICE : "p147-bfp-cut-s1" },
   ];
+  /** The strut a conduit this size gets when no type is named: across it, its top at the conduit's underside. */
+  const conduitHanger = (id: string, x: number): readonly Command[] => [
+    { type: "place_part", partId: id, ...library(STRUT), levelId: LEVEL, position: at(x, -3000), offsetMm: 3000 - 55.8 / 2, rotationDeg: 90, values: { rod_length: 600 } },
+    { type: "set_run_support", partId: id, segmentId: "p147-cd-s1" },
+  ];
   return [
+    ...conduitHanger("p147-h4", 1500), ...conduitHanger("p147-h5", 4500),
     ...insert(RUN_PARTS_SERVICE, 5000, "builtin:plumbing-rpz-zurn-wilkins-375-4-in-nrs-flanged@1", "p147-bfp", "BFP-9"),
     ...hanger("p147-h1", CLEVIS, 1500), ...hanger("p147-h2", CLEVIS, 3500), ...hanger("p147-h3", TRAPEZE, 8500),
     { type: "set_branch_system", takeoffId: takeoff.id, system: RETURN },
@@ -115,7 +122,7 @@ export function showcaseRunPartsPrint(model: ModelState): readonly Command[] {
       type: "create_text_note", itemId: "note-p147", ownerId: RUN_PARTS_SHEET, at: { x: 234, y: 24 }, width: 98, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "PARTS THAT GO ON A RUN", bold: true }] },
-        { runs: [{ text: "BFP-9 is an RPZ the size of its service. A size with no device is refused, never swapped. Hangers carry rods of a stated length. Examples: water-service-and-return, hangers-and-pull-box." }] },
+        { runs: [{ text: "BFP-9 is an RPZ the size of its service. A size with no device is refused, never swapped. Hangers carry rods of a stated length: clevises and a trapeze on the pipe, one-rod struts on the conduit. Examples: water-service-and-return, hangers-and-pull-box, conduit-hangers." }] },
         { runs: [{ text: "The return was drawn as hot water, then put on its own system at its takeoff, so it prints HWR. The valve on it is a balancing valve." }] },
         { runs: [{ text: "PB-9 splits the feeder. Conduit has no tee, and its bends count from zero past the box." }] },
         { runs: [{ text: "OS-1 and DN-1 take roof overflow through a parapet. Example: roof-drain-and-scupper." }] },
