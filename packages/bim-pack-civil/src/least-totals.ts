@@ -1,5 +1,6 @@
 import type { Slab } from "@permitzip/bim-kernel";
 import { highestOf, lowestOf, oncePer, PAD_SHARE, type Reached, type SlabLink } from "./building-floors";
+import { tally, within, type Effort } from "./effort";
 
 // The least area a building can have while damaged records hide which of its slabs are floors, pads or roof decks.
 
@@ -41,11 +42,17 @@ interface HostedPad {
  * at least four times its size, as both are measured. So they only take area away if they are more than that together, and each slab counts once.
  */
 function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => number): number {
-  const all = [...new Set(pads.flatMap((p) => p.hosts))].map((host) => ({ leastSqFt: leastOf(host), pads: pads.filter((p) => p.hosts.includes(host)) }));
+  const padsOf = new Map<Slab, Set<HostedPad>>();
+  for (const p of pads) for (const host of p.hosts) {
+    tally(20);
+    padsOf.set(host, (padsOf.get(host) ?? new Set()).add(p));
+  }
+  const all = [...padsOf].map(([host, own]) => ({ leastSqFt: leastOf(host), pads: [...own], has: own }));
   // A slab that serves no pad another one doesn't, and surely isn't larger, takes nothing more away.
-  const hosts = all.filter((a, i) => !all.some((b, j) => i !== j && b.leastSqFt >= a.leastSqFt && a.pads.every((p) => b.pads.includes(p)) && (j < i || b.leastSqFt > a.leastSqFt || b.pads.length > a.pads.length)));
+  const hosts = all.filter((a, i) => !all.some((b, j) => i !== j && b.leastSqFt >= a.leastSqFt && a.pads.every((p) => { tally(4); return b.has.has(p); }) && (j < i || b.leastSqFt > a.leastSqFt || b.pads.length > a.pads.length)));
   /** What goes when a slab of just the size that `largest` needs takes every pad it can, but for those that went before. */
   const over = ({ leastSqFt, pads: own }: (typeof hosts)[number], largest: HostedPad, gone: ReadonlySet<HostedPad>): { readonly taken: readonly HostedPad[]; readonly sqFt: number } => {
+    tally(4 * own.length);
     // Four pads of exactly a quarter each take away what they add, so then the order of the sum decides.
     const taken = own.filter((p) => p.areaSqFt <= largest.areaSqFt && !gone.has(p));
     return { taken, sqFt: taken.reduce((sum, p) => sum + p.areaSqFt, 0) - Math.max(0, largest.areaSqFt / PAD_SHARE - SAME_SQFT - leastSqFt) };
@@ -54,10 +61,13 @@ function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => numbe
   const search = (at: number, gone: ReadonlySet<HostedPad>): number => {
     const host = hosts[at];
     if (!host || ++tries > MAX_HOST_TRIES) return 0;
-    const sizes = host.pads.filter((p, i, own) => own.findIndex((q) => q.areaSqFt === p.areaSqFt) === i);
+    tally(10 * host.pads.length);
+    const tried = new Set<number>(), sizes = host.pads.filter(({ areaSqFt }) => !tried.has(areaSqFt) && tried.add(areaSqFt));
     return Math.max(search(at + 1, gone), highestOf(sizes.map((largest) => {
       const { taken, sqFt } = over(host, largest, gone);
-      return sqFt > 0 ? sqFt + search(at + 1, new Set([...gone, ...taken])) : 0;
+      if (!(sqFt > 0)) return 0;
+      tally(20 * (gone.size + taken.length));
+      return sqFt + search(at + 1, new Set([...gone, ...taken]));
     })));
   };
   const most = search(0, new Set());
@@ -66,6 +76,8 @@ function mostPadsOver(pads: readonly HostedPad[], leastOf: (host: Slab) => numbe
 }
 
 export interface Sorting {
+  /** What the search may take. Past that the total is a lower one. */
+  readonly effort: Effort;
   readonly maxSteps?: number;
   readonly links: readonly SlabLink[];
   /** True for a slab that is in use whatever was lost. */
@@ -95,7 +107,7 @@ export interface Sorting {
  * The least total, over every choice of the slabs that may be in use. That choice sorts the others as main does: what is over a
  * slab in use is a roof deck, and what it serves is a pad. Parts that don't depend on each other are tried apart.
  */
-export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes, roomOf, now, before, leastOf, lostSqFt, totalOf, rounded, keyOf, roundingSqFt }: Sorting): number {
+export function leastTotal({ effort, maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes, roomOf, now, before, leastOf, lostSqFt, totalOf, rounded, keyOf, roundingSqFt }: Sorting): number {
   const sizesOf = oncePer(sizes);
   const isSettled = ({ isUncovered, mayBeUsed, roof, pad }: SlabLink): boolean => !isUncovered && !mayBeUsed && !roof.may && !(roof.isOpen && roof.needs.length > 0) && pad.hosts.length === 0 && [...roof.needs, ...pad.needs].every(isUsed);
   const open = links.filter((link) => !isSettled(link));
@@ -123,10 +135,11 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes
   /** The slabs in use so far: true when one is, false when it isn't, undefined when that isn't chosen yet. */
   type Chosen = ReadonlyMap<Slab, boolean>;
   const stateOf = (slab: Slab, chosen: Chosen): boolean | undefined => isUsed(slab) || (mayUse.has(slab) ? chosen.get(slab) : false);
-  const isAnyUsed = (needs: readonly Slab[], chosen: Chosen): boolean => needs.some((s) => stateOf(s, chosen) === true);
+  const isAnyUsed = (needs: readonly Slab[], chosen: Chosen): boolean => needs.some((s) => { tally(4); return stateOf(s, chosen) === true; });
   const isRoofFor = ({ roof }: SlabLink, chosen: Chosen): boolean => roof.isSure || (!roof.isOpen && isAnyUsed(roof.needs, chosen));
   /** The slabs whose use still has to be chosen before this one can be sorted: also its own, if others are in use with it. */
   const waitsFor = (link: SlabLink, chosen: Chosen): readonly Slab[] => {
+    tally(20 + 10 * (link.roof.needs.length + link.pad.needs.length));
     const isInUse = stateOf(link.slab, chosen), own = isInUse === undefined && link.usedWith.length > 0 ? [link.slab] : [];
     if (isInUse === true || isRoofFor(link, chosen)) return own;
     return [own, link.roof.needs, link.pad.needs].flatMap((needs) => (isAnyUsed(needs, chosen) ? [] : needs.filter((s) => stateOf(s, chosen) === undefined)));
@@ -137,6 +150,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes
   const bitsOf = (slab: Slab, [floors, pads]: Sizes): bigint => ((floors > 0 ? 1n : 0n) | (pads > 0 ? 2n : 0n)) << (bitOf.get(slab) ?? 0n);
   /** What each slab adds in this sum. */
   const sortedAs = (as: bigint): ReadonlyMap<Slab, Sizes> => new Map(open.map(({ slab }) => {
+    tally(100);
     const bits = (as >> (bitOf.get(slab) ?? 0n)) & 3n, { now: current, asFloor, asPad } = sizesOf(slab);
     return [slab, [asFloor, asPad, current].find((size) => bitsOf(slab, size) >> (bitOf.get(slab) ?? 0n) === bits) ?? NOTHING];
   }));
@@ -151,6 +165,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes
     const sums = new Map<string, Sum>();
     for (const [f, p, c, r, as, t, l] of a.values()) for (const [g, q, d, s, bs, u, m] of b.values()) {
       if (++steps > maxSteps) return sums;
+      tally(200 + 40 * (r.length + s.length + l.length + m.length));
       add(sums, [f + g, p + q, c || d, mostOf(r, s), as | bs, t || u, mostOf(l, m)]);
     }
     return sums;
@@ -211,6 +226,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes
       return found;
     };
     for (const [at, link] of group.entries()) {
+      tally(200 + 10 * link.pad.hosts.length);
       const on = new Set([...(stateOf(link.slab, chosen) === undefined ? [link.slab, ...link.usedWith] : []), ...waitsFor(link, chosen), ...(canBeHosted(link, chosen) ? link.pad.hosts.map((h) => h.slab) : [])]);
       const parts = new Set([...on].flatMap((s) => { const known = groupOf.get(s); return known ? [largest(known)] : []; }));
       const joined: Group = { links: [link, ...[...parts].toSorted((g, h) => g.at - h.at)], at };
@@ -233,6 +249,7 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes
     for (const one of todo) {
       if (next.has(one)) continue;
       next.set(one, isInUse);
+      tally(10 * open.length);
       todo.push(...(isInUse ? open.find((link) => link.slab === one)?.usedWith ?? [] : open.filter((link) => link.usedWith.includes(one)).map((link) => link.slab)));
     }
     return next;
@@ -303,8 +320,14 @@ export function leastTotal({ maxSteps = MAX_STEPS, links, isUsed, sizesOf: sizes
     isCoarse = coarse;
     steps = 0;
     solved.clear();
-    const sums = search(open, new Map());
-    if (steps <= maxSteps) return Math.min(before, Math.max(0, leastIn(sums)));
+    // Each time half of what is left, so that the simpler ways are tried too.
+    const half = effort.left / 2, limit = { left: half };
+    const least = within(limit, () => {
+      const sums = search(open, new Map());
+      return steps <= maxSteps ? leastIn(sums) : undefined;
+    }, () => undefined);
+    effort.left -= half - Math.max(0, limit.left);
+    if (least !== undefined) return Math.min(before, Math.max(0, least));
   }
   // Too many to try: no total is further under the least sum than rounding takes it.
   return Math.min(before, Math.max(0, rest[0] + rest[1] + leastApart() + lostSqFt - roundingSqFt));

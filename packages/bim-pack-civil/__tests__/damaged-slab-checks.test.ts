@@ -2669,6 +2669,26 @@ it("takes no long time over 25 detailed curved rooms with their own spaces in on
   expect(found).toBe(498.6);
 }, 90_000);
 
+it("takes no long time over a detailed curved floor beside detailed rooms and a slab with no outline", () => {
+  const n = 10_000, edge = (x: number): Vec2[] => Array.from({ length: n + 1 }, (_, i) => ({ x: x - 20_000 + (50_000 * i) / n + 3_000 * Math.sin((Math.PI * i) / n), y: (50_000 * i) / n })), band = (x: number): Vec2[] => [...edge(x), ...edge(x + 3_000).reverse()].reverse();
+  const plan = build(slab("a", [0, 0], [5_000, 5_000]), slab("b", [7_000, 0], [9_000, 5_000]), room("r", [5_000, 0], [7_000, 5_000])), { r, a, b, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  for (const [el, outline] of [[a, band(0)], [b, []]] as const) els[`${el?.id}`] = Object.assign({ ...el }, { outline, placement: { ...(el as Slab).placement, outline } });
+  for (let k = 1; k <= 4; k++) els[`r${k}`] = Object.assign({ ...r }, { id: `r${k}`, outline: band(4_000 * k), areaSqM: 150 });
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(8_000);
+  expect(found).toBe(1_614.6);
+}, 90_000);
+
+it("takes no long time over hundreds of pads of different sizes beside four damaged slabs", () => {
+  const n = 140, plan = build(room("rm", [-59_500, 0], [-58_000, 3_000]), slab("p", [0, 0], [500, 500])), { p, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  const put = (id: string, outline: readonly Vec2[]): void => { els[id] = Object.assign({ ...p }, { id, outline, placement: { ...(p as Slab).placement, outline } }); };
+  for (let k = 0; k < 4; k++) put(`host${k}`, [{ x: -55_000, y: k * 800 }, { x: 800 * n - 55_000, y: k * 800 }]);
+  for (let i = 0; i < 6 * n; i++) { const x = 800 * (i % n) - 55_000, y = 800 * Math.floor(i / n) - 700; put(`pad${i}`, box([x, y], [x + 350 + i / 3, y + 460])); }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(8_000);
+  expect(found).toBe(2_037.3);
+}, 90_000);
+
 it("takes no longer than it has to over many detailed buildings without damage", () => {
   const n = 400, curve = (x: number, wide: number) => [...box([x, 0], [x + wide, 5_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: x - 500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (5_000 * (n - i - 1)) / n }))];
   const plan = build(slab("a", [0, 0], [5_000, 5_000]), room("r", [0, 0], [5_000, 5_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };

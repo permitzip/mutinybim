@@ -38,6 +38,7 @@ import {
   type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
+import { isCounting, isTooLong, tally, within, type Effort } from "./effort";
 import { containsOutline } from "./site-containment";
 
 type Elements = ModelState["elements"];
@@ -91,45 +92,19 @@ export function isWholeOutline(stored: readonly Vec2[]): boolean {
   return true;
 }
 
-/**
- * Steps left for questions that are only asked because something is damaged. Their number grows with the corners, pieces, rooms and walls, in too
- * many ways to limit one by one. So the geometry they use is counted here, in steps of about 5 ns on a laptop.
- */
-export interface Effort {
-  left: number;
-}
-let effort: Effort | undefined;
-const TOO_LONG = new Error("This takes too long to work out.");
-function work(steps: number): void {
-  if (effort && (effort.left -= steps) < 0) throw TOO_LONG;
-}
-/** What `read` gives, or `otherwise` once this effort is used up. */
-export function within<T>(limit: Effort, read: () => T, otherwise: () => T): T {
-  const outer = effort;
-  effort = limit;
-  try {
-    return read();
-  } catch (error) {
-    if (error !== TOO_LONG) throw error;
-  } finally {
-    effort = outer;
-  }
-  return otherwise();
-}
-
 // The kernel's geometry, counted.
-const pointInOutline: typeof isPointIn = (p, outline) => { work(outline.length); return isPointIn(p, outline); };
-const distanceToOutline: typeof distanceTo = (p, outline) => { work(4 * outline.length); return distanceTo(p, outline); };
-const segmentsProperlyCross: typeof doCross = (a, b, c, d) => { work(2); return doCross(a, b, c, d); };
-const selfIntersects: typeof crossesItself = (outline) => { work(20 * outline.length + outline.length ** 2 / 8); return crossesItself(outline); };
-const clipConvexHalfPlane: typeof clipHalfPlane = (ring, side, crossing) => { work(4 * ring.length); return clipHalfPlane(ring, side, crossing); };
-const convexIntersectionArea: typeof areaShared = (a, b) => { work(4 * (a.length + 2) * b.length); return areaShared(a, b); };
+const pointInOutline: typeof isPointIn = (p, outline) => { tally(outline.length); return isPointIn(p, outline); };
+const distanceToOutline: typeof distanceTo = (p, outline) => { tally(4 * outline.length); return distanceTo(p, outline); };
+const segmentsProperlyCross: typeof doCross = (a, b, c, d) => { tally(2); return doCross(a, b, c, d); };
+const selfIntersects: typeof crossesItself = (outline) => { tally(20 * outline.length + outline.length ** 2 / 8); return crossesItself(outline); };
+const clipConvexHalfPlane: typeof clipHalfPlane = (ring, side, crossing) => { tally(4 * ring.length); return clipHalfPlane(ring, side, crossing); };
+const convexIntersectionArea: typeof areaShared = (a, b) => { tally(4 * (a.length + 2) * b.length); return areaShared(a, b); };
 /** It goes through the sides at each height where a corner is. */
 function areaConvexPieces(outline: readonly Vec2[]): Vec2[][] {
-  if (effort) {
+  if (isCounting()) {
     const heights = Float64Array.from(outline, (p) => p.y).sort(), placeOf = (y: number): number => firstWhere(heights.length, (i) => (heights[i] ?? 0) >= y);
     const places = outline.map((p) => placeOf(p.y));
-    work(10 * places.reduce((sum, place, i) => sum + 10 + Math.abs(place - (places[(i + 1) % places.length] ?? place)), 0));
+    tally(10 * places.reduce((sum, place, i) => sum + 10 + Math.abs(place - (places[(i + 1) % places.length] ?? place)), 0));
   }
   return convexPiecesOf(outline);
 }
@@ -227,6 +202,7 @@ interface BoxedPiece {
 }
 /** The boxes round some pieces, from south to north, with the furthest north any of them reaches so far. Worked out once for each list. */
 const boxesOf = oncePerThing((pieces: Pieces): { readonly boxed: readonly BoxedPiece[]; readonly reach: readonly number[]; readonly isOrdered: boolean } => {
+  tally(200 * pieces.length);
   const boxed = pieces.flatMap((ring, at) => { const box = polygonBounds(ring); return box ? [{ ring, at, ...box }] : []; }).sort((a, b) => a.min.y - b.min.y);
   let furthest = -Infinity;
   return { boxed, reach: boxed.map((q) => (furthest = Math.max(furthest, q.max.y))), isOrdered: boxed.every((q) => Number.isFinite(q.max.y - q.min.y)) };
@@ -245,6 +221,7 @@ function piecesNear(piece: readonly Vec2[], pieces: Pieces): readonly BoxedPiece
   const { boxed, reach, isOrdered } = boxesOf(pieces), p = polygonBounds(piece);
   if (!p) return [];
   const near = isOrdered && Number.isFinite(p.max.y - p.min.y) ? boxed.slice(firstWhere(boxed.length, (i) => (reach[i] ?? 0) >= p.min.y), firstWhere(boxed.length, (i) => (boxed[i]?.min.y ?? 0) > p.max.y)) : boxed;
+  tally(60 + 4 * near.length);
   return near.filter((q) => !(p.min.x > q.max.x || p.max.x < q.min.x || p.min.y > q.max.y || p.max.y < q.min.y)).sort((q, r) => q.at - r.at);
 }
 /** What the pieces of two areas share. */
@@ -519,7 +496,7 @@ export function mayLieWithin(inner: unknown, outer: unknown): boolean {
   // Where a list with no gap lost its corners isn't known, so none of its sides is either.
   const sidesOf = (corners: readonly (Vec2 | undefined)[]) => corners.length < 3 ? [] : corners.flatMap((a, i): (readonly [Vec2, Vec2])[] => { const b = corners[(i + 1) % corners.length]; return a && b ? [[a, b]] : []; });
   const room = cornersOf(inner), space = cornersOf(outer), points = room.filter((p) => p !== undefined), around = space.filter((p) => p !== undefined);
-  if (around.length === space.length && space.length > 2) return points.every((p) => pointInOutline(p, around) || distanceToOutline(p, around) <= INSIDE_MM) && sidesOf(room).every((side) => { work(4 * around.length); return containsOutline(around, side); });
+  if (around.length === space.length && space.length > 2) return points.every((p) => pointInOutline(p, around) || distanceToOutline(p, around) <= INSIDE_MM) && sidesOf(room).every((side) => containsOutline(around, side));
   return points.every((p) => mayHold(p, outer, INSIDE_MM)) && (points.length < room.length || points.length < 3 || !sidesOf(space).some((side) => runsThrough(side, points)));
 }
 
@@ -703,8 +680,11 @@ const MAX_COORDINATE_MM = 1e10;
 const isFar = ({ west, east, south, north }: Box): boolean => Math.max(-west, east, -south, north) > MAX_COORDINATE_MM;
 
 /** How far apart two boxes are. One round no points is nowhere. Zero for one that reaches so far that only the full test tells what it finds. */
-const gapOf = (a: Box, b: Box): number => a.west > a.east || b.west > b.east ? Infinity : isFar(a) || isFar(b) ? 0
-  : Math.hypot(Math.max(0, a.west - b.east, b.west - a.east), Math.max(0, a.south - b.north, b.south - a.north));
+function gapOf(a: Box, b: Box): number {
+  tally(4);
+  if (a.west > a.east || b.west > b.east) return Infinity;
+  return isFar(a) || isFar(b) ? 0 : Math.hypot(Math.max(0, a.west - b.east, b.west - a.east), Math.max(0, a.south - b.north, b.south - a.north));
+}
 
 /**
  * True when two boxes may be within a pad's reach of each other. Measured from corner to corner that distance rounds differently than along a side,
@@ -855,8 +835,7 @@ export function readOr<T>(read: () => T, otherwise: T): T {
   try {
     return read();
   } catch (error) {
-    // Whatever asked for it has to stop as a whole, so that no half answer is kept.
-    if (error === TOO_LONG) throw error;
+    if (isTooLong(error)) throw error;
     return otherwise;
   }
 }
@@ -878,6 +857,7 @@ const SLOPE_STEPS = 1e6;
  * its lower end to its upper one. Ends within a step of each other count as level, so two pieces that meet are never both counted there.
  */
 function widestAcross(pieces: Pieces, slope: Vec2, lowest: number, highest: number): number {
+  tally(200 * pieces.length);
   const size = Math.hypot(slope.x, slope.y), stepsPerMm = SLOPE_STEPS / (highest - lowest);
   /** Where the width changes, as `base + steepness * step`. */
   const changes: { readonly step: number; readonly isEnd: boolean; readonly base: number; readonly steepness: number }[] = [];
@@ -1060,10 +1040,10 @@ interface Found {
 }
 /** How much tracing one sort does, in walls looked at per trace: a few seconds. Past that, where walls enclose a space isn't known. */
 const MAX_TRACING = 120_000;
-/** How many steps one sort takes to look for the middles of damaged slabs: a few seconds, as each slab is tried in many shapes. Past that, a middle isn't known. */
-const MIDDLE_STEPS = 6e8;
+/** How many steps one sort takes to look for the middles of damaged slabs: about a second, as each slab is tried in many shapes. Past that, a middle isn't known. */
+const MIDDLE_STEPS = 1.5e8;
 /** And for all else it asks because something is damaged. Past that, every slab that isn't damaged is in doubt. */
-const DOUBT_STEPS = 6e8;
+const DOUBT_STEPS = 2e8;
 /** Counts that down. Throws once it is used up. */
 type Spend = (walls: number) => void;
 
@@ -1365,7 +1345,7 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
     const because = only.damaged ? [] : lower();
     return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }] } : { inDoubt: [] }) };
   };
-  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...(readOr(() => readFrom(copyOf(behind(elements)), elements, (apart) => sortSlabs(apart, slabs, shapeless)), undefined) ?? unsorted()), floors: [only.slab], pads: [] };
+  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...within({ left: DOUBT_STEPS }, () => readOr(() => readFrom(copyOf(behind(elements)), elements, (apart) => sortSlabs(apart, slabs, shapeless)), undefined) ?? unsorted(), unsorted), floors: [only.slab], pads: [] };
 });
 
 /**
@@ -1445,7 +1425,8 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     return miss(s);
   };
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
-  const isOn = (r: RoomFloor, s: Floor): boolean => near(r.floorMm, s.topMm) && overlaps(s, r);
+  // What is on the only slab is never asked on main, so there the quick test will do.
+  const isOn = (r: RoomFloor, s: Floor): boolean => near(r.floorMm, s.topMm) && (alone ? couldOverlap : overlaps)(s, r);
   const isWalled = (s: Floor, from: Elements, among: readonly StoreyWall[]): boolean => {
     const standing = among.filter((w) => near(w.baseMm, s.topMm));
     return standing.some((w) => runsOver(w, s.outline)) || walledIn(from, middleOf(s), standing);
@@ -1461,7 +1442,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   }
   let copy: Elements | undefined;
   const own = (): Elements => (copy ??= setApart(elements));
-  const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt({ elements: own() }, middleOf(s), s.topMm, accept) !== null;
+  const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => { tally(2_000); return structureAboveAt({ elements: own() }, middleOf(s), s.topMm, accept) !== null; };
   /** The slabs under each slab. */
   const known = new Map<Floor, readonly Floor[]>();
   const lowerThan = (s: Floor): readonly Floor[] => known.get(s) ?? slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && couldOverlap(s, o));

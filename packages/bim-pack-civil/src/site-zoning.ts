@@ -18,10 +18,11 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, whenSettled, within, type Effort, type FloorInDoubt } from "./building-floors";
+import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, whenSettled, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
-import { containsOutline } from "./site-containment";
+import { tally, within, type Effort } from "./effort";
+import { containsOutline, tallySide } from "./site-containment";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
 
 import { type CivilCitation as Citation } from "./citations";
@@ -266,6 +267,7 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
   }
   if (maxAx < minBx - 1 || maxBx < minAx - 1 || maxAy < minBy - 1 || maxBy < minAy - 1) return false;
 
+  tally(8 * polyA.length * polyB.length);
   // Edge crossing
   for (let i = 0; i < polyA.length; i++) {
     const a1 = polyA[i];
@@ -288,7 +290,11 @@ export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]):
 
 /** The same 1 mm boundary allowance as pointInPolygon, over every edge including notches. */
 function reachesOutside(footprint: readonly Vec2[], envelope: readonly Vec2[]): boolean {
-  return footprint.some((from, i) => !segmentWithinOutline(envelope, from, footprint[(i + 1) % footprint.length] ?? from, 1));
+  return footprint.some((from, i) => {
+    const to = footprint[(i + 1) % footprint.length] ?? from;
+    tallySide(envelope, from, to);
+    return !segmentWithinOutline(envelope, from, to, 1);
+  });
 }
 
 export function polygonCentroid(poly: readonly Vec2[]): Vec2 {
@@ -362,8 +368,12 @@ export function groundLevelOf(elements: ModelState["elements"]) {
 
 /** A room or space no larger than this isn't counted. */
 const MIN_ROOM_SQFT = 1;
-/** How many steps comparing rooms with damaged spaces and each other may take: a few seconds. */
-const ROOM_STEPS = 4e8;
+/** How many steps it may take to compare rooms with damaged spaces and each other: about half a second. A tower of 60 damaged floors needs a small part of that. */
+const ROOM_STEPS = 1e8;
+/** The same to find the least floor area and ground cover. */
+const LEAST_STEPS = 1e8;
+/** And to find how many setbacks and easements are crossed for sure. */
+const CROSSED_STEPS = 1e8;
 
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
   readonly floorsWithinParcel: boolean;
@@ -385,9 +395,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   /** Every counted slab that may be a roof deck or a pad. Neither one breaks a setback or an easement. */
   readonly slabsInDoubt: ReadonlySet<string>;
   /** The fewest times that the ground footprints break a rule, over every repair of the damaged records: if one slab no longer does, another one may instead. */
-  readonly leastBroken: (timesBroken: (outline: readonly Vec2[]) => number) => number;
+  readonly leastBroken: (limit: Effort, timesBroken: (outline: readonly Vec2[]) => number) => number;
   /** The fewest of some areas that the ground footprints lie in, over every repair. Each area tells whether an outline lies in it. */
-  readonly leastCrossed: (areas: readonly ((outline: readonly Vec2[]) => boolean)[]) => number;
+  readonly leastCrossed: (limit: Effort, areas: readonly ((outline: readonly Vec2[]) => boolean)[]) => number;
   /** The damaged records behind that. */
   readonly doubtCauses: readonly UnmeasuredOutline[];
   readonly groundFootprints: readonly BuildingFootprintSummary[];
@@ -593,13 +603,15 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   // The same areas in another order can round the other way.
   const LOWER = 1e-6;
   type RoomSums = { readonly gfaSqFt: number; readonly groundSqFt: number };
+  /** For what the rooms give. Past it a damaged space may hold any of them, and nothing of them is counted for sure. */
+  const comparing: Effort = { left: ROOM_STEPS };
   /** What the rooms and spaces give without any slab, without some of them, and with others changed. Nothing for sure when one can't be read. */
-  const roomsWithout = (left: ReadonlySet<BimElement>, changed: ReadonlyMap<string, Room | Space> = new Map<string, Room | Space>()): RoomSums & { readonly outlines: readonly (readonly Vec2[])[] } => readOr(() => {
+  const roomsWithout = (left: ReadonlySet<BimElement>, changed: ReadonlyMap<string, Room | Space> = new Map<string, Room | Space>()): RoomSums & { readonly outlines: readonly (readonly Vec2[])[] } => within(comparing, () => readOr(() => {
     const { roomSums, groundFootprints: drawnRooms } = discoverBuildingGeometry({
       elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed.get(id) ?? el]]))),
     });
     return { ...roomSums, outlines: drawnRooms.map(({ outline }) => outline) };
-  }, { gfaSqFt: 0, groundSqFt: 0, outlines: [] });
+  }, { gfaSqFt: 0, groundSqFt: 0, outlines: [] }), () => ({ gfaSqFt: 0, groundSqFt: 0, outlines: [] }));
   const damaged = new Set<BimElement>(damagedRooms.map(({ el }) => el));
   const linking = readOr(() => elementsOfKind(model.elements, "space").filter((sp) => sp.bounds.kind === "rooms"), []);
   const drawn = readOr(() => elementsOfKind(model.elements, "space").filter((sp) => sp.bounds.kind === "outline"), []);
@@ -613,10 +625,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     }
   }
   const followersOf = (room: Room): readonly Space[] => followers.get(room.id) ?? [];
-  /** For which rooms a damaged space may hold. Past it, it may hold any of them and nothing of them is counted for sure. */
-  const comparing: Effort = { left: ROOM_STEPS };
   /** True when a room with a space of its own can lie in this drawn one on its level. Then the drawn space is at least as large. A room that was never drawn lies nowhere. */
-  const canBeIn = (room: Room, space: Space): boolean => within(comparing, () => readOr(() => space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline), true), () => true);
+  const canBeIn = (room: Room, space: Space): boolean => within(comparing, () => readOr(() => { tally(200); return space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline); }, true), () => true);
   const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => followersOf(room).some((sp) => ancestorsOf(model.elements, sp).includes(space)), true);
   /** True when a room adds nothing once all is repaired: it follows a space of its own, and lies in a drawn one or in a suite. */
   const mayLieIn = (room: Room, space: Space): boolean => canBeIn(room, space) || isSuiteOf(space, room);
@@ -678,11 +688,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const added = new Map<BimElement, (areaMm2: number) => RoomSums>();
   const levels = once(() => elementsOfKind(model.elements, "level"));
   /** What one room or space gives by itself. Only the levels, its own spaces and those they are part of can change that, so the rest is left out. */
-  const sumsOf = (whole: Room | Space): RoomSums => readOr(() => {
+  const sumsOf = (whole: Room | Space): RoomSums => within(comparing, () => readOr(() => {
     const own = whole.kind === "room" ? followersOf(whole) : [];
     const related = [...own, ...own.flatMap((sp) => ancestorsOf(model.elements, sp))].filter((el) => !damaged.has(el));
     return discoverBuildingGeometry({ elements: Object.fromEntries([...levels(), ...related, whole].map((el) => [el.id, el])) }).roomSums;
-  }, { gfaSqFt: 0, groundSqFt: 0 });
+  }, { gfaSqFt: 0, groundSqFt: 0 }), () => ({ gfaSqFt: 0, groundSqFt: 0 }));
   /** What a damaged room or space adds once repaired, if its outline has this area: tried with a square away from every space. */
   const addsOf = (el: Room | Space, areaMm2: number): RoomSums => {
     // A room's stored area counts whatever its outline is.
@@ -726,13 +736,18 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   // Only slabs that were measured above: a damaged one may have no outline at all.
   const slabs = links.length > 0 ? elementsOfKind(model.elements, "slab").filter((slab) => counted.has(slab) || countedPads.has(slab) || linkOf.has(slab)) : [];
   /** A sum of floors or pads, added in the same order as above so that it rounds the same. Without that, a little lower. */
-  const addUp = (sumSqFt: number, at: 0 | 1, sorted: ReadonlyMap<Slab, Sizes> | undefined, sizesOf: (slab: Slab) => { readonly now: Sizes }): number =>
-    sorted ? slabs.reduce((all, slab) => all + (sorted.get(slab) ?? sizesOf(slab).now)[at], 0) : Math.max(0, sumSqFt - LOWER);
+  const addUp = (sumSqFt: number, at: 0 | 1, sorted: ReadonlyMap<Slab, Sizes> | undefined, sizesOf: (slab: Slab) => { readonly now: Sizes }): number => {
+    if (!sorted) return Math.max(0, sumSqFt - LOWER);
+    tally(10 * slabs.length);
+    return slabs.reduce((all, slab) => all + (sorted.get(slab) ?? sizesOf(slab).now)[at], 0);
+  };
   const floorSizesOf = (slab: Slab): { readonly now: Sizes; readonly asFloor: Sizes; readonly asPad: Sizes } => ({ now: [counted.has(slab) ? areasOf(slab).floor : 0, 0], asFloor: [addsArea(slab) ? areasOf(slab).floor : 0, 0], asPad: [0, 0] });
   // The last floor can only be a roof or a pad because of a slab it overlaps or is a quarter of, and a slab that large is a floor itself.
   // A massing study's slab isn't counted, so then nothing is sure.
   const leastUnderSqFt = lostSlabs.length > 0 && !elementsOfKind(model.elements, "slab").some((slab) => isLiveElement(slab) && inMassingStudy(model.elements, slab)) ? MIN_OVERLAP_MM2 / SQMM_PER_SQFT : 0;
+  const totalling: Effort = { left: LEAST_STEPS };
   const leastGfaSqFt = leastTotal({
+    effort: totalling,
     links, isUsed, now: [allSlabSqFt, 0], before: totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0), roundingSqFt: LOWER,
     sizesOf: floorSizesOf,
     leastOf: (host) => (addsArea(host) ? leastSqFtOf(host) : undefined),
@@ -756,7 +771,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       return canMove || !isCounted ? { now, asFloor: [floor, 0], asPad: [0, pad] } : { now, asFloor: now, asPad: now };
     };
     const least = leastTotal({
-      links, isUsed, now: [groundSlabSqFt, padSqFt], before, roomOf: roomOf("groundSqFt"), roundingSqFt: 0.1 + LOWER, sizesOf, lostSqFt: leastLostGroundSqFt, rounded: (sqFt) => round(sqFt, 1),
+      effort: totalling, links, isUsed, now: [groundSlabSqFt, padSqFt], before, roomOf: roomOf("groundSqFt"), roundingSqFt: 0.1 + LOWER, sizesOf, lostSqFt: leastLostGroundSqFt, rounded: (sqFt) => round(sqFt, 1),
       totalOf: (floorSqFt, padsSqFt, rooms, sorted) => [isAnyFloor(floorSqFt) ? addUp(floorSqFt, 0, leastLostGroundSqFt > 0 ? undefined : sorted, sizesOf) + leastLostGroundSqFt : isGroundLost ? leastLostGroundSqFt : roomsSqFt("groundSqFt", rooms), addUp(padsSqFt, 1, sorted, sizesOf)],
       leastOf: (host) => (isGroundFloor(host) ? leastSqFtOf(host) : undefined),
       keyOf: (floorSqFt, padsSqFt) => `${isAnyFloor(floorSqFt)} ${past(floorSqFt)} ${past(padsSqFt)}`,
@@ -764,7 +779,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     return Math.max(0, before - least);
   };
   /** The same before it is rounded, for rules that are broken in part. */
-  const leastSumOf = (timesBroken: (outline: readonly Vec2[]) => number): number => {
+  const leastSumOf = (limit: Effort, timesBroken: (outline: readonly Vec2[]) => number): number => {
     const timesFor = (outline: readonly Vec2[]): number => readOr(() => timesBroken(outline), 0);
     // Without a slab on the ground the rooms there are the building, so then they can break it instead.
     const byRooms = links.length > 0 && groundSlabSqFt > 0 && !isGroundLost ? soundRooms().outlines.reduce((sum, outline) => sum + timesFor(outline), 0) : 0;
@@ -783,14 +798,14 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const byOthers = groundFootprints.reduce((sum, { elementId, outline }) => sum + (countedIds.has(elementId) ? 0 : timesFor(outline)), 0);
     // There can be many easements, so each gets a short search. Cut short, it may find too few.
     const least = leastTotal({
-      maxSteps: 2_000, links: [...breaking, ...others], isUsed, now, before: now[0], sizesOf, roomOf: () => [], leastOf: () => undefined, lostSqFt: 0, roundingSqFt: 0,
+      effort: limit, maxSteps: 2_000, links: [...breaking, ...others], isUsed, now, before: now[0], sizesOf, roomOf: () => [], leastOf: () => undefined, lostSqFt: 0, roundingSqFt: 0,
       totalOf: (broken, ground) => [here > 0 && ground === 0 ? byRooms : broken, 0], rounded: (broken) => broken, keyOf: (_, ground) => String(ground > 0),
     });
     // Cut short, the search also counts what shows the slabs there.
     return byOthers + Math.max(0, least - here * links.length);
   };
-  const leastBroken = (timesBroken: (outline: readonly Vec2[]) => number): number => Math.round(leastSumOf(timesBroken));
-  const leastCrossed = (areas: readonly ((outline: readonly Vec2[]) => boolean)[]): number => {
+  const leastBroken = (limit: Effort, timesBroken: (outline: readonly Vec2[]) => number): number => within(limit, () => Math.round(leastSumOf(limit, timesBroken)), () => 0);
+  const leastCrossed = (limit: Effort, areas: readonly ((outline: readonly Vec2[]) => boolean)[]): number => within(limit, () => {
     // Each area is shared out over all that could lie in it. So it never counts for more than one, however many do.
     const could = [...groundFootprints.map(({ outline }) => outline), ...links.flatMap(({ slab }) => (isGroundFloor(slab) && !counted.has(slab) ? [slab.outline] : [])), ...(groundSlabSqFt > 0 ? soundRooms().outlines : [])];
     const times = new Map<readonly Vec2[], number>(), shares = new Map<readonly Vec2[], number>();
@@ -800,12 +815,14 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       const all = across.reduce((sum, [, count]) => sum + count, 0);
       for (const [outline] of across) shares.set(outline, (shares.get(outline) ?? 0) + 1 / all);
     }
-    return Math.ceil(leastSumOf((outline) => shares.get(outline) ?? 0) - 1e-6);
-  };
+    return Math.ceil(leastSumOf(limit, (outline) => shares.get(outline) ?? 0) - 1e-6);
+  }, () => 0);
   const isGfaInDoubt = totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0) - leastGfaSqFt > 2 * LOWER;
   const footprintOverSqFt = mostCoverOver(false), footprintInDoubt = mayBeRoof.length > 0 || footprintOverSqFt > LOWER;
   /** What hides the answer when no counted slab does: one that isn't counted now may be a floor instead of the rooms. */
-  const others = links.flatMap(({ because }) => because);
+  const linked = links.flatMap(({ because }) => because);
+  // Once a limit on the work is reached, it can be any of the damaged records.
+  const others = linked.length > 0 || links.length === 0 ? linked : [...damagedRooms.map(({ el }) => el), ...elementsOfKind(model.elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline))];
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
     // A damaged record's own id may not be text either.
     const id = typeof el.id === "string" ? el.id : "no id";
@@ -822,7 +839,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
     leastBroken,
     leastCrossed,
-    splitCauses: named(split.length > 0 ? split.flat() : others),
+    splitCauses: named(split.some((because) => because.length > 0) ? split.flat() : others),
     groundOverSqFt: mostCoverOver(true),
     doubtCauses: named([...[...doubtful, ...mayBeRoof].flatMap(({ because }) => because), ...((isGfaInDoubt && doubtful.length === 0) || (footprintInDoubt && mayBeRoof.length === 0) ? others : [])]),
     groundFootprints,
@@ -1292,6 +1309,7 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
   // Setback encroachment check: a ground building footprint must lie wholly inside the drawn buildable setback envelope
   const setbackZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback));
   const encroachments: SiteStatisticsResult["setbacks"]["encroachments"][number][] = [];
+  const comparing: Effort = { left: CROSSED_STEPS };
   const surelyBrokenIds: string[] = [], envelopes: ((outline: readonly Vec2[]) => boolean)[] = [];
   let checkedEnvelopes = 0;
   for (const sb of setbackZones) {
@@ -1306,12 +1324,12 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
       }
     }
     const broken = encroachments.filter((e) => e.setbackId === sb.id);
-    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.leastBroken((outline) => Number(isOutside(outline))) > 0) surelyBrokenIds.push(sb.id);
+    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.leastBroken(comparing, (outline) => Number(isOutside(outline))) > 0) surelyBrokenIds.push(sb.id);
   }
 
   const sureEncroachments = encroachments.filter((e) => !e.inDoubt).length;
   const leastEncroachments = sureEncroachments === encroachments.length ? undefined
-    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken((outline) => envelopes.filter((isOutside) => isOutside(outline)).length));
+    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken(comparing, (outline) => envelopes.filter((isOutside) => isOutside(outline)).length));
 
   // Easement building conflict check
   const easementZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement));
@@ -1338,7 +1356,7 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
       instrumentRef: strVal(ez.values, SITE_LAYOUT_PARAM.instrumentRef) ?? "To be recorded",
       areaSqFt: round(areaSqFt, 1),
       buildingConflictIds: conflicts,
-      ...(conflictIdsInDoubt.length > 0 ? { conflictIdsInDoubt, leastConflicts: building.leastBroken((outline) => Number(isCrossedBy(outline))) } : {}),
+      ...(conflictIdsInDoubt.length > 0 ? { conflictIdsInDoubt, leastConflicts: building.leastBroken(comparing, (outline) => Number(isCrossedBy(outline))) } : {}),
     };
     easements.push(easement);
     if (ezOut && easementType !== "temporary_construction") lasting.push({ easement, isCrossedBy });
@@ -1346,7 +1364,7 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
   const passEasements = easements.every((e) => e.buildingConflictIds.length === 0);
   // Each easement can be clear in some repair, and some of them still always crossed.
   const crossed = easements.filter((e) => e.buildingConflictIds.length > 0).length, sure = easements.filter(hasSureConflict).length;
-  const leastEasementsCrossed = sure === crossed ? crossed : sure + building.leastCrossed(lasting.flatMap(({ easement, isCrossedBy }) => (hasSureConflict(easement) ? [] : [isCrossedBy])));
+  const leastEasementsCrossed = sure === crossed ? crossed : sure + building.leastCrossed(comparing, lasting.flatMap(({ easement, isCrossedBy }) => (hasSureConflict(easement) ? [] : [isCrossedBy])));
 
   // ITE Trip Generation (11th Ed.)
   const iteCode = options.iteLandUseCode ?? strVal(parcel?.values, SITE_LAYOUT_PARAM.iteLandUseCode) ?? "710";
