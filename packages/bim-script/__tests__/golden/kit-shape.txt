@@ -651,7 +651,7 @@ ctx.model.linkedWalls :: model.linkedWalls(filter?: LinkedWallsFilter): readonly
 ctx.model.selection :: model.selection(): BimElement[]
 ctx.model.snapToLinkedWall :: model.snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null
 ctx.note :: note(notes: { publicNote?: string; privateNote?: string }): void
-ctx.partTravelContact :: partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string} | {kind: "not-checked"; reason: string}
+ctx.partTravelContact :: partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "clear-in-this-model"; linkedNotRead: string[]} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string; linkedNotRead?: string[]} | {kind: "not-checked"; reason: string}
 ctx.parts.define :: parts: { define(typeId: string, definition: PartTypeDefinition): void }
 ctx.propose :: propose(proposerId: string, request: ProposerRequest): ProposerAnswer
 ctx.proposers :: proposers(): readonly { id: string; label: string; hosts: string }[]

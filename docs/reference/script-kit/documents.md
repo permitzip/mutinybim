@@ -4232,7 +4232,7 @@ export default defineScript({
 
 ## documents.technicalRoomFit
 
-Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, which parts stand in an aisle that wide, and what the leaf sweeps. Without every part read (`reads.kinds` with `part`), the aisle says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked. When proposing a plant room layout (example `assistant-plant-room-layout`), pair `documents.technicalRoomFit` with `building.roomConstraints` (before and after placement), `checks.clashes`, `building.pathOfTravel`, and `checks.doorClearance`.
+Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked. A variant may declare one way out (`removal`: a door, a plan path to its face, the hinge jamb and the side the leaf opens to): the report says whether the path stays in the region and reaches the door, whether the door is as wide as the equipment's narrow side, what stands in an aisle that wide (parts at any height; walls, columns, furniture, casework and services between 50 mm and 2 m above the floor), which floors have a hole on the way, and what the leaf sweeps. Anything unread, a linked model in `linkedUnread` or a linked body on the way in `linkedNear` makes the way out `not_checked`, never clear; `setAside` takes the ids you checked and found out of the way. Set reads: { all: true }, or the way out says `not_checked`. Door height, turning space, floor capacity and lifting points are not checked. When proposing a plant room layout (example `assistant-plant-room-layout`), pair `documents.technicalRoomFit` with `building.roomConstraints` (before and after placement), `checks.clashes`, `building.pathOfTravel`, and `checks.doorClearance`.
 
 ```ts
 technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec): TechnicalRoomFitReport
@@ -4250,8 +4250,8 @@ import { building, defineScript, documents, equipment, parts, units } from "@per
 
 export default defineScript({
   kind: "layout",
-  // Every part is read, so a part standing in the way out is found, never assumed absent.
-  reads: { levels: true, kinds: ["part"] },
+  // The whole model is read, so anything standing in the way out is found, never assumed absent.
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const level = building.level(ctx, {name:"Technical room sample",elevation:units.mm(0)});
@@ -4283,7 +4283,7 @@ export default defineScript({
         {name:"Tight option",regionId:tight,removal:{...leaf,path:[pt(1500,1000),pt(1500,3000)]}},
       ]});
     ctx.report("Technical room fit, plan evidence only",review);
-    ctx.report("Way out per option",review.variants.map((v) => ({option:v.name,status:v.removal?.status,blockedBy:v.removal?.blockedBy})));
+    ctx.report("Way out per option",review.variants.map((v) => ({option:v.name,status:v.removal?.status,blockedBy:v.removal?.blockedBy,reasons:v.removal?.reasons})));
     ctx.note({publicNote:"Created one synthetic cabinet, a pump skid, a back wall with one door and two plan alternatives. This is not a fit approval."});
     ctx.label("Compare one fixed cabinet and its way out across two actual plan regions");
   },

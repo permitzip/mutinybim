@@ -8,6 +8,7 @@ import { outlineProblem, spaceLabel } from "../spaces/space-geometry";
 import { partBaseMm, partClearances, partFloorMm } from "../spatial";
 import { placeClearance, type PlacedClearance } from "../part-model/clearance";
 import type { BimElement, ModelState, PartInstance, Vec2 } from "../types";
+import type { LinkedTravelReads } from "../circulation/linked-travel";
 import { checkRemoval, checkRemovalSpec, roomPartFootprint, type TechnicalRoomRemoval } from "./technical-room-removal";
 
 export interface TechnicalRoomFitSpec {
@@ -19,11 +20,15 @@ export interface TechnicalRoomFitSpec {
   readonly clearanceIds: readonly string[];
   /** Two plan alternatives. Each may declare one way out for the equipment (`removal`). */
   readonly variants: readonly { readonly name: string; readonly regionId: string; readonly removal?: TechnicalRoomRemoval }[];
+  /** Ids of elements and linked bodies that a person checked and found out of the way out. */
+  readonly setAside?: readonly string[];
 }
 
-/** What the caller could read. A script that did not read every part says so here, and the aisle is reported "not_checked". */
-export interface TechnicalRoomFitReads {
+/** What the caller could read. A script that did not read everything says so here, and the aisle is reported "not_checked". */
+export interface TechnicalRoomFitReads extends Omit<LinkedTravelReads, "setAside"> {
   readonly partsRead?: boolean;
+  /** Everything on the level besides its parts: walls, columns, floors and the rest. */
+  readonly bodiesRead?: boolean;
 }
 
 type FitStatus = "inside_plan" | "crosses_plan" | "unmeasurable";
@@ -126,7 +131,8 @@ export function technicalRoomFitSchedule(model: ModelState, spec: TechnicalRoomF
       clearances: clearances.length ? clearances.map(({ id, envelope, missing }) => ({ id, ...checkEnvelope(outline, envelope, missing) }))
         : [{ id: null, status: "unmeasurable" as const, reason: "No service clearance was declared." }],
       removal: removal === undefined ? null : checkRemoval(model, removal, {
-        equipment, footprint: basis.footprint, outline, clearances: basis.clearances, partsRead: reads.partsRead !== false,
+        equipment, footprint: basis.footprint, outline, clearances: basis.clearances, partsRead: reads.partsRead !== false, bodiesRead: reads.bodiesRead !== false,
+        links: { ...reads, ...(spec.setAside ? { setAside: spec.setAside } : {}) },
       }),
     };
   });

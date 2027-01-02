@@ -158,7 +158,7 @@ import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
 import { replacedGlobalIds } from "../import/replaced-links";
 import { importSourceOf } from "../import/source-of";
-import { drawViewGraphics } from "../layout/view-graphics-point";
+import { drawViewGraphics, viewGraphicsReadEveryDiscipline } from "../layout/view-graphics-point";
 import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, sectionGridHeadXs, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, planMarkTest, planReferenceClip, planReferenceViews, referencingSheet, viewTitleInk } from "../annotation/callouts";
 import { clipPolygonToConvex, clipPolygonToPieces, clipSegmentToPolygon, pointInPolygon } from "./polygon-clip";
@@ -5396,7 +5396,7 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
       const drawnView = resolvedPlacedView;
       offLevel ??= withDefaultModelStatePacks(model, drawnOffTheirLevel);
       for (const name of otherLevelFloors(model, view).keys()) levels.add(name);
-      if (drawnView.props?.discipline) drawnPlanViews.push(drawnView);
+      if (drawnView.props?.discipline && !withDefaultModelStatePacks(model, () => viewGraphicsReadEveryDiscipline(drawnView))) drawnPlanViews.push(drawnView);
       else allDisciplines = true;
     } else {
       allDisciplines = true;

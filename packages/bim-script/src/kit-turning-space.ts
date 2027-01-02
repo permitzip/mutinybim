@@ -3,7 +3,7 @@ import { turningSpace as findTurningSpace, type ModelState, type TurningSpace } 
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking } from "./working";
+import { linkedReadsOf, onCompleteWorking } from "./working";
 
 export type { TurningSpace, TurningSpaceLimit } from "@permitzip/bim-kernel";
 
@@ -17,9 +17,11 @@ export interface TurningSpaceSpec {
   readonly band: { readonly bottom: Measure; readonly top: Measure };
   /** How close the two bounds on the diameter should be. Default 2 mm. */
   readonly tolerance?: Measure;
+  /** Ids in `unread` or `linkedNear` that a person looked at and says are not in the way. */
+  readonly setAside?: readonly string[];
 }
 
-const OPTIONS = knownOptionKeys<TurningSpaceSpec>({ space: true, diameter: true, band: true, tolerance: true });
+const OPTIONS = knownOptionKeys<TurningSpaceSpec>({ space: true, diameter: true, band: true, tolerance: true, setAside: true });
 
 function lengthMm(value: Measure | undefined, what: string): number {
   if (typeof value !== "object" || value.kind !== "length") throw new ScriptRunError(`building.turningSpace: ${what} must be a length, like units.mm(1500).`);
@@ -36,9 +38,10 @@ function spaceIdOf(model: ModelState, ref: string): string {
 }
 
 /**
- * The largest circle that fits in a room clear of everything standing in a band of heights, and whether the
+ * The largest circle that fits in a room clear of everything standing in a band of heights and of holes in the floor
+ * 300 mm wide or wider, and whether the
  * diameter you ask for fits. Gives the centre, two proven bounds on the diameter and what limits it. It says
- * `fits` only when it does, and `uncertain` when the bounds or an unread body leave it open. It checks a layout
+ * `fits` only when it does, and `uncertain` when the bounds, an unread body or a linked model leave it open. It checks a layout
  * against your number: it isn't an accessibility check and knows no code. Declare reads: { all: true }.
  */
 export function turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): TurningSpace {
@@ -53,7 +56,7 @@ export function turningSpace(ctx: ScriptContext, spec: TurningSpaceSpec): Turnin
       ...(spec.tolerance !== undefined ? { toleranceMm: lengthMm(spec.tolerance, "tolerance") } : {}),
     };
     try {
-      return findTurningSpace(model, query);
+      return findTurningSpace(model, query, { ...linkedReadsOf(ctx), ...(spec.setAside ? { setAside: spec.setAside } : {}) });
     } catch (error) {
       throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
     }

@@ -590,9 +590,11 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it("turning-space runs alongside the existing Showcase room 101", async () => {
     const sample = await runExample(KIT_EXAMPLE_SOURCES["turning-space"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    // Nobody reads the Showcase's linked models here, so a circle that fits this model's own bodies isn't said to fit.
+    const unread = { linkedUnread: expect.arrayContaining([expect.any(String)]), limitedBy: expect.any(Array) };
     expect(sample.report).toMatchObject([
-      { value: { result: "fits", requiredMm: 1500 } },
-      { value: { result: "fits", requiredMm: 1500 } },
+      { value: { result: "uncertain", requiredMm: 1500, ...unread } },
+      { value: { result: "uncertain", requiredMm: 1500, ...unread } },
       { value: { result: "too_small", requiredMm: 2000 } },
     ]);
   }, 120_000);

@@ -148,7 +148,7 @@ export function showcaseTechnicalRoomPlate(): readonly Command[] {
       textSize: 3.3,
       paragraphs: [
         { runs: [{ text: "PLAN EVIDENCE ONLY", bold: true }] },
-        { runs: [{ text: "The dashed lines show each region, the declared removal path and door sweep. The aisle check uses the cabinet’s narrow side. Leaf contacts are listed separately." }] },
+        { runs: [{ text: "The dashed lines show each region, the declared removal path and door sweep. The aisle check uses the cabinet’s narrow side, past parts, walls, services and floor holes. This sheet can’t read linked models, so it never calls a way clear while the project has one. Leaf contacts are listed separately." }] },
         { runs: [{ text: "Headroom, door height, turning space, floor capacity and lifting points are not checked. Run the technical-room-fit script for details. This comparison does not approve installation or code compliance." }] },
       ],
     },

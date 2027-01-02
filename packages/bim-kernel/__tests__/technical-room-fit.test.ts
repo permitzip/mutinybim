@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { ImportedBodyStore, setImportedBodySource, asElementId, asRevision, DEFAULT_SETTINGS, exampleFoldingLeaves, isPartModel3, partBodyPoses, partClearances, setPartMeshProvider, technicalRoomFitSchedule, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type Space } from "../src";
+import { ImportedBodyStore, setImportedBodySource, asElementId, asRevision, DEFAULT_SETTINGS, exampleFoldingLeaves, isPartModel3, partBodyPoses, partClearances, setPartMeshProvider, technicalRoomFitSchedule, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type Space, type TechnicalRoomFitReads } from "../src";
 import { applyMat4 } from "../src/part-model/mat4";
 import { boxCorners } from "../src/part-model/resolve-2";
 
@@ -217,7 +217,7 @@ describe("the way out for the equipment", () => {
 
   it("ignores an unplaced pump's placeholder, then finds its footprint in the aisle and swing once placed there", () => {
     const located = pump("near", pt(0, 0));
-    const way = { ...straight, doorId: "origin", path: [pt(2000, 2000), pt(0, 0)] };
+    const way = { ...straight, doorId: "origin", path: [pt(2000, 2000), pt(0, 1000), pt(0, 0)] };
     const check = (near: PartInstance) => fit({ ...withDoors, elements: { ...withDoors.elements, near,
       roomy: space("roomy", [pt(-2000, 0), pt(4400, 0), pt(4400, 4500), pt(-2000, 4500)]),
       front: wall("front", pt(-2000, -100), pt(4400, -100)),
@@ -263,13 +263,64 @@ describe("the way out for the equipment", () => {
   });
 
   it("reports what the declared leaf sweeps", () => {
-    const toSide = { doorId: "d3", path: [pt(2000, 2800), pt(2900, 2800)], hinge: "start" as const };
+    const toSide = { doorId: "d3", path: [pt(2000, 2800), pt(2300, 3000), pt(2900, 3000)], hinge: "start" as const };
     // Opening to the left of the side wall (toward -x), hinged at y = 2550: over the service clearance and the equipment.
     expect(fit(withDoors, { ...toSide, swingsTo: "left" }).variants[0]?.removal).toMatchObject({
       status: "clear", doorFace: [pt(2900, 2550), pt(2900, 3450)], swingSweeps: { clearances: ["service"], parts: ["part"] },
     });
     // Opening the other way, it misses the clearance but sweeps the pump beyond the wall.
     expect(fit(withDoors, { ...toSide, swingsTo: "right" }).variants[0]?.removal).toMatchObject({ swingSweeps: { clearances: [], parts: ["far"] } });
+  });
+
+  it("blocks an 800 mm body that clips the door's jamb", () => {
+    // D3 is y 2550 to 3450. At y 2800 the jamb is 250 mm from the middle of the body, and half the body is 400 mm.
+    expect(fit(withDoors, { doorId: "d3", path: [pt(2000, 2800), pt(2900, 2800)], hinge: "start", swingsTo: "left" }).variants[0]?.removal)
+      .toMatchObject({ status: "blocked", blockedBy: ["side"] });
+  });
+
+  // A route on a floor and a way out for equipment are asked about the same aisle.
+  describe("what isn't a part on the way out", () => {
+    const at = (elements: Record<string, unknown>): ModelState => ({ ...withDoors, elements: { ...withDoors.elements, ...elements } as ModelState["elements"] });
+    const slab = (holes: readonly (readonly { x: number; y: number }[])[]) => ({ ...meta("deck"), kind: "slab", levelId: id("L1"), outline: wide, thickness: 200,
+      placement: { kind: "area", levelId: id("L1"), outline: wide, holes } });
+    const box = (x0: number, y0: number, x1: number, y1: number) => [pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)];
+    const wayOut = (state: ModelState, more: { reads?: TechnicalRoomFitReads; setAside?: string[] } = {}) => technicalRoomFitSchedule(state, { ...selection, ...(more.setAside ? { setAside: more.setAside } : {}),
+      variants: [{ name: "Wide", regionId: "roomy", removal: straight }, { name: "Notched", regionId: "notched" }] }, more.reads).variants[0]?.removal;
+    const body = (x0: number, y0: number, x1: number, y1: number) => ({ globalId: "wall", name: "Wall", ifcClass: "IfcWall", kind: "wall", box: [x0, y0, 0, x1, y1, 2800] as const });
+    const source = (...elements: ReturnType<typeof body>[]) => ({ modelId: "link-a", linkId: "link-a", label: "Architect", elements });
+
+    it("blocks on a wall across it, and passes one beside it", () => {
+      expect(wayOut(at({ across: wall("across", pt(1000, 3800), pt(3000, 3800)) }))).toMatchObject({ status: "blocked", blockedBy: ["across"] });
+      expect(wayOut(at({ beside: wall("beside", pt(2600, 3200), pt(2600, 4400)) }))).toMatchObject({ status: "clear", blockedBy: [] });
+    });
+
+    it("passes equipment that stands on a pad it is hosted on, and still meets a wall past the pad", () => {
+      const ring = box(1500, 900, 2500, 3100);
+      const pad = { ...meta("pad"), kind: "slab", levelId: id("L1"), outline: ring, thickness: 200, placement: { kind: "area", levelId: id("L1"), outline: ring, offsetMm: 200, holes: [] } };
+      const raised = { ...part, offsetMm: 200, host: { kind: "slab", elementId: id("pad") } };
+      expect(wayOut(at({ pad, part: raised }))).toMatchObject({ status: "clear", blockedBy: [] });
+      expect(wayOut(at({ pad, part: raised, across: wall("across", pt(1000, 3800), pt(3000, 3800)) }))).toMatchObject({ status: "blocked", blockedBy: ["across"] });
+    });
+
+    it("blocks over a hole in the floor", () => {
+      expect(wayOut(at({ deck: slab([box(1700, 3400, 2300, 4000)]) }))).toMatchObject({ status: "blocked", blockedBy: [], floorHoles: ["deck"] });
+      expect(wayOut(at({ deck: slab([box(3000, 3400, 3600, 4000)]) }))).toMatchObject({ status: "clear", floorHoles: [] });
+    });
+
+    it("doesn't know past a linked wall or an unread linked model, until a person sets the wall aside", () => {
+      const linked = [source(body(1000, 3700, 3000, 3900))];
+      const met = wayOut(withDoors, { reads: { linked } });
+      expect(met).toMatchObject({ status: "not_checked", blockedBy: [], linkedNear: ["linked:link-a:wall"] });
+      expect(met?.reasons.join(" ")).toMatch(/1 linked body stands on it/);
+      expect(wayOut(withDoors, { reads: { linked }, setAside: ["linked:link-a:wall"] })).toMatchObject({ status: "clear", linkedNear: [] });
+      expect(wayOut(withDoors, { reads: { linked: [source(body(9000, 0, 9100, 100))] } })).toMatchObject({ status: "clear" });
+      expect(wayOut(withDoors, { reads: { linkedUnread: ["Structure"] } })).toMatchObject({ status: "not_checked", linkedUnread: ["Structure"] });
+    });
+
+    it("says not checked when walls and floors weren't read, and still names a blocker it found", () => {
+      expect(wayOut(withDoors, { reads: { bodiesRead: false } })).toMatchObject({ status: "not_checked", blockedBy: [] });
+      expect(wayOut(at({ near: pump("near", pt(2300, 3500)) }), { reads: { bodiesRead: false } })).toMatchObject({ status: "blocked", blockedBy: ["near"] });
+    });
   });
 
   it("says not checked, never clear, when not every part was read", () => {

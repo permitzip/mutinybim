@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { polygonBounds, spaceOutlines, turningSpace, type Command, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
+import { floorHolesOnLevel, FLOOR_HOLE_MM, partTravelContact, polygonBounds, spaceOutlines, turningSpace, type Command, type LinkedTravelReads, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
 
 /**
  * A-1099, second plan: the largest clear circle in two Level 2 rooms, against a sample diameter. The circles and the
@@ -8,11 +8,12 @@ import { polygonBounds, spaceOutlines, turningSpace, type Command, type ModelSta
 export const TURNING_SPACE_ROOMS = ["sp-201", "sp-202"] as const;
 export const TURNING_SPACE_PLAN = "view-a1099-turning-space";
 export const TURNING_SPACE_NOTE = "note-a1099-turning-space";
+const MAIN_FLOOR = "slab-l2-main";
 const SHEET = "sheet-a1099-path-of-travel";
 const SAMPLE = { diameterMm: 1525, band: { bottomMm: 50, topMm: 2000 } } as const;
 
-export function showcaseTurningSpaces(model: ModelState): TurningSpace[] {
-  return TURNING_SPACE_ROOMS.filter((id) => model.elements[id]?.kind === "space").map((spaceId) => turningSpace(model, { spaceId, ...SAMPLE }));
+export function showcaseTurningSpaces(model: ModelState, reads: LinkedTravelReads = {}): TurningSpace[] {
+  return TURNING_SPACE_ROOMS.filter((id) => model.elements[id]?.kind === "space").map((spaceId) => turningSpace(model, { spaceId, ...SAMPLE }, reads));
 }
 
 function lineOf(model: ModelState, r: TurningSpace): string {
@@ -23,14 +24,28 @@ function lineOf(model: ModelState, r: TurningSpace): string {
   return `${room}: ${said}. Largest circle ${Math.floor(r.diameterMm.found)} mm, between ${by}.`;
 }
 
-export function showcaseTurningSpace(model: ModelState): Command[] {
-  const found = showcaseTurningSpaces(model);
+/** HD-1's swing from where it is saved to fully open, as `ctx.partTravelContact` checks it. */
+export function doorTravelLine(model: ModelState, reads: LinkedTravelReads = {}): string | null {
+  const door = model.elements["showcase-hinge-door"], type = door?.kind === "part" ? model.elements[door.typeId] : undefined;
+  const sweep = type?.kind === "part_type" ? type.definition.positions?.find((p) => p.id === "swing")?.sweep : undefined;
+  if (door?.kind !== "part" || !sweep) return null;
+  const found = partTravelContact(model, door, sweep, 1, reads);
+  if (found.kind === "not-checked") return `${door.mark}: NOT CHECKED. ${found.reason}`;
+  if (found.kind === "clear") return `${door.mark}: CLEAR to fully open. No linked models.`;
+  const said = found.kind === "clear-in-this-model" ? "CLEAR OF THIS MODEL to fully open" : `STOPS at ${Math.floor(found.clearValue * 100)}% open, before ${found.obstacleId}`;
+  return `${door.mark}: ${said}. ${found.linkedNotRead ? `Linked models not checked: ${found.linkedNotRead.join(", ")}.` : "No linked models."}`;
+}
+
+export function showcaseTurningSpace(model: ModelState, reads: LinkedTravelReads = {}): Command[] {
+  const found = showcaseTurningSpaces(model, reads);
   const outlines = TURNING_SPACE_ROOMS.flatMap((id) => {
     const space = model.elements[id];
     return space?.kind === "space" ? spaceOutlines(model.elements, space).flat() : [];
   });
   const bounds = polygonBounds(outlines);
   if (found.length === 0 || !bounds) return [];
+  const open = found.some((r) => floorHolesOnLevel(model, r.levelId, SAMPLE.band.topMm).holes.some((h) => h.id === MAIN_FLOOR));
+  const swing = doorTravelLine(model, reads);
   return [
     {
       type: "create_view", viewId: TURNING_SPACE_PLAN, name: "Turning space", viewType: "floor_plan",
@@ -43,11 +58,13 @@ export function showcaseTurningSpace(model: ModelState): Command[] {
     }] : []),
     { type: "place_viewport", viewportId: "vp-a1099-turning-space", sheetId: SHEET, viewId: TURNING_SPACE_PLAN, center: { x: 270, y: 200 } },
     {
-      type: "create_text_note", itemId: TURNING_SPACE_NOTE, ownerId: SHEET, at: { x: 240, y: 125 }, width: 108, textSize: 2.05,
+      type: "create_text_note", itemId: TURNING_SPACE_NOTE, ownerId: SHEET, at: { x: 126, y: 34 }, width: 106, textSize: 2.05,
       paragraphs: [
         { runs: [{ text: "TURNING SPACE: LEVEL 2", bold: true }] },
-        { runs: [{ text: `Sample input: ${SAMPLE.diameterMm} mm circle, clear from ${SAMPLE.band.bottomMm} mm to 2 m above the floor. Layout check only.` }] },
+        { runs: [{ text: `Sample input: ${SAMPLE.diameterMm} mm circle, clear from ${SAMPLE.band.bottomMm} mm to 2 m above the floor, linked models included. Layout check only.` }] },
         ...found.map((r) => ({ runs: [{ text: lineOf(model, r) }] })),
+        ...(open ? [{ runs: [{ text: `The stair opening in ${MAIN_FLOOR} isn't floor. No circle or route may cross a hole ${FLOOR_HOLE_MM} mm wide or wider.` }] }] : []),
+        ...(swing ? [{ runs: [{ text: "DOOR TRAVEL: LEVEL 1", bold: true }] }, { runs: [{ text: swing }] }] : []),
       ],
     },
   ];

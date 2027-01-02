@@ -5,6 +5,7 @@ export {
   type OpeningObstacleOutcome, type OpeningObstaclePiece, type OpeningObstacleRow,
 } from "./opening-obstacle-point";
 export { convexHull2D, convexPlanOverlapExceeds, doorwayObstructions, expectsBody, openingOutline, planObstaclesInBand, type HeightBand, type PlanObstacle, type PlanObstacleOptions, type PlanObstacleRead, type PlanOpening } from "./plan-obstacles";
+export { FLOOR_HOLE_MM, floorHolesOnLevel, type FloorHoles } from "./floor-holes";
 export {
   findPathsOfTravel, measureRouteOfTravel, openingThroat, pointOutlineDistance, segmentOutlineDistance, standingPoint,
   type PathOfTravel, type PathOfTravelInput, type PathOfTravelNarrowest, type PathOfTravelPoint, type PathOfTravelThroat, type PathsOfTravel,
@@ -12,3 +13,4 @@ export {
 } from "./path-of-travel";
 export { standingSpots, STANDING_SPOTS_BAND, type LookPoint, type StandingSpot, type StandingSpotRefusal, type StandingSpots, type StandingSpotsInput } from "./standing-spots";
 export { largestClearCircle, turningSpace, type ClearCircle, type TurningSpace, type TurningSpaceLimit, type TurningSpaceQuery } from "./turning-space";
+export { crossesNear, linkedDoubts, linkedModelsLeftOut, linkedTravel, unreadLinkedModels, type LinkedTravel, type LinkedTravelReads } from "./linked-travel";

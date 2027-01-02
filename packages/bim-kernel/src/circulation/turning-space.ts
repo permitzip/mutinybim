@@ -2,7 +2,7 @@
 /**
  * The largest circle that fits in a room clear of everything standing in a height band, and whether a diameter the
  * caller asks for fits. The room is its own outline; what stands in it is `planObstaclesInBand`, the bodies the
- * drawings and the 3D view use. The search halves cells and drops one only when nothing in it can beat the best
+ * drawings and the 3D view use, and `floorHolesOnLevel`, where there is no floor to turn on. The search halves cells and drops one only when nothing in it can beat the best
  * circle found, so it ends with two proven bounds. It knows no code and no standard diameter.
  */
 import { polygonBounds } from "../drawing/polygon-clip";
@@ -10,6 +10,8 @@ import { areaRingsProblem } from "../placement/area-holes";
 import { pointInOutline, pointSegmentDistanceMm } from "../geometry";
 import { spaceOutlines } from "../spaces/space-geometry";
 import type { ElementId, ModelState, Vec2 } from "../types";
+import { floorHolesOnLevel } from "./floor-holes";
+import { linkedTravel, type LinkedTravelReads } from "./linked-travel";
 import { pointOutlineDistance } from "./path-of-travel";
 import { planObstaclesInBand, type HeightBand, type PlanObstacle } from "./plan-obstacles";
 
@@ -106,6 +108,8 @@ export interface TurningSpaceQuery {
 export interface TurningSpaceLimit {
   /** The element, or null at a room edge with no body on it, such as a room separation line. */
   readonly elementId: string | null;
+  /** True when it is a hole in that floor, not a body. */
+  readonly floorHole?: true;
   /** The room's side, counted from 1 at its outline's first corner, for a room edge. */
   readonly side: number | null;
   /** Space left between the circle and it, mm. */
@@ -130,14 +134,19 @@ export interface TurningSpace {
   readonly limitedBy: readonly TurningSpaceLimit[];
   /** Bodies known only by an outer hull, when that hull is what keeps the two bounds apart. */
   readonly outerOnly: readonly string[];
-  /** Elements on the level whose body couldn't be read. While any is listed, nothing is said to fit. */
+  /** Elements on the level whose body, or a hole in it, couldn't be read. While any is listed, nothing is said to fit. */
   readonly unread: readonly string[];
+  /** Linked bodies in the band where the circle would turn. An opening in one can't be seen, so it isn't said to fit. */
+  readonly linkedNear: readonly string[];
+  /** Linked models that weren't read, or not all of them. While any is listed, nothing is said to fit. */
+  readonly linkedUnread: readonly string[];
 }
 
 const down = (mm: number): number => Math.floor(mm * 10 + 1e-6) / 10;
 const up = (mm: number): number => (Math.ceil(mm * 10 - 1e-6) + 0) / 10;
 
-export function turningSpace(model: ModelState, query: TurningSpaceQuery): TurningSpace {
+/** Give `reads` what the host read of the linked models. A linked model the model names and `reads` leaves out counts as unread. */
+export function turningSpace(model: ModelState, query: TurningSpaceQuery, reads: LinkedTravelReads = {}): TurningSpace {
   const space = model.elements[query.spaceId];
   if (space?.kind !== "space") throw new Error(`"${query.spaceId}" isn't a room in this model.`);
   const levelId = space.levelId;
@@ -145,60 +154,84 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery): Turni
   const tolerance = query.toleranceMm ?? 2;
   if (!(Number.isFinite(query.diameterMm) && query.diameterMm > 0)) throw new Error("The diameter must be above zero.");
   if (!(Number.isFinite(tolerance) && tolerance >= 0.1)) throw new Error("The tolerance must be at least 0.1 mm.");
-  const read = planObstaclesInBand(model, levelId, query.band);
+  const read = planObstaclesInBand(model, levelId, query.band), floor = floorHolesOnLevel(model, levelId, query.band.topMm);
+  const obstacles = [...read.obstacles, ...floor.holes], links = linkedTravel(model, reads);
+  if ("refused" in links) throw new Error(links.refused);
+  const unread = [...new Set([...read.unread, ...floor.unread])].filter((id) => !links.aside.has(id)).sort();
   const about = {
     spaceId: space.id, levelId, requiredMm: query.diameterMm,
-    bandMm: { bottom: query.band.bottomMm, top: query.band.topMm }, toleranceMm: tolerance, unread: read.unread,
+    bandMm: { bottom: query.band.bottomMm, top: query.band.topMm }, toleranceMm: tolerance, unread, linkedUnread: links.unread,
   };
   // An open bounded space retains its last closed outline for display.
   const outlines = space.bounds.kind === "bounded" && space.bounds.open ? [] : spaceOutlines(model.elements, space);
   if (outlines.length === 0 || outlines.some((o) => o.length < 3 || areaRingsProblem(o, []) !== null)) {
-    return { ...about, result: "no_outline", centre: null, diameterMm: { found: 0, atMost: 0 }, limitedBy: [], outerOnly: [] };
+    return { ...about, result: "no_outline", centre: null, diameterMm: { found: 0, atMost: 0 }, limitedBy: [], outerOnly: [], linkedNear: [] };
   }
 
   let found: (ClearCircle & { readonly outline: readonly Vec2[] }) | null = null;
   let atMost = 0;
-  const exact = read.obstacles.filter((o) => o.grade === "exact");
+  const exact = obstacles.filter((o) => o.grade === "exact");
   const outerOnly = new Set<string>();
   for (const outline of outlines) {
     const box = boxOf(outline);
-    const outer = read.obstacles.filter((o) => o.grade === "outer").filter((o) => {
+    const outer = obstacles.filter((o) => o.grade === "outer").filter((o) => {
       const b = boxOf(o.outline);
       return b.x0 <= box.x1 && b.x1 >= box.x0 && b.y0 <= box.y1 && b.y1 >= box.y0;
     });
-    const circle = largestClearCircle(outline, read.obstacles, tolerance / 2);
+    const circle = largestClearCircle(outline, obstacles, tolerance / 2);
     if (circle && circle.radiusMm > 0 && (!found || circle.radiusMm > found.radiusMm)) found = { ...circle, outline };
     // A hull can be larger than its body, so the most there could be is found without the hulls.
     for (const o of outer) outerOnly.add(o.id);
     const most = outer.length > 0 ? largestClearCircle(outline, exact, tolerance / 2) : circle;
     atMost = Math.max(atMost, most?.atMostMm ?? 0);
   }
-  const diameterMm = { found: down(2 * (found?.radiusMm ?? 0)), atMost: outlines.length > 1 ? null : up(2 * atMost) };
+  const half = query.diameterMm / 2;
+  const linkedNear = found ? links.near(levelId, [found.at], Math.min(found.radiusMm, half), query.band) : [];
+  // The circle asked for is clear of linked bodies, but a larger one can still reach one. Report no more than is clear.
+  let linkedLimits: readonly string[] = [];
+  const largest = found;
+  if (largest && largest.radiusMm > half && linkedNear.length === 0) {
+    const reached = (radiusMm: number) => links.near(levelId, [largest.at], radiusMm, query.band);
+    linkedLimits = reached(largest.radiusMm);
+    if (linkedLimits.length > 0) {
+      let clear = half, over = largest.radiusMm;
+      while (over - clear > 0.05) {
+        const radiusMm = (clear + over) / 2, met = reached(radiusMm);
+        if (met.length > 0) { over = radiusMm; linkedLimits = met; } else clear = radiusMm;
+      }
+      found = { ...largest, radiusMm: clear };
+    }
+  }
+  const diameterMm = { found: linkedLimits.length > 0 ? Math.max(query.diameterMm, down(2 * (found?.radiusMm ?? 0))) : down(2 * (found?.radiusMm ?? 0)), atMost: outlines.length > 1 ? null : up(2 * atMost) };
+  const allRead = unread.length === 0 && linkedNear.length === 0 && links.unread.length === 0;
   return {
     ...about,
-    result: diameterMm.atMost !== null && diameterMm.atMost < query.diameterMm ? "too_small" : diameterMm.found >= query.diameterMm && read.unread.length === 0 ? "fits" : "uncertain",
+    linkedNear,
+    result: diameterMm.atMost !== null && diameterMm.atMost < query.diameterMm ? "too_small" : diameterMm.found >= query.diameterMm && allRead ? "fits" : "uncertain",
     centre: found ? { x: Math.round(found.at.x * 1000) / 1000, y: Math.round(found.at.y * 1000) / 1000 } : null,
     diameterMm,
-    limitedBy: found ? limitsOf(found, found.outline, read.obstacles, tolerance) : [],
+    limitedBy: [...linkedLimits.map((elementId): TurningSpaceLimit => ({ elementId, side: null, leftMm: 0 })), ...(found ? limitsOf(found, found.outline, read.obstacles, floor.holes, tolerance) : [])],
     outerOnly: 2 * (atMost - (found?.radiusMm ?? 0)) > tolerance ? [...outerOnly].sort() : [],
   };
 }
 
-function limitsOf(circle: ClearCircle, outline: readonly Vec2[], obstacles: readonly PlanObstacle[], tolerance: number): TurningSpaceLimit[] {
+function limitsOf(circle: ClearCircle, outline: readonly Vec2[], bodies: readonly PlanObstacle[], holes: readonly PlanObstacle[], tolerance: number): TurningSpaceLimit[] {
   const reach = circle.radiusMm + tolerance;
-  const left = new Map<string, number>();
-  for (const o of obstacles) {
-    const d = pointOutlineDistance(circle.at, o.outline);
-    if (d <= reach) left.set(o.id, Math.min(left.get(o.id) ?? Infinity, d - circle.radiusMm));
-  }
-  const limits: TurningSpaceLimit[] = [...left].map(([elementId, d]) => ({ elementId, side: null, leftMm: up(Math.max(0, d)) }));
+  const limits: TurningSpaceLimit[] = [bodies, holes].flatMap((obstacles) => {
+    const left = new Map<string, number>();
+    for (const o of obstacles) {
+      const d = pointOutlineDistance(circle.at, o.outline);
+      if (d <= reach) left.set(o.id, Math.min(left.get(o.id) ?? Infinity, d - circle.radiusMm));
+    }
+    return [...left].map(([elementId, d]): TurningSpaceLimit => ({ elementId, ...(obstacles === holes ? { floorHole: true as const } : {}), side: null, leftMm: up(Math.max(0, d)) }));
+  });
   sidesOf(outline).forEach(([a, b], i) => {
     const d = pointSegmentDistanceMm(circle.at, a, b);
     if (d > reach) return;
     const dx = b.x - a.x, dy = b.y - a.y;
     const t = Math.max(0, Math.min(1, ((circle.at.x - a.x) * dx + (circle.at.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
     const touch = { x: a.x + dx * t, y: a.y + dy * t };
-    if (obstacles.some((o) => pointOutlineDistance(touch, o.outline) <= SAME_FACE_MM)) return;
+    if ([...bodies, ...holes].some((o) => pointOutlineDistance(touch, o.outline) <= SAME_FACE_MM)) return;
     limits.push({ elementId: null, side: i + 1, leftMm: up(Math.max(0, d - circle.radiusMm)) });
   });
   return limits.sort((a, b) => a.leftMm - b.leftMm || (a.elementId ?? "~").localeCompare(b.elementId ?? "~") || (a.side ?? 0) - (b.side ?? 0));

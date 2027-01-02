@@ -434,7 +434,7 @@ import { showcaseIfcExportCoverageSheet } from "./showcase-ifc-export-coverage";
 import { showcaseIdsCheckSheet } from "./showcase-ids-check";
 import { showcaseCadRevisionPairSheet } from "./showcase-cad-revision-pair";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
-import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
+import { LINKED_ROOMS_SHOWCASE_SOURCE, showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
 import { showcaseIfcRooms, showcaseIfcRoomsSheet } from "./showcase-ifc-rooms";
 import { showcaseIfcClassificationSheet } from "./showcase-ifc-classification";
@@ -833,7 +833,8 @@ export const SHOWCASE_STUDIO_IFC = { modelId: "showcase-architecture", label: "S
   globalId: "7YvctVUKr0kugbFTf53O9L", name: "Studio divider", ifcClass: "IFCWALL", kind: "wall",
   box: [studioMin.x, studioMin.y, 0, studioMax.x, studioMax.y, H1],
 }] } as const;
-
+/** The linked models a route or turning check on the Showcase reads. */
+export const SHOWCASE_LINKS = { linked: [SHOWCASE_STUDIO_IFC, LINKED_ROOMS_SHOWCASE_SOURCE] } as const;
 
 // A-102. The perimeter stays level and four planes fall at 2% or more to a level
 // sump round RTU-1, where its curbs and the gas bore meet the roof's underside.
@@ -11350,14 +11351,14 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseIdsCheckSheet());
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcaseStudioBase(m));
-  m = runCmds(m, showcasePathOfTravel(m));
+  m = runCmds(m, showcasePathOfTravel(m, SHOWCASE_LINKS));
   // Sheet A-1115: floor coating for office 219 from its measured rooms, rounded to containers once.
   m = runCmds(m, showcaseCoatingSheet(m));
   // Sheet A-1116: primer and topcoat for the walls of office 219, from its measured faces and an example recipe.
   m = runCmds(m, showcaseWallPaintSheet(m));
   // Sheet A-1131: a tile wainscot on the break room side of office 219, against a height the project states.
   m = runCmds(m, showcaseWallBandsSheet(m));
-  m = runCmds(m, showcaseTurningSpace(m));
+  m = runCmds(m, showcaseTurningSpace(m, SHOWCASE_LINKS));
   // E-203: compare a one-door scenario against the schedule without narrowing the building-wide check.
   const egressGrid = { gridSpacingFt: 2, workplaneHeightIn: 0 };
   const allDoors = evaluateEgressPhotometrics(m, egressGrid);

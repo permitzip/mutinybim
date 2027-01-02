@@ -16,7 +16,7 @@ const hintsSchema = z.strictObject({
   option: z.number().int().min(0).max(1),
   spec: z.strictObject({
     equipmentId: key, drawingBasisIds: z.array(key).min(1).max(16),
-    inletIds: z.array(key).min(1).max(32), clearanceIds: z.array(key).max(64),
+    inletIds: z.array(key).min(1).max(32), clearanceIds: z.array(key).max(64), setAside: z.array(key).max(1000).optional(),
     variants: z.array(z.strictObject({
       name: key, regionId: key, removal: z.strictObject({
         doorId: key, hinge: z.enum(["start", "end"]), swingsTo: z.enum(["left", "right"]),
@@ -65,7 +65,10 @@ function draw(ctx: ViewGraphicsContext, raw: unknown): void {
   const firstId = removal.blockedBy === "not_checked" ? undefined : removal.blockedBy[0];
   const first = firstId ? model.elements[firstId] : undefined;
   const type = first?.kind === "part" ? model.elements[first.typeId] : undefined;
-  const blocker = first?.kind === "part" && type?.kind === "part_type" ? `: ${type.definition.familyName.toLowerCase()} ${first.mark || first.id}` : "";
+  const blocker = first?.kind === "part" && type?.kind === "part_type" ? `: ${type.definition.familyName.toLowerCase()} ${first.mark || first.id}`
+    : firstId ? `: ${first?.kind ?? "element"} ${first && "mark" in first && first.mark || firstId}`
+    : removal.floorHoles[0] ? `: hole in floor ${removal.floorHoles[0]}`
+    : removal.status === "not_checked" && removal.linkedUnread.length ? ": linked models not read" : "";
   const status = removal.status === "not_checked" ? "NOT CHECKED" : removal.status.toUpperCase();
   const summary = `Way out ${status}`;
   text(0, paperTextWidth(summary + blocker, 2.3, true) <= window.max.x - window.min.x - 4 ? summary + blocker : summary);
@@ -79,5 +82,5 @@ function draw(ctx: ViewGraphicsContext, raw: unknown): void {
 
 export const ROOM_FIT_GRAPHICS: ViewGraphicsRow = {
   id: "mechanical.technical_room_fit", label: "Technical room fit and removal", hintsKey: "technicalRoomFit",
-  order: 43, hintsSchema, draw,
+  order: 43, readsEveryDiscipline: true, hintsSchema, draw,
 };

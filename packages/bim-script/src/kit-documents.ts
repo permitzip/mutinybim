@@ -567,7 +567,7 @@ import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextS
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { checkKeynoteConsistency } from "./keynote-consistency";
 import { refuseExtraUnit } from "./length-option";
-import { onBaselineAndWorking, onCompleteWorking, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
+import { linkedReadsOf, onBaselineAndWorking, onCompleteWorking, onWorking, onWorkingWithTouched, reviewDelegationLookupOf, sliceOf, withWorkingEdits } from "./working";
 import { compareOptions, DESIGN_OPTION_SHEET_ID, placeOptionComparisonSpec, type CompareOptionsSpec, type DesignOptionComparison, type PlaceOptionComparisonSpec } from "./kit-design-options";
 import { readDesignOptions } from "@permitzip/bim-pack-thermal";
 import { DESIGN_VALUE_SHEET_ID, designValue, placeDesignValueSpec, type DesignValueLedger, type DesignValueSpec, type PlaceDesignValueSpec } from "./kit-design-value";
@@ -6261,7 +6261,9 @@ export const documents = {
     // A part the script could not read may stand in the aisle: the check says so instead of passing it.
     const partsRead = slice === undefined || sliceHoldsAll(slice, "part");
     return onWorking(ctx, "documents.technicalRoomFit", (model) =>
-      technicalRoomFitSchedule(model, structuredClone({ ...input, variants }) as TechnicalRoomFitSpec, { partsRead }));
+      technicalRoomFitSchedule(model, structuredClone({ ...input, variants }) as TechnicalRoomFitSpec, {
+        partsRead, bodiesRead: slice === undefined || slice.complete === true, ...linkedReadsOf(ctx),
+      }));
   },
 
   /** Pure validated builder/normalizer for graphic or firm `TitleBlockDefinition` rows (accepts typed `Measure` or mm), ready for `documents.sheet` / `documents.setSheet`. */

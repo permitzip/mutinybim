@@ -46,6 +46,7 @@ import { pipeSystemReport, plumbingDiagramGraph } from "@permitzip/bim-pack-plum
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { SHOWCASE_LOAD_PATH_WARNINGS } from "./showcase-precast-weights";
 import { createShowcaseDemoModel, G025_DRAWING_INDEX, showcaseInUnits } from "../src/seed";
+import { SHOWCASE_LINKS } from "../src/seed/showcase";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { showcaseDataHall } from "../src/seed/showcase-data-hall";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
@@ -4161,7 +4162,9 @@ describe("createShowcaseDemoModel", () => {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("TWO PLAN REGIONS");
         expect(plainSvg).toContain("WAY OUT BLOCKED: PUMP SKID P-Q211");
-        const fit = technicalRoomFitSchedule(model, SHOWCASE_TECHNICAL_ROOM_FIT);
+        // The sheet has no linked models to read, so it won't call the wide way clear. A script that reads them does.
+        expect(plainSvg).toContain("WAY OUT NOT CHECKED");
+        const fit = technicalRoomFitSchedule(model, SHOWCASE_TECHNICAL_ROOM_FIT, SHOWCASE_LINKS);
         expect(fit.variants).toMatchObject([
           { regionId: "region-fit-a", footprint: {status:"inside_plan"}, clearances: [{ id:"service",status:"inside_plan" }, {id:"headroom",status:"unmeasurable"}],
             removal: { status: "clear", pathInRegion: true, reachesDoor: true, doorWideEnough: true, blockedBy: [], swingSweeps: { clearances: [], parts: [] } } },

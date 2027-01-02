@@ -2,6 +2,9 @@
 import {
   doorwayObstructions,
   findPathsOfTravel,
+  floorHolesOnLevel,
+  linkedDoubts,
+  linkedTravel,
   measureRouteOfTravel,
   openingThroat,
   phaseStandingOf,
@@ -11,8 +14,10 @@ import {
   unitSystemOf,
   type UnitSystem,
   type Command,
+  type LinkedTravelReads,
   type ModelState,
   type PathOfTravel,
+  type PlanObstacleRead,
   type RouteOfTravel,
   type Vec2,
 } from "@permitzip/bim-kernel";
@@ -23,7 +28,7 @@ import { SWEEP_KIND, encodeSweepPoints } from "@permitzip/bim-pack-architecture"
  * in each room (never in a column or under a table) to the nearest of its three
  * exterior doors, D101, D105 and the front door D107, for a 36 in. body that narrows to 32 in. in a
  * doorway: round the walls, columns, desks, tables, casework and equipment that
- * stand between 50 mm and 2 m above the floor. Each route is checked exactly, and
+ * stand between 50 mm and 2 m above the floor, and round holes in the floor. Each route is checked exactly, and
  * the plan draws it; the note gives its length, the doors it goes through and the
  * narrowest place outside a doorway with what bounds it. The same kernel check
  * runs from a script as `building.pathOfTravel`. A layout check, not a code
@@ -46,6 +51,12 @@ const WIDTH = 915;
 const DOOR_WIDTH = 813;
 
 export const STUDIO_BASE_IDS = ["base-studio-north", "base-studio-south"] as const;
+
+/** What a person on a level walks round: the bodies in the band and the holes in the floor, as `building.pathOfTravel` reads them. */
+export function walkedRound(model: ModelState, levelId: string): PlanObstacleRead {
+  const read = planObstaclesInBand(model, levelId, { bottomMm: 50, topMm: 2000 }), floor = floorHolesOnLevel(model, levelId, 2000);
+  return { ...read, obstacles: [...read.obstacles, ...floor.holes], unread: [...new Set([...read.unread, ...floor.unread])].sort() };
+}
 
 /** A 100 mm wall base round the design studio from door to door, following its walls, storefront sills and columns, on the room's side (right of the path). */
 export function showcaseStudioBase(model: ModelState): Command[] {
@@ -71,7 +82,7 @@ export function showcasePathsOfTravel(model: ModelState, unitSystem: UnitSystem 
   readonly obstructed: readonly { readonly opening: string; readonly by: readonly string[] }[];
 } | null {
   if (!EXITS.every((id) => model.elements[id]) || model.elements["L1"]?.kind !== "level") return null;
-  const read = planObstaclesInBand(model, "L1", { bottomMm: 50, topMm: 2000 });
+  const read = walkedRound(model, "L1");
   const rooms = Object.values(model.elements)
     .filter((e) => e.kind === "space" && e.levelId === "L1" && /^10\d$/.test(e.number ?? ""))
     .sort((a, b) => ((a as { number: string }).number < (b as { number: string }).number ? -1 : 1));
@@ -114,7 +125,7 @@ export const MEASURED_ROUTE: readonly Vec2[] = [
 /** The marked route measured with the same exact check as the search, or null when the main building isn't in the model. */
 export function showcaseMeasuredRoute(model: ModelState): RouteOfTravel | null {
   if (!["d-104", "d-106", "d-107"].every((id) => model.elements[id]) || model.elements["L1"]?.kind !== "level") return null;
-  const read = planObstaclesInBand(model, "L1", { bottomMm: 50, topMm: 2000 });
+  const read = walkedRound(model, "L1");
   return measureRouteOfTravel({
     obstacles: read.obstacles, route: MEASURED_ROUTE, widthMm: WIDTH,
     throats: read.openings.map((o) => openingThroat(o, WIDTH / 2, DOOR_WIDTH)),
@@ -162,7 +173,17 @@ export function temporaryCrossing(model: ModelState): string {
   return `D101 wall alone, fixed points 1 m each side. Before the cut, ${results[0]}. With a temporary door, ${results[1]}.`;
 }
 
-export function showcasePathOfTravel(model: ModelState): Command[] {
+/** What linked models leave open about the routes drawn. Empty when they were all read and none stands on a route. */
+function linkedLine(model: ModelState, routes: readonly (readonly Vec2[])[], reads: LinkedTravelReads): string {
+  const links = linkedTravel(model, reads);
+  if ("refused" in links) throw new Error(`showcase: A-1099 ${links.refused}`);
+  const near = [...new Set(routes.flatMap((route) => links.near("L1", route, WIDTH / 2, { bottomMm: 50, topMm: 2000 })))];
+  const doubts = linkedDoubts(near, links.unread);
+  return doubts.length ? `LINKED MODELS LEAVE THESE ROUTES NOT CHECKED: ${doubts.join("; ")}.`
+    : reads.linked?.length ? `Linked models checked: ${reads.linked.map((l) => l.label || l.modelId).join(", ")}. None stands on a route.` : "No linked models.";
+}
+
+export function showcasePathOfTravel(model: ModelState, reads: LinkedTravelReads = {}): Command[] {
   // The note is a fixed study snapshot. Label SI inputs and results together so it
   // stays accurate when the model is later switched to another display system.
   const study = showcasePathsOfTravel(model, "metric");
@@ -229,8 +250,9 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
       type: "create_text_note", itemId: "note-a1099-path-of-travel", ownerId: PATH_OF_TRAVEL_SHEET, at: { x: 240, y: 34 }, width: 108, textSize: 2.05,
       paragraphs: [
         { runs: [{ text: "PATH OF TRAVEL: LEVEL 1 ROOMS TO D101, D105 AND D107", bold: true }] },
-        { runs: [{ text: `Study inputs: ${WIDTH} mm route, ${DOOR_WIDTH} mm in doorways. Obstacles checked from 50 mm to 2 m above the floor. Widths sampled outside doorways.${targetShift}` }] },
+        { runs: [{ text: `Study inputs: ${WIDTH} mm route, ${DOOR_WIDTH} mm in doorways. Obstacles checked from 50 mm to 2 m above the floor, and holes in it. Widths sampled outside doorways.${targetShift}` }] },
         ...(study.unread.length ? [{ runs: [{ text: `Incomplete check. Review ${study.unread.slice(0, 3).join(", ")}${study.unread.length > 3 ? " and " + (study.unread.length - 3) + " more" : ""} before relying on these routes.`, bold: true }] }] : []),
+        { runs: [{ text: linkedLine(model, [...study.routes.flatMap((r) => r.status === "reached" ? [r.route] : []), MEASURED_ROUTE], reads) }] },
         ...lines.map((text) => ({ runs: [{ text }] })),
         ...study.obstructed.map((d) => ({ runs: [{ text: `In doorway ${study.exits[d.opening] ?? d.opening}: ${d.by.map((id) => nameOf(model, id)).join(", ")}.`, bold: true }] })),
         ...(STUDIO_BASE_IDS.every((id) => model.elements[id]) ? [{ runs: [{ text: "Wall bases WB-1 and WB-2 run round the design studio. Each blocks the strip it stands on, not the floor inside it." }] }] : []),

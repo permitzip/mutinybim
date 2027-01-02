@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import {
-  asRevision, buildSheetSceneFor, DEFAULT_SETTINGS, executeCommand, sceneToSvg, sheetProof, technicalRoomFitSchedule,
+  asRevision, buildSheetSceneFor, DEFAULT_SETTINGS, executeCommand, sceneToSvg, sheetDependsOn, sheetProof, technicalRoomFitSchedule,
   withUpgradePolicy, type Command, type ModelState,
 } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
@@ -19,6 +19,23 @@ function apply(model: ModelState, command: Command): ModelState {
   return { ...result.model, revision: asRevision(model.revision + 1) };
 }
 const render = (model: ModelState) => sceneToSvg(buildSheetSceneFor(model, sheet, options)).replace(/\u00a0/g, " ");
+
+it("redraws Q-211 when another trade's pipe crosses the way out, though the plan leaves that pipe out", () => {
+  const empty: ModelState = { modelId: "room-fit-pipe", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const model = showcaseTechnicalRoomPlate().reduce(apply, apply(empty, { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 3000 }));
+  expect(render(model)).toContain("WAY OUT CLEAR");
+  // Right across both ways out, 1 m above the floor.
+  const wall = model.elements[TECHNICAL_ROOM_IDS.wall];
+  if (wall?.kind !== "wall") throw Error("no wall");
+  const y = wall.start.y - 850;
+  const piped = apply(model, {
+    type: "route_run", idPrefix: "cw", levelId: "L2", domain: "pipe", size: { shape: "pipe", nominalMm: 50, material: "copper" }, elevationMm: 1000,
+    system: { id: "sys-cw", kind: "domestic_cold_water", name: "CW" }, points: [{ x: wall.start.x + 300, y }, { x: wall.end.x - 300, y }],
+  } as Command);
+  const pipe = Object.values(piped.elements).find((el) => el.kind === "run_segment");
+  expect(sheetDependsOn(model, sheet)(pipe?.id ?? "", pipe)).toBe(true);
+  expect(render(piped)).not.toContain("WAY OUT CLEAR");
+});
 
 it("redraws Q-211 from the live door and skid after an edit and reload", () => {
   const empty: ModelState = { modelId: "room-fit", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };

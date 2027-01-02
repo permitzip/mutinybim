@@ -109,6 +109,22 @@ describe("turning space", () => {
     expect(look(model, { diameterMm: 1000 }).result).toBe("too_small");
   });
 
+  it("reports no larger circle than is clear of a linked body, when the one asked for is clear", () => {
+    // The room's own walls allow 3000 mm. The linked wall stands 1200 mm from the middle of that circle.
+    const model = room(RECT), alone = look(model, { diameterMm: 1000 }), gap = 1200, x = (alone.centre?.x ?? 0) + gap;
+    const linked = [{ modelId: "link-a", linkId: "link-a", label: "Architect", elements: [{ globalId: "wall", name: "Wall", ifcClass: "IfcWall", kind: "wall" as const, box: [x, 0, 0, x + 100, 3000, 2800] as const }] }];
+    const ask = (diameterMm: number) => turningSpace(model, { spaceId: "room", diameterMm, band: BAND }, { linked });
+    const r = ask(1000);
+    expect(alone.diameterMm.found / 2).toBeGreaterThan(gap);
+    expect(r).toMatchObject({ result: "fits", linkedNear: [], centre: alone.centre });
+    expect(r.diameterMm.found).toBeLessThanOrEqual(2 * gap);
+    expect(r.diameterMm.found).toBeGreaterThan(2 * gap - 1);
+    expect(r.limitedBy[0]).toEqual({ elementId: "linked:link-a:wall", side: null, leftMm: 0 });
+    expect(r.diameterMm.atMost).toBe(alone.diameterMm.atMost);
+    // A circle that would itself reach the linked wall is still not known.
+    expect(ask(2900)).toMatchObject({ result: "uncertain", linkedNear: ["linked:link-a:wall"] });
+  });
+
   it("says a room with no clear floor is too small", () => {
     expect(look(room(RECT, [box("island", 2000, 1500, 5000)]))).toMatchObject({ result: "too_small", centre: null, diameterMm: { found: 0 } });
   });

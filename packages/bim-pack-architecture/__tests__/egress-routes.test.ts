@@ -219,7 +219,8 @@ describe("egressRoutes", () => {
         const report = read(m, { linked, setAside: linked[0]?.elements.length ? ["linked:link-a:wall"] : [] });
         expect(report).toMatchObject({ linkedUnread: ["Architect"], linkedNearIds: [], routes: [{ status: "unknown", lengthMm: null }] });
       }
-      expect(read(m, { linked: [source([], { verifiedEmpty: true })] }).routes[0]?.status).toBe("continuous");
+      expect(read(m, { linked: [source([], { verifiedEmpty: true })] }).routes[0]?.status).toBe("unknown");
+      expect(read(m, { linked: [source([], { verifiedEmpty: true })], linkedInventoryComplete: true }).routes[0]?.status).toBe("continuous");
     });
 
     it("doesn't dismiss two occurrences with a single id, including a native id collision", () => {
@@ -237,7 +238,8 @@ describe("egressRoutes", () => {
       if (level?.kind !== "level") throw new Error("Missing ground level");
       const named: ModelState = { ...m, elements: { ...m.elements, G: { ...level, linkedStoreys: { "link-a": "Ground" } } } };
       expect(read(named)).toMatchObject({ linkedUnread: ["link-a"], routes: [{ status: "unknown" }] });
-      expect(read(named, { linked: [source([], { verifiedEmpty: true })] }).routes[0]?.status).toBe("continuous");
+      expect(read(named, { linked: [source([], { verifiedEmpty: true })] }).routes[0]?.status).toBe("unknown");
+      expect(read(named, { linked: [source([], { verifiedEmpty: true })], linkedInventoryComplete: true }).routes[0]?.status).toBe("continuous");
       const sheet = egressRouteSheetSpec(named, { options: { routes: "Office: 201 > D1 > ST-1 > D9", ...WIDTHS } });
       if ("refused" in sheet) throw new Error(sheet.refused);
       expect(sheet.sections?.[0]?.rows[0]?.slice(0, 2)).toEqual(["Office", "Not known"]);

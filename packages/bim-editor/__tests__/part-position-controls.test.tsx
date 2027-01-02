@@ -142,7 +142,7 @@ it('discards the private scrub when the live view changes while keeping full tra
 })
 
 it('clamps a travel scrub to the proved clear side and saves that value only after Set', () => {
-  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'contact-bracket', clearValue: 0.4, contactValue: 0.5, obstacleId: 'bollard' })
   const onCommand = jest.fn()
   const onPreview = jest.fn()
@@ -160,8 +160,21 @@ it('clamps a travel scrub to the proved clear side and saves that value only aft
     commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.4 } }] })
 })
 
+it('says which linked models a travel check left out, clear or stopped', () => {
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
+  mockedTravelContact.mockReturnValue({ kind: 'contact-bracket', clearValue: 0.4, contactValue: 0.5, obstacleId: 'bollard', linkedNotRead: ['Architect'] })
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={() => null} onCommand={jest.fn()}
+    onShowTravel={() => null} getTravelModel={() => model} />)
+  fireEvent.click(button('Show travel'))
+  change('0.8')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Stopped before contact · bollard · Linked models not checked: Architect')
+  // Short of the stop, from the same proof.
+  change('0.3')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear of this model over the requested travel · Linked models not checked: Architect')
+})
+
 it('keeps checked travel preview-only on a branch where rebase can reuse a revision', () => {
-  const model = { modelId: 'project~option', revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { modelId: 'project~option', revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'clear' })
   const onCommand = jest.fn()
   const onPreview = jest.fn()
@@ -176,7 +189,7 @@ it('keeps checked travel preview-only on a branch where rebase can reuse a revis
 })
 
 it('rechecks at Set and requires a second Set after the current model moves an obstacle', () => {
-  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
   const bollard = { ...part, id: 'bollard' as PartInstance['id'], position: { x: 250, y: 0 } }
   const updated: ModelState = { ...model, revision: 8 as ModelState['revision'], elements: { ...model.elements, bollard } }
   let live = model
@@ -199,8 +212,75 @@ it('rechecks at Set and requires a second Set after the current model moves an o
     commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.2 } }] })
 })
 
+it('asks for another look at Set when a linked model nobody checked was added after a clear preview', () => {
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
+  let live = model
+  // By id, then name.
+  const show = (links: Readonly<Record<string, string>>, revision: number) => {
+    const linkedNotRead = [...new Set(Object.values(links))]
+    const refs = Object.fromEntries(Object.entries(links).map(([id, name]) => [id, { id, kind: 'reference_model', name, format: 'ifc' }]))
+    live = { ...model, revision: revision as ModelState['revision'], elements: { ...model.elements, ...refs } } as unknown as ModelState
+    mockedTravelContact.mockReturnValue(linkedNotRead.length ? { kind: 'clear-in-this-model', linkedNotRead } : { kind: 'clear' })
+  }
+  const onCommand = jest.fn()
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={() => null} onCommand={onCommand}
+    onShowTravel={() => null} getTravelModel={() => live} />)
+  fireEvent.click(button('Show travel'))
+  show({}, 7)
+  change('0.8')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear over the requested travel')
+  // Each time the same target, and after the first the same kind of answer, but past a link that wasn't there before.
+  const added: [Record<string, string>, string][] = [
+    [{ a: 'Architect' }, 'Architect'],
+    [{ a: 'Architect', s: 'Structure' }, 'Architect, Structure'],
+    // A second link of the same name, then another in its place. The names read the same.
+    [{ a: 'Architect', s: 'Structure', a2: 'Architect' }, 'Architect, Structure'],
+    [{ a: 'Architect', s: 'Structure', a3: 'Architect' }, 'Architect, Structure'],
+  ]
+  added.forEach(([links, names], i) => {
+    show(links, 8 + i)
+    fireEvent.click(button('Set'))
+    expect(onCommand).not.toHaveBeenCalled()
+    expect(screen.getByTestId('part-contact-status')).toHaveTextContent(`Look again before setting it · Clear of this model over the requested travel · Linked models not checked: ${names}`)
+  })
+  // A link that has gone makes the answer no weaker, whether or not another has its name.
+  show({ a3: 'Architect' }, 12)
+  fireEvent.click(button('Set'))
+  const set = (revision: number) => ({ type: 'batch_edits', label: 'Set position', expectedHeadRevision: revision,
+    commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.8 } }] })
+  expect(onCommand).toHaveBeenCalledWith(set(12))
+  // Nor do the same links at a later revision.
+  onCommand.mockClear()
+  show({ a: 'Architect', a2: 'Architect' }, 13)
+  change('0.8')
+  show({ a: 'Architect', a2: 'Architect' }, 14)
+  fireEvent.click(button('Set'))
+  expect(onCommand).toHaveBeenCalledWith(set(14))
+  // One of two with the same name goes.
+  onCommand.mockClear()
+  change('0.8')
+  show({ a2: 'Architect' }, 15)
+  fireEvent.click(button('Set'))
+  expect(onCommand).toHaveBeenCalledWith(set(15))
+})
+
+it('checks a shorter move when the whole travel cannot be checked', () => {
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
+  mockedTravelContact.mockImplementation((_model, _part, _sweep, target) => target > 0.5 ? { kind: 'not-checked', reason: 'a body near the end was not read' } : { kind: 'clear' })
+  const onPreview = jest.fn()
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={onPreview} onCommand={jest.fn()}
+    onShowTravel={() => null} getTravelModel={() => model} />)
+  fireEvent.click(button('Show travel'))
+  change('0.3')
+  expect(onPreview).toHaveBeenLastCalledWith({ values: { fold_q: 0.3 } })
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear over the requested travel')
+  change('0.8')
+  expect(onPreview).toHaveBeenLastCalledWith(null)
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Not checked')
+})
+
 it('does not preview or save unsupported travel', () => {
-  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'not-checked', reason: 'hinge geometry unsupported' })
   const onCommand = jest.fn()
   const onPreview = jest.fn()

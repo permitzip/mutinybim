@@ -116,7 +116,7 @@ import { markScriptRefusal } from "./refusal";
 import { presentationRenderSchema, renderExportIssue } from "./render-job";
 import { checkBcfRead, checkBcfReferences } from "./bcf-reads";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
-import { ScriptBuildError, bindWorking, onCompleteWorking, reportKeys } from "./working";
+import { ScriptBuildError, bindWorking, linkedReadsIn, onCompleteWorking, reportKeys } from "./working";
 
 export { ScriptBuildError };
 
@@ -692,7 +692,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const type = part?.kind === "part" && working.elements[part.typeId];
       const sweep = type && type.kind === "part_type" && type.definition.positions?.find(p => p.id === positionId)?.sweep;
       if (!sweep || part?.kind !== "part") return { kind: "not-checked", reason: "The placed part or travel position is unavailable." };
-      return partTravelContact(working, part, sweep, target);
+      return partTravelContact(working, part, sweep, target, linkedReadsIn(input.slice));
     },
     id(prefix) {
       readsOnly("ctx.id");

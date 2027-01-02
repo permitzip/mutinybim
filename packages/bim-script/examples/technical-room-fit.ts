@@ -3,8 +3,8 @@ import { building, defineScript, documents, equipment, parts, units } from "@per
 
 export default defineScript({
   kind: "layout",
-  // Every part is read, so a part standing in the way out is found, never assumed absent.
-  reads: { levels: true, kinds: ["part"] },
+  // The whole model is read, so anything standing in the way out is found, never assumed absent.
+  reads: { all: true },
   parameters: {},
   run(ctx) {
     const level = building.level(ctx, {name:"Technical room sample",elevation:units.mm(0)});
@@ -36,7 +36,7 @@ export default defineScript({
         {name:"Tight option",regionId:tight,removal:{...leaf,path:[pt(1500,1000),pt(1500,3000)]}},
       ]});
     ctx.report("Technical room fit, plan evidence only",review);
-    ctx.report("Way out per option",review.variants.map((v) => ({option:v.name,status:v.removal?.status,blockedBy:v.removal?.blockedBy})));
+    ctx.report("Way out per option",review.variants.map((v) => ({option:v.name,status:v.removal?.status,blockedBy:v.removal?.blockedBy,reasons:v.removal?.reasons})));
     ctx.note({publicNote:"Created one synthetic cabinet, a pump skid, a back wall with one door and two plan alternatives. This is not a fit approval."});
     ctx.label("Compare one fixed cabinet and its way out across two actual plan regions");
   },
