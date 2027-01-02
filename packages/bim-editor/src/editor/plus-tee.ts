@@ -1,4 +1,4 @@
-import { ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TAP_FACES_FEATURE, ROUTING_TAP_OFFSET_FEATURE, isPitchedOrLevel, partLabelOf, resolveConnectors, worldConnector, type BimElement, type RunFitting, type RunPoint, type RunSegment, type RunSize } from '@permitzip/bim-kernel'
+import { ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TAP_FACES_FEATURE, ROUTING_TAP_OFFSET_FEATURE, isPitchedOrLevel, partLabelOf, resolveConnectors, unlessFormulaFails, worldConnector, type BimElement, type RunFitting, type RunPoint, type RunSegment, type RunSize } from '@permitzip/bim-kernel'
 
 type Elements = Readonly<Record<string, BimElement>>
 
@@ -181,7 +181,8 @@ export function plusSpots(elements: Elements, el: BimElement, kernel: PlusSpotKe
     const out: PlusSpot[] = []
     for (const c of resolveConnectors(type.definition, el.values)) {
       if ((c.domain !== 'pipe' && c.domain !== 'duct') || el.links?.[c.id]) continue
-      const w = worldConnector(el, c)
+      const w = unlessFormulaFails(() => worldConnector(el, c))
+      if (!w) continue
       const dirWord = isVerticalDirection(w.direction) ? (w.direction.z < 0 ? ' (drops down)' : ' (rises up)') : ''
       out.push({
         kind: 'connector',

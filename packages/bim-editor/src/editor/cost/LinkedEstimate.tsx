@@ -26,7 +26,7 @@ function useCurrentEstimate({ store, scope, branch, opening }: Props) {
   const unavailable = !!linked?.unavailable
 
   return useMemo(() => {
-    const state = { waiting, unavailable, model, book }
+    const state = { scope, waiting, unavailable, model, book }
     if (!book || !model) return { ...state, result: null }
     try {
       const priced = pricePrivateBook(model, book)
@@ -34,7 +34,7 @@ function useCurrentEstimate({ store, scope, branch, opening }: Props) {
     } catch {
       return { ...state, result: 'Could not price this book. Check the phase, amounts and units.' }
     }
-  }, [waiting, unavailable, model, book])
+  }, [scope, waiting, unavailable, model, book])
 }
 
 const Context = createContext<ReturnType<typeof useCurrentEstimate> | null>(null)

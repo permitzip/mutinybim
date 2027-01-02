@@ -3803,6 +3803,142 @@ export default defineScript({
     expect(svg).toContain("12.10-1");
   }, 120_000);
 
+  it("wind-vertical-distribution runs struct.wind_vertical (with parapet & §27.1.5 minimum check) and places a live block", async () => {
+    const result = await run("wind-vertical-distribution");
+    expect(result.report).toEqual([
+      {
+        label: "Wind vertical distribution (ASCE 7-22 Ch. 27 MWFRS)",
+        value: {
+          mean_roof_height_ft: 48,
+          qh_psf: 33.8,
+          parapet_force_kip: 14.09,
+          story_forces_kip: [25.47, 27.31, 29.09, 29.33],
+          story_shears_kip: [111.2, 85.73, 58.42, 29.33],
+          overturning_moments_kip_ft: [2109.83, 1081.09, 380.08, 28.18],
+          calculated_base_shear_kip: 111.2,
+          minimum_wall_shear_kip: 58.88,
+          governs_minimum: false,
+          base_shear_kip: 111.2,
+          base_overturning_moment_kip_ft: 3444.26,
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Low-wind minimum check (§27.1.5)",
+        value: {
+          calculated_base_shear_kip: 14.48,
+          minimum_wall_shear_kip: 17.28,
+          governs_minimum: true,
+          base_shear_kip: 17.28,
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-793");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.wind_vertical",
+      options: { v_mph: 130, exposure: "B", width_ft: 80, parapet_height_ft: 4 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("111.2");
+    expect(svg).toContain("3,444.26");
+    expect(svg).toContain("27.3-4");
+  }, 120_000);
+
+  it("asce7-load-combinations works ASCE 7-22 LRFD & ASD basic, seismic and overstrength envelopes, and places the live block", async () => {
+    const result = await run("asce7-load-combinations");
+    expect(result.report).toEqual([
+      {
+        label: "ASCE 7-22 load combinations (LRFD & ASD)",
+        value: {
+          unit: "kip",
+          lrfd_max: "161 kip (LRFD-6-Eh+)",
+          lrfd_min: "-43 kip (LRFD-7-Eh-)",
+          lrfd_reversal: true,
+          lrfd_overstrength: [263, -145],
+          asd_max: "113.2 kip (ASD-9-Eh+)",
+          asd_min: "-31.6 kip (ASD-10-Eh-)",
+          asd_reversal: true,
+          asd_overstrength: [183, -103],
+          reference_cases: 4,
+          warnings: [],
+        },
+      },
+      {
+        label: "Without S_DS",
+        value: { refused: expect.stringContaining("Supply sds with its source") },
+      },
+      {
+        label: "Without Omega_0",
+        value: {
+          ev_included: true,
+          warnings: [expect.stringMatching(/^Not checked: omega0 was not given/)],
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-793");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.load_combinations",
+      options: { unit: "kip", method: "both", D: 50, Eh: 60, sds: 1, rho: 1.3, omega0: 3 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("161");
+    expect(svg).toContain("LRFD-6-EH+");
+    expect(svg).toContain("ASD-10-EH-");
+  }, 120_000);
+
+  it("retaining-wall-cantilever checks stability & ACI 318-19 design and places a live block", async () => {
+    const result = await run("retaining-wall-cantilever");
+    expect(result.report).toEqual([
+      {
+        label: "Cantilever retaining wall RW-1 (ACI 318-19 / ASCE 7-22)",
+        value: {
+          base_width_ft: 8,
+          ka: 0.3333,
+          fs_overturning: 4.323,
+          fs_sliding: 1.654,
+          eccentricity_ft: 0.206,
+          q_max_psf: 1227,
+          bearing_distribution: "trapezoidal",
+          stem_mu_kip_ft: 10.67,
+          stem_phi_mn_kip_ft: 35.55,
+          // Independently integrated in retaining-wall-cantilever.test.ts.
+          heel_mu_kip_ft: 8.04,
+          toe_mu_kip_ft: 4.79,
+          passes: true,
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Cracked-base eccentricity edge case RW-4",
+        value: {
+          fs_overturning: 2.089,
+          fs_sliding: 1.549,
+          bearing_distribution: "triangular_cracked",
+          // Heel surcharge adds 500 lb/ft at 4.5 ft. Triangular pressure = 2 V² / (3 M_net).
+          q_max_psf: 3491.1,
+          passes: false,
+          warnings: expect.arrayContaining([expect.stringContaining("outside the middle third")]),
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-795");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.retaining_wall_cantilever",
+      options: { mark: "RW-1", stem_height_ft: 10, toe_length_ft: 2.5, heel_length_ft: 4.5 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("4.32");
+    expect(svg).toContain("1.65");
+    expect(svg).toContain("1,227");
+    expect(svg).toContain("PASS");
+  }, 120_000);
+
   it("lateral-wind-diaphragm-shearwall runs wind MWFRS, diaphragm shear and shear wall calcs and places live blocks", async () => {
     const result = await run("lateral-wind-diaphragm-shearwall");
     expect(result.report).toEqual([
@@ -5712,6 +5848,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
 
   it("sheet-layout-edits: a viewport moved down the sheet (top-left frame), a static table's rows edited, a sheet note, and the custom title block reported", async () => {
     const r = await run("sheet-layout-edits");
+    expect(r.report?.find((x) => x.label === "Staged sheet changes")?.value).toMatchObject({
+      number: "G-062", reasons: expect.arrayContaining(["New sheet added", "Sheet note added"]),
+    });
     expect(r.label).toBe("Lay out a sheet, move its plan, edit its table and note the frame");
     const sheet = ofKind(r.model, "sheet").find((s) => field<string>(s, "number") === "G-062");
     expect(sheet).toBeDefined();

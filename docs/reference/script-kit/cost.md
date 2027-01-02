@@ -32,6 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.caseworkRuns`](#costcaseworkruns): Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order.
 - [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
 - [`cost.catalogMatch`](#costcatalogmatch): Match the materials in the model's walls, slabs and roofs, and any other component ids you give (such as a paint recipe's products), to records of product catalogs you supply.
+- [`cost.purchasePacks`](#costpurchasepacks): How many whole boxes of counted parts to buy.
 - [`cost.layerPackages`](#costlayerpackages): Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab.
 - [`cost.finishAssembly`](#costfinishassembly): Works out a finish recipe with several materials on the walls, floors and ceilings you name: board, sheathing, membrane, cladding, tile, mortar, bead, sealant.
 - [`cost.runInsulation`](#costruninsulation): How much insulation the duct and pipe runs carry, read from each run's own wrap or liner.
@@ -1626,6 +1627,54 @@ export default defineScript({
       },
     });
     ctx.label("Match a wall to a product list");
+  },
+});
+```
+
+</details>
+
+## cost.purchasePacks
+
+How many whole boxes of counted parts to buy. Give products with typeId, perPack and source. Optional spares and onHand are pieces. Uses the new work in schedule.billOfMaterials, adds spares, deducts stock and rounds up once per part type. Each row gives placed, shortfall, packs, ordered pieces, overage beyond spares and selectionState. Check generic products, allowances and instance options before buying. unordered lists bill type ids without a pack size. unused lists supplied ids absent from the bill. No prices or orders. Requires reads: { all: true }. For a live sheet use documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", at, { subjectId: typeId, options: { perPack: 4, source: "Example carton" } }).
+
+```ts
+purchasePacks(ctx: ScriptContext, spec: PurchasePacksSpec): PurchasePackTakeoff
+```
+
+Topics: whole boxes, whole packs, pack size, hardware order, carton count, stock on hand, spares, part shortfall, packs to buy, fasteners, joist hangers, E-153
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A synthetic count exercise. The clip and pack size are examples only. */
+import { building, cost, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "Q-401", maxLength: 20 } },
+  run(ctx, params) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const typeId = ctx.id("clip");
+    const clip = parts.part("Fixing clip", { category: "generic", type: "Example clip" });
+    clip.box({ length: units.mm(40), width: units.mm(20), height: units.mm(4) });
+    clip.param("manufacturer", { label: "Manufacturer", value: "Example Hardware" });
+    clip.param("model_number", { label: "Model", value: "C-01" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: clip.build() }] });
+    for (let i = 0; i < 9; i++) {
+      equipment.place(ctx, { level, type: typeId, at: { x: units.mm(i * 100), y: units.mm(0) }, mark: "C-" + (i + 1) });
+    }
+
+    // Nine clips plus two spares less one in stock leaves ten to buy. Three boxes of four leave two extra.
+    const options = { perPack: 4, source: "Example carton C-01", spares: 2, onHand: 1 };
+    const order = cost.purchasePacks(ctx, { products: [{ typeId, ...options }] });
+    ctx.report("Clips", order.rows);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CLIP QUANTITIES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: typeId, title: "CLIPS FOR NEW WORK", options,
+    });
+    ctx.label("Whole packs for new work");
   },
 });
 ```

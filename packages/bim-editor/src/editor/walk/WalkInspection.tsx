@@ -64,7 +64,7 @@ function drawLength(ctx: CanvasRenderingContext2D, start: Pixel | null, end: Pix
 }
 
 /** The first press fixes the start in model space. The walker can move before picking the end. */
-export function WalkInspection({ viewer, units, album }: { viewer: Viewer; units: UnitSystem; album?: WalkPhotos | undefined }) {
+export function WalkInspection({ viewer, units, album, deck }: { deck?: React.ReactNode; viewer: Viewer; units: UnitSystem; album?: WalkPhotos | undefined }) {
   const hidden = useWalkControlsHidden()
   const [picked, setSpan] = useState<Span | null>(null)
   // A replacement model can have the same view id but a different coordinate frame.
@@ -168,7 +168,8 @@ export function WalkInspection({ viewer, units, album }: { viewer: Viewer; units
       {!hidden && album?.views.length && viewer.walkPhotoMarker ? <WalkPhotoMarkers album={album} viewer={viewer} /> : null}
       {span && <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 size-full" />}
       {(!hidden || span) && (
-        <div role="group" aria-label="Walk inspection" className="pointer-events-auto mb-1 flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1 self-center rounded-lg border bg-background/95 p-1 text-foreground shadow-md">
+        <div role="group" aria-label="Walk inspection" className="has-[[data-deck-open]]:contents [&:has([data-deck-open])>:not(aside)]:hidden pointer-events-auto mb-1 flex max-w-full shrink-0 flex-wrap items-center justify-center gap-1 self-center rounded-lg border bg-background/95 p-1 text-foreground shadow-md">
+          {deck}
           <Button type="button" size="sm" variant="ghost" className="pointer-coarse:h-10" disabled={saving}
             title="Download a PNG of this view" onClick={(e) => { e.currentTarget.blur(); void photo() }}>
             <Camera />{saving ? 'Saving…' : 'Photo'} <kbd className="text-xs opacity-70 pointer-coarse:hidden">{WALK_PHOTO_KEY.label}</kbd>

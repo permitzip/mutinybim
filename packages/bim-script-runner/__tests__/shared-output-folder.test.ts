@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, SLICE_FORMAT, type ScriptAddOn } from "@permitzip/bim-script";
 import { buildScriptRunner } from "../src/build";
+import { LocalScriptRunner } from "../src/local";
 import { LOOKUP_MEMORY_MB, SCRIPT_RUNNER_CAPS, childEnv, childNodeArgs } from "../src/protocol";
 
 /** Called before a build asks its new program for the catalog or a cache. */
@@ -62,6 +63,59 @@ afterEach(() => {
 
 const buildWith = (carried: OptIn) => buildScriptRunner(dir, ROOT, { optInAddOns: [carried.module] });
 const digest = (file: string) => createHash("sha256").update(readFileSync(join(dir, file))).digest("hex");
+
+/** Stops a build that asks a separate copy of the kit for the catalog. */
+const stopAtCatalog = async (args: readonly string[]) => {
+  if (args.includes("--catalog")) throw new Error("asked a separate kit");
+};
+
+it("takes the catalog from the loaded kit, with the same programs as a standalone build", async () => {
+  const options = { repoRoot: ROOT, outDir: dir, optInAddOns: [] };
+  const { child } = await buildScriptRunner(dir, ROOT, { optInAddOns: [] });
+  const standalone = readFileSync(child + ".bundle");
+  mockBeforeAsk = stopAtCatalog;
+  const local = new LocalScriptRunner(options);
+  try {
+    expect(await local.availability()).toEqual({ ok: true });
+    expect(readFileSync(child + ".bundle").equals(standalone)).toBe(true);
+  } finally {
+    local.dispose();
+  }
+}, 120_000);
+
+it("asks a separate kit whenever the loaded one may not be the one being bundled", async () => {
+  mockBeforeAsk = stopAtCatalog;
+  const options = { repoRoot: ROOT, outDir: dir, optInAddOns: [] };
+  const separate = async (over: Partial<ConstructorParameters<typeof LocalScriptRunner>[0]> = {}) => {
+    const runner = new LocalScriptRunner({ ...options, ...over });
+    try {
+      expect(await runner.availability()).toMatchObject({ ok: false, reason: expect.stringContaining("asked a separate kit") });
+    } finally {
+      runner.dispose();
+    }
+  };
+  await expect(buildScriptRunner(dir, ROOT, { optInAddOns: [] })).rejects.toThrow("asked a separate kit");
+  await separate({ tsconfig: join(ROOT, "tsconfig.json") });
+  await separate({ optInAddOns: [ONE.module] });
+  const elsewhere = join(dir, "checkout");
+  symlinkSync(ROOT, elsewhere, "junction");
+  await separate({ repoRoot: elsewhere });
+  const before = process.env.TSX_TSCONFIG_PATH;
+  process.env.TSX_TSCONFIG_PATH = join(ROOT, "tsconfig.json");
+  try {
+    await separate();
+  } finally {
+    if (before === undefined) delete process.env.TSX_TSCONFIG_PATH;
+    else process.env.TSX_TSCONFIG_PATH = before;
+  }
+  // A file changed since the process started, as after an edit or a pull.
+  const started = jest.spyOn(performance, "timeOrigin", "get").mockReturnValue(0);
+  try {
+    await separate();
+  } finally {
+    started.mockRestore();
+  }
+}, 120_000);
 
 function start(lookup: boolean, request: object) {
   const args = childNodeArgs({ ...SCRIPT_RUNNER_CAPS, ...(lookup ? { memoryMb: LOOKUP_MEMORY_MB } : {}) }, join(dir, "script-child.cjs"));

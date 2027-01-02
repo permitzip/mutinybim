@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { DEFAULT_GROUP_ID, GROUP_VISIBILITIES, elementValues, groupIdOf, isOrganized, organizationOf, typicalCapStatus, type GroupVisibility, type ModelState } from '@permitzip/bim-kernel'
+import { DEFAULT_GROUP_ID, GROUP_VISIBILITIES, elementValues, groupIdOf, isOrganized, organizationOf, typicalCapStatus, unitSystemOf, type GroupVisibility, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription } from '../../ui/alert'
 import {
   AlertDialog,
@@ -260,7 +260,7 @@ export function ManageGroupsDialog({ model, canEdit, blockedReason, submit, onCl
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {typicalGroup && <TypicalDialog group={typicalGroup} elementCount={counts.get(typicalGroup.id) ?? 0} capStatus={typicalCapStatus(model)} canEdit={canEdit} blockedReason={blockedReason} submit={submit} onClose={() => setTypicalFor(null)} />}
+      {typicalGroup && <TypicalDialog group={typicalGroup} elementCount={counts.get(typicalGroup.id) ?? 0} capStatus={typicalCapStatus(model)} units={unitSystemOf(model)} canEdit={canEdit} blockedReason={blockedReason} submit={submit} onClose={() => setTypicalFor(null)} />}
     </Dialog>
   )
 }

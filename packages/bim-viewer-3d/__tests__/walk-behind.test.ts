@@ -375,3 +375,20 @@ it("lets everything go when the walk ends", () => {
   expect(body().children).toHaveLength(0);
   expect(press("Digit2")).toBe(true);
 });
+
+it("turns their body to where they go without swinging past it", () => {
+  const { body, run } = start();
+  press("Digit2");
+  press("KeyW");
+  run(1);
+  release("KeyW");
+  press("KeyD");
+  let most = 0;
+  run(1.5, () => {
+    body().updateWorldMatrix(true, true);
+    const { x, z } = new THREE.Vector3(0, 0, -1).transformDirection(body().getObjectByName("Chest")?.parent?.parent?.matrixWorld ?? new THREE.Matrix4());
+    most = Math.max(most, THREE.MathUtils.radToDeg(Math.atan2(x, -z)));
+  });
+  expect(most).toBeGreaterThan(85);
+  expect(most).toBeLessThan(93);
+});

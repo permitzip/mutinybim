@@ -34,7 +34,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.loft`](#partbuilderloft): A solid through two or more sections, each a profile on its own plane: square-to-round transitions, hoods, cones, wye legs.
 - [`PartBuilder.skin`](#partbuilderskin): A smooth closed or open surface that follows several of the part's bodies at once and bends between them: a character, clothes, a hose, a cable carrier, a boot over a joint.
 - [`PartBuilder.skinFile`](#partbuilderskinfile): Dresses a part whose joints you make yourself in a surface from parts.skinFiles (for a figure that has movements of its own, PartBuilder.skinFigure does it all): bodies says which of the part's bodies each of the file's bones goes with, by the bone's name.
-- [`PartBuilder.skinFigure`](#partbuilderskinfigure): A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", crouch, air, climb, sit, use }.
+- [`PartBuilder.skinFigure`](#partbuilderskinfigure): A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", run: "Jog", sprint, crouch, air, climb, sit, use }.
 - [`PartBuilder.pattern`](#partbuilderpattern): Repeat earlier bodies (by id, or "last") in a line or around an axis: coil fins, louvre blades, bolt circles, breaker rows.
 - [`PartBuilder.mirror`](#partbuildermirror): A mirrored copy of earlier bodies across the plane square to an axis (at along it; default the centre).
 - [`PartBuilder.importBody`](#partbuilderimportbody): A body from a vendor's glTF or OBJ library file, pinned by its content hash (read sanitized and size-capped by the host); at places its origin, turn turns it about z.
@@ -100,7 +100,7 @@ Topics: folding door, rigid body, joint, closure, slider, mechanism
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -139,7 +139,7 @@ Topics: named datum, frame, mate, workcell, slider
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -168,7 +168,7 @@ Topics: named position, folding door, travel, sweep, parked pose
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -210,7 +210,7 @@ Topics: waterJet, running water, interactive parts, interaction, game, play, wal
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -250,7 +250,7 @@ Topics: ladder, lean, climb, carry, stand up, roof access, walk, interactive par
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -280,7 +280,7 @@ Topics: load, pallet, crate, forks, forklift, carry, lift, pick up, set down, st
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -310,7 +310,7 @@ Topics: drive, stationary controls, fixed base, gantry crane, cab controls, driv
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -424,7 +424,7 @@ Topics: interactive parts, not interactive, locked, walk
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -456,7 +456,7 @@ export default defineScript({
 
 ## PartBuilder.avatar
 
-Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot. Save the type in the model (save_part_types; nothing needs placing) and it is listed under Avatar during a walk, beside the built-in site worker, robot and dragon. The part faces +x and stands on its base at its origin, 12 m across at most. motions says how it moves: when is still (always, under the others), walk, crouch, air (a jump or a flight), climb, sit (driving something with a seat) or use (over them all while the wearer reaches for a door, a switch or another part, so name only the arm), and poses name values of the instance parameters that turn its joints, so call mechanism first. Several poses are gone through smoothly and round again, once every seconds by the clock or every stride of ground covered (of height gained, for climb). look names an angle that follows the wearer's gaze, up positive, and turn one that follows it to the left, so the head turns first and the body after it. A walk's plants hold points of a body where they land (a heel, the ball of a foot) by altering the angles in with, so feet don't slide. layers add small movements over everything else: a breath without rest, a blink with rest: [2, 6] seconds between. holds name the hand on each side: its palm, the back of the hand and the angles of its arm, so the hands go to the grips of what the wearer drives. hands says what the hands in front of its wearer are like: the hand's colour, the sleeve's, and finish: gloves, or "skin" for a bare hand with nails and creases (and a bare arm where no sleeve is named). A turn about y by a positive angle swings a hanging limb back, so a forward hip is the formula -hip. Without motions it glides. eyeHeight is where the wearer sees from (1650 mm; 2 m at most is used). Plain colours such as material: "#ffd21f" need no material in the model. Other people's screens draw it from the model's own part type, and the default person where they lack it. See avatars.
+Makes the part an avatar: anything a person can wear while walking through the model with others, such as a worker, a robot, an animal, a dragon or a mascot. Save the type in the model (save_part_types; nothing needs placing) and it is listed under Avatar during a walk, beside the built-in site worker, robot and dragon. The part faces +x and stands on its base at its origin, 12 m across at most. motions says how it moves: when is still (always, under the others), walk, run, sprint, crouch, air (a jump or a flight), climb, sit (driving something with a seat) or use (over them all while the wearer reaches for a door, a switch or another part, so name only the arm), and poses name values of the instance parameters that turn its joints, so call mechanism first. Several poses are gone through smoothly and round again, once every seconds by the clock or every stride of ground covered (of height gained, for climb). look names an angle that follows the wearer's gaze, up positive, and turn one that follows it to the left, so the head turns first and the body after it. People walk at 1.6 m/s and sprint at 5.8, and in a game walk at 3.2 and sprint at 9.6, so one walk played faster looks hurried. Give a run and a sprint too, each of the three with both its stride and its seconds: the two nearest the wearer's speed are blended in step, strides grow as well as quicken, and both feet leave the ground in a run. lean (0 to 1) then tips it into a start, back into a stop and into a turn. A walk's plants hold points of a body where they land (a heel, the ball of a foot) by altering the angles in with, so feet don't slide. layers add small movements over everything else: a breath without rest, a blink with rest: [2, 6] seconds between. holds name the hand on each side: its palm, the back of the hand and the angles of its arm, so the hands go to the grips of what the wearer drives. hands says what the hands in front of its wearer are like: the hand's colour, the sleeve's, and finish: gloves, or "skin" for a bare hand with nails and creases (and a bare arm where no sleeve is named). A turn about y by a positive angle swings a hanging limb back, so a forward hip is the formula -hip. Without motions it glides. eyeHeight is where the wearer sees from (1650 mm; 2 m at most is used). Plain colours such as material: "#ffd21f" need no material in the model. Other people's screens draw it from the model's own part type, and the default person where they lack it. See avatars.
 
 ```ts
 avatar(spec?: PartAvatarSpec): PartBuilder
@@ -467,7 +467,7 @@ Topics: avatar, character, person, costume, wear, walk together, multiplayer, ga
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -507,7 +507,7 @@ Topics: behavior, add-on, extension, walk, interactive parts, game, play
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -547,7 +547,7 @@ Topics: plan symbol, annotative, wall symbol, hidden receptacle, overhead mask, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -578,7 +578,7 @@ Search phrases: draw a logo on a part, give a part a texture, paint a face on an
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -611,7 +611,7 @@ Topics: parameter, size, formula, type parameter
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -640,7 +640,7 @@ Topics: box, casing, cabinet, rooftop unit, panel, body
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -669,7 +669,7 @@ Topics: cylinder, tank, water heater, fan, round body, base
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -698,7 +698,7 @@ Topics: transition, reducer, taper, offset transition, rectangular transition, d
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -727,7 +727,7 @@ Topics: connector, connector role, role, source, load, passthrough, openAsDesign
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -759,7 +759,7 @@ Topics: build, finish part
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -787,7 +787,7 @@ Topics: check, warnings, connector warnings, revolved end cap
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -816,7 +816,7 @@ Topics: headroom, part limits, part size limit, close to a limit, sketch limit, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -846,7 +846,7 @@ Topics: extrude, profile, hole, curb, casing, body
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -874,7 +874,7 @@ Topics: cut, opening, hole, recess, subtract, boolean
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -903,7 +903,7 @@ Topics: revolve, turn, lathe, round body, dome, nozzle
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -931,7 +931,7 @@ Topics: sweep, elbow, bend, offset, fitting, path
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -959,7 +959,7 @@ Topics: loft, square to round, transition, taper, wye, cone, offset loft, slopin
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -987,7 +987,7 @@ Topics: skin, skinning, smooth surface, organic, character, avatar, npc, person,
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1052,15 +1052,15 @@ export default defineScript({
 
 ## PartBuilder.skinFigure
 
-A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", crouch, air, climb, sit, use }. The body and feet keep the file's own steps; the walk goes by the ground covered, as the file has it unless stride says. head names the bone that then follows where its wearer looks. A part holds so many joints, so the turns that carry the most of it are kept (up to 70 joints) and small ones, often fingers, go with the bone they hang from, as the file stands them (bring it in with stand=Idle, so they rest as a hand does). bones names some to keep whatever they do, for things of your own to hang from. Each angle is a parameter named for its bone (upper_arm_l_by_y), so interactions, positions and layers can use it. It takes the part's one mechanism and its avatar.
+A whole character from a file that has its own movements (parts.skinFiles, file.moves): makes the bodies, joints and angles its bones need, dresses them in its surface and materials, and says which movement it does when: motions: { still: "Idle", walk: "Walk", run: "Jog", sprint, crouch, air, climb, sit, use }. With a run or a sprint, the one nearest its wearer's speed plays, blended into the next, and lean: 1 tips it into starts, stops and turns; without one the walk is played faster and faster. The body and feet keep the file's own steps; the walk goes by the ground covered, as the file has it unless stride says. head names the bone that then follows where its wearer looks. A part holds so many joints, so the turns that carry the most of it are kept (up to 70 joints) and small ones, often fingers, go with the bone they hang from, as the file stands them (bring it in with stand=Idle, so they rest as a hand does). bones names some to keep whatever they do, for things of your own to hang from. Each angle is a parameter named for its bone (upper_arm_l_by_y), so interactions, positions and layers can use it. It takes the part's one mechanism and its avatar.
 
 ```ts
-skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; hands?: { hand: string; sleeve?: string; finish?: "skin" | "glove" }; holds?: PartAvatarSpec["holds"]; layers?: PartAvatarSpec["layers"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
+skinFigure(file: SkinFileRead, spec?: { motions?: Partial<Record<"still" | "walk" | "run" | "sprint" | "crouch" | "air" | "climb" | "sit" | "use", string>>; stride?: Length; head?: string; bones?: readonly string[]; eyeHeight?: Length; lean?: number; hands?: { hand: string; sleeve?: string; finish?: "skin" | "glove" }; holds?: PartAvatarSpec["holds"]; layers?: PartAvatarSpec["layers"]; materials?: Record<string, string>; bothSides?: boolean; show?: readonly DetailLevel[]; id?: string }): PartBuilder
 ```
 
 Topics: glb, gltf, rigged, animation, movement, walk, idle, character, avatar, npc, person, import, blender
 
-Search phrases: use a character's own animation, walk cycle from a glb, animated character, import an animation, make a realistic person walk, mocap walk
+Search phrases: use a character's own animation, walk cycle from a glb, animated character, import an animation, make a realistic person walk, mocap walk, make a character run, running looks wrong
 
 <details><summary>Example script</summary>
 
@@ -1135,7 +1135,7 @@ Topics: pattern, repeat, array, louvre, fins, bolt circle
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1165,7 +1165,7 @@ Topics: mirror, symmetric, copy, opposite side
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1195,7 +1195,7 @@ Topics: import, gltf, obj, vendor model, manufacturer model, 3d file
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1224,7 +1224,7 @@ Topics: symbol, plan symbol, custom symbol, paper scale, annotative, minPaperMm,
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1254,7 +1254,7 @@ Topics: symbol, symbolRef, electrical symbol, plan symbol, receptacle, switch, d
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1283,7 +1283,7 @@ Topics: clearance, service access, working space, keep clear, airflow, support, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1316,7 +1316,7 @@ Topics: connector, connector role, role, source, load, passthrough, openAsDesign
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -1347,7 +1347,7 @@ Topics: instance parameter, per copy, panel name, property, add instance value, 
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -2443,7 +2443,7 @@ Topics: instance parameter, preserveInstanceParams, update part type, redefine p
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -2471,7 +2471,7 @@ Topics: draft
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+import { defineScript, units, parts } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},

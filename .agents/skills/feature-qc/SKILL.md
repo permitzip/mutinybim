@@ -17,6 +17,11 @@ Follow the [MutinyBIM runbook](references/mutiny-bim.md) for commands and
 visual checks. Run this workflow before opening a feature PR or handing
 off for review.
 
+For a [cross-discipline case](../../../docs/COLLABORATION.md#take-one-step),
+run the agreed control through both affected callers. Name any caller
+you could not run. Separate the tested PR head, verification on Main and
+any actual release. Keep shared progress in the relevant GitHub issue.
+
 ## Choose evidence before testing
 
 Use the [scope checklist](references/evidence.md) first. Trace the changed

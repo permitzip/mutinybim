@@ -384,6 +384,244 @@ export default defineScript({
 });
 ```
 
+## ACI 318-19 reinforced concrete structural shear wall design (Ch. 11 & §18.10)
+
+Runs ACI 318-19 reinforced concrete structural shear wall checks (`struct.rc_shear_wall`) via `structural.rcShearWallCheck` covering aspect ratio αc, minimum distributed web steel and two-curtain rules, in-plane shear with 10/8·Acv·√f'c caps, exact strain-compatibility P-M axial-flexural strength (compression and uplift tension), Special Boundary Element triggers (§18.10.6.2/§18.10.6.3), and §22.9 base sliding shear friction, then places the live calculation block on sheet S-797 via `structural.rcShearWallBlock`.
+
+Run it: `npm run example -- rc-shear-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rc-shear-wall.ts`](../../packages/bim-script/examples/rc-shear-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 11 & §18.10 Reinforced Concrete Structural Shear Wall Design
+ * (`struct.rc_shear_wall`) via `structural.rcShearWallCheck` and
+ * `structural.rcShearWallBlock`, placing the live calculation block on sheet S-797.
+ *
+ * Exercises:
+ * - Passing special RC shear wall (hw/lw = 2.33, αc = 2.0, flexure-controlled, SBE not required)
+ * - High-demand special RC shear wall triggering Special Boundary Elements (§18.10.6.2 & §18.10.6.3)
+ * - Net axial tension reduces the concrete shear contribution. All three examples use supplied amplified Ve.
+ * - Tension-axial / uplift overturning wall (Pu < 0, neutral axis shift, φf = 0.90)
+ *
+ * Run it: `npm run example -- rc-shear-wall`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const CONCRETE_SRC = "Synthetic project structural notes, normalweight concrete";
+const STEEL_SRC = "Synthetic ASTM A706 Grade 60 reinforcing steel";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-797", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ACI 318-19 RC shear wall design on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Chapter 11 and §18.10 reinforced concrete structural shear wall checks via structural.rcShearWallCheck and place the live struct.rc_shear_wall calculation block on sheet S-797.",
+    });
+
+    const specialPassingSpec = {
+      mark: "SW-1",
+      category: "special" as const,
+      vu_amplified: true,
+      lw_in: 180,
+      h_in: 12,
+      hw_in: 420,
+      h_story_in: 144,
+      fc_psi: { value: 5000, source: CONCRETE_SRC },
+      fy_psi: { value: 60000, source: STEEL_SRC },
+      lambda: 1,
+      curtains: 2 as const,
+      transverse_bars: { bar_size: "#4" as const, spacing_in: 10 },
+      longitudinal_bars: { bar_size: "#4" as const, spacing_in: 10 },
+      boundary_bars: { count: 6, bar_size: "#7" as const },
+      lbe_in: 24,
+      cover_in: 2,
+      pu_kip: 450,
+      vu_kip: 260,
+      mu_kip_ft: 3200,
+      delta_u_over_hw: 0.006,
+      flexure_controlled_shear: true,
+      shear_cap_mode: "single_wall" as const,
+      friction_mu: 1.0,
+      check_sliding: true,
+    };
+
+    const specialPassing = structural.rcShearWallCheck(ctx, specialPassingSpec);
+
+    const sbeTriggered = structural.rcShearWallCheck(ctx, {
+      mark: "SW-2",
+      category: "special",
+      vu_amplified: true,
+      lw_in: 144,
+      h_in: 12,
+      hw_in: 432,
+      fc_psi: { value: 4000, source: CONCRETE_SRC },
+      fy_psi: { value: 60000, source: STEEL_SRC },
+      lambda: 1,
+      curtains: 2,
+      rho_t: 0.0025,
+      s_t_in: 12,
+      rho_l: 0.0025,
+      s_l_in: 12,
+      as_boundary_in2: 6.0,
+      lbe_in: 16,
+      cover_in: 2,
+      pu_kip: 1200,
+      vu_kip: 350,
+      mu_kip_ft: 4200,
+      delta_u_over_hw: 0.012,
+      flexure_controlled_shear: false,
+      shear_cap_mode: "single_wall",
+      friction_mu: 1.0,
+      check_sliding: true,
+    });
+
+    const upliftWall = structural.rcShearWallCheck(ctx, {
+      mark: "SW-4",
+      category: "special",
+      vu_amplified: true,
+      lw_in: 160,
+      h_in: 12,
+      hw_in: 280,
+      fc_psi: { value: 5000, source: CONCRETE_SRC },
+      fy_psi: { value: 60000, source: STEEL_SRC },
+      lambda: 1,
+      curtains: 2,
+      rho_t: 0.0035,
+      s_t_in: 10,
+      rho_l: 0.0035,
+      s_l_in: 10,
+      as_boundary_in2: 4.8,
+      lbe_in: 20,
+      cover_in: 2,
+      pu_kip: -180,
+      vu_kip: 220,
+      mu_kip_ft: 1600,
+      flexure_controlled_shear: true,
+      shear_cap_mode: "single_wall",
+      friction_mu: 1.0,
+      check_sliding: true,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.rc_shear_wall")?.references.count ?? 0;
+
+    ctx.report("RC shear wall checks (ACI 318-19)", {
+      reference_cases: refCount,
+      sw1_passing: {
+        status: specialPassing.status,
+        phiVnKip: Math.round(specialPassing.detail.phiVnKip * 100) / 100,
+        phiMnKipFt: Math.round(specialPassing.detail.phiMnKipFt * 100) / 100,
+        cIn: Math.round(specialPassing.detail.cIn * 100) / 100,
+        sbeStatus: specialPassing.detail.sbeStatus,
+        phiVnSlidingKip: Math.round(specialPassing.detail.phiVnSlidingKip * 100) / 100,
+      },
+      sw2_sbe_triggered: {
+        status: sbeTriggered.status,
+        failedChecks: sbeTriggered.detail.failedChecks,
+        cIn: Math.round(sbeTriggered.detail.cIn * 100) / 100,
+        cLimitIn: sbeTriggered.detail.cLimitIn !== null ? Math.round(sbeTriggered.detail.cLimitIn * 100) / 100 : null,
+        sbeStatus: sbeTriggered.detail.sbeStatus,
+        lbeReqIn: sbeTriggered.detail.lbeReqIn !== null ? Math.round(sbeTriggered.detail.lbeReqIn * 100) / 100 : null,
+      },
+      sw4_uplift: {
+        status: upliftWall.status,
+        alphaC: upliftWall.detail.alphaC,
+        cIn: Math.round(upliftWall.detail.cIn * 100) / 100,
+        phiFlexure: upliftWall.detail.phiFlexure,
+        phiMnKipFt: Math.round(upliftWall.detail.phiMnKipFt * 100) / 100,
+      },
+    });
+
+    const block = structural.rcShearWallBlock(specialPassingSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "RC SHEAR WALL DESIGN (ACI 318-19)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "RC SHEAR WALL SW-1 (ACI 318-19 Ch. 11 & 18.10)",
+      options: block.options,
+    });
+  },
+});
+```
+
+## AISC 360-22 eccentric fillet weld group analysis (ICR & elastic) on a sheet
+
+Evaluates a synthetic C-shaped eccentrically loaded fillet weld group using the AISC Manual 16th Ed. Part 8 Instantaneous Center of Rotation (ICR) solver with Eq. J2-5 directional strength increase alongside the Elastic Vector Method baseline and base metal shear/size checks via `structural.eccentricWeldGroupCheck`, then places a live `struct.eccentric_weld_group` calculation block on sheet S-799.
+
+Run it: `npm run example -- eccentric-weld-group`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/eccentric-weld-group.ts`](../../packages/bim-script/examples/eccentric-weld-group.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * AISC Steel Construction Manual (16th Ed.) Part 8 / AISC 360-22 §J2.4
+ * eccentrically loaded fillet weld group analysis (`struct.eccentric_weld_group`)
+ * via `structural.eccentricWeldGroupCheck` and `structural.eccentricWeldGroupBlock`,
+ * placing a live calculation block on sheet S-799.
+ *
+ * Synthetic benchmark inputs only — compare against an independent engineering check.
+ *
+ * Run it: `npm run example -- eccentric-weld-group`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "S-799", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("AISC 360-22 eccentric fillet weld group calculation on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC Manual 16th Ed. Part 8 / AISC 360-22 J2.4 Instantaneous Center of Rotation (ICR) and Elastic Vector fillet weld group checks on synthetic bracket geometries and place the live calculation block on sheet S-799.",
+    });
+
+    const bracketSpec = {
+      mark: "BRK-W1",
+      shape: "c_shape" as const,
+      l_in: 12,
+      kl_in: 6,
+      weld_size_sixteenths: 5,
+      electrode: "E70XX" as const,
+      base_metal: {
+        t_min_in: 0.5,
+        fu_ksi: 65,
+        fy_ksi: 50,
+        double_sided: false,
+      },
+      pu_kips: 75,
+      load_angle_deg: 0,
+      eccentricity_x_in: 10,
+      eccentricity_y_in: 0,
+      design_method: "LRFD" as const,
+    };
+
+    const res = structural.eccentricWeldGroupCheck(ctx, bracketSpec);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.eccentric_weld_group")?.references.count ?? 0;
+
+    ctx.report("Eccentric weld group (AISC 360-22 J2.4 / Part 8)", {
+      mark: bracketSpec.mark,
+      status: res.status,
+      c_icr: Math.round(res.detail.cIcr * 10000) / 10000,
+      phi_rn_icr_kips: Math.round(res.detail.phiRnIcrKips * 100) / 100,
+      phi_rn_elastic_kips: Math.round(res.detail.phiRnElasticKips * 100) / 100,
+      icr_to_elastic_ratio: Math.round(res.detail.icrToElasticRatio * 1000) / 1000,
+      d_req_sixteenths: res.detail.dReqSixteenths,
+      utilization: Math.round(res.detail.utilization * 1000) / 1000,
+      reference_cases: referenceCount,
+    });
+
+    const block = structural.eccentricWeldGroupBlock(bracketSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ECCENTRIC FILLET WELD GROUP (AISC 360-22)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: "ECCENTRIC WELD GROUP BRK-W1 (AISC 360-22 J2.4)",
+      options: block.options,
+    });
+  },
+});
+```
+
 ## Arc-flash incident energy and boundary (IEEE 1584-2018 / NFPA 70E-2024)
 
 Runs IEEE Std 1584-2018 arc-flash calculations (electrical.arcFlashIeee1584) for a 480 V LV MCC (VCB) and a 4.16 kV MV switchgear bus (HCB), checking both 100% nominal I_arc and reduced I_arc_min (VarCf), enclosure size correction factor (CF), arc-flash boundary at 1.2 cal/cm², and NFPA 70E-2024 incident-energy-based minimum arc ratings, and places live calculation blocks on sheet E-702 via electrical.arcFlashIeee1584Block.
@@ -8613,7 +8851,7 @@ export default defineScript({
       weld: { type: "fillet_both_sides", size: inch(5 / 16) },
       beamEndGap: inch(0.5),
       drawingUnits: "feet_inches",
-      paper: "ANSI-B",
+      paper: "ARCH-D",
     });
 
     // 3. What was made, what was checked and what wasn't.
@@ -8623,6 +8861,202 @@ export default defineScript({
     ctx.report("Warnings", report.warnings);
     ctx.report("Not covered", report.notCovered);
     ctx.label("B1: shear plate files, NOT FOR FABRICATION");
+  },
+});
+```
+
+## One-story steel frame: shop and erection drawings, machine files, 3D model and lists, not for fabrication
+
+Models 15 members in two bays: W10X33 columns, W18X35 girders to their flanges, W12X26 beams to their webs and fillers to the girders. Lists the 18 joints and what each needs with structural.checkSteelFrameFabrication, assigns a single-plate design to each by its position, copes one filler and puts a base plate under each column. Then writes a check print in one ZIP with structural.exportSteelFrameFabrication: piece, assembly, erection, field connection and anchor rod drawings, NC1 and DXF files, a 3D model, lists, registers and a job manifest. Run again on the saved steel, it gives out an issue that the model keeps, and structural.steelFrameIssues lists the earlier ones. The connection sizes and hardware are made up for the example and were not designed.
+
+Run it: `npm run example -- steel-frame-fabrication`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-frame-fabrication.ts`](../../packages/bim-script/examples/steel-frame-fabrication.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop and erection files for a one-story steel frame. NOT FOR FABRICATION.
+ *
+ * The members and grid lines come from the model. The connection designs, which one goes where, and the shop's preferences are stated
+ * here. The first check lists every joint and what it needs. The sizes and the hardware are made up to show the files. Nobody
+ * designed them, and no strength is checked.
+ *
+ * It works in two runs. The first models the steel and writes a check print with provisional marks. Once that steel is saved,
+ * the second finds it and gives out issue A, which the model then keeps. After a change, run it with another revision.
+ *
+ * Run it: `npm run example -- steel-frame-fabrication`.
+ */
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site", "struct.fabrication_issue"] },
+  parameters: {
+    revision: { type: "text", label: "Revision to give out", default: "A", maxLength: 3 },
+    date: { type: "text", label: "Date of this issue", default: "2026-12-30", maxLength: 10 },
+    note: { type: "text", label: "What it is for", default: "First issue", maxLength: 60 },
+  },
+  run(ctx, asked) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const at = (x: number, y: number) => ({ x: ft(1900 + 16 * x), y: ft(800 + 20 * y) });
+
+    // 1. The grid the drawings are set out from. A second run finds the steel by its marks.
+    const markOf = (values: unknown) => String((values as { readonly mark?: unknown } | undefined)?.mark ?? "");
+    const saved = new Map([...ctx.model.ofKind("beam"), ...ctx.model.ofKind("column")].map((e) => [markOf(e.values), String(e.id)])), again = saved.has("FX-C00");
+    if (!again) [0, 1, 2].forEach((x) => building.grid(ctx, { level, label: `F${x + 1}`, from: at(x, -0.3), to: at(x, 1.3) }));
+    if (!again) ["FA", "FB"].forEach((label, y) => building.grid(ctx, { level, label, from: at(-0.3, y), to: at(2.3, y) }));
+
+    // 2. The steel: two bays of 16 ft by 20 ft. A filler names the girders that carry it.
+    const columns = [0, 1, 2].flatMap((x) => [0, 1].map((y) => saved.get(`FX-C${x}${y}`) ?? building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(13), mark: `FX-C${x}${y}` })));
+    const beam = (mark: string, section: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>, values: Record<string, string> = {}) =>
+      saved.get(`FX-${mark}`) ?? building.beam(ctx, { level, from, to, section, grade: "A992", baseOffset: ft(12), mark: `FX-${mark}`, values });
+    const girders = [0, 1, 2].map((x) => beam(`G${x}`, "W18X35", at(x, 0), at(x, 1)));
+    const beams = [0, 1].flatMap((x) => [0, 1].map((y) => beam(`B${x}${y}`, "W12X26", at(x, y), at(x + 1, y))));
+    const fillers = [0, 1].map((x) => beam(`F${x}`, "W12X26", at(x, 0.5), at(x + 1, 0.5), { "struct.start_support": girders[x] ?? "", "struct.end_support": girders[x + 1] ?? "" }));
+
+    // 3. One design for each position. At a web the plate reaches past the flanges, so the beam needs no cope.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-1", revision: "A" } as const;
+    // The room a bolt needs to go in and be tightened: a made-up tool and made-up hardware sizes, no real ones. Your shop or the
+    // tool's data sheet gives yours. Leave `access` out and every joint reads NOT CHECKED.
+    const access = {
+      headSide: "plate", headAcross: inch(1.5), headHeight: inch(0.5), nutAcross: inch(1.5), nutHeight: inch(0.75), washerAcross: inch(1.5), washerThickness: inch(0.125), insertClearance: inch(0.125), turned: "nut", steelInPlace: "whole_job",
+      tool: { source: { basis: "synthetic_example", document: "SYNTHETIC-TOOL-1", revision: "A" }, steps: [{ diameter: inch(2), length: inch(4) }, { diameter: inch(3), length: inch(6) }], radialClearance: inch(0.125), axialClearance: inch(0.5) },
+    } as const;
+    // Hardware the design states. Whatever it leaves out is printed as not stated and listed as an exception.
+    const fastening = { holeType: "standard", nutsPerBolt: 1, nutGrade: "A563 DH", washersPerBolt: 1, washerGrade: "F436", washerPlace: "under the nut", installation: "snug tight, test specification", access } as const;
+    const common = {
+      kind: "single_plate", cope: "none", design, fastening,
+      plateThickness: inch(7 / 16), plateGrade: "A36", boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325", boltLength: inch(2),
+      boltPitch: inch(3), boltVerticalEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5),
+    } as const;
+    const specifications: SteelFrameJob["specifications"] = {
+      column_flange: { ...common, support: "column_flange", plateWidth: inch(5), plateHeight: inch(12), boltRows: 4, boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(2.75), firstBoltBelowBeamTop: inch(4.25) },
+      column_web: { ...common, support: "column_web", plateWidth: inch(9), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(7), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      girder_web: { ...common, support: "girder_web", plateWidth: inch(8), plateHeight: inch(9), boltRows: 3, boltLineFromSupport: inch(6), plateTopBelowBeamTop: inch(1.625), firstBoltBelowBeamTop: inch(3.125) },
+      // With its top corner cut away, a beam comes up to the girder's web on a shorter plate.
+      coped: {
+        ...common, support: "girder_web", cope: "top", copeLength: inch(3), copeDepth: inch(1.5), copeRadius: inch(0.5), plateWidth: inch(4.5), plateHeight: inch(8.5), boltRows: 3,
+        boltVerticalEdge: inch(1.25), boltLineFromSupport: inch(3), plateTopBelowBeamTop: inch(1.875), firstBoltBelowBeamTop: inch(3.125),
+      },
+      base: {
+        kind: "base_plate", design, modelFoot: "plate_underside", plateThickness: inch(0.75), plateLength: inch(15), plateWidth: inch(15), plateGrade: "A36", holeDiameter: inch(21 / 16),
+        rodDiameter: inch(0.75), rodGrade: "F1554 Gr 36", rodSpacingAlongDepth: inch(11), rodSpacingAcross: inch(11), rodProjection: inch(3), rodEmbedment: inch(12), groutThickness: inch(1.5),
+        washerSize: inch(2), washerThickness: inch(0.25), washerHole: inch(13 / 16), weldType: "fillet_all_around", weldSize: inch(0.25),
+        rodHardware: { nutsPerRod: 2, nutsUnderPlate: 1, nutGrade: "A563 A heavy hex", setting: "leveling nuts, test specification" },
+      },
+    };
+    const job = {
+      members: [...columns, ...girders, ...beams, ...fillers], specifications, columnBases: "in_this_job", bases: columns.map((column) => ({ column, specification: "base" })),
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
+      titleBlock: { project: "Steel frame example" },
+    } as const;
+
+    // 4. Every joint, found from the model. The rule that picks a design is this script's own: one for each position,
+    //    and the second filler coped.
+    const found = structural.checkSteelFrameFabrication(ctx, job);
+    ctx.report("Joints found", found.joints.map((j) => ({ joint: j.id, support: j.support, position: j.position, needs: j.reasons.join(". ") })));
+    const joints = found.joints.flatMap((j) => (j.position ? [{ beam: j.beam, end: j.end, specification: j.beam === fillers[1] ? "coped" : j.position }] : []));
+
+    // 5. The files, only if everything is ready. With `keepAs` the model keeps each issue: marks stay with their steel, a sheet
+    //    that did not change keeps its revision, and `changes` says what is different from the last one.
+    const issue = { revision: asked.revision, date: asked.date, note: asked.note };
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, joints, ...(again ? { issue, keepAs: "Frame example" } : {}), output: "complete_job" });
+    if (again) ctx.report("Issues kept before this one", structural.steelFrameIssues(ctx, "Frame example").map((i) => `${i.revision}, ${i.date}: ${i.note}`));
+    ctx.report("Changes", report.changes?.members.filter((m) => m.change !== "unchanged") ?? "None to compare");
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Assemblies", report.assemblies);
+    ctx.report("Totals", report.totals);
+    ctx.report("Drawings", report.drawings.map((d) => `${d.number} rev ${d.revision}: ${d.title}`));
+    ctx.report("Room for the bolts", report.joints.map((j) => ({ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED", why: j.boltAccess?.answers.filter((a) => a.result !== "PASS").map((a) => a.why).join(". ") })));
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Checks", report.checks.map((c) => c.check));
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel frame files, NOT FOR FABRICATION");
+  },
+});
+```
+
+## One steel piece of every family: channel, angles, tubes and a made-up wide flange, shop files, not for fabrication
+
+Models nine beams by their own outlines: a C and an MC channel, an equal and an unequal angle, rectangular, square and round tubes, a wide flange no catalog has and a tube with sharp corners. Writes one ZIP with structural.exportSteelFrameFabrication: a drawing for each, NC1 files for the eight whose corners are known, a 3D model, lists and registers. The export reads each shape from its outline. The sizes are typed in for the example.
+
+Run it: `npm run example -- mixed-profile-fabrication`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/mixed-profile-fabrication.ts`](../../packages/bim-script/examples/mixed-profile-fabrication.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental shop files for one piece of every steel family. NOT FOR FABRICATION.
+ *
+ * A channel, a miscellaneous channel, an equal and an unequal angle, a rectangular, a square and a round tube, and a wide flange no
+ * catalog has. Each is a beam with its own outline and a label. The export reads the shape from the outline: its kind, its sizes, its
+ * curves and how it lies. It knows no table of these sections. The sizes below are typed in for the example, so check them against
+ * your own steel tables before you use any.
+ *
+ * The last tube is drawn with sharp corners, as `building.hollowRectangle` draws one. Its real corners are not known, so it gets a
+ * drawing, a line in the lists and a solid in the 3D model, but no machine file, and `exceptions` says so.
+ *
+ * None of these beams is joined to anything here: `plainEnds` says their connections are not in this job.
+ *
+ * Run it: `npm run example -- mixed-profile-fabrication`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+type Point = readonly [number, number];
+/** A curve of radius r around a center, from one angle to another, in steps no eye or shop would see. */
+const arc = (x: number, y: number, r: number, from: number, to: number): Point[] => Array.from({ length: 13 }, (_, i) => { const a = ((from + ((to - from) * i) / 12) * Math.PI) / 180; return [x + r * Math.cos(a), y + r * Math.sin(a)]; });
+/** d deep, b wide, web tw, flange tf, fillet r. Its back stands on the member's line. */
+const channel = (d: number, b: number, tw: number, tf: number, r: number): Point[] => [[0, -d], [b, -d], [b, tf - d], ...arc(tw + r, tf - d + r, r, 270, 180), ...arc(tw + r, -tf - r, r, 180, 90), [b, -tf], [b, 0], [0, 0]];
+/** Long leg down, short leg on top, t thick, fillet r. The heel is on the member's line. */
+const angle = (long: number, short: number, t: number, r: number): Point[] => [[0, -long], [t, -long], ...arc(t + r, -t - r, r, 180, 90), [short, -t], [short, 0], [0, 0]];
+const wideFlange = (d: number, b: number, tw: number, tf: number, r: number): Point[] => {
+  const w = b / 2, m = tw / 2, low = tf - d;
+  return [[-w, -d], [w, -d], [w, low], ...arc(m + r, low + r, r, 270, 180), ...arc(m + r, -tf - r, r, 180, 90), [w, -tf], [w, 0], [-w, 0], [-w, -tf], ...arc(-m - r, -tf - r, r, 90, 0), ...arc(-m - r, low + r, r, 0, -90), [-w, low]];
+};
+/** A rectangle with rounded corners, its middle d/2 below the line. */
+const rounded = (d: number, b: number, r: number, middle: number): Point[] => { const x = b / 2 - r, y = d / 2 - r; return [...arc(x, middle + y, r, 0, 90), ...arc(-x, middle + y, r, 90, 180), ...arc(-x, middle - y, r, 180, 270), ...arc(x, middle - y, r, 270, 360)]; };
+/** The wall a tube is really made with, not its nominal one, and its outside corner. */
+const tube = (d: number, b: number, wall: number, corner: number) => ({ outline: rounded(d, b, corner, -d / 2), sectionHole: rounded(d - 2 * wall, b - 2 * wall, corner - wall, -d / 2) });
+const circle = (r: number, middle: number): Point[] => Array.from({ length: 72 }, (_, i) => [r * Math.cos((i * Math.PI) / 36), middle + r * Math.sin((i * Math.PI) / 36)]);
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic pieces. Nobody designed them, and they are not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const inches = (points: readonly Point[]) => points.map(([x, y]) => ({ x: inch(x), y: inch(y) }));
+
+    // 1. One piece of each family, 12 ft long, 3 ft apart. An outline is x to the left of the line and y up from it.
+    const shapes: readonly { readonly label: string; readonly outline: readonly Point[]; readonly sectionHole?: readonly Point[] }[] = [
+      { label: "C10X15.3", outline: channel(10, 2.6, 0.24, 0.436, 0.564) },
+      { label: "MC10X22", outline: channel(10, 3.32, 0.29, 0.575, 0.735) },
+      { label: "L4X4X3/8", outline: angle(4, 4, 0.375, 0.375) },
+      { label: "L6X4X1/2", outline: angle(6, 4, 0.5, 0.5) },
+      { label: "MADE-UP 12X6", outline: wideFlange(12, 6, 0.3125, 0.5, 0.375) },
+      { label: "HSS8X4X1/4", ...tube(8, 4, 0.233, 0.466) },
+      { label: "HSS6X6X3/8", ...tube(6, 6, 0.349, 0.698) },
+      { label: "HSS6.000X0.250", outline: circle(3, -3), sectionHole: circle(2.767, -3) },
+    ];
+    const at = (x: number, row: number) => ({ x: ft(1900 + x), y: ft(900 + 3 * row) });
+    const beams = shapes.map((s, row) => building.beam(ctx, { classId: "struct.beam_steel", level, from: at(0, row), to: at(12, row), baseOffset: ft(10), outline: inches(s.outline), ...(s.sectionHole ? { sectionHole: inches(s.sectionHole) } : {}), label: s.label, grade: "A992", mark: `MP-${row + 1}` }));
+    const sharp = building.hollowRectangle(ctx, { for: "beam", width: inch(5), depth: inch(5), wall: inch(0.25) });
+    beams.push(building.beam(ctx, { classId: "struct.beam_steel", level, from: at(0, shapes.length), to: at(12, shapes.length), baseOffset: ft(10), ...sharp, label: "SHARP TUBE 5X5", grade: "A992", mark: `MP-${shapes.length + 1}` }));
+
+    // 2. The files. The same call makes a frame's, and it finds each shape by itself.
+    const report = structural.exportSteelFrameFabrication(ctx, {
+      members: beams, plainEnds: beams, columnBases: "not_in_this_job",
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" },
+      titleBlock: { project: "Mixed profile example" }, output: "complete_job", fileName: "mixed-profiles",
+    });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Pieces", report.pieces.map((p) => ({ mark: p.provisionalMark, profile: p.profile, lengthMm: p.lengthMm, weightKg: p.weightKg })));
+    ctx.report("Files", report.files);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("One piece of every steel family, NOT FOR FABRICATION");
   },
 });
 ```
@@ -11155,6 +11589,75 @@ export default defineScript({
       fallIn: Math.round(((high - low) / 25.4) * 100) / 100,
     });
     ctx.label("LAV-R's trap arm off the 2 in. riser at the waste's height, falling 1/4 in. per ft to the tee");
+  },
+});
+```
+
+## Sanitary drain with a 45° offset in height
+
+Three 4 in. PVC sanitary offsets with 1/8 bends, both sides at 1/4 in. per ft: one drawn between free ends, one between two drains already in place with no point given, and the default beside it, which drops straight down. The report gives each drop's angle.
+
+Run it: `npm run example -- sanitary-45-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sanitary-45-offset.ts`](../../packages/bim-script/examples/sanitary-45-offset.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * 45° offsets in height on a 4 in. sanitary drain.
+ *
+ * A height change is straight down (two quarter bends) unless the route says
+ * `riseStyle: "45"`. Then it is a diagonal with two eighth bends, and the
+ * drain either side keeps its slope. To place the offset yourself, give the
+ * lower height at the point where the drop starts, and a point after it for
+ * the drop to slope towards. Between two drains already in place, with no
+ * point given, the route finds the drop itself, at the slope asked for.
+ *
+ * A 45° turn in plan is a different thing: draw it with the points' x and y.
+ *
+ * The bends and the shortest piece of pipe are still checked. An offset with
+ * no room for them, or one that would run uphill, is refused.
+ *
+ * Run it: `npm run example -- sanitary-45-offset`.
+ */
+import { building, defineScript, routes, units, type ScriptContext } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Clear of the building in the Showcase demo, on its own synthetic system.
+const at = (x: number, y: number) => ({ x: ft(1960 + x), y: ft(1400 + y) });
+
+/** A piece's angle from level, in degrees. */
+function angleOf(ctx: ScriptContext, id: string): number {
+  const s = ctx.model.find(id);
+  if (s?.kind !== "run_segment") throw new Error("A piece of the drain was not made.");
+  const plan = Math.hypot(s.end.x - s.start.x, s.end.y - s.start.y);
+  return Math.round((Math.atan2(s.start.z - s.end.z, plan) * 1800) / Math.PI) / 10;
+}
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Route sanitary drains with a true 45° offset in height, between free ends and between fixed ones." },
+  reads: { levels: true, kinds: ["run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const drain = {
+      level,
+      domain: "pipe",
+      size: routes.pipe(units.in(4), "pvc"),
+      system: { id: "offset-45-san", kind: "sanitary", name: "Sanitary (45° offset)" },
+      slope: { rise: units.in(0.25), per: ft(1) },
+    } as const;
+
+    // Free ends: down 2 ft from the second point, towards the third.
+    const drawn = routes.along(ctx, { ...drain, id: "offset-45-free", riseStyle: "45", height: ft(-1), points: [at(0, 0), { ...at(4, 0), height: ft(-3) }, at(12, 0)] });
+
+    // Fixed ends: two drains in place, 25 in. apart in height. The second pair leaves riseStyle out.
+    const joined = [{ id: "offset-45-fixed", y: 6, rise: { riseStyle: "45" as const } }, { id: "offset-45-default", y: 12, rise: {} }].map(({ id, y, rise }) => {
+      const upper = routes.along(ctx, { ...drain, id: `${id}-up`, height: ft(-1), points: [at(0, y), at(3, y)] });
+      const lower = routes.along(ctx, { ...drain, id: `${id}-low`, height: ft(-1 - 25 / 12), points: [at(17, y), at(20, y)] });
+      return routes.along(ctx, { ...drain, ...rise, id, from: routes.atRunEnd(upper.segment(1), "end"), to: routes.atRunEnd(lower.segment(1), "start"), points: [] });
+    });
+
+    ctx.report("drop angles in degrees", [drawn, ...joined].map((r) => ({ piece: r.segment(2), degrees: angleOf(ctx, r.segment(2)) })));
   },
 });
 ```
@@ -22989,7 +23492,7 @@ export default defineScript({
 
 ## Open a door, roll a trolley through, shut the door
 
-On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door. Reports each step and any gaps in model coverage. Changes nothing.
+On Showcase sheet G-451, DOOR-A opens 50 degrees, TROLLEY-A rolls through and the door shuts behind it. Then the trolley goes first and meets the shut door, goes with the door taken away, and ARM-A comes down on to the floor. Reports each step and any gaps in model coverage. Changes nothing.
 
 Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-moves-in-order.ts`](../../packages/bim-script/examples/check-moves-in-order.ts).
 
@@ -23000,11 +23503,13 @@ Run it: `npm run example -- check-moves-in-order --showcase`, or paste it to an 
  *
  * DOOR-A opens 50 degrees, TROLLEY-A rolls 2,100 mm through and DOOR-A shuts
  * behind it. Each step sees the parts moved before it where they were left.
- * Then the trolley goes first, and meets the shut door after 760 mm.
+ * Then the trolley goes first, and meets the shut door after 760 mm. With
+ * DOOR-A taken away it meets nothing. Last, ARM-A is lowered 720 mm and
+ * touches the floor it is said to stand on, at the very end of the way.
  *
  * It changes nothing. The Showcase holds things a check can't read yet, so
  * the good order reads "not-proven" there with no contact found. In a model
- * it can read all of, it reads "clear".
+ * it can read all of, it reads "clear", and the lowered arm "seated".
  *
  * Run it: `npm run example -- check-moves-in-order`.
  */
@@ -23020,9 +23525,9 @@ export default defineScript({
   parameters: {},
   async run(ctx) {
     const parts = ctx.model.ofKind("part");
-    const [door, trolley] = ["DOOR-A", "TROLLEY-A"].map((mark) => parts.find((part) => part.mark === mark));
-    if (!door || !trolley) {
-      ctx.report("Open Showcase", "Use the door and the trolley on G-451 for this check.");
+    const [door, trolley, arm] = ["DOOR-A", "TROLLEY-A", "ARM-A"].map((mark) => parts.find((part) => part.mark === mark));
+    if (!door || !trolley || !arm) {
+      ctx.report("Open Showcase", "Use the door, the trolley and the arm on G-451 for this check.");
       return;
     }
     const restsOn = ["showcase-moves-floor"];
@@ -23031,6 +23536,8 @@ export default defineScript({
     const orders: readonly (readonly [string, readonly MoveStepSpec[]])[] = [
       ["Open the door, roll through, shut the door", [swing(50), roll, swing(-50)]],
       ["Roll first", [roll, swing(50)]],
+      ["Take the door away, then roll", [{ ...roll, gone: [door.id] }]],
+      ["Lower the arm to the floor", [{ kind: "slide", partId: arm.id, localAxis: [0, 0, -1], by: units.mm(720), restsOn }]],
     ];
     for (const [name, steps] of orders) {
       const answer = await checks.move(ctx, { kind: "sequence", steps });
@@ -24141,6 +24648,11 @@ function steps(hip: readonly number[], knee: readonly number[], arm: number, elb
   });
 }
 
+/** A run: both feet are off the ground as one leg reaches and the other has pushed off. */
+function running(more: Readonly<Record<string, number>> = {}) {
+  return steps([36, 8, -24, 28], [38, 36, 20, 104], 44, 88, -30).map((p, i) => ({ ...p, values: { ...p.values, ...(i % 2 ? { drop: 35 } : {}), ...more } }));
+}
+
 /** Hand over hand: one arm up while the other draws down past the chest, each with the leg across from it. */
 function climbing(more: Readonly<Record<string, number>> = {}) {
   const pose = (name: string, up: "l" | "r", low: "l" | "r") => ({ name, values: { [`shoulder_${up}`]: 142, [`elbow_${up}`]: 26, [`shoulder_${low}`]: 62, [`elbow_${low}`]: 96, [`hip_${low}`]: 74, [`knee_${low}`]: 104, [`hip_${up}`]: 22, [`knee_${up}`]: 28, drop: 0, ...more } });
@@ -24211,9 +24723,13 @@ function siteWorker(): PartBuilder {
   done();
   return b.avatar({
     eyeHeight: mm(1650), look: "look", hands: { hand: LEATHER, sleeve: SHIRT },
+    // All of it leans into a start and a turn, and back into a stop.
+    lean: 1,
     motions: [
       { when: "still", seconds: 4, poses: [{ name: "Breathe in", values: { lean: 0, shoulder_l: 4, shoulder_r: 4, elbow_l: 14, elbow_r: 14 } }, { name: "Breathe out", values: { lean: 2, shoulder_l: 0, shoulder_r: 0, elbow_l: 18, elbow_r: 18 } }] },
-      { when: "walk", stride: mm(1450), poses: steps([25, 2, -21, 18], [4, 8, 18, 60], 26, 32, 50).map((p) => ({ ...p, values: { ...p.values, lean: 5 } })) },
+      // Who hurries goes from the walk to the run. Each says its stride and how long it takes, so a walker is told by their speed.
+      { when: "walk", stride: mm(1450), seconds: 1.05, poses: steps([25, 2, -21, 18], [4, 8, 18, 60], 26, 32, 50).map((p) => ({ ...p, values: { ...p.values, lean: 5 } })) },
+      { when: "run", stride: mm(2500), seconds: 0.76, poses: running({ lean: 12 }) },
       { when: "crouch", stride: mm(1200), poses: [{ name: "Low left", values: { hip_l: 88, hip_r: 62, knee_l: 128, knee_r: 122, lean: 24, shoulder_l: 30, shoulder_r: 50, elbow_l: 60, elbow_r: 60, drop: 440 } }, { name: "Low right", values: { hip_l: 62, hip_r: 88, knee_l: 122, knee_r: 128, lean: 24, shoulder_l: 50, shoulder_r: 30, elbow_l: 60, elbow_r: 60, drop: 440 } }] },
       { when: "air", seconds: 2.4, poses: [{ name: "Fly", values: { tilt: 52, lean: 0, shoulder_l: -10, shoulder_r: 168, elbow_l: 24, elbow_r: 4, hip_l: -8, hip_r: 14, knee_l: 18, knee_r: 40, drop: 0 } }, { name: "Drift", values: { tilt: 58, lean: 0, shoulder_l: -18, shoulder_r: 160, elbow_l: 30, elbow_r: 8, hip_l: -14, hip_r: 20, knee_l: 24, knee_r: 48, drop: -30 } }] },
       { when: "climb", stride: mm(900), poses: climbing({ lean: 4 }) },
@@ -24269,10 +24785,11 @@ function robot(): PartBuilder {
   done();
   const walk = steps([26, 2, -20, 18], [8, 12, 22, 54], 18, 46, 46);
   return b.avatar({
-    eyeHeight: mm(1650), look: "look", hands: { hand: STEEL, sleeve: SHELL },
+    eyeHeight: mm(1650), look: "look", hands: { hand: STEEL, sleeve: SHELL }, lean: 0.6,
     motions: [
       { when: "still", seconds: 5, poses: [{ name: "Ready", values: { turn: -6, elbow_l: 38, elbow_r: 38, grip: 8, thrust: 0 } }, { name: "Scan", values: { turn: 6, elbow_l: 44, elbow_r: 44, grip: 24, thrust: 0 } }] },
-      { when: "walk", stride: mm(1300), poses: walk.map((p, i) => ({ ...p, values: { ...p.values, turn: i % 2 ? 0 : (i ? 7 : -7) } })) },
+      { when: "walk", stride: mm(1300), seconds: 1.05, poses: walk.map((p, i) => ({ ...p, values: { ...p.values, turn: i % 2 ? 0 : (i ? 7 : -7) } })) },
+      { when: "run", stride: mm(2300), seconds: 0.74, poses: running({ tilt: 8 }) },
       { when: "crouch", poses: [{ name: "Crouch", values: { hip_l: 74, hip_r: 74, knee_l: 122, knee_r: 122, drop: 380, elbow_l: 80, elbow_r: 80 } }] },
       { when: "air", seconds: 0.5, poses: [{ name: "Thrust", values: { thrust: 250, tilt: 24, hip_l: 6, hip_r: -6, knee_l: 24, knee_r: 34, shoulder_l: -28, shoulder_r: -28, elbow_l: 20, elbow_r: 20, turn: 0, drop: 0 } }, { name: "Flicker", values: { thrust: 200, tilt: 24, hip_l: 4, hip_r: -8, knee_l: 26, knee_r: 32, shoulder_l: -30, shoulder_r: -30, elbow_l: 20, elbow_r: 20, turn: 0, drop: -14 } }] },
       { when: "climb", stride: mm(900), poses: climbing({ turn: 0, thrust: 0, grip: 4 }) },
@@ -30230,6 +30747,9 @@ export default defineScript({
       text: "SHEET FRAME: PAPER MM FROM THE TOP-LEFT CORNER, X RIGHT, Y DOWN.\nVIEWPORT POINTS ARE CENTRES; NOTE POINTS ARE TOP-LEFT CORNERS.",
     });
 
+    // Compare the current layout with the start of the script. The new sheet and its note count too.
+    const impact = documents.impactedSheets(ctx).find((entry) => entry.sheetId === sheet);
+    ctx.report("Staged sheet changes", { number: impact?.number, reasons: impact?.reasons });
     const info = documents.inspectSheet(ctx, sheet);
     ctx.report(`${info.number}: ${info.titleBlock} (${info.titleBlockSource}), viewport centre ${moved.x}, ${moved.y} mm, ${rows.rows} table rows`, {
       sheet: { number: info.number, titleBlock: info.titleBlock, titleBlockSource: info.titleBlockSource, paperMm: info.paperMm, viewports: info.viewportCount },
@@ -32761,6 +33281,58 @@ export default defineScript({
 });
 ```
 
+## One installation sheet per step
+
+Creates three numbered sheets for a small equipment stand with documents.installStepSheets. Each shows the current instruction and live parts with a large, isolated 3D view of the assembly.
+
+Run it: `npm run example -- step-pages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/step-pages.ts`](../../packages/bim-script/examples/step-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- step-pages. Three full-page views of a display stand. */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example of one sheet per installation step, with a different viewing corner on the last page." },
+  run(ctx) {
+    const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const panel = (name: string, length: number, height: number) => {
+      const p = parts.part(name, { category: "generic", type: "Display stand" });
+      p.box({ length: mm(length), width: mm(600), height: mm(height) });
+      return p.build();
+    };
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.stand.shelf", definition: panel("Shelf", 1800, 50) },
+      { typeId: "example.stand.upright", definition: panel("Upright", 50, 900) },
+    ] });
+    const put = (type: string, x: number, z: number, mark: string) => equipment.place(ctx, {
+      level, type: "example.stand." + type, at: { x: mm(750000 + x), y: mm(600000) }, height: mm(z), mark,
+    }).id;
+    const base = put("shelf", 0, 0, "B1");
+    const pair = [put("upright", -875, 50, "U1"), put("upright", 875, 50, "U2")];
+    const top = put("shelf", 0, 950, "T1");
+    const guide = documents.installStepSheets(ctx, {
+      assembly: "Display stand",
+      members: [base, ...pair, top],
+      titleBlock: "ansi_b_mutinybim",
+      numbers: ["G-861", "G-862", "G-863"],
+      lookFrom: ["south_east", "south_east", "north_east"],
+      steps: [
+        { title: "Set the base", elements: [base], note: "Place B1 with the slots facing up." },
+        { title: "Seat the uprights", elements: pair, note: "Fit U1 at the left and U2 at the right. Check both ends are flush.", checkpoint: { label: "Both uprights seated" } },
+        { title: "Fit the top", elements: [top], note: "Lower T1 over the two uprights. Check the rear edge from the opposite side." },
+      ],
+    });
+    ctx.report("Pages", guide.pages);
+    ctx.label("Display stand guide G-861 to G-863");
+  },
+});
+```
+
 ## Earned value (PV, EV, SV, SPI) from priced installed quantity
 
 Draws walls and a column across two dated construction stages, records installs with schedule.setInstallStatus, imports a synthetic private rate book in memory with cost.sourceFromTable, and computes BAC, planned value (PV), earned value (EV), schedule variance (SV), and schedule performance index (SPI) with cost.earnedValue while reporting unpriced items transparently.
@@ -32881,7 +33453,7 @@ Run it: `npm run example -- install-sheet`, or paste it to an assistant connecte
 /**
  * A step-by-step install sheet for one assembly (#2288, Showcase M-730).
  *
- * The script places a rooftop unit on its curb with a supply duct dropping
+ * The script places a rooftop unit on its curb with 20 clips, a supply duct dropping
  * out of it, a disconnect beside it and a condensate trap, then:
  *
  * 1. Calls `documents.proposeInstallSequence` to propose a deterministic
@@ -32935,6 +33507,7 @@ export default defineScript({
       types: [
         { typeId: "example.install.rtu", definition: unitType.build() },
         { typeId: "example.install.curb", definition: box("Roof curb", "14 in insulated", "generic", 94, 54, 14).build() },
+        { typeId: "example.install.clip", definition: box("Curb clip", "2 in", "generic", 2, 1, 3).build() },
         { typeId: "example.install.disconnect", definition: box("Disconnect switch", "30 A non-fused", "electrical_equipment", 6, 10, 14).build() },
         { typeId: "example.install.trap", definition: box("Condensate trap", "3/4 in", "pipe_accessory", 8, 4, 6).build() },
       ],
@@ -32952,7 +33525,13 @@ export default defineScript({
     const duct = [1, 2].map((n) => supply.segment(n)).filter((id) => ctx.model.find(id) !== undefined);
     const elbow = ctx.model.find(`${supply.prefix}-f1`) !== undefined ? [`${supply.prefix}-f1`] : [];
 
-    const members = [curb.id, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
+    // Ten clips per long edge. Pass the generated ids together even when a
+    // step lists more than 400 characters. The sheet packs them automatically.
+    const clips = Array.from({ length: 20 }, (_, i) => equipment.place(ctx, {
+      level, type: "example.install.clip", mark: `CL-${i + 1}`, height: ft(14),
+      at: at(10 + (i % 10 - 4.5) * 0.75, 8 + (i < 10 ? -27.5 : 27.5) / 12),
+    }).id);
+    const members = [curb.id, ...clips, unit.id, ...duct, ...elbow, disconnect.id, trap.id];
 
     // 1. Starter proposal from connections for human review (writes nothing; disconnected items stay unassigned).
     const proposal = documents.proposeInstallSequence(ctx, { assembly: "RTU-1", members });
@@ -32963,9 +33542,9 @@ export default defineScript({
       filter: { classes: ["mep.mechanical_equipment"] },
       items: ["Curb level and flashed", "Gasket seated", "Duct joints sealed"],
     });
-    // Record the curb installed and inspected so step 1 reads "inspected" while step 2 reads "open".
-    schedule.setInstallStatus(ctx, [curb.id], { status: "installed", on: "2026-12-10", by: "Crew A" });
-    schedule.setInstallStatus(ctx, [curb.id], { status: "inspected", on: "2026-12-11", by: "QA-1" });
+    // Record the curb and clips installed and inspected so step 1 reads "inspected" while step 2 reads "open".
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "installed", on: "2026-12-10", by: "Crew A" });
+    schedule.setInstallStatus(ctx, [curb.id, ...clips], { status: "inspected", on: "2026-12-11", by: "QA-1" });
 
     // 3. Human-reviewed sequence with linked inspection checkpoints.
     const sequence = {
@@ -32974,8 +33553,8 @@ export default defineScript({
       steps: [
         {
           title: "Set and fix the curb",
-          elements: [curb.id],
-          note: "Level the curb and fix it to the deck at each corner.",
+          elements: [curb.id, ...clips],
+          note: "Level the curb and fit ten clips along each long edge.",
           checkpoint: { label: "Curb level & flashing sign-off" },
         },
         {
@@ -33123,6 +33702,46 @@ export default defineScript({
 
     // A live schedule: it reads the model each time it prints, and never shows cost.
     documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+## Whole packs of counted parts
+
+Counts clips for new work, reserves two spares, uses stock on hand and prints the number of whole boxes to buy on a live sheet.
+
+Run it: `npm run example -- purchase-packs`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/purchase-packs.ts`](../../packages/bim-script/examples/purchase-packs.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A synthetic count exercise. The clip and pack size are examples only. */
+import { building, cost, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "Q-401", maxLength: 20 } },
+  run(ctx, params) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const typeId = ctx.id("clip");
+    const clip = parts.part("Fixing clip", { category: "generic", type: "Example clip" });
+    clip.box({ length: units.mm(40), width: units.mm(20), height: units.mm(4) });
+    clip.param("manufacturer", { label: "Manufacturer", value: "Example Hardware" });
+    clip.param("model_number", { label: "Model", value: "C-01" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: clip.build() }] });
+    for (let i = 0; i < 9; i++) {
+      equipment.place(ctx, { level, type: typeId, at: { x: units.mm(i * 100), y: units.mm(0) }, mark: "C-" + (i + 1) });
+    }
+
+    // Nine clips plus two spares less one in stock leaves ten to buy. Three boxes of four leave two extra.
+    const options = { perPack: 4, source: "Example carton C-01", spares: 2, onHand: 1 };
+    const order = cost.purchasePacks(ctx, { products: [{ typeId, ...options }] });
+    ctx.report("Clips", order.rows);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CLIP QUANTITIES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: typeId, title: "CLIPS FOR NEW WORK", options,
+    });
+    ctx.label("Whole packs for new work");
   },
 });
 ```
@@ -40696,7 +41315,7 @@ export default defineScript({
 
 ## Prepare a hosted model or company access request
 
-Prepares host.model-access calls to choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
+Prepares host.model-access calls to find linked projects, choose personal or company ownership, move a personal model to a company, set the primary owner, recover eligible legacy projects directly or with a second owner, offer a company as a sharing target, manage partners and direct shares, invite a person, request or approve a fork and make a copy. Nothing is sent or saved.
 
 Run it: `npm run example -- model-access`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-access.ts`](../../packages/bim-script/examples/model-access.ts).
 
@@ -40757,9 +41376,12 @@ export default defineScript({
   reads: {},
   notes: { publicNote: "Prepare a hosted model request without changing access." },
   parameters: {
+    projectId: { type: "text", label: "Exact linked project ID (optional)", default: "", maxLength: 256 },
+    page: { type: "number", label: "Linked projects page", integer: true, default: 1, min: 1, max: 1000000 },
     action: {
       type: "choice", label: "Request", default: "status",
       choices: [
+        { value: "linkedProjects", label: "Check linked project hosts and list matching models" },
         { value: "status", label: "List companies or check current access" },
         { value: "create", label: "Create a model" },
         { value: "ownerSettings", label: "Set the primary owner and recovery policy" },
@@ -40843,12 +41465,17 @@ export default defineScript({
       choices: [{ value: "none", label: "None" }, { value: "view", label: "View" }, { value: "edit", label: "Edit" }],
     },
   },
-  run(ctx, { action, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
+  run(ctx, { action, projectId, page, modelId, requestId, name, sample, organization, previous, grant, revision, recipientId, grantId, permissionId,
     email, role, invitationId, answer, ownership, active, ownerId, reason, reasonContinued, decision,
     primaryOwnerId, ownerRecovery, previousVersion, settingsVersion, previousRequest }) {
     const label = "Arguments for hosted bim_run_script";
     if (grant !== "none" && grant !== "view" && grant !== "edit") throw new Error("Choose a grant.");
-    if (action === "create") {
+    if (action === "linkedProjects") {
+      if (grant !== "none") throw new Error("A linked project lookup cannot grant access.");
+      ctx.report(label, branches.modelAccess(ctx, {
+        action, ...(projectId ? { projectId } : {}), ...(page === 1 ? {} : { page }),
+      }, modelId));
+    } else if (action === "create") {
       if (ownership !== "automatic" && ownership !== "personal" && ownership !== "company") throw new Error("Choose the model owner.");
       ctx.report(label, branches.modelAccess(ctx, {
         action, requestId, name, start: sample ? "sample" : "blank",
@@ -41152,9 +41779,9 @@ export default defineScript({
 });
 ```
 
-## Automatic branch review submissions and updates
+## Automatic branch creation, reconciliation and review submissions
 
-Reports Main's independent branch review rule (step "inspect"), or for a model manager on Main configures source branch names or glob patterns (step "set") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.
+Use creation to match new branch names for automatic creation and reconciliation, or inherit to follow branch work. Reports Main's independent branch review rule (step "inspect"), or for a model manager on Main configures source branch names or glob patterns (step "set") allowed to submit and update merge reviews automatically without a separate confirmation while keeping the same discussion, expiring outdated decisions, refreshing checks, and requiring a separate decision to approve or land a merge.
 
 Run it: `npm run example -- branch-review-rules`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-review-rules.ts`](../../packages/bim-script/examples/branch-review-rules.ts).
 
@@ -41195,6 +41822,8 @@ export default defineScript({
       default: "inspect",
       choices: [
         { value: "inspect", label: "Report the branch review submission rule" },
+        { value: "creation", label: "Allow creation and reconciliation by name (blank always asks)" },
+        { value: "inherit", label: "Follow branch work for creation and reconciliation" },
         { value: "set", label: "Set automatic review branch patterns (manager on Main)" },
       ],
     },
@@ -41209,6 +41838,11 @@ export default defineScript({
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
+    if (step === "creation" || step === "inherit") {
+      branches.setReviewRules(ctx, { autoCreateBranches: step === "inherit" ? null : parsed });
+      ctx.label("Change approvals for branch creation and reconciliation");
+      return;
+    }
     if (step === "set") {
       branches.setReviewRules(ctx, { autoSubmitBranches: parsed });
       ctx.label(
@@ -41221,6 +41855,7 @@ export default defineScript({
     const rules = branches.reviewRules(ctx);
     ctx.report("Branch review submission rules", {
       autoSubmitBranches: rules.autoSubmitBranches,
+      autoCreateBranches: rules.autoCreateBranches ?? "Follow branch work",
       on: branches.current(ctx)?.name ?? "Main",
       scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
       independentOfUnattendedEdits: true,
@@ -42904,6 +43539,33 @@ export default defineScript({
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
     ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost, ${triple?.carbon ? `+${triple.carbon.deltaKgCo2e} kgCO2e` : "carbon not compared"}, ${triple?.maintenance?.annualCost ? `${usd(triple.maintenance.annualCost.deltaMinorPerYr)}/yr` : "maintenance not compared"}; special window: cost not compared`);
+  },
+});
+```
+
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
   },
 });
 ```
@@ -53183,6 +53845,9 @@ export default defineScript({
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
 
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
+
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),
@@ -53220,7 +53885,8 @@ Run it: `npm run example -- wood-engineering-checks`, or paste it to an assistan
  *    second pipe goes through the joist: the saved check is out of date and
  *    says so, and its answer counts both holes.
  * 3. Four bolts loaded beside their centre: the force on the worst one. Then a
- *    lap of two ceiling joists that hold the rafters' push.
+ *    lap of two ceiling joists that hold the rafters' push, and a chord splice
+ *    with bolts through five plies.
  * 4. A truss analysis. Without the plate maker's values it is incomplete,
  *    whatever the lumber does. Its reactions go to a truss in the model only
  *    because this script asks for that.
@@ -53312,6 +53978,18 @@ export default defineScript({
       },
     });
     ctx.report("3. A lap in tension", say(lap));
+    // Two chord plies pass their pull to three splice plies through the same bolts. Every ply's load is stated, in order.
+    const through = (name: string, load_lb: number) => ({ name, ...nailed, load_to_grain_deg: 0, load_lb });
+    const plies = structural.woodEngineering(ctx, {
+      kind: "multiple_shear", name: "Chord splice, five plies", revision: "A", level: l1,
+      input: {
+        bolt: { diameter_in: 0.75, length_in: 9, bending_yield_psi: 45_000, source: SAMPLE },
+        members: [through("splice A", 1000), through("chord A", -2000), through("splice B", 2000), through("chord B", -2000), through("splice C", 1000)],
+        rows: 2, per_row: 1, layout: { end_distance_in: 5.25, end_loading: "tension", row_spacing_in: 3, loaded_edge_in: 2.125, unloaded_edge_in: 2.125, softwood: true },
+        load_source: SAMPLE, load_duration_factor: 1.15, service: "dry",
+      },
+    });
+    ctx.report("3. Bolts through five plies", say(plies));
 
     // 24 ft at 6/12, 10 psf dead on top and 5 below, 20 psf snow, trusses at 24 in.
     const truss = (plates: readonly object[]) => ({
@@ -53826,6 +54504,9 @@ Run it: `npm run example -- residential-sloped-members`, or paste it to an assis
  *    when wind lifts the roof.
  * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
  *
+ * 3. The same hip roof on a ridge board. Nothing holds the hips' tops up, and the gravity path says what each would
+ *    need. Then the bearing partition under the ridge is stated as their brace, and takes it.
+ *
  * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
  * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
  *
@@ -53898,7 +54579,21 @@ export default defineScript({
       structural.saveWoodDesign(ctx, d, { revision: "A" });
       ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
     }
-    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    // 3. The hip roof again, on a ridge board over a partition. The hips lean until the brace under each is stated.
+    const outer = [wall([720, 2.75], [1008, 2.75]), wall([720, 189.25], [1008, 189.25]), wall([722.75, 5.5], [722.75, 186.5]), wall([1005.25, 5.5], [1005.25, 186.5])];
+    const partition = wall([725.5, 96], [1002.5, 96]);
+    const onBoard = structural.frameRoof(ctx, { roof: roof("hip", 720, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: outer, hipSize: "2-2x10", ridge: { kind: "board", size: "2x10" } });
+    const spec = { framing: [onBoard], roofLoads: { dead: { psf: 15, source: SAMPLE }, snow: { psf: 25, source: SAMPLE } } };
+    const transfer = structural.gravityTransfer(ctx, spec);
+    const tops = () => {
+      const g = structural.gravityTransferOf(ctx, transfer);
+      const lb = (f: { readonly dead: { readonly value: number }; readonly snow: { readonly value: number } }) => Math.round((f.dead.value + f.snow.value) / 4.4482216);
+      return { hips: g.members.filter((m) => m.role === "hip_rafter").map((m) => `${m.label}: low end ${lb(m.reactions[0])} lb, top ${lb(m.reactions[1])} lb`), says: g.findings.filter((f) => f.code.startsWith("hip")).map((f) => f.message) };
+    };
+    ctx.report("3a. On a ridge board", tops());
+    structural.gravityTransfer(ctx, { ...spec, id: transfer, hipBraces: structural.roofFraming(ctx, onBoard).members.filter((m) => m.role === "hip_rafter" && /^H\d+$/.test(m.key)).map((m) => ({ hip: m.key, on: partition, source: "SAMPLE detail: 2-2x4 brace from the ridge" })) });
+    ctx.report("3b. With a brace under each hip's top", tops());
+    ctx.report("4. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
     ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
   },
 });
@@ -54874,8 +55569,12 @@ export default defineScript({
     const l1 = building.level(ctx, { name: "HS Level 1", elevation: ft(0) });
     const l2 = building.level(ctx, { name: "HS Level 2", elevation: ft(10) });
     const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
-    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) =>
-      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+    const walls: string[] = [];
+    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) => {
+      const id = building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+      walls.push(id);
+      return id;
+    };
     for (const [level, height] of [[l1, LOWER], [l2, UPPER]] as const) {
       wall(level, [E, E], [L - E, E], height);
       wall(level, [E, W - E], [L - E, W - E], height);
@@ -54886,25 +55585,31 @@ export default defineScript({
     const closet = wall(l1, [300, 220], [360, 220], LOWER, 3.5);
     const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(L, 0), at(L, W), at(0, W)] });
     // 2x8 at 6/12: a 2 in. heel at the walls' outer face, 12 in. in from the eave edge.
-    building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
+    const roof = building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
 
     // The engineer's choices: stock, spacing, and the longest spans to accept.
     const spec = {
+      only: [...walls, floor, roof],
       floors: { joistSize: "2x10", spacing: inch(16), maxSpan: ft(13), headerPlies: 2, trimmerPlies: 2 },
       roofs: { rafterSize: "2x8", spacing: inch(16), ridge: { kind: "beam", size: "3-2x12", postSize: "6x6", maxPostSpacing: ft(14) } },
       walls: { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1, others: "non_bearing" },
     } as const;
+    // Before the floor is framed, both walls underneath it wait for a decision.
+    const pending = structural.proposeHouseFraming(ctx, { only: [middle, closet], walls: spec.walls });
+    ctx.report("Before framing the floor", pending.map((i) => ({ wall: i.key, action: i.action, possibleLoads: i.possibleLoads })));
     const items = structural.proposeHouseFraming(ctx, spec);
     const words = (i: (typeof items)[number]) => ({ item: i.key, action: i.action, pieces: i.members, because: i.because, findings: i.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.report("1. Proposed", items.filter((i) => i.kind !== "wall" || i.elementIds[0] === middle || i.elementIds[0] === closet).map(words));
 
-    // The closet is 2x4: leave it out here and frame it on its own.
+    // The closet uses 2x4s. Check it on its own once the joists are in.
+    // If the floor is still undecided, its walls must wait, including the closet.
     const made = structural.applyHouseFraming(ctx, items, { skip: [`wall:${closet}`] });
-    structural.frameWall(ctx, { wall: closet, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1, kingsPerSide: 1 });
+    const closetItems = structural.proposeHouseFraming(ctx, { only: [closet], walls: { ...spec.walls, studSize: "2x4", headerSize: "2-2x6" } });
+    const closetSets = structural.applyHouseFraming(ctx, closetItems);
     const floorId = made[`floor:${floor}`];
-    ctx.report("2. Applied", { sets: Object.keys(made).length, floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
+    ctx.report("2. Applied", { sets: Object.keys(made).length + Object.keys(closetSets).length, closet: closetItems.map(words), floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
 
-    // Again: everything is kept.
+    // The second proposal keeps every set we placed.
     ctx.report("3. Proposed again", structural.proposeHouseFraming(ctx, spec).map((i) => `${i.key}: ${i.action}`));
     ctx.label("House framing set up from stated lumber. SAMPLE sizes; not a design.");
   },
@@ -59490,6 +60195,43 @@ export default defineScript({
 });
 ```
 
+## Revise a parking bay outline in place
+
+Deepens the C-100 staff bay or creates and revises a sample row. Reports the retained zone ID.
+
+Run it: `npm run example -- redraw-site-zone`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/redraw-site-zone.ts`](../../packages/bim-script/examples/redraw-site-zone.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const east = ctx.model.ofKind("zone").find(z => z.id === "parking-bay-east" && z.name === "East Staff Parking Bay" && z.purpose === "civil.parking_bay");
+    if (east) {
+      ctx.note({ publicNote: "Deepen the staff bay on C-100 by one foot while keeping its six stalls." });
+      const kept = civil.redrawSiteZone(ctx, east.id, [p(70, -14), p(89, -14), p(89, 40), p(70, 40)]);
+      ctx.report("East staff bay", { kept, depthFt: 19 });
+      ctx.label("Deepen the east staff parking bay");
+      return;
+    }
+    ctx.note({ publicNote: "Correct the north row to 18 ft while retaining the parking count." });
+    const level = building.level(ctx, { name: "Parking", elevation: units.ft(0) });
+    const bay = civil.siteZone(ctx, {
+      level, name: "North row", purpose: "civil.parking_bay", values: { "civil.stall_count": 10 },
+      outline: [p(0, 0), p(90, 0), p(90, 17), p(0, 17)],
+    });
+    const kept = civil.redrawSiteZone(ctx, bay, [p(0, 0), p(90, 0), p(90, 18), p(0, 18)]);
+    ctx.report("North row", { kept, depthFt: 18 });
+    ctx.label("Correct the depth of the north parking row");
+  },
+});
+```
+
 ## Commercial site plan showcase (11-sheet Arch D permit set)
 
 Builds the synthetic 1.500-acre Sample Commerce Park commercial pad-site across 11 Arch D sheets (C-001..C-401): NAD83/NAVD88 CRS, LandXML EG/FG grading TINs & earthwork balance, parcel/zoning/parking/ADA/easements/open-space, water/fire/sanitary/storm utilities & crossings, phased E&SC (Phase 1 & 2), 1"=50' H / 1"=5' V utility & storm profiles with HEC-22 HGL, 19-col pipe capacity & 17-col HGL schedules, inlet curve chart, TR-55 detention, landscaping, exterior photometrics, fire-truck swept path, and parametric civil standard details & narratives.
@@ -61851,6 +62593,55 @@ export default defineScript({
 });
 ```
 
+## Several wet systems, each on its own row
+
+Solves one synthetic wet system beside one with no pipe C, which refuses and keeps its row, and places the live list of every wet system on FP-616.
+
+Run it: `npm run example -- fp-wet-systems`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fp-wet-systems.ts`](../../packages/bim-script/examples/fp-wet-systems.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Two synthetic wet systems, one of them unfinished, each answered on its own row. Run once on a scratch copy. */
+import { building, defineScript, documents, parts, plumbing, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
+    const x = 331000;
+    for (const [key,y] of [["north",289000],["south",292000]] as const) {
+      const system = {id:"ex-fp616-"+key,name:"Synthetic "+key+" system",kind:"fire_protection_wet"} as const;
+      const id = "S616-"+key, main = "s616-"+key;
+      ctx.edit({type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
+        size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"},
+        idPrefix:main,points:[{x,y},{x:x+5000,y}]});
+      const head = parts.part("FP-616 sprinkler",{category:"pipe_accessory",type:id});
+      head.cylinder({diameter:units.mm(40),height:units.mm(50)});
+      head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
+        at:[units.mm(0),units.mm(0),units.mm(50)],facing:[-1,0,0],flowDirection:"in",role:"load"});
+      const partType = parts.fpDeviceType(head.build(),"sprinkler",
+        units.of("k_factor",5.6,"gpm/psi^0.5"),units.of("pressure",10,"psi"));
+      ctx.edit({type:"place_part",partId:id,typeId:id+"-type",mark:id,partType,levelId,
+        position:{x:x+5000,y},offsetMm:2450,discipline:"fire_protection"});
+      ctx.edit({type:"connect_runs",a:{elementId:main+"-s1",port:"end"},b:{elementId:id,port:"inlet"}});
+      // The south pipes have no Hazen-Williams C yet, so that system refuses. It doesn't borrow the north's.
+      if (key === "north") ctx.edit({type:"set_system_design",systemId:system.id,
+        design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
+    }
+    const result = plumbing.wetSystems(ctx,{systemIds:["ex-fp616-north","ex-fp616-south"]});
+    ctx.report("Wet systems",{snapshot:result.snapshotDigest,rows:result.rows.map(({systemId,report,refused}) =>
+      report ? {systemId,entryPsi:report.entryPsi,flowGpm:report.totalGpm} : {systemId,refused})});
+    const sheet = documents.sheet(ctx,{id:"sheet-fp616",number:"FP-616",name:"WET SYSTEMS",
+      titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
+    const view = documents.formSchedule(ctx,{kind:"fire_protection.wet_systems"});
+    documents.place(ctx,sheet,view,{x:units.mm(165),y:units.mm(100)},1,"none");
+    ctx.note({publicNote:"Synthetic systems only. Each is solved alone and nothing is added up."});
+  },
+});
+```
+
 ## Connected wet sprinkler tree
 
 Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.
@@ -63497,6 +64288,134 @@ export default defineScript({
 });
 ```
 
+## Composite steel beam with headed stud anchors (AISC 360-22 Ch. I)
+
+Runs struct.composite_steel_beam with ctx.calc on an interior full-composite W16X26 solid-slab beam and an asymmetric W12X26 spandrel beam on perpendicular metal deck (effective width b_eff §I3.1a, headed stud Q_n with R_g/R_p §I8.2a, 3-regime PNA flexural capacity φ_b·M_n §I3.2a, construction check, web shear §I4/G2.1, and I_tr/I_eff/I_LB deflections), then places both as live calculation blocks on a new sheet.
+
+Run it: `npm run example -- composite-steel-beam`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/composite-steel-beam.ts`](../../packages/bim-script/examples/composite-steel-beam.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Composite steel beam design check per AISC 360-22 Chapter I (LRFD) using
+ * `ctx.calc({ calc: "struct.composite_steel_beam", inputs })`, then placing
+ * live calculation blocks on a new structural sheet via `documents.placeCalcBlock`.
+ *
+ * Demonstrates:
+ *   1. Interior full-composite W16X26 beam with solid concrete slab (PNA in slab).
+ *   2. Spandrel/edge W12X26 beam with perpendicular formed steel deck (R_g / R_p
+ *      reductions, lightweight concrete, asymmetric slab edge width, phi_v = 1.00).
+ *
+ * Run it: `npm run example -- composite-steel-beam`.
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "S-796", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("AISC 360-22 composite steel beam calculations and sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Chapter I composite steel beam checks (solid slab full composite and perpendicular metal deck spandrel beam) and place live calculation blocks on a new sheet.",
+    });
+
+    const interiorInputs = {
+      mark: "B-101",
+      section: "W16X26",
+      span_ft: 30,
+      beam_spacing_ft: 10,
+      fy_ksi: 50,
+      fc_ksi: 4.0,
+      wc_pcf: 145,
+      slab_depth_in: 4.5,
+      deck_orientation: "solid_slab" as const,
+      stud_diameter_in: 0.75,
+      stud_fu_ksi: 65,
+      studs_per_half_span: 20,
+      dead_construction_plf: 600,
+      construction_deflection_limit: 240,
+      construction_live_plf: 200,
+      superimposed_dead_plf: 150,
+      live_plf: 800,
+    };
+
+    const spandrelInputs = {
+      mark: "B-102",
+      section: "W12X26",
+      span_ft: 24,
+      beam_spacing_right_ft: 10,
+      edge_distance_left_ft: 1.0,
+      fy_ksi: 50,
+      fc_ksi: 3.5,
+      wc_pcf: 115,
+      slab_depth_in: 5.5,
+      deck_orientation: "perpendicular" as const,
+      deck_depth_in: 2.0,
+      deck_rib_width_in: 6.0,
+      stud_diameter_in: 0.75,
+      stud_fu_ksi: 65,
+      stud_spacing_in: 12,
+      studs_per_rib: 2,
+      e_mid_ht_in: 1.5,
+      dead_construction_plf: 350,
+      construction_deflection_limit: 240,
+      superimposed_dead_plf: 100,
+      live_plf: 450,
+    };
+
+    const interior = ctx.calc({ calc: "struct.composite_steel_beam", inputs: interiorInputs });
+    if (!interior.ok) throw new Error(interior.reason);
+    const spandrel = ctx.calc({ calc: "struct.composite_steel_beam", inputs: spandrelInputs });
+    if (!spandrel.ok) throw new Error(spandrel.reason);
+
+    const pick = (run: typeof interior.run, key: string) => run.values.find((v) => v.key === key)?.value ?? null;
+    const refCount = ctx.calcs().find((c) => c.id === "struct.composite_steel_beam")?.references.count ?? 0;
+
+    ctx.report("Interior composite beam B-101 (W16X26, solid slab)", {
+      b_eff_in: pick(interior.run, "b_eff"),
+      composite_action_pct: pick(interior.run, "composite_action_pct"),
+      pna_location: pick(interior.run, "pna_location"),
+      phi_m_n_kip_ft: pick(interior.run, "phi_m_n"),
+      flexure_utilization: pick(interior.run, "flexure_utilization"),
+      phi_v_n_kip: pick(interior.run, "phi_v_n"),
+      i_lb_in4: pick(interior.run, "i_lb"),
+      delta_live_in: pick(interior.run, "delta_live"),
+      passes: pick(interior.run, "passes"),
+      reference_cases: refCount,
+    });
+
+    ctx.report("Spandrel composite beam B-102 (W12X26, perpendicular metal deck)", {
+      b_eff_in: pick(spandrel.run, "b_eff"),
+      r_g: pick(spandrel.run, "r_g"),
+      r_p: pick(spandrel.run, "r_p"),
+      q_n_kip: pick(spandrel.run, "q_n"),
+      composite_action_pct: pick(spandrel.run, "composite_action_pct"),
+      pna_location: pick(spandrel.run, "pna_location"),
+      phi_m_n_kip_ft: pick(spandrel.run, "phi_m_n"),
+      phi_v: pick(spandrel.run, "phi_v"),
+      phi_v_n_kip: pick(spandrel.run, "phi_v_n"),
+      passes: pick(spandrel.run, "passes"),
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COMPOSITE STEEL BEAM CALCS (AISC 360-22 CH. I)" });
+    documents.placeCalcBlock(ctx, sheet, "struct.composite_steel_beam", { x: units.mm(20), y: units.mm(25) }, {
+      title: "COMPOSITE BEAM B-101 — W16X26 INTERIOR",
+      textSize: units.mm(1.6),
+      options: interiorInputs,
+    });
+    documents.placeCalcBlock(ctx, sheet, "struct.composite_steel_beam", { x: units.mm(215), y: units.mm(25) }, {
+      title: "COMPOSITE BEAM B-102 — W12X26 SPANDREL",
+      textSize: units.mm(1.6),
+      options: spandrelInputs,
+    });
+  },
+});
+```
+
 ## Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)
 
 Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.
@@ -63604,6 +64523,110 @@ export default defineScript({
     documents.placeCalcBlock(ctx, sheet, "struct.asce7_seismic_vertical_distribution", { x: units.mm(25), y: units.mm(20) }, {
       title: "SEISMIC VERTICAL DISTRIBUTION & OVERTURNING (SYNTHETIC CASE)",
       options: flat,
+    });
+  },
+});
+```
+
+## Eccentrically loaded bolt group analysis (AISC 16th Ed. Part 7 ICR & Elastic Vector)
+
+Runs struct.eccentric_bolt_group via structural.eccentricBoltGroupCheck on synthetic bracket connections, solving both exact 2D Instantaneous Center of Rotation (Crawford & Kulak nonlinear load-deformation law) and Elastic Vector Method side-by-side with single-bolt shear (§J3.7), plate bearing/tearout (§J3.10), and slip-critical (§J3.8) checks, then places a live calculation block on sheet S-798.
+
+Run it: `npm run example -- eccentric-bolt-group`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/eccentric-bolt-group.ts`](../../packages/bim-script/examples/eccentric-bolt-group.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * AISC Steel Construction Manual (16th Ed.) Part 7 / ANSI/AISC 360-22 Chapter J
+ * eccentrically loaded bolt group analysis (`struct.eccentric_bolt_group`) via
+ * `structural.eccentricBoltGroupCheck` and `structural.eccentricBoltGroupBlock`,
+ * plus a live calculation sheet block placed on sheet `S-798`.
+ *
+ * Computes BOTH the exact 2D Instantaneous Center of Rotation (ICR, Crawford &
+ * Kulak 1971 nonlinear load-deformation law) and the Elastic Vector Method
+ * side-by-side, checking single-bolt shear (§J3.7), optional plate bearing &
+ * tearout (§J3.10), and optional slip-critical resistance (§J3.8, Table J3.1).
+ *
+ * Run it: `npm run example -- eccentric-bolt-group`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-798", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("AISC 360-22 eccentric bolt group analysis on sheet S-798");
+    ctx.note({
+      publicNote:
+        "Run AISC 16th Ed. Manual Part 7 / AISC 360-22 Chapter J eccentric bolt group ICR and elastic vector analysis on synthetic bracket connections and place a live calculation sheet block on S-798.",
+    });
+
+    // Primary passing bracket: 2 cols x 5 rows (3 in pitch, 3 in gage), 7/8 in A325-X double shear,
+    // 30 deg inclined load at ex = 12 in with 3/8 in A36 gusset plate bearing check.
+    const bracketSpec = {
+      mark: "BG-101",
+      grid: { rows: 5, cols: 2, pitch_in: 3, gage_in: 3 },
+      bolt_diameter_in: 0.875 as const,
+      bolt_grade: "A325-X" as const,
+      shear_planes: 2 as const,
+      plate_bearing: {
+        t_in: 0.375,
+        fu_ksi: 58,
+        lc_edge_in: 2.0,
+        lc_spacing_in: 2.0625,
+        deformation_considered: true,
+      },
+      pu_kips: 95,
+      load_angle_deg: 30,
+      eccentricity_x_in: 12,
+      eccentricity_y_in: 0,
+      design_method: "LRFD" as const,
+    };
+
+    const bracket = structural.eccentricBoltGroupCheck(ctx, bracketSpec);
+
+    // Classic AISC Manual Table 7-6 verification: 1x6 vertical line, s = 3 in, ex = 12 in.
+    const table76 = structural.eccentricBoltGroupCheck(ctx, {
+      mark: "BG-T76",
+      grid: { rows: 6, cols: 1, pitch_in: 3 },
+      bolt_diameter_in: 0.75,
+      bolt_grade: "A325-N",
+      shear_planes: 1,
+      pu_kips: 30,
+      load_angle_deg: 0,
+      eccentricity_x_in: 12,
+      design_method: "LRFD",
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.eccentric_bolt_group")?.references.count ?? 0;
+
+    ctx.report("Eccentric bolt group (AISC 16th Ed. Part 7)", {
+      bracket_bg101: {
+        status: bracket.status,
+        governing_limit_state: bracket.detail.governingLimitState,
+        c_icr: Math.round(bracket.detail.cIcr * 10000) / 10000,
+        c_elastic: Math.round(bracket.detail.cElastic * 10000) / 10000,
+        icr_to_elastic_ratio: Math.round(bracket.detail.icrToElasticRatio * 1000) / 1000,
+        single_bolt_avail_kips: Math.round(bracket.detail.singleBoltAvailKips * 1000) / 1000,
+        group_avail_icr_kips: Math.round(bracket.detail.groupAvailIcrKips * 100) / 100,
+        group_avail_elastic_kips: Math.round(bracket.detail.groupAvailElasticKips * 100) / 100,
+        utilization_icr: Math.round(bracket.detail.utilizationIcr * 1000) / 1000,
+      },
+      table_7_6_1x6: {
+        status: table76.status,
+        c_icr: Math.round(table76.detail.cIcr * 10000) / 10000,
+        r0_in: table76.detail.r0In !== null ? Math.round(table76.detail.r0In * 10000) / 10000 : null,
+        c_elastic: Math.round(table76.detail.cElastic * 10000) / 10000,
+      },
+      reference_cases: refCount,
+    });
+
+    const block = structural.eccentricBoltGroupBlock(bracketSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ECCENTRIC BOLT GROUP (AISC 360-22)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "ECCENTRIC BOLT GROUP BG-101 (AISC PART 7)",
+      options: block.options,
     });
   },
 });
@@ -64090,6 +65113,1313 @@ export default defineScript({
       title: sp2Block.title,
       textSize: units.mm(2.6),
       options: sp2Block.options,
+    });
+  },
+});
+```
+
+## Wind vertical distribution to diaphragms, story shear, overturning and roof parapet (ASCE 7-22 Ch. 27 MWFRS)
+
+Runs structural.windVertical (struct.wind_vertical) on a synthetic 4-story building with a 4 ft roof parapet: Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net wall pressures p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1), parapet load p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4), per-diaphragm line loads w_i and forces F_i, cumulative story shears V_i, overturning moments M_i / M_base, and the §27.1.5 16 psf minimum wall-load check, then places the live calculation block via structural.windVerticalBlock and documents.placeCalcBlock.
+
+Run it: `npm run example -- wind-vertical-distribution`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wind-vertical-distribution.ts`](../../packages/bim-script/examples/wind-vertical-distribution.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Vertical distribution of ASCE 7-22 Ch. 27 MWFRS wind pressures to horizontal
+ * diaphragms (`struct.wind_vertical`, #2318): per-level Kz(z), qz/qh, windward
+ * and leeward pressures, tributary diaphragm line loads w_i and forces F_i,
+ * optional roof parapet load (§27.3.4), cumulative story shears V_i, story and
+ * base overturning moments M_i / M_base, and the §27.1.5 16 psf minimum wall
+ * load check.
+ *
+ * Every site wind speed, exposure category and code coefficient carries its
+ * explicit `{ value, source }`: none are invented. Places the same calculation
+ * as a live calculation block on a new sheet via `structural.windVerticalBlock`
+ * and `documents.placeCalcBlock`.
+ *
+ * Run it: `npm run example -- wind-vertical-distribution`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const SITE = "Synthetic site basis (use ASCE 7-22 hazard tool and project drawings)";
+const site = (value: number, note: string) => ({ value, source: `${SITE}: ${note}` });
+const table = (value: number, where: string) => ({ value, source: `${where} (example value)` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Wind vertical distribution to diaphragms (ASCE 7-22 Ch. 27 MWFRS)");
+    ctx.note({
+      publicNote:
+        "Run ASCE 7-22 Ch. 27 MWFRS wind vertical distribution to horizontal diaphragms (with roof parapet and §27.1.5 16 psf minimum check) on synthetic inputs, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      vMph: site(130, "basic wind speed V"),
+      exposure: { value: "B" as const, source: `${SITE}: ASCE 7-22 §26.7 Exposure B` },
+      kd: table(0.85, "ASCE 7-22 Table 26.6-1, Buildings MWFRS"),
+      kzt: table(1.0, "ASCE 7-22 §26.8.2, flat terrain"),
+      ke: table(1.0, "ASCE 7-22 Table 26.9-1, sea level / conservative"),
+      g: table(0.85, "ASCE 7-22 §26.11.1, rigid structure"),
+      cpWindward: table(0.8, "ASCE 7-22 Fig. 27.3-1, windward wall"),
+      cpLeeward: table(-0.5, "ASCE 7-22 Fig. 27.3-1, leeward wall L/B <= 1"),
+      widthFt: 80,
+      parapet: {
+        heightFt: 4,
+        gcpn: table(1.5, "ASCE 7-22 §27.3.4, windward parapet GCpn"),
+      },
+      levels: [
+        { name: "Level 2", elevationFt: 12 },
+        { name: "Level 3", elevationFt: 24 },
+        { name: "Level 4", elevationFt: 36 },
+        { name: "Roof", elevationFt: 48 },
+      ],
+    };
+
+    const res = structural.windVertical(ctx, spec);
+    const d = res.detail;
+    const checked = ctx.calcs().find((c) => c.id === "struct.wind_vertical")?.references.count ?? 0;
+
+    ctx.report("Wind vertical distribution (ASCE 7-22 Ch. 27 MWFRS)", {
+      mean_roof_height_ft: d.meanRoofHeightFt,
+      qh_psf: Math.round(d.qhPsf * 100) / 100,
+      parapet_force_kip: d.parapet ? Math.round(d.parapet.forceKip * 100) / 100 : null,
+      story_forces_kip: d.levels.map((l) => Math.round(l.forceKip * 100) / 100),
+      story_shears_kip: d.levels.map((l) => Math.round(l.storyShearKip * 100) / 100),
+      overturning_moments_kip_ft: d.levels.map((l) => Math.round(l.overturningMomentKipFt * 100) / 100),
+      calculated_base_shear_kip: Math.round(d.calculatedBaseShearKip * 100) / 100,
+      minimum_wall_shear_kip: Math.round(d.minimumWallShearKip * 100) / 100,
+      governs_minimum: d.governsMinimum,
+      base_shear_kip: Math.round(d.baseShearKip * 100) / 100,
+      base_overturning_moment_kip_ft: Math.round(d.baseOverturningMomentKipFt * 100) / 100,
+      reference_cases: checked,
+    });
+
+    // Low-wind check: demonstrate ASCE 7-22 §27.1.5 16 psf minimum governing.
+    const lowWind = structural.windVertical(ctx, {
+      ...spec,
+      vMph: site(95, "low-wind speed check"),
+      widthFt: 60,
+      parapet: undefined,
+      levels: [
+        { name: "Level 2", elevationFt: 12 },
+        { name: "Roof", elevationFt: 24 },
+      ],
+    });
+    ctx.report("Low-wind minimum check (§27.1.5)", {
+      calculated_base_shear_kip: Math.round(lowWind.detail.calculatedBaseShearKip * 100) / 100,
+      minimum_wall_shear_kip: Math.round(lowWind.detail.minimumWallShearKip * 100) / 100,
+      governs_minimum: lowWind.detail.governsMinimum,
+      base_shear_kip: Math.round(lowWind.detail.baseShearKip * 100) / 100,
+    });
+
+    // Place the same calculation as a live sheet block.
+    const block = structural.windVerticalBlock({ ...spec, mark: "Synthetic 4-story + parapet" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WIND VERTICAL DISTRIBUTION (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(20) }, {
+      title: "WIND VERTICAL DISTRIBUTION TO DIAPHRAGMS (SYNTHETIC CASE)",
+      textSize: units.mm(1.65),
+      options: block.options,
+    });
+  },
+});
+```
+
+## ASCE 7-22 LRFD & ASD load combinations envelope (basic, seismic & overstrength)
+
+Evaluates ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combinations on unfactored scalar load effects (D, L, Lr, S, R, W, Eh, F, H) with structural.loadCombinationEnvelope (struct.load_combinations): ±W and ±Eh reversals, vertical seismic Ev = 0.2·S_DS·D, redundancy rho, companion live factor f1, ASCE 7-22 strength-level snow factors, and separate §12.4.3 Omega_0 overstrength envelopes. Shows why missing S_DS stops a seismic case and why missing Omega_0 leaves overstrength unchecked, then places the live calculation block via structural.loadCombinationsBlock and documents.placeCalcBlock.
+
+Run it: `npm run example -- asce7-load-combinations`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/asce7-load-combinations.ts`](../../packages/bim-script/examples/asce7-load-combinations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load
+ * combinations envelope calculator (`struct.load_combinations`) via
+ * `structural.loadCombinationEnvelope`, plus a live calculation sheet block
+ * via `structural.loadCombinationsBlock` and `documents.placeCalcBlock`.
+ *
+ * Every unfactored load case (D, L, Lr, S, R, W, Eh, F, H) and seismic
+ * parameter (S_DS, rho, Omega_0) carries its explicit `{ value, source }`.
+ * A seismic case without S_DS is refused. Omitting Omega_0 leaves the
+ * basic envelopes available and reports that overstrength is unchecked.
+ *
+ * Run it: `npm run example -- asce7-load-combinations`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+const BASIS = "Synthetic frame analysis basis (use project gravity & lateral model)";
+const s = (value: number, note: string) => ({ value, source: `${BASIS}: ${note}` });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-793", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 LRFD & ASD load combinations envelope on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 LRFD (§2.3.1 / §2.3.6) and ASD (§2.4.1 / §2.4.5) load combination envelopes including ±Eh reversal, Ev = 0.2·S_DS·D, redundancy rho, and §12.4.3 overstrength Omega_0, and place the live calculation block on a new sheet.",
+    });
+
+    const spec = {
+      method: "both" as const,
+      unit: "kip",
+      loads: {
+        D: s(50, "shear wall chord dead axial demand"),
+        L: s(20, "floor live axial demand (L0 <= 100 psf)"),
+        S: s(20, "ASCE 7-22 Ch. 7 strength-level roof snow demand"),
+        Eh: s(60, "horizontal seismic axial demand QE"),
+      },
+      liveFactorInCompanion: 0.5 as const,
+      snowFactorInSeismic: 0.15 as const,
+      sds: s(1.0, "site hazard report S_DS"),
+      rho: { value: 1.3, source: "ASCE 7-22 §12.3.4.2, Seismic Design Category D (example value)" },
+      omega0: { value: 3.0, source: "ASCE 7-22 Table 12.2-1, special reinforced concrete shear wall (example value)" },
+    };
+
+    const env = structural.loadCombinationEnvelope(ctx, spec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.load_combinations")?.references.count ?? 0;
+
+    ctx.report("ASCE 7-22 load combinations (LRFD & ASD)", {
+      unit: env.unit,
+      lrfd_max: env.lrfd ? `${env.lrfd.envelope.governingMax.value} ${env.unit} (${env.lrfd.envelope.governingMax.id})` : null,
+      lrfd_min: env.lrfd ? `${env.lrfd.envelope.governingMin.value} ${env.unit} (${env.lrfd.envelope.governingMin.id})` : null,
+      lrfd_reversal: env.lrfd?.envelope.hasReversal ?? false,
+      lrfd_overstrength: env.lrfd?.overstrengthEnvelope
+        ? [env.lrfd.overstrengthEnvelope.governingMax.value, env.lrfd.overstrengthEnvelope.governingMin.value]
+        : null,
+      asd_max: env.asd ? `${env.asd.envelope.governingMax.value} ${env.unit} (${env.asd.envelope.governingMax.id})` : null,
+      asd_min: env.asd ? `${env.asd.envelope.governingMin.value} ${env.unit} (${env.asd.envelope.governingMin.id})` : null,
+      asd_reversal: env.asd?.envelope.hasReversal ?? false,
+      asd_overstrength: env.asd?.overstrengthEnvelope
+        ? [env.asd.overstrengthEnvelope.governingMax.value, env.asd.overstrengthEnvelope.governingMin.value]
+        : null,
+      warnings: env.warnings,
+      reference_cases: checked,
+    });
+
+    // Ask the underlying calculation for its refusal without interrupting
+    // the complete example. The envelope helper throws on invalid inputs.
+    const incomplete = ctx.calc({
+      calc: "struct.load_combinations",
+      inputs: {
+        method: spec.method, unit: spec.unit, loads: spec.loads, rho: spec.rho, omega0: spec.omega0,
+        live_factor_in_companion: spec.liveFactorInCompanion, snow_factor_in_seismic: spec.snowFactorInSeismic,
+      },
+    });
+    if (incomplete.ok) throw new Error("A seismic case needs S_DS for vertical earthquake effects.");
+    ctx.report("Without S_DS", { refused: incomplete.reason });
+
+    const { omega0: _om, ...noOmega } = spec;
+    const partial = structural.loadCombinationEnvelope(ctx, noOmega);
+    ctx.report("Without Omega_0", {
+      ev_included: partial.evIncluded,
+      warnings: partial.warnings,
+    });
+
+    const block = structural.loadCombinationsBlock({ ...spec, mark: "SW-1 Chord (Synthetic)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ASCE 7-22 LOAD COMBINATIONS (SYNTHETIC CASE)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: "ASCE 7-22 LOAD COMBINATIONS — LRFD & ASD (SYNTHETIC CASE)",
+      options: block.options,
+    });
+  },
+});
+```
+
+## Cantilever concrete retaining wall stability and ACI 318-19 design
+
+Runs struct.retaining_wall_cantilever with ctx.calc on a 10 ft level-backfill cantilever retaining wall (Rankine active pressure Ka, service overturning, sliding, middle-third eccentricity, trapezoidal soil bearing, and ACI 318-19 stem, heel and toe flexure & one-way shear) plus a cracked-base eccentricity edge case (e > B/6), then places the live calculation block on a new sheet.
+
+Run it: `npm run example -- retaining-wall-cantilever`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/retaining-wall-cantilever.ts`](../../packages/bim-script/examples/retaining-wall-cantilever.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Cantilever reinforced concrete retaining wall stability (IBC §1807.2.3 /
+ * Rankine earth pressure) and ACI 318-19 / ASCE 7-22 LRFD structural concrete
+ * design with `ctx.calc`, plus a live calculation sheet block on a new sheet.
+ *
+ * Demonstrates:
+ *  1. Standard 10 ft level-backfill cantilever wall (PASS all stability and
+ *     ACI 318-19 stem, heel and toe checks).
+ *  2. Cracked-base eccentricity edge case (`e > B/6`) triggering the triangular
+ *     toe bearing pressure formula and uplift warning.
+ *  3. Live calculation block placed on a new sheet (`S-795`).
+ *
+ * Run it: `npm run example -- retaining-wall-cantilever`
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Cantilever concrete retaining wall stability and ACI 318-19 design on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run struct.retaining_wall_cantilever (Rankine active pressure, service overturning/sliding/eccentricity/bearing, and ACI 318-19 stem/heel/toe flexure & shear) and place the live calculation block on a new sheet.",
+    });
+
+    const wallInputs = {
+      mark: "RW-1",
+      stem_height_ft: 10,
+      stem_top_thickness_in: 12,
+      stem_bottom_thickness_in: 12,
+      footing_thickness_in: 16,
+      toe_length_ft: 2.5,
+      heel_length_ft: 4.5,
+      soil_unit_weight_pcf: 120,
+      soil_friction_deg: 30,
+      base_friction_coeff: 0.5,
+      allowable_bearing_psf: 3000,
+      surcharge_psf: 0,
+      fc_psi: 4000,
+      fy_psi: 60_000,
+      stem_bar_size: "#6" as const,
+      stem_bar_spacing_in: 6,
+      heel_bar_size: "#5" as const,
+      heel_bar_spacing_in: 8,
+      toe_bar_size: "#5" as const,
+      toe_bar_spacing_in: 8,
+    };
+
+    const res = ctx.calc({ calc: "struct.retaining_wall_cantilever", inputs: wallInputs });
+    if (!res.ok) throw new Error(res.reason);
+
+    const val = (values: readonly { key: string; value: number | string | boolean | null }[], key: string) =>
+      values.find((x) => x.key === key)?.value ?? null;
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.retaining_wall_cantilever")?.references.count ?? 0;
+    ctx.report("Cantilever retaining wall RW-1 (ACI 318-19 / ASCE 7-22)", {
+      base_width_ft: val(res.run.values, "base_width_ft"),
+      ka: val(res.run.values, "ka"),
+      fs_overturning: val(res.run.values, "fs_overturning"),
+      fs_sliding: val(res.run.values, "fs_sliding"),
+      eccentricity_ft: val(res.run.values, "eccentricity_ft"),
+      q_max_psf: val(res.run.values, "q_max_psf"),
+      bearing_distribution: val(res.run.values, "bearing_distribution"),
+      stem_mu_kip_ft: val(res.run.values, "stem_mu_kip_ft"),
+      stem_phi_mn_kip_ft: val(res.run.values, "stem_phi_mn_kip_ft"),
+      heel_mu_kip_ft: val(res.run.values, "heel_mu_kip_ft"),
+      toe_mu_kip_ft: val(res.run.values, "toe_mu_kip_ft"),
+      passes: val(res.run.values, "passes"),
+      reference_cases: refCount,
+    });
+
+    // Edge case: narrow toe shifts resultant outside the middle third (e > B/6), triggering cracked-base triangular bearing.
+    const cracked = ctx.calc({
+      calc: "struct.retaining_wall_cantilever",
+      inputs: {
+        mark: "RW-4",
+        stem_height_ft: 12,
+        stem_top_thickness_in: 12,
+        stem_bottom_thickness_in: 12,
+        footing_thickness_in: 18,
+        toe_length_ft: 1.0,
+        heel_length_ft: 5.0,
+        soil_unit_weight_pcf: 120,
+        soil_friction_deg: 30,
+        base_friction_coeff: 0.6,
+        allowable_bearing_psf: 2500,
+        surcharge_psf: 100,
+        fc_psi: 4000,
+        fy_psi: 60_000,
+      },
+    });
+    if (!cracked.ok) throw new Error(cracked.reason);
+    ctx.report("Cracked-base eccentricity edge case RW-4", {
+      fs_overturning: val(cracked.run.values, "fs_overturning"),
+      fs_sliding: val(cracked.run.values, "fs_sliding"),
+      bearing_distribution: val(cracked.run.values, "bearing_distribution"),
+      q_max_psf: val(cracked.run.values, "q_max_psf"),
+      passes: val(cracked.run.values, "passes"),
+      warnings: cracked.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CANTILEVER RETAINING WALL CALCULATION" });
+    documents.placeCalcBlock(ctx, sheet, "struct.retaining_wall_cantilever", { x: units.mm(25), y: units.mm(20) }, {
+      title: "CANTILEVER RETAINING WALL — RW-1 (ACI 318-19 / ASCE 7-22)",
+      options: wallInputs,
+    });
+  },
+});
+```
+
+## Steel tension brace & gusset plate (AISC 360-22 Ch. D & J, LRFD)
+
+Runs struct.steel_tension_gusset via structural.steelTensionGussetCheck on a bolted double-angle brace and a welded slotted HSS brace: brace yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3), then places a live calculation block via structural.steelTensionGussetBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- steel-tension-gusset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-tension-gusset.ts`](../../packages/bim-script/examples/steel-tension-gusset.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design check for
+ * bolted and welded steel tension braces & gusset plates
+ * (`struct.steel_tension_gusset`) via `structural.steelTensionGussetCheck` and
+ * `structural.steelTensionGussetBlock`, plus live calculation sheet blocks
+ * placed on a new sheet.
+ *
+ * Demonstrates:
+ * 1. Bolted double-angle brace (2L4x4x3/8 A36) + 1/2" A572-50 gusset (PASS).
+ * 2. Welded slotted HSS6x6x1/2 brace + 3/4" gusset with truncated Whitmore
+ *    width (PASS).
+ * 3. Bolted reversible 2-line brace with Thornton gusset compression buckling
+ *    (§J4.4 & §E3).
+ *
+ * Run it: `npm run example -- steel-tension-gusset`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Steel tension brace & gusset plate checks on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Chapters D, E & J LRFD tension brace & gusset plate checks via structural.steelTensionGussetCheck on bolted and welded synthetic braces, and place live calculation blocks on a new sheet.",
+    });
+
+    const boltedSpec = {
+      connection_type: "bolted" as const,
+      tu_kip: 110,
+      ag_in2: 5.72,
+      t_brace_in: 0.375,
+      x_bar_in: 1.13,
+      fy_brace_ksi: 36,
+      fu_brace_ksi: 58,
+      length_ft: 16,
+      r_min_in: 1.23,
+      t_gusset_in: 0.5,
+      fy_gusset_ksi: 50,
+      fu_gusset_ksi: 65,
+      d_bolt_in: 0.75,
+      bolt_grade: "A325-N" as const,
+      n_shear_planes: 2 as const,
+      n_rows: 4,
+      n_lines: 1,
+      s_in: 3.0,
+      le_in: 1.5,
+      lv_in: 1.5,
+    };
+
+    const weldedSpec = {
+      connection_type: "welded" as const,
+      tu_kip: 300,
+      ag_in2: 9.74,
+      t_brace_in: 0.465,
+      x_bar_in: 1.5,
+      fy_brace_ksi: 50,
+      fu_brace_ksi: 62,
+      t_gusset_in: 0.75,
+      fy_gusset_ksi: 50,
+      fu_gusset_ksi: 65,
+      gusset_max_width_in: 20.0,
+      weld_size_in: 0.3125,
+      fexx_ksi: 70,
+      weld_length_in: 14.0,
+      n_weld_lines: 4,
+      weld_width_in: 6.0,
+      weld_sides: 2 as const,
+    };
+
+    const bolted = structural.steelTensionGussetCheck(ctx, boltedSpec);
+    const welded = structural.steelTensionGussetCheck(ctx, weldedSpec);
+    const checked = ctx.calcs().find((c) => c.id === "struct.steel_tension_gusset")?.references.count ?? 0;
+
+    ctx.report("Bolted double-angle brace & gusset (AISC 360-22 Ch. D & J)", {
+      passes: bolted.passes,
+      governing_limit_state: bolted.governingLimitState,
+      governing_dcr: bolted.governingDcr,
+      governing_phi_rn_kip: bolted.detail.governingPhiRnKip,
+      slenderness_ratio: bolted.detail.slendernessRatio,
+      whitmore_width_in: bolted.detail.whitmoreWidthIn,
+      reference_cases: checked,
+    });
+
+    ctx.report("Welded slotted HSS brace & gusset (AISC 360-22 Ch. D & J)", {
+      passes: welded.passes,
+      governing_limit_state: welded.governingLimitState,
+      governing_dcr: welded.governingDcr,
+      governing_phi_rn_kip: welded.detail.governingPhiRnKip,
+      whitmore_width_in: welded.detail.whitmoreWidthIn,
+      whitmore_truncated: welded.detail.whitmoreTruncated,
+    });
+
+    const boltedBlock = structural.steelTensionGussetBlock({ ...boltedSpec, mark: "BR-1 (2L4x4x3/8 Bolted)" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEEL TENSION BRACE & GUSSET (AISC 360-22)" });
+    documents.placeCalcBlock(ctx, sheet, boltedBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: boltedBlock.title,
+      options: boltedBlock.options,
+    });
+  },
+});
+```
+
+## Concrete anchor bolt tension, shear & interaction (ACI 318-19 Chapter 17)
+
+Runs struct.anchor_bolt_aci318 via structural.aciAnchorBoltCheck for a 4-bolt F1554 Gr. 36 base-plate group and a seismic SDC D pedestal group (narrow-section h'_ef, f'c > 10,000 psi cap, grout pad, 0.75 seismic concrete reduction), checking all tension (§17.6), shear (§17.7) and combined interaction (§17.8 trilinear + 5/3 power-law) limit states, then places both live calculation blocks on a new sheet via structural.aciAnchorBoltBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- aci-anchor-bolt`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/aci-anchor-bolt.ts`](../../packages/bim-script/examples/aci-anchor-bolt.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt tension,
+ * shear & combined interaction check (`struct.anchor_bolt_aci318`) via
+ * `structural.aciAnchorBoltCheck` and `structural.aciAnchorBoltBlock`, plus
+ * live calculation blocks placed on a new sheet.
+ *
+ * Evaluates all tension limit states (§17.6: steel, concrete breakout with
+ * narrow-section h'_ef and deep-embedment N_b, pullout, side-face blowout),
+ * shear limit states (§17.7: steel with grout-pad option, concrete breakout,
+ * concrete pryout), seismic 0.75 concrete factor (§17.10.5.4), and combined
+ * tension-shear interaction (§17.8 trilinear + 5/3 power-law).
+ *
+ * Run it: `npm run example -- aci-anchor-bolt`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-795", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Concrete anchor bolt tension, shear & interaction on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Chapter 17 cast-in headed anchor bolt design checks via structural.aciAnchorBoltCheck for a 4-bolt base-plate group and a seismic pedestal group, and place live calculation blocks on a new sheet.",
+    });
+
+    const basePlateGroup = {
+      steel_grade: "F1554-36" as const,
+      d_a_in: 0.75,
+      nx: 2,
+      ny: 2,
+      sx_in: 8,
+      sy_in: 8,
+      h_ef_in: 10,
+      h_a_in: 18,
+      c_a1_in: 15,
+      c_a2_in: 15,
+      fc_psi: 4000,
+      lambda_a: 1.0,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: false,
+      seismic: false,
+      n_ua_kip: 25,
+      v_ua_kip: 10,
+    };
+
+    const seismicPedestal = {
+      steel_grade: "F1554-105" as const,
+      d_a_in: 0.875,
+      nx: 2,
+      ny: 2,
+      sx_in: 6,
+      sy_in: 6,
+      h_ef_in: 12,
+      h_a_in: 24,
+      c_a1_in: 6,
+      c_a1_neg_in: 6,
+      c_a2_in: 6,
+      c_a2_neg_in: 6,
+      fc_psi: 12000,
+      lambda_a: 0.85,
+      cracked: true,
+      condition: "B" as const,
+      grout_pad: true,
+      seismic: true,
+      n_ua_kip: 8,
+      v_ua_kip: 2.5,
+    };
+
+    const bpCheck = structural.aciAnchorBoltCheck(ctx, basePlateGroup);
+    const seisCheck = structural.aciAnchorBoltCheck(ctx, seismicPedestal);
+    const checked = ctx.calcs().find((c) => c.id === "struct.anchor_bolt_aci318")?.references.count ?? 0;
+
+    ctx.report("4-bolt F1554 Gr. 36 base-plate group (ACI 318-19 Ch. 17)", {
+      passes: bpCheck.passes,
+      overall_utilization: bpCheck.overallUtilization,
+      governing_tension_mode: bpCheck.governingTensionMode,
+      phi_n_n_kip: bpCheck.detail.phiNNKip,
+      governing_shear_mode: bpCheck.governingShearMode,
+      phi_v_n_kip: bpCheck.detail.phiVNKip,
+      trilinear_sum: bpCheck.detail.trilinearSum,
+      power_5_3_value: bpCheck.detail.power53Value,
+      side_face_blowout_status: bpCheck.detail.sideFaceBlowoutStatus,
+      reference_cases: checked,
+    });
+
+    ctx.report("Seismic SDC D pedestal group (0.75x concrete, grout pad, narrow h'_ef, f'c cap)", {
+      status: seisCheck.status,
+      passes: seisCheck.passes,
+      overall_utilization: seisCheck.overallUtilization,
+      h_ef_eff_in: seisCheck.detail.hEfEffIn,
+      sqrt_fc_eff_psi: seisCheck.detail.sqrtFcEffPsi,
+      phi_n_n_kip: seisCheck.detail.phiNNKip,
+      phi_v_n_kip: seisCheck.detail.phiVNKip,
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CONCRETE ANCHOR BOLT DESIGN (ACI 318-19 CH. 17)" });
+    const bpBlock = structural.aciAnchorBoltBlock({ ...basePlateGroup, mark: "BP-1 Base Plate (2x2 3/4 in)" });
+    documents.placeCalcBlock(ctx, sheet, bpBlock.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: bpBlock.title,
+      options: bpBlock.options,
+    });
+
+    const seisBlock = structural.aciAnchorBoltBlock({ ...seismicPedestal, mark: "BP-2 Seismic Pedestal (SDC D)" });
+    documents.placeCalcBlock(ctx, sheet, seisBlock.template, { x: units.mm(225), y: units.mm(20) }, {
+      title: seisBlock.title,
+      options: seisBlock.options,
+    });
+  },
+});
+```
+
+## Wood structural panel shear wall design (AWC SDPWS-2021 Ch. 4)
+
+Runs struct.wood_shear_wall via structural.woodShearWallCheck for a single-sided seismic ASD Structural I wall and a multi-segment seismic LRFD SPF wall line (with 2b/h aspect ratio reduction and C_d drift check): §4.1.4 ASD/LRFD capacity conversion from sourced Table 4.3A v_n, specific gravity C_G, unblocked C_ub, Table 4.3.3 fail-closed aspect ratio limits, overturning, hold-down tension, compression chord, sill anchor bolts, and §4.3.2 Eq. 4.3-1 three-term deflection, then places live calculation blocks on a new sheet via structural.woodShearWallBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- wood-shear-wall`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-shear-wall.ts`](../../packages/bim-script/examples/wood-shear-wall.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design
+ * (`struct.wood_shear_wall`) via `structural.woodShearWallCheck` and
+ * `structural.woodShearWallBlock`, plus live calculation blocks placed on a
+ * new sheet.
+ *
+ * AWC SDPWS-2021 Table 4.3A nominal unit shear capacity (`nominal_unit_shear_plf`)
+ * and apparent shear stiffness (`apparent_shear_stiffness_kips_in`), plus NDS
+ * Table 12.3.3A specific gravity (`specific_gravity`), always go in explicitly
+ * as `{ value, source }`. Omitting optional capacities or deflection parameters
+ * returns `null` with explicit `"Not checked"` warnings, never silent zero.
+ *
+ * Run it: `npm run example -- wood-shear-wall`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("AWC SDPWS-2021 wood shear wall design on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ANSI/AWC SDPWS-2021 Ch. 4 wood structural panel shear wall checks via structural.woodShearWallCheck (seismic ASD single-sided and multi-segment seismic LRFD with 2b/h aspect ratio reduction & C_d drift check) and place live calculation blocks on a new sheet.",
+    });
+
+    const seismicAsdInputs = {
+      basis: "ASD" as const,
+      load_type: "seismic" as const,
+      panel_grade: "structural_i" as const,
+      panel_thickness_in: 0.46875,
+      nail_size: "8d_common" as const,
+      edge_nail_spacing_in: 4,
+      field_nail_spacing_in: 12,
+      stud_spacing_in: 16,
+      blocked: true,
+      sheathing_sides: 1 as const,
+      specific_gravity: { value: 0.5, source: "NDS Table 12.3.3A, Douglas Fir-Larch (example G = 0.50)" },
+      nominal_unit_shear_plf: { value: 1205, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
+      apparent_shear_stiffness_kips_in: { value: 22, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Structural I, 8d common @ 4 in o.c. (example)" },
+      v_demand_kip: 2.8,
+      sds: { value: 1, source: "Illustrative site spectrum" },
+      cd: { value: 6.5, source: "Illustrative wood system" },
+      drift_shear_kip: { value: 4, source: "Illustrative strength-level seismic shear" },
+      hold_down_capacity_kip: { value: 4.5, source: "Project hold-down allowable tension capacity (example)" },
+      anchor_bolt_capacity_kip: { value: 1.2, source: "NDS sill anchor bolt ASD shear capacity (example)" },
+      chord_area_in2: 16.5,
+      chord_e_psi: 1_600_000,
+      delta_a_in: 0.08,
+      allowable_drift_ratio: { value: 0.02, source: "ASCE 7-22 Table 12.12-1 (0.020 h_sx)" },
+      segments: [
+        { id: "SW-1", length_ft: 8, height_ft: 10, hold_down_arm_ft: 7.5, dead_load_plf: 400 },
+      ],
+    };
+
+    const seismicAsd = structural.woodShearWallCheck(ctx, seismicAsdInputs);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.wood_shear_wall")?.references.count ?? 0;
+
+    ctx.report("Wood shear wall — Seismic ASD (15/32 in Structural I, 8d@4 in DF-L)", {
+      passes: seismicAsd.passes,
+      base_design_capacity_plf: seismicAsd.detail.baseDesignCapacityPlf,
+      max_shear_utilization: seismicAsd.detail.maxShearUtilization,
+      max_hold_down_tension_kip: seismicAsd.detail.maxHoldDownTensionKip,
+      max_hold_down_utilization: seismicAsd.detail.maxHoldDownUtilization,
+      max_design_deflection_in: seismicAsd.detail.maxDesignDeflectionIn,
+      max_drift_utilization: seismicAsd.detail.maxDriftUtilization,
+      reference_cases: referenceCount,
+    });
+
+    // Multi-segment Seismic LRFD wall line with slender segment (h/b = 3.0 -> 2b/h) and SPF (G = 0.42).
+    const multiSegInputs = {
+      basis: "LRFD" as const,
+      load_type: "seismic" as const,
+      panel_grade: "sheathing" as const,
+      panel_thickness_in: 0.46875,
+      nail_size: "8d_common" as const,
+      edge_nail_spacing_in: 3,
+      field_nail_spacing_in: 12,
+      stud_spacing_in: 16,
+      blocked: true,
+      sheathing_sides: 1 as const,
+      specific_gravity: { value: 0.42, source: "NDS Table 12.3.3A, Spruce-Pine-Fir (example G = 0.42)" },
+      nominal_unit_shear_plf: { value: 1370, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
+      apparent_shear_stiffness_kips_in: { value: 28, source: "AWC SDPWS-2021 Table 4.3A, 15/32 in Sheathing, 8d common @ 3 in o.c. (example)" },
+      v_demand_kip: 5.0,
+      hold_down_capacity_kip: { value: 7, source: "Illustrative LRFD hold-down strength" },
+      chord_area_in2: 16.5,
+      chord_e_psi: 1_400_000,
+      delta_a_in: 0.06,
+      cd: { value: 6.5, source: "ASCE 7-22 Table 12.2-1, light-frame wood structural panel shear wall (C_d = 6.5)" },
+      ie: { value: 1.0, source: "ASCE 7-22 Table 1.5-2, Risk Category II" },
+      allowable_drift_ratio: { value: 0.025, source: "ASCE 7-22 Table 12.12-1 (0.025 h_sx)" },
+      segments: [
+        { id: "SW-1", length_ft: 4, height_ft: 12 },
+        { id: "SW-2", length_ft: 8, height_ft: 12 },
+      ],
+    };
+
+    const multiSeg = structural.woodShearWallCheck(ctx, multiSegInputs);
+    ctx.report("Wood shear wall — Multi-segment Seismic LRFD (h/b = 3.0 & 1.5, SPF)", {
+      passes: multiSeg.passes,
+      cg_factor: multiSeg.detail.cgFactor,
+      base_design_capacity_plf: multiSeg.detail.baseDesignCapacityPlf,
+      max_shear_utilization: multiSeg.detail.maxShearUtilization,
+      max_design_deflection_in: multiSeg.detail.maxDesignDeflectionIn,
+      max_drift_utilization: multiSeg.detail.maxDriftUtilization,
+      segments: multiSeg.detail.segments.map((s) => ({
+        id: s.id,
+        aspect_ratio: s.aspectRatio,
+        aspect_factor: s.aspectFactor,
+        shear_kip: s.shearKip,
+        unit_shear_plf: s.unitShearPlf,
+        design_deflection_in: s.designDeflectionIn,
+      })),
+    });
+
+    const block1 = structural.woodShearWallBlock({ ...seismicAsdInputs, mark: "Grid A — Seismic ASD" });
+    const block2 = structural.woodShearWallBlock({ ...multiSegInputs, mark: "Grid B — Multi-Seg LRFD" });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "WOOD SHEAR WALL DESIGN (AWC SDPWS-2021)" });
+    documents.placeCalcBlock(ctx, sheet, block1.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: block1.title,
+      options: block1.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, block2.template, { x: units.mm(440), y: units.mm(25) }, {
+      title: block2.title,
+      options: block2.options,
+    });
+  },
+});
+```
+
+## Composite steel floor deck slab design (ANSI/SDI C-2017 & AISI S100)
+
+Runs struct.steel_deck_sdi via structural.steelDeckSdiCheck on a synthetic commercial office composite slab (2VL 20 ga, 5.25 in LWC, 9 ft 3-span LRFD -> PASS unshored) and an over-spanned 1.5VL 22 ga slab (10 ft single span -> FAIL, shoring_required), checking Stage 1 unshored construction strength, wet-concrete ponding, maximum unshored span, Stage 2 composite inertia I_d, flexural strength M_n, vertical concrete shear V_c, live-load serviceability, minimum 2.0 in topping, and §2.4.1 shrinkage/temperature WWR, then places the live calculation sheet block via structural.steelDeckSdiBlock + documents.placeCalcBlock on sheet S-794.
+
+Run it: `npm run example -- steel-deck-sdi`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-deck-sdi.ts`](../../packages/bim-script/examples/steel-deck-sdi.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ANSI/SDI C-2017, AISI S100, and ACI 318 composite steel floor deck slab
+ * design (`struct.steel_deck_sdi`) via `structural.steelDeckSdiCheck` and
+ * `structural.steelDeckSdiBlock`, plus a live calculation sheet block placed
+ * on a new structural sheet (`S-794`).
+ *
+ * Evaluates Stage 1 unshored wet-concrete construction (positive/negative
+ * bending, web shear, wet-concrete ponding deflection <= min(L/180, 0.75 in),
+ * analytical maximum unshored span, and temporary shoring flag), Stage 2
+ * hardened composite slab (modular ratio, transformed I_cr / I_u / I_d,
+ * composite flexural strength M_n, vertical concrete shear V_c, live-load
+ * deflection <= L/360), minimum 2.0 in concrete topping, and §2.4.1
+ * shrinkage/temperature WWR selection.
+ *
+ * Run it: `npm run example -- steel-deck-sdi`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-794", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("Composite steel floor deck slab design on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ANSI/SDI C-2017 composite steel floor deck slab checks (Stage 1 unshored construction, Stage 2 composite strength & serviceability, and shrinkage/temperature WWR) via structural.steelDeckSdiCheck on illustrative commercial office and over-spanned deck cases, and place the live calculation block on a new sheet.",
+    });
+
+    const officeSlab = {
+      mark: "SD-1",
+      deck_profile: "2VL" as const,
+      gage: 20 as const,
+      fy_ksi: 40,
+      slab_total_depth_in: 5.25,
+      concrete_type: "light_weight" as const,
+      fc_psi: 3500,
+      span_ft: 9,
+      span_condition: "triple" as const,
+      design_method: "LRFD" as const,
+      sdl_psf: 15,
+      ll_psf: 50,
+    };
+
+    const office = structural.steelDeckSdiCheck(ctx, officeSlab);
+    const checked = ctx.calcs().find((c) => c.id === "struct.steel_deck_sdi")?.references.count ?? 0;
+
+    ctx.report("Commercial office composite deck (ANSI/SDI C-2017)", {
+      status: office.status,
+      properties: office.detail.deckSource ?? "Illustrative section. Supply custom_deck and deck_source.",
+      shoring_required: office.shoringRequired,
+      max_unshored_span_ft: Number(office.maxUnshoredSpanFt.toFixed(2)),
+      topping_in: office.detail.toppingThicknessIn,
+      stage1_pos_dc: Number(office.detail.stage1PosMomentUtilization.toFixed(3)),
+      stage1_wet_defl_in: Number(office.detail.stage1WetDeflectionIn.toFixed(3)),
+      composite_id_in4_ft: Number(office.detail.idIn4Ft.toFixed(2)),
+      composite_phi_mn_kip_ft: Number(office.detail.compositeDesignMomentKipFt.toFixed(3)),
+      composite_flexure_dc: Number(office.detail.compositeMomentUtilization.toFixed(3)),
+      live_defl_in: Number(office.detail.liveLoadDeflectionIn.toFixed(4)),
+      recommended_wwr: office.detail.recommendedWwr,
+      reference_cases: checked,
+    });
+
+    // Over-spanned single-span 1.5VL 22 ga deck triggers shoring_required = true and FAIL.
+    const overSpanned = structural.steelDeckSdiCheck(ctx, {
+      mark: "SD-2-SHORED",
+      deck_profile: "1.5VL",
+      gage: 22,
+      slab_total_depth_in: 4.5,
+      concrete_type: "normal_weight",
+      fc_psi: 3500,
+      span_ft: 10,
+      span_condition: "single",
+      design_method: "LRFD",
+      sdl_psf: 15,
+      ll_psf: 50,
+    });
+    ctx.report("Over-spanned 1.5VL 22 ga deck (shoring check)", {
+      status: overSpanned.status,
+      shoring_required: overSpanned.shoringRequired,
+      max_unshored_span_ft: Number(overSpanned.maxUnshoredSpanFt.toFixed(2)),
+      governing_unshored_limit: overSpanned.detail.governingUnshoredLimit,
+      failed_checks: overSpanned.detail.failedChecks,
+    });
+
+    const block = structural.steelDeckSdiBlock(officeSlab);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "COMPOSITE STEEL DECK SLAB (ANSI/SDI C-2017)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      options: block.options,
+    });
+  },
+});
+```
+
+## ACI 318-19 Chapter 23 deep beam and transfer girder strut-and-tie (STM)
+
+Runs struct.deep_beam_stm via structural.deepBeamStm for a commercial transfer girder (TG-1), short-span twin-load deep beam (DB-2), a beam omitting §23.5 crack-control reinforcement (beta_s dropping from 0.75 to 0.40), and a heavy girder exceeding the §9.9.2.1 maximum shear cap, then places TG-1 and DB-2 side by side as live calculation sheet blocks on sheet S-797 via structural.deepBeamStmBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- deep-beam-stm`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/deep-beam-stm.ts`](../../packages/bim-script/examples/deep-beam-stm.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 Chapter 23 Strut-and-Tie Method (STM) & §9.9 Deep Beam and Transfer
+ * Girder Design via `structural.deepBeamStm` and `structural.deepBeamStmBlock`,
+ * placing two side-by-side live calculation blocks (`TG-1` Transfer Girder and
+ * `DB-2` Short-Span Deep Beam) on a new structural sheet (`S-797`).
+ *
+ * Demonstrates:
+ * 1. TG-1 commercial transfer girder (24x72 in, a=60 in, Pu=600 kip, #5@10 H&V) -> PASS
+ * 2. DB-2 short-span twin-load deep beam (20x60 in, a=48 in, 2x280 kip, #5@10 H&V) -> PASS
+ * 3. DB-NO-GRID without §23.5 crack-control grid (beta_s drops 0.75 -> 0.40) -> FAIL
+ * 4. TG-SHEAR-CAP exceeding ACI §9.9.2.1 maximum shear limit -> FAIL
+ *
+ * Run it: `npm run example -- deep-beam-stm`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-797", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ACI 318-19 deep beam STM transfer girder calculations on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 Ch. 23 strut-and-tie and §9.9 deep-beam checks via structural.deepBeamStm for commercial transfer girder TG-1 and short-span twin-load deep beam DB-2, report pass/fail benchmarks (including beta_s = 0.75 vs 0.40 and §9.9.2.1 shear cap), and place both live blocks side by side on sheet S-797.",
+    });
+
+    const tg1Inputs = {
+      mark: "TG-1",
+      width_in: 24,
+      depth_in: 72,
+      clear_span_in: 102,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_configuration: "single_point" as const,
+      load_bearing_length_in: 24,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 6,
+      top_node_height_in: 12,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      lambda_concrete: 1.0,
+      factored_point_load_kips: 600,
+      vertical_bar_size: "#5" as const,
+      vertical_legs: 2,
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5" as const,
+      horizontal_legs: 2,
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 12.0,
+      tie_bar_size: "#9" as const,
+      support_overhang_in: 24,
+      end_cover_in: 2,
+    };
+    const tg1 = structural.deepBeamStm(ctx, tg1Inputs);
+
+    const db2Inputs = {
+      mark: "DB-2",
+      width_in: 20,
+      depth_in: 60,
+      clear_span_in: 150,
+      center_span_in: 168,
+      shear_span_in: 48,
+      load_configuration: "twin_symmetric" as const,
+      load_bearing_length_in: 18,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 5,
+      top_node_height_in: 10,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      lambda_concrete: 1.0,
+      factored_point_load_kips: 280,
+      include_self_weight: true,
+      vertical_bar_size: "#5" as const,
+      vertical_legs: 2,
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5" as const,
+      horizontal_legs: 2,
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 9.0,
+      tie_bar_size: "#9" as const,
+      support_overhang_in: 24,
+      end_cover_in: 2,
+    };
+    const db2 = structural.deepBeamStm(ctx, db2Inputs);
+
+    const noGridFail = structural.deepBeamStm(ctx, {
+      mark: "DB-NO-GRID",
+      width_in: 24,
+      depth_in: 60,
+      clear_span_in: 102,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_configuration: "single_point",
+      load_bearing_length_in: 24,
+      support_bearing_length_in: 18,
+      tie_centroid_from_bottom_in: 5,
+      top_node_height_in: 10,
+      fc_psi: 4000,
+      factored_point_load_kips: 700,
+      provided_tie_area_in2: 12.0,
+      tie_bar_size: "#10",
+    });
+
+    const shearCapFail = structural.deepBeamStm(ctx, {
+      mark: "TG-SHEAR-CAP",
+      width_in: 20,
+      depth_in: 60,
+      clear_span_in: 96,
+      center_span_in: 120,
+      shear_span_in: 60,
+      load_configuration: "single_point",
+      load_bearing_length_in: 30,
+      support_bearing_length_in: 24,
+      tie_centroid_from_bottom_in: 6,
+      top_node_height_in: 12,
+      fc_psi: 4000,
+      factored_point_load_kips: 1200,
+      vertical_bar_size: "#5",
+      vertical_legs: 2,
+      vertical_spacing_in: 10,
+      horizontal_bar_size: "#5",
+      horizontal_legs: 2,
+      horizontal_spacing_in: 10,
+      provided_tie_area_in2: 20.0,
+      tie_bar_size: "#11",
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.deep_beam_stm")?.references.count ?? 0;
+
+    ctx.report("ACI 318-19 deep beam STM summary", {
+      reference_cases: refCount,
+      tg1_transfer_girder: {
+        status: tg1.status,
+        theta_deg: tg1.detail.strutAngleDeg,
+        beta_s: tg1.detail.betaS,
+        governing_check: tg1.detail.governingCheck,
+        governing_dc: tg1.detail.governingDc,
+        anchorage_mode: tg1.detail.anchorageMode,
+      },
+      db2_short_span: {
+        status: db2.status,
+        theta_deg: db2.detail.strutAngleDeg,
+        beta_s: db2.detail.betaS,
+        design_shear_kips: db2.detail.designShearKips,
+        governing_check: db2.detail.governingCheck,
+        governing_dc: db2.detail.governingDc,
+      },
+      no_grid_bottle_strut_fail: {
+        status: noGridFail.status,
+        beta_s: noGridFail.detail.betaS,
+        diagonal_strut_dc: noGridFail.detail.diagonalStrutDc,
+        failed_checks: noGridFail.detail.failedChecks,
+      },
+      shear_cap_edge_fail: {
+        status: shearCapFail.status,
+        shear_cap_dc: shearCapFail.detail.shearCapDc,
+        failed_checks: shearCapFail.detail.failedChecks,
+      },
+    });
+
+    const tg1Block = structural.deepBeamStmBlock(tg1Inputs);
+    const db2Block = structural.deepBeamStmBlock(db2Inputs);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "DEEP BEAM STM (ACI 318-19 CH. 23)" });
+    documents.placeCalcBlock(ctx, sheet, tg1Block.template, { x: units.mm(22), y: units.mm(20) }, {
+      title: tg1Block.title,
+      options: tg1Block.options,
+      textSize: units.mm(1.8),
+    });
+    documents.placeCalcBlock(ctx, sheet, db2Block.template, { x: units.mm(440), y: units.mm(20) }, {
+      title: db2Block.title,
+      options: db2Block.options,
+      textSize: units.mm(1.8),
+    });
+  },
+});
+```
+
+## ACI 318-19 concrete corbel & bracket design (§16.5, §22.9, §22.8)
+
+Runs struct.rc_corbel_bracket via structural.rcCorbelBracket across a precast parking garage monolithic normalweight corbel (COR-1, PASS), a sand-lightweight monolithic corbel with mandatory Nuc raised to 0.2 Vu and 800bd shear cap (COR-2, PASS), an overstressed undersized corbel (FAIL), and an av/d > 1.0 + shallow outer-edge violation (FAIL), then places COR-1 and COR-2 side by side as live calculation blocks on a new structural sheet via structural.rcCorbelBracketBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- rc-corbel-bracket`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rc-corbel-bracket.ts`](../../packages/bim-script/examples/rc-corbel-bracket.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ACI 318-19 §16.5 Concrete Corbel & Bracket Design (`struct.rc_corbel_bracket`)
+ * via `structural.rcCorbelBracket` and `structural.rcCorbelBracketBlock`, placing
+ * two side-by-side live calculation blocks (`COR-1` Precast Garage Monolithic
+ * Normalweight Corbel and `COR-2` Sand-Lightweight Monolithic Corbel) on sheet S-776.
+ *
+ * Demonstrates:
+ * 1. COR-1: Precast parking garage monolithic normalweight corbel (16x22, d=20, av=6, Vu=90, Nuc=20) -> PASS
+ * 2. COR-2: Sand-lightweight monolithic corbel (lambda=0.85, mu=1.19, av/d cap, Nuc auto-raised to 0.2 Vu) -> PASS
+ * 3. Overstressed undersized corbel violating max shear cap and bearing stress -> FAIL
+ * 4. Applicability edge violation (av/d = 1.15 > 1.0 and h_outer = 8 < 0.5d = 10) -> FAIL
+ *
+ * Run it: `npm run example -- rc-corbel-bracket`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-776", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ACI 318-19 concrete corbel and bracket design on sheet S-776");
+    ctx.note({
+      publicNote:
+        "Run ACI 318-19 §16.5 concrete corbel and bracket checks via structural.rcCorbelBracket for precast monolithic normalweight (COR-1) and sand-lightweight (COR-2) corbels plus failure benchmarks, and place two side-by-side live calculation blocks on a new structural sheet.",
+    });
+
+    const cor1Inputs = {
+      mark: "COR-1",
+      width_in: 16,
+      depth_at_face_in: 22,
+      effective_depth_in: 20,
+      depth_at_outer_bearing_in: 12,
+      shear_span_in: 6,
+      bearing_plate_width_in: 14,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      concrete_type: "normalweight" as const,
+      interface_condition: "monolithic" as const,
+      vu_kips: 90,
+      nuc_kips: 20,
+      provided_asc_in2: 2.4,
+      provided_ah_in2: 1.2,
+      design_criteria_source: "Precast parking garage structural notes (synthetic benchmark)",
+    };
+
+    const cor2Inputs = {
+      mark: "COR-2",
+      width_in: 14,
+      depth_at_face_in: 20,
+      effective_depth_in: 18,
+      depth_at_outer_bearing_in: 11,
+      shear_span_in: 5.5,
+      bearing_plate_width_in: 12,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      concrete_type: "sand_lightweight" as const,
+      interface_condition: "monolithic" as const,
+      vu_kips: 75,
+      nuc_kips: 5,
+      provided_asc_in2: 2.0,
+      provided_ah_in2: 0.8,
+      design_criteria_source: "Sand-lightweight precast corbel structural notes (synthetic benchmark)",
+    };
+
+    const cor1 = structural.rcCorbelBracket(ctx, cor1Inputs);
+    const cor2 = structural.rcCorbelBracket(ctx, cor2Inputs);
+
+    const overstressed = structural.rcCorbelBracket(ctx, {
+      mark: "COR-OVERSTRESS",
+      width_in: 12,
+      depth_at_face_in: 16,
+      effective_depth_in: 14,
+      depth_at_outer_bearing_in: 9,
+      shear_span_in: 5,
+      bearing_plate_width_in: 8,
+      bearing_plate_length_in: 4,
+      fc_psi: 4000,
+      fy_psi: 60000,
+      concrete_type: "normalweight",
+      interface_condition: "monolithic",
+      vu_kips: 140,
+      nuc_kips: 28,
+      provided_asc_in2: 3.16,
+      provided_ah_in2: 1.2,
+    });
+
+    const edgeViolation = structural.rcCorbelBracket(ctx, {
+      mark: "COR-EDGE",
+      width_in: 16,
+      depth_at_face_in: 22,
+      effective_depth_in: 20,
+      depth_at_outer_bearing_in: 8,
+      shear_span_in: 23,
+      bearing_plate_width_in: 14,
+      bearing_plate_length_in: 6,
+      fc_psi: 5000,
+      fy_psi: 60000,
+      concrete_type: "normalweight",
+      interface_condition: "monolithic",
+      vu_kips: 60,
+      nuc_kips: 12,
+      provided_asc_in2: 3.16,
+      provided_ah_in2: 1.2,
+    });
+
+    const refCount = ctx.calcs().find((c) => c.id === "struct.rc_corbel_bracket")?.references.count ?? 0;
+
+    ctx.report("ACI 318-19 RC corbel & bracket summary", {
+      reference_cases: refCount,
+      cor1_precast_garage: {
+        status: cor1.status,
+        av_over_d: cor1.detail.avOverD,
+        mu_in_kips: cor1.detail.muFactoredInKips,
+        phi_vn_max_kips: cor1.detail.phiVnMaxKips,
+        asc_req_in2: Math.round(cor1.detail.ascReqIn2 * 1000) / 1000,
+        ah_req_in2: Math.round(cor1.detail.ahReqIn2 * 1000) / 1000,
+        phi_bn_kips: cor1.detail.phiBnKips,
+      },
+      cor2_sand_lightweight: {
+        status: cor2.status,
+        lambda: cor2.detail.lambda,
+        mu_friction: cor2.detail.muFriction,
+        nuc_design_kips: cor2.detail.nucDesignKips,
+        nuc_min_governed: cor2.detail.nucMinGoverned,
+        phi_vn_max_kips: cor2.detail.phiVnMaxKips,
+        asc_req_in2: Math.round(cor2.detail.ascReqIn2 * 1000) / 1000,
+        ah_req_in2: Math.round(cor2.detail.ahReqIn2 * 1000) / 1000,
+      },
+      overstressed_benchmark: {
+        status: overstressed.status,
+        shear_cap_ok: overstressed.detail.shearCapOk,
+        bearing_ok: overstressed.detail.bearingOk,
+        failed_checks: overstressed.detail.failedChecks,
+      },
+      edge_applicability_benchmark: {
+        status: edgeViolation.status,
+        av_over_d_ok: edgeViolation.detail.avOverDOk,
+        outer_depth_ok: edgeViolation.detail.outerDepthOk,
+        failed_checks: edgeViolation.detail.failedChecks,
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ACI 318-19 RC CORBEL & BRACKET DESIGN" });
+    const cor1Block = structural.rcCorbelBracketBlock({
+      ...cor1Inputs,
+      title: "COR-1: PRECAST GARAGE MONOLITHIC CORBEL (ACI 318-19 16.5)",
+    });
+    const cor2Block = structural.rcCorbelBracketBlock({
+      ...cor2Inputs,
+      title: "COR-2: SAND-LIGHTWEIGHT MONOLITHIC CORBEL (ACI 318-19 16.5)",
+    });
+
+    documents.placeCalcBlock(ctx, sheet, cor1Block.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: cor1Block.title,
+      textSize: units.mm(2.4),
+      options: cor1Block.options,
+    });
+    documents.placeCalcBlock(ctx, sheet, cor2Block.template, { x: units.mm(410), y: units.mm(25) }, {
+      title: cor2Block.title,
+      textSize: units.mm(2.4),
+      options: cor2Block.options,
+    });
+  },
+});
+```
+
+## Industrial concrete slab-on-grade design (ACI 360R-10 / PCA / Westergaard)
+
+Runs struct.slab_on_grade_design via structural.slabOnGradeDesign to recheck a failing 8.0 in warehouse forklift slab (SOG-1) at its first passing trial and compare a failing 5.0 in rack post slab (SOG-2), checking radius of relative stiffness, Westergaard interior and edge stresses with assumed dowel transfer and paired loads, Rice/Hetenyi uniform aisle hogging stress, ACI 318-19 §22.6.5 two-way punching shear, and ACI 360R §6.2 subgrade drag steel, then places side-by-side live blocks onto sheet S-777 via structural.slabOnGradeDesignBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- slab-on-grade-design`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slab-on-grade-design.ts`](../../packages/bim-script/examples/slab-on-grade-design.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Industrial concrete slab-on-grade design (ACI 360R-10 / PCA / Westergaard /
+ * ACI 318-19 §22.6.5): compares a warehouse forklift slab (`SOG-1`)
+ * and an undersized heavy storage rack post slab (`SOG-2`), reports the slab
+ * design basis and first passing trial, and places side-by-side live
+ * calculation blocks onto sheet `S-777` with verified non-overlapping paper
+ * coordinates.
+ *
+ * Run: `npm run example -- slab-on-grade-design`
+ */
+import { defineScript, documents, structural, units, type SlabOnGradeDesignSpec } from "@permitzip/bim-script";
+
+const forkliftSlabSpec: SlabOnGradeDesignSpec = {
+  mark: "SOG-1",
+  basis: "Warehouse forklift aisle (8.5 kip dual wheel, doweled joints LT = 0.25, 400 psf storage, synthetic)",
+  thickness_in: 8.0,
+  fc_psi: 4000,
+  subgrade_modulus_pci: 150,
+  safety_factor: 2.0,
+  wheel_load_lb: 8500,
+  contact_area_in2: 36,
+  load_position: "interior_and_edge",
+  load_transfer_factor: 0.25,
+  wheel_spacing_in: 42,
+  wheel_interaction_factor: 2,
+  wheel_interaction_source: "Linear envelope of two equal wheel peaks over all trial thicknesses.",
+  uniform_load_psf: 400,
+  joint_spacing_ft: 15,
+  subgrade_friction_factor: 1.5,
+  steel_fy_ksi: 60,
+};
+
+const undersizedRackSpec: SlabOnGradeDesignSpec = {
+  mark: "SOG-2",
+  basis: "Undersized 5.0 in trial slab under 18 kip back-to-back rack posts on 6x6 in plates (synthetic)",
+  thickness_in: 5.0,
+  fc_psi: 3500,
+  subgrade_modulus_pci: 100,
+  safety_factor: 2.0,
+  wheel_load_lb: 18000,
+  plate_length_in: 6,
+  plate_width_in: 6,
+  load_position: "interior_and_edge",
+  load_transfer_factor: 0.25,
+  wheel_spacing_in: 24,
+  uniform_load_psf: 600,
+  joint_spacing_ft: 15,
+  subgrade_friction_factor: 1.5,
+  steel_fy_ksi: 60,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"], calc: ["struct.slab_on_grade_design"] },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "S-777", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Create ACI 360R-10 industrial slab-on-grade calculation sheet");
+    const trial = structural.slabOnGradeDesign(ctx, forkliftSlabSpec);
+    const checkedForklift = {
+      ...forkliftSlabSpec,
+      thickness_in: trial.detail.recommendedThicknessIn ?? forkliftSlabSpec.thickness_in,
+    };
+    const sog1 = structural.slabOnGradeDesign(ctx, checkedForklift);
+    const sog2 = structural.slabOnGradeDesign(ctx, undersizedRackSpec);
+    const sheetNumber = String(params.sheet || "S-777");
+    ctx.note({
+      publicNote:
+        `Synthetic trial on ${sheetNumber}: SOG-1 ${trial.detail.thicknessIn} in (${trial.status}), ` +
+        `rechecked at ${sog1.detail.thicknessIn} in (${sog1.status}). SOG-2 ${sog2.detail.thicknessIn} in (${sog2.status}). ` +
+        "ACI 360R-10 / PCA, SF = 2.0, assumed LT = 0.25, separate aisle and wheel cases, ACI 318-19 punching.",
+    });
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "INDUSTRIAL SLAB-ON-GRADE DESIGN (ACI 360R-10)",
+    });
+
+    const sog1Block = structural.slabOnGradeDesignBlock(checkedForklift);
+    const sog2Block = structural.slabOnGradeDesignBlock(undersizedRackSpec);
+
+    const sog1ItemId = documents.placeCalcBlock(ctx, sheet, sog1Block.template, { x: units.mm(25), y: units.mm(25) }, {
+      title: "SOG-1 - WAREHOUSE FORKLIFT SLAB",
+      options: sog1Block.options,
+    });
+    const sog2ItemId = documents.placeCalcBlock(ctx, sheet, sog2Block.template, { x: units.mm(445), y: units.mm(25) }, {
+      title: "SOG-2 - HEAVY RACK POST TRIAL SLAB",
+      options: sog2Block.options,
+    });
+
+    const layout = documents.inspectSheetLayout(ctx, sheet);
+    const refCount = ctx.calcs().find((c) => c.id === "struct.slab_on_grade_design")?.references.count ?? 0;
+
+    ctx.report("Industrial slab-on-grade design (ACI 360R-10)", {
+      sheetNumber,
+      referenceCases: refCount,
+      initialForklift: { thicknessIn: trial.detail.thicknessIn, status: trial.status, flexuralDcr: trial.detail.flexuralDcr },
+      sog1: {
+        thicknessIn: sog1.detail.thicknessIn,
+        itemId: sog1ItemId,
+        status: sog1.status,
+        flexuralDcr: sog1.detail.flexuralDcr,
+        punchingDcr: sog1.detail.punchingDcr,
+        subgradeDragSteelInSqPerFt: sog1.detail.subgradeDragSteelInSqPerFt,
+        recommendedThicknessIn: sog1.detail.recommendedThicknessIn,
+      },
+      sog2: {
+        itemId: sog2ItemId,
+        status: sog2.status,
+        flexuralDcr: sog2.detail.flexuralDcr,
+        punchingDcr: sog2.detail.punchingDcr,
+        recommendedThicknessIn: sog2.detail.recommendedThicknessIn,
+        failedChecks: sog2.detail.failedChecks,
+      },
+      layout: {
+        overlaps: layout.overlaps.length,
+        outOfBounds: layout.outOfBounds.length,
+        items: layout.items.length,
+      },
     });
   },
 });
@@ -64663,6 +66993,112 @@ export default defineScript({
 });
 ```
 
+## Roof snow and drift loads (ASCE 7-22 Chapter 7)
+
+Runs struct.asce7_snow_loads via structural.asce7SnowLoadsCheck on synthetic flat-roof step drift and 6:12 gable roofs using ASCE 7-22 reliability-targeted ground snow load pg (no Is factor), Table 7.3-1 Ce, Table 7.3-2 Ct, Table 7.3-4 low-slope minimum pm, Fig. 7.4-1 Cs, §7.10 rain-on-snow surcharge (+8 psf), §7.6.1 unbalanced gable loads, and §7.7–§7.8 leeward/windward drifts with winter wind parameter W2 (Eq. 7.6-1), then places a live calculation block on sheet S-796 via structural.asce7SnowLoadsBlock + documents.placeCalcBlock.
+
+Run it: `npm run example -- asce7-snow-loads`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/asce7-snow-loads.ts`](../../packages/bim-script/examples/asce7-snow-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * ASCE/SEI 7-22 Chapter 7 roof snow and drift loads (`struct.asce7_snow_loads`)
+ * via `structural.asce7SnowLoadsCheck` and `structural.asce7SnowLoadsBlock`,
+ * plus a live calculation block placed on a new sheet.
+ *
+ * Uses ASCE 7-22 reliability-targeted ground snow loads `pg_psf` by Risk Category
+ * (no `Is` factor), Table 7.3-1 `Ce`, Table 7.3-2 `Ct`, Table 7.3-4 low-slope
+ * minimum `pm`, Fig. 7.4-1 `Cs`, §7.10 rain-on-snow (+8 psf), §7.6.1 unbalanced
+ * gable snow, and §7.7–§7.8 leeward/windward drifts with winter wind parameter `W2`.
+ *
+ * Run it: `npm run example -- asce7-snow-loads`
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "S-796", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.label("ASCE 7-22 roof snow and drift loads on a new sheet");
+    ctx.note({
+      publicNote:
+        "Evaluate ASCE 7-22 Chapter 7 flat/sloped snow, low-slope minimum pm, §7.10 rain-on-snow surcharge, §7.6.1 unbalanced gable snow, and §7.7–§7.8 W2 step drift on synthetic inputs, then place a live calculation block on a new sheet.",
+    });
+
+    const stepRoofSpec = {
+      mark: "Low Roof B",
+      pg_psf: { value: 40, source: "Synthetic site hazard value (use ASCE 7-22 Hazard Tool, Risk Category II)" },
+      risk_category: "II" as const,
+      terrain_category: "C" as const,
+      roof_exposure: "partially_exposed" as const,
+      thermal_condition: "heated" as const,
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
+      roof_geometry: "flat" as const,
+      roof_slope_deg: 0,
+      surface_type: "all_other" as const,
+      step_height_ft: 6,
+      upper_roof_fetch_ft: 100,
+      lower_roof_fetch_ft: 60,
+      winter_wind_parameter_w2: { value: 0.55, source: "Synthetic site W2 (use ASCE 7-22 Fig. 7.6-1 / Hazard Tool)" },
+      provided_capacity_psf: { value: 120, source: "Synthetic roof framing strength-level snow capacity" },
+    };
+
+    const stepResult = structural.asce7SnowLoadsCheck(ctx, stepRoofSpec);
+    const referenceCount = ctx.calcs().find((c) => c.id === "struct.asce7_snow_loads")?.references.count ?? 0;
+
+    ctx.report("Flat roof + step drift (ASCE 7-22 Ch. 7)", {
+      pf_psf: Math.round(stepResult.detail.pfPsf * 100) / 100,
+      pm_psf: stepResult.detail.pmPsf,
+      gamma_pcf: stepResult.detail.gammaPcf,
+      hb_ft: Math.round(stepResult.detail.hbFt * 1000) / 1000,
+      hc_ft: stepResult.detail.stepDrift.clearHeightHcFt !== null ? Math.round(stepResult.detail.stepDrift.clearHeightHcFt * 1000) / 1000 : null,
+      hd_ft: stepResult.detail.stepDrift.hdFt !== null ? Math.round(stepResult.detail.stepDrift.hdFt * 1000) / 1000 : null,
+      pd_psf: stepResult.detail.stepDrift.pdPsf !== null ? Math.round(stepResult.detail.stepDrift.pdPsf * 100) / 100 : null,
+      wd_ft: stepResult.detail.stepDrift.wdFt !== null ? Math.round(stepResult.detail.stepDrift.wdFt * 100) / 100 : null,
+      governing_psf: Math.round(stepResult.governingPsf * 100) / 100,
+      governing_case: stepResult.governingCase,
+      utilization: stepResult.detail.utilization !== null ? Math.round(stepResult.detail.utilization * 1000) / 1000 : null,
+      status: stepResult.status,
+      reference_cases: referenceCount,
+    });
+
+    const gableResult = structural.asce7SnowLoadsCheck(ctx, {
+      mark: "Gable Wing",
+      pg_psf: { value: 60, source: "Synthetic site hazard value (Risk Category III)" },
+      risk_category: "III",
+      terrain_category: "D",
+      roof_exposure: "fully_exposed",
+      thermal_condition: "heated",
+      heated_ct: { value: 1, source: "Illustrative heated roof, ASCE 7-22 §7.3.2" },
+      roof_geometry: "gable",
+      roof_pitch_in_per_ft: 6,
+      surface_type: "unobstructed_slippery",
+      warm_slippery_qualified: true,
+      eave_to_ridge_ft: 30,
+      winter_wind_parameter_w2: { value: 0.45, source: "Synthetic site W2 (ASCE 7-22 Fig. 7.6-1)" },
+    });
+
+    ctx.report("Unbalanced 6:12 gable roof (§7.6.1)", {
+      cs: Math.round(gableResult.detail.cs * 10000) / 10000,
+      ps_psf: Math.round(gableResult.detail.psPsf * 100) / 100,
+      windward_psf: gableResult.detail.unbalancedGable.windwardPsf !== null ? Math.round(gableResult.detail.unbalancedGable.windwardPsf * 100) / 100 : null,
+      leeward_peak_psf: gableResult.detail.unbalancedGable.leewardPeakPsf !== null ? Math.round(gableResult.detail.unbalancedGable.leewardPeakPsf * 100) / 100 : null,
+      surcharge_width_ft: gableResult.detail.unbalancedGable.surchargeWidthFt !== null ? Math.round(gableResult.detail.unbalancedGable.surchargeWidthFt * 100) / 100 : null,
+      status: gableResult.status,
+    });
+
+    const block = structural.asce7SnowLoadsBlock(stepRoofSpec);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "ROOF SNOW & DRIFT LOADS (ASCE 7-22)" });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(20) }, {
+      title: block.title,
+      textSize: units.mm(1.7),
+      options: block.options,
+    });
+  },
+});
+```
+
 ## Geotechnical bearing capacity, consolidation and immediate settlement
 
 Read-only: runs struct.geo_bearing_capacity_general (Vesic/Meyerhof with water table adjustment), struct.geo_consolidation_settlement (1D Terzaghi primary consolidation across layered OC/NC clay) and struct.geo_immediate_settlement (elastic half-space settlement) via ctx.calc on synthetic soil inputs carrying explicit sources, and shows null + 'Not checked' warnings when optional demand/allowable inputs are omitted.
@@ -64819,6 +67255,121 @@ export default defineScript({
       warnings: bearingNoDemand.run.issues.filter((i) => i.severity === "warning").map((i) => i.message),
     });
     ctx.report("Reference cases", refCounts);
+  },
+});
+```
+
+## Steel beam-to-column moment connection check (AISC 360-22 Ch. J10)
+
+Runs struct.steel_moment_connection via structural.steelMomentConnection on both a heavy bare column (W18X50 to W14X132) and a reinforced column with continuity plates and web doubler plate (W24X76 to W14X61), checking all five AISC 360-22 Section J10 limit states (flange local bending J10.1, web local yielding J10.2, web local crippling J10.3, web compression buckling J10.5, panel-zone shear J10.6) and J10.8 plate sizing, then places both as live calculation blocks on a new sheet.
+
+Run it: `npm run example -- steel-moment-connection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-moment-connection.ts`](../../packages/bim-script/examples/steel-moment-connection.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Steel beam-to-column welded-flange moment connection checks per AISC 360-22
+ * Chapter J10 (LRFD) using `structural.steelMomentConnection` and live
+ * calculation blocks (`struct.steel_moment_connection`) on a new sheet.
+ *
+ * Checks all five AISC 360-22 Section J10 limit states (flange local bending,
+ * web local yielding, web local crippling, two-sided web compression buckling,
+ * and web panel-zone shear with axial reduction), plus transverse continuity
+ * plate and web doubler plate sizing and verification per Section J10.8.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- steel-moment-connection`.
+ */
+import { defineScript, documents, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "S-704", maxLength: 20 },
+  },
+  run(ctx, params) {
+    ctx.label("Steel moment connection checks (AISC 360-22 J10) on a new sheet");
+    ctx.note({
+      publicNote:
+        "Run AISC 360-22 Ch. J10 welded-flange moment connection checks for an unstiffened exterior joint and a stiffened + doubler-plated joint, then place both as live calc blocks on a new sheet.",
+    });
+
+    const heavySpec = {
+      mark: "MC-1 (W18X50 to W14X132)",
+      beam_section: "W18X50",
+      column_section: "W14X132",
+      fy_beam_ksi: 50,
+      fy_column_ksi: 50,
+      column_location: "exterior" as const,
+      beam_side: "one_sided" as const,
+      at_column_top: false,
+      story_height_ft: 14,
+      pu_column_kip: 250,
+      mu_kip_ft: 280,
+      panel_zone_inelastic: false,
+    };
+
+    const reinforcedSpec = {
+      mark: "MC-2 (W24X76 to W14X61)",
+      beam_section: "W24X76",
+      column_section: "W14X61",
+      fy_beam_ksi: 50,
+      fy_column_ksi: 50,
+      column_location: "exterior" as const,
+      beam_side: "one_sided" as const,
+      at_column_top: false,
+      story_height_ft: 14,
+      pu_column_kip: 450,
+      mu_kip_ft: 550,
+      panel_zone_inelastic: false,
+      continuity_plate_thickness_in: 0.5,
+      doubler_plate_thickness_in: 0.5,
+    };
+
+    const heavy = structural.steelMomentConnection(ctx, heavySpec);
+    const reinforced = structural.steelMomentConnection(ctx, reinforcedSpec);
+
+    ctx.report("Steel moment connection checks (AISC 360-22 J10)", {
+      mc1: {
+        status: heavy.status,
+        governingLimitState: heavy.governingLimitState,
+        governingDcr: Number(heavy.governingDcr.toFixed(3)),
+        continuityPlateRequired: heavy.continuityPlateRequired,
+        doublerPlateRequired: heavy.doublerPlateRequired,
+      },
+      mc2: {
+        status: reinforced.status,
+        governingLimitState: reinforced.governingLimitState,
+        governingDcr: Number(reinforced.governingDcr.toFixed(3)),
+        continuityPlateRequired: reinforced.continuityPlateRequired,
+        minContinuityPlateThicknessIn: Number(reinforced.minContinuityPlateThicknessIn.toFixed(3)),
+        doublerPlateRequired: reinforced.doublerPlateRequired,
+        minDoublerPlateThicknessIn: Number(reinforced.minDoublerPlateThicknessIn.toFixed(3)),
+      },
+    });
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "STEEL MOMENT CONNECTIONS (AISC 360-22 J10)" });
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.steel_moment_connection",
+      { x: units.mm(20), y: units.mm(24) },
+      {
+        title: "MC-1: W18X50 TO W14X132 (BARE COLUMN)",
+        options: structural.steelMomentConnectionSheetOptions(heavySpec),
+      },
+    );
+    documents.placeCalcBlock(
+      ctx,
+      sheet,
+      "struct.steel_moment_connection",
+      { x: units.mm(215), y: units.mm(24) },
+      {
+        title: "MC-2: W24X76 TO W14X61 (WITH PLATES)",
+        options: structural.steelMomentConnectionSheetOptions(reinforcedSpec),
+      },
+    );
   },
 });
 ```
@@ -81150,7 +83701,7 @@ Run it: `npm run example -- pdf-markup`, or paste it to an assistant connected t
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -81173,7 +83724,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).

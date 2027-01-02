@@ -4,7 +4,7 @@ import type { RunSegment } from "../routing/types";
 import type { BimElement, ModelState, PartInstance } from "../types";
 import {
   INSTALL_SEQUENCE_MAX_STEPS,
-  INSTALL_SEQUENCE_OPTION_CHARS,
+  installListProblem,
   type InstallSequenceInput,
   type InstallStepInput,
 } from "./install-sequence";
@@ -133,10 +133,7 @@ export function proposeInstallSequenceProblem(input: ProposeInstallSequenceInput
   const members = idsOf(input.members);
   if (members.length === 0) return "an assembly has at least one member (members is empty)";
   if (members.some((id) => id.includes(","))) return "a member id cannot contain a comma (the separator between members)";
-  if (members.join(",").length > INSTALL_SEQUENCE_OPTION_CHARS) {
-    return `the members list is ${members.join(",").length} characters; a block stores at most ${INSTALL_SEQUENCE_OPTION_CHARS} (split the assembly)`;
-  }
-  return null;
+  return installListProblem(members);
 }
 
 /** Nominal cross-section area proxy (mm^2) used only to distinguish trunks from smaller branches when flow direction is absent. */
