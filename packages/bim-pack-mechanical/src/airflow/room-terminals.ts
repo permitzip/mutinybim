@@ -62,13 +62,23 @@ export function roomTerminals(model: ModelState, spaceId: string): RoomTerminals
   const min = (axis: 0 | 1 | 2) => Math.min(...points.map(p => p[axis]));
   const faces: RoomTerminalFace[] = [];
   const issues: string[] = [];
+  const reviewed = new Set<string>();
   let supplyM3s = 0, outletM3s = 0;
+  const tooMany = (): RoomTerminalsResult => ({ refused: "Review at most 24 air terminals in one room." });
+  // Count distinct devices that contribute a face, a diagnostic or both. Unrelated
+  // rooms, levels and non-air-terminal parts never reach this check.
+  const countDevice = (id: string) => {
+    if (reviewed.has(id)) return true;
+    if (reviewed.size >= 24) return false;
+    reviewed.add(id);
+    return true;
+  };
   for (const part of elementsOfKind(elements, "part", "terminal")) {
     if (!isLiveElement(part) || part.phaseDemolished) continue;
-    if (faces.length + issues.length > 24) return { refused: "Review at most 24 air terminals in one room." };
     if (part.kind === "terminal") {
       if (carriesAir(part) && (!part.partition?.level || [level.name, level.id].includes(part.partition.level)) &&
           outlines.some(r => pointInPolygon(part.position, r) || pointOutlineDistance(part.position,r) <= 1)) {
+        if (!countDevice(part.id)) return tooMany();
         issues.push(part.id + " has no physical face. Verify its level and use a placed terminal.");
       }
       continue;
@@ -79,10 +89,12 @@ export function roomTerminals(model: ModelState, spaceId: string): RoomTerminals
     const match = matchRoomTerminalFace(elements, part.id, [target]);
     if (match.status !== "matched") {
       if ((match.status === "blocked" && match.issue.surfaceIds.length) || outlines.some(r => pointInPolygon(part.position, r) || pointOutlineDistance(part.position,r) <= 1)) {
+        if (!countDevice(part.id)) return tooMany();
         issues.push(part.id + " " + (match.status === "blocked" ? match.issue.message : "Check the terminal position against the mounting surface."));
       }
       continue;
     }
+    if (!countDevice(part.id)) return tooMany();
     const { verticesM, surfaceId, connectorId, normal } = match.face;
     const [u,v] = tangentAxes(normal);
     const patch: RoomTerminalFace["patch"] = u === 1 ? normal[0] > 0 ? "xMin" : "xMax" :
@@ -137,7 +149,6 @@ export function roomTerminals(model: ModelState, spaceId: string): RoomTerminals
     faces.push({ id: part.id, typeId: part.typeId, connectorId, surfaceId, kind, patch, fromM, toM,
       flowM3s, flowSource: neck.flowSource });
   }
-  if (faces.length + issues.length > 24) return { refused: "Review at most 24 air terminals in one room." };
   if (!supplyM3s || !outletM3s || Math.abs(supplyM3s - outletM3s) > 1e-10) {
     issues.push("Balance supply against return and exhaust before requesting a coupled run.");
   }

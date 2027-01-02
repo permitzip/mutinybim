@@ -89,6 +89,73 @@ test("changes to a type, a device or its clear area withdraw approval",async()=>
   }
 });
 
+function clonedSupplies(count) {
+  const data = fixture();
+  const e = data.model.elements;
+  delete e.R;
+  delete e.E;
+  for (let i = 1; i < count; i++) {
+    const id = "S" + i;
+    e[id] = { ...e.S, id };
+  }
+  return data;
+}
+
+test("count each air terminal once toward the 24-device limit",()=>{
+  const control = fixture();
+  const balanced = roomTerminals(control.model,"study");
+  assert.deepEqual(balanced.mapping.issues,[]);
+  assert.equal(balanced.mapping.faces.length,3);
+  assert.doesNotThrow(()=>roomSnapshot(plan,()=>control));
+
+  for (const count of [13,24]) {
+    const data = clonedSupplies(count);
+    const result = roomTerminals(data.model,"study");
+    assert.equal(result.refused,undefined);
+    assert.equal(result.mapping.faces.length,count);
+    assert.equal(result.mapping.issues.filter(issue=>issue.includes(" overlaps ")).length,count-1);
+    assert.throws(()=>roomSnapshot(plan,()=>data),/ overlaps /);
+  }
+
+  {
+    const data = clonedSupplies(25);
+    assert.equal(roomTerminals(data.model,"study").refused,"Review at most 24 air terminals in one room.");
+    assert.throws(()=>roomSnapshot(plan,()=>data),/at most 24 air terminals/);
+  }
+
+  {
+    const withPoint = count => {
+      const data = clonedSupplies(23);
+      data.model.elements.point = {kind:"terminal",id:"point",version:1,authoredRev:{},
+        position:{x:11600,y:-1700},systemClass:"return"};
+      if (count > 24) data.model.elements.S23 = {...data.model.elements.S,id:"S23"};
+      return data;
+    };
+    const atLimit = roomTerminals(withPoint(24).model,"study");
+    assert.equal(atLimit.refused,undefined);
+    assert.equal(atLimit.mapping.faces.length,23);
+    assert.equal(atLimit.mapping.issues.filter(issue=>issue.includes(" overlaps ")).length,22);
+    assert.ok(atLimit.mapping.issues.some(issue=>issue.startsWith("point has no physical face")));
+    assert.equal(roomTerminals(withPoint(25).model,"study").refused,"Review at most 24 air terminals in one room.");
+  }
+
+  {
+    const data = clonedSupplies(23);
+    const e = data.model.elements;
+    e.point = {kind:"terminal",id:"point",version:1,authoredRev:{},
+      position:{x:11600,y:-1700},systemClass:"return"};
+    e.upstairs = {...e.S,id:"upstairs",levelId:"l3"};
+    e.annex = {...e.study,id:"annex",number:"B",
+      bounds:{kind:"outline",outline:e.study.bounds.outline.map(({x,y})=>({x:x+5000,y}))}};
+    e.S_annex = {...e.S,id:"S_annex",position:{x:15000+745,y:-1505}};
+    const result = roomTerminals(data.model,"study");
+    assert.equal(result.refused,undefined);
+    assert.equal(result.mapping.faces.length,23);
+    assert.equal(result.mapping.issues.filter(issue=>issue.includes(" overlaps ")).length,22);
+    assert.ok(result.mapping.issues.some(issue=>issue.startsWith("point has no physical face")));
+  }
+});
+
 test("OpenFOAM measures flow through all three model-derived patches",{skip:process.env.WM_PROJECT_VERSION!=="14"},async()=>{
   const {terminals,dimensionsM}=roomSnapshot(plan,fixture);
   const room=await thermalRoom({terminals,dimensionsM,initialK:293,layers:6,fitTerminals:true,maxCellM:spec.maxCellM});
