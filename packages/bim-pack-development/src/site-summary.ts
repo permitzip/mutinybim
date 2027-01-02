@@ -40,6 +40,12 @@ export interface SiteSummaryZoningRead {
     readonly parkingWithinParcel: boolean;
     readonly floorsWithinParcel: boolean;
     readonly incompleteFloorArea?: true;
+    /** The floor area may count a roof deck, so it can be too large. */
+    readonly stallsInDoubt?: true;
+    /** Without every slab in doubt, a limit that looks broken would be met. */
+    readonly farInDoubt?: true;
+    readonly parkingInDoubt?: true;
+    readonly imperviousInDoubt?: true;
     readonly coverageWithinParcel: boolean;
     readonly imperviousExceedsParcel: boolean;
     readonly openSpaceAreaConflict: boolean;
@@ -73,7 +79,7 @@ export interface SiteSummaryZoningRead {
     readonly adaAtParkingTarget?: { readonly ada: number; readonly van: number };
     readonly passAda: boolean;
   };
-  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly passSetbacks: boolean };
+  readonly setbacks: { readonly frontFt: number | null; readonly sideFt: number | null; readonly rearFt: number | null; readonly encroachments: readonly unknown[]; readonly leastEncroachments?: number; readonly passSetbacks: boolean };
   readonly easements: readonly unknown[];
   readonly passEasements: boolean;
 }
@@ -478,13 +484,18 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
   // A missing zoning ratio does not change the number of stalls drawn.
   const adaKnown = inParcel && pk.providedTotal > 0;
   const setbackParts = [["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt]].filter((p): p is [string, number] => typeof p[1] === "number");
-  const crossing = sb.encroachments.length;
+  // One that may be a roof deck or a pad isn't shown to cross. When it doesn't, a slab in its place may, so more can be certain than those.
+  const listed: unknown = sb.encroachments, least: unknown = sb.leastEncroachments;
+  const isDoubtful = (e: unknown): boolean => typeof e === "object" && e !== null && "inDoubt" in e && e.inDoubt === true;
+  const certain = !Array.isArray(listed) ? sb.encroachments.length : Math.max(listed.length - listed.filter(isDoubtful).length, typeof least === "number" && Number.isInteger(least) && least <= listed.length ? least : 0);
+  // A setback that fails is crossed at least once, whatever the counts say.
+  const crossing = certain === 0 && !sb.passSetbacks ? sb.encroachments.length : certain;
   const rows: SiteSummaryRow[] = [
     control("far", "Floor area ratio", basis.maxFar === null ? null : `max ${num(basis.maxFar, 2)}`,
       hasFloors ? num(read.providedFar, 2) : "No floors drawn", hasFloors ? read.passFar : null, sources, outside),
     control("impervious", "Impervious coverage", basis.maxImperviousPct === null ? null : `max ${pct(basis.maxImperviousPct)}`, pct(imp.imperviousPct), imp.passImpervious, sources, outside || !inParcel || !basis.coverageWithinParcel || basis.imperviousExceedsParcel),
     control("openSpace", "Open space", basis.minOpenSpacePct === null ? null : `min ${pct(basis.minOpenSpacePct)}`, pct(os.openSpacePct), os.passOpenSpace, sources, basis.openSpaceAreaConflict),
-    control("parking", "Parking stalls", parkingKnown ? `${num(pk.requiredTotal)} required` : null,
+    control("parking", "Parking stalls", !parkingKnown ? null : basis.stallsInDoubt ? "Required count not certain" : `${num(pk.requiredTotal)} required`,
       inParcel ? `${num(pk.providedTotal)} provided` : "Not verified for this parcel", pk.passParking, sources),
     control("ada", "Accessible stalls", adaKnown ? `${num(pk.requiredAda)} (${num(pk.requiredAdaVan)} van) required` : null,
       inParcel ? `${num(pk.providedAda)} (${num(pk.providedAdaVan)} van) provided` : "Not verified for this parcel", pk.passAda, sources),
@@ -495,19 +506,20 @@ function zoningBlock(read: SiteSummaryZoningRead | null, sources: SiteSummaryInp
       !basis.easementsChecked ? "Not checked" : read.passEasements ? "no footprint overlaps" : "a footprint overlaps",
       basis.easementsChecked ? read.passEasements : null, sources, outside),
   ];
-  if (basis.incompleteFloorArea) {
+  // The measured areas may be too large to show a failure. Open space, setbacks and easements have their own flags for that.
+  const doubtful = [basis.farInDoubt && "far", basis.parkingInDoubt && "parking", basis.imperviousInDoubt && "impervious"];
+  for (const [index, row] of rows.entries()) {
+    const failed = row.result === "does_not_meet";
     // ADA reads the parking inventory independently. Keep violations that
     // can already be established from the remaining measurements.
-    for (const [index, row] of rows.entries()) {
-      if (row.key === "ada" || row.result === "does_not_meet") continue;
-      rows[index] = { ...row, result: null, value: "Incomplete building geometry", state: row.limit === null ? "not_set" : "unverified" };
-    }
+    if (failed ? !doubtful.includes(row.key) : !basis.incompleteFloorArea || row.key === "ada") continue;
+    rows[index] = { ...row, result: null, value: "Incomplete building geometry", state: row.limit === null ? "not_set" : "unverified" };
   }
   const notes: string[] = [];
   const missing = rows.filter((r) => r.state === "not_set").map((r) => r.label);
   if (missing.length) notes.push(`Missing limits or geometry for ${missing.join(", ")}.`);
   if (adaKnown) notes.push("Accessible count assumes one general parking facility. Check each lot or garage separately and verify special uses.");
-  if (!basis.incompleteFloorArea && parkingKnown && pk.adaAtParkingTarget) {
+  if (!basis.incompleteFloorArea && !basis.stallsInDoubt && parkingKnown && pk.adaAtParkingTarget) {
     const target = pk.adaAtParkingTarget;
     notes.push(`Planning for ${num(pk.requiredTotal)} stalls in one facility would require ${num(target.ada)} accessible stalls including ${num(target.van)} van.`);
   }

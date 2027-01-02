@@ -8,7 +8,7 @@ import { decodeFeatureLineRecord, resolveFeatureLinePoints } from "./feature-lin
 import { UTILITY_CLASS, UTILITY_STRUCTURE_CLASSES } from "./utility-catalog";
 import { analyzeSiteUtilities, type SiteUtilityAnalysis, type SiteUtilityPipeSummary, type SiteUtilityStructureSummary } from "./utility-checks";
 import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
-import { evaluateSiteStatistics, zoneOutlineOf } from "./site-zoning";
+import { SITE_LINT_READS, cachedSiteStats, sureConflicts, zoneOutlineOf } from "./site-zoning";
 import { outlineAreaMm2, type UnitSystem, type Zone } from "@permitzip/bim-kernel";
 import { plantSizeText } from "./units-text";
 
@@ -407,11 +407,14 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
     }),
     derivedText("civil.easement_status", "Conflict status", [SITE_LAYOUT_CLASS.easement], "Site Layout", (el, els) => {
       if (el.kind !== "zone") return null;
-      const stats = evaluateSiteStatistics({ elements: els });
+      const stats = cachedSiteStats({ elements: els });
       const row = stats.easements.find((e) => e.id === el.id);
       if (!row) return "Clear";
-      return row.buildingConflictIds.length === 0 ? "CLEAR" : `CONFLICT (${row.buildingConflictIds.length})`;
-    }, { elementKinds: ["zone", "slab", "wall", "room", "space", "level"] }),
+      if (row.buildingConflictIds.length === 0) return "CLEAR";
+      // A slab that may be a roof deck or a pad doesn't show a conflict.
+      const sure = sureConflicts(row);
+      return sure > 0 ? `CONFLICT (${sure})` : "CHECK SCOPE";
+    }, { elementKinds: [...SITE_LINT_READS] }),
     derivedQuantity("civil.parking_bay_area", "Bay area", [SITE_LAYOUT_CLASS.parkingBay], "area", "mm2", "Site Layout", (el) => {
       if (el.kind !== "zone") return null;
       const out = zoneOutlineOf(el as Zone);

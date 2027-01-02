@@ -80,6 +80,9 @@ export function evaluateCivilSiteStatisticsForm(
   const against = (key: ZoningLimitKey, pass: boolean) => (!isSet(key) ? "LIMIT NOT SET" : pass ? areaPass : "FAIL");
   // These three are shares of the parcel, so without its area there is nothing to compare.
   const { controlBasis: basis, scope } = s;
+  // A slab that may be a roof deck or a pad doesn't show an encroachment.
+  const crossing = s.setbacks.encroachments, crossingInDoubt = crossing.length - (s.setbacks.leastEncroachments ?? crossing.length);
+  const conflicts = s.easements.filter((e) => e.buildingConflictIds.length > 0), conflictsInDoubt = conflicts.length - (basis.leastEasementsCrossed ?? conflicts.length);
   const ofParcel = (key: ZoningLimitKey, pass: boolean, measured: boolean) =>
     !s.parcelMeasured ? "NO PARCEL AREA" : !measured ? "CHECK SCOPE" : against(key, pass);
   const entries: ReadonlyArray<{
@@ -127,7 +130,7 @@ export function evaluateCivilSiteStatisticsForm(
     {
       parameter: "Off-Street Parking Stalls",
       provided: `${s.parking.providedTotal} stalls (${s.parking.providedStandard} std + ${s.parking.providedAda} ADA)`,
-      required: limit("parkingRatioPer1000Sf", `>= ${s.parking.requiredTotal} (${perFloorAreaText(s.parking.ratioPer1000Sf, units)})`),
+      required: limit("parkingRatioPer1000Sf", `${basis.stallsInDoubt ? "Not certain" : `>= ${s.parking.requiredTotal}`} (${perFloorAreaText(s.parking.ratioPer1000Sf, units)})`),
       status: scope.parking ? against("parkingRatioPer1000Sf", s.parking.passParking) : "CHECK SCOPE",
       ids: s.parking.bays.map((b) => b.id),
     },
@@ -140,9 +143,9 @@ export function evaluateCivilSiteStatisticsForm(
     },
     {
       parameter: "Setbacks & Easement Encroachments",
-      provided: `${s.setbacks.encroachments.length} setback, ${s.easements.filter((e) => e.buildingConflictIds.length > 0).length} easement`,
+      provided: `${crossing.length - crossingInDoubt} setback, ${conflicts.length - conflictsInDoubt} easement${crossingInDoubt + conflictsInDoubt > 0 ? `, ${crossingInDoubt + conflictsInDoubt} not certain` : ""}`,
       required: "0 encroachments",
-      status: !s.setbacks.passSetbacks || !s.passEasements ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? areaPass : "CHECK SCOPE",
+      status: (scope.setbacks && !s.setbacks.passSetbacks) || (scope.easements && !s.passEasements) ? "FAIL" : basis.setbacksChecked && basis.easementsChecked ? areaPass : "CHECK SCOPE",
       ids: s.easements.map((e) => e.id),
     },
     {
