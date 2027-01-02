@@ -8,7 +8,7 @@ import type { WelcomeMessage } from "./protocol";
 import { peerHas, PROTOCOL_FEATURES } from "./protocol-version";
 import { decideWithUpgrades } from "./upgrade-policy";
 import type { CommitOutcome } from "./store";
-import { syncUrlForModel } from "./sync-url";
+import { isLoopbackHost, syncUrlForModel } from "./sync-url";
 
 /**
  * Server-side agent connection to the authority. An agent edits through the
@@ -18,6 +18,7 @@ import { syncUrlForModel } from "./sync-url";
  */
 
 export interface AgentSocket {
+  readonly binary?: boolean;
   send(data: string): void;
   close(): void;
 }
@@ -25,6 +26,7 @@ export interface AgentSocket {
 export interface AgentSocketHandlers {
   onOpen(): void;
   onMessage(data: string): void;
+  onBinary?(data: ArrayBuffer): void;
   /** For a model server in this process: a whole model as records (`HubConnection.inProcess`), delivered in turn like a message. */
   onWelcome?(welcome: WelcomeMessage): void;
   onClose(reason: string): void;
@@ -38,11 +40,16 @@ export function builtinWebSocketFactory(): AgentSocketFactory {
   if (typeof Ctor !== "function") throw new Error("This runtime has no built-in WebSocket; pass a socket factory");
   return (url, handlers) => {
     const ws = new Ctor(url);
+    ws.binaryType = "arraybuffer";
     ws.addEventListener("open", () => handlers.onOpen());
-    ws.addEventListener("message", (event) => handlers.onMessage(typeof event.data === "string" ? event.data : String(event.data)));
+    ws.addEventListener("message", (event) => {
+      if (typeof event.data === "string") handlers.onMessage(event.data);
+      else if (event.data instanceof ArrayBuffer && handlers.onBinary) handlers.onBinary(event.data);
+      else ws.close();
+    });
     ws.addEventListener("close", (event) => handlers.onClose(event.reason || `closed (${event.code})`));
     ws.addEventListener("error", () => handlers.onClose("connection error"));
-    return { send: (data) => ws.send(data), close: () => ws.close() };
+    return { binary: !!handlers.onBinary, send: (data) => ws.send(data), close: () => ws.close() };
   };
 }
 
@@ -217,9 +224,11 @@ export class AgentSession {
         // One session per agent run: the run's own earlier edits are not competing intent; another run's are.
         { token: opts.token, modelId: opts.modelId, requireExactModelId: opts.requireExactModelId === true, interest: opts.interest, clientSessionId: `run:${opts.actor.id}`.slice(0, 128) },
       );
-      const socket = factory(syncUrlForModel(opts.url, opts.modelId), {
-        onOpen: () => client.opened(),
-        onMessage: (data) => client.receive(data),
+      const url = syncUrlForModel(opts.url, opts.modelId);
+      const socket = factory(url, {
+        onOpen: () => client.opened(socket.binary && !isLoopbackHost(new URL(url).hostname)),
+        onMessage: (data) => client.receiveSocket(data),
+        onBinary: (data) => client.receiveSocket(data),
         onWelcome: (welcome) => client.receiveWelcome(welcome),
         onClose: (reason) => {
           client.closed();

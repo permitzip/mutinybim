@@ -15,7 +15,7 @@ function connecting(takesMs: number | null) {
     static readonly OPEN = 1
     readyState = 1
     private readonly heard = new Map<string, (e: object) => void>()
-    constructor() {
+    constructor(readonly url: string) {
       sockets.push(this)
       setTimeout(() => this.emit('open'), 0)
       if (takesMs !== null) setTimeout(() => this.emit('message', { data: '{"type":"welcome"}' }), takesMs)
@@ -33,6 +33,7 @@ function connecting(takesMs: number | null) {
     authority: { url: 'ws://127.0.0.1/sync', modelId: 'm-slow' }, getToken: async () => 'token', events: { onProblem: jest.fn() },
     client: {
       setToken: jest.fn(), closed: jest.fn(), publishPresence: jest.fn(), awaitingModel: false,
+      receiveSocket(raw: string, receive: (text: string) => void) { receive(raw) },
       receive(raw: string) {
         received.push(raw)
         this.awaitingModel = JSON.parse(raw).type === 'welcome_part'

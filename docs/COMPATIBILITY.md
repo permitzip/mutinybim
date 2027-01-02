@@ -54,6 +54,34 @@ The kit currently follows the shared package version. There is no scheduled
   path and the proposed retirement release in the pull request. There is
   currently no fixed number of releases after which removal is automatic.
 
+### Large model downloads
+
+A client that reads `model:welcome_parts` can also offer `model:welcome_gzip`
+in `hello` when its socket accepts binary messages and it can decode gzip.
+The editor, viewer and built-in agent use text for socket URLs on
+`localhost`, its subdomains, `127.0.0.1` and `[::1]`. The client checks
+the destination hostname because a reverse proxy can make remote clients
+look local to the server.
+
+Each binary message starts with the zero-based part index and part count
+(two unsigned 32-bit integers in network byte order). The rest is one gzip
+member with no optional header fields containing a UTF-8 fragment of
+the authorized welcome JSON. Clients limit each inflated part to 1 MiB.
+They reserve space for pending reads within a 512 MiB transfer budget,
+decode concurrently and join fragments in order. A broken transfer
+closes the connection.
+
+The server sends these messages only for a large welcome. Other messages
+and client requests stay text. A client or host without binary support
+uses the existing text protocol. No WebSocket compression extension is
+needed. The standalone model server continues to compress ordinary text
+when the WebSocket extension is negotiated.
+
+Someone watching the network can see compressed message sizes even when
+the connection is encrypted. An editor who can also watch another
+person’s traffic could change text in the model and compare download
+sizes to confirm a guess about text they cannot read.
+
 ## Deprecation
 
 Keep a deprecated kit function callable while scripts migrate. Name the

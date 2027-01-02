@@ -33,6 +33,7 @@ import { ASKS_FEATURE } from "./meetings/ask-protocol";
 import { MEETINGS_FEATURE, meetingServerMessageSchema, type MeetingAct, type MeetingServerMessage } from "./meetings/protocol";
 import { presenceSchema, type ClientMessage, type Presence, type ServerMessage, type WelcomeMessage } from "./protocol";
 import { reuseWelcomeModel } from "./welcome-model";
+import { readWelcomeChunk, WelcomeReads } from "./welcome-gzip";
 import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./protocol-version";
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades, sendsGroundRole } from "./upgrade-policy";
@@ -301,7 +302,17 @@ function withReadableSettings(model: ModelState): ModelState {
   }
 }
 
-const welcomeIdentity = z.object({ copyGeneration: z.string().uuid().optional() });
+const welcomeIdentity = z.looseObject({
+  copyGeneration: z.string().uuid().optional(),
+  // Legacy settings are read separately by withReadableSettings. Invalid
+  // settings disable length edits but must not prevent opening the model.
+  model: z.looseObject({
+    modelId: z.string(),
+    revision: z.number().int().nonnegative(),
+    elements: z.custom(value => typeof value === "object" && value !== null && !Array.isArray(value)),
+    connections: z.custom(Array.isArray),
+  }),
+});
 
 function isServerMessage(value: unknown): value is ServerMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
@@ -389,8 +400,11 @@ export class SyncClient implements SyncAdapter {
   private readonly meter: SessionMeter | null;
   /** When each unanswered edit was first sent (monotonic ms), for commit latency. */
   private readonly sentAt = new Map<string, number>();
+  private binary = false;
+  private reads = new WelcomeReads();
+  private reading: Promise<void> | null = null;
   /** The parts of a large welcome received so far on this connection. */
-  private welcomeParts: { count: number; chunks: string[] } | null = null;
+  private welcomeParts: { count: number; chunks: string[]; length: number } | null = null;
   private helloAt: number | null = null;
   private welcomed = false;
   private reportTimer: ReturnType<typeof setInterval> | null = null;
@@ -473,7 +487,10 @@ export class SyncClient implements SyncAdapter {
   }
 
   /** Call when the transport opens (first connect or reconnect). */
-  opened(): void {
+  opened(binary = false): void {
+    this.resetReads();
+    this.binary = binary && typeof DecompressionStream === "function" && typeof ReadableStream === "function"
+      && typeof TextDecoder === "function";
     this.copyGeneration = undefined;
     this.welcomeParts = null;
     this.headChecks = [];
@@ -487,7 +504,7 @@ export class SyncClient implements SyncAdapter {
       token: this.token,
       modelId: this.auth.modelId,
       interest: this.interest,
-      protocol: clientProtocol(),
+      protocol: clientProtocol(this.binary ? [PROTOCOL_FEATURES.welcomeGzip] : []),
     });
     if (this.heartbeat) clearInterval(this.heartbeat);
     // R6: periodic head check so a lost final broadcast is still recovered.
@@ -496,6 +513,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   closed(): void {
+    this.resetReads();
     this.copyGeneration = undefined;
     this.welcomeParts = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
@@ -689,15 +707,21 @@ export class SyncClient implements SyncAdapter {
       return null;
     }
     if (parsed.type !== "welcome_part") return parsed;
-    const { count, index, text } = parsed;
+    const welcome = this.addPart(parsed, pending);
+    if (welcome || this.welcomeParts) this.events.onModelArriving?.((parsed.index + 1) / parsed.count);
+    return welcome;
+  }
+
+  private addPart({ count, index, text }: { count: number; index: number; text: string }, pending: SyncClient["welcomeParts"], bytes?: number) {
+    this.welcomeParts = null;
     // Only consecutive parts of the same transfer can complete a welcome.
-    const transfer = index === 0 ? { count, chunks: [] as string[] } : pending;
+    const transfer = index === 0 ? { count, chunks: [] as string[], length: 0 } : pending;
     if (!transfer || !Number.isSafeInteger(count) || count < 2 || count !== transfer.count ||
         index !== transfer.chunks.length || typeof text !== "string" || !text.length) return null;
+    transfer.length += bytes ?? text.length;
     transfer.chunks.push(text);
     if (transfer.chunks.length < count) {
       this.welcomeParts = transfer;
-      this.events.onModelArriving?.(transfer.chunks.length / count);
       return null;
     }
     // A fragment envelope may only carry a welcome. Never dispatch another envelope recursively.
@@ -709,8 +733,57 @@ export class SyncClient implements SyncAdapter {
       return null;
     }
     if (!isServerMessage(whole) || whole.type !== "welcome" || !whole.model) return null;
-    this.events.onModelArriving?.(1);
     return whole;
+  }
+
+  private resetReads(): void {
+    this.reads.cancel();
+    this.reads = new WelcomeReads();
+    this.reading = null;
+  }
+
+  /** Start decoding on arrival. Only assembly and dispatch wait for earlier
+   * messages. Observe each failure immediately, even if the line is replaced. */
+  receiveSocket(data: unknown, text: (raw: string) => void = raw => this.receive(raw)): void {
+    const reads = this.reads;
+    const previous = this.reading;
+    // A refusal ends the download it arrives behind, and the host closes the line right after it.
+    if (typeof data === "string" && (!previous || data.startsWith('{"type":"denied"'))) return text(data);
+    const raw = typeof data === "string" ? data : null;
+    const decoded = this.binary && data instanceof ArrayBuffer
+      ? readWelcomeChunk(data, reads, this.welcomeParts?.length ?? 0).catch((error: unknown) => ({ error }))
+      : null;
+    const next = (previous ?? Promise.resolve()).then(async () => {
+      if (reads !== this.reads) return;
+      if (raw !== null) return text(raw);
+      const result = await decoded;
+      if (reads !== this.reads) return;
+      let part, welcome;
+      try {
+        if (!result) throw new Error("Unexpected binary message");
+        if ("error" in result) throw result.error;
+        part = result;
+        reads.release(part);
+        welcome = this.addPart(part, this.welcomeParts, part.bytes);
+        if (!welcome && !this.welcomeParts) throw new Error("Invalid model transfer");
+      } catch (error) {
+        console.error("[bim-sync] failed to read the model transfer", error);
+        this.resetReads();
+        this.transport.close();
+        return;
+      }
+      this.events.onModelArriving?.((part.index + 1) / part.count);
+      if (welcome && reads === this.reads) this.act(welcome, true);
+    }).catch(error => {
+      // Surface listener failures like synchronous WebSocket callbacks. Keep
+      // the read queue usable, since another download cannot fix a handler.
+      if (typeof reportError === "function") reportError(error);
+      else queueMicrotask(() => { throw error; });
+    });
+    this.reading = next;
+    void next.then(() => {
+      if (this.reading === next) this.reading = null;
+    });
   }
 
   receive(raw: string): void {
@@ -1065,6 +1138,7 @@ export class SyncClient implements SyncAdapter {
         console.error("[bim-sync] server error", { code: msg.code ?? null, messageType: msg.messageType ?? null, message: msg.message });
         return;
       case "denied":
+        this.resetReads();
         if (this.heartbeat) clearInterval(this.heartbeat);
         this.heartbeat = null;
         this.setStatus("denied");
@@ -1391,6 +1465,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   dispose(): void {
+    this.resetReads();
     this.welcomeParts = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.reportTimer) clearInterval(this.reportTimer);
@@ -1463,7 +1538,7 @@ export class SyncClient implements SyncAdapter {
     if (this.resetFrom || !this.confirmed) return;
     this.dropForReset(refusedEdits);
     this.setStatus("catching_up");
-    this.send({ type: "hello", actor: this.actor, lastRevision: -1, token: this.token, modelId: this.auth.modelId, interest: this.interest, protocol: clientProtocol() });
+    this.send({ type: "hello", actor: this.actor, lastRevision: -1, token: this.token, modelId: this.auth.modelId, interest: this.interest, protocol: clientProtocol(this.binary ? [PROTOCOL_FEATURES.welcomeGzip] : []) });
   }
 
   private dropForReset(refusedEdits: number): void {
