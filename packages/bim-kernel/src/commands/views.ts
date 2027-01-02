@@ -61,6 +61,7 @@ import {
   VIEW_EQUIPMENT_BELOW_FEATURE,
   VIEW_REFERENCE_LABELS_FEATURE,
   VIEW_PART_MARK_FILTER_FEATURE,
+  VIEW_SHOW_ONLY_FEATURE,
   ROOM_LABEL_FORMATS,
   VIEW_ROOM_LABEL_FORMAT_FEATURE,
   VIEW_TYPE_MARK_FALLBACK_FEATURE,
@@ -167,7 +168,7 @@ import { diagramDefinitionSchema, diagramHintsSchema } from "../diagrams/definit
 import { SYSTEM_LINE_PATTERNS } from "../routing/system-graphics";
 import { categoryOverridesWritable } from "../categories/feature";
 import { VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SYMBOL_SCALE_FEATURE } from "../categories/types";
-import { DETAIL_GROUP_MAX_LENGTH, ELEMENT_ID_MAX_LENGTH, isRegistryIdShape } from "../ids";
+import { DETAIL_GROUP_MAX_LENGTH, ELEMENT_ID_MAX_LENGTH, REGISTRY_ID_MAX_LENGTH, isRegistryIdShape } from "../ids";
 import { DETAIL_SOURCE_FEATURE, detailSourceSchema } from "../annotation/detail-source";
 import { diagramItemsOf } from "../diagrams/evaluate";
 import { diagramKindStoreRefusal } from "../diagrams/kinds";
@@ -543,6 +544,10 @@ const viewPropsPatchObject = z
     showReferenceDisciplines: z.array(z.string().min(1).max(64)).max(20),
     /** null: back to the disciplines named in `showReferenceDisciplines`. */
     referenceLabels: referenceLabelsSchema.nullable(),
+    /** Show only these disciplines' objects. Replaces the whole list; [] clears it, and "all" shows everything whatever a view of the template says. */
+    showOnlyDisciplines: z.array(z.string().min(1).max(REGISTRY_ID_MAX_LENGTH)).max(40),
+    /** Beside `showOnlyDisciplines`: false also leaves out the objects nothing says whose they are. Clearing the list clears it. */
+    showOnlyUnidentified: z.boolean(),
     /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors (0.5–3.0). */
     symbolScale: z.number().finite().min(0.5).max(3),
     visualStyle: z.enum(VISUAL_STYLES),
@@ -653,6 +658,7 @@ const EQUIPMENT_BELOW_UNREAD = "Showing equipment below the bottom of a plan can
 const REFERENCE_LABELS_UNREAD = "Which disciplines' labels a plan prints can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const OPENING_MARKS_UNREAD = "A door or window mark moved or hidden in one view can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 const EMBEDDED_BEYOND_UNREAD = "Embedded parts past the cut can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
+const SHOW_ONLY_UNREAD = "Show only can't be saved on a view yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
 const SURFACE_COLORS_UNREAD = "Color or gray surfaces can't be saved yet: the model server, or another page open on this model, is an older version. Try again once it is updated.";
 
@@ -795,6 +801,9 @@ export function documentRestoreRefusal(restored: BimElement, current: BimElement
   if (restored.props?.referenceLabels !== undefined && canonicalJson(restored.props.referenceLabels) !== canonicalJson(existing?.referenceLabels ?? null) && !peersReadStoredFeature(VIEW_REFERENCE_LABELS_FEATURE)) return REFERENCE_LABELS_UNREAD;
   if (restored.props?.openingMarks !== undefined && !peersReadStoredFeature(VIEW_OPENING_MARKS_FEATURE) && canonicalJson(existing?.openingMarks ?? null) !== canonicalJson(restored.props.openingMarks)) return OPENING_MARKS_UNREAD;
   if (restored.props?.embeddedBeyond !== undefined && restored.props.embeddedBeyond !== existing?.embeddedBeyond && !peersReadStoredFeature(VIEW_EMBEDDED_BEYOND_FEATURE)) return EMBEDDED_BEYOND_UNREAD;
+  for (const key of ["showOnlyDisciplines", "showOnlyUnidentified"] as const) {
+    if (restored.props?.[key] !== undefined && !peersReadStoredFeature(VIEW_SHOW_ONLY_FEATURE) && canonicalJson(restored.props[key]) !== canonicalJson(existing?.[key] ?? null)) return SHOW_ONLY_UNREAD;
+  }
   if (restored.props?.surfaceColors !== undefined && restored.props.surfaceColors !== existing?.surfaceColors && !peersReadStoredFeature(VIEW_SURFACE_COLORS_FEATURE)) return SURFACE_COLORS_UNREAD;
   if (restored.props?.graphicsProfile !== undefined && !peersReadStoredFeature(DRAFTING_GRAPHICS_PROFILE_FEATURE) && existing?.graphicsProfile !== restored.props.graphicsProfile) return GRAPHICS_PROFILE_UNREAD;
   if (restored.kind === "view" && restored.viewType === "chart" && !peersReadStoredFeature(VIEW_CHART_FEATURE)) {
@@ -824,8 +833,21 @@ function checkColumnAlign(next: ScheduleDefinitionV2 | null | undefined, stored:
   }
 }
 
+/**
+ * A discipline this model doesn't know would leave out nearly everything, so it is refused, with the closest ones named.
+ * One already stored passes, as a sheet's does: its add-on may be off since.
+ */
+function checkShowOnlyPatch(showOnly: unknown, viewId: string, stored: unknown): void {
+  if (!Array.isArray(showOnly)) return;
+  if (!peerReads(VIEW_SHOW_ONLY_FEATURE)) fail(SHOW_ONLY_UNREAD, [viewId]);
+  for (const id of showOnly.filter((one) => one !== "all" && !(Array.isArray(stored) && stored.includes(one)))) {
+    const problem = disciplineWriteProblem(String(id));
+    if (problem) fail(problem, [viewId]);
+  }
+}
+
 /** Every key the kernel doesn't name must be a view graphics row's record in force, saved as that row allows on this view. */
-function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string): void {
+function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readonly<Record<string, unknown>> | undefined, viewId: string, stored?: ViewProps): void {
   checkGridHeadsPatch(patch?.gridHeads, viewId);
   if (patch?.cutFill !== undefined && !peerReads(VIEW_CUT_FILL_FEATURE)) fail(CUT_FILL_UNREAD, [viewId]);
   if (patch?.partMarkFilter != null && !peerReads(VIEW_PART_MARK_FILTER_FEATURE)) fail(PART_MARK_FILTER_UNREAD, [viewId]);
@@ -838,6 +860,8 @@ function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readon
   if (patch?.referenceLabels != null && !peerReads(VIEW_REFERENCE_LABELS_FEATURE)) fail(REFERENCE_LABELS_UNREAD, [viewId]);
   if (patch?.openingMarks !== undefined && !peerReads(VIEW_OPENING_MARKS_FEATURE)) fail(OPENING_MARKS_UNREAD, [viewId]);
   if (patch?.embeddedBeyond !== undefined && !peerReads(VIEW_EMBEDDED_BEYOND_FEATURE)) fail(EMBEDDED_BEYOND_UNREAD, [viewId]);
+  if (patch?.showOnlyUnidentified !== undefined && !peerReads(VIEW_SHOW_ONLY_FEATURE)) fail(SHOW_ONLY_UNREAD, [viewId]);
+  checkShowOnlyPatch(patch?.showOnlyDisciplines, viewId, stored?.showOnlyDisciplines);
   if (patch?.surfaceColors !== undefined && !peerReads(VIEW_SURFACE_COLORS_FEATURE)) fail(SURFACE_COLORS_UNREAD, [viewId]);
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (KERNEL_VIEW_PROP_KEYS.has(key) || value === undefined) continue;
@@ -1663,7 +1687,7 @@ function oneInkEach(props: ViewProps, inkSet: boolean, greySet: boolean): ViewPr
 
 /** Patch fields replace; `discipline: null` clears the discipline (everything prints in ink). `diagramHints` merges into `diagram.hints`. */
 function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPropsPatch>): ViewProps {
-  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, runLabelMoves, openingMarks, hiddenElementIds, halftoneElementIds, fullInkElementIds, hatchedElementIds, installStatusFilter, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, partMarkFilter, referenceLabels, ...rest } = patch;
+  const { level, markerLevelId, gridHeads, discipline, workingAngleDeg, viewBottomMm, viewTopMm, viewTopRef, viewTemplateId, browserGroup, sortOrder, graphicStyleSetId, graphicsProfile, categoryOverrides, cropPolygon, runLabelMoves, openingMarks, hiddenElementIds, halftoneElementIds, fullInkElementIds, hatchedElementIds, installStatusFilter, detailSource, linkedElementIds, linkedSystemIds, lastReviewedRevision, atmosphere, flythrough, walkGame, diagramHints, hiddenDrafting, hideDrafting, siteImagery, partMarkFilter, referenceLabels, showOnlyDisciplines, ...rest } = patch;
   let merged: ViewProps = { ...current, ...rest };
   if (level !== undefined) {
     const { level: _old, ...without } = merged;
@@ -1780,6 +1804,10 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     const { hatchedElementIds: _oldHatched, ...withoutHatched } = merged;
     const deduped = [...new Set(hatchedElementIds)];
     merged = deduped.length === 0 ? withoutHatched : { ...withoutHatched, hatchedElementIds: deduped };
+  }
+  if (showOnlyDisciplines !== undefined) {
+    const { showOnlyDisciplines: _oldShowOnly, ...withoutShowOnly } = merged, { showOnlyUnidentified: _oldSwitch, ...withoutEither } = withoutShowOnly;
+    merged = showOnlyDisciplines.length === 0 ? (patch.showOnlyUnidentified === undefined ? withoutEither : withoutShowOnly) : { ...withoutShowOnly, showOnlyDisciplines: [...new Set(showOnlyDisciplines)] };
   }
   if (installStatusFilter !== undefined) {
     const { installStatusFilter: _oldFilter, ...withoutFilter } = merged;
@@ -2893,7 +2921,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           refuseUngatedCallouts(tpl.id, command.props.hideDrafting);
           const vts = command.viewTypes === null ? (["floor_plan"] as const) : (command.viewTypes ?? tpl.viewTypes ?? (["floor_plan"] as const));
           for (const vt of vts.length ? vts : (["floor_plan"] as const)) {
-            checkViewGraphicsPatch(vt, command.props, tpl.id);
+            checkViewGraphicsPatch(vt, command.props, tpl.id, tpl.props);
           }
         }
         const { name } = command;
@@ -3057,7 +3085,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkMarkerLevel(reader, view.viewType, command.props, view.id);
         checkFlythroughPatch(view.viewType, command.props.flythrough, view.id, view.props?.flythrough);
         checkCategoryOverridesPatch(command.props, view.id);
-        checkViewGraphicsPatch(view.viewType, command.props, view.id);
+        checkViewGraphicsPatch(view.viewType, command.props, view.id, view.props);
         checkColumnAlign(command.props.scheduleV2, view.props?.scheduleV2, view.id);
         checkDiagramKindPatch(command.props, view.id, view.props);
         if (command.props.diagramHints !== undefined && !view.props?.diagram && !command.props.diagram) {

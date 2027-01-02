@@ -18,6 +18,8 @@ import { VEHICLE_STEER_SHOWCASE } from "../src/seed/showcase-vehicle-steer";
 import { ROUND_CLEARANCE_BEAM } from "../src/seed/showcase-round-clearance";
 import { FEEDBACK_LOG_COLUMNS } from "../src/seed/showcase-finding-trace";
 import { MEMBER_COPY_IDS, MEMBER_MOVE_IDS } from "../src/seed/showcase-member-move-copy";
+import { SHOW_ONLY_VIEWS } from "../src/seed/showcase-show-only";
+import { IFC_MESH_PART_IDS } from "../src/seed/showcase-ifc-mesh";
 import { TAG_AUDIT } from "../src/seed/showcase-tag-audit";
 import { CAD_REVISION_PAIR_SHOWCASE_SHEET, showcaseCadRevisionPairRows } from "../src/seed/showcase-cad-revision-pair";
 import { SET_PROOF } from "../src/seed/showcase-set-proof";
@@ -42,6 +44,7 @@ import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport, circuitServing, circuitTextMismatch } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
+import { explainPlanVisibility } from "@permitzip/bim-kernel";
 import { pipeSystemReport, plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { SHOWCASE_LOAD_PATH_WARNINGS } from "./showcase-precast-weights";
@@ -2121,6 +2124,7 @@ describe("createShowcaseDemoModel", () => {
       "G-965",
       "G-967",
       "G-968",
+      "G-972",
       "G-970",
       "G-971",
       "G-975",
@@ -3076,6 +3080,16 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("WHOSE WORK");
         expect(text).toContain("EVERY DISCIPLINE");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-972") {
+        // The same plan three times, one discipline's work in the second and third; the plumbing alone in 3D.
+        const drawn = (view: string) => buildViewScene(model, view).scene.primitives.length;
+        expect(drawn(SHOW_ONLY_VIEWS.plumbing)).toBeGreaterThan(200);
+        expect(drawn(SHOW_ONLY_VIEWS.mechanical)).toBeGreaterThan(200);
+        expect(drawn(SHOW_ONLY_VIEWS.everything)).toBeGreaterThan(drawn(SHOW_ONLY_VIEWS.plumbing) + drawn(SHOW_ONLY_VIEWS.mechanical));
+        // Two planters and a boulder have no clear discipline; the roof plate beside them shows in both.
+        const shows = (view: string) => IFC_MESH_PART_IDS.filter((id) => explainPlanVisibility(model, view)?.elements.find((el) => el.id === id)?.reason === "drawn").length;
+        expect([shows(SHOW_ONLY_VIEWS.unclear), shows(SHOW_ONLY_VIEWS.unclearHidden)]).toEqual([4, 1]);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-922") {
         // Two tables of a linked file's objects as a script on the local demo reads them (the second, roofs), plus the note: no drawn views.
@@ -5147,9 +5161,10 @@ describe("createShowcaseDemoModel", () => {
       .map((v) => v.id);
     // S-617's coordination plan and the views of S-627, S-649 and S-650 have none on purpose: a view for one discipline leaves out every other trade's runs.
     // G-934's plan has none either: it is the plan an IFC import makes, which shows every trade.
+    // Nor have G-972's: what they show only is what they are there to show.
     // P-152's plan has none: it shows a condensate (mechanical) and a sanitary (plumbing) pipe together.
     // G-987's Building B installed-status plan shows shell and MEP stages together across trades.
-    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3", "view-s649-plan", "view-s649-drawn", "view-s649-moved", "view-s650-joists", "view-s650-wall", "view-p152-line-codes", "view-g934-ifc-import-checks-plan", "view-plan-b-install-status"]);
+    expect(missingDisciplineViews).toEqual(["view-s617-plan-l2", "view-s627-plan", "view-s627-sec-1", "view-s627-sec-2", "view-s627-sec-3", "view-s649-plan", "view-s649-drawn", "view-s649-moved", "view-s650-joists", "view-s650-wall", "view-p152-line-codes", "view-g972-everything", "view-g972-plumbing", "view-g972-mechanical", "view-g972-unclear", "view-g972-unclear-hidden", "view-g934-ifc-import-checks-plan", "view-plan-b-install-status"]);
 
     // Verify new-feature showcase coverage:
     // 1. Live feeder kVA demand load tags enabled on both One-Line diagrams (#168)

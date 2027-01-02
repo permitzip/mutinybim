@@ -217,6 +217,8 @@ import {
   projectIssueVariant,
   resolveUnderlayFrame,
   elementInkIn, type ElementInk, resolveViewProps,
+  hidesUnidentified,
+  showOnlyOf,
   reviewSourceIntake,
   type HideDrafting,
   reviewAudienceDates,
@@ -2559,6 +2561,10 @@ export interface PlanViewSpec {
    * `showReferenceDisciplines`.
    */
   readonly referenceLabels?: readonly string[];
+  /** Show only these disciplines' objects, the model's own and linked files', here and in print. */
+  readonly showOnly?: readonly string[];
+  /** With `showOnly`: false also leaves out the objects no discipline is known for. Default true. */
+  readonly showUnidentified?: boolean;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */
@@ -2679,6 +2685,10 @@ export interface ViewChanges {
   readonly showReferenceDisciplines?: readonly string[];
   /** Which other disciplines' members print their automatic labels; `null`: back to those named in `showReferenceDisciplines`. */
   readonly referenceLabels?: readonly string[] | null;
+  /** Show only these disciplines' objects, the model's own and linked files', here and in print; `[]` shows everything again. */
+  readonly showOnly?: readonly string[];
+  /** With `showOnly`: false also leaves out the objects no discipline is known for; true shows them again. */
+  readonly showUnidentified?: boolean;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   /** Sections and elevations: discipline ids of plans on which this view's mark prints (`["architecture"]`, `["all"]`, `[]` to hide on every plan, or `null` to reset to all matching-level plans). */
@@ -2769,7 +2779,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   gridHeadOffsets: true,
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
-  offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
+  offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, showOnly: true, showUnidentified: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
   hideElements: true, halftoneElements: true, fullInkElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, roomLabelFormat: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
@@ -3160,6 +3170,10 @@ export interface ViewTemplateSpec {
   readonly showReferenceDisciplines?: readonly string[];
   /** Which other disciplines' members print their automatic labels; `null`: back to those named in `showReferenceDisciplines`. */
   readonly referenceLabels?: readonly string[] | null;
+  /** Its views show only these disciplines' objects (`["all"]`: everything) while `"discipline"` is locked. */
+  readonly showOnly?: readonly string[];
+  /** With `showOnly`: whether the objects no discipline is known for show too. */
+  readonly showUnidentified?: boolean;
   /** Plans: hide section and elevation reference marks whose views are not placed on any sheet. Default false. */
   readonly hideUnplacedMarks?: boolean;
   readonly symbolScale?: number;
@@ -3297,6 +3311,8 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.stackedRunCallout !== undefined ? { stackedRunCallout: spec.stackedRunCallout } : {}),
     ...(spec.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
     ...(spec.referenceLabels !== undefined ? { referenceLabels: spec.referenceLabels && [...spec.referenceLabels] } : {}),
+    ...(spec.showOnly !== undefined ? { showOnlyDisciplines: [...spec.showOnly] } : {}),
+    ...(spec.showUnidentified !== undefined ? { showOnlyUnidentified: spec.showUnidentified } : {}),
     ...(spec.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: spec.hideUnplacedMarks } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide !== undefined ? { hiddenCategories: spec.hide } : {}),
@@ -3323,7 +3339,7 @@ const HIDE_LATER_NAMES = { ...HIDE_CATEGORY_NAMES, hide: HIDE_AFTER, hiddenCateg
 const PLAN_VIEW_KEYS = {
   level: true, name: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true, offsetStackedRuns: true,
-  stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
+  stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, showOnly: true, showUnidentified: true, hideUnplacedMarks: true, symbolScale: true, hide: true, hideElements: true,
   showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, roomLabelFormat: true, hideDrafting: true, categoryOverrides: true, crop: true, cropPolygon: true, viewTemplate: true,
   id: true,
 } as const;
@@ -3359,7 +3375,7 @@ const VIEW_TEMPLATE_OPTIONS = knownOptionKeys<ViewTemplateSpec>({
   id: true, name: true, description: true, viewTypes: true, locks: true, discipline: true, browserGroup: true, scale: true, cutHeight: true,
   viewTop: true, viewTopRef: true, viewBottom: true, viewDepth: true, showFloorUnderlay: true, equipmentBelowBottom: true, detailLevel: true, visualStyle: true,
   surfaceColors: true, showHiddenLines: true, hiddenLineCategories: true, cutPattern: true, cutFill: true, embeddedBeyond: true, lineWeights: true,
-  showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, hideUnplacedMarks: true,
+  showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, referenceLabels: true, showOnly: true, showUnidentified: true, hideUnplacedMarks: true,
   symbolScale: true, hide: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, roomLabelFormat: true, hideDrafting: true, categoryOverrides: true, packProps: true,
   sourceLibraryId: true,
 });
@@ -3421,6 +3437,8 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     ...(spec.stackedRunCallout !== undefined ? { stackedRunCallout: spec.stackedRunCallout } : {}),
     ...(spec.showReferenceDisciplines ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
     ...(spec.referenceLabels ? { referenceLabels: [...spec.referenceLabels] } : {}),
+    ...(spec.showOnly ? { showOnlyDisciplines: [...spec.showOnly] } : {}),
+    ...(spec.showUnidentified !== undefined ? { showOnlyUnidentified: spec.showUnidentified } : {}),
     ...(spec.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: spec.hideUnplacedMarks } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide ? { hiddenCategories: spec.hide } : {}),
@@ -4583,6 +4601,10 @@ export interface ViewSettingsReport {
   readonly lockedGroups: readonly ViewTemplateLockKey[];
   readonly level: string | null;
   readonly discipline: Discipline | null;
+  /** The disciplines it shows only (`showOnly`); null when it shows everything. */
+  readonly showOnly: readonly string[] | null;
+  /** False when it also leaves out the objects no discipline is known for. */
+  readonly showUnidentified: boolean;
   readonly scale: number | null;
   readonly browserGroup: string | null;
   readonly sortOrder: number | null;
@@ -6942,6 +6964,8 @@ export const documents = {
         } : {}),
         ...(changes.showReferenceDisciplines !== undefined ? { showReferenceDisciplines: [...changes.showReferenceDisciplines] } : {}),
         ...(changes.referenceLabels !== undefined ? { referenceLabels: changes.referenceLabels && [...changes.referenceLabels] } : {}),
+        ...(changes.showOnly !== undefined ? { showOnlyDisciplines: [...changes.showOnly] } : {}),
+        ...(changes.showUnidentified !== undefined ? { showOnlyUnidentified: changes.showUnidentified } : {}),
         ...(changes.hideUnplacedMarks !== undefined ? { hideUnplacedMarks: changes.hideUnplacedMarks } : {}),
         ...(sectionUpdate !== undefined ? { section: sectionUpdate } : {}),
         ...(changes.symbolScale !== undefined ? { symbolScale: changes.symbolScale } : {}),
@@ -7229,6 +7253,8 @@ export const documents = {
         lockedGroups: [...resolved.lockedGroups],
         level: props.level ?? null,
         discipline: props.discipline ?? null,
+        showOnly: showOnlyOf(props),
+        showUnidentified: !hidesUnidentified(props),
         scale: props.scale ?? null,
         browserGroup: props.browserGroup ?? null,
         sortOrder: props.sortOrder ?? null,

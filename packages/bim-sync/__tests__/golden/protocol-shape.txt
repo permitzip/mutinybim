@@ -250,6 +250,7 @@ viewsReferenceLabels = views:reference_labels
 viewsRoomLabelFormat = views:room_label_format
 viewsRunLabelAside = views:run_label_aside
 viewsRunLabelMoves = views:run_label_moves
+viewsShowOnly = views:show_only_disciplines
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
 viewsTemplates = views:templates
@@ -502,6 +503,7 @@ views:reference_labels
 views:room_label_format
 views:run_label_aside
 views:run_label_moves
+views:show_only_disciplines
 views:site_imagery
 views:surface_colors
 views:templates
@@ -752,6 +754,7 @@ views:reference_labels
 views:room_label_format
 views:run_label_aside
 views:run_label_moves
+views:show_only_disciplines
 views:site_imagery
 views:surface_colors
 views:templates
