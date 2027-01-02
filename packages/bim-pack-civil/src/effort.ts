@@ -17,8 +17,9 @@ export const isCounting = (): boolean => effort !== undefined;
 /** Whatever asked for that has to stop as a whole, so that no half answer is kept. */
 export const isTooLong = (error: unknown): boolean => error === TOO_LONG;
 
-/** What `read` gives, or `otherwise` once this effort is used up. */
+/** What `read` gives, or `otherwise` once this effort is used up. From then on nothing is tried again. */
 export function within<T>(limit: Effort, read: () => T, otherwise: () => T): T {
+  if (limit.left < 0) return otherwise();
   const outer = effort;
   effort = limit;
   try {

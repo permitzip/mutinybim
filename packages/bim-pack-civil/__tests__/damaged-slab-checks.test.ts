@@ -2813,3 +2813,56 @@ it("takes no long time over a podium under a tower whose floors lost their outli
   expect(performance.now() - start).toBeLessThan(10_000);
   expect(found).toBe(49_497.9);
 }, 90_000);
+
+it("takes no long time over a hotel whose rooms each lie in a damaged space", () => {
+  const plan = build(slab("deck", [0, 0], [5_000, 6_000], { offsetMm: 500 }), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([6_000, 3_000], [11_500, 7_000]) }] } as Command,
+    room("rm", [6_500, 3_000], [8_000, 6_000]), { type: "make_spaces_from_rooms", roomIds: [asElementId("rm")] } as Command);
+  const { deck, sp, rm, "space:rm": own, L2, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  // A floor partly over a sunken one. Whether it's a roof there isn't known, as a damaged space beside it may use it.
+  els["sp"] = { ...sp, bounds: { kind: "outline", outline: box([6_000, 3_000], [11_500, 7_000]).with(0, {} as Vec2) } };
+  els["B"] = { ...L2, id: "B", name: "B", elevationMm: -800 };
+  for (const [id, levelId, outline, offsetMm] of [["pit", "B", box([4_000, 0], [7_400, 4_800]), 0], ["deck", "L1", box([0, 0], [5_000, 6_000]), 500]] as const) els[id] = { ...deck, id, outline, partition: { level: levelId }, placement: { kind: "area", levelId, outline, offsetMm, vertical: "top" } };
+  for (let f = 0; f < 54; f++) {
+    const level = `F${f}`, floor = box([12_000, -25_000], [52_000, 23_000]);
+    els[level] = { ...L2, id: level, name: level, elevationMm: 4_000 + f * 3_600 };
+    els[`floor${f}`] = { ...deck, id: `floor${f}`, outline: floor, partition: { level }, placement: { kind: "area", levelId: level, outline: floor, offsetMm: 0, vertical: "top" } };
+    for (let i = 0; i < 100; i++) {
+      const id = `${f}-${i}`, x = 12_000 + (i % 10) * 4_000, y = -25_000 + Math.floor(i / 10) * 4_000 + Math.floor(i / 20) * 2_000, outline = box([x + 100, y + 100], [x + 3_900, y + 3_900]);
+      els[`r${id}`] = { ...rm, id: `r${id}`, number: id, levelId: level, outline, areaSqM: 14.44, partition: { level }, placement: { kind: "area", levelId: level, outline, offsetMm: 0 } };
+      els[`o${id}`] = { ...own, id: `o${id}`, number: id, levelId: level, bounds: { kind: "rooms", roomIds: [`r${id}`] } };
+      els[`s${id}`] = { ...sp, id: `s${id}`, number: id, levelId: level, bounds: { kind: "outline", outline: box([x, y], [x + 4_000, y + 4_000]).with(0, {} as Vec2) } };
+    }
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(8_000);
+  expect(found).toBe(1_116_500.8);
+}, 90_000);
+
+/** A hall of thousands of floor panels under an add-on's roof with detailed skylights, and a damaged room. Going through all of it takes longer than the limit allows. */
+function panelHall(): { readonly set: PackSet; readonly plan: ModelState } {
+  const plan = build(slab("s", [0, 0], [1_000, 1_000]), room("r", [0, 0], [4_000, 4_000]), { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([0, 0], [5_000, 5_000]) }] } as Command,
+    room("rm", [0, 0], [50_000, 50_000]), { type: "make_spaces_from_rooms", roomIds: [asElementId("rm")] } as Command);
+  const { s, r, sp, rm, "space:rm": own, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest, rm, own }, hall = box([-60_000, -60_000], [60_000, 60_000]);
+  const holes = Array.from({ length: 200 }, (_, i) => Array.from({ length: 1_200 }, (_, k) => ({ x: -57_000 + (i % 20) * 6_000 + 2_200 * Math.cos((Math.PI * k) / 600), y: -54_000 + Math.floor(i / 20) * 12_000 - 2_200 * Math.sin((Math.PI * k) / 600) })));
+  els["roof"] = { id: "roof", kind: "fixture.canopy", version: 1, authoredRev: {}, outline: hall, holes };
+  for (let i = 0; i < 6_400; i++) {
+    const x = -60_000 + (i % 80) * 1_500, y = -60_000 + Math.floor(i / 80) * 1_500, outline = box([x, y], [x + 1_499, y + 1_499]);
+    els[`s${i}`] = { ...s, id: `s${i}`, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } };
+  }
+  els["r"] = { ...r, outline: box([-60_000, -60_000], [-58_000, -58_000]).with(0, {} as Vec2) };
+  els["sp"] = { ...sp, bounds: { kind: "outline", outline: box([-1_000, -1_000], [51_000, 51_000]).with(2, {} as Vec2) } };
+  return { set: withCanopy(() => hall), plan: { ...plan, elements: els as ModelState["elements"] } };
+}
+
+it("takes no long time over thousands of floor panels under an add-on's roof with detailed skylights", () => {
+  const { set, plan } = panelHall(), start = performance.now(), found = withPackSet(set, () => evaluateSiteStatistics(plan).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(8_000);
+  expect(found).toBe(154_793.7);
+}, 90_000);
+
+it("still tells which rooms and spaces are damaged once the work it does reaches its limit", () => {
+  const { set, plan } = panelHall(), found = withPackSet(set, () => buildingSlabs(plan));
+  // Every panel is in doubt then. A room in a damaged space may add nothing of its own, so the areas need to know of the space.
+  expect(found.inDoubt).toHaveLength(6_400);
+  expect(found.damagedRooms?.map(({ el }) => el.id)).toEqual(["r", "sp"]);
+}, 90_000);

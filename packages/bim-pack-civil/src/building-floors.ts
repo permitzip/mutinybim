@@ -28,6 +28,7 @@ import {
   slabTopAt as topAt,
   slabTopRange as topRange,
   structureAboveAt,
+  surfaceFaceKinds,
   surfaceFaceRow,
   wallSpan,
   type BimElement,
@@ -285,6 +286,10 @@ function oncePerThing<K extends object, T>(read: (list: K) => T): (list: K) => T
     return held.value;
   };
 }
+
+/** How many entries all lists in a record have together. */
+const entriesOf = (value: unknown, depth = 0): number => typeof value !== "object" || value === null || depth > 8 ? 0
+  : Object.values(value).reduce<number>((sum, one) => sum + entriesOf(one, depth + 1), Array.isArray(value) ? value.length : 0);
 
 /** What `work` gives for each record, outline or level, worked out once: with a damaged record it is asked again for every repair. */
 export function oncePer<K, T>(work: (key: K) => T): (key: K) => T {
@@ -645,6 +650,12 @@ const canTrace = (wall: Wall): boolean => readOr(() => {
   const { start, end, thickness, placement } = wall, line: { readonly start?: unknown; readonly end?: unknown } = placement?.kind === "line" ? placement : {};
   return isWallLength(start, end) && !(thickness > MAX_WALL_THICKNESS_MM) && !(hasCoordinates(line.start) && hasCoordinates(line.end) && !isWallLength(line.start, line.end));
 }, false);
+
+/** Every room and space that lost a corner, when it isn't known how large each must have been. One that was listed but never drawn lost none. */
+const brokenRooms = (elements: Elements): DamagedRoom[] => [
+  ...elementsOfKind(elements, "room").filter((room) => !(Array.isArray(room.outline) && room.outline.length === 0) && !isWholeOutline(room.outline)),
+  ...elementsOfKind(elements, "space").filter(({ bounds }) => readOr(() => bounds.kind !== "rooms" && bounds.kind !== "none" && !isWholeOutline(bounds.outline), true)),
+].map((el) => ({ el, leastMm2: 0 }));
 
 /** The same elements without the walls that the kernel can't trace rooms round, in a copy. */
 const withoutDamagedWalls = (elements: Elements): Elements => Object.fromEntries(Object.entries(elements).filter(([, el]) => el?.kind !== "wall" || canTrace(el)));
@@ -1360,7 +1371,7 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
   const unsorted = (): BuildingSlabs => {
     // A damaged slab isn't measured, so how it is sorted doesn't matter.
     const because = only.damaged ? [] : lower();
-    return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }] } : { inDoubt: [] }) };
+    return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }], damagedRooms: brokenRooms(elements) } : { inDoubt: [] }) };
   };
   return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...within({ left: DOUBT_STEPS }, () => readOr(() => readFrom(copyOf(behind(elements)), elements, (apart) => sortSlabs(apart, slabs, shapeless)), undefined) ?? unsorted(), unsorted), floors: [only.slab], pads: [] };
 });
@@ -1459,13 +1470,14 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   }
   let copy: Elements | undefined;
   const own = (): Elements => (copy ??= setApart(elements));
-  /** How many corners the kernel goes through at a point: those of each slab there, by either outline it is stored with, and of its openings. */
+  /** How many corners the kernel goes through at a point: all that is stored for each slab, roof or deck there, so its openings too. */
   const cornersAt = oncePer((from: Elements): ((p: Vec2) => number) => {
-    const listOf = (stored: unknown): readonly unknown[] => (Array.isArray(stored) ? Array.from<unknown>(stored) : []);
-    const all = elementsOfKind(from, "slab").map((slab) => {
-      const placed = slab.placement?.kind === "area" ? slab.placement : undefined, corners = [...listOf(slab.outline), ...listOf(placed?.outline)];
-      tally(4 * corners.length);
-      return { box: boxOf(corners.filter(hasCoordinates)), corners: corners.length + listOf(placed?.holes).reduce<number>((sum, hole) => sum + 10 + listOf(hole).length, 0) };
+    const kinds = new Set<string>(surfaceFaceKinds()), all = Object.values(from).flatMap((el) => {
+      const row = el && kinds.has(el.kind) ? surfaceFaceRow(el.kind) : undefined, outline = el && row && row.role !== "ceiling" ? readOr(() => row.footprint(el, from), null) : null;
+      if (!el || !outline) return [];
+      const corners = entriesOf(el);
+      tally(10 * corners);
+      return [{ box: boxOf(outline), corners }];
     });
     return (p) => all.reduce((sum, { box, corners }) => (p.x < box.west || p.x > box.east || p.y < box.south || p.y > box.north ? sum : sum + 50 + corners), all.length);
   });
@@ -1540,17 +1552,18 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     });
     /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
     const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline)), isOverhead = new Set<BimElement>(overhead);
-    /** What covers a slab now: whether anything sound does, and the damaged slabs that do, by what is left of them or an older placement. Undefined when that can't be read. */
-    const overNow = oncePer((s: Floor): { readonly sound: boolean; readonly damaged: ReadonlySet<BimElement> } | undefined => readOr(() => {
+    /** The damaged slabs that cover a slab now, by what is left of them or an older placement, found in one look. Undefined when that can't be read. */
+    const damagedOver = oncePer((s: Floor): ReadonlySet<BimElement> | undefined => readOr(() => {
       const there: BimElement[] = [], p = middleOf(s);
-      const sound = structureOver(s, (el) => { if (isOverhead.has(el)) there.push(el); return isLiveElement(el) && !isOverhead.has(el); }) !== undefined;
+      structureOver(s, (el) => { if (isOverhead.has(el)) there.push(el); return false; });
       tally(500 * there.length);
-      return { sound, damaged: new Set(there.filter((el) => {
+      return new Set(there.filter((el) => {
         const row = surfaceFaceRow(el.kind), face = row?.faceAt(el, own(), p);
         return row && face && !faceHoldsUp(row.role, face, s.topMm, REST_MM);
-      })) };
+      }));
     }, undefined));
-    const covers = (slab: Slab, s: Floor): boolean => overNow(s)?.damaged.has(slab) ?? true;
+    const covers = (slab: Slab, s: Floor): boolean => damagedOver(s)?.has(slab) ?? true;
+    const isCoveredSoundly = oncePer((s: Floor): boolean => readOr(() => structureOver(s, (el) => isLiveElement(el) && !isOverhead.has(el)) !== undefined, false));
     if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, isWallLength(w.a, w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
     // Walls round a floor show a use though none of them runs over it. That only matters to a slab that may not be in use.
     if (lost.length > 0 && slabs.some((s) => !s.damaged && !(used.has(s) && !maybeUsed.has(s)))) for (const use of readOr(() => enclosedUses(elements, walls, lost), [])) uses.push(use);
@@ -1627,7 +1640,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     }, true);
     /** True when `s` is covered however the damaged slabs over it were, also if one of them doesn't cover it now. */
     const isSurelyCovered = (s: Floor): boolean =>
-      overhead.some((slab) => stillCovers(own(), slab, s)) || (overNow(s)?.sound ?? false);
+      overhead.some((slab) => stillCovers(own(), slab, s)) || isCoveredSoundly(s);
     /** The damaged records that hide whether `s` is a roof deck. */
     const mayRoof = (s: Floor, lostUnder: readonly Slab[]): (Slab | Room | Space)[] => {
       if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
@@ -1638,8 +1651,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       ];
       if (raised) return because;
       if (isSurelyCovered(s)) return [];
-      const now = overNow(s);
-      if (!now || (!now.sound && now.damaged.size === 0)) return because;
+      if (!readOr(() => isCoveredNow(s), false)) return because;
       // A damaged slab above it may not have covered it.
       const over = overhead.filter((slab) => !stillCovers(own(), slab, s));
       if (because.length === 0 && !lowerThan(s).some((o) => isUsedWithout(o, s))) return [];
@@ -1757,6 +1769,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     return {
       inDoubt: sound.flatMap((s) => { const kind = sortedAs.get(s); return kind ? [{ slab: s.slab, maybe: kind === "pad" ? "floor" as const : "roof" as const, because }] : []; }),
       links: sound.map((s) => ({ slab: s.slab, because, ...ANYTHING })),
+      damagedRooms: brokenRooms(elements),
     };
   };
   return { ...sorted, ...within({ left: DOUBT_STEPS }, () => (alone ? doubts() : readOr(doubts, undefined) ?? unknown()), unknown) };

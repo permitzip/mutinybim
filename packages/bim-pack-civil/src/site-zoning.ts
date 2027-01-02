@@ -626,8 +626,8 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   }
   const followersOf = (room: Room): readonly Space[] => followers.get(room.id) ?? [];
   /** True when a room with a space of its own can lie in this drawn one on its level. Then the drawn space is at least as large. A room that was never drawn lies nowhere. */
-  const canBeIn = (room: Room, space: Space): boolean => within(comparing, () => readOr(() => { tally(200); return space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline); }, true), () => true);
-  const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => followersOf(room).some((sp) => ancestorsOf(model.elements, sp).includes(space)), true);
+  const canBeIn = (room: Room, space: Space): boolean => readOr(() => { tally(200); return space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline); }, true);
+  const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => { tally(200); return followersOf(room).some((sp) => ancestorsOf(model.elements, sp).includes(space)); }, true);
   /** True when a room adds nothing once all is repaired: it follows a space of its own, and lies in a drawn one or in a suite. */
   const mayLieIn = (room: Room, space: Space): boolean => canBeIn(room, space) || isSuiteOf(space, room);
   const once = <T>(read: () => T): (() => T) => {
@@ -654,14 +654,15 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     boxes.forEach((a, i) => {
       for (let k = i + 1, b = boxes[k]; b && b.min.x < a.max.x; b = boxes[++k]) {
         const other = b;
+        tally(20 + a.spaces.length);
         if (b.min.y >= a.max.y || b.max.y <= a.min.y || !a.spaces.some((space) => other.spaces.includes(space))) continue;
-        shared.set(b.room, (shared.get(b.room) ?? 0) + within(comparing, () => readOr(() => sharedAreaMm2(a.room.outline, other.room.outline) + areaNoise(a.room.outline) + areaNoise(other.room.outline), Infinity), () => Infinity));
+        shared.set(b.room, (shared.get(b.room) ?? 0) + readOr(() => sharedAreaMm2(a.room.outline, other.room.outline) + areaNoise(a.room.outline) + areaNoise(other.room.outline), Infinity));
       }
     });
     return shared;
   });
   /** The least that the sound rooms and the damaged spaces round them add: such a space holds the drawn area of the rooms in it, which can be less than their stored areas. */
-  const leastRooms = once((): RoomSums => {
+  const leastRooms = once((): RoomSums => within(comparing, () => {
     if (inside().length === 0) return soundRooms();
     // The repaired space is measured by its own corners, which can come out a little under its rooms.
     const noiseSqFt = [...new Set(inside().flatMap(({ spaces }) => spaces))].reduce((sum, { bounds }) => sum + (bounds.kind === "outline" && Array.isArray(bounds.outline) ? areaNoise(Array.from<unknown>(bounds.outline).filter(hasCoordinates)) : 0), 0) / SQMM_PER_SQFT;
@@ -676,9 +677,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       return Math.max(0, roomsWithout(new Set([...damaged, ...inside().flatMap(({ room, isHeld }) => (isHeld[sum] ? [] : [room]))]), new Map(drawnOnly))[sum] - noiseSqFt - LOWER);
     };
     return { gfaSqFt: leastOf("gfaSqFt"), groundSqFt: leastOf("groundSqFt") };
-  });
+  }, () => ({ gfaSqFt: 0, groundSqFt: 0 })));
   /** The same without any room that may lie in a damaged space. */
-  const roomsApart = once(() => (inside().length > 0 ? roomsWithout(new Set([...damaged, ...inside().map(({ room }) => room)])) : soundRooms()));
+  const roomsApart = once((): RoomSums => within(comparing, () => (inside().length > 0 ? roomsWithout(new Set([...damaged, ...inside().map(({ room }) => room)])) : soundRooms()), () => ({ gfaSqFt: 0, groundSqFt: 0 })));
   /** East of every drawn space, so that nothing there lies in one. */
   const clearOfSpaces = once(() => {
     let east = 0;
@@ -688,26 +689,29 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const added = new Map<BimElement, (areaMm2: number) => RoomSums>();
   const levels = once(() => elementsOfKind(model.elements, "level"));
   /** What one room or space gives by itself. Only the levels, its own spaces and those they are part of can change that, so the rest is left out. */
-  const sumsOf = (whole: Room | Space): RoomSums => within(comparing, () => readOr(() => {
-    const own = whole.kind === "room" ? followersOf(whole) : [];
-    const related = [...own, ...own.flatMap((sp) => ancestorsOf(model.elements, sp))].filter((el) => !damaged.has(el));
+  const sumsOf = (whole: Room | Space): RoomSums => readOr(() => {
+    const own = whole.kind === "room" ? followersOf(whole) : [], all = [...own, ...own.flatMap((sp) => ancestorsOf(model.elements, sp))];
+    tally(2_000 + 500 * (levels().length + all.length));
+    // None of a suite's other rooms is there, so it needs no list of them.
+    const related = all.flatMap((el) => (damaged.has(el) ? [] : [el.kind === "space" && el.bounds.kind === "rooms" && Array.isArray(el.bounds.roomIds) ? { ...el, bounds: { ...el.bounds, roomIds: own.includes(el) ? [whole.id] : [] } } : el]));
     return discoverBuildingGeometry({ elements: Object.fromEntries([...levels(), ...related, whole].map((el) => [el.id, el])) }).roomSums;
-  }, { gfaSqFt: 0, groundSqFt: 0 }), () => ({ gfaSqFt: 0, groundSqFt: 0 }));
+  }, { gfaSqFt: 0, groundSqFt: 0 });
   /** What a damaged room or space adds once repaired, if its outline has this area: tried with a square away from every space. */
   const addsOf = (el: Room | Space, areaMm2: number): RoomSums => {
     // A room's stored area counts whatever its outline is.
     const ownSqFt = el.kind === "room" && typeof el.areaSqM === "number" && el.areaSqM > 0 ? el.areaSqM * 10.763910416709722 : undefined;
     if (ownSqFt === undefined && !(areaMm2 > 0)) return { gfaSqFt: 0, groundSqFt: 0 };
-    const known = added.get(el) ?? (() => {
+    const nothing = () => ({ gfaSqFt: 0, groundSqFt: 0 });
+    const known = added.get(el) ?? within<(areaMm2: number) => RoomSums>(comparing, () => {
       const square = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x = 0, y = 0]) => ({ x: clearOfSpaces() + x * 10_000, y: y * 10_000 }));
       const whole = el.kind === "room" ? { ...el, outline: square } : readOr(() => el.bounds.kind, "none") === "outline" ? { ...el, bounds: { kind: "outline" as const, outline: square } } : undefined;
-      if (!whole || (el.kind === "room" && drawn.some((space) => mayLieIn(el, space)))) return () => ({ gfaSqFt: 0, groundSqFt: 0 });
+      if (!whole || (el.kind === "room" && drawn.some((space) => mayLieIn(el, space)))) return nothing;
       const tried = sumsOf(whole);
       return (leastMm2: number): RoomSums => {
         const sqFt = ownSqFt ?? leastMm2 / SQMM_PER_SQFT, leastSqFt = sqFt > MIN_ROOM_SQFT ? sqFt : 0;
         return { gfaSqFt: tried.gfaSqFt > 0 ? leastSqFt : 0, groundSqFt: tried.groundSqFt > 0 ? leastSqFt : 0 };
       };
-    })();
+    }, () => nothing);
     added.set(el, known);
     return known(areaMm2);
   };
@@ -716,6 +720,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const roomOf = (sum: keyof RoomSums): ((slab: Slab) => RoomSizes) => {
     const leastSqFt = new Map<BimElement, number>(damagedRooms.map(({ el, leastMm2: areaMm2 }) => [el, addsOf(el, areaMm2)[sum]])), placeOf = new Map<BimElement, number>();
     return (slab) => {
+      tally(20 * (linkOf.get(slab)?.usedBy.length ?? 0));
       const more = (linkOf.get(slab)?.usedBy ?? []).map(({ el, leastMm2: areaMm2 }) => ({ el, sqFt: addsOf(el, areaMm2)[sum] - (leastSqFt.get(el) ?? 0) })), [only] = more;
       const sqFt = lowestOf(more.map((one) => one.sqFt));
       if (!only || !(sqFt > 0)) return [];
@@ -726,9 +731,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       return Array.from({ length: place + 1 }, (_, at) => (at === place ? sqFt : 0));
     };
   };
+  /** The least that the damaged rooms and spaces add together. */
+  const leastAdded = oncePer((sum: keyof RoomSums): number => damagedRooms.reduce((all, { el, leastMm2: areaMm2 }) => all + addsOf(el, areaMm2)[sum], 0));
   /** What the rooms and spaces give when no slab is a floor: those that are whole, and the least that the damaged ones add. */
   const roomsSqFt = (sum: keyof RoomSums, [oneOf = 0, ...each]: RoomSizes): number => {
-    const addedSqFt = damagedRooms.reduce((all, { el, leastMm2: areaMm2 }) => all + addsOf(el, areaMm2)[sum], 0) + Math.max(oneOf, each.reduce((all, sqFt) => all + sqFt, 0));
+    const addedSqFt = leastAdded(sum) + Math.max(oneOf, each.reduce((all, sqFt) => all + sqFt, 0));
     return Math.max(leastRooms()[sum], addedSqFt > 0 ? roomsApart()[sum] + addedSqFt - LOWER : 0);
   };
   /** A slab's area as a pad, and as a floor: a tiny one isn't counted then. */
@@ -791,8 +798,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     });
     const now = [...counted].reduce<Sizes>(([broken, ground], slab) => [broken + sizesOf(slab).now[0], ground + sizesOf(slab).now[1]], [0, 0]);
     // Only the slabs that break it count, and the others on the ground if rooms can replace them. Of the rest, only whether they are in use.
-    const breaking = links.filter(({ slab }) => sizesOf(slab).asFloor[0] + sizesOf(slab).asFloor[1] > 0), near = new Set(breaking), needed = new Set(breaking.flatMap(({ roof, pad, usedWith }) => [...roof.needs, ...pad.needs, ...usedWith]));
-    for (const slab of needed) for (const other of linkOf.get(slab)?.usedWith ?? []) needed.add(other);
+    tally(20 * (links.length + counted.size + groundFootprints.length));
+    const breaking = links.filter(({ slab }) => sizesOf(slab).asFloor[0] + sizesOf(slab).asFloor[1] > 0), near = new Set(breaking), needed = new Set(breaking.flatMap(({ roof, pad, usedWith }) => { tally(5 * (roof.needs.length + pad.needs.length + usedWith.length)); return [...roof.needs, ...pad.needs, ...usedWith]; }));
+    for (const slab of needed) for (const other of linkOf.get(slab)?.usedWith ?? []) { tally(5); needed.add(other); }
     const others = links.flatMap((link) => (needed.has(link.slab) && !near.has(link) ? [{ ...link, roof: { ...link.roof, needs: [], may: false, over: [] }, pad: { ...link.pad, needs: [], hosts: [] } }] : []));
     const countedIds = new Set<string>([...counted].map((slab) => slab.id));
     const byOthers = groundFootprints.reduce((sum, { elementId, outline }) => sum + (countedIds.has(elementId) ? 0 : timesFor(outline)), 0);
