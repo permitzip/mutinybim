@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Host only. Run with node --import tsx in an isolated Foundation v14 worker.
 // Never accept dictionaries, paths, library names or solver options from a model.
+import { solverNumber } from "./solver-history.mjs";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -19,11 +20,10 @@ function field(object, kind, units, initial, inlet, outlet, wall) {
 
 // A constant OpenFOAM field may be written as one uniform value. Otherwise
 // require the declared count and every vector, without skipping stray data.
-const numberToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 function parseVector(text) {
   const parts = text.trim().split(/\s+/);
-  if (parts.length !== 3 || !parts.every(part => numberToken.test(part))) throw Error("Invalid velocity vector.");
-  const values = parts.map(Number);
+  if (parts.length !== 3) throw Error("Invalid velocity vector.");
+  const values = parts.map(solverNumber);
   if (!values.every(Number.isFinite)) throw Error("Invalid velocity vector.");
   return values;
 }
