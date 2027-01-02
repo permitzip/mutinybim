@@ -160,3 +160,15 @@ it.each([
     expect(sizing.run.values.find(v => v.key === "conductor")?.value).toBe(over ? "#10" : "#12");
   }
 });
+
+it("names every option at the lowest price, whatever order they were typed in", () => {
+  const [north, south] = [{ ...split, id: "north" }, { ...split, id: "south" }];
+  const a = run({ alternatives: [north, south, upsized] });
+  const b = run({ alternatives: [upsized, south, north] });
+  expect([a.winner, a.tiedWith]).toEqual(["north", ["south"]]);
+  expect([b.winner, b.tiedWith]).toEqual(["south", ["north"]]);
+  expect(run().tiedWith).toEqual([]);
+  // One cent apart is not a tie, and an option with no total ties with nothing.
+  expect(run({ alternatives: [north, { ...south, laborMinor: 901 }] }).tiedWith).toEqual([]);
+  expect(run({ alternatives: [bundled, { ...bundled, id: "again" }] })).toMatchObject({ winner: null, tiedWith: [] });
+});

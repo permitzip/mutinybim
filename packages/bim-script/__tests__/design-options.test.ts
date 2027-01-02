@@ -250,7 +250,8 @@ describe("checks.compareOptions with optionCopies (#2262 Later Step 3)", () => {
         });
         ctx.report("ref", ref);
         ctx.report("auto", auto);
-        ctx.report("mixed", mixed);
+        // Not the whole of it: three whole comparisons pass what one run may report.
+        ctx.report("mixed", { basis: mixed.basis, rows: mixed.rows.map(({ option, sourceKind, label }) => ({ option, sourceKind, label })) });
       },
     });
     const slice = sliceModel(baseModel, script.manifest.reads, [], SERVER_FEATURES, undefined, { optionCopies });

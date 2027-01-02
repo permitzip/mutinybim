@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { complete } from "./site-ranking";
 
 export interface PlanSensorCoverageSpec {
   readonly maxPpmError: number;
@@ -14,13 +15,6 @@ export interface PlanSensorCoverageResult {
   readonly uncovered: readonly string[];
   readonly coverage: readonly { readonly id: string; readonly targets: readonly string[] }[];
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
-}
-
-// Array iteration skips holes. A missing observation is never a valid measurement.
-function complete(values: readonly unknown[], limit: number): boolean {
-  if (!Array.isArray(values) || !values.length || values.length > limit) return false;
-  for (let i = 0; i < values.length; i++) if (!Object.hasOwn(values, i) || values[i] == null) return false;
-  return true;
 }
 
 /** Exact set cover. Each target must have a fixed representative over the entire time series.

@@ -34,7 +34,7 @@ export default defineScript({
           groups: [group(ids.slice(0, 2), "12", 16), group(ids.slice(2), "12", 16)] },
       ],
     });
-    ctx.report("Installed cost screen", { winner: study.winner, edition: study.edition, basis: study.basis });
+    ctx.report("Installed cost screen", { winner: study.winner, tiedWith: study.tiedWith, edition: study.edition, basis: study.basis });
     ctx.report("Alternatives", study.alternatives.map(a => ({ id: a.id, issues: a.issues, total: a.total, groups: a.groups })));
   },
 });

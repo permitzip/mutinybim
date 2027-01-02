@@ -43,7 +43,7 @@ import {
 import {
   compareDesignOptionModels, readDesignOptionCarbonInput, readDesignOptionMaintenanceInput, readDesignOptionMetrics,
   type CompareScenariosOptions, type DesignOptionCarbon, type DesignOptionCarbonInput, type DesignOptionCost, type DesignOptionEnergy, type DesignOptionMaintenance, type DesignOptionMaintenanceInput,
-  type DesignOptionMetric, type DesignOptionNotCompared, type DesignOptionRow, type DesignOptionSourceKind, type DesignOptionSourceProvenance,
+  type DesignOptionComparison, type DesignOptionMetric, type DesignOptionNotCompared, type DesignOptionRow, type DesignOptionSourceKind, type DesignOptionSourceProvenance,
 } from "@permitzip/bim-pack-thermal";
 import type { SliceBranchQuestions } from "./branch-questions";
 import type { SliceCoordination } from "./branch-coordination";
@@ -508,6 +508,7 @@ export type CompareToBaseMetricsResult =
       readonly baseline: DesignOptionRow;
       readonly options: readonly CompareToBaseOptionMetricsReview[];
       readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[]; readonly carbon?: readonly string[]; readonly maintenance?: readonly string[] };
+      readonly ties: DesignOptionComparison["ties"];
       readonly warnings: readonly string[];
     };
 
@@ -864,6 +865,7 @@ export const branches = {
       baseline: evaluated.baseline,
       options,
       rankedBy: evaluated.rankedBy,
+      ties: evaluated.ties,
       warnings: evaluated.warnings,
     };
   },

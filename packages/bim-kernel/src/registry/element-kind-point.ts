@@ -226,6 +226,11 @@ export interface ElementKindItem {
   readonly displaySupplement?: KindSolidFace;
   /** Optional elevation/slope query evaluator for queryable surfaces (terrain, grading, ground meshes). */
   readonly surfaceQuery?: KindSurfaceQueryFace;
+  /**
+   * Whether one record of a physical kind is something built, when some only mark a line (a property line among fences
+   * and curbs). False leaves it out of what a material or carbon total says it couldn't measure. Absent: every record is.
+   */
+  readonly hasBody?: (el: BimElement) => boolean;
   /** Contract 1.15.0: per-record move evidence when a kind mixes physical bodies and analysis inputs. */
   readonly moveObstacle?: KindMoveObstacleFace;
   /**

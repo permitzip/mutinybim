@@ -35,3 +35,9 @@ it("excludes a missing outlet without silently mixing only the known flow", () =
   expect(r.proposal).toBeNull();
   expect(r.excluded[0]?.reasons).toContain("Check tracer inputs for summer");
 });
+
+it("names the sites that tie with the proposal", () => {
+  const r = rankReturnSites({ ...data, sites: [site("south",0.25), site("north",0.25), site("low",0.245)] });
+  expect([r.proposal, r.tiedWith]).toEqual(["north", ["south"]]);
+  expect(rankReturnSites(data).tiedWith).toEqual([]);
+});

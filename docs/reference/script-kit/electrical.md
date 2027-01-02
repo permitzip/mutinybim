@@ -2346,7 +2346,7 @@ export default defineScript({
 
 ## electrical.compareRacewayCosts
 
-Compare installed cost of splitting conduit runs vs upsizing wire. Use reads.kinds run_segment and determination. Study 2–12 alternatives for the same 1–24 ordinary, single-phase, noncontinuous branches using the recorded NEC. For each EMT group supply length template segmentIds (QTO straight lengths only), extraLengthM for bends, metric designator and each circuit id and size. Two Cu THHN current carriers plus one full-size ground per circuit. Check Chapter 9 fill, 310.15 adjustment, 110.14 terminals, conservative 240.4 protection and Table 9 voltage drop. Give material and labor per metre plus fixed fittings, supports and labor per option in one currency's minor units. Excludes failed or unpriced choices. First declared tie wins. This read neither infers installed circuits nor changes routes. Check continuity, local rules and equipment separately.
+Compare installed cost of splitting conduit runs vs upsizing wire. Use reads.kinds run_segment and determination. Study 2–12 alternatives for the same 1–24 ordinary, single-phase, noncontinuous branches using the recorded NEC. For each EMT group supply length template segmentIds (QTO straight lengths only), extraLengthM for bends, metric designator and each circuit id and size. Two Cu THHN current carriers plus one full-size ground per circuit. Check Chapter 9 fill, 310.15 adjustment, 110.14 terminals, conservative 240.4 protection and Table 9 voltage drop. Give material and labor per metre plus fixed fittings, supports and labor per option in one currency's minor units. Excludes failed or unpriced choices. At an equal price the first declared wins and tiedWith names the others. This read neither infers installed circuits nor changes routes. Check continuity, local rules and equipment separately.
 
 ```ts
 compareRacewayCosts(ctx: ScriptContext, spec: RacewayCostSpec): RacewayCostComparison
@@ -2393,7 +2393,7 @@ export default defineScript({
           groups: [group(ids.slice(0, 2), "12", 16), group(ids.slice(2), "12", 16)] },
       ],
     });
-    ctx.report("Installed cost screen", { winner: study.winner, edition: study.edition, basis: study.basis });
+    ctx.report("Installed cost screen", { winner: study.winner, tiedWith: study.tiedWith, edition: study.edition, basis: study.basis });
     ctx.report("Alternatives", study.alternatives.map(a => ({ id: a.id, issues: a.issues, total: a.total, groups: a.groups })));
   },
 });

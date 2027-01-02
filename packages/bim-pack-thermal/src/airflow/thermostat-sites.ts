@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { complete, tiedWith } from "./site-ranking";
 
 export interface RankThermostatsSpec {
   readonly maxBiasK: number;
@@ -12,18 +13,13 @@ export interface RankThermostatsSpec {
 }
 export interface RankThermostatsResult {
   readonly proposedSite: string | null;
+  /** The other sites with exactly the same score as the proposal: choose between them on access, cost or looks. */
+  readonly tiedWith: readonly string[];
   readonly ranked: readonly {
     readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worstK: number; readonly rmsK: number;
     readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
   }[];
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
-}
-
-// Array iteration skips holes. A missing observation is never a valid measurement.
-function complete(values: readonly unknown[], limit: number): boolean {
-  if (!Array.isArray(values) || !values.length || values.length > limit) return false;
-  for (let i = 0; i < values.length; i++) if (!Object.hasOwn(values, i) || values[i] == null) return false;
-  return true;
 }
 
 /** Input positions are model-space millimetres. Temperatures are paired observations from the same case. */
@@ -62,5 +58,5 @@ export function rankThermostats(spec: RankThermostatsSpec): RankThermostatsResul
     else ranked.push({ id: site.id, xyzMm: site.xyzMm, worstK, rmsK: Math.hypot(...weighted), biases });
   }
   ranked.sort((a,b) => a.worstK - b.worstK || a.rmsK - b.rmsK || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { proposedSite: ranked[0]?.id ?? null, ranked, excluded };
+  return { proposedSite: ranked[0]?.id ?? null, tiedWith: tiedWith(ranked, r => [r.worstK, r.rmsK]), ranked, excluded };
 }

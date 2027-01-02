@@ -207,6 +207,13 @@ export interface DesignOptionComparison {
     readonly carbon?: readonly string[];
     readonly maintenance?: readonly string[];
   };
+  /** Per metric, each group of rows with exactly the same figure, in `rankedBy` order. A metric with no tie is absent. */
+  readonly ties: {
+    readonly energy?: readonly (readonly string[])[];
+    readonly cost?: readonly (readonly string[])[];
+    readonly carbon?: readonly (readonly string[])[];
+    readonly maintenance?: readonly (readonly string[])[];
+  };
   readonly warnings: readonly string[];
 }
 
@@ -546,11 +553,15 @@ export function compareDesignOptionModels(
   const baseline = rowOf(BASELINE_OPTION_ID, "Baseline");
   const rows = alternatives.map((a) => rowOf(a.id, a.label, a));
   const all = [baseline, ...rows];
-  const rank = (value: (r: DesignOptionRow) => number | undefined): string[] =>
-    all.flatMap((r) => {
+  const ranked = (value: (r: DesignOptionRow) => number | undefined): { readonly order: string[]; readonly ties: string[][] } => {
+    const sorted = all.flatMap((r) => {
       const v = value(r);
       return v === undefined ? [] : [{ id: r.option, v }];
-    }).sort((a, b) => a.v - b.v || a.id.localeCompare(b.id)).map((r) => r.id);
+    }).sort((a, b) => a.v - b.v || a.id.localeCompare(b.id));
+    const groups = new Map<number, string[]>();
+    for (const { id, v } of sorted) groups.set(v, [...(groups.get(v) ?? []), id]);
+    return { order: sorted.map((r) => r.id), ties: [...groups.values()].filter((ids) => ids.length > 1) };
+  };
 
   const maintenanceRankValue = (r: DesignOptionRow): number | undefined => {
     const m = r.maintenance;
@@ -559,6 +570,14 @@ export function compareDesignOptionModels(
     if (m.coverage.assetsWithTasks > 0) return m.annualTaskEvents;
     return m.annualReplacementCycles ?? undefined;
   };
+
+  const rankings = ([
+    ["energy", (r) => r.energy?.siteEuiKbtuPerFt2Yr],
+    ["cost", (r) => r.cost?.totalMinor],
+    ["carbon", (r) => r.carbon?.totalKgCo2e],
+    ["maintenance", maintenanceRankValue],
+  ] satisfies [keyof DesignOptionComparison["rankedBy"], (r: DesignOptionRow) => number | undefined][])
+    .flatMap(([metric, value]) => (want.has(metric) ? [[metric, ranked(value)] as const] : []));
 
   const optionCopyBasisEntries = alternatives.flatMap((a): [string, DesignOptionCopyBasis][] => {
     const p = a.provenance;
@@ -585,12 +604,8 @@ export function compareDesignOptionModels(
     metrics,
     baseline,
     rows,
-    rankedBy: {
-      ...(want.has("energy") ? { energy: rank((r) => r.energy?.siteEuiKbtuPerFt2Yr) } : {}),
-      ...(want.has("cost") ? { cost: rank((r) => r.cost?.totalMinor) } : {}),
-      ...(want.has("carbon") ? { carbon: rank((r) => r.carbon?.totalKgCo2e) } : {}),
-      ...(want.has("maintenance") ? { maintenance: rank(maintenanceRankValue) } : {}),
-    },
+    rankedBy: Object.fromEntries(rankings.map(([metric, r]) => [metric, r.order])),
+    ties: Object.fromEntries(rankings.flatMap(([metric, r]) => (r.ties.length > 0 ? [[metric, r.ties]] : []))),
     warnings,
   };
 }

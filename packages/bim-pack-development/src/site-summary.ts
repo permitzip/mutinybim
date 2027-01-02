@@ -5,6 +5,8 @@ import {
   drawingCaps,
   layoutNote,
   materialIn,
+  materialBodies,
+  materialBodyQuantity,
   newWorkLayerTakeoff,
   NOTE_LIMITS,
   noteContentFingerprint,
@@ -103,7 +105,7 @@ export interface SiteSummaryCarbonFactor {
   readonly densityKgPerM3?: number;
 }
 
-/** Caller-supplied private factor set evaluated against `layerTakeoff` in memory only. */
+/** Caller-supplied private factor set evaluated against the model's layers and plain materials in memory only. */
 export interface SiteSummaryCarbonFactorSource {
   readonly source: string;
   readonly version?: string;
@@ -118,16 +120,17 @@ export interface SiteSummaryCarbonRead {
   readonly source: string;
   readonly version?: string;
   readonly verified?: boolean;
-  /** Total A1–A3 embodied carbon across factored layers, kgCO2e. */
+  /** Total A1–A3 embodied carbon across factored layers and plain materials, kgCO2e. */
   readonly totalKgCO2e: number;
-  /** Layer groups factored. Zero means nothing was factored and prints "Not estimated", never 0. */
+  /** Material groups factored. Zero means nothing was factored and prints "Not estimated", never 0. */
   readonly factoredLineCount: number;
   readonly totalLineCount: number;
   readonly factoredAreaM2: number;
   readonly totalAreaM2: number;
+  /** Elements with no material, or none that could be measured. While there are any, the total isn't whole. */
   readonly notMeasuredElementCount?: number;
   readonly thicknessMismatchCount?: number;
-  /** Layered walls, slabs and roofs there before the job, which stay: they add no carbon and are in no other count here. */
+  /** Walls, slabs, roofs and anything else with a material there before the job, which stay: they add no carbon and are in no other count here. */
   readonly existingElementCount?: number;
   /** Unfactored material names or reasons (excluded, never counted as zero). */
   readonly unfactoredMaterials?: readonly string[];
@@ -368,8 +371,9 @@ function carbonSourceLabel(read: Pick<SiteSummaryCarbonRead, "source" | "version
 }
 
 /**
- * Evaluate A1–A3 embodied carbon from the kernel's `layerTakeoff` and a caller's
- * private material factors. Unfactored, framed/cavity, thickness-mismatched or
+ * Evaluate A1–A3 embodied carbon from the kernel's `layerTakeoff`, its
+ * `materialBodies` for everything else made of a material, and a caller's
+ * private material factors. Unfactored, framed, thickness-mismatched or
  * density-missing layers are excluded and reported in `unfactoredMaterials`,
  * never counted as zero. What was there before the job, and what a phase
  * demolishes, is left out, as in the live design metrics. Nothing is written to
@@ -379,14 +383,18 @@ export function evaluateSiteSummaryCarbon(
   model: Pick<ModelState, "elements">,
   input: SiteSummaryCarbonFactorSource,
 ): SiteSummaryCarbonRead {
-  const { takeoff, existingElementCount } = newWorkLayerTakeoff(model.elements);
+  const { takeoff, existingElementCount: existingLayered } = newWorkLayerTakeoff(model.elements);
+  const bodies = materialBodies(model.elements, { newWorkOnly: true });
+  const existingElementCount = existingLayered + bodies.existingElementCount;
   let totalKgCO2e = 0;
   let factoredLineCount = 0;
   let factoredAreaM2 = 0;
   let totalAreaM2 = 0;
   const unfactored = new Set<string>();
 
-  for (const line of takeoff.lines) {
+  // An air gap is not a material, whatever it is called.
+  const layerLines = takeoff.lines.filter((line) => line.space !== "cavity");
+  for (const line of layerLines) {
     totalAreaM2 += line.areaM2;
     const matLabel = line.material ?? line.materialId;
     const factor = input.factors[line.materialId];
@@ -422,16 +430,43 @@ export function evaluateSiteSummaryCarbon(
     factoredAreaM2 += line.areaM2;
   }
 
+  for (const line of bodies.lines) {
+    totalAreaM2 += line.areaM2 ?? 0;
+    const matLabel = line.material ?? line.materialId;
+    const factor = input.factors[line.materialId];
+    if (!factor) {
+      unfactored.add(matLabel);
+      continue;
+    }
+    if (!Number.isFinite(factor.kgCO2ePerUnit) || factor.kgCO2ePerUnit <= 0) {
+      unfactored.add(`${matLabel} (invalid factor)`);
+      continue;
+    }
+    const ownDensity = factor.densityKgPerM3;
+    const read = materialBodyQuantity(ownDensity !== undefined && line.volumeM3 !== null ? { ...line, massKg: ownDensity > 0 ? line.volumeM3 * ownDensity : null } : line, factor.declaredUnit);
+    if ("problem" in read) {
+      const why = factor.declaredUnit === "m2" ? "no area" : line.volumeM3 === null ? "no solid volume" : "no density";
+      unfactored.add(`${matLabel} (${why})`);
+      continue;
+    }
+    totalKgCO2e += read.quantity * factor.kgCO2ePerUnit;
+    factoredLineCount += 1;
+    factoredAreaM2 += line.areaM2 ?? 0;
+  }
+  // A wall or slab of one plain material has no layer set, and is measured all the same.
+  const plainIds = new Set(bodies.lines.flatMap((l) => l.elementIds));
+  const notMeasured = new Set([...takeoff.notMeasured.map((n) => n.elementId).filter((id) => !plainIds.has(id)), ...bodies.noMaterial.flatMap((n) => n.elementIds)]);
+
   return {
     source: input.source.trim(),
     ...(input.version?.trim() ? { version: input.version.trim() } : {}),
     ...(input.verified === true ? { verified: true } : {}),
     totalKgCO2e,
     factoredLineCount,
-    totalLineCount: takeoff.lines.length,
+    totalLineCount: layerLines.length + bodies.lines.length,
     factoredAreaM2,
     totalAreaM2,
-    notMeasuredElementCount: takeoff.notMeasured.length,
+    notMeasuredElementCount: notMeasured.size,
     thicknessMismatchCount: takeoff.thicknessMismatch.length,
     ...(existingElementCount > 0 ? { existingElementCount } : {}),
     unfactoredMaterials: [...unfactored].sort(),
@@ -602,11 +637,11 @@ function carbonBlock(
   }
   const sourceLabel = carbonSourceLabel(carbon) || "Supplied embodied-carbon factors";
   const existing = carbon.existingElementCount ?? 0;
-  const existingWords = `${num(existing)} layered element${existing === 1 ? " was" : "s were"} there before the job and ${existing === 1 ? "adds" : "add"} no carbon`;
+  const existingWords = `${num(existing)} element${existing === 1 ? " was" : "s were"} there before the job and ${existing === 1 ? "adds" : "add"} no carbon`;
   // Invariant: when nothing is factored (or total is not positive), print "Not estimated" in words — never a zero.
   if (carbon.factoredLineCount <= 0 || !Number.isFinite(carbon.totalKgCO2e) || !(carbon.totalKgCO2e > 0)) {
     const reason = carbon.totalLineCount === 0
-      ? existing > 0 ? `The job builds no layered wall, slab or roof: ${existingWords}.` : "No layered walls, slabs or roofs were measured for embodied carbon."
+      ? existing > 0 ? `The job builds nothing with a material: ${existingWords}.` : "Nothing with a material was measured for embodied carbon."
       : "No supplied factor matched a measurable material layer (missing factor, density or solid volume).";
     return {
       name: "carbon",
@@ -629,11 +664,11 @@ function carbonBlock(
     : gfa > 0
       ? { key: "a1_a3_intensity", label: "A1 to A3 intensity", limit: null, value: formatCarbonIntensity(carbon.totalKgCO2e, gfa, units), result: null, source: sourceLabel, state: dataState }
       : { key: "a1_a3_intensity", label: "A1 to A3 intensity", limit: null, value: "Not set: no floors drawn", result: null, source: sourceLabel, state: "not_set" };
-  const coverageValue = `${pct(coveragePct)} of layer area (${pct(unfactoredPct)} unfactored; ${num(carbon.factoredLineCount)} of ${num(carbon.totalLineCount)} layer groups)`;
+  const coverageValue = `${pct(coveragePct)} of material area (${pct(unfactoredPct)} unfactored; ${num(carbon.factoredLineCount)} of ${num(carbon.totalLineCount)} material groups)`;
   const rows: SiteSummaryRow[] = [
     { key: "a1_a3", label: "Embodied carbon, A1 to A3", limit: null, value: formatCarbonTotal(carbon.totalKgCO2e), result: null, source: sourceLabel, state: dataState },
     intensityRow,
-    { key: "a1_a3_coverage", label: "Factor coverage", limit: null, value: coverageValue, result: null, source: "Model layer takeoff against supplied factors", state: dataState },
+    { key: "a1_a3_coverage", label: "Factor coverage", limit: null, value: coverageValue, result: null, source: "Model material takeoff against supplied factors", state: dataState },
   ];
   const notes: string[] = [];
   if (hasGaps) {
@@ -641,9 +676,9 @@ function carbonBlock(
     const more = unfactoredList.length > 4 ? ` (+${unfactoredList.length - 4} more)` : "";
     const parts: string[] = [];
     if (sample) parts.push(`unfactored: ${sample}${more}`);
-    if (notMeasured > 0) parts.push(`${num(notMeasured)} element${notMeasured === 1 ? "" : "s"} without a layer set`);
+    if (notMeasured > 0) parts.push(`${num(notMeasured)} element${notMeasured === 1 ? "" : "s"} with no material, or none that could be measured`);
     if (mismatch > 0) parts.push(`${num(mismatch)} layer thickness mismatch${mismatch === 1 ? "" : "es"}`);
-    notes.push(`Partial coverage (${parts.join("; ")}). Unfactored layers are excluded, never counted as zero.`);
+    notes.push(`Partial coverage (${parts.join("; ")}). Unfactored materials are excluded, never counted as zero.`);
   }
   if (existing > 0) notes.push(`${existingWords}. Intensity is over all the gross floor area, existing included.`);
   if (carbon.verified !== true) notes.push("Factor source is not marked verified for this project.");

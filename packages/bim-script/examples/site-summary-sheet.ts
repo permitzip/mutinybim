@@ -7,7 +7,7 @@
  * forma and carbon assumptions are PLACEHOLDERS and stay in the script (never stored in the
  * model). Amounts print as "withheld" unless you turn showAmounts on. When includeCarbon is
  * false, site carbon reads "not estimated". Turn includeOptions on to print a separate unverified
- * A1–A3 comparison (it counts slab area only, so changing the glass leaves that estimate unchanged).
+ * A1–A3 comparison (it counts the slab concrete only, so changing the glass leaves that estimate unchanged).
  * Turn includeRisk on to add the optional Design Risk block (counts by source, unlocated findings,
  * highest-density rooms/levels side by side, no score). Turn metric on for m²/m/kgCO2e/m²/100 m²
  * display, or refresh on to update an existing sheet in place. The page gives no verdict. Print
@@ -82,7 +82,7 @@ export default defineScript({
       }],
       metrics: ["carbon"],
       carbon: { source: {
-        id: "Illustrative slab area only",
+        id: "Illustrative slab concrete only",
         factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
       } },
     }) : undefined;

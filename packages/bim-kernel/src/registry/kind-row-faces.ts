@@ -375,7 +375,7 @@ export type KindMoveObstacleFace = (el: BimElement, elements: Elements) =>
 const CALLBACK_FACES = [
   "symbol", "tagText", "pickShape", "planGraphics", "sectionGraphics", "solid",
   "displaySupplement", "moveObstacle", "surfaceQuery",
-  "ifcPredefinedType", "ifcParameters", "ifcAttributes", "ifcAlignment",
+  "ifcPredefinedType", "ifcParameters", "ifcAttributes", "ifcAlignment", "hasBody",
 ] as const;
 
 type UncheckedFaces = { readonly [K in (typeof CALLBACK_FACES)[number] | "create"]?: unknown };

@@ -5,6 +5,7 @@ import { elementTypeValue } from "../elements/types";
 import { MATERIAL_GLAZING_ID_KEY, MATERIAL_ID_KEY, materialIn } from "../materials";
 import type { BimElement } from "../types";
 import { layerTakeoff } from "./layer-takeoff";
+import { materialBodies, materialBodyQuantity } from "./material-bodies";
 import { measureDefs, measureElement } from "./measure";
 
 /**
@@ -244,9 +245,10 @@ function measureQuantityForFactor(
   }
 
   const kind = unitKindOf(factor.declaredUnit);
+  // By area: the surface covered, in the order of `coveredAreaM2`.
   const candidates: readonly string[] =
     kind === "count" ? ["qto.count"] :
-    kind === "area" ? ["qto.area_net", "qto.area", "qto.area_surface"] :
+    kind === "area" ? ["qto.area_surface", "qto.area_net", "qto.area"] :
     kind === "volume" ? ["qto.volume"] :
     kind === "length" ? ["qto.length"] :
     kind === "mass" ? ["qto.mass"] :
@@ -324,7 +326,24 @@ function evaluateSide(elements: Elements, changedIds: readonly string[], source:
             factoredCount += 1;
             factorsUsed.set(fallbackClass.id, factorRef(fallbackClass));
           }
-        } else {
+          continue;
+        }
+        // A ceiling has no thickness of its own, so its layers are read here.
+        const bodies = materialBodies(elements, { elementIds: [id] }).lines;
+        for (const line of bodies) {
+          const factor = byMaterial.get(line.materialId);
+          const target = `material:${line.materialId}`;
+          const sig = `${layerSet.id}|${line.materialId}|${round4(line.areaM2 ?? 0)}|${line.volumeM3 ?? "null"}`;
+          const qty = factor ? materialBodyQuantity(line, factor.declaredUnit) : { problem: `no A1–A3 factor for material "${line.materialId}"` };
+          if (!factor || "problem" in qty) {
+            recordGap(id, target, "problem" in qty ? qty.problem : "no factor", `${sig}|${"problem" in qty ? qty.problem : ""}`);
+            continue;
+          }
+          totalKgCo2e += qty.quantity * factor.a1a3KgCo2e;
+          factoredCount += 1;
+          factorsUsed.set(factor.id, factorRef(factor));
+        }
+        if (bodies.length === 0 && layerSet.layers.some((l) => l.function !== "air_gap")) {
           const why = lt.notMeasured[0]?.reason ?? "no measured layers";
           recordGap(id, `layer_set:${layerSet.id}`, `layers could not be measured (${why})`, `layer_set:${layerSet.id}|${why}`);
         }
@@ -352,7 +371,7 @@ function evaluateSide(elements: Elements, changedIds: readonly string[], source:
           factoredCount += 1;
           factorsUsed.set(factor.id, factorRef(factor));
         } else if (kind === "volume") {
-          if (line.solidVolumeM3 === null) {
+          if (!line.solidVolumeM3) {
             recordGap(id, target, `material "${line.materialId}" layer (${line.space}) has no solid volume`, sigBase);
           } else {
             const q = convert(line.solidVolumeM3, "m3", toUnit);
@@ -361,7 +380,7 @@ function evaluateSide(elements: Elements, changedIds: readonly string[], source:
             factorsUsed.set(factor.id, factorRef(factor));
           }
         } else if (kind === "mass") {
-          if (line.solidVolumeM3 === null) {
+          if (!line.solidVolumeM3) {
             recordGap(id, target, `material "${line.materialId}" layer (${line.space}) has no solid volume for mass`, sigBase);
           } else {
             const density = materialIn(elements, line.materialId)?.densityKgPerM3;

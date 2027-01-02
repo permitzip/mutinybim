@@ -3,6 +3,7 @@ export * from "./measure";
 export { fittingMeasureRule } from "./fittings";
 export * from "./repeating-assembly";
 export * from "./layer-takeoff";
+export * from "./material-bodies";
 export * from "./layer-packages";
 export * from "./finish-assembly";
 export * from "./catalog-match";

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { complete, tiedWith } from "./site-ranking";
 
 export interface RankSupplyLayoutsSpec {
   readonly maxSpeedMps: number;
@@ -12,16 +13,11 @@ export interface RankSupplyLayoutsSpec {
 }
 export interface RankSupplyLayoutsResult {
   readonly proposal: string | null;
+  /** The other layouts with exactly the same score as the proposal: choose between them on access, cost or looks. */
+  readonly tiedWith: readonly string[];
   readonly ranked: readonly { readonly id: string; readonly worst: number; readonly controllingProbe: string;
     readonly squared: number; readonly runs: readonly string[]; readonly diffusers: RankSupplyLayoutsSpec["layouts"][number]["diffusers"] }[];
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
-}
-
-// Array iteration skips holes. A missing observation is never a valid measurement.
-function complete(values: readonly unknown[], limit: number): boolean {
-  if (!Array.isArray(values) || !values.length || values.length > limit) return false;
-  for (let i = 0; i < values.length; i++) if (!Object.hasOwn(values, i) || values[i] == null) return false;
-  return true;
 }
 
 /** Minimax score uses fractions of project limits. Each probe ID represents a unique seat and case pair. */
@@ -63,5 +59,5 @@ export function rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayout
     else ranked.push({ id: layout.id, worst, squared, controllingProbe, diffusers: layout.diffusers, runs: [...runs.values()] });
   }
   ranked.sort((a,b) => a.worst - b.worst || a.squared - b.squared || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { proposal: ranked[0]?.id ?? null, ranked, excluded };
+  return { proposal: ranked[0]?.id ?? null, tiedWith: tiedWith(ranked, r => [r.worst, r.squared]), ranked, excluded };
 }

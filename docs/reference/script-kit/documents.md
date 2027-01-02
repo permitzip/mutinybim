@@ -10634,7 +10634,7 @@ export default defineScript({
 
 ## documents.siteSummarySheet
 
-A one-page site summary sheet for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost, embodied carbon (A1 to A3), optional side-by-side design options (1 to 3 options from checks.compareOptions) and an optional design risk block (risk: true, checks.riskReport options, or a pre-computed RiskReport showing counts by source, unlocated count, and highest-density rooms/levels per 1,000 sf or 100 m²), each figure with its source and state and no verdict or composite score. Cost uses cost.proForma and withholds amounts by default (also withholding option first-cost amounts unless showAmounts is true). Carbon evaluates private A1–A3 material factors against model layer takeoff (total tCO2e/kgCO2e, intensity in kgCO2e/m² or kgCO2e/ft², factor coverage and unfactored share) without storing factors in the model, leaves out what was there before the job or is demolished, and prints Not estimated (never zero) when omitted or nothing is factored. Supports units: 'metric' or 'imperial' (default), and refresh: true to update an existing summary sheet in place without duplicating sheets or leaving orphaned notes. Issue for decision through the drawing-set issue flow (purpose: 'decision') and verify with documents.proofSheet. Needs reads: { all: true }.
+A one-page site summary sheet for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost, embodied carbon (A1 to A3), optional side-by-side design options (1 to 3 options from checks.compareOptions) and an optional design risk block (risk: true, checks.riskReport options, or a pre-computed RiskReport showing counts by source, unlocated count, and highest-density rooms/levels per 1,000 sf or 100 m²), each figure with its source and state and no verdict or composite score. Cost uses cost.proForma and withholds amounts by default (also withholding option first-cost amounts unless showAmounts is true). Carbon evaluates private A1–A3 material factors against the model's material layers and elements given one plain material (total tCO2e/kgCO2e, intensity in kgCO2e/m² or kgCO2e/ft², factor coverage and unfactored share) without storing factors in the model, leaves out what was there before the job or is demolished, and prints Not estimated (never zero) when omitted or nothing is factored. Supports units: 'metric' or 'imperial' (default), and refresh: true to update an existing summary sheet in place without duplicating sheets or leaving orphaned notes. Issue for decision through the drawing-set issue flow (purpose: 'decision') and verify with documents.proofSheet. Needs reads: { all: true }.
 
 ```ts
 siteSummarySheet(ctx: ScriptContext, spec: SiteSummarySheetSpec): SiteSummarySheet
@@ -10656,7 +10656,7 @@ Search phrases: site summary sheet, go no-go page, one page site summary, zoning
  * forma and carbon assumptions are PLACEHOLDERS and stay in the script (never stored in the
  * model). Amounts print as "withheld" unless you turn showAmounts on. When includeCarbon is
  * false, site carbon reads "not estimated". Turn includeOptions on to print a separate unverified
- * A1–A3 comparison (it counts slab area only, so changing the glass leaves that estimate unchanged).
+ * A1–A3 comparison (it counts the slab concrete only, so changing the glass leaves that estimate unchanged).
  * Turn includeRisk on to add the optional Design Risk block (counts by source, unlocated findings,
  * highest-density rooms/levels side by side, no score). Turn metric on for m²/m/kgCO2e/m²/100 m²
  * display, or refresh on to update an existing sheet in place. The page gives no verdict. Print
@@ -10731,7 +10731,7 @@ export default defineScript({
       }],
       metrics: ["carbon"],
       carbon: { source: {
-        id: "Illustrative slab area only",
+        id: "Illustrative slab concrete only",
         factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
       } },
     }) : undefined;
@@ -11373,7 +11373,7 @@ export default defineScript({
 
 ## documents.designValue
 
-A design value report, read-only: for each design decision you pick, what it changed. Each decision is `{ recordId, label?, from, to }`: its Storybook record (a determination id; a record not in the model is named in `record: { found: false }` and the warnings, and its row is still read) and the two states it was chosen between, each `"model"` (the model as it stands) or a `ScenarioOverlay`. Per decision, from one model revision: `quantities` (to less from), `firstCost` (your own `CostSourceDef` on both sides, `deltaMinor`), `annualEnergy` (`thermal.compareScenarios`, value for value: `deltaKwh` with electricity/fuel splits and run sources), `annualEnergyCost` (your own `energyPrice: { currency, electricityPerKwh?, fuelPerKwh? }`, per year, major units), `payback` (`{ kind: "years", years }`, `{ kind: "no_saving" }`, or `{ kind: "no_extra_cost" }`), `carbon` (EN 15978 A1–A3 embodied carbon `deltaKgCo2e`, factor source, `coverage`, and `unfactoredShare` from your own `carbon: { source }` over material layers or element types/classes; like first cost, only what the job builds, with what was there before it counted in `existingElementCount`), and `annualMaintenanceCost` (`currency/yr` delta from `#2263` handover `maintenance_tasks` / `expected_life_years` priced with your own private `maintenance: { currency, source, rates }`). Any column that can't be read is in `notCompared` with its plain-language reason, never zero. `totals` add only compared decisions and list the rest in `leftOut` (and partial carbon rows in `partialRows`). Export the ledger in a performance metrics package via `documents.exportModel(ctx, { format: "metrics-json", metrics: set, designValue: { decisions, carbon?, ... } })`. No blended score; no private prices or rates are stored. Needs `reads: { all: true }`.
+A design value report, read-only: for each design decision you pick, what it changed. Each decision is `{ recordId, label?, from, to }`: its Storybook record (a determination id; a record not in the model is named in `record: { found: false }` and the warnings, and its row is still read) and the two states it was chosen between, each `"model"` (the model as it stands) or a `ScenarioOverlay`. Per decision, from one model revision: `quantities` (to less from), `firstCost` (your own `CostSourceDef` on both sides, `deltaMinor`), `annualEnergy` (`thermal.compareScenarios`, value for value: `deltaKwh` with electricity/fuel splits and run sources), `annualEnergyCost` (your own `energyPrice: { currency, electricityPerKwh?, fuelPerKwh? }`, per year, major units), `payback` (`{ kind: "years", years }`, `{ kind: "no_saving" }`, or `{ kind: "no_extra_cost" }`), `carbon` (EN 15978 A1–A3 embodied carbon `deltaKgCo2e`, factor source, `coverage`, and `unfactoredShare` from your own `carbon: { source }` over materials (layers and elements given one plain material) or element types/classes; like first cost, only what the job builds, with what was there before it counted in `existingElementCount`), and `annualMaintenanceCost` (`currency/yr` delta from `#2263` handover `maintenance_tasks` / `expected_life_years` priced with your own private `maintenance: { currency, source, rates }`, by the same rule as `checks.compareOptions`: where an asset lists tasks, a yearly `annualCost` needs `coversTasks: true | false`). Any column that can't be read is in `notCompared` with its plain-language reason, never zero. `totals` add only compared decisions and list the rest in `leftOut` (and partial carbon rows in `partialRows`). Export the ledger in a performance metrics package via `documents.exportModel(ctx, { format: "metrics-json", metrics: set, designValue: { decisions, carbon?, ... } })`. No blended score; no private prices or rates are stored. Needs `reads: { all: true }`.
 
 ```ts
 designValue(ctx: ScriptContext, spec: DesignValueSpec): DesignValueLedger
@@ -11929,6 +11929,7 @@ export default defineScript({
         notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
       })),
       rankedBy: table.rankedBy,
+      ties: table.ties,
     });
     const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });

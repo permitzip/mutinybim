@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { complete, tiedWith } from "./site-ranking";
 
 export interface RankReturnSitesSpec {
   readonly caseIds: readonly string[];
@@ -14,16 +15,11 @@ export interface RankReturnSitesSpec {
 }
 export interface RankReturnSitesResult {
   readonly proposal: string | null;
+  /** The other sites with exactly the same score as the proposal: choose between them on access, cost or looks. */
+  readonly tiedWith: readonly string[];
   readonly ranked: readonly { readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worst: number;
     readonly cases: readonly { readonly caseId: string; readonly runId: string; readonly returnPpm: number; readonly effectiveness: number }[] }[];
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
-}
-
-// Array iteration skips holes. A missing observation is never a valid measurement.
-function complete(values: readonly unknown[], limit: number): boolean {
-  if (!Array.isArray(values) || !values.length || values.length > limit) return false;
-  for (let i = 0; i < values.length; i++) if (!Object.hasOwn(values, i) || values[i] == null) return false;
-  return true;
 }
 
 /** Steady, constant-density tracer balance. Removal = (mixed outlet − supply)/(occupied − supply).
@@ -73,5 +69,5 @@ export function rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResul
     ranked.push({ id: site.id, xyzMm: site.xyzMm, cases, worst: Math.min(...cases.map(c => c.effectiveness)) });
   }
   ranked.sort((a,b) => b.worst - a.worst || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { proposal: ranked[0]?.id ?? null, ranked, excluded };
+  return { proposal: ranked[0]?.id ?? null, tiedWith: tiedWith(ranked, r => [r.worst]), ranked, excluded };
 }

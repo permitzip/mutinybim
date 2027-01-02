@@ -125,6 +125,7 @@ export default defineScript({
         notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
       })),
       rankedBy: table.rankedBy,
+      ties: table.ties,
     });
     const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });

@@ -143,7 +143,15 @@ export function designOptionSheetSpec(model: ModelState, request: CalcSheetBuild
     return { refused: err instanceof Error ? err.message : String(err) };
   }
   const label = new Map([[BASELINE_OPTION_ID, "Baseline"], ...cmp.rows.map((r): [string, string] => [r.option, r.label])]);
-  const order = (ids: readonly string[] | undefined) => (ids && ids.length > 0 ? cell(ids.map((id) => label.get(id) ?? id).join(", ")) : NOT_COMPARED);
+  const order = (metric: keyof DesignOptionComparison["rankedBy"]) => {
+    const ids = cmp.rankedBy[metric] ?? [];
+    const tied = new Map((cmp.ties[metric] ?? []).flatMap((group) => group.map((id) => [id, group] as const)));
+    const places = ids.filter((id) => (tied.get(id)?.[0] ?? id) === id).map((id) => {
+      const names = (tied.get(id) ?? [id]).map((each) => label.get(each) ?? each);
+      return names.length > 1 ? `${names.join(" = ")} (tied)` : names[0];
+    });
+    return places.length > 0 ? cell(places.join(", ")) : NOT_COMPARED;
+  };
   const sections: CalcSheetTableSection[] = [
     sideBySide(cmp, unitSystemOf(model) === "metric"),
     notComparedSection(cmp),
@@ -156,10 +164,10 @@ export function designOptionSheetSpec(model: ModelState, request: CalcSheetBuild
       title: "Ranked per metric, lowest first (no blended score)",
       headers: ["Metric", "Order"],
       rows: [
-        ["Site energy use intensity", order(cmp.rankedBy.energy)],
-        ["First cost", order(cmp.rankedBy.cost)],
-        ["Embodied carbon", order(cmp.rankedBy.carbon)],
-        ["Maintenance per year", order(cmp.rankedBy.maintenance)],
+        ["Site energy use intensity", order("energy")],
+        ["First cost", order("cost")],
+        ["Embodied carbon", order("carbon")],
+        ["Maintenance per year", order("maintenance")],
       ],
     },
     {

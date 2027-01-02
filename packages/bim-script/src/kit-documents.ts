@@ -2359,7 +2359,7 @@ const INDEX_CHECK_OPTIONS = knownOptionKeys<IndexCheckSpec>({ entries: true, sch
 
 export type IndexCheckReport = SheetIndexCheckResult;
 
-/** Carbon input for `documents.siteSummarySheet`: private A1–A3 material factors (evaluated against layer takeoff) or a pre-computed read. Never stored in the model. */
+/** Carbon input for `documents.siteSummarySheet`: private A1–A3 material factors (evaluated against the model's layers and plain materials) or a pre-computed read. Never stored in the model. */
 export type SiteSummaryCarbonSpec =
   | SiteSummaryCarbonFactorSource
   | {

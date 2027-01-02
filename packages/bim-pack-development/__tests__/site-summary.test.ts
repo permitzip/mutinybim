@@ -270,7 +270,7 @@ describe("site summary blocks", () => {
     expect(c.rows.map((r) => [r.key, r.value, r.state])).toEqual([
       ["a1_a3", "418.1 tCO2e", "computed"],
       ["a1_a3_intensity", "150.0 kgCO2e/m²", "computed"],
-      ["a1_a3_coverage", "100.0% of layer area (0.0% unfactored; 4 of 4 layer groups)", "computed"],
+      ["a1_a3_coverage", "100.0% of material area (0.0% unfactored; 4 of 4 material groups)", "computed"],
     ]);
     const o = block(s.blocks, "options");
     expect(o.columns).toEqual(["Baseline", "Option A", "Option B"]);
@@ -305,7 +305,7 @@ describe("site summary blocks", () => {
     expect(partialBlock.state).toBe("unverified");
     expect(partialBlock.rows[0]).toMatchObject({ value: "150.0 tCO2e", state: "unverified" });
     expect(partialBlock.rows[1]).toMatchObject({ value: "5.0 kgCO2e/ft²", state: "unverified" });
-    expect(partialBlock.rows[2]?.value).toContain("75.0% of layer area (25.0% unfactored");
+    expect(partialBlock.rows[2]?.value).toContain("75.0% of material area (25.0% unfactored");
     expect(partialBlock.notes.join(" ")).toContain("never counted as zero");
   });
 
@@ -401,12 +401,12 @@ describe("site summary blocks", () => {
     const r = read();
     expect(r.totalKgCO2e).toBeCloseTo(7_200, 6);
     expect(r).toMatchObject({ totalAreaM2: 100, notMeasuredElementCount: 0, existingElementCount: 2 });
-    expect(carbon(r)).toMatchObject({ state: "computed", notes: expect.arrayContaining(["2 layered elements were there before the job and add no carbon. Intensity is over all the gross floor area, existing included."]) });
+    expect(carbon(r)).toMatchObject({ state: "computed", notes: expect.arrayContaining(["2 elements were there before the job and add no carbon. Intensity is over all the gross floor area, existing included."]) });
     // All of it there before: said in words, not as zero.
     run({ type: "set_element_phases", ids: ["new"], phaseCreated: "phase-existing" });
     const none = carbon(read());
     expect(none).toMatchObject({ state: "not_estimated", rows: [{ value: "Not estimated" }] });
-    expect(none.notes[0]).toMatch(/^The job builds no layered wall, slab or roof: 3 layered elements were there before the job and add no carbon\./);
+    expect(none.notes[0]).toMatch(/^The job builds nothing with a material: 3 elements were there before the job and add no carbon\./);
   });
 
   it("refreshes summary notes in place, preserves unrelated user notes, and avoids deleted id tombstones", () => {

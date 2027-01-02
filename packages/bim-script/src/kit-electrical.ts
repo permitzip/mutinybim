@@ -942,6 +942,8 @@ export interface RacewayCostComparison {
   readonly rateSource: string;
   readonly currency: string;
   readonly winner: string | null;
+  /** The other options at exactly the winner's price. */
+  readonly tiedWith: readonly string[];
   readonly alternatives: readonly {
     readonly id: string;
     readonly issues: readonly string[];

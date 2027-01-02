@@ -557,6 +557,21 @@ describe("design options: annual maintenance column (#2262)", () => {
     expect(sideRow?.[2]).toContain("tasks/yr");
   });
 
+  it("says when options tie, in the result and on the sheet", () => {
+    const { model } = withEquipmentOptions(showcase);
+    const ec = (id: string, label: string): ScenarioOverlay => ({ scenario: { id, label, kind: "alternative" }, overrides: [{ elementId: "test-ahu-1", typeId: "test-rtu-ec" }] });
+    const options = [ec("ec-b", "Fan B"), ec("ec-a", "Fan A")];
+    const cmp = compareDesignOptions(model, { options, metrics: ["maintenance"], maintenance: { filter: { families: ["Test AHU"] } } });
+    expect(cmp.rankedBy.maintenance).toEqual(["ec-a", "ec-b", "baseline"]);
+    expect(cmp.ties).toEqual({ maintenance: [["ec-a", "ec-b"]] });
+    expect(compareDesignOptions(model, { options: options.slice(0, 1), metrics: ["maintenance"], maintenance: { filter: { families: ["Test AHU"] } } }).ties).toEqual({});
+
+    const spec = designOptionSheetSpec(model, { options: { option1: JSON.stringify(options[0]), option2: JSON.stringify(options[1]) } });
+    if ("refused" in spec) throw new Error(spec.refused);
+    const ranked = spec.sections?.find((x) => x.title.startsWith("Ranked per metric"))?.rows.find((r) => r[0] === "Maintenance per year");
+    expect(ranked?.[1]).toBe("Fan A = Fan B (tied), Baseline");
+  });
+
   it("computes annual preventive + replacement maintenance cost from handover fields + caller rates, never guessing missing service life or missing task rates", () => {
     const { model, baseTypeId } = withEquipmentOptions(showcase);
     const optEc: ScenarioOverlay = { scenario: { id: "ec-fan", label: "Direct-drive EC AHU", kind: "alternative" }, overrides: [{ elementId: "test-ahu-1", typeId: "test-rtu-ec" }] };

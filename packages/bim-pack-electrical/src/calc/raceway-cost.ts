@@ -162,6 +162,8 @@ export function compareRacewayCosts(model: Model, request: unknown) {
     return {
       edition: nec.edition, rateSource: spec.rateSource, currency: spec.currency, alternatives,
       winner: ranked[0]?.id ?? null,
+      // An equal price leaves the winner to the order the options were typed, so the others are named.
+      tiedWith: ranked.slice(1).filter(a => a.minor === ranked[0]?.minor).map(a => a.id),
       basis: "Declared two-wire alternatives only. Check site conditions, path continuity, supports and all other loads separately.",
     };
   } catch (error) {

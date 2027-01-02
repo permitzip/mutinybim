@@ -27,8 +27,10 @@ export interface MaintenanceCostRate {
   readonly task?: string;
   /** Cost per service visit in major units of `currency` (>= 0), multiplied by `12 / intervalMonths`. */
   readonly costPerVisit?: number;
-  /** Direct annual maintenance cost per asset of `typeId` (major units/yr, >= 0) when pricing by type on assets carrying handover life data. */
+  /** Yearly maintenance cost per asset of `typeId` (major units/yr, >= 0). */
   readonly annualCost?: number;
+  /** With `annualCost`: whether it pays for the maintenance tasks listed on the asset (true), or comes on top of them (false). Needed where an asset lists tasks. */
+  readonly coversTasks?: boolean;
   /** Optional citation for this rate (service contract or pricing reference). */
   readonly source?: string;
 }
@@ -64,7 +66,7 @@ export type AnnualMaintenanceDeltaResult =
 type Elements = Readonly<Record<string, BimElement>>;
 
 const SOURCE_KEYS = new Set(["currency", "source", "rates"]);
-const RATE_KEYS = new Set(["typeId", "task", "costPerVisit", "annualCost", "source"]);
+const RATE_KEYS = new Set(["typeId", "task", "costPerVisit", "annualCost", "coversTasks", "source"]);
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v);
 const round2 = (v: number): number => Math.round(v * 100) / 100 || 0;
@@ -92,7 +94,7 @@ export function readMaintenanceCostSource(raw: unknown): MaintenanceCostSource |
     if (!isObject(entry)) fail(`${at} must be { typeId?, task, costPerVisit } or { typeId, annualCost }.`);
     const extra = Object.keys(entry).filter((k) => !RATE_KEYS.has(k));
     if (extra.length > 0) fail(`${at} has ${extra.map((k) => `"${k}"`).join(", ")}, which a maintenance rate doesn't take.`);
-    const { typeId, task, costPerVisit, annualCost, source: rsrc } = entry;
+    const { typeId, task, costPerVisit, annualCost, coversTasks, source: rsrc } = entry;
     if (typeId !== undefined && (typeof typeId !== "string" || typeId.trim() === "")) fail(`${at}.typeId must be non-empty text when given.`);
     if (task !== undefined && (typeof task !== "string" || task.trim() === "")) fail(`${at}.task must be non-empty text when given.`);
     if (rsrc !== undefined && (typeof rsrc !== "string" || rsrc.trim() === "")) fail(`${at}.source must be non-empty text when given.`);
@@ -108,6 +110,8 @@ export function readMaintenanceCostSource(raw: unknown): MaintenanceCostSource |
       if (task !== undefined) fail(`${at} with annualCost cannot also specify task.`);
       if (typeof annualCost !== "number" || !Number.isFinite(annualCost) || annualCost < 0) fail(`${at}.annualCost must be a finite number of zero or more.`);
     }
+    if (coversTasks !== undefined && typeof coversTasks !== "boolean") fail(`${at}.coversTasks must be true or false when given.`);
+    if (coversTasks !== undefined && !hasAnnual) fail(`${at}.coversTasks goes with annualCost.`);
     const key = hasVisit ? `task:${typeId ? typeId.trim() : "*"}|${norm(task as string)}` : `annual:${(typeId as string).trim()}`;
     if (seen.has(key)) fail(`${at} duplicates an earlier maintenance rate for ${hasVisit ? `task "${task}"` : `type "${typeId}"`}.`);
     seen.add(key);
@@ -117,6 +121,7 @@ export function readMaintenanceCostSource(raw: unknown): MaintenanceCostSource |
       ...(typeof task === "string" ? { task: task.trim() } : {}),
       ...(typeof costPerVisit === "number" ? { costPerVisit } : {}),
       ...(typeof annualCost === "number" ? { annualCost } : {}),
+      ...(typeof coversTasks === "boolean" ? { coversTasks } : {}),
       ...(typeof rsrc === "string" ? { source: rsrc.trim() } : {}),
     };
   });
@@ -124,7 +129,72 @@ export function readMaintenanceCostSource(raw: unknown): MaintenanceCostSource |
   return { currency, source: source.trim(), rates };
 }
 
-interface ElementHandoverMaintenance {
+/** A maintenance rate in any one money unit: per visit for a named task, or per year for a type. */
+export interface YearlyMaintenanceRate {
+  readonly typeId?: string;
+  readonly task?: string;
+  readonly perVisit?: number;
+  readonly perYear?: number;
+  readonly coversTasks?: boolean;
+}
+
+/** What an asset costs to maintain in a year, and what could not be priced. */
+export interface YearlyMaintenance {
+  /** From the tasks with a visit rate, in the rates' money unit. */
+  readonly visitsCost: number;
+  /** From the type's yearly rate. */
+  readonly yearlyRateCost: number;
+  readonly hasYearlyRate: boolean;
+  readonly pricedTasks: number;
+  readonly pricedVisitsPerYear: number;
+  /** Tasks the rates leave without a price. */
+  readonly unpriced: readonly MaintenanceTask[];
+  /** The type has a yearly rate and the asset lists tasks, but the rate doesn't say whether it covers them: nothing is priced. */
+  readonly unclear: boolean;
+}
+
+/** Why `YearlyMaintenance.unclear` gives no figure, in words. */
+export const UNCLEAR_YEARLY_RATE = "the yearly rate doesn't say whether it covers the listed maintenance tasks: give coversTasks true or false";
+
+/**
+ * The one rule for a year's maintenance of an asset, for every read that
+ * prices it. Each task costs its visit rate (a rate for the type before one
+ * for any type) × 12 / its interval. A yearly rate for the type is the whole
+ * cost of an asset with no tasks listed. Where tasks are listed, only the
+ * caller knows if that contract covers them, so the rate has to say.
+ */
+export function yearlyMaintenanceReader(rates: readonly YearlyMaintenanceRate[]): (typeId: string | undefined, tasks: readonly MaintenanceTask[]) => YearlyMaintenance {
+  const visitOf = new Map<string, number>();
+  const yearOf = new Map<string, YearlyMaintenanceRate>();
+  const key = (typeId: string | undefined, task: string) => JSON.stringify([typeId ?? null, norm(task)]);
+  for (const rate of rates) {
+    if (rate.task !== undefined && rate.perVisit !== undefined) visitOf.set(key(rate.typeId, rate.task), rate.perVisit);
+    else if (rate.typeId !== undefined && rate.perYear !== undefined) yearOf.set(rate.typeId, rate);
+  }
+  return (typeId, tasks) => {
+    const year = typeId === undefined ? undefined : yearOf.get(typeId);
+    const unclear = year !== undefined && tasks.length > 0 && year.coversTasks === undefined;
+    const unpriced: MaintenanceTask[] = [];
+    let visitsCost = 0;
+    let pricedTasks = 0;
+    let pricedVisitsPerYear = 0;
+    for (const t of unclear || year?.coversTasks === true ? [] : tasks) {
+      const perVisit = (typeId === undefined ? undefined : visitOf.get(key(typeId, t.task))) ?? visitOf.get(key(undefined, t.task));
+      if (perVisit === undefined) {
+        unpriced.push(t);
+        continue;
+      }
+      const visits = 12 / t.intervalMonths;
+      visitsCost += visits * perVisit;
+      pricedVisitsPerYear += visits;
+      pricedTasks += 1;
+    }
+    return { visitsCost, yearlyRateCost: unclear ? 0 : year?.perYear ?? 0, hasYearlyRate: year !== undefined && !unclear, pricedTasks, pricedVisitsPerYear, unpriced, unclear };
+  };
+}
+
+/** An element's maintenance tasks as handed over, on itself or its type. */
+export interface ElementHandoverMaintenance {
   readonly typeId?: string;
   readonly tasks: readonly MaintenanceTask[] | null;
   readonly hasExpectedLife: boolean;
@@ -132,7 +202,7 @@ interface ElementHandoverMaintenance {
   readonly problem?: string;
 }
 
-function readElementHandoverMaintenance(elements: Elements, el: BimElement): ElementHandoverMaintenance {
+export function readElementHandoverMaintenance(elements: Elements, el: BimElement): ElementHandoverMaintenance {
   const typeIdRaw: unknown = Reflect.get(el, "typeId");
   const typeId = typeof typeIdRaw === "string" && typeIdRaw.trim() !== "" ? typeIdRaw.trim() : undefined;
 
@@ -185,17 +255,13 @@ interface SideMaintenance {
 }
 
 function evaluateSide(elements: Elements, changedIds: readonly string[], source: MaintenanceCostSource): SideMaintenance {
-  const byTypeAndTask = new Map<string, number>();
-  const byTask = new Map<string, number>();
-  const byTypeAnnual = new Map<string, number>();
-  for (const r of source.rates) {
-    if (r.costPerVisit !== undefined && r.task !== undefined) {
-      if (r.typeId) byTypeAndTask.set(`${r.typeId}|${norm(r.task)}`, r.costPerVisit);
-      else byTask.set(norm(r.task), r.costPerVisit);
-    } else if (r.annualCost !== undefined && r.typeId) {
-      byTypeAnnual.set(r.typeId, r.annualCost);
-    }
-  }
+  const yearly = yearlyMaintenanceReader(source.rates.map((rate) => ({
+    ...(rate.typeId !== undefined ? { typeId: rate.typeId } : {}),
+    ...(rate.task !== undefined ? { task: rate.task } : {}),
+    ...(rate.costPerVisit !== undefined ? { perVisit: rate.costPerVisit } : {}),
+    ...(rate.annualCost !== undefined ? { perYear: rate.annualCost } : {}),
+    ...(rate.coversTasks !== undefined ? { coversTasks: rate.coversTasks } : {}),
+  })));
 
   let annual = 0;
   let taskCount = 0;
@@ -211,24 +277,18 @@ function evaluateSide(elements: Elements, changedIds: readonly string[], source:
       problems.push(handover.problem);
       continue;
     }
-    if (handover.tasks && handover.tasks.length > 0) {
-      if (handover.basis) basis.add(handover.basis);
-      for (const t of handover.tasks) {
-        const rate = (handover.typeId ? byTypeAndTask.get(`${handover.typeId}|${norm(t.task)}`) : undefined) ?? byTask.get(norm(t.task));
-        if (rate === undefined) {
-          problems.push(`no maintenance rate for task "${t.task}"${handover.typeId ? ` on type "${handover.typeId}"` : ` on "${id}"`}`);
-          continue;
-        }
-        const visits = 12 / t.intervalMonths;
-        annual += visits * rate;
-        visitsPerYear += visits;
-        taskCount += 1;
-      }
+    const tasks = handover.tasks ?? [];
+    const cost = yearly(handover.typeId, tasks);
+    if (cost.unclear) {
+      problems.push(`type "${handover.typeId}": ${UNCLEAR_YEARLY_RATE}`);
       continue;
     }
-    if (handover.hasExpectedLife && handover.typeId && byTypeAnnual.has(handover.typeId)) {
+    for (const t of cost.unpriced) problems.push(`no maintenance rate for task "${t.task}"${handover.typeId ? ` on type "${handover.typeId}"` : ` on "${id}"`}`);
+    if (tasks.length > 0 || cost.hasYearlyRate) {
       if (handover.basis) basis.add(handover.basis);
-      annual += byTypeAnnual.get(handover.typeId) ?? 0;
+      annual += cost.visitsCost + cost.yearlyRateCost;
+      visitsPerYear += cost.pricedVisitsPerYear;
+      taskCount += cost.pricedTasks;
       continue;
     }
     problems.push(`"${id}"${handover.typeId ? ` (${handover.typeId})` : ""} has no handover maintenance_tasks field`);
@@ -246,8 +306,9 @@ function summarizeProblems(problems: readonly string[]): string {
 /**
  * Evaluate the annual maintenance cost difference (`to - from`, in `currency/yr`)
  * across `changedIds` using `#2263` handover fields (`maintenance_tasks` /
- * `expected_life_years`) and the caller's private rates. Missing handover fields
- * or unpriced tasks return `compared: false` with a plain-language reason — never zero.
+ * `expected_life_years`) and the caller's private rates, by the rule of
+ * `yearlyMaintenanceReader`. Missing handover fields with no yearly rate, a yearly
+ * rate that doesn't say if it covers the tasks, or unpriced tasks return `compared: false` with a plain-language reason — never zero.
  */
 export function evaluateAnnualMaintenanceDelta(
   fromElements: Elements,

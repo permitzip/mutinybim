@@ -37,3 +37,12 @@ it("keeps an inclusive decimal temperature limit without admitting a larger devi
   expect(result.proposedSite).toBe("A");
   expect(result.excluded.map(s => s.id)).toEqual(["B"]);
 });
+
+it("names the sites that tie with the proposal", () => {
+  const mount = (id: string, x: number, b: number) => ({ id, xyzMm: [x,0,1200] as const, blockers: [], readingsC: { a: 22.5, b } });
+  const r = rankThermostats({ ...data, sites: [mount("A",0,22.5), mount("B",9000,22.5), mount("C",5000,22.75)] });
+  expect([r.proposedSite, r.tiedWith]).toEqual(["A", ["B"]]);
+  // The same worst bias with a smaller RMS is better, not tied.
+  expect(rankThermostats({ ...data, sites: [mount("A",0,22.5), mount("B",9000,22)] })).toMatchObject({ proposedSite: "B", tiedWith: [] });
+  expect(rankThermostats({ ...data, maxBiasK: 0.4 }).tiedWith).toEqual([]);
+});

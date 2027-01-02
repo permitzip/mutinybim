@@ -976,6 +976,11 @@ const featureLineMoveObstacle: KindMoveObstacleFace = (el) => {
   return { mode: "reference", reason: "truck-path-is-a-drawn-study-line" };
 };
 
+/** Roles that mark a limit, a drive or the shape of the ground: nothing is built along one. A fence, a curb or a stripe is work. */
+const MARKS_ONLY_ROLES: ReadonlySet<FeatureLineRole> = new Set<FeatureLineRole>([
+  "parcel_boundary", "setback_line", "easement_line", "swept_path", "breakline", "daylight",
+]);
+
 /** Element kind registration row for `civil.feature_line`. */
 export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
   kind: FEATURE_LINE_KIND,
@@ -1029,6 +1034,10 @@ export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
     return a && b ? { form: "segment", a, b, halfWidthMm: 250 } : null;
   },
   planGraphics: (el, ctx) => featureLinePlanGraphics(el, ctx.elements, ctx.discipline, ctx.lookingUp),
+  hasBody: (el) => {
+    const decoded = decodeFeatureLineRecord(el);
+    return !decoded.ok || !MARKS_ONLY_ROLES.has(decoded.featureLine.role);
+  },
   moveObstacle: featureLineMoveObstacle,
 };
 

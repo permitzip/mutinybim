@@ -37,3 +37,10 @@ it("retains the same source run across seats in each case", () => {
   expect(r.proposal).toBeNull();
   expect(r.excluded[0]?.reasons).toContain("Mixed runs for summer");
 });
+
+it("names the layouts that tie with the proposal", () => {
+  const r = rankSupplyLayouts({ ...data, layouts: [option("south",0.1,23), option("north",0.1,23), option("slower",0.1,22.5)] });
+  // Equal worst scores still rank on the sum of squares first.
+  expect([r.proposal, r.tiedWith]).toEqual(["slower", []]);
+  expect(rankSupplyLayouts({ ...data, layouts: [option("south",0.1,23), option("north",0.1,23)] })).toMatchObject({ proposal: "north", tiedWith: ["south"] });
+});

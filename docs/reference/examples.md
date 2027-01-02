@@ -30040,7 +30040,7 @@ Run it: `npm run example -- site-summary-sheet --showcase`, or paste it to an as
  * forma and carbon assumptions are PLACEHOLDERS and stay in the script (never stored in the
  * model). Amounts print as "withheld" unless you turn showAmounts on. When includeCarbon is
  * false, site carbon reads "not estimated". Turn includeOptions on to print a separate unverified
- * A1–A3 comparison (it counts slab area only, so changing the glass leaves that estimate unchanged).
+ * A1–A3 comparison (it counts the slab concrete only, so changing the glass leaves that estimate unchanged).
  * Turn includeRisk on to add the optional Design Risk block (counts by source, unlocated findings,
  * highest-density rooms/levels side by side, no score). Turn metric on for m²/m/kgCO2e/m²/100 m²
  * display, or refresh on to update an existing sheet in place. The page gives no verdict. Print
@@ -30115,7 +30115,7 @@ export default defineScript({
       }],
       metrics: ["carbon"],
       carbon: { source: {
-        id: "Illustrative slab area only",
+        id: "Illustrative slab concrete only",
         factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
       } },
     }) : undefined;
@@ -43722,6 +43722,7 @@ export default defineScript({
         notCompared: r.notCompared.map((n) => `${n.metric}: ${n.reason}`),
       })),
       rankedBy: table.rankedBy,
+      ties: table.ties,
     });
     const sheet = documents.sheet(ctx, { number: "M-262", name: "Design options side by side" });
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
@@ -45805,7 +45806,7 @@ export default defineScript({
           groups: [group(ids.slice(0, 2), "12", 16), group(ids.slice(2), "12", 16)] },
       ],
     });
-    ctx.report("Installed cost screen", { winner: study.winner, edition: study.edition, basis: study.basis });
+    ctx.report("Installed cost screen", { winner: study.winner, tiedWith: study.tiedWith, edition: study.edition, basis: study.basis });
     ctx.report("Alternatives", study.alternatives.map(a => ({ id: a.id, issues: a.issues, total: a.total, groups: a.groups })));
   },
 });

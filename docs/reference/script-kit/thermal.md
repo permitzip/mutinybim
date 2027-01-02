@@ -3159,7 +3159,7 @@ export default defineScript({
 
 ## thermal.rankThermostats
 
-Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.
+Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. tiedWith names any other with exactly the same score.
 
 ```ts
 rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult
@@ -3251,7 +3251,7 @@ export default defineScript({
 
 ## thermal.rankSupplyLayouts
 
-Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves.
+Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves. tiedWith names any other with exactly the same score.
 
 ```ts
 rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult
@@ -3317,7 +3317,7 @@ export default defineScript({
 
 ## thermal.rankReturnSites
 
-Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles.
+Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. tiedWith names any other with exactly the same score.
 
 ```ts
 rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult

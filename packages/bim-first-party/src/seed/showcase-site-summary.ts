@@ -10,7 +10,7 @@ import { DESIGN_OPTIONS } from "./showcase-design-options";
  * reads behind `documents.siteSummarySheet`: the civil site statistics for zoning
  * fit and yield, and a schematic pro forma for cost. The pro forma's amounts are
  * withheld, as on G-901. Whole-site carbon remains unestimated. The comparison
- * shows only the slab contribution, with an illustrative factor. FAR is
+ * shows only what is made of the slab concrete, with an illustrative factor. FAR is
  * unverified. The model includes floors beyond the parcel. No verdict.
  */
 export const SITE_SUMMARY_SHEET = "sheet-g011";
@@ -55,12 +55,12 @@ export function showcaseSiteSummaryOf(model: ModelState): SiteSummary {
     sources: SHOWCASE_SITE_SUMMARY_SOURCES,
     proForma: schematicProForma(model, SHOWCASE_SITE_SUMMARY_PRO_FORMA),
     showAmounts: false,
-    // Glazing changes, slab area does not. The two columns should agree on this partial estimate.
+    // Glazing changes, the slab concrete does not. The two columns should agree on this partial estimate.
     options: siteSummaryOptions(compareDesignOptions(model, {
       options: [DESIGN_OPTIONS[0]],
       metrics: ["carbon"],
       carbon: { source: {
-        id: "Illustrative slab area only",
+        id: "Illustrative slab concrete only",
         factors: [{ materialId: "architecture.concrete_slab", kgCo2ePerUnit: 10, per: "m2", source: "Made up" }],
       } },
     })),

@@ -29,5 +29,5 @@ export function showcaseRacewayCost(model: ModelState): string {
   });
   return "refused" in study || !study.winner
     ? "Check inputs for the raceway-cost example."
-    : `Branch example at seed • ${study.winner} wins with sample rates. Run raceway-cost.`;
+    : `Branch example at seed • ${study.tiedWith.length > 0 ? `${[study.winner, ...study.tiedWith].join(" and ")} tie` : `${study.winner} wins`} with sample rates. Run raceway-cost.`;
 }
