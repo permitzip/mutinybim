@@ -1,0 +1,1345 @@
+{
+  "schemaVersion": "1.0.0",
+  "probeId": "W2",
+  "probeName": "showcase-tree-census",
+  "readOnly": true,
+  "capturedAt": "2027-01-02T15:15:08.3398647+00:00",
+  "durationMs": 581.26,
+  "host": {
+    "userName": "<REDACTED-USER>",
+    "userDomain": "<REDACTED-DOMAIN>",
+    "machineName": "<REDACTED-MACHINE>",
+    "userProfilePath": "C:\\Users\\<REDACTED-USER>",
+    "userSid": "S-1-5-21-<REDACTED-MACHINE>-1002"
+  },
+  "data": {
+    "windowFound": true,
+    "windowTitlePattern": "MutinyBIM editor (local demo)",
+    "window": {
+      "windowTitle": {
+        "length": 29,
+        "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+      },
+      "controlType": "ControlType.Window",
+      "localizedControlType": "window",
+      "className": "Chrome_WidgetWin_1",
+      "frameworkId": "Win32",
+      "nativeWindowHandle": "0x100C30",
+      "processId": 60540,
+      "runtimeId": [
+        42,
+        1051696
+      ],
+      "boundingRectangle": {
+        "x": 40,
+        "y": 40,
+        "width": 1400,
+        "height": 900
+      }
+    },
+    "census": {
+      "treeBuildMs": 414.85,
+      "totalNodes": 104,
+      "maxObservedDepth": 16,
+      "maxDepthLimit": 16,
+      "maxNodesLimit": 2500,
+      "truncated": false,
+      "withNameCount": 76,
+      "withAutomationIdCount": 26,
+      "withHelpTextCount": 13,
+      "controlTypeCounts": {
+        "ControlType.Window": 1,
+        "ControlType.Pane": 16,
+        "ControlType.Text": 5,
+        "ControlType.Button": 41,
+        "ControlType.Edit": 2,
+        "ControlType.StatusBar": 2,
+        "ControlType.Document": 1,
+        "ControlType.Group": 29,
+        "ControlType.ToolBar": 1,
+        "ControlType.Image": 1,
+        "ControlType.Tab": 1,
+        "ControlType.Thumb": 1,
+        "ControlType.TabItem": 3
+      },
+      "frameworkIdCounts": {
+        "Win32": 2,
+        "Chrome": 102
+      }
+    },
+    "samples": [
+      {
+        "depth": 0,
+        "controlType": "ControlType.Window",
+        "localizedControlType": "window",
+        "className": "Chrome_WidgetWin_1",
+        "frameworkId": "Win32",
+        "automationId": "",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696
+        ],
+        "boundingRectangle": {
+          "x": 40,
+          "y": 40,
+          "width": 1400,
+          "height": 900
+        }
+      },
+      {
+        "depth": 1,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "pane",
+        "className": "Intermediate D3D Window",
+        "frameworkId": "Win32",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": false,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          5442630
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 1,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "BrowserRootView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          147
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 2,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "NonClientView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          149
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 3,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "EdgeBrowserFrameViewWin",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          150
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 3,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "TopContainerOverlayView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          572
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 4,
+        "controlType": "ControlType.Text",
+        "localizedControlType": "text",
+        "className": "Label",
+        "frameworkId": "Chrome",
+        "automationId": "view_9",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          156
+        ],
+        "boundingRectangle": {
+          "x": 73,
+          "y": 47,
+          "width": 1221,
+          "height": 16
+        }
+      },
+      {
+        "depth": 4,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "BrowserCaptionButtonContainer",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          164
+        ],
+        "boundingRectangle": {
+          "x": 1294,
+          "y": 41,
+          "width": 138,
+          "height": 31
+        }
+      },
+      {
+        "depth": 4,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "BrowserView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          1
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_2",
+        "name": {
+          "length": 8,
+          "sha384": "sha384:bb3323cc3456af0c88cc50b203e3bffe496dfeb00a841c2f4f1166f4a9ca8eab51b819e2c00251ea8af59db31afff4d4"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          165
+        ],
+        "boundingRectangle": {
+          "x": 1294,
+          "y": 41,
+          "width": 46,
+          "height": 31
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_3",
+        "name": {
+          "length": 8,
+          "sha384": "sha384:7a4f0a8d6a6b7a6a7ebf759eb8b128732dcc0317c69bfda243b58b5f3b5c983ac028cb66e34d00a8dadb9422ae4fbde4"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          167
+        ],
+        "boundingRectangle": {
+          "x": 1340,
+          "y": 41,
+          "width": 46,
+          "height": 31
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_7",
+        "name": {
+          "length": 5,
+          "sha384": "sha384:b8b92631605ba92b55f88ac148f629af91b0df07be7ba40f02b8ffc4f0b27d6ccc682feb468405d64f3d6fc58482f91a"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          171
+        ],
+        "boundingRectangle": {
+          "x": 1386,
+          "y": 41,
+          "width": 46,
+          "height": 31
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "TopContainerView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          3
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "SidebarContentsSplitView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          88
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 6,
+        "controlType": "ControlType.Edit",
+        "localizedControlType": "edit",
+        "className": "OmniboxViewViews",
+        "frameworkId": "Chrome",
+        "automationId": "view_1017",
+        "name": {
+          "length": 22,
+          "sha384": "sha384:5ce0d469c7f9dc7b91908b527298f81e00ce7ecd63196ac88f3c2b11f9a974a8d1e747a265950ee6a7f4aefaed85f0f3"
+        },
+        "helpText": {
+          "length": 27,
+          "sha384": "sha384:b17ad3f0ef644b8d36f19885a4909b6219db9e0b4b072755458844ddbfaad5676bb0dc415e5ee249b92674dd53165a06"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          210
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 6,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "SidebarContentsSplitView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          85
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 7,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "SidebarContentsSplitView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          74
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "MultiContentsView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          21
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.Edit",
+        "localizedControlType": "edit",
+        "className": "Textfield",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          49
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.StatusBar",
+        "localizedControlType": "status",
+        "className": "View",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 21,
+          "sha384": "sha384:b41d22f405aa5713cdce670a6b68f71858373f8f00f2988988b5e05d4401fcc697ec81419bcb73210ed4e42a9615d411"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          71
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 9,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "View",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          10
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 10,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "View",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          12
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 10,
+        "controlType": "ControlType.Document",
+        "localizedControlType": "document",
+        "className": "",
+        "frameworkId": "Chrome",
+        "automationId": "RootWebArea",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          1
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 11,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "group",
+        "className": "",
+        "frameworkId": "Chrome",
+        "automationId": "app",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          4
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 12,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "header",
+        "className": "dark flex min-w-0 shrink-0 items-start border-b border-(--mutiny-border) bg-(--mutiny-panel) text-(--mutiny-text)",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          46
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 50
+        }
+      },
+      {
+        "depth": 12,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "main",
+        "className": "relative flex min-h-0 flex-1",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          113
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 121,
+          "width": 1384,
+          "height": 811
+        }
+      },
+      {
+        "depth": 12,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "region",
+        "className": "",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 19,
+          "sha384": "sha384:26854650c4d0d566b031ecda24953adef8831de9c3c053a49a6a84f0c8c28f1161207d5780a9f0f08af584e16697f5d0"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": true,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          500
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 gap-1.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 size-10 p-1",
+        "frameworkId": "Chrome",
+        "automationId": "_r_2_",
+        "name": {
+          "length": 15,
+          "sha384": "sha384:b3b8a5aab8c7de1f15a579ee15b9d2c6539d358f2f3bd0c8a907aeef046c6ec9b3e64f76a520aebb7c7fc4eda4bdde5b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          5
+        ],
+        "boundingRectangle": {
+          "x": 59,
+          "y": 75,
+          "width": 41,
+          "height": 40
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Text",
+        "localizedControlType": "text",
+        "className": "",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 10,
+          "sha384": "sha384:46b6d1d2e4a8c0aa48729c04c6a976304b24ab24f325fafaf81081a6ba641ecbc9460a002fd86dcc24c938d7205a9b90"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          507
+        ],
+        "boundingRectangle": {
+          "x": 128,
+          "y": 86,
+          "width": 69,
+          "height": 18
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "group/button inline-flex items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 h-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5 min-w-0 shrink gap-1.5 px-1.5 text-xs data-[branch]:bg-(--mutiny-subtle) data-[branch]:text-(--mutiny-accent)",
+        "frameworkId": "Chrome",
+        "automationId": "radix-_r_5j_",
+        "name": {
+          "length": 27,
+          "sha384": "sha384:25d0e742a89e3590f43c0476db4768cdd73be06c08c6432374ca4ada00e1892092a843397586cc3b71f1ade109d88d35"
+        },
+        "helpText": {
+          "length": 4,
+          "sha384": "sha384:f437438af9d55552714f07dfe60e19e26e6cd2fe30880c132193585552750b725036ae82fc2c692a0af596f06cbee600"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          501
+        ],
+        "boundingRectangle": {
+          "x": 285,
+          "y": 81,
+          "width": 82,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border border-transparent font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 [&_svg:not([class*='size-'])]:size-3.5 mx-1 px-2 text-xs",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 13,
+          "sha384": "sha384:ec4296043703e5c1f2efbeeefb5d9947ba2791fd45e68b6932d77a2f9db98eeef6f91259e28cea1e7d4f60c765a6fbd7"
+        },
+        "helpText": {
+          "length": 21,
+          "sha384": "sha384:4d0fecb4094e3e294d0f2494adc16067efaf193361bec73cee422d5ecb085489f8a00b5242d5c7b8e068ce7bee038183"
+        },
+        "isEnabled": false,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          516
+        ],
+        "boundingRectangle": {
+          "x": 380,
+          "y": 81,
+          "width": 113,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "group",
+        "className": "min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 21,
+          "sha384": "sha384:04ea2907fd524e39b3ee88b216787d085d84b3ba480ea7260b6cc9d5893d783d3227c131b828e0794fe71580ddf16f22"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          525
+        ],
+        "boundingRectangle": {
+          "x": 496,
+          "y": 77,
+          "width": 463,
+          "height": 36
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "toggle button",
+        "className": "group/button inline-flex shrink-0 items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 h-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5 gap-1.5 px-1.5 text-xs",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 7,
+          "sha384": "sha384:8b4183fbfe97d45c946aed1157a67eaf25812dc93a371bc70f308afcb31592a28734865c9b02cc1a52081593487dda1d"
+        },
+        "helpText": {
+          "length": 7,
+          "sha384": "sha384:8b4183fbfe97d45c946aed1157a67eaf25812dc93a371bc70f308afcb31592a28734865c9b02cc1a52081593487dda1d"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          545
+        ],
+        "boundingRectangle": {
+          "x": 966,
+          "y": 81,
+          "width": 31,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "toggle button",
+        "className": "group/button inline-flex shrink-0 items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 h-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5 gap-1.5 px-1.5 text-xs",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 22,
+          "sha384": "sha384:0d254e7d12ea9d611bc9916c01f94a030f9c37fbcd6d372dedb199792a8f522c001a15800d6f0b598a134f0f266efa33"
+        },
+        "helpText": {
+          "length": 25,
+          "sha384": "sha384:17e706b0ee281234f93d3ea04b437382d2c85941901803c177f9eddcbadb835447e8c5cc01c095f489c13b5e49505495"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          553
+        ],
+        "boundingRectangle": {
+          "x": 1000,
+          "y": 81,
+          "width": 59,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "toggle button",
+        "className": "group/button inline-flex shrink-0 items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 h-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5 gap-1.5 px-1.5 text-xs",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 22,
+          "sha384": "sha384:e2cd455fede1f06d1120fed0479b919f54e88cb51ec11d091f3cd6651c52743bd1fddced9892d8703cf80ae0ed2b7ea1"
+        },
+        "helpText": {
+          "length": 12,
+          "sha384": "sha384:47fe9b0bafa6fb8ab1fbcb53c4da4ae9b58c45ca5d90d51a39cb4bbe31531e0fd06760097db6a6fcecf35728acb2a9ff"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          561
+        ],
+        "boundingRectangle": {
+          "x": 1062,
+          "y": 81,
+          "width": 63,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Text",
+        "localizedControlType": "heading",
+        "className": "sr-only",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 13,
+          "sha384": "sha384:46cd035a91382cd443424bdd0da7d98d87f44d783d8b8caa67b7eee0e9174320ff63c4ab148f96d2341f17d90c959a8e"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          82
+        ],
+        "boundingRectangle": {
+          "x": 1135,
+          "y": 94,
+          "width": 2,
+          "height": 2
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border border-transparent whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 bg-(--mutiny-accent) text-(--mutiny-accent-foreground) hover:bg-(--mutiny-accent)/85 h-7 [&_svg:not([class*='size-'])]:size-3.5 px-2.5 text-sm font-semibold tabular-nums",
+        "frameworkId": "Chrome",
+        "automationId": "_r_2n_",
+        "name": {
+          "length": 32,
+          "sha384": "sha384:70418bd00357aef16c25faac1f7f6a53396142e9cc2176eb91bebe43528d35b9609ce7eb521a76569c9af52c9ba5ddf7"
+        },
+        "helpText": {
+          "length": 32,
+          "sha384": "sha384:70418bd00357aef16c25faac1f7f6a53396142e9cc2176eb91bebe43528d35b9609ce7eb521a76569c9af52c9ba5ddf7"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          8
+        ],
+        "boundingRectangle": {
+          "x": 1136,
+          "y": 81,
+          "width": 107,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "group/button inline-flex shrink-0 items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 gap-1 rounded-[min(var(--radius-md),12px)] text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5 h-auto max-w-[20vw] p-0",
+        "frameworkId": "Chrome",
+        "automationId": "_r_d_",
+        "name": {
+          "length": 56,
+          "sha384": "sha384:b3a07791940a9e7774a53cbb7729c8ebb743f76be4e293e308dd784e4f52a8073ccd242e8857ba041369c3300c5f9b8c"
+        },
+        "helpText": {
+          "length": 28,
+          "sha384": "sha384:f146008fc509cd0cc12e5e1a8fd4500a4032a4819a1206986e088bc847f8099ad12ded29cdead03ae566431f5af1982a"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          9
+        ],
+        "boundingRectangle": {
+          "x": 1250,
+          "y": 83,
+          "width": 67,
+          "height": 24
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "group",
+        "className": "inline-flex",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          93
+        ],
+        "boundingRectangle": {
+          "x": 1324,
+          "y": 81,
+          "width": 29,
+          "height": 28
+        }
+      },
+      {
+        "depth": 13,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "toggle button",
+        "className": "group/button inline-flex shrink-0 items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 h-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5 gap-1.5 px-2 text-xs",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 5,
+          "sha384": "sha384:a26275dcd0423196bdd8e696a07d3d83fe6a213722785f37acfce764681722bbe3596373e497aaaab73de56cdab1a0d0"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          104
+        ],
+        "boundingRectangle": {
+          "x": 1356,
+          "y": 81,
+          "width": 72,
+          "height": 28
+        }
+      }
+    ]
+  }
+}

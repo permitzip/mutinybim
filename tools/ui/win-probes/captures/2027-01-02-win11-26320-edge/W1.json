@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "1.0.0",
+  "probeId": "W1",
+  "probeName": "environment",
+  "readOnly": true,
+  "capturedAt": "2027-01-02T15:02:37.2769289+00:00",
+  "durationMs": 580.03,
+  "host": {
+    "userName": "<REDACTED-USER>",
+    "userDomain": "<REDACTED-DOMAIN>",
+    "machineName": "<REDACTED-MACHINE>",
+    "userProfilePath": "C:\\Users\\<REDACTED-USER>",
+    "userSid": "S-1-5-21-<REDACTED-MACHINE>-1002"
+  },
+  "data": {
+    "os": {
+      "productName": "Windows 10 Pro",
+      "displayVersion": "26H2",
+      "currentBuild": "26320",
+      "ubr": 10270,
+      "version": "10.0.26320.0",
+      "is64BitOs": true,
+      "is64BitProcess": true
+    },
+    "runtime": {
+      "powershellVersion": "5.1.26100.10270",
+      "powershellEdition": "Desktop",
+      "dotnetFramework": ".NET Framework 4.8.9366.0",
+      "processArchitecture": "X64"
+    },
+    "display": {
+      "systemDpi": 96,
+      "scalePercent": 100,
+      "screenCount": 1,
+      "screens": [
+        {
+          "primary": true,
+          "bitsPerPixel": 32,
+          "boundingRectangle": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1440
+          },
+          "workArea": {
+            "x": 0,
+            "y": 0,
+            "width": 2560,
+            "height": 1392
+          }
+        }
+      ]
+    },
+    "uiAutomation": {
+      "available": true,
+      "initMs": 117.49,
+      "rootControlType": "ControlType.Pane",
+      "rootFrameworkId": "Win32",
+      "error": null
+    }
+  }
+}

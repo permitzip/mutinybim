@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "probeId": "W5",
+  "probeName": "elevation-check",
+  "readOnly": true,
+  "capturedAt": "2027-01-02T15:15:21.3695536+00:00",
+  "durationMs": 269.69,
+  "host": {
+    "userName": "<REDACTED-USER>",
+    "userDomain": "<REDACTED-DOMAIN>",
+    "machineName": "<REDACTED-MACHINE>",
+    "userProfilePath": "C:\\Users\\<REDACTED-USER>",
+    "userSid": "S-1-5-21-<REDACTED-MACHINE>-1002"
+  },
+  "data": {
+    "currentProcess": {
+      "processId": 94248,
+      "isAdminRole": false,
+      "tokenPosture": {
+        "readable": true,
+        "win32Error": 0,
+        "isElevated": false,
+        "integrityRid": 8192,
+        "integrityLevel": "Medium",
+        "integritySid": "S-1-16-8192"
+      }
+    },
+    "windowFound": true,
+    "windowTitlePattern": "MutinyBIM editor (local demo)",
+    "targetWindow": {
+      "windowTitle": {
+        "length": 29,
+        "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+      },
+      "controlType": "ControlType.Window",
+      "className": "Chrome_WidgetWin_1",
+      "frameworkId": "Win32",
+      "nativeWindowHandle": "0x100C30",
+      "processId": 60540,
+      "runtimeId": [
+        42,
+        1051696
+      ],
+      "uiaReadable": true,
+      "tokenPosture": {
+        "readable": true,
+        "win32Error": 0,
+        "isElevated": false,
+        "integrityRid": 8192,
+        "integrityLevel": "Medium",
+        "integritySid": "S-1-16-8192"
+      },
+      "uipiBoundaryCrossed": false
+    }
+  }
+}

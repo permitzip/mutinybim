@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "1.0.0",
+  "probeId": "W4",
+  "probeName": "background-invoke-probe",
+  "readOnly": true,
+  "capturedAt": "2027-01-02T15:15:19.2757541+00:00",
+  "durationMs": 378.88,
+  "host": {
+    "userName": "<REDACTED-USER>",
+    "userDomain": "<REDACTED-DOMAIN>",
+    "machineName": "<REDACTED-MACHINE>",
+    "userProfilePath": "C:\\Users\\<REDACTED-USER>",
+    "userSid": "S-1-5-21-<REDACTED-MACHINE>-1002"
+  },
+  "data": {
+    "windowFound": true,
+    "windowTitlePattern": "MutinyBIM editor (local demo)",
+    "focusUnchangedDuringProbe": true,
+    "window": {
+      "windowTitle": {
+        "length": 29,
+        "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+      },
+      "controlType": "ControlType.Window",
+      "className": "Chrome_WidgetWin_1",
+      "frameworkId": "Win32",
+      "nativeWindowHandle": "0x100C30",
+      "foregroundWindowHandle": "0x3034A",
+      "isTargetForeground": false,
+      "hasKeyboardFocus": false,
+      "isOffscreen": false,
+      "isEnabled": true,
+      "windowInteractionState": "ReadyForUserInteraction",
+      "windowVisualState": "Normal",
+      "runtimeId": [
+        42,
+        1051696
+      ]
+    },
+    "readinessSummary": {
+      "inspectedNodes": 27,
+      "invokeReadyCount": 4,
+      "toggleReadyCount": 0,
+      "selectionItemReadyCount": 0,
+      "valueReadyCount": 3,
+      "offscreenInteractiveCount": 0,
+      "actionExecuted": false
+    },
+    "candidates": [
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_2",
+        "name": {
+          "length": 8,
+          "sha384": "sha384:bb3323cc3456af0c88cc50b203e3bffe496dfeb00a841c2f4f1166f4a9ca8eab51b819e2c00251ea8af59db31afff4d4"
+        },
+        "patterns": [
+          "InvokePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": true,
+        "hasKeyboardFocus": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          165
+        ]
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_3",
+        "name": {
+          "length": 8,
+          "sha384": "sha384:7a4f0a8d6a6b7a6a7ebf759eb8b128732dcc0317c69bfda243b58b5f3b5c983ac028cb66e34d00a8dadb9422ae4fbde4"
+        },
+        "patterns": [
+          "InvokePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": true,
+        "hasKeyboardFocus": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          167
+        ]
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_7",
+        "name": {
+          "length": 5,
+          "sha384": "sha384:b8b92631605ba92b55f88ac148f629af91b0df07be7ba40f02b8ffc4f0b27d6ccc682feb468405d64f3d6fc58482f91a"
+        },
+        "patterns": [
+          "InvokePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": true,
+        "hasKeyboardFocus": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          171
+        ]
+      },
+      {
+        "depth": 6,
+        "controlType": "ControlType.Edit",
+        "localizedControlType": "edit",
+        "className": "OmniboxViewViews",
+        "frameworkId": "Chrome",
+        "automationId": "view_1017",
+        "name": {
+          "length": 22,
+          "sha384": "sha384:5ce0d469c7f9dc7b91908b527298f81e00ce7ecd63196ac88f3c2b11f9a974a8d1e747a265950ee6a7f4aefaed85f0f3"
+        },
+        "patterns": [
+          "ValuePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": false,
+        "hasKeyboardFocus": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          210
+        ]
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.Edit",
+        "localizedControlType": "edit",
+        "className": "Textfield",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "patterns": [
+          "ValuePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": false,
+        "hasKeyboardFocus": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          49
+        ]
+      },
+      {
+        "depth": 10,
+        "controlType": "ControlType.Document",
+        "localizedControlType": "document",
+        "className": "",
+        "frameworkId": "Chrome",
+        "automationId": "RootWebArea",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "patterns": [
+          "ValuePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": true,
+        "hasKeyboardFocus": true,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          1
+        ]
+      },
+      {
+        "depth": 11,
+        "controlType": "ControlType.Group",
+        "localizedControlType": "group",
+        "className": "",
+        "frameworkId": "Chrome",
+        "automationId": "app",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "patterns": [
+          "InvokePatternIdentifiers.Pattern"
+        ],
+        "isEnabled": true,
+        "isOffscreen": false,
+        "isKeyboardFocusable": false,
+        "hasKeyboardFocus": false,
+        "runtimeId": [
+          42,
+          7277310,
+          4,
+          12,
+          5,
+          4
+        ]
+      }
+    ]
+  }
+}

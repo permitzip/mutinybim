@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "issueRef": "permitzip/mutinybim#3526",
-  "updatedAt": "2026-12-31T00:00:00Z",
+  "updatedAt": "2027-01-02T00:00:00Z",
   "probes": [
     {
       "id": "W1",
@@ -40,77 +40,71 @@
       "probeId": "W1",
       "question": "Is UIAutomationClient available out of the box in a standard Windows PowerShell desktop session without installing extra packages?",
       "assumed": "Windows PowerShell / PowerShell 7 on Windows 10/11 loads UIAutomationClient and resolves AutomationElement.RootElement in under 500 ms.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session (authored on macOS)",
-      "verdict": "deferred",
-      "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W1-environment.ps1 on an interactive Windows desktop session."
+      "observed": "Yes. Windows PowerShell 5.1 loaded UIAutomationClient and UIAutomationTypes with nothing installed and resolved RootElement (ControlType.Pane, FrameworkId Win32) in 117 ms, including the assembly load. Edge: the registry ProductName reads \"Windows 10 Pro\" on this Windows 11 build, so the OS must be identified by CurrentBuild (26320), not by ProductName. PowerShell 7 was not measured.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display",
+      "verdict": "confirms",
+      "captureRef": "captures/2027-01-02-win11-26320-edge/W1.json"
     },
     {
       "id": "W1-2",
       "probeId": "W1",
       "question": "How do system DPI and display scaling affect reported screen and work-area bounding rectangles?",
       "assumed": "Non-100% DPI scaling (125%/150%) shifts logical vs physical coordinates unless the process queries DPI awareness consistently.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session (authored on macOS)",
+      "observed": "Baseline only: the system reports 96 DPI (100%), one screen with bounds 2560x1440 and a work area 48 px shorter for the taskbar. No non-100% scaling was measured.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display",
       "verdict": "deferred",
       "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W1-environment.ps1 on a Windows display with recorded DPI scaling."
+      "deferredReason": "Measuring 125% or 150% scaling needs the display scaling changed in system settings, which this run did not do. The 100% baseline is in captures/2027-01-02-win11-26320-edge/W1.json."
     },
     {
       "id": "W2-1",
       "probeId": "W2",
       "question": "How long does Chromium/Edge take to expose the Showcase sheet UIA tree, and how deep and wide is the control view?",
       "assumed": "A Showcase browser window exposes a web Document subtree with bounded depth (< 16) and completes a 2500-node ControlView walk within a few seconds.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session running Showcase in Chromium/Edge",
-      "verdict": "deferred",
-      "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W2-showcase-tree-census.ps1 against a live Showcase browser window on Windows."
+      "observed": "Contradicts the depth bound. The first walk, about 9 s after the window was launched, saw 22 nodes to depth 10 and no Document (W2-first-walk.json). About 6 s later the walk saw 104 nodes, and three walks 6 s apart agreed. The walk took about 415 ms, but it reached the 16-level limit (maxObservedDepth 16), so the web tree is deeper than 16 levels and a depth-limited walk misses part of it.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display; a disposable Showcase on the local dev server in a Microsoft Edge app window with a fresh profile",
+      "verdict": "contradicts",
+      "captureRef": "captures/2027-01-02-win11-26320-edge/W2.json"
     },
     {
       "id": "W2-2",
       "probeId": "W2",
       "question": "What share of Showcase UIA controls report a non-empty Name vs AutomationId?",
       "assumed": "Interactive bim-ui buttons, tabs, and inputs expose Name via accessible labels while AutomationId is sparse unless explicitly wired.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session running Showcase in Chromium/Edge",
-      "verdict": "deferred",
-      "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W2-showcase-tree-census.ps1 against a live Showcase browser window on Windows."
+      "observed": "76 of 104 controls (73%) report a Name and 26 (25%) an AutomationId; 13 report HelpText. AutomationId is sparse as assumed, but the ids present are generated, not wired: Chromium view ids (view_2, view_1017), React useId values (_r_2_, _r_d_), a Radix id, plus app and RootWebArea. A driver cannot treat them as stable across builds or renders.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display; a disposable Showcase on the local dev server in a Microsoft Edge app window with a fresh profile",
+      "verdict": "new_edge",
+      "captureRef": "captures/2027-01-02-win11-26320-edge/W2.json"
     },
     {
       "id": "W3-1",
       "probeId": "W3",
       "question": "Which UIA patterns (InvokePattern, ValuePattern, SelectionItemPattern, ExpandCollapsePattern, ScrollPattern) are advertised per control type on Showcase?",
       "assumed": "Browser-hosted buttons advertise InvokePattern, inputs advertise ValuePattern, tabs/options advertise SelectionItemPattern, and scrollable panes advertise ScrollPattern.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session running Showcase in Chromium/Edge",
-      "verdict": "deferred",
-      "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W3-offered-patterns.ps1 against a live Showcase browser window on Windows."
+      "observed": "Partly contradicts. Of 41 buttons only 9 advertise InvokePattern; 17 advertise ExpandCollapsePattern and 15 TogglePattern instead, and each button offers exactly one of the three. Both edits advertise ValuePattern, all 3 tab items advertise SelectionItemPattern, and 11 of 29 groups advertise InvokePattern. ScrollPattern appears only on the Document and one Text, never on a Pane. ScrollItemPattern is on almost every control.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display; a disposable Showcase on the local dev server in a Microsoft Edge app window with a fresh profile",
+      "verdict": "contradicts",
+      "captureRef": "captures/2027-01-02-win11-26320-edge/W3.json"
     },
     {
       "id": "W4-1",
       "probeId": "W4",
       "question": "Do interactive controls on an unfocused/background Showcase window advertise Invoke/Toggle/SelectionItem/Value readiness while keeping foreground focus unchanged?",
       "assumed": "Reading pattern availability and focus properties on an unfocused browser window succeeds without stealing foreground focus, while offscreen or occluded controls may report IsOffscreen=true.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session with Showcase unfocused in background",
-      "verdict": "deferred",
-      "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W4-background-invoke-probe.ps1 on Windows with Showcase behind another window."
+      "observed": "Yes. With the Showcase window behind another window from this run, the probe read pattern availability without changing the foreground window: the target was not foreground, had no keyboard focus, was not offscreen, and reported ReadyForUserInteraction. Run with -MaxDepth 16, it saw 95 nodes: 14 Invoke, 14 Toggle, 3 SelectionItem and 6 Value ready, none of them reporting IsOffscreen, although covered. No pattern was invoked. The probe's default -MaxDepth 12 stops after 27 nodes with 4 Invoke-ready (W4-default-depth.json), so the default is too shallow for this page.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display; a disposable Showcase on the local dev server in a Microsoft Edge app window with a fresh profile, covered by a second Edge window started for the run",
+      "verdict": "confirms",
+      "captureRef": "captures/2027-01-02-win11-26320-edge/W4.json"
     },
     {
       "id": "W5-1",
       "probeId": "W5",
       "question": "Does a standard (Medium integrity) session cross a UIPI boundary against Showcase or an elevated desktop window, and what Win32 error is returned on token query?",
       "assumed": "Standard browser windows share Medium integrity with the user session (no UIPI boundary), whereas elevated High-integrity windows reject cross-elevation input and may return ACCESS_DENIED on token queries.",
-      "observed": "Not yet measured on Windows; authored on macOS without fabricating a Windows capture.",
-      "environment": "pending Windows 11 desktop session (Medium integrity vs target window)",
-      "verdict": "deferred",
-      "captureRef": null,
-      "deferredReason": "Awaiting first execution of probes/W5-elevation-check.ps1 on Windows to record observed integrity SIDs and UIPI posture."
+      "observed": "The standard half is confirmed: the probe process runs at Medium integrity (S-1-16-8192), not elevated and not in the Administrators role, and the Edge Showcase window's process token was readable at Medium integrity, so no UIPI boundary is crossed. The elevated-window half was not measured.",
+      "environment": "Windows 11 Pro build 26320.10270 (26H2), x64, Windows PowerShell 5.1 (Desktop, .NET Framework 4.8), 96 DPI at 100% scaling on one 2560x1440 display; a disposable Showcase on the local dev server in a Microsoft Edge app window with a fresh profile",
+      "verdict": "confirms",
+      "captureRef": "captures/2027-01-02-win11-26320-edge/W5.json"
     }
   ]
 }

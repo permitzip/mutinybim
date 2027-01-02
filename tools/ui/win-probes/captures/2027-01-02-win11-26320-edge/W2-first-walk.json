@@ -1,0 +1,762 @@
+{
+  "schemaVersion": "1.0.0",
+  "probeId": "W2",
+  "probeName": "showcase-tree-census",
+  "readOnly": true,
+  "capturedAt": "2027-01-02T15:14:47.6781905+00:00",
+  "durationMs": 309.95,
+  "host": {
+    "userName": "<REDACTED-USER>",
+    "userDomain": "<REDACTED-DOMAIN>",
+    "machineName": "<REDACTED-MACHINE>",
+    "userProfilePath": "C:\\Users\\<REDACTED-USER>",
+    "userSid": "S-1-5-21-<REDACTED-MACHINE>-1002"
+  },
+  "data": {
+    "windowFound": true,
+    "windowTitlePattern": "MutinyBIM editor (local demo)",
+    "window": {
+      "windowTitle": {
+        "length": 29,
+        "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+      },
+      "controlType": "ControlType.Window",
+      "localizedControlType": "window",
+      "className": "Chrome_WidgetWin_1",
+      "frameworkId": "Win32",
+      "nativeWindowHandle": "0x100C30",
+      "processId": 60540,
+      "runtimeId": [
+        42,
+        1051696
+      ],
+      "boundingRectangle": {
+        "x": 40,
+        "y": 40,
+        "width": 1400,
+        "height": 900
+      }
+    },
+    "census": {
+      "treeBuildMs": 173.76,
+      "totalNodes": 22,
+      "maxObservedDepth": 10,
+      "maxDepthLimit": 16,
+      "maxNodesLimit": 2500,
+      "truncated": false,
+      "withNameCount": 8,
+      "withAutomationIdCount": 5,
+      "withHelpTextCount": 1,
+      "controlTypeCounts": {
+        "ControlType.Window": 1,
+        "ControlType.Pane": 14,
+        "ControlType.Text": 1,
+        "ControlType.Button": 3,
+        "ControlType.Edit": 2,
+        "ControlType.StatusBar": 1
+      },
+      "frameworkIdCounts": {
+        "Win32": 2,
+        "Chrome": 20
+      }
+    },
+    "samples": [
+      {
+        "depth": 0,
+        "controlType": "ControlType.Window",
+        "localizedControlType": "window",
+        "className": "Chrome_WidgetWin_1",
+        "frameworkId": "Win32",
+        "automationId": "",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696
+        ],
+        "boundingRectangle": {
+          "x": 40,
+          "y": 40,
+          "width": 1400,
+          "height": 900
+        }
+      },
+      {
+        "depth": 1,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "pane",
+        "className": "Intermediate D3D Window",
+        "frameworkId": "Win32",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": false,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          5442630
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 1,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "BrowserRootView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          147
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 2,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "NonClientView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          149
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 3,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "EdgeBrowserFrameViewWin",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          150
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 3,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "TopContainerOverlayView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          572
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 40,
+          "width": 1384,
+          "height": 892
+        }
+      },
+      {
+        "depth": 4,
+        "controlType": "ControlType.Text",
+        "localizedControlType": "text",
+        "className": "Label",
+        "frameworkId": "Chrome",
+        "automationId": "view_9",
+        "name": {
+          "length": 29,
+          "sha384": "sha384:9b37bac1ea401db185237becd714a160ed56c5546d2219c6a7c40cb07388d421105ad593d54bd6a5da48c469755913eb"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          156
+        ],
+        "boundingRectangle": {
+          "x": 73,
+          "y": 47,
+          "width": 1221,
+          "height": 16
+        }
+      },
+      {
+        "depth": 4,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "BrowserCaptionButtonContainer",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          164
+        ],
+        "boundingRectangle": {
+          "x": 1294,
+          "y": 41,
+          "width": 138,
+          "height": 31
+        }
+      },
+      {
+        "depth": 4,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "BrowserView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          1
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_2",
+        "name": {
+          "length": 8,
+          "sha384": "sha384:bb3323cc3456af0c88cc50b203e3bffe496dfeb00a841c2f4f1166f4a9ca8eab51b819e2c00251ea8af59db31afff4d4"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          165
+        ],
+        "boundingRectangle": {
+          "x": 1294,
+          "y": 41,
+          "width": 46,
+          "height": 31
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_3",
+        "name": {
+          "length": 8,
+          "sha384": "sha384:7a4f0a8d6a6b7a6a7ebf759eb8b128732dcc0317c69bfda243b58b5f3b5c983ac028cb66e34d00a8dadb9422ae4fbde4"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          167
+        ],
+        "boundingRectangle": {
+          "x": 1340,
+          "y": 41,
+          "width": 46,
+          "height": 31
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Button",
+        "localizedControlType": "button",
+        "className": "EdgeWindowsCaptionButton",
+        "frameworkId": "Chrome",
+        "automationId": "view_7",
+        "name": {
+          "length": 5,
+          "sha384": "sha384:b8b92631605ba92b55f88ac148f629af91b0df07be7ba40f02b8ffc4f0b27d6ccc682feb468405d64f3d6fc58482f91a"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          171
+        ],
+        "boundingRectangle": {
+          "x": 1386,
+          "y": 41,
+          "width": 46,
+          "height": 31
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "TopContainerView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          3
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 5,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "SidebarContentsSplitView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          88
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 6,
+        "controlType": "ControlType.Edit",
+        "localizedControlType": "edit",
+        "className": "OmniboxViewViews",
+        "frameworkId": "Chrome",
+        "automationId": "view_1017",
+        "name": {
+          "length": 22,
+          "sha384": "sha384:5ce0d469c7f9dc7b91908b527298f81e00ce7ecd63196ac88f3c2b11f9a974a8d1e747a265950ee6a7f4aefaed85f0f3"
+        },
+        "helpText": {
+          "length": 27,
+          "sha384": "sha384:b17ad3f0ef644b8d36f19885a4909b6219db9e0b4b072755458844ddbfaad5676bb0dc415e5ee249b92674dd53165a06"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          210
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 6,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "SidebarContentsSplitView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          85
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 7,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "SidebarContentsSplitView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          74
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "MultiContentsView",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          21
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.Edit",
+        "localizedControlType": "edit",
+        "className": "Textfield",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          49
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 8,
+        "controlType": "ControlType.StatusBar",
+        "localizedControlType": "status",
+        "className": "View",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 21,
+          "sha384": "sha384:b41d22f405aa5713cdce670a6b68f71858373f8f00f2988988b5e05d4401fcc697ec81419bcb73210ed4e42a9615d411"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          71
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "depth": 9,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "View",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          10
+        ],
+        "boundingRectangle": {
+          "x": 48,
+          "y": 71,
+          "width": 1384,
+          "height": 861
+        }
+      },
+      {
+        "depth": 10,
+        "controlType": "ControlType.Pane",
+        "localizedControlType": "region",
+        "className": "View",
+        "frameworkId": "Chrome",
+        "automationId": "",
+        "name": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "helpText": {
+          "length": 0,
+          "sha384": "sha384:38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
+        },
+        "isEnabled": true,
+        "isOffscreen": false,
+        "runtimeId": [
+          42,
+          1051696,
+          4,
+          0,
+          0,
+          12
+        ],
+        "boundingRectangle": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      }
+    ]
+  }
+}

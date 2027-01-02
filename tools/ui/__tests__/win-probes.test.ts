@@ -417,7 +417,7 @@ describe("Windows UIA probe scripts & findings ledger on disk", () => {
 
     const badDeferred = {
       ...base,
-      rows: rows.map((r, i) => (i === 0 ? { ...r, deferredReason: undefined } : r)),
+      rows: rows.map((r, i) => (i === 0 ? { ...r, verdict: "deferred", captureRef: null, deferredReason: undefined } : r)),
     };
     expect(validateFindingsLedger(badDeferred).ok).toBe(false);
 

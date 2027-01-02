@@ -30,6 +30,20 @@ function loadRepoLedger(): FindingsLedger {
   return result.ledger;
 }
 
+/** The repository ledger with every row deferred, so fixture tests do not depend on which rows are measured. */
+function deferredLedger(): FindingsLedger {
+  const ledger = loadRepoLedger();
+  return {
+    ...ledger,
+    rows: ledger.rows.map((row) => ({
+      ...row,
+      verdict: "deferred",
+      captureRef: null,
+      deferredReason: row.deferredReason ?? "Fixture: not measured in this test.",
+    })),
+  };
+}
+
 function withRow(ledger: FindingsLedger, id: string, patch: Partial<FindingsLedgerRow>): FindingsLedger {
   return { ...ledger, rows: ledger.rows.map((row) => (row.id === id ? { ...row, ...patch } : row)) };
 }
@@ -96,7 +110,7 @@ describe("ledger citations in code", () => {
   });
 
   it("fails an unknown row, fails a deferred row unless allowed, and passes a measured row", () => {
-    const ledger = withRow(loadRepoLedger(), "W2-1", {
+    const ledger = withRow(deferredLedger(), "W2-1", {
       verdict: "confirms",
       captureRef: "captures/run-1/W2.json",
       observed: "Measured.",
@@ -127,13 +141,13 @@ describe("ledger rows and the captures they cite", () => {
 
   it("passes a measured row whose capture is redacted and twinned, and leaves deferred rows alone", () => {
     const ref = commitCapture(dir, "captures/run-1/W2.json", "W2");
-    const ledger = withRow(loadRepoLedger(), "W2-1", { verdict: "confirms", captureRef: ref });
+    const ledger = withRow(deferredLedger(), "W2-1", { verdict: "confirms", captureRef: ref });
     expect(checkLedgerCaptures(ledger, dir)).toEqual({ ok: true, errors: [] });
   });
 
   it("fails a missing capture, a path outside captures/, a raw capture, and another probe's capture", () => {
     commitCapture(dir, "captures/run-1/W3.json", "W3");
-    const base = loadRepoLedger();
+    const base = deferredLedger();
     const cases: Array<[string, RegExp]> = [
       ["captures/run-1/W2.json", /declared capture file is missing/],
       ["ledger.json", /must be a relative path under captures\//],
@@ -150,7 +164,7 @@ describe("ledger rows and the captures they cite", () => {
 
   it("keeps the raw scratch folder and directory links out of evidence", () => {
     const ref = commitCapture(dir, "captures/raw/W2.json", "W2");
-    const check = (captureRef: string) => checkLedgerCaptures(withRow(loadRepoLedger(), "W2-1", { verdict: "confirms", captureRef }), dir);
+    const check = (captureRef: string) => checkLedgerCaptures(withRow(deferredLedger(), "W2-1", { verdict: "confirms", captureRef }), dir);
     expect(check(ref).ok).toBe(false);
     expect(checkCommittedCaptures(dir).ok).toBe(true);
     symlinkSync(path.join(dir, "captures/raw"), path.join(dir, "captures/alias"), "junction");
@@ -162,7 +176,7 @@ describe("ledger rows and the captures they cite", () => {
     const full = path.join(dir, "captures/run-1/W1.json");
     mkdirSync(path.dirname(full), { recursive: true });
     writeFileSync(full, JSON.stringify(rawCapture("W1", { note: "C:\\Users\\JordanMiller\\probe.log" })));
-    const ledger = withRow(loadRepoLedger(), "W1-1", { verdict: "new_edge", captureRef: "captures/run-1/W1.json" });
+    const ledger = withRow(deferredLedger(), "W1-1", { verdict: "new_edge", captureRef: "captures/run-1/W1.json" });
     const result = checkLedgerCaptures(ledger, dir);
     expect(result.ok).toBe(false);
     expect(result.errors.join("\n")).toMatch(/raw_profile_path|unredacted_identity_field|unredacted_content_text/);
@@ -170,7 +184,7 @@ describe("ledger rows and the captures they cite", () => {
 
   it("fails a missing twin, and names where a stale twin differs", () => {
     const ref = commitCapture(dir, "captures/run-1/W2.json", "W2", { twin: false });
-    const ledger = withRow(loadRepoLedger(), "W2-1", { verdict: "confirms", captureRef: ref });
+    const ledger = withRow(deferredLedger(), "W2-1", { verdict: "confirms", captureRef: ref });
     expect(checkLedgerCaptures(ledger, dir).errors).toEqual([
       expect.stringMatching(/normalized twin is missing beside the capture \(expected W2\.normalized\.json\)/),
     ]);
