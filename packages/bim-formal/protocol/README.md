@@ -1,6 +1,6 @@
-# Save, approval and screen session protocol verification
+# Save, approval, screen session and host verdict protocol verification
 
-An opt-in check of three small TLA+ models and a replay against MutinyBIM's
+An opt-in check of four small TLA+ models and a replay against MutinyBIM's
 sequencer. No server, MCP tool, repository CI gate, or production command is
 added. Use a clean checkout when saving evidence about a commit.
 
@@ -19,7 +19,7 @@ node packages/bim-formal/protocol/verify.mjs --tlc /path/to/tla2tools.jar --out 
 
 Omit `--out` to use a new temporary directory. Set `TLA_TOOLS_JAR` instead of
 passing `--tlc` if you prefer. `--only save`, `--only replay`,
-`--only approval`, or `--only screen` selects a lane. The command exits nonzero for a failed
+`--only approval`, `--only screen`, or `--only verdict` selects a lane. The command exits nonzero for a failed
 check or incomplete run. `evidence.json` identifies the claims, source commit,
 scope, tool version, and hashes of the model, configuration, and result files.
 Each lane keeps the TLC log. Replay also keeps the extracted event tuples and
@@ -33,6 +33,7 @@ the sequencer result. Clean up the generated directory when no longer needed.
 | `replay.mts` | Four legal schedules from TLC also work in the real `Sequencer` and `GroupCommitMemoryStore`. They cover a write lost over failover, a completed save retried after failover, an in-flight key reused with changed content, and two independent edits. | A controlled pause before the store write supplies the schedule. The database, process kill, and network are not part of this test. |
 | `ApprovalApply.tla` | A checked *contract* for one human-approved preview. The exact branch, person, output and revision must match. The durable boundary rechecks the revision and the edit lands at most once. | This is not a proof of hosted approval storage, output binding, or atomic approval consumption. Direct edits and library saves are out of scope. |
 | `ScreenSession.tla` | A checked *contract* for one computer-use screen session: stop latches, nothing is sent after a stop, an interrupted batch never resumes, input goes only against the current view, the session stays inside its wall-clock and idle limits, only a value read back confirms an input, cleanup drains in-flight work, and agent input never targets the approval control. | No driver exists yet, so no code is checked. Time is a discrete tick. One session at a time; two sessions sharing one desktop are not modeled. |
+| `HostVerdict.tla` | A bounded model of the host verdict and loop guard in `tools/ui/action-retry-safety.ts` on main: a batch ends at its first verdict that is not done, input waits for a confirmed look after an unconfirmed step, the same input is not repeated without a look, a policy refusal locks the mode, and a repaint is never delivery. | Typing progress, tampered dispositions, scope and delivery method locks, and the live driver that reports outcomes are not modeled. A Jest test, not TLC, compares the model with the code. |
 
 The save model uses two clients, two keys, two command payloads and one
 lease takeover. It separates the published decision from the durable log
@@ -128,6 +129,54 @@ TLA_TOOLS_JAR=/path/to/tla2tools.jar node --test packages/bim-formal/protocol/sc
 
 The explicit integration test fails if the JAR is unavailable. Setting the
 variable alone never starts a long model check during the portable tests.
+
+## Host verdict
+
+`models/HostVerdict.tla` models the code on main that sits between a look and
+the next input: `verdictFor`, `evaluateNextStep` and `planBatchDispatch` in
+`tools/ui/action-retry-safety.ts`. The screen session lane states what a
+driver must keep. This lane checks what the host code already does. The
+agent plans a batch of up to two actions. Each action is checked by the loop
+guard before it is sent. The driver reports any delivery and any outcome, and
+the batch ends at the first verdict that is not `done`.
+
+The delivery, outcome and verb sets, the retry rule and the verdict order are
+transcribed from that file. `tools/ui/__tests__/host-verdict-model.test.ts`
+parses them from the model and compares them with the code for every delivery
+and outcome. It also compares the modeled loop guard with `evaluateNextStep`
+on every history of up to two results over the model's actions, and the batch
+end with `planBatchDispatch`. It fails when the code and the model drift.
+
+| Rule | Invariant | Mutant that must break it |
+| --- | --- | --- |
+| A batch ends at its first verdict that is not done | `BatchEndsAtVerdict` | `continue-after-stop` |
+| Input waits for a confirmed look after an unconfirmed step | `LookBeforeInput` | `no-look-first` |
+| The same input on the same target waits for a look | `NoUnlookedRepeat` | `no-duplicate-check` |
+| A policy refusal locks the mode | `PolicyLockHolds` | `mode-switch` |
+| A repaint is not delivery | `RepaintIsNotDelivery` | `repaint-confirms` |
+
+The `continue-after-stop` mutant shows that ending the batch on `stop` is
+load-bearing: after a driver refusal that delivered nothing, the loop guard
+alone would let the next planned input through. `look_again` needs no such
+control, because the look-first rule refuses the next input anyway.
+
+Five witnesses show the rules are not vacuous: `WitnessDoneInput` (an input
+verified and done), `WitnessInputAfterLook` (input again after a confirmed
+look), `WitnessGuardRefusal` (the guard ends a batch before sending),
+`WitnessSkippedInput` (a verdict ends a batch with input still planned) and
+`WitnessInputAfterPolicyRefusal`. The last one records how main behaves: a
+policy refusal delivers nothing, so the guard lets a new batch follow in the
+same mode without a look, and the policy must refuse it again. Stopping the
+whole session is the screen session lane's rule, not this one's.
+
+`node --test packages/bim-formal/protocol/host-verdict.test.mjs` needs no Java.
+It checks that the model defines every rule, mutant and witness the lane runs,
+that claim 13 asks for those witnesses, and that the table above lists each
+rule with its mutant. Run the model check with the reviewed JAR:
+
+```sh
+TLA_TOOLS_JAR=/path/to/tla2tools.jar node --test packages/bim-formal/protocol/host-verdict.tlc.mjs
+```
 
 ## Connection to the implementation
 

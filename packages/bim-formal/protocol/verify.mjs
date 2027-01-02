@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import * as screen from "./screen-session.mjs";
+import * as verdict from "./host-verdict.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -13,6 +14,7 @@ const bounds = {
   SaveRetry: "Two clients, two keys, two command payloads, one failover, one durable log, up to three journal entries including mutants.",
   ApprovalApply: "One preview, two branches, two people, two output identities and two attempts, up to two revisions per branch.",
   [screen.moduleName]: screen.bounds,
+  [verdict.moduleName]: verdict.bounds,
 };
 const modelAssumptions = {
   SaveRetry: [
@@ -26,8 +28,9 @@ const modelAssumptions = {
     "This is the desired contract. The production deferred approval binding and transaction behavior are not proved to implement it.",
   ],
   [screen.moduleName]: screen.assumptions,
+  [verdict.moduleName]: verdict.assumptions,
 };
-const modelIds = { SaveRetry: "save-retry-model", ApprovalApply: "approval-apply-model", [screen.moduleName]: screen.assertionId };
+const modelIds = { SaveRetry: "save-retry-model", ApprovalApply: "approval-apply-model", [screen.moduleName]: screen.assertionId, [verdict.moduleName]: verdict.assertionId };
 const saveInvariants = ["UniqueKeys", "Fenced", "DurableBeforeSave", "SavedPayloadMatches"];
 const approvalInvariants = ["HumanApproved", "ExactIntent", "CurrentPreview", "AtMostOneLanding"];
 const saveMutants = [
@@ -106,7 +109,9 @@ function runTlc(out, jar, module, label, mutant, invariants, expected) {
   } else if (run.code !== 0 || !log.includes("Model checking completed. No error has been found.") || !log.includes("0 states left on queue.")) {
     throw new Error(label + ": TLC did not complete successfully; see " + dir);
   }
-  const states = log.match(/(\d+) distinct states found/u)?.[1];
+  // Read the final summary line. Progress lines group digits by locale
+  // ("96.427 distinct states found"), so an unanchored match reads a fragment.
+  const states = log.match(/^(\d+) states generated, (\d+) distinct states found/mu)?.[2];
   if (!states || Number(states) < 2) throw new Error(label + ": no meaningful exploration");
   return {
     version, states: Number(states), log,
@@ -175,7 +180,7 @@ const { values } = parseArgs({
   options: { tlc: { type: "string" }, out: { type: "string" }, only: { type: "string" } },
 });
 const selection = values.only ?? "all";
-if (!["save", "replay", "approval", "screen", "all"].includes(selection)) throw new Error("use --only save, replay, approval, screen, or all");
+if (!["save", "replay", "approval", "screen", "verdict", "all"].includes(selection)) throw new Error("use --only save, replay, approval, screen, verdict, or all");
 const jarPath = values.tlc ?? process.env.TLA_TOOLS_JAR;
 if (!jarPath) throw new Error("supply --tlc <tla2tools.jar> or set TLA_TOOLS_JAR; see the protocol README");
 const jar = resolve(jarPath);
@@ -185,12 +190,13 @@ if (revision.code !== 0 || !/^[a-f0-9]{40}$/u.test(sourceRevision)) throw new Er
 const out = values.out ? resolve(values.out) : mkdtempSync(join(tmpdir(), "mutiny-protocol-"));
 if (values.out) mkdirSync(out); // Deliberately refuse to mix old and new artifacts.
 const checks = [];
-for (const item of ["save", "replay", "approval", "screen"]) {
+for (const item of ["save", "replay", "approval", "screen", "verdict"]) {
   if (selection !== "all" && selection !== item) continue;
   if (item === "save") checks.push(checkModel(out, jar, 1, "SaveRetry", saveInvariants, saveMutants));
   if (item === "replay") checks.push(checkReplay(out, jar));
   if (item === "approval") checks.push(checkModel(out, jar, 3, "ApprovalApply", approvalInvariants, approvalMutants, ["WitnessLanding"]));
   if (item === "screen") checks.push(checkModel(out, jar, screen.claimItem, screen.moduleName, screen.invariants, screen.mutants, screen.witnesses));
+  if (item === "verdict") checks.push(checkModel(out, jar, verdict.claimItem, verdict.moduleName, verdict.invariants, verdict.mutants, verdict.witnesses));
 }
 writeFileSync(join(out, "evidence.json"), JSON.stringify({ format: "mutinybim-verification/v1", sourceRevision, checks }, null, 2) + "\n");
 for (const check of checks) console.log(check.id + " " + check.outcome + " — " + check.scope);

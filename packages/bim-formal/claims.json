@@ -340,7 +340,7 @@
             {
               "kind": "tap",
               "path": "report-tests.tap",
-              "test": "includes evidence hashes and reports all twelve items without inventing evidence"
+              "test": "includes evidence hashes and reports all thirteen items without inventing evidence"
             }
           ]
         }
@@ -421,6 +421,70 @@
               "models": [
                 "ScreenSession-model/ScreenSession.tla",
                 "ScreenSession-WitnessIdleExpiry/ScreenSession.tla"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 13,
+      "id": "host-verdict-protocol",
+      "name": "Computer-use host verdict and loop guard",
+      "method": "model-checked",
+      "owner": "Computer use",
+      "scope": "Bounded model of the host verdict and loop guard on main: a batch ends at its first verdict that is not done, input waits for a confirmed look after an unconfirmed step, no unlooked repeat, the policy lock on mode, and a repaint is not delivery. A Jest test compares the model with the code.",
+      "boundary": [
+        "tools/ui/action-retry-safety.ts",
+        "packages/bim-formal/protocol/models/HostVerdict.tla"
+      ],
+      "assertions": [
+        {
+          "id": "host-verdict-model",
+          "witnesses": [
+            {
+              "kind": "tlc",
+              "path": "HostVerdict-WitnessDoneInput/tlc.log",
+              "predicate": "WitnessDoneInput",
+              "models": [
+                "HostVerdict-model/HostVerdict.tla",
+                "HostVerdict-WitnessDoneInput/HostVerdict.tla"
+              ]
+            },
+            {
+              "kind": "tlc",
+              "path": "HostVerdict-WitnessInputAfterLook/tlc.log",
+              "predicate": "WitnessInputAfterLook",
+              "models": [
+                "HostVerdict-model/HostVerdict.tla",
+                "HostVerdict-WitnessInputAfterLook/HostVerdict.tla"
+              ]
+            },
+            {
+              "kind": "tlc",
+              "path": "HostVerdict-WitnessGuardRefusal/tlc.log",
+              "predicate": "WitnessGuardRefusal",
+              "models": [
+                "HostVerdict-model/HostVerdict.tla",
+                "HostVerdict-WitnessGuardRefusal/HostVerdict.tla"
+              ]
+            },
+            {
+              "kind": "tlc",
+              "path": "HostVerdict-WitnessSkippedInput/tlc.log",
+              "predicate": "WitnessSkippedInput",
+              "models": [
+                "HostVerdict-model/HostVerdict.tla",
+                "HostVerdict-WitnessSkippedInput/HostVerdict.tla"
+              ]
+            },
+            {
+              "kind": "tlc",
+              "path": "HostVerdict-WitnessInputAfterPolicyRefusal/tlc.log",
+              "predicate": "WitnessInputAfterPolicyRefusal",
+              "models": [
+                "HostVerdict-model/HostVerdict.tla",
+                "HostVerdict-WitnessInputAfterPolicyRefusal/HostVerdict.tla"
               ]
             }
           ]
