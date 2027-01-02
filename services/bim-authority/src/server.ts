@@ -404,7 +404,10 @@ const processChecksFor = (modelId: string) => (): boolean => !processChecksOff.h
 
 function runtimeFor(modelId: string): Promise<{ runtime: ModelRuntime; cold: boolean }> {
   const existing = models.get(modelId);
-  if (existing) return Promise.resolve({ runtime: existing, cold: false });
+  if (existing) {
+    if (!existing.keeper.holds()) return Promise.reject(new LeaseHeldError(modelId, null, null));
+    return Promise.resolve({ runtime: existing, cold: false });
+  }
   return openOnce(creating, modelId, config.leaseRenewMs, (opening) => createRuntime(modelId, opening), () => unbindModelPacks(modelId)).then((runtime) => ({ runtime, cold: true }));
 }
 
@@ -420,7 +423,7 @@ async function createRuntime(modelId: string, opening: Opening): Promise<ModelRu
   const store = new PostgresCommitStore(sql, {
     modelId,
     nativeSaveOrder: config.authMode === "native",
-    owner: config.owner,
+    owner: `${config.owner}/${opening.leaseId}`,
     ownerMachine: config.machineId,
     leaseTtlMs: config.leaseTtlMs,
     processLeaseChecks: processChecksFor(modelId),
@@ -773,7 +776,10 @@ async function createRuntime(modelId: string, opening: Opening): Promise<ModelRu
     schedules: scheduleEvaluator,
     // Storage features ride in welcome so clients and drills can see what this database holds; none changes the wire.
     protocol: authorityProtocol(storage),
-    onLeaseLost: (err: StaleLeaseError) => retire(modelId, "stale_lease_on_write", err),
+    onLeaseLost: (err: StaleLeaseError) => {
+      // A refusal for an old connection cannot retire a new runtime of the same model.
+      if (models.get(modelId)?.store === store) retire(modelId, "stale_lease_on_write", err);
+    },
     onReport: ({ actorId, report }) => {
       const actorKind = actorId.startsWith("agent:") ? "agent" : "human";
       sessionReports.set(report.clientSessionId, { report, actorKind, receivedAt: new Date().toISOString() });
@@ -960,10 +966,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         if (socket.readyState !== socket.OPEN) return;
         if (live) {
           // A paused or partitioned process finds out here before acting: no renewal for too long = not ours.
-          if (!live.runtime.keeper.fresh()) {
-            retire(live.conn.modelId, "renewal_deadline_passed");
-            return;
-          }
+          if (!live.runtime.keeper.holds()) return;
           await live.runtime.hub.handle(hubConn, raw);
           return;
         }

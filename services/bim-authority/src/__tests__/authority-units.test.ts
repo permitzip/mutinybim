@@ -296,6 +296,63 @@ describe("lease keeper", () => {
       expect(creating.size).toBe(1);
     });
 
+    it("a delayed release cannot cancel a retry from the same authority process", async () => {
+      // acquire_model_lease keeps the generation for an unexpired lease of the same owner.
+      const creating = new Map<string, Promise<string>>();
+      let held: string | null = null;
+      let release: () => void = () => undefined;
+      const attempt = (fail: boolean) => openOnce(creating, "m", 3_000, async (opening) => {
+        const owner = `machine/boot/${opening.leaseId}`;
+        if (held && held !== owner) throw new Error("still held");
+        held = owner;
+        if (fail) {
+          opening.store = { releaseLease: () => new Promise<boolean>((resolve) => {
+            release = () => {
+              const mine = held === owner;
+              if (mine) held = null;
+              resolve(mine);
+            };
+          }) };
+          throw new Error("bad row");
+        }
+        return owner;
+      }, () => undefined);
+      const first = expect(attempt(true)).rejects.toThrow("bad row");
+      await jest.advanceTimersByTimeAsync(3_000);
+      await first;
+      expect(creating.size).toBe(0);
+      // Fail closed while the old request is outstanding. It may end only the failed open.
+      await expect(attempt(false)).rejects.toThrow("still held");
+      release();
+      const next = await attempt(false);
+      expect(held).toBe(next);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it("a late renewal answer cannot put a released term back on the old store", async () => {
+      const expires = new Date(Date.now() + 10_000);
+      let finish: () => void = () => undefined;
+      const sql = (async (strings: TemplateStringsArray) => {
+        const query = strings.join("?");
+        if (query.includes("acquire_model_lease")) return [{ acquired: true, generation: "1", expires_at: expires }];
+        if (query.includes("renew_model_lease")) {
+          await new Promise<void>((resolve) => { finish = resolve; });
+          return [{ expires_at: expires }];
+        }
+        if (query.includes("release_model_lease")) return [{ released: true }];
+        if (query.includes("information_schema.columns")) return [];
+        throw new Error("unexpected query");
+      }) as unknown as Sql;
+      const store = new PostgresCommitStore(sql, { modelId: "m", owner: "machine/boot/a", ownerMachine: null, leaseTtlMs: 10_000 });
+      expect(await store.acquireLease()).toBe(1);
+      const pending = store.renewLease();
+      expect(await store.releaseLease()).toBe(true);
+      finish();
+      expect(await pending).toBe(false);
+      expect(store.leaseTerm()).toBeNull();
+      expect(await store.releaseLease()).toBe(false);
+    });
+
     it("an open that fails for another reason releases, then answers, and leaves no timer or renewal behind", async () => {
       const renew = jest.fn(async () => true);
       const release = jest.fn(async () => true);

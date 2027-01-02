@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PostgresCommitStore } from "./pg-store";
 
 export type LeaseLossReason = "renewal_refused" | "renewal_deadline_passed";
@@ -126,6 +127,8 @@ export class LeaseKeeper {
 
 /** What an open has taken so far. */
 export interface Opening {
+  /** Unique within a process too, so a delayed release cannot cancel a later open. */
+  readonly leaseId: string;
   store?: Pick<PostgresCommitStore, "releaseLease">;
   keeper?: Pick<LeaseKeeper, "stop">;
   /** Answers everyone waiting for the model now. */
@@ -135,13 +138,13 @@ export interface Opening {
 /**
  * Opens a model, one open at a time. If its lease is lost first, everyone waiting is told at once, and so is
  * anyone who asks before that open has really ended, so retries can't pile up loads. A failed open hands its
- * lease back, waiting at most `releaseWaitMs` for the answer. A release that lands after that can end a lease
- * this process has taken since (the same generation); its next renewal is then refused.
+ * lease back, waiting at most `releaseWaitMs` for the answer. Each opening has its own lease owner.
+ * Until release or expiry the database will refuse another attempt, even on this machine.
  */
 export function openOnce<T>(creating: Map<string, Promise<T>>, modelId: string, releaseWaitMs: number, open: (opening: Opening) => Promise<T>, undo: () => void): Promise<T> {
   const current = creating.get(modelId);
   if (current) return current;
-  const opening: Opening = { lost: () => undefined };
+  const opening: Opening = { leaseId: randomUUID(), lost: () => undefined };
   const lost = new Promise<never>((_resolve, reject) => (opening.lost = reject));
   const ended = open(opening)
     .catch(async (err: unknown) => {

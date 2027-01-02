@@ -208,7 +208,7 @@ export interface PgStoreOptions {
    * The detached event cannot change the cached or published changeset.
    */
   readonly beforeCommitWrite?: (tx: Tx, event: PgPendingCommit) => Promise<void>;
-  /** This process (config.owner): unique per start. */
+  /** The process owner plus this open’s unique lease id. */
   readonly owner: string;
   readonly ownerMachine: string | null;
   readonly leaseTtlMs: number;
@@ -395,7 +395,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     if (!term) return false;
     const [row] = await this.sql<{ expires_at: Date | null }[]>`
       select bim.renew_model_lease(${this.opts.modelId}, ${term.owner}, ${term.generation}, ${this.opts.leaseTtlMs}) as expires_at`;
-    if (!row?.expires_at) return false;
+    if (!row?.expires_at || this.term !== term) return false;
     this.term = { ...term, expiresAt: row.expires_at };
     return true;
   }
