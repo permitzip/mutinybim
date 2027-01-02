@@ -1227,12 +1227,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     try {
       await mailer.send(resetMail(config.origin, person.email, token));
     } catch (err) {
-      links.discard(tokenHash);
+      await links.discard(tokenHash);
       // A transport's error can echo the message, so only its code is logged.
       console.error("[mutinybim-web] reset email failed", { userId: person.id, code: errorCode(err) });
       return;
     }
-    links.delivered(tokenHash);
+    await links.delivered(tokenHash);
     console.log("[mutinybim-web] reset email sent", { userId: person.id });
   }
 

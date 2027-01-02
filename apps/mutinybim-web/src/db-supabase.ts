@@ -84,6 +84,20 @@ function failureCode(text: string): string {
   catch { return ""; }
 }
 
+const LONE_SURROGATE = /^\\ud[89a-f]/;
+/**
+ * JSON that Postgres can keep as text. Half an emoji, left where a name was
+ * cut, becomes the replacement character, as it does in SQLite. Postgres text
+ * can't hold a NUL character at all, so that is refused, not dropped.
+ */
+export function jsonForPostgres(value: unknown): string {
+  // JSON.stringify writes only a lone surrogate as an escape. Escaped backslashes are matched too, so "\\\\ud83d" stays text.
+  return JSON.stringify(value).replace(/\\(?:u[0-9a-f]{4}|[^u])/g, (escape) => {
+    if (escape === "\\u0000") throw new Error("[mutinybim-web] text with a NUL character can't be saved in Postgres. This request wasn't sent.");
+    return LONE_SURROGATE.test(escape) ? "\ufffd" : escape;
+  });
+}
+
 export type WebRest = ReturnType<typeof webRest>;
 
 async function selectData(request: WebRest["request"], table: string, params: Record<string, string>): Promise<unknown> {
@@ -115,7 +129,7 @@ export function webRest(options: SupabaseStoreOptions) {
       const response = await fetchImpl(`${baseUrl}${pathAndQuery}`, {
         method: init.method ?? "GET",
         headers,
-        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+        ...(init.body !== undefined ? { body: jsonForPostgres(init.body) } : {}),
         signal,
       });
       return { response, text: init.method === "HEAD" ? "" : await response.text() };
@@ -497,11 +511,17 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     },
 
     async createPasswordReset(tokenHash, userId, expiresAt) {
-      await request(`/rest/v1/password_resets?${new URLSearchParams({ or: `(user_id.eq.${userId},expires_at.lt.${now()})` })}`, { method: "DELETE" });
-      await request("/rest/v1/password_resets", {
-        method: "POST",
-        body: { token_hash: tokenHash, user_id: userId, created_at: now(), expires_at: expiresAt.toISOString() },
-      });
+      const args = { p_token_hash: tokenHash, p_user_id: userId, p_expires_at: expiresAt.toISOString() };
+      try { await rpc("web_create_password_reset", args); }
+      catch (error) {
+        // Only a serialization failure guarantees the transaction rolled back. Retry once with a fresh snapshot.
+        if (error instanceof RestError && error.code === "40001") {
+          await rpc("web_create_password_reset", args);
+          return;
+        }
+        if (error instanceof RestError && error.code === "PGRST202") throw new Error("[mutinybim-web] the database can't make password reset links yet. Apply db/migrations/20270101100000_password_reset_create.sql first.", { cause: error });
+        throw error;
+      }
     },
     async userByPasswordReset(tokenHash) {
       const row = await selectOne("password_resets", { select: "user_id", token_hash: eq(tokenHash), expires_at: `gt.${now()}` });
