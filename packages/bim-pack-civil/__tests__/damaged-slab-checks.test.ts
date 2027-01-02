@@ -3028,6 +3028,24 @@ it("checks a subdivision while it is edited without going over the whole model f
   expect(performance.now() - start).toBeLessThan(5_000);
 }), 90_000);
 
+it("takes no long time over a hall of panels beside six towers with round floors", () => {
+  const plan = build(slab("s", [0, 0], [10_000, 10_000]), room("rm", [500, 500], [9_500, 9_500])), { s, rm, L1, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest, L1 };
+  for (let i = 0; i < 2_500; i++) {
+    const x = (i % 50) * 2_000, y = Math.floor(i / 50) * 2_000, whole = box([x, y], [x + 2_000, y + 2_000]), outline = i === 0 ? [...whole.slice(0, 3), null] : whole;
+    els[`s${i}`] = { ...s, id: `s${i}`, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } };
+  }
+  for (let i = 0; i < 240; i++) {
+    const tower = Math.floor(i / 40), level = `F${i % 40}`, partition = { level }, x = 162_500 + 100_000 * (tower % 3), y = 52_500 + 100_000 * Math.floor(tower / 3);
+    const outline = Array.from({ length: 4_096 }, (_, j) => at(x + 37_550 * Math.cos((j * 2 * Math.PI) / 4_096), y + 37_550 * Math.sin((j * 2 * Math.PI) / 4_096)));
+    els[level] = { ...L1, id: level, name: level, elevationMm: 8_000 + 3_500 * (i % 40) };
+    els[`tower${i}`] = { ...s, id: `tower${i}`, partition, outline, placement: { kind: "area", levelId: level, outline, offsetMm: 0, vertical: "top" } };
+    els[`room${i}`] = { ...rm, id: `room${i}`, partition, outline: box([x - 5_000, y - 5_000], [x + 5_000, y + 5_000]) };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, limits));
+  expect(performance.now() - start).toBeLessThan(8_000);
+  expect(found.totalGfaSqFt).toBe(11_550_886);
+}, 90_000);
+
 it("sees every write to a model that is being edited, however often the totals were asked for", () => withPackSet(SET, () => {
   const plan = build(slab("s", [0, 0], [10_000, 10_000]), slab("t", [20_000, 0], [30_000, 10_000])), elements = draftElements(plan.elements), model = { ...plan, elements }, { s, t } = plan.elements;
   if (s?.kind !== "slab" || t?.kind !== "slab") throw new Error("no slab");

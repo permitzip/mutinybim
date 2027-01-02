@@ -1532,16 +1532,24 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   }
   let copy: Elements | undefined;
   const own = (): Elements => (copy ??= setApart(elements));
-  /** How many corners the kernel goes through at a point: all that is stored for each slab, roof or deck there, so its openings too. */
+  /**
+   * How many corners the kernel goes through at a point: all that is stored for each slab, roof or deck there, so its openings too. It keeps
+   * them by 5 m squares, and also goes round each outline that shares the point's square, and round every one that takes more than 256 squares.
+   */
   const cornersAt = oncePer((from: Elements): ((p: Vec2) => number) => {
     const kinds = new Set<string>(surfaceFaceKinds()), all = Object.values(from).flatMap((el) => {
       const row = el && kinds.has(el.kind) ? surfaceFaceRow(el.kind) : undefined, outline = el && row && row.role !== "ceiling" ? readOr(() => row.footprint(el, from), null) : null;
       if (!el || !outline) return [];
       const corners = entriesOf(el);
       tally(10 * corners);
-      return [{ box: boxOf(outline), corners }];
+      const box = boxOf(outline), squareOf = (mm: number): number => Math.floor(mm / 5_000), squares = { west: squareOf(box.west), east: squareOf(box.east), south: squareOf(box.south), north: squareOf(box.north) };
+      return [{ box, squares, isWide: !((squares.east - squares.west + 1) * (squares.north - squares.south + 1) <= 256), around: outline.length, corners }];
     });
-    return (p) => all.reduce((sum, { box, corners }) => (p.x < box.west || p.x > box.east || p.y < box.south || p.y > box.north ? sum : sum + 50 + corners), all.length);
+    const isIn = (x: number, y: number, box: Box): boolean => x >= box.west && x <= box.east && y >= box.south && y <= box.north;
+    return (p) => {
+      const x = Math.floor(p.x / 5_000), y = Math.floor(p.y / 5_000);
+      return all.reduce((sum, { box, squares, isWide, around, corners }) => sum + (isIn(p.x, p.y, box) ? 50 + corners : isWide || isIn(x, y, squares) ? around : 0), all.length);
+    };
   });
   /** The lowest structure over the middle of `s`. However few are accepted, the kernel works out all of them there. */
   const structureOver = (s: Floor, accept: (el: BimElement) => boolean): BimElement | undefined => {
@@ -1581,17 +1589,18 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       const [from] = soundWalls(), edges = soundEdges(), all = edges.flatMap(([, el]) => boundingElementRow(el.kind)?.segments(el, from, levelId) ?? []);
       tally(20 * edges.length + 200 * all.length);
       const squares = all.map(({ start, end }) => Math.min(256, (Math.abs(end.x - start.x) / 5_000 + 2) * (Math.abs(end.y - start.y) / 5_000 + 2)) || 256);
-      return { lines: all.length, steps: squares.reduce((sum, count) => sum + 200 + 50 * count, 0), box: boxOf(all.flatMap(({ start, end }) => [start, end]).filter(hasCoordinates)) };
+      // A line through more squares than that is in every look, wherever it is.
+      return { lines: all.length, wide: 1_000 * squares.filter((count) => count === 256).length, steps: squares.reduce((sum, count) => sum + 200 + 50 * count, 0), box: boxOf(all.flatMap(({ start, end }) => [start, end]).filter(hasCoordinates)) };
     });
     /** True when a wall that can be read shows a use of `s`. */
     const isSurelyWalled = (s: Floor): boolean => {
       const [from, among] = soundWalls();
       tally(5 * among.length);
       return isWalled(s, from, among, (levelId, loop) => {
-        const { lines, steps, box } = onLevel(levelId);
+        const { lines, wide, steps, box } = onLevel(levelId);
         // It looks further and further out until it finds a way round. That also takes the walls that count, and then each pair of sides.
         const share = loop ? Math.min(1, (4 * squaresIn(boxOf(loop))) / squaresIn(box)) : 1, standing = Math.min(lines, among.filter((w) => w.levelId === levelId && near(w.baseMm, s.topMm)).length);
-        tally(share * (steps + 9_000 * standing) + 5 * (loop?.length ?? 0) ** 2);
+        tally(wide + share * (steps + 9_000 * standing) + 5 * (loop?.length ?? 0) ** 2);
       });
     };
     for (const [s, first] of firstOn) {
