@@ -196,6 +196,18 @@ describe("pr-governance config and rules", () => {
       });
     }
 
+    it("grants founding contributors queue priority without granting review authority", () => {
+      const founders = [
+        "capycad", "geringer", "hydromac", "jacilynh", "johnpetersen-create",
+        "landtakeoffs", "phtephanx", "pvojacek-n78", "sgoyerindandre",
+      ];
+      for (const login of founders) {
+        expect(gov.resolveLimitTier(login, config).tier).toBe("extended");
+        expect(gov.hasPriorityReview(login, config)).toBe(true);
+        expect(gov.isEligibleReviewer(login, config)).toBe(false);
+      }
+    });
+
     it.each(config.limits.extended.logins)("respects the queue limits and role of %s", (author) => {
       if (config.maintainers.includes(author)) {
         expect(queue(author, 13, 13, false)).toMatchObject({ exempt: true, overLimit: false });
@@ -376,7 +388,7 @@ describe("pr-governance config and rules", () => {
 
       // 3 existing ready + 1 new ready = 4 ready (> 3)
       const readyOverflow = gov.evaluateWipLimits({
-        author: "phtephanx",
+        author: "contributor",
         isDraft: false,
         currentPrNumber: 620,
         openPrsByAuthor: [
