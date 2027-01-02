@@ -428,6 +428,7 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["M-732","RTU-1 / STEP 1 OF 3 / Set the unit on its curb"],
     ["M-733","RTU-1 / STEP 2 OF 3 / Connect supply and return"],
     ["M-734","RTU-1 / STEP 3 OF 3 / Mount the disconnect"],
+    ["M-740","TAKE A PUMP SKID APART"],
     ["M-794","TRACER AND AIR SPEED (SYNTHETIC)"],
     ["P-001","PLUMBING GENERAL NOTES, SYMBOLS & LEGEND"],
     ["P-101","DOMESTIC WATER PLANS, RISER & SCHEDULES"],

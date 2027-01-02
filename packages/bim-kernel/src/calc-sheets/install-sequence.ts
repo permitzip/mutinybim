@@ -644,7 +644,7 @@ export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "s
   const findings = seq.unknown.length + seq.unassigned.length + seq.repeated.length + seq.missing.length + seq.unreadable.length + seq.checkpointProblems.length;
   const n = normalized(input);
   const basis = pageStep === undefined
-    ? `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is the person's, read from the block`
+    ? `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is read from the block`
     : "Hatched parts go in now. Grey parts are already in place";
   return {
     template: INSTALL_SEQUENCE_SHEET_ID,

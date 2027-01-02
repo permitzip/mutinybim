@@ -63,6 +63,7 @@ import { EXCLUDE_AVATARS } from "./showcase-avatars";
 import { EXCLUDE_DRIVABLE_PARTS } from "./showcase-drivable-parts";
 import { BIG_MOVERS_GROUP } from "./showcase-big-movers";
 import { MOVES_GROUP } from "./showcase-moves";
+import { TAKE_APART_GROUP } from "./showcase-take-apart";
 import { VEHICLE_STEER_SHOWCASE } from "./showcase-vehicle-steer";
 import { CARRY_GROUP } from "./showcase-carry";
 import { SERVICE_GROUP } from "./showcase-service";
@@ -237,6 +238,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   DOOR_HARDWARE_GROUP,
   BIG_MOVERS_GROUP,
   MOVES_GROUP,
+  TAKE_APART_GROUP,
   VEHICLE_STEER_SHOWCASE.groupId,
   YARD_GROUP,
   WHEEL_LOADS_GROUP,

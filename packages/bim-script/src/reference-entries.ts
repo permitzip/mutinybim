@@ -6028,6 +6028,22 @@ export default defineScript({
     topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "4d", "move check", "clash", "breach", "witness"],
   },
   {
+    name: "checks.takeApart",
+    searchPhrases: ["take an assembly apart", "disassembly order", "what order do the pieces come out", "what has to come off first", "can the pump come out of its case", "which part is stuck", "what rests on what", "part floating above its support"],
+    summary: "Find an order that takes 1 to 40 placed parts apart along straight lines. Each piece is tried up and both ways along x and y. It comes off only when nothing left rests on it and one way is proven clear. `off` lists the pieces by round, and within a round any order works. `stuck` names what stops each piece that stays. A support is one recorded in the model or one the piece is proven to touch. A piece that hovers reads `unsupported`, with the gap. The order is then read backwards and asked again in `putBack`. The rounds don't depend on how the pieces are listed. One object nearby that can't be read makes the answer `not-proven`. Parts that aren't listed stay where they are and in the way, and a piece that one of them is mounted on stays too, and names it. Only mounts and contact count as carrying, not wires or pipes connected to it. Out means `past` beyond the box round the listed pieces, 100 mm when left out. Nothing further off stops a piece, so list the case it sits in, or raise `past`. `beyond` names what comes next on the same line, and how far off. `order-found` holds for that distance only. It tries no bends, turns or two pieces at once, and checks no strength, balance, lifting or room for people. It's an order the geometry allows, for a person to review, and it changes nothing. Requires reads: { all: true }.",
+    signature: "takeApart(ctx: ScriptContext, spec: TakeApartSpec): Promise<TakeApartAnswer>",
+    example: kitExampleSource("take-apart-skid"),
+    topics: ["disassembly", "take apart", "remove", "sequence", "install order", "stuck", "supports", "pump skid", "maintenance", "checks.takeApart", "M-740"],
+  },
+  {
+    name: "checks.fitOrder",
+    searchPhrases: ["check an install order", "can the pieces go in in this order", "assembly order check", "cover fitted before the pump", "put it back together"],
+    summary: "Ask whether placed parts could have gone in in the order you give, each straight down or along x or y, with the later ones not there yet. Stops at the first piece that can't, and says why: its support isn't in yet, a part that isn't listed is mounted on it, or there's no straight way in and what blocks it. `fits` also needs every piece to be held by something once in. Name every piece of the assembly: a part that isn't named counts as there from the start. Each comes in from `past` beyond the box round them all, 100 mm when left out, and nothing further off is checked. Useful on the order from documents.proposeInstallSequence, which reads connections and not shapes. Changes nothing. Requires reads: { all: true }.",
+    signature: "fitOrder(ctx: ScriptContext, spec: FitOrderSpec): Promise<FitOrderAnswer>",
+    example: kitExampleSource("take-apart-skid"),
+    topics: ["install order", "assembly", "sequence", "put together", "supports", "checks.fitOrder"],
+  },
+  {
     name: "checks.placedPartFit",
     summary: "Ask whether a part that is already placed would fit somewhere else on its level. Give the place in plan, the rotation and the height it already has. It keeps its id, type and values, and nothing in the model changes. Touching counts as contact, so leave a gap at walls, and name the floor in `restsOn`: that excuses contact underfoot, and doesn't say the floor holds it. `clear` is about that one place, not the way there: check the way with checks.move. A change of height, an attached or connected part, and links it can't see all come back `not-proven`. Requires reads: { all: true }.",
     signature: "placedPartFit(ctx: ScriptContext, spec: PlacedPartFitSpec): Promise<PartPlacementAnswer>",

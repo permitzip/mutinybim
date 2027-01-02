@@ -571,7 +571,7 @@ export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
 export const ROUNDING_OF_MOVES = "closer-than-rounding-in-earlier-moves";
 
 /** However shallow the slope a part comes down, it may touch its support only over this last bit of the way. */
-const SEAT_MM = 1e-3;
+export const SEAT_MM = 1e-3;
 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined, order?: OrderScene): MoveAnswer {
   const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn, order);

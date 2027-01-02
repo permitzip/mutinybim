@@ -62,7 +62,7 @@ export function goesDeeper({ poseAt, goesMm, bowMm }: Way, still: Convex, limitM
 }
 
 /** Pressed in less than this, two faces only touch. Tires and boxes stand on floors and slide along walls. */
-const TOUCH_MM = 0.01;
+export const TOUCH_MM = 0.01;
 /** In something by more than this already: it was put there, so it may drive out. */
 export const INSIDE_MM = 1;
 /** How far short of the contact it stops. */

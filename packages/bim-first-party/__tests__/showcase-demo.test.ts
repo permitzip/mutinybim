@@ -2212,6 +2212,7 @@ describe("createShowcaseDemoModel", () => {
       "M-732",
       "M-733",
       "M-734",
+      "M-740",
       "M-794",
       "P-001",
       "P-101",
@@ -2709,6 +2710,10 @@ describe("createShowcaseDemoModel", () => {
         // Three bays, each drawn before its move and where it stops. bim-script's showcase-moves test checks the distances.
         const svg = sceneToSvg(scene);
         for (const mark of ["FORKLIFT-A", "RAIL-A", "DOOR-A", "COLUMN-A", "TRUCK-A", "PALLET-A1", "6,000 mm", "50.194", "1,930.482"]) expect(joined(svg)).toContain(drawingCaps(mark));
+      } else if (sh.number === "M-740") {
+        // The skid in seven steps, and where its wiring disagrees. bim-script's showcase-take-apart test asks for the order.
+        const svg = sceneToSvg(scene);
+        for (const said of ["AN ORDER FOR REVIEW", "Set the frame", "Controller and strainer", "WHERE THE WIRING DISAGREES"]) expect(joined(svg)).toContain(drawingCaps(said));
       } else if (sh.number === "G-452") {
         // The yard, from above and in plan, with the two stops bim-script's showcase-yard test asks Moves for. Its race is in the view people walk in.
         const svg = sceneToSvg(scene);
