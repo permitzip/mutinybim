@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, Box, Maximize2, Minimize2, PencilRuler, FlipVertical2, RotateCw, RotateCcw, X } from 'lucide-react'
 import {
-  localBounds, partMaterial, partGroupName, partTypeIssues, partTypeImportReport, resolveConnectors, resolveGeometry,
+  localBounds, partMaterial, partGroupName, partTypeIssues, partTypeImportReport, workedOutConnectors, resolveGeometry,
   serviceLabel, type ResolvedConnector,
 } from '@permitzip/bim-kernel'
 import { newId } from '../views-sheets/types'
@@ -81,7 +81,7 @@ export function ProductInspector({ entry, usePlan, canEdit, onPlace, onClose, st
       const { min, max } = localBounds(geometry)
       const extent = axes.map(i => Math.round(max[i] - min[i])).join(' × ') + ' mm'
       const materials = [...new Set(geometry.map(g => g.material ?? String(v.material_id ?? '')))].filter(Boolean)
-      const ports = resolveConnectors(definition)
+      const ports = workedOutConnectors(definition)
       const warning = definition !== initial ? partTypeIssues(definition)[0]?.message ?? partTypeImportReport(definition).problems[0]?.message : null
       return { extent, materials, ports, warning }
     } catch { return null }

@@ -16,7 +16,7 @@
  *   (`--approve auto`). Script edits that export files still ask.
  */
 
-import { parseBranchModelId, type ReviewPicture } from "@permitzip/bim-kernel";
+import { allowsBranchCreation, type ModelState, parseBranchModelId, type ReviewPicture } from "@permitzip/bim-kernel";
 import { CONSEQUENCES_HEADING, consequenceLines, type ApplyConsequences } from "@permitzip/bim-script";
 
 /** Bounded linework for an exact, checked edit. Coordinates are normalized for the review canvas. */
@@ -82,6 +82,9 @@ export interface ApprovalProposal {
    * may still ask.
    */
   readonly branchRule?: BranchRuleGrant;
+  readonly createsBranch?: string;
+  readonly explicitConfirmation?: boolean;
+  readonly branchCreationRule?: ReturnType<typeof branchCreationGrant>;
   /**
    * Set when Main's independent branch review rule lets this `propose_merge`
    * submit or update a review without a separate confirmation (#4417). Never
@@ -148,8 +151,27 @@ export interface BranchReviewRuleGrant {
   readonly targetBranchId: string | null;
 }
 
+/** Issued only for current Main by a host after checking the requested operation. */
+export function branchCreationGrant(projectId: string, main: Pick<ModelState, "modelId" | "settings" | "revision">, name: string) {
+  if (parseBranchModelId(main.modelId) || !allowsBranchCreation(main.settings, name)) return undefined;
+  return { projectId, modelId: main.modelId, revision: main.revision, name };
+}
+
+export const BRANCH_CREATION_NOTE = "Main allows automatic branch creation for this name. Apply rechecks permissions and Main. No merge is authorized.";
+
 /** Both hosted and local gates require a grant for this exact branch and project. */
 export function branchRuleApplies(proposal: ApprovalProposal): boolean {
+  const creation = proposal.branchCreationRule;
+  if (creation || proposal.createsBranch !== undefined) {
+    return !!creation && !!creation.name && !proposal.explicitConfirmation && proposal.tool === "bim_apply_output" &&
+      creation.name === proposal.createsBranch && creation.projectId === proposal.projectId &&
+      creation.modelId === proposal.modelId && !parseBranchModelId(creation.modelId) &&
+      creation.revision === proposal.outputEvidence?.baseRevision &&
+      !proposal.branchRule && !proposal.branchReviewRule && !proposal.pullComment &&
+      !proposal.approvesBranchMerge && !proposal.submitsBranchReview && !proposal.changesBranchApprovals &&
+      !proposal.changesBranchReviewRules && !proposal.confirmsQuestionDecision &&
+      !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+  }
   const grant = proposal.branchRule;
   const on = proposal.modelId ? parseBranchModelId(proposal.modelId) : null;
   if (!on || !grant || grant.projectId !== proposal.projectId ||
@@ -342,6 +364,7 @@ export const autoApproval: ApprovalGate = {
 
 /** What one apply does that decides its gate. */
 export interface GateCall {
+  readonly explicitConfirmation?: boolean;
   readonly exportsFiles: boolean;
   /** The result changes the model's branch approval rule (#1402). */
   readonly changesBranchApprovals?: boolean;
@@ -362,7 +385,7 @@ export interface GateCall {
  * the two can't disagree.
  */
 export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
-  return (call.exportsFiles || call.changesBranchApprovals || call.changesBranchReviewRules || call.approvesBranchMerge || call.confirmsQuestionDecision) && gate.mode === "auto" ? elicitationApproval() : gate;
+  return (call.explicitConfirmation || call.exportsFiles || call.changesBranchApprovals || call.changesBranchReviewRules || call.approvesBranchMerge || call.confirmsQuestionDecision) && gate.mode === "auto" ? elicitationApproval() : gate;
 }
 
 /**

@@ -14,7 +14,7 @@ import {
   partMesh,
   partTypeIssues,
   partViewLinework,
-  resolveConnectors,
+  workedOutConnectors,
   resolveDim,
   resolvePartModel,
   type Dim,
@@ -290,7 +290,7 @@ export default function PartEditorWindow({ backLabel, initial, freshCopy, readPi
   const resolved: ResolvedPartModel | null = useMemo(() => (full ? resolvePartModel(full, (d) => resolveDim(sized, pose, d)) : null), [full, sized, pose])
   const allIssues = useMemo(() => partTypeIssues(draftDefinition(draft)), [draft])
   const ports = useMemo(() => {
-    try { return resolveConnectors(sized,pose) }
+    try { return workedOutConnectors(sized,pose) }
     catch { return [] } // A draft can have an incomplete formula. Validation below explains why.
   }, [sized,pose])
   const shownPlanes = useMemo(() => planes3d({ groupName: '', definition: draftDef, typeName }), [draftDef, typeName])

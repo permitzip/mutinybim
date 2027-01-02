@@ -14,6 +14,7 @@ import { resolveSegmentFlowDirection } from "../routing/flow-direction";
 import { pipeBranchStyle, type PipeBranchStyle } from "../routing/pipe/families";
 import { drawnWidth, hostedHalfLength } from "../routing/pipe/geometry";
 import { sizeLabel, sizeWidth } from "../routing/rules";
+import { partLabelOf } from "../routing/validate";
 import type { ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
 import type { RunLabelMove } from "../documents";
 import type { Pen } from "./sheet";
@@ -282,6 +283,8 @@ export interface RunDrawOptions {
   readonly clipBounds?: { readonly min: Vec2; readonly max: Vec2 };
   /** Omitted symbols must not clip the centreline of a visible neighbouring run. */
   readonly fittingHidden?: (f: RunFitting) => boolean;
+  /** Only a fitting drawn in this plan can take over a vertical run's symbol. */
+  readonly riserFittingVisible?: (f: RunFitting) => boolean;
   /** Optional resolver for a connected fitting's own single-line decision (handles mismatched category overrides). */
   readonly fittingIsSingleLine?: (f: RunFitting) => boolean;
   /** Optional 2D plan-only perpendicular display offset (model mm) for separating vertically stacked single-line runs without moving 3D geometry. */
@@ -1182,7 +1185,10 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     // A drop, rise, or through-riser seen from above.
     const ownedByFitting = [seg.links.start, seg.links.end].some((l) => {
       const f = l ? model.elements[l.elementId] : undefined;
-      return f?.kind === "run_fitting" && f.ports.some((pt) => !flatDir(pt.direction));
+      if (f?.kind !== "run_fitting" || !f.ports.some((pt) => !flatDir(pt.direction))) return false;
+      if (opts?.riserFittingVisible ? !opts.riserFittingVisible(f) : opts?.fittingHidden?.(f)) return false;
+      // A schematic cap draws only in profile. End-on it leaves the symbol to the run.
+      return f.fittingType !== "cap" || !(opts?.fittingIsSingleLine?.(f) ?? singleLine);
     });
     const dz = Math.abs(seg.end.z - seg.start.z);
     const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * symScaleMm) : Math.max(w, 50) / 2;
@@ -2205,6 +2211,14 @@ export function drawPartSymbol(
         rejectedByCrop: attempt.rejectedByCrop,
       });
     }
+  }
+  if (resolved.formulaFails) {
+    const { minX, maxX, minY } = extent.onPage;
+    const middle = Number.isFinite(minX) ? { x: (minX + maxX) / 2, y: minY } : page.to(part.position);
+    const at = { x: middle.x, y: middle.y - 1.5 * MARK_SIZE_MM * viewScale };
+    const note = `${partLabelOf(model.elements, part)}: FIX FORMULA`;
+    text(page.from(at), note, MARK_SIZE_MM, "middle", { mask: true });
+    addLabelBox(opts.takenBoxes, asWords(worldTextBox(at, note, MARK_SIZE_MM, viewScale, "middle", 0)));
   }
   if (!opts.skipClearances) drawPartClearances(model, part, line, text, viewScale, opts.takenBoxes);
 }

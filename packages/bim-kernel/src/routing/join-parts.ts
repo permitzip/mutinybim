@@ -11,7 +11,9 @@ import { isMemberPort } from "../services/registry";
 import { memberPortRefusal } from "../services/write-gate";
 import { draftElements } from "../store";
 import { asElementId, type BimElement, type ModelState, type PartInstance } from "../types";
-import { dot3, len3, sub3, withLink } from "./geometry";
+import { connectorFormulaFailures } from "../part-connector-failures";
+import { livePartType } from "../parts";
+import { dot3, len3, partConnector, sub3, withLink } from "./geometry";
 import { heightFrameOf, portInfoIn } from "./levels-across";
 import type { PortRef } from "./types";
 import { partLabelOf } from "./validate";
@@ -57,7 +59,14 @@ function requirePart(el: PartInstance, port: string, elements: Readonly<Record<s
   const name = partLabelOf(elements, el);
   if (el.planned !== undefined) refuse("unsupported_geometry", `${name} isn't placed yet, so nothing can be joined to it; place it first (Not placed yet › Place)`, [el.id]);
   const end = integrityPortsOf(elements, el).find((p) => p.ref.port === port);
-  if (!end) refuse("element_not_found", `${name} has no connector ${port}`, [el.id]);
+  if (!end) {
+    // The type may have it, with a formula that gives no place or size: reading those refuses in that formula's words.
+    const type = livePartType(elements, el);
+    const c = type && partConnector(el, type, port)?.connector;
+    const [failed] = c ? connectorFormulaFailures(c) : [];
+    if (failed) throw failed;
+    refuse("element_not_found", `${name} has no connector ${port}`, [el.id]);
+  }
   if (el.links?.[port]) refuse("already_exists", `${end.words} is already joined; disconnect it first`, [el.id]);
   const problem = memberPortRefusal(end);
   if (problem) refuse("invalid_value", problem, [el.id]);

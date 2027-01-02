@@ -10,6 +10,7 @@ import { forkUpdates, type ForkUpdate } from "./fork-permissions";
 import { mainDrawing } from "./model-file-store";
 import { renderCover } from "./showcase-render";
 import { drawing, Showcases } from "./showcases";
+import { publishingCompany } from "./showcase-authority";
 import { ReleaseRefusal, showcaseActions } from "./showcase-actions";
 import { showcaseRequestSchema } from "@permitzip/bim-script";
 import { Bookings, BookingError } from "./bookings";
@@ -29,7 +30,6 @@ import { gzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -63,7 +63,7 @@ import {
   type PortableExportTargets,
   type PortableRevisionReadOutcome,
 } from "./portable-package";
-import { CHILD_SHARES, childMemory, createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
+import { createDefaultThermalAnalysisRunner, resolveThermalWorkerEnv, TOOL_FAMILIES, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   AnalyticalDesignDaySolver,
@@ -73,7 +73,6 @@ import {
   preflightEpJson,
 } from "@permitzip/bim-pack-thermal";
 import { previewPart } from "@permitzip/bim-script-runner";
-import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { presenceSender, principalForAgentKey, readClientMessage, type ClientMessage, type ConnectionPrincipal, type HubConnection } from "@permitzip/bim-sync";
 import { configuredRoomStudy, roomStudyRequest } from "../../../packages/bim-editor/demo/room-study";
 import { releasedRoomField } from "../../../packages/bim-editor/demo/room-field-store";
@@ -93,7 +92,8 @@ import { accessPanel, companyAction, companyInventory, ownerSettingsAction, crea
 import { modelAccessActions, ModelAccessRefusal, type ForkAction } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { accountModelLimit, localScriptHost, meetingRelayAnswer, reservationLimit, type OAuthProviderConfig, type WebConfig } from "./config";
-import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptMachineIssue, scriptMachineScripts, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
+import { computeProviders, type ComputeProviders } from "./compute-providers";
+import type { HostedScripts } from "./script-sandbox";
 import { isColorScheme, isMainReviewMarker, openDb, type Db, type ModelAccess, type ModelRow, type UserRow } from "./db";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { NotePublication } from "./note-publication";
@@ -232,8 +232,10 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly applyAnswerMs?: number;
   /** On a restart, how long tool calls about to end may still answer for themselves (tests shorten it). */
   readonly restartGraceMs?: number;
-  /** Where assistants' scripts run (tests pass a runner on this computer); default from the config. */
+  /** Where assistants' scripts run; default from the config (`compute-providers.ts`). The app never closes one it was given. */
   readonly scripts?: HostedScripts;
+  /** Who makes presentation renders; default from the config. */
+  readonly renderer?: PresentationRenderer;
   /** The key linked-host passes are kept under (tests); default MUTINYBIM_WEB_LINK_KEY. null: linked hosts off. */
   readonly calendar?: import("./booking-google").CalendarProvider | null;
   readonly linkKeys?: LinkKeys | null;
@@ -243,73 +245,12 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly ifcProposalReader?: WebLinkedReader;
 }
 
-/**
- * Who makes presentation renders: the render machine when one is configured,
- * else (undefined) a render job on this machine, as before. A render machine
- * that can't be reached refuses the render in words unless the operator chose
- * MUTINYBIM_WEB_RENDER_FALLBACK=local: rendering here instead would load the
- * shared machine the render machine exists to spare, and hide the outage.
- */
-export function renderMachineFor(
-  config: Pick<WebConfig, "render">,
-  log: (line: string) => void = (line) => console.warn(`[mutinybim-web] ${line}`),
-  /** Tests shorten how long a stopped render machine is waited for. */
-  client: Pick<RenderServiceClientOptions, "wakeMs"> = {},
-): PresentationRenderer | undefined {
-  const chosen = config.render;
-  if (!chosen) return undefined;
-  if ("issue" in chosen) {
-    log(chosen.issue);
-    return async () => {
-      throw new RenderJobError(chosen.issue);
-    };
-  }
-  return renderServiceRenderer({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, ...(chosen.build ? { build: chosen.build } : {}), log });
-}
-
-/**
- * Sealed scripts on the script machine when one is configured, else
- * (undefined) in this machine's box, as before. A script machine that can't
- * be reached refuses the script in words unless the operator chose
- * MUTINYBIM_WEB_SCRIPT_FALLBACK=local: running here instead would load the
- * shared machine the script machine exists to spare, and hide the outage.
- */
-export function scriptMachineFor(
-  config: Pick<WebConfig, "scriptMachine" | "scripts">,
-  /** This machine's own box: used only for MUTINYBIM_WEB_SCRIPT_FALLBACK=local. */
-  local: () => Pick<ScriptSandbox, "runHere">,
-  log: (line: string) => void = (line) => console.warn(`[mutinybim-web] ${line}`),
-  /** Tests shorten how long a stopped script machine is waited for. */
-  client: Pick<ScriptMachineClientOptions, "wakeMs"> = {},
-): HostedScripts | undefined {
-  const chosen = config.scriptMachine;
-  if (!chosen || (config.scripts?.mode ?? "sealed") !== "sealed") return undefined;
-  if ("issue" in chosen) {
-    log(chosen.issue);
-    return scriptMachineIssue(chosen.issue);
-  }
-  const box = chosen.fallback === "local" ? local() : null;
-  const machine = scriptMachineRunner({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, ...(box ? { local: { run: (request) => box.runHere(request) } } : {}), ...(chosen.build ? { build: chosen.build } : {}), log });
-  return scriptMachineScripts(machine, { ...(config.scripts?.maxRunning ? { maxRunning: config.scripts.maxRunning } : {}) });
-}
-
-/** The scripts setting as a runner: the sealed box (default; on the script machine when one is set), off, or this computer's own runner (loopback servers only). */
-function scriptsFor(config: WebConfig): { readonly scripts: HostedScripts; readonly dispose?: () => void } {
-  const chosen = config.scripts ?? { mode: "sealed" };
-  if (chosen.mode === "off") return { scripts: scriptsOff("Scripts are off on this server. Turn on a tool family with bim_enable_pack and use its tools, or run the script with the open-source kit on your own computer and send its output to bim_apply_output.") };
-  if (chosen.mode === "local") {
-    console.warn("[mutinybim-web] scripts run in plain local processes (MUTINYBIM_WEB_SCRIPTS=local): for one person's own computer only");
-    const runner = new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") });
-    return { scripts: localScripts(runner), dispose: () => runner.dispose() };
-  }
-  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), holdMemory: () => childMemory.take(CHILD_SHARES.script), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
-  return { scripts: scriptMachineFor(config, box) ?? sealedScripts(box()) };
-}
-
 export interface App<Models extends WebModels = ModelStore> {
   readonly server: Server;
   readonly db: Db;
   readonly models: Models;
+  /** Where scripts and renders run, for the start-up log. Absent from an app a host adapter wrapped without it. */
+  readonly compute?: ComputeProviders["where"];
   listen(): Promise<void>;
   /** Waits for work the app finished after replying, such as sending email. */
   settled(): Promise<void>;
@@ -1358,7 +1299,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}, access?: ModelAccess): Promise<string> {
     const panel = model.is_template ? undefined : await accessPanel(db, user, model.id);
     if (model.owner_id !== user.id) {
-      const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
+      const companyReleases = !model.is_template && access === "edit" && !!await publishingCompany(db, user.id, model.id, access);
+      const companyCovers = !companyReleases && (await releaseActions.companyPage(user, model.id)).length > 0;
       const permissions = await listForks(user.id);
       const pin = permissions?.find(item => item.recipientId === user.id && item.modelId === model.id);
       const requests = permissions && !model.is_template ? await forkRequestsFor(db, user.id) : null;
@@ -1369,7 +1311,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const current = await reachableModel(user, model.id);
       if (panel?.canManage && !(await db.companyModels.read(user.id, model.id))?.canManage) throw new Refusal(404, NOT_YOURS);
       if (current.model.owner_id !== model.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
-      return sharePage(config, user, model, [], { ...options, access, panel, invitations, forkOptions: managed, companyCovers,
+      return sharePage(config, user, model, [], { ...options, access, panel, invitations, forkOptions: managed, companyCovers, companyReleases,
         ...(direct && { directFork: { ...direct, revision } }),
         mayFork: permissions ? !!pin && pin.revision === revision : undefined, mail: mailer !== null });
     }
@@ -3187,7 +3129,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       proposals?.stopForModel(model.id);
       guestLinks.modelGone(model.id);
       bookings.forget(model.id,user.id);
-      showcases.forget(model.id, user.id);
+      showcases.forgetModel(model.id);
       // Before the model's own file is set aside: this never throws, so the files go even if that fails.
       await fileStore.removeStored(model.id, stored);
       await freeContent(model.id);
@@ -3320,13 +3262,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const modelId = releaseRoute[1];
       if (method === "GET") {
         const access = await db.accessTo(user.id, modelId);
-        if (access && access.access !== "owner") {
+        if (access && access.access !== "owner" && !await publishingCompany(db, user.id, modelId, access.access)) {
           const listings = await releaseActions.companyPage(user, modelId);
           if (!listings.length) throw new Refusal(403, "No public company covers available to manage on this model.");
           return html(res, 200, companyCoversPage(config, user, access.model, listings));
         }
-        const { model, revision, files, groups, items, covers } = await releaseActions.options(user, modelId);
-        return html(res, 200, releasesPage(config, user, model, revision, files, groups, items, covers));
+        const { model, revision, files, groups, items, covers, companyCovers } = await releaseActions.options(user, modelId);
+        return html(res, 200, releasesPage(config, user, model, revision, files, groups, items, covers, companyCovers));
       }
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open releases in this app.");
       const form = await readForm(req);
@@ -3334,8 +3276,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const id = form.get("id");
       const stale = new Refusal(409, "The snapshot or access changed. Reload releases and check again.");
       if (action === "discard") {
-        await releaseActions.owner(user, modelId);
-        const item = showcases.mine(modelId, user.id).find(r => r.id === id);
+        const { mine } = await releaseActions.authority(user, modelId);
+        const item = mine().find(r => r.id === id);
         if (!item || !showcases.discard(item)) throw stale;
       } else {
         const request = showcaseRequestSchema.safeParse(action === "save" ? {
@@ -4996,8 +4938,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts) =>
     messagesNamed(attachConnection(person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts, { kind: "assistant" }));
 
-  const { scripts: hostedScripts, dispose: disposeScripts } = options.scripts ? { scripts: options.scripts, dispose: undefined } : scriptsFor(config);
-  const renderer = renderMachineFor(config);
+  const compute = computeProviders(config, options);
+  const { scripts: hostedScripts, renderer } = compute;
   const thermalAnalysisRunner = createDefaultThermalAnalysisRunner({
     resolveWorker: () => resolveThermalWorkerEnv(process.env),
     fetchImpl: createThermalWorkerFetch(),
@@ -5017,6 +4959,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     stageCover: releaseActions.stageCover,
     ...(importLandDeps ? { reconciliation: hostedReconciliation(models, db, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
+      linkedProjects: user => linkedModelsView(user, true),
       fork: forkAction,
       refreshMember: refreshMemberAccess,
       async invite(sender, modelId, name, email, role) {
@@ -5185,7 +5128,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       bookings.close();
       assistantPermissions.close();
       showcases.close();
-      disposeScripts?.();
+      compute.dispose?.();
       await closeStorage(db, storage);
     }
   }
@@ -5194,6 +5137,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     server,
     db,
     models,
+    compute: compute.where,
     listen: () =>
       new Promise((resolve, reject) => {
         server.once("error", reject);

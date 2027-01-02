@@ -77,6 +77,10 @@ test("a completed PDF can retry after an interrupted approval but still needs a 
     },
   });
   const target = { model_id: "local-model", branch: "main", script: { key: "host.pdf-upload", version: "1" } };
+  for (const search of ["upload", "upload drawings", "attach a PDF", "upload drawing PDFs"]) {
+    const result = await open("discover")("bim_script_reference", { search }, {});
+    expect(result?.content[0]?.text).toContain("host.pdf-upload");
+  }
   const preview = await open("original")("bim_run_script", { ...target, values: encode(pdf, pdf.length) }, {});
   const body = JSON.parse(preview?.content[0]?.text ?? "{}") as { apply_with: { args: object } };
   const apply = (runId: string) => open(runId)("bim_apply_output", body.apply_with.args, {});

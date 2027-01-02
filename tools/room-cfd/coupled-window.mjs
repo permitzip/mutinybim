@@ -100,6 +100,34 @@ export function checkAir(air,gains,durationS,acceptedCount) {
   }
 }
 
+// A predictor only. Never submit these rates as measured loads or replace
+// a checked HVAC report with a forecast. Use the current grid's accepted
+// history, with a one-interval trend from the prior grid when available.
+export function forecastHeat(accepted,openings,seed) {
+  const n = accepted.length;
+  if (n<2 || openings?.some(o=>o.schedule.slice(n-2,n+1).some(t=>t.fraction>0))) return;
+  const last = accepted[n-1], previous = accepted[n-2];
+  const from = seed ? seed[n-1].envelope : previous;
+  const to = seed ? seed[n].envelope : last;
+  if (seed && (from.index!==last.index || to.index!==last.index+1)) throw Error("Refinement clocks differ.");
+  const predict = read=>{
+    const value = read(last), a = read(from), b = read(to);
+    const change = b-a;
+    // Fall back to a constant first guess at sign changes or abrupt changes.
+    if (Math.sign(a)!==Math.sign(value) || Math.sign(b)!==Math.sign(value) ||
+        Math.abs(change)>Math.abs(value)/2) return value;
+    return value+change;
+  };
+  const walls = Object.fromEntries(Object.keys(last.faces).map(p=>{
+    const {id,areaM2} = last.faces[p];
+    if ([from,to].some(row=>row.faces[p]?.id!==id || row.faces[p].areaM2!==areaM2)) {
+      throw Error("Refinement face changed.");
+    }
+    return [p,predict(row=>row.faces[p].toAirW)];
+  }));
+  return {walls,returnW:predict(row=>row.returnW)};
+}
+
 // Each trial starts from the same committed air fields and identical EnergyPlus
 // history. A failed window never returns its partial fields as a coupled result.
 export async function solveWindow({captureFrames,domain,model,weather,dimensionsM,spec,originM,occupied,terminals,liveHVAC,jets,openings,turbulence},signal = AbortSignal.timeout(1800000),schedule,stage = 0,seed) {
@@ -163,15 +191,16 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
       // with the last accepted wall rates and return transfer. Start with
       // zero aperture gains since an opening may have just closed. Each
       // trial below still measures the new surfaces, return and openings.
-      const carry = returnLoads && loads.length>0 && !seed;
-      const predictor = loads.length ? checkPrefix(parent,
-        await repeat([...loads,carry ? loads.at(-1) : null],imposed && [...imposed,carry ? 0 : null],signal,
-          humidityLoads && [...humidityLoads,carry ? 0 : null],
-          returnLoads && [...returnLoads,carry ? returnLoads.at(-1) : null]),accepted) : base;
-      const gains = predictor.internalW;
       const guess = seed?.[accepted.length];
       if (guess && (guess.stepId!==stepId || guess.durationS!==durationS)) throw Error("Refinement clocks differ.");
-      const initial = guess?.envelope ?? predictor;
+      const forecast = returnLoads && forecastHeat(accepted,openings,seed);
+      const carry = Boolean(returnLoads && loads.length && (!seed || forecast));
+      const predictor = loads.length ? checkPrefix(parent,
+        await repeat([...loads,carry ? forecast?.walls ?? loads.at(-1) : null],imposed && [...imposed,carry ? 0 : null],signal,
+          humidityLoads && [...humidityLoads,carry ? 0 : null],
+          returnLoads && [...returnLoads,carry ? forecast?.returnW ?? returnLoads.at(-1) : null]),accepted) : base;
+      const gains = predictor.internalW;
+      const initial = forecast ? predictor : guess?.envelope ?? predictor;
       let air, envelope, rates, terminalW, previousW, appliedHVAC, appliedSolar, latentW, transfers, previousTransfers;
       const interfaces = names.map(p => {
         const { id, areaM2, temperatureK } = initial.faces[p];
@@ -220,7 +249,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
             humidityLoads && [...humidityLoads,latentW],returnLoads && [...returnLoads,transfers.watts]);
           envelope = checkPrefix(parent,run,accepted);
           if (humidityLoads) checkMoistureResponse(predictor,envelope,
-            model.Zone[liveHVAC.zone].volume ?? dimensionsM.reduce((v,n)=>v*n,1));
+            model.Zone[liveHVAC.zone].volume ?? dimensionsM.reduce((v,n)=>v*n,1),accepted);
           // Even a converged replay can lie just beyond the measured bracket.
           if (liveHVAC && jets && envelope.hvac.massFlowKgS>0) jetAtFlow(jets,referenceFlowM3s(envelope.hvac.massFlowKgS));
           if (imposed && !(Math.abs((mixed ? envelope.openingW : envelope.terminalW)-terminalW)<=1e-6)) throw Error("Terminal heat was not applied.");
@@ -240,6 +269,7 @@ export async function solveWindow({captureFrames,domain,model,weather,dimensions
         return examineExchange({
           stepId,surfaces:interfaces,relaxation:0.8,...limits,
           adaptiveRelaxation:Boolean((domain || liveHVAC?.airLoops) && spec.withModelHVAC),
+          holdSettledWalls:Boolean(forecast && spec.withModelHVAC),
           toleranceK:0.005,toleranceW:0.05,maxResidualW:1e-5,
         },adapters);
       };

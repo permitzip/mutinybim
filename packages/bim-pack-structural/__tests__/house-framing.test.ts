@@ -9,7 +9,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, defineScript, runScript, sliceModel, structural, units, type ProposeHouseFramingSpec, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import crossGable from "../../bim-script/examples/residential-cross-gable-roof";
-import { floorFramingOf, isFloorFraming, isRoofFraming, isWallFraming, readFramingSettings, roofFramingOf, wallFramingOf, type HouseFramingItem } from "../src";
+import { FRAMING_KEYS, floorFramingOf, isFloorFraming, isRoofFraming, isWallFraming, readFramingSettings, roofFramingOf, wallFramingOf, type HouseFramingItem } from "../src";
 
 installFirstPartyAddOns();
 const { ft, in: inch } = units;
@@ -102,7 +102,7 @@ it("keeps what is framed, changed by hand or not, and proposes it no more", asyn
 
 it("keeps a steel wall added after the wood preview in the same script", async () => {
   const wallId = "wS1-1";
-  const spec = { walls: WALLS, only: [wallId] };
+  const spec = { walls: { ...WALLS, bearing: [wallId] }, only: [wallId] };
   const { model } = await run(await box(false), (ctx) => {
     const before = structural.proposeHouseFraming(ctx, spec);
     expect(before).toMatchObject([{ action: "frame" }]);
@@ -126,6 +126,91 @@ it("puts girders under a floor no wall divides, and says what they need", async 
   // 40 ft in bays of at most 8 ft: posts 8 ft apart, the ends in the end walls.
   const posts = read.members.filter((m) => m.role === "post").map((m) => (m.v0 + m.v1) / 2).sort((a, b) => a - b);
   expect(Math.max(...posts.slice(1).map((p, i) => p - posts[i]!)) / 304.8).toBeLessThanOrEqual(8.01);
+});
+
+describe("a wall under something not framed yet is never ready as non-bearing", () => {
+  const wall = (items: readonly HouseFramingItem[], id: string) => of(items, `wall:${id}`);
+  it.each(["floor", "roof"])("finds a narrow unframed %s crossing between sample points", async (kind) => {
+    const { model } = await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(10) });
+      for (const [id, at] of [["under", 0], ["clear", 18]] as const) {
+        building.wall(ctx, { id, level: "L1", from: { x: ft(0), y: ft(at) }, to: { x: ft(40), y: ft(at) }, thickness: inch(5.5), height: inch(110) });
+      }
+      const points = [{ x: ft(4), y: ft(-2) }, { x: ft(6), y: ft(-2) }, { x: ft(6), y: ft(2) }, { x: ft(4), y: ft(2) }];
+      if (kind === "floor") building.floor(ctx, { id: "FL", level: "L2", thickness: inch(0.75), points });
+      else building.roof(ctx, { level: "L2", form: "gable", slopeRise: 0.5, slopeDirectionDeg: 0, thickness: inch(1), baseOffset: inch(0), points });
+    });
+    const { items } = await propose(model, { walls: WALLS });
+    expect(wall(items, "under-1").action).toBe("manual");
+    expect(wall(items, "under-1").possibleLoads).toHaveLength(1);
+    expect(wall(items, "clear-1").action).toBe("frame");
+  });
+  it("a higher end does not erase a possible seat on the lower part of a wall", async () => {
+    const model = await box(true);
+    const mid = model.elements["mid-1"];
+    if (mid?.kind !== "wall") throw new Error("Missing mid-1");
+    const bodyProfile = [
+      { atMm: 0, baseMm: 0, topMm: mid.height },
+      { atMm: Math.hypot(mid.end.x - mid.start.x, mid.end.y - mid.start.y), baseMm: 0, topMm: mid.height + 500 },
+    ];
+    const { items } = await propose({ ...model, elements: { ...model.elements, [mid.id]: { ...mid, bodyProfile } } }, { walls: WALLS });
+    expect(wall(items, mid.id)).toMatchObject({ action: "manual", possibleLoads: ["FL, whose framing isn't settled yet"] });
+  });
+  it("scopes the two wall proposals without losing the unframed floor above them", async () => {
+    const only = ["mid-1", "closet-1"];
+    const { items } = await propose(await box(true), { only, walls: WALLS });
+    expect(items.map((i) => i.elementIds[0]).sort()).toEqual([...only].sort());
+    for (const id of only) expect(wall(items, id)).toMatchObject({ action: "manual", possibleLoads: ["FL, whose framing isn't settled yet"] });
+  });
+  it("walls proposed alone, or with a floor nothing tried can frame", async () => {
+    for (const spec of [{ walls: WALLS }, { walls: WALLS, floors: { ...FLOORS, maxSpan: ft(8) } }, { walls: WALLS, floors: FLOORS, levels: ["L1"] }]) {
+      const { items } = await propose(await box(true), spec);
+      for (const id of ["mid-1", "wN1-1", "closet-1"]) {
+        expect(wall(items, id)).toMatchObject({ action: "manual", possibleLoads: ["FL, whose framing isn't settled yet"] });
+        expect(wall(items, id).because[0]).toMatch(/Settle that framing first and propose again, name the wall in bearing, or include it to take it as non-bearing/);
+      }
+      // No floor or roof is over the upper walls.
+      if (!("levels" in spec)) expect(wall(items, "wN2-1").action).toBe("frame");
+    }
+  });
+  it("the engineer's word settles it: by name, or by including the item", async () => {
+    const { items, model } = await propose(await box(true), { walls: { ...WALLS, bearing: ["mid-1"] } }, true);
+    expect(wall(items, "mid-1")).toMatchObject({ action: "frame" });
+    expect(wall(items, "mid-1").possibleLoads).toBeUndefined();
+    expect(Object.values(model.elements).filter(isWallFraming).map((e) => readFramingSettings(e).wallId)).not.toContain("closet-1");
+    const forced = await run(await box(true), (ctx) => { structural.applyHouseFraming(ctx, structural.proposeHouseFraming(ctx, { walls: WALLS }), { include: ["wall:closet-1"] }); });
+    const closet = Object.values(forced.model.elements).find((e) => isWallFraming(e) && readFramingSettings(e).wallId === "closet-1");
+    expect(closet && readFramingSettings(closet).settings.bearing).toBe("non_bearing");
+    // Framing already stored as non-bearing is kept, and says what to look at.
+    expect(wall((await propose(forced.model, { walls: WALLS })).items, "closet-1").because.join(" ")).toMatch(/Under FL, whose framing isn't settled yet: check/);
+  });
+  it("once the floor is framed the same walls are ready", async () => {
+    const floor = await propose(await box(true), { floors: FLOORS }, true);
+    const { items } = await propose(floor.model, { walls: WALLS });
+    expect(items.every((i) => i.action === "frame" && !i.possibleLoads)).toBe(true);
+    expect(wall(items, "mid-1").because[0]).toMatch(/^Bearing: it carries the joists of FL/);
+    expect(wall(items, "closet-1").values).toMatchObject({ [FRAMING_KEYS.bearing]: "non_bearing" });
+  });
+  it("a wall a bearing wall stands on bears, when that one is only said to be bearing", async () => {
+    const floor = await propose(await box(true), { floors: FLOORS }, true);
+    const { items } = await propose(floor.model, { walls: { ...WALLS, bearing: ["wE2-1"] } });
+    expect(wall(items, "wE1-1").because[0]).toMatch(/bearing wall wE2-1 above/);
+    expect(wall(items, "wW1-1").values).toMatchObject({ [FRAMING_KEYS.bearing]: "non_bearing" });
+  });
+  it("a beam that carries joists makes the walls it ends on bearing, and not where a post takes it", async () => {
+    // The box with no middle wall, and a beam along the middle under the joists instead.
+    const withBeam = async (post: boolean) => (await run(await box(false), (ctx) => {
+      building.beam(ctx, { level: "L1", from: { x: inch(2.75), y: inch(144) }, to: { x: inch(477.25), y: inch(144) }, width: inch(5.5), depth: inch(11.25), baseOffset: inch(110) });
+      if (post) building.column(ctx, { level: "L1", at: { x: inch(2.75), y: inch(144) }, width: inch(5.5), depth: inch(5.5), height: inch(98.75) });
+    })).model;
+    const { items } = await propose(await withBeam(false), { floors: FLOORS, walls: WALLS });
+    expect(of(items, "floor:FL").action).toBe("frame");
+    for (const id of ["wW1-1", "wE1-1"]) expect(wall(items, id).because[0]).toMatch(/^Bearing: it carries .*, a beam under the joists of FL/);
+    const held = await propose(await withBeam(true), { floors: FLOORS, walls: WALLS });
+    expect(wall(held.items, "wW1-1").values).toMatchObject({ [FRAMING_KEYS.bearing]: "non_bearing" });
+    expect(wall(held.items, "wE1-1").values).toMatchObject({ [FRAMING_KEYS.bearing]: "bearing" });
+  });
 });
 
 describe("roofs", () => {

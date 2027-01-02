@@ -2,8 +2,9 @@
 import { fineLengthText, stockSizeText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { ModelState } from "@permitzip/bim-kernel/types";
 import type { PackReadScope } from "@permitzip/bim-pack/runtime";
-import { checkBuilt, checkNc1, checkSheet, expectedPieces, type Check } from "./checks";
+import { checkBuilt, checkNc1, checkSheet, csvRows, expectedPieces, inchText, type Check } from "./checks";
 import { coreSection, runCore, SHEAR_PLATE_SETTINGS, type CoreMember, type CoreState } from "./core.js";
+import { drawingWords, lettered, printedColumn, unreadable } from "./frame-page";
 import { readMembers, type FabricationMembers, type MemberSectionMm } from "./members";
 import { requestProblems, schemaProblems, SHEAR_PLATE_REQUEST, type ShearPlateRequest } from "./request";
 
@@ -12,13 +13,13 @@ import { requestProblems, schemaProblems, SHEAR_PLATE_REQUEST, type ShearPlateRe
  * drawings, two NC1 files, the lists and a report out. All or nothing: any problem leaves no file at all. Nothing is
  * stored in the model. An experiment, so every output says NOT FOR FABRICATION.
  */
-export const FABRICATION_LABEL = "NOT FOR FABRICATION";
-export const FABRICATION_NOTE = "Experimental output. TEMP marks are provisional and are not piece marks";
+export const FABRICATION_LABEL = "NOT FOR FABRICATION" as const;
+export const FABRICATION_NOTE = "Experimental output. Marks are provisional and can change next time";
 export const NOT_COVERED = [
   "No connection strength, bolt, weld or erection check was made, by AISC 360 or any other standard.",
   "The columns get no drawing or machine file. Their holes, welds and copes from other connections are not looked at.",
-  "TEMP marks come from this one beam alone. They are not compared with any other piece in the model.",
-  "Camber, shop tolerances, finish, bolt holes for erection and weld symbols are not on the drawings.",
+  "Marks come from this one beam alone. They are not compared with any other piece in the model.",
+  "Camber, shop tolerances, finish and bolt holes for erection are not on the drawings.",
   "The NC1 files were read back by a checker made for this package. No machine has read them.",
 ] as const;
 
@@ -39,7 +40,7 @@ export interface ShearPlatePackage { readonly report: ShearPlateReport; readonly
 export type ShearPlateResult = ShearPlatePackage | { readonly problems: readonly string[] };
 
 /** Both tables have to give a section the same sizes, or the drawing would show other steel than the model. */
-function sectionProblems(id: string, s: MemberSectionMm, units: UnitSystem): readonly string[] {
+export function sectionProblems(id: string, s: MemberSectionMm, units: UnitSystem): readonly string[] {
   const c = coreSection(s.name);
   if (!c) return [`${id}'s section ${s.name} is not in the drawing code's table`];
   const off = (["depth", "flangeWidth", "webThickness", "flangeThickness"] as const).filter((k) => Math.abs(c[k] - s[k]) > 0.005);
@@ -60,7 +61,7 @@ function coreState(m: FabricationMembers, r: ShearPlateRequest): CoreState {
     tp: r.plateThickness, width: r.plateWidth, plateGrade: r.plateGrade, edge: r.boltVerticalEdge, eh: r.boltLineFromColumn, ev: beam.section.depth / 2 - middle,
     boltD: r.boltDiameter, hole: r.holeDiameter, grade: r.boltGrade, boltL: r.boltLength, rows: r.boltRows, pitch: r.boltPitch, weld: r.weldSize, gap: r.beamEndGap, flip: onLeft ? 0 : 1,
     // Shapes this package does not cover, switched off by name.
-    allowance: 0, girder: 0, full: 0, lift: 0, slot: 0, slotUp: 0, out: 0, plumb: 0, baseH: 0, baseW: 0, neckR: 0,
+    allowance: 0, girder: 0, copeL: 0, copeD: 0, copeR: 0, full: 0, lift: 0, slot: 0, slotUp: 0, out: 0, plumb: 0, baseH: 0, baseW: 0, neckR: 0,
   };
   return {
     members, connections: (["start", "end"] as const).map((end, i) => ({ id: `plate-${end}`, type: "sheartab", beam: beam.id, end, column: columns[i === 0 ? 0 : 1].id, params })),
@@ -69,7 +70,7 @@ function coreState(m: FabricationMembers, r: ShearPlateRequest): CoreState {
 }
 
 /** `timeStamp` is printed on the drawings. Leave it out and they state no date. */
-export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings">, input: unknown, options: { readonly timeStamp?: string; readonly scope?: PackReadScope } = {}): ShearPlateResult {
+export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings"> & { readonly revision?: number }, input: unknown, options: { readonly timeStamp?: string; readonly scope?: PackReadScope } = {}): ShearPlateResult {
   const parsed = SHEAR_PLATE_REQUEST.safeParse(input);
   if (!parsed.success) return { problems: schemaProblems(parsed.error) };
   const r = parsed.data, units = unitSystemOf(model), wrong = requestProblems(r, units), read = readMembers(model, r, options.scope);
@@ -87,7 +88,7 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
   const inches = r.drawingUnits === "feet_inches", origin = `Mutiny beam ${m.beam.name}, columns ${m.columns[0].name} and ${m.columns[1].name}`;
   let core: ReturnType<typeof runCore>;
   try {
-    core = runCore({ state, beamId: m.beam.id, units: inches ? "ftin" : "mm", paper: r.paper, label: FABRICATION_LABEL, note: FABRICATION_NOTE, origin, date });
+    core = runCore({ state, beamId: m.beam.id, units: inches ? "ftin" : "mm", paper: r.paper, label: FABRICATION_LABEL, note: FABRICATION_NOTE, origin, date, modelRevision: Number(model.revision ?? 0) });
   } catch (error) {
     return { problems: [`the drawing code stopped: ${error instanceof Error ? error.message : String(error)}`] };
   }
@@ -96,12 +97,13 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
   if (failed(built).length || !beam || !plate || !("pdf" in beam) || !("pdf" in plate)) {
     return { problems: [...failed(built), ...[beam, plate].flatMap((s) => (s?.refused ? [s.refused] : [])), ...(core.sheets ? [] : ["no drawings were made"])] };
   }
-  const size = (mm: number): string => (inches ? inchText(mm) : String(mm)), bold = [FABRICATION_LABEL, FABRICATION_NOTE, origin];
+  const size = (mm: number): string => (inches ? inchText(mm) : String(mm));
   const checks = [
     ...built,
     checkNc1(beam.nc1, e.beam, beam.mark, FABRICATION_LABEL), checkNc1(plate.nc1, e.plate, plate.mark, FABRICATION_LABEL),
-    checkSheet(beam.pdf, beam.nc1, e.beam, [...bold, beam.mark, e.beam.grade, "1", `${e.beam.holes.length} x Ø${size(r.holeDiameter)} in the web`], "Beam drawing", inches),
-    checkSheet(plate.pdf, plate.nc1, e.plate, [...bold, plate.mark, e.plate.grade, "2", `${r.boltRows} x Ø${size(r.holeDiameter)} in the plate`, `Weld: ${size(r.weldSize)}${inches ? "" : " mm"} fillet, Both sides of the tab to the column`], "Plate drawing", inches),
+    checkSheet(drawingWords(beam.pdf), beam.nc1, e.beam, [`Shop drawing ${beam.mark}`, `${e.beam.holes.length} x Ø${size(r.holeDiameter)} in the web`].map(lettered), "Beam drawing", inches),
+    checkSheet(drawingWords(plate.pdf), plate.nc1, e.plate, [`Shop drawing ${plate.mark}`, `${r.boltRows} x Ø${size(r.holeDiameter)} in the plate`, `Weld: ${size(r.weldSize)}${inches ? "" : " mm"} fillet, both sides of the plate to its support`].map(lettered), "Plate drawing", inches, [r.weldSize]),
+    checkColumn(beam, e.beam.grade, 1, origin), checkColumn(plate, e.plate.grade, 2, origin),
     checkLists(core.lists, [beam.mark, plate.mark], r, size),
   ];
   const problems = failed(checks);
@@ -127,19 +129,20 @@ export function shearPlatePackage(model: Pick<ModelState, "elements" | "settings
   ] };
 }
 
-/** An exact number of sixteenths, as the sheets write it. The request was refused earlier if it was not one. */
-function inchText(mm: number): string {
-  const n = Math.round((mm / 25.4) * 16), rest = n % 16, whole = Math.floor(n / 16);
-  let top = rest, under = 16;
-  while (top && top % 2 === 0) { top /= 2; under /= 2; }
-  return `${[whole || !rest ? String(whole) : "", rest ? `${top}/${under}` : ""].filter(Boolean).join(" ")}"`;
+/** The label, the piece's own line in the bill and what the drawing was made from, in the column on the right. */
+function checkColumn(sheet: { readonly mark: string; readonly pdf: Uint8Array }, grade: string, quantity: number, origin: string): Check {
+  const c = printedColumn(sheet.pdf, sheet.mark, ""), row = c.rows.find((r) => r[0] === sheet.mark), problems = [...c.problems, ...unreadable(sheet.pdf)];
+  for (const s of [FABRICATION_LABEL, "NOT CHECKED", "NOT APPROVED"]) if (!c.text.includes(s)) problems.push(`does not say "${s}"`);
+  if (!c.text.replace(/\s+/g, " ").includes(lettered(`${FABRICATION_NOTE}. ${origin}`))) problems.push("does not say what it was made from");
+  if (row?.[1] !== String(quantity) || row[4] !== grade) problems.push(`does not bill ${quantity} ${sheet.mark} of ${grade}`);
+  return { check: `Bill of materials and title block of ${sheet.mark}`, problems };
 }
 
 function checkLists(csv: string, marks: readonly [string, string], r: ShearPlateRequest, size: (mm: number) => string): Check {
-  const rows = csv.split("\r\n").map((l) => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,"]*))(?=,|$)/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("\"\"", "\""))), problems: string[] = [];
+  const rows = csvRows(csv), problems: string[] = [];
   const [beam, plate] = marks.map((k) => rows.filter((q) => q[0] === k)), bolts = rows.filter((q) => q[0] === "Bolt");
   if (!csv.startsWith(FABRICATION_LABEL)) problems.push("is not labeled");
-  if (beam?.length !== 1 || beam[0]?.[5] !== "1" || plate?.length !== 1 || plate[0]?.[5] !== "2" || rows.filter((q) => q[0]?.startsWith("TEMP-")).length !== 2) problems.push("does not list one beam and two plates");
+  if (beam?.length !== 1 || beam[0]?.[5] !== "1" || plate?.length !== 1 || plate[0]?.[5] !== "2" || rows.filter((q) => /^[a-z]+\d+$/.test(q[0] ?? "")).length !== 2) problems.push("does not list one beam and two plates");
   if (bolts.length !== 1 || bolts[0]?.slice(1).join("|") !== [size(r.boltDiameter), size(r.boltLength), r.boltGrade, String(2 * r.boltRows)].join("|")) problems.push("does not list the bolts asked for");
   return { check: "Material and bolt lists, read back from the file", problems };
 }

@@ -85,10 +85,12 @@ export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hos
 /** #1488: starting a proposed reversal branch asks a person first; Main remains unchanged until the proposal passes review. */
 export const BRANCH_REVERSE_MERGE_APPROVAL_REASON = "Starting a proposed reversal branch from a historical merge requires approval. Main stays unchanged until the reversal proposal passes review.";
 
-export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
+export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>, requireCreationApproval = false): ScriptChangeReport {
   const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
   const tier: ScriptApprovalTier =
-    output.branchAction.action === "pull_comment"
+    output.branchAction.action === "create" && (output.branchAction.confirm || requireCreationApproval)
+      ? { tier: "ask_every_time", reasons: ["This branch requires individual confirmation."] }
+      : output.branchAction.action === "pull_comment"
       ? { tier: "ask_every_time", reasons: [output.branchAction.purpose === "request_review"
         ? "Requesting a human review requires approval each time."
         : "Posting a comment requires approval unless the review's own development branch allows unattended work when you apply."] }

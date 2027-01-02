@@ -1,5 +1,6 @@
 import {
   SEISMIC_DRIFT_CALC_ID,
+  STEEL_TENSION_GUSSET_CALC_ID,
   steelJoistProperties,
   equipmentOperatingMass,
   equipmentWeight,
@@ -7,9 +8,44 @@ import {
   seismicDriftInputSchema,
   seismicDriftSheetOptions,
   simpleBeamReactionBounds,
+  steelTensionGussetInputSchema,
+  steelTensionGussetSheetOptions,
+  type BoltGrade,
   type MetalDeckCheck,
   type PDeltaStatus,
   type SeismicDriftResult,
+
+  W_COLUMN_SHEET_ID,
+  W_COLUMN_STRENGTH_CALC_ID,
+  wColumnInputsFromOptions,
+  wColumnSheetOptions,
+  wColumnStrengthInputSchema,
+  type WColumnElementStability,
+  type WColumnFlexureAxisResult,
+  type WColumnSectionInput,
+  type WColumnStrengthInput,
+  type WColumnStrengthResult,
+  STEEL_SHEAR_TAB_CALC_ID,
+  STEEL_SHEAR_TAB_SHEET_ID,
+  steelShearTabInputSchema,
+  steelShearTabInputsFromOptions,
+  steelShearTabSheetOptions,
+  type SteelShearTabBasis,
+  type SteelShearTabBeamWebResult,
+  type SteelShearTabInput,
+  type SteelShearTabLimitCheck,
+  type SteelShearTabLimitState,
+  type SteelShearTabResult,
+  type SteelShearTabWeldResult,
+  STEEL_BASE_PLATE_CALC_ID,
+  STEEL_BASE_PLATE_SHEET_ID,
+  steelBasePlateInputSchema,
+  steelBasePlateSheetOptions,
+  steelBasePlateSheetSpec,
+  type SteelBasePlateInput,
+  type SteelBasePlateRegime,
+  type SteelBasePlateResult,
+  type SteelTensionGussetResult,
 } from "@permitzip/bim-pack-structural";
 import { building, type PlanPoint } from "./kit-building";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -33,12 +69,46 @@ export type {
   PDeltaStatus,
   SeismicDriftResult,
   SeismicDriftStoryResult,
+  SteelShearTabBasis,
+  SteelShearTabBeamWebResult,
+  SteelShearTabInput,
+  SteelShearTabLimitCheck,
+  SteelShearTabLimitState,
+  SteelShearTabResult,
+  SteelShearTabWeldResult,
+
+  SteelBasePlateBasis,
+  SteelBasePlateInput,
+  SteelBasePlateRegime,
+  SteelBasePlateResult,
+  BoltGrade,
+  GussetBucklingRegime,
+  LimitStateCheckStatus,
+  ShearLagBasis,
+  SteelTensionGussetResult,
+  TensionGussetCheckRow,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { padFooting } from "./kit-pad-footing";
 import { rcBeam } from "./kit-rc-beam";
 import { rcBeamTorsionKit } from "./kit-rc-beam-torsion";
 import { ndsTimberColumn } from "./kit-nds-timber-column";
+import { deepBeamStmKit } from "./kit-deep-beam-stm";
+export type {
+  DeepBeamStmAnchorageMode,
+  DeepBeamStmBarSize,
+  DeepBeamStmBlockResult,
+  DeepBeamStmBlockSpec,
+  DeepBeamStmCheckName,
+  DeepBeamStmCheckResult,
+  DeepBeamStmControllingEnd,
+  DeepBeamStmGoverningEnd,
+  DeepBeamStmLoadConfiguration,
+  DeepBeamStmNodeFaceSummary,
+  DeepBeamStmResult,
+  DeepBeamStmSpec,
+  DeepBeamStmStatus,
+} from "./kit-deep-beam-stm";
 export type {
   RcBeamTorsionBlockResult,
   RcBeamTorsionBlockSpec,
@@ -49,6 +119,30 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+import { rcCorbelBracketKit } from "./kit-rc-corbel-bracket";
+export type {
+  RcCorbelBarSize,
+  RcCorbelBracketBlockResult,
+  RcCorbelBracketBlockSpec,
+  RcCorbelBracketDetail,
+  RcCorbelBracketResult,
+  RcCorbelBracketSpec,
+  RcCorbelConcreteType,
+  RcCorbelGoverningAscCriterion,
+  RcCorbelInterfaceCondition,
+  RcCorbelStatus,
+} from "./kit-rc-corbel-bracket";
+import { slabOnGradeDesignKit } from "./kit-slab-on-grade";
+export type {
+  SlabOnGradeComplianceStatus,
+  SlabOnGradeDesignBlockResult,
+  SlabOnGradeDesignBlockSpec,
+  SlabOnGradeDesignDetail,
+  SlabOnGradeDesignResult,
+  SlabOnGradeDesignSpec,
+  SlabOnGradeGoverningCase,
+  SlabOnGradeLoadPosition,
+} from "./kit-slab-on-grade";
 export type {
   NdsTimberColumnBearingAdvisory,
   NdsTimberColumnBlockResult,
@@ -62,6 +156,80 @@ export type {
   NdsTimberColumnResult,
   NdsTimberColumnStatus,
 } from "./kit-nds-timber-column";
+import { snowLoads } from "./kit-snow-loads";
+export type {
+  Asce7SnowLoadsBlockResult,
+  Asce7SnowLoadsCheckResult,
+  Asce7SnowLoadsResult,
+  Asce7SnowLoadsSpec,
+  SnowCapacityStatus,
+  SnowGoverningCase,
+  SnowLoadsSourcedValue,
+  SnowRiskCategory,
+  SnowRoofExposure,
+  SnowRoofGeometry,
+  SnowStepDriftResult,
+  SnowSurfaceType,
+  SnowTerrainCategory,
+  SnowThermalCondition,
+  SnowUnbalancedGableResult,
+} from "./kit-snow-loads";
+import { rcShearWall } from "./kit-rc-shear-wall";
+import { eccentricBoltGroup } from "./kit-eccentric-bolt-group";
+export type {
+  BoltDesignMethod,
+  BoltDiameterIn,
+  BoltGoverningLimitState,
+  BoltHoleType,
+  EccentricBoltCoordSpec,
+  EccentricBoltForceDetail,
+  EccentricBoltGridSpec,
+  EccentricBoltGroupBlockResult,
+  EccentricBoltGroupCheckResult,
+  EccentricBoltGroupCheckSpec,
+  EccentricBoltGroupOutputItem,
+  EccentricBoltGroupResult,
+  EccentricBoltGroupStatus,
+  EccentricBoltPlateBearingSpec,
+  EccentricBoltSlipCriticalSpec,
+  SlipSurfaceClass,
+} from "./kit-eccentric-bolt-group";
+import { eccentricWeldGroup } from "./kit-eccentric-weld-group";
+export type {
+  EccentricWeldBaseMetalResult,
+  EccentricWeldBaseMetalSpec,
+  EccentricWeldBaseMetalState,
+  EccentricWeldDesignMethod,
+  EccentricWeldElectrode,
+  EccentricWeldGroupBlockResult,
+  EccentricWeldGroupCheckResult,
+  EccentricWeldGroupCheckSpec,
+  EccentricWeldGroupResult,
+  EccentricWeldGroupShape,
+  EccentricWeldOutputItem,
+  EccentricWeldPresetShape,
+  EccentricWeldSegmentSpec,
+  EccentricWeldStatus,
+} from "./kit-eccentric-weld-group";
+import { steelDeckSdiKit } from "./kit-steel-deck-sdi";
+export type {
+  SteelDeckBareProperties,
+  SteelDeckConcreteType,
+  SteelDeckCustomPropertiesSpec,
+  SteelDeckDesignMethod,
+  SteelDeckFlexureMode,
+  SteelDeckGage,
+  SteelDeckProfile,
+  ModeledSteelDeckSpec,
+  SteelDeckSdiBlockResult,
+  SteelDeckSdiBlockSpec,
+  SteelDeckSdiCheckResult,
+  SteelDeckSdiCheckSpec,
+  SteelDeckSdiResult,
+  SteelDeckSdiStatus,
+  SteelDeckSpanCondition,
+  SteelDeckUnshoredLimit,
+} from "./kit-steel-deck-sdi";
 export type {
   RcBeamAsMinStatus,
   RcBeamBarSize,
@@ -78,6 +246,25 @@ export type {
   RcBeamStirrupsSpec,
   RcBeamTensionBarsSpec,
 } from "./kit-rc-beam";
+import { windVerticalKit } from "./kit-wind-vertical";
+import { aciPunchingShearKit } from "./kit-aci-punching-shear";
+export type {
+  RcShearWallBarSize,
+  RcShearWallBlockResult,
+  RcShearWallBoundaryBarsSpec,
+  RcShearWallCategory,
+  RcShearWallCheckResult,
+  RcShearWallCheckSpec,
+  RcShearWallDuctilityClass,
+  RcShearWallOutputItem,
+  RcShearWallResult,
+  RcShearWallSbeMethod,
+  RcShearWallSbeStatus,
+  RcShearWallShearCapMode,
+  RcShearWallSourcedValue,
+  RcShearWallStatus,
+  RcShearWallWebBarsSpec,
+} from "./kit-rc-shear-wall";
 import { wallFraming } from "./kit-wall-framing";
 import { floorFraming } from "./kit-floor-framing";
 import { houseFraming } from "./kit-house-framing";
@@ -103,17 +290,42 @@ import { foundationDepth } from "./kit-foundation-depth";
 import { foundationLayout } from "./kit-foundation-layout";
 import { masonry } from "./kit-masonry";
 import { structuralSheetSet } from "./kit-structural-sheet-set";
+import { aciAnchorBoltKit } from "./kit-aci-anchor-bolt";
+export type {
+  AciAnchorBoltBlockOptions,
+  AciAnchorBoltBlockSpec,
+  AciAnchorBoltCheckResult,
+  AciAnchorBoltCheckSpec,
+  AciAnchorBoltResult,
+  AnchorSteelGrade,
+  EdgeReinforcementType,
+  ShearLimitState,
+  SideFaceBlowoutStatus,
+  SupplementaryReinforcementCondition,
+  TensionLimitState,
+} from "./kit-aci-anchor-bolt";
 import { steelFraming } from "./kit-steel-framing";
 import { steelDecks } from "./kit-steel-deck";
+import { steelMomentConnectionKit } from "./kit-steel-moment-connection";
 import { steelBuilding } from "./kit-steel-building";
 import { steelOptions } from "./kit-steel-options";
 import { woodDesign } from "./kit-wood-design";
 import { woodMembers } from "./kit-wood-member";
 import { woodProducts } from "./kit-wood-products";
+import { loadCombinationKit } from "./kit-load-combinations";
+import { diaphragmCollectorKit } from "./kit-diaphragm-collector";
+export type {
+  DiaphragmCollectorBlock,
+  DiaphragmCollectorBlockSpec,
+  DiaphragmCollectorCheckSpec,
+  DiaphragmCollectorSegmentSpec,
+  DiaphragmCollectorSourcedValue,
+} from "./kit-diaphragm-collector";
+import { woodShearWallKit } from "./kit-wood-shear-wall";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey, StructuralServiceabilityReadResult } from "@permitzip/bim-pack-structural";
 
-export type { StructuralLoadCriterionKey, StructuralServiceabilityReadResult };
+export type { StructuralLoadCriterionKey, StructuralServiceabilityReadResult, WColumnElementStability, WColumnFlexureAxisResult, WColumnStrengthResult };
 
 export interface StructuralServiceabilityInput {
   /** Optional single beam element id to evaluate; omit to evaluate every beam in the model. */
@@ -510,6 +722,575 @@ function seismicDriftBlock(spec: SeismicDriftBlockSpec): SeismicDriftBlockOption
   };
 }
 
+export interface SteelShearTabSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+
+export interface SteelTensionGussetSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+
+export interface SteelShearTabCheckSpec {
+  readonly basis?: SteelShearTabBasis;
+  readonly shear_kip: number;
+  readonly bolt_count: number;
+  readonly bolt_diameter_in: number;
+  readonly bolt_fnv_ksi: SteelShearTabSourcedValue;
+  readonly hole_diameter_in?: number;
+  readonly bolt_spacing_in: number;
+  readonly edge_vertical_in: number;
+  readonly edge_horizontal_in: number;
+  readonly eccentricity_in?: number;
+  readonly plate_thickness_in: number;
+  readonly plate_length_in: number;
+  readonly plate_fy_ksi: SteelShearTabSourcedValue;
+  readonly plate_fu_ksi: SteelShearTabSourcedValue;
+  readonly deformation_considered?: boolean;
+  readonly weld_size_in?: number;
+  readonly weld_fexx_ksi?: SteelShearTabSourcedValue;
+  readonly beam_web_thickness_in?: number;
+  readonly beam_fy_ksi?: SteelShearTabSourcedValue;
+  readonly beam_fu_ksi?: SteelShearTabSourcedValue;
+  readonly beam_edge_vertical_in?: number;
+}
+
+export interface SteelShearTabCheckResult {
+  readonly calc: "struct.steel_shear_tab";
+  readonly boltCoefficient: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE" | "OUTSIDE LIMITS";
+  readonly basis: SteelShearTabBasis;
+  readonly demandKip: number;
+  readonly governingLimitState: SteelShearTabLimitState;
+  readonly governingLimitStateLabel: string;
+  readonly governingAvailableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+  readonly holeDiameterIn: number;
+  readonly plateDuctilityLimitIn: number;
+  readonly plateDuctilityOk: boolean;
+  readonly conventionalEccentricityOk: boolean | null;
+  readonly checks: readonly SteelShearTabLimitCheck[];
+  readonly weldShear: SteelShearTabWeldResult | null;
+  readonly beamWebBearing: SteelShearTabBeamWebResult | null;
+  readonly warnings: readonly string[];
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SteelShearTabBlockSpec extends SteelShearTabCheckSpec {
+  readonly mark?: string;
+}
+
+export interface SteelShearTabBlock {
+  readonly template: "struct.steel_shear_tab";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+
+const STEEL_SHEAR_TAB_CHECK_KEYS = knownOptionKeys<SteelShearTabCheckSpec>({
+  basis: true,
+  shear_kip: true,
+  bolt_count: true,
+  bolt_diameter_in: true,
+  bolt_fnv_ksi: true,
+  hole_diameter_in: true,
+  bolt_spacing_in: true,
+  edge_vertical_in: true,
+  edge_horizontal_in: true,
+  eccentricity_in: true,
+  plate_thickness_in: true,
+  plate_length_in: true,
+  plate_fy_ksi: true,
+  plate_fu_ksi: true,
+  deformation_considered: true,
+  weld_size_in: true,
+  weld_fexx_ksi: true,
+  beam_web_thickness_in: true,
+  beam_fy_ksi: true,
+  beam_fu_ksi: true,
+  beam_edge_vertical_in: true,
+});
+
+const STEEL_SHEAR_TAB_BLOCK_KEYS = knownOptionKeys<SteelShearTabBlockSpec>({
+  basis: true,
+  shear_kip: true,
+  bolt_count: true,
+  bolt_diameter_in: true,
+  bolt_fnv_ksi: true,
+  hole_diameter_in: true,
+  bolt_spacing_in: true,
+  edge_vertical_in: true,
+  edge_horizontal_in: true,
+  eccentricity_in: true,
+  plate_thickness_in: true,
+  plate_length_in: true,
+  plate_fy_ksi: true,
+  plate_fu_ksi: true,
+  deformation_considered: true,
+  weld_size_in: true,
+  weld_fexx_ksi: true,
+  beam_web_thickness_in: true,
+  beam_fy_ksi: true,
+  beam_fu_ksi: true,
+  beam_edge_vertical_in: true,
+  mark: true,
+});
+
+/**
+ * Evaluate an AISC 360-22 Chapter J conventional single-plate bolted shear
+ * connection (shear tab) in LRFD or ASD through `struct.steel_shear_tab`.
+ */
+function steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult {
+  const call = "structural.steelShearTabCheck";
+  assertKnownOptions(spec, STEEL_SHEAR_TAB_CHECK_KEYS, call);
+  const calculation = ctx.calc({ calc: STEEL_SHEAR_TAB_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`${call}: ${calculation.reason}`);
+  const detail = calculation.run.detail as SteelShearTabResult;
+  return {
+    calc: STEEL_SHEAR_TAB_CALC_ID,
+    basis: detail.basis,
+    demandKip: detail.shearKip,
+    governingLimitState: detail.governingLimitState,
+    governingLimitStateLabel: detail.governingLimitStateLabel,
+    governingAvailableKip: detail.governingAvailableKip,
+    utilization: detail.utilization,
+    passes: detail.passes,
+    status: detail.status,
+    boltCoefficient: detail.boltCoefficient,
+    holeDiameterIn: detail.holeDiameterIn,
+    plateDuctilityLimitIn: detail.plateDuctilityLimitIn,
+    plateDuctilityOk: detail.plateDuctilityOk,
+    conventionalEccentricityOk: detail.conventionalEccentricityOk,
+    checks: detail.checks,
+    weldShear: detail.weldShear,
+    beamWebBearing: detail.beamWebBearing,
+    warnings: calculation.run.issues.filter((issue) => issue.severity === "warning").map((issue) => issue.message),
+    calculation,
+  };
+}
+
+export interface SteelTensionGussetCheckSpec {
+  readonly connection_type: "bolted" | "welded";
+  readonly tu_kip: number;
+  readonly pu_comp_kip?: number;
+  readonly brace_pn_kip?: SteelTensionGussetSourcedInput;
+  readonly ag_in2: number;
+  readonly t_brace_in: number;
+  readonly x_bar_in: number;
+  readonly fy_brace_ksi: number;
+  readonly fu_brace_ksi: number;
+  readonly length_ft?: number;
+  readonly r_min_in?: number;
+  readonly u_override?: SteelTensionGussetSourcedInput;
+  readonly u_bs?: 1 | 0.5;
+  readonly brace_block_shear_mode?: "symmetric_two_plane" | "single_edge_plane";
+  readonly t_gusset_in: number;
+  readonly fy_gusset_ksi: number;
+  readonly fu_gusset_ksi: number;
+  readonly gusset_max_width_in?: number;
+  readonly gusset_le_in?: number;
+  readonly gusset_lv_in?: number;
+  readonly whitmore_buckling_length_in?: number;
+  readonly thornton_l1_in?: number;
+  readonly thornton_l2_in?: number;
+  readonly thornton_l3_in?: number;
+  readonly k_gusset?: number;
+  readonly d_bolt_in?: number;
+  readonly d_hole_in?: number;
+  readonly bolt_grade?: BoltGrade;
+  readonly fnv_ksi?: number;
+  readonly n_shear_planes?: 1 | 2;
+  readonly n_rows?: number;
+  readonly n_lines?: number;
+  readonly s_in?: number;
+  readonly g_in?: number;
+  readonly le_in?: number;
+  readonly lv_in?: number;
+  readonly weld_size_in?: number;
+  readonly fexx_ksi?: number;
+  readonly weld_length_in?: number;
+  readonly n_weld_lines?: number;
+  readonly weld_width_in?: number;
+  readonly weld_sides?: 1 | 2;
+}
+
+export interface SteelTensionGussetCheckResult {
+  readonly calc: "struct.steel_tension_gusset";
+  readonly passes: boolean;
+  readonly governingLimitState: string;
+  readonly governingDcr: number;
+  readonly detail: SteelTensionGussetResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SteelTensionGussetBlockSpec extends SteelTensionGussetCheckSpec {
+  /** Optional mark appended to the sheet block heading (e.g. "BR-1 (2L4x4x3/8)"). */
+  readonly mark?: string;
+  /** Optional explicit sheet block title; defaults to an AISC 360-22 Ch. D & J heading. */
+  readonly title?: string;
+}
+
+export interface SteelTensionGussetBlockOptions {
+  readonly template: "struct.steel_tension_gusset";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+const TENSION_GUSSET_SOURCED_KEYS = knownOptionKeys<SteelTensionGussetSourcedInput>({ value: true, source: true });
+const TENSION_GUSSET_CHECK_KEYS = knownOptionKeys<SteelTensionGussetCheckSpec>({
+  connection_type: true,
+  tu_kip: true,
+  pu_comp_kip: true,
+  brace_pn_kip: true,
+  ag_in2: true,
+  t_brace_in: true,
+  x_bar_in: true,
+  fy_brace_ksi: true,
+  fu_brace_ksi: true,
+  length_ft: true,
+  r_min_in: true,
+  u_override: true,
+  u_bs: true,
+  brace_block_shear_mode: true,
+  t_gusset_in: true,
+  fy_gusset_ksi: true,
+  fu_gusset_ksi: true,
+  gusset_max_width_in: true,
+  gusset_le_in: true,
+  gusset_lv_in: true,
+  whitmore_buckling_length_in: true,
+  thornton_l1_in: true,
+  thornton_l2_in: true,
+  thornton_l3_in: true,
+  k_gusset: true,
+  d_bolt_in: true,
+  d_hole_in: true,
+  bolt_grade: true,
+  fnv_ksi: true,
+  n_shear_planes: true,
+  n_rows: true,
+  n_lines: true,
+  s_in: true,
+  g_in: true,
+  le_in: true,
+  lv_in: true,
+  weld_size_in: true,
+  fexx_ksi: true,
+  weld_length_in: true,
+  n_weld_lines: true,
+  weld_width_in: true,
+  weld_sides: true,
+});
+const TENSION_GUSSET_BLOCK_KEYS = knownOptionKeys<SteelTensionGussetBlockSpec>({
+  connection_type: true,
+  tu_kip: true,
+  pu_comp_kip: true,
+  brace_pn_kip: true,
+  ag_in2: true,
+  t_brace_in: true,
+  x_bar_in: true,
+  fy_brace_ksi: true,
+  fu_brace_ksi: true,
+  length_ft: true,
+  r_min_in: true,
+  u_override: true,
+  u_bs: true,
+  brace_block_shear_mode: true,
+  t_gusset_in: true,
+  fy_gusset_ksi: true,
+  fu_gusset_ksi: true,
+  gusset_max_width_in: true,
+  gusset_le_in: true,
+  gusset_lv_in: true,
+  whitmore_buckling_length_in: true,
+  thornton_l1_in: true,
+  thornton_l2_in: true,
+  thornton_l3_in: true,
+  k_gusset: true,
+  d_bolt_in: true,
+  d_hole_in: true,
+  bolt_grade: true,
+  fnv_ksi: true,
+  n_shear_planes: true,
+  n_rows: true,
+  n_lines: true,
+  s_in: true,
+  g_in: true,
+  le_in: true,
+  lv_in: true,
+  weld_size_in: true,
+  fexx_ksi: true,
+  weld_length_in: true,
+  n_weld_lines: true,
+  weld_width_in: true,
+  weld_sides: true,
+  mark: true,
+  title: true,
+});
+
+function assertNestedTensionGussetSpec(spec: SteelTensionGussetCheckSpec, who: string): void {
+  if (spec.brace_pn_kip) assertKnownOptions(spec.brace_pn_kip, TENSION_GUSSET_SOURCED_KEYS, `${who} brace_pn_kip`);
+  if (spec.u_override !== undefined && typeof spec.u_override === "object" && spec.u_override !== null) {
+    assertKnownOptions(spec.u_override, TENSION_GUSSET_SOURCED_KEYS, `${who} u_override`);
+  }
+}
+
+/**
+ * Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD tension brace
+ * and gusset plate checks (`struct.steel_tension_gusset`) via `ctx.calc`.
+ * Supports both bolted and welded connections, Whitmore section tension/block
+ * shear, optional §D1 slenderness (L/r <= 300), and optional Thornton gusset
+ * compression buckling. Read only.
+ */
+function steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult {
+  assertKnownOptions(spec, TENSION_GUSSET_CHECK_KEYS, "structural.steelTensionGussetCheck");
+  assertNestedTensionGussetSpec(spec, "structural.steelTensionGussetCheck");
+  const calculation = ctx.calc({ calc: STEEL_TENSION_GUSSET_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`${STEEL_TENSION_GUSSET_CALC_ID} did not run: ${calculation.reason}`);
+  const detail = calculation.run.detail as SteelTensionGussetResult;
+  return {
+    calc: STEEL_TENSION_GUSSET_CALC_ID,
+    passes: detail.passes,
+    governingLimitState: detail.governingCheckId,
+    governingDcr: detail.governingDcr,
+    detail,
+    calculation,
+  };
+}
+
+/**
+ * Build a validated live calculation sheet block payload (`{ template, options }`)
+ * for `documents.placeCalcBlock` using `struct.steel_shear_tab`.
+ */
+function steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock {
+  const call = "structural.steelShearTabBlock";
+  assertKnownOptions(spec, STEEL_SHEAR_TAB_BLOCK_KEYS, call);
+  const { mark, ...calcInputs } = spec;
+  const parsed = steelShearTabInputSchema.safeParse(calcInputs as SteelShearTabInput);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(`${call}: ${first ? `${first.path.join(".") || "input"}: ${first.message}` : "invalid inputs"}`);
+  }
+  const options = steelShearTabSheetOptions({ ...(calcInputs as SteelShearTabInput), ...(mark !== undefined ? { mark } : {}) });
+  const roundTrip = steelShearTabInputsFromOptions(options);
+  if ("refused" in roundTrip) throw new ScriptRunError(`${call}: ${roundTrip.refused}`);
+  return { template: STEEL_SHEAR_TAB_SHEET_ID, options };
+}
+
+export type SteelColumnSectionSpec = WColumnSectionInput;
+export type SteelColumnCheckSpec = WColumnStrengthInput;
+export type SteelColumnBlockSpec = Omit<WColumnStrengthInput, "catalogue" | "designation"> & {
+  readonly section: SteelColumnSectionSpec;
+};
+
+export interface SteelColumnBlock {
+  readonly template: typeof W_COLUMN_SHEET_ID;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+export interface SteelColumnCheckResult {
+  readonly calc: typeof W_COLUMN_STRENGTH_CALC_ID;
+  readonly result: WColumnStrengthResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+const STEEL_COLUMN_SECTION_KEYS = knownOptionKeys<SteelColumnSectionSpec>({
+  fabrication: true,
+  designation: true, source: true, a_in2: true, d_in: true, bf_in: true, tf_in: true, tw_in: true,
+  h_in: true, kdes_in: true, bf_2tf: true, h_tw: true, ix_in4: true, iy_in4: true, rx_in: true, ry_in: true,
+  sx_in3: true, sy_in3: true, zx_in3: true, zy_in3: true, j_in4: true, cw_in6: true, rts_in: true, ho_in: true,
+});
+
+const STEEL_COLUMN_CHECK_KEYS = knownOptionKeys<SteelColumnCheckSpec>({
+  mark: true, design_basis: true, section: true, designation: true, catalogue: true,
+  fy_ksi: true, e_ksi: true, g_ksi: true, lx_ft: true, ly_ft: true, lz_ft: true,
+  kx: true, ky: true, kz: true, lb_ft: true, cb: true, pr_kip: true, mux_kip_ft: true, muy_kip_ft: true,
+});
+
+const STEEL_COLUMN_BLOCK_KEYS = knownOptionKeys<SteelColumnBlockSpec>({
+  mark: true, design_basis: true, section: true,
+  fy_ksi: true, e_ksi: true, g_ksi: true, lx_ft: true, ly_ft: true, lz_ft: true,
+  kx: true, ky: true, kz: true, lb_ft: true, cb: true, pr_kip: true, mux_kip_ft: true, muy_kip_ft: true,
+});
+
+/**
+ * Evaluate a wide-flange steel column per AISC 360-22 Chapter E (compression)
+ * and optional Chapter H1-1 (combined axial + biaxial flexure) via `ctx.calc`.
+ */
+function steelColumnCheck(ctx: ScriptContext, spec: SteelColumnCheckSpec): SteelColumnCheckResult {
+  const helper = "structural.steelColumnCheck";
+  assertKnownOptions(spec, STEEL_COLUMN_CHECK_KEYS, helper);
+  if (spec.section !== undefined) assertKnownOptions(spec.section, STEEL_COLUMN_SECTION_KEYS, `${helper}.section`);
+  const calculation = ctx.calc({ calc: W_COLUMN_STRENGTH_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`${helper}: ${calculation.reason}`);
+  return {
+    calc: W_COLUMN_STRENGTH_CALC_ID,
+    result: calculation.run.detail as WColumnStrengthResult,
+    calculation,
+  };
+}
+
+export interface SteelBasePlateCheckResult {
+  readonly calc: "struct.steel_base_plate";
+  readonly status: SteelBasePlateResult["status"];
+  readonly regime: SteelBasePlateRegime;
+  readonly detail: SteelBasePlateResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SteelBasePlateBlockSpec extends SteelBasePlateInput {
+  /** Optional piece/column mark appended to the calc block title (e.g. "BP-1 / Col A1"). */
+  readonly mark?: string;
+}
+
+export interface SteelBasePlateBlock {
+  readonly template: "struct.steel_base_plate";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
+const SOURCED_KEYS = knownOptionKeys<{ readonly value: number; readonly source: string }>({ value: true, source: true });
+const STEEL_BASE_PLATE_CHECK_KEYS = knownOptionKeys<SteelBasePlateInput>({
+  basis: true,
+  section: true,
+  column_d_in: true,
+  column_bf_in: true,
+  plate_n_in: true,
+  plate_b_in: true,
+  plate_thickness_in: true,
+  plate_fy_ksi: true,
+  concrete_fc_ksi: true,
+  support_area_a2_in2: true,
+  axial_kip: true,
+  moment_kip_ft: true,
+  anchor_edge_distance_in: true,
+  anchor_group_available_kip: true,
+});
+const STEEL_BASE_PLATE_BLOCK_KEYS = knownOptionKeys<SteelBasePlateBlockSpec>({
+  basis: true,
+  section: true,
+  column_d_in: true,
+  column_bf_in: true,
+  plate_n_in: true,
+  plate_b_in: true,
+  plate_thickness_in: true,
+  plate_fy_ksi: true,
+  concrete_fc_ksi: true,
+  support_area_a2_in2: true,
+  axial_kip: true,
+  moment_kip_ft: true,
+  anchor_edge_distance_in: true,
+  anchor_group_available_kip: true,
+  mark: true,
+});
+
+function assertBasePlateNested(spec: SteelBasePlateInput, helper: string): void {
+  if (spec.anchor_group_available_kip && typeof spec.anchor_group_available_kip === "object") {
+    assertKnownOptions(spec.anchor_group_available_kip, SOURCED_KEYS, `${helper} anchor_group_available_kip`);
+  }
+  if (spec.plate_fy_ksi && typeof spec.plate_fy_ksi === "object") {
+    assertKnownOptions(spec.plate_fy_ksi, SOURCED_KEYS, `${helper} plate_fy_ksi`);
+  }
+  if (spec.concrete_fc_ksi && typeof spec.concrete_fc_ksi === "object") {
+    assertKnownOptions(spec.concrete_fc_ksi, SOURCED_KEYS, `${helper} concrete_fc_ksi`);
+  }
+}
+
+/**
+ * Check a steel column base plate per AISC 360-22 §J8 (concrete bearing) and
+ * AISC Design Guide 1 (3rd Ed.) plate flexural yielding across LRFD or ASD,
+ * supporting concentric compression, small-moment eccentricity (e <= e_crit),
+ * and large-moment eccentricity with tension anchor rods (e > e_crit). Read only.
+ */
+function steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult {
+  assertKnownOptions(spec, STEEL_BASE_PLATE_CHECK_KEYS, "structural.steelBasePlateCheck");
+  assertBasePlateNested(spec, "structural.steelBasePlateCheck");
+  const calculation = ctx.calc({ calc: STEEL_BASE_PLATE_CALC_ID, inputs: spec });
+  if (!calculation.ok) throw new ScriptRunError(`struct.steel_base_plate did not run: ${calculation.reason}`);
+  const detail = calculation.run.detail as SteelBasePlateResult;
+  return {
+    calc: STEEL_BASE_PLATE_CALC_ID,
+    status: detail.status,
+    regime: detail.regime,
+    detail,
+    calculation,
+  };
+}
+
+/**
+ * Build a live AISC 360-22 steel column calculation sheet block (`struct.w_column_strength`)
+ * for `documents.placeCalcBlock`. Validates fail-closed using the shared schema.
+ */
+function steelColumnBlock(spec: SteelColumnBlockSpec): SteelColumnBlock {
+  const helper = "structural.steelColumnBlock";
+  assertKnownOptions(spec, STEEL_COLUMN_BLOCK_KEYS, helper);
+  if (spec.section === null || typeof spec.section !== "object" || Array.isArray(spec.section)) {
+    throw new ScriptRunError(`${helper}: section must be an explicit doubly-symmetric I-section object.`);
+  }
+  assertKnownOptions(spec.section, STEEL_COLUMN_SECTION_KEYS, `${helper}.section`);
+  const options = wColumnSheetOptions(spec);
+  const back = wColumnInputsFromOptions(options);
+  if ("refused" in back) throw new ScriptRunError(`${helper}: ${back.refused}`);
+  const parsed = wColumnStrengthInputSchema.safeParse(back.inputs);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(`${helper}: ${first ? `${first.path.join(".") || "options"}: ${first.message}` : "invalid options"}`);
+  }
+  return { template: W_COLUMN_SHEET_ID, options };
+}
+
+/**
+ * Build a live `struct.steel_base_plate` sheet calculation block payload
+ * (`{ template, options }`) for `documents.placeCalcBlock`. Validates all
+ * geometry, material provenance, and equilibrium constraints up front.
+ */
+function steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock {
+  assertKnownOptions(spec, STEEL_BASE_PLATE_BLOCK_KEYS, "structural.steelBasePlateBlock");
+  assertBasePlateNested(spec, "structural.steelBasePlateBlock");
+  const { mark, ...input } = spec;
+  if (mark !== undefined && typeof mark !== "string") {
+    throw new ScriptRunError("structural.steelBasePlateBlock: mark must be a string.");
+  }
+  const parsed = steelBasePlateInputSchema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(
+      `structural.steelBasePlateBlock: ${first ? `${first.path.join(".") || "spec"}: ${first.message}` : "invalid input"}`,
+    );
+  }
+  const options = steelBasePlateSheetOptions(input, mark);
+  const preview = steelBasePlateSheetSpec({ options });
+  if ("refused" in preview) throw new ScriptRunError(`structural.steelBasePlateBlock: ${preview.refused}`);
+  return { template: STEEL_BASE_PLATE_SHEET_ID, options };
+}
+
+/**
+ * Validate AISC 360-22 steel tension brace & gusset plate inputs and build
+ * flat live calculation sheet block options (`template`, `title`, `options`)
+ * ready to pass to `documents.placeCalcBlock`.
+ */
+function steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions {
+  assertKnownOptions(spec, TENSION_GUSSET_BLOCK_KEYS, "structural.steelTensionGussetBlock");
+  assertNestedTensionGussetSpec(spec, "structural.steelTensionGussetBlock");
+  const { mark, title, ...rawInputs } = spec;
+  const parsed = steelTensionGussetInputSchema.safeParse(rawInputs);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new ScriptRunError(`structural.steelTensionGussetBlock: ${first ? `${first.path.join(".") || "spec"}: ${first.message}` : "invalid inputs"}`);
+  }
+  const cleanMark = typeof mark === "string" && mark.trim() ? mark.trim() : undefined;
+  const resolvedTitle =
+    typeof title === "string" && title.trim()
+      ? title.trim()
+      : cleanMark
+        ? `STEEL TENSION BRACE & GUSSET (AISC 360-22) — ${cleanMark.toUpperCase()}`
+        : "STEEL TENSION BRACE & GUSSET (AISC 360-22)";
+  return {
+    template: STEEL_TENSION_GUSSET_CALC_ID,
+    title: resolvedTitle,
+    options: steelTensionGussetSheetOptions(parsed.data, cleanMark),
+  };
+}
+
 /** Structural script kit. Reads are subject to the script's declared model slice. */
 export const structural = Object.freeze({
   loadCriteria,
@@ -522,10 +1303,33 @@ export const structural = Object.freeze({
   equipmentWeight,
   metalDeckChecks,
   steelJoist,
+  steelColumnCheck,
+  steelColumnBlock,
+  steelShearTabCheck,
+  steelShearTabBlock,
+  steelBasePlateCheck,
+  steelBasePlateBlock,
+  steelTensionGussetCheck,
+  steelTensionGussetBlock,
   ...padFooting,
   ...rcBeam,
   ...rcBeamTorsionKit,
   ...ndsTimberColumn,
+  ...diaphragmCollectorKit,
+  ...aciPunchingShearKit,
+  ...steelMomentConnectionKit,
+  ...aciAnchorBoltKit,
+  ...woodShearWallKit,
+  ...snowLoads,
+  ...rcShearWall,
+  ...eccentricBoltGroup,
+  ...eccentricWeldGroup,
+  ...steelDeckSdiKit,
+  ...deepBeamStmKit,
+  ...rcCorbelBracketKit,
+  ...slabOnGradeDesignKit,
+  ...windVerticalKit,
+  ...loadCombinationKit,
   ...serviceNetworks,
   ...woodHouse,
   ...woodPurchase,

@@ -34,6 +34,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
   hardware, steel and foundation pieces, and what they don't tell a check
 - [Decisions: structural visual library](structural-decisions/visual-assets.md)
 - [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
+- [Decisions: whole-house framing](structural-decisions/house-framing.md)
 - [Decisions: wood splices and collar ties](structural-decisions/wood-splices-and-ties.md)
 - [Decisions: where the bracing tables stop](structural-decisions/bracing-limits.md)
 - [Decisions: wood connections](structural-decisions/wood-connections.md)
@@ -46,6 +47,8 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: residential foundation layout](structural-decisions/foundation-layout.md)
 - [Decisions: frost depth, slopes and sill anchorage](structural-decisions/frost-and-anchorage.md)
 - [Decisions: roof uplift and overturning](structural-decisions/roof-uplift.md)
+- [Decisions: hips and valleys on a ridge board](structural-decisions/hip-support.md)
+- [Decisions: holes in engineered wood](structural-decisions/engineered-wood-holes.md)
 - [Decisions: a deck note on something drawn as a slab](structural-decisions/slab-or-deck.md)
 - [Decisions: shear and chords across a diaphragm](structural-decisions/diaphragm-sections.md)
 - [Decisions: wood member checks](structural-decisions/wood-members.md)
