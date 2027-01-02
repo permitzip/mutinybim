@@ -22,6 +22,8 @@ regexes = [
   # The script-runner conformance test plants this value to prove it never leaks.
   '''^x11-secret-7f3a$''',
   '''^sb_publishable_test$''',
+  # The adverse fixture page test's synthetic report key (tools/ui/__tests__/adverse-fixture.test.ts), not a credential.
+  '''^fedcba9876543210fedcba9876543210$''',
   # Station 9 benchmark chain step: a ventilation case key ({ key: "operational_12" }), not a credential.
   '''^operational_12$''',
   # Station 9 benchmark chain step: a light's sheet-tag-x-y slug compared with key ===, not a credential.
