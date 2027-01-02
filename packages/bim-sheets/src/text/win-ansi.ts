@@ -1,4 +1,4 @@
-import { numericGlyphFallback } from "@permitzip/bim-kernel";
+import { STAND_INS, numericGlyphFallback } from "@permitzip/bim-kernel";
 import type { PDFFont } from "pdf-lib";
 
 /**
@@ -9,32 +9,6 @@ import type { PDFFont } from "pdf-lib";
  * with no stand-in as `?`. The screen keeps the real characters; only the
  * PDF's standard-font text changes, and the caller is told what changed.
  */
-
-const STAND_INS: Readonly<Record<string, string>> = {
-  "Δ": "DELTA",
-  "∆": "DELTA",
-  "Ω": "OHM",
-  "μ": "µ", // Greek mu (U+03BC) has the same glyph as the WinAnsi micro sign (U+00B5).
-  "−": "-",
-  "‐": "-",
-  "‑": "-",
-  "≤": "<=",
-  "≥": ">=",
-  "≠": "!=",
-  "≈": "~",
-  "→": "->",
-  "←": "<-",
-  "↔": "<->",
-  "′": "'",
-  "″": '"',
-  "∅": "Ø",
-  "⌀": "Ø",
-  "√": "SQRT",
-  "∞": "INF",
-  "\u2009": " ",
-  "\u202f": " ",
-  "\u200b": "",
-};
 
 /** Characters the font has no glyph for, replaced; `supported` is the font's code points. */
 export function winAnsiText(text: string, supported: ReadonlySet<number>): string {

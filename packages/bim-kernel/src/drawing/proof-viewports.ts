@@ -17,9 +17,21 @@ export const modelFills = Symbol("modelFills");
  * label prints at the same coordinates. Keep proof data off the primitives. */
 export const viewportTextAt = new WeakMap<Vec2, { readonly viewId: string; readonly arrow?: Rect }>();
 
-/** A table cell's soft-wrapped lines share the same context for unit checks.
+export interface TableCell {
+  /** The cell before it was wrapped. */
+  readonly text: string;
+  readonly lines: readonly string[];
+}
+
+/** One printed line of a cell. */
+export interface TableCellLine {
+  readonly cell: TableCell;
+  readonly index: number;
+}
+
+/** The lines of a table cell share the same context for unit checks.
  * Keep this off the drawing and its print hash, like the viewport text above. */
-export const tableCellLinesAt = new WeakMap<Vec2, readonly string[]>();
+export const tableCellLineAt = new WeakMap<Vec2, TableCellLine>();
 
 
 /**

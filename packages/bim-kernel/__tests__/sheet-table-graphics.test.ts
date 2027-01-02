@@ -44,6 +44,7 @@ import {
   type ScheduleDefinition,
   type ScheduleDefinitionV2,
   type SheetTableGraphics,
+  withDrawingCapitals,
 } from "../src";
 import { printedTextBox } from "../src/drawing/printed-text";
 import { referenceBuilding } from "./fixtures/electrical-building";
@@ -776,6 +777,75 @@ describe("SheetTableGraphics: Structured calc/tabular blocks", () => {
     // The same at a larger size: it is measured as it prints.
     const large = renderStructuredTablePrimitives(parsed, { x: 30, y: 30 }, { itemId: "calc-1", graphics: { maxWidthMm: 110, textSizeMm: 2.4 } });
     expect(large.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []))).toContain("STATUS");
+  });
+
+  const printed = (rows: readonly string[], graphics: SheetTableGraphics) => renderStructuredTablePrimitives(parseStructuredBlockTable(rows.join("\n"), "FINISHES")!, { x: 30, y: 30 }, { graphics })
+    .primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+
+  it("keeps every word whole at the padding and text size it prints with when they all have room", () => {
+    const wide = (finish: string) => ["Note | Finish | A | B | C | D", `as it is set out on the plan | ${finish} | 1 | 2 | 3 | 4`];
+    const two = [...wide("ELECTROPOLISHED"), "Section: Again", ...wide("ELECTROGALVANIZED")];
+    const loads = ["Circuit | Voltage | Current | Rating | Power | Load", "A | 120 | 10 | 20 | 1200 | 1"];
+    const sub = (...rows: string[]) => ["A | B", "1 | 2", "Section: Again", ...rows];
+    const cases: [string[], SheetTableGraphics, string[]][] = [
+      [two, { maxWidthMm: 140, cellPaddingMm: 5 }, ["ELECTROPOLISHED", "ELECTROGALVANIZED"]],
+      // At 1.2 mm a subtable still prints at its smallest size, 1.45 mm.
+      [two, { maxWidthMm: 98, cellPaddingMm: 5, textSizeMm: 1.2 }, ["ELECTROPOLISHED", "ELECTROGALVANIZED"]],
+      [loads, { maxWidthMm: 140, cellPaddingMm: 5 }, ["VOLTAGE", "CURRENT", "POWER"]],
+      [sub(...loads), { maxWidthMm: 115, textSizeMm: 2.6 }, ["VOLTAGE", "CURRENT", "POWER"]],
+      [sub("Name | Type | Current | Power | Voltage", "DISTRIBUTION | A | 12 | 12 | 12"), { maxWidthMm: 97, cellPaddingMm: 3 }, ["DISTRIBUTION", "VOLTAGE"]],
+      // A body word, at the defaults.
+      [["Line | Value | Unit | How", "Written as curves | 4 | segments | Placed in its storey"], { maxWidthMm: 100 }, ["segments"]],
+      // The words and their padding leave 0.15 mm of this table.
+      [["Area | Trade | Load | Source", "ADMINISTRATION | MECHANICAL | RECEPTACLES | TRANSFORMER"], { maxWidthMm: 100 }, ["ADMINISTRATION", "MECHANICAL", "RECEPTACLES", "TRANSFORMER"]],
+      // These fill it exactly.
+      [["Test | State", "PRESSURE | NORMAL"], { maxWidthMm: 57, textSizeMm: 3.6, cellPaddingMm: 1 }, ["PRESSURE", "NORMAL"]],
+      // A unit that would print as a word alone stays with its number.
+      [["M | Finish | A", "25 g | ELECTROGALVANIZED | 1"], { maxWidthMm: 50 }, ["25 g", "ELECTROGALVANIZED"]],
+      // So does a word that would print as a unit alone: `m` for meters, not `M`.
+      [["Type | Finish | A", "type m tube | ELECTROGALVANIZED | 1"], { maxWidthMm: 56 }, ["type m", "ELECTROGALVANIZED"]],
+      // A heading is measured in bold, so it breaks where its widest line is narrowest.
+      [["LIMIT in MΩ | Test", "1 | INSULATION"], { maxWidthMm: 53, textSizeMm: 3 }, ["IN MΩ", "INSULATION"]],
+      // `5 IN 12` can break after the 5, and only there.
+      [["M | Finish | A", "5 in 12 | ELECTROGALVANIZED | 1"], { maxWidthMm: 51 }, ["5", "in 12", "ELECTROGALVANIZED"]],
+      // Two spaces before a unit, as typed.
+      [["Mark | Finish | Note", "A | ELECTROGALVANIZED | Hold the pipe 12  in above the finished floor and seal it"], { maxWidthMm: 80 }, ["ELECTROGALVANIZED", "12  in above the"]],
+      // No word is split here, but `cd` alone would print as `CD`.
+      [["D | Description", "250 cd | the rest of the very long note for everyone"], { maxWidthMm: 63 }, ["250 cd"]],
+    ];
+    for (const [rows, graphics, words] of cases) expect(printed(rows, graphics)).toEqual(expect.arrayContaining(words));
+  });
+
+  it("wraps a short value inside a column it narrows, clear of the next one", () => {
+    const texts = printed(["A | B | Material | Finish | Type", "25 kg | 25 kg | STAINLESS-STEEL | ELECTROGALVANIZED | EQUIPMENT"], { maxWidthMm: 90, cellPaddingMm: 0.6 });
+    expect(texts).toEqual(expect.arrayContaining(["ELECTROGALVANIZED", "25", "kg"]));
+    expect(texts).not.toContain("25 kg");
+  });
+
+  it("leaves the columns alone when a word has no room as it is drawn", () => {
+    // A PDF prints `Δ` as `DELTA`, and a small `m` is wider than the estimate.
+    const resized = (rows: readonly string[], maxWidthMm: number) => printed(rows, { maxWidthMm, textSizeMm: 3 }).includes("MECHANICAL");
+    expect(resized(["Note | Type", "ΔT=10°C at full load | MECHANICAL"], 56)).toBe(false);
+    expect(resized(["Note | Type", "ΔT=10°C at full load | MECHANICAL"], 66)).toBe(true);
+    // A letter the standard fonts lack puts the line in the sheet font, which is larger.
+    expect(printed(["A | B", "GŁĘBOKOŚĆ MAX | VOLTAGE"], { maxWidthMm: 98.2, textSizeMm: 6, cellPaddingMm: 0.6 })).not.toContain("VOLTAGE");
+    // A PDF's `±` is wider than the sheet font's.
+    expect(printed(["A | B", "Ø5±1,Ø6±1,Ø7±1,Ø8±1,Ø9±1 | MECHANICAL", "AS IT IS SET OUT ON THE PLAN | 2"], { maxWidthMm: 173.5, textSizeMm: 6, cellPaddingMm: 0.6 })).not.toContain("MECHANICAL");
+    expect(printed(["Δμ1/μ2/μ3/μ4/μ5/μ6/μ7/μ8 | B", "AS IT IS SET OUT ON THE PLAN | MECHANICAL"], { maxWidthMm: 182.1, textSizeMm: 6, cellPaddingMm: 0.6 })).not.toContain("MECHANICAL");
+    withDrawingCapitals(false, () => {
+      expect(resized(["Note | Type", "mmmmmm of it | MECHANICAL"], 56)).toBe(false);
+      expect(resized(["Note | Type", "mmmmmm of it | MECHANICAL"], 60)).toBe(true);
+    });
+  });
+
+  it("keeps the columns of a table that splits no word, even where they are narrower than their padding", () => {
+    const rows = ["Notes | A | B | C | D", "AS IT IS SET OUT ON THE PLAN | 1200 | 1100 | 1000 | 1200"];
+    expect(printed(rows, { maxWidthMm: 120, cellPaddingMm: 5 })).toContain("AS IT IS SET OUT ON THE PLAN");
+    // One letter wider than its column isn't a split word.
+    expect(printed(["W | A | B | C | D | E", "1 | 2 | 3 | 4 | 5 | 1 2 3 4 5 6 7 8"], { maxWidthMm: 78, textSizeMm: 6, cellPaddingMm: 3 })).toEqual(
+      expect.arrayContaining(["1 2", "3 4"]));
+    // Nor is a unit that would be wider printed alone.
+    expect(printed(["Rate | ID | Note", "limit 1 ton/yr | A B | use as shown on this plan", "2 ton/yr | C D | monthly"], { maxWidthMm: 45 })).toEqual(expect.arrayContaining(["A B", "C D"]));
   });
 
   it("expandStructuredTableBlocks applies graphicsByItemId and buildSheetSceneFor forwards FieldBlockSpec.graphics", () => {

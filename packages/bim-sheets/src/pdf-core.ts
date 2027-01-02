@@ -540,7 +540,8 @@ export async function renderSheetPdfWith(drawn: SheetScene, meta: Omit<PdfMetada
       const size = (p.size / (face?.capHeight ?? STANDARD_SHEET_CAP_RATIO)) * MM_TO_PT;
       if (!Number.isFinite(size) || size <= 0) continue;
       const text = face ? p.text : winAnsi.text(font, p.text);
-      const textWidth = font.widthOfTextAtSize(text, size);
+      // Measuring a whole string in a standard font counts kerning `drawText` leaves out, so a right-aligned word would end past its anchor. An embedded font is measured as it's drawn.
+      const textWidth = face ? font.widthOfTextAtSize(text, size) : [...text].reduce((w, ch) => w + font.widthOfTextAtSize(ch, size), 0);
       const dx = p.anchor === "middle" ? -textWidth / 2 : p.anchor === "end" ? -textWidth : 0;
       const safeHref = p.href ? resolveScheduleHref(p.href, print.resolveDocumentUrl) : null;
       const capPt = p.size * MM_TO_PT;

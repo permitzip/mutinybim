@@ -1,5 +1,6 @@
 import type { Vec2 } from "../types";
 import type { Primitive, SheetScene } from "./sheet";
+import { STANDARD_SHEET_CAP_RATIO } from "../annotation/glyph-fallback";
 import { boxToPaper } from "../annotation/text-note";
 import { estimateTextWidthMm } from "./table-blocks";
 
@@ -7,8 +8,7 @@ type TextPrim = Extract<Primitive, { kind: "text" }>;
 /** `estimateTextWidthMm` carries a 6 % safety margin for wrapping; overlap uses the plain estimate. */
 const WIDTH_MARGIN = 1.06;
 
-/** Standard sheet faces use the same em size as the PDF writer's default Helvetica. */
-export const STANDARD_SHEET_CAP_RATIO = 0.718;
+export { STANDARD_SHEET_CAP_RATIO };
 
 /** Use the same family selection for Print Proof, review masks and standard PDF text. */
 export function usesCourier(family?: string): boolean {

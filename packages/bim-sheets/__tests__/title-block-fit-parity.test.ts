@@ -21,18 +21,18 @@ function model(number = "S-601", titleBlock: "arch_d_mutinybim" | "iso_a3_mutiny
   return r.model;
 }
 
-/** Each standard-font string on the page with the size (pt) it was set at, in drawing order. */
-async function pdfTexts(bytes: Uint8Array): Promise<Array<{ text: string; sizePt: number }>> {
+/** Each standard-font string on the page with the size (pt) it was set at and where it starts (pt), in drawing order. */
+async function pdfTexts(bytes: Uint8Array): Promise<Array<{ text: string; sizePt: number; x: number }>> {
   const doc = await PDFDocument.load(bytes);
   const contents = doc.getPage(0).node.Contents();
   const refs = contents && "asArray" in contents ? contents.asArray() : contents ? [contents] : [];
-  const out: Array<{ text: string; sizePt: number }> = [];
+  const out: Array<{ text: string; sizePt: number; x: number }> = [];
   for (const r of refs) {
     const stream = r instanceof PDFRawStream ? r : doc.context.lookup(r);
     if (!(stream instanceof PDFRawStream)) continue;
     const text = new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
-    for (const m of text.matchAll(/\/\S+ ([\d.]+) Tf[^<]*?<([0-9A-Fa-f]*)> Tj/g)) {
-      out.push({ sizePt: Number(m[1]), text: String.fromCharCode(...(m[2]!.match(/../g) ?? []).map((h) => parseInt(h, 16))) });
+    for (const m of text.matchAll(/\/\S+ ([\d.]+) Tf[^<]*?(?:([\d.-]+) [\d.-]+ Tm[^<]*?)?<([0-9A-Fa-f]*)> Tj/g)) {
+      out.push({ sizePt: Number(m[1]), x: Number(m[2]), text: String.fromCharCode(...(m[3]!.match(/../g) ?? []).map((h) => parseInt(h, 16))) });
     }
   }
   return out;
@@ -89,5 +89,17 @@ describe("title block fit: SVG and PDF print the same lines", () => {
     // Nothing prints the clipped single line any more.
     expect(printed.some((t) => t.text.startsWith("MULTI-MODAL TRANSPORTATION FACILITY (PARKING"))).toBe(false);
     expect(svg).not.toContain("MULTI-MODAL TRANSPORTATION FACILITY (PARKING");
+  });
+
+  it("ends right-aligned text at its anchor, by the widths a PDF draws without kerning", async () => {
+    const at = { x: 300, y: 300 };
+    const texts = (["end", "middle"] as const).map((anchor): Primitive => ({ kind: "text", at, text: "VOLTAGE", size: 6, anchor, bold: true }));
+    const scene = buildSheetSceneFor(model(), "s1", { projectName: "Test" });
+    const { bytes } = await renderSheetPdfWith({ ...scene, primitives: texts }, META, null);
+    const [end, middle] = (await pdfTexts(bytes)).filter((t) => t.text === "VOLTAGE");
+    const bold = await (await PDFDocument.create()).embedFont(StandardFonts.HelveticaBold);
+    const drawn = [..."VOLTAGE"].reduce((w, ch) => w + bold.widthOfTextAtSize(ch, end!.sizePt), 0);
+    expect(end!.x + drawn).toBeCloseTo(at.x * MM_TO_PT, 2);
+    expect(middle!.x + drawn / 2).toBeCloseTo(at.x * MM_TO_PT, 2);
   });
 });

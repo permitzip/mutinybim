@@ -1,6 +1,8 @@
 import { drawingCaps, drawingText, measuringCapitals } from "../annotation/drawing-caps";
+import { STANDARD_SHEET_CAP_RATIO, STAND_INS, numericGlyphFallback } from "../annotation/glyph-fallback";
+import { advance, emForCapHeight, printable } from "../annotation/text-layout";
 import type { TextBlock } from "../annotation/text-note";
-import { tableCellLinesAt } from "./proof-viewports";
+import { tableCellLineAt, type TableCell } from "./proof-viewports";
 import { addSource } from "./primitive-source";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
 import {
@@ -148,10 +150,14 @@ export function parseStructuredBlockTable(rawText: string, explicitTitle?: strin
  * capitals a drawing prints (`drawingText`), whatever case the text is stored in.
  */
 export function estimateTextWidthMm(text: string, capHeightMm: number, bold = false): number {
+  return printedWidthMm(drawingText(text), capHeightMm, bold);
+}
+
+/** The width of text already in the capitals it prints in. */
+function printedWidthMm(printed: string, capHeightMm: number, bold = false): number {
   const em = capHeightMm / 0.72;
   const boldFactor = bold ? 1.07 : 1.0;
   const wide = measuringCapitals() ? "MWmw@%—–→←" : "MW@%—–→←";
-  const printed = drawingText(text);
   let units = 0;
   for (let i = 0; i < printed.length; i++) {
     const ch = printed.charAt(i);
@@ -178,6 +184,122 @@ export function fitTextToWidth(text: string, size: number, width: number, bold =
     prefix += ch;
   }
   return `${prefix.trimEnd()}…`;
+}
+
+interface CharacterWidths {
+  /** As the character itself. */
+  readonly own: number;
+  /** As what a PDF's standard fonts print for it (`Δ` is `DELTA`). */
+  readonly pdf: number;
+}
+
+const characterWidths = { bold: new Map<string, CharacterWidths>(), regular: new Map<string, CharacterWidths>() };
+
+function widthsOf(ch: string, afterDigit: boolean, face: "bold" | "regular"): CharacterWidths {
+  // A PDF puts a hyphen between a digit and a fraction it spells out.
+  const previous = afterDigit ? "0" : "";
+  const key = previous + ch;
+  const known = characterWidths[face].get(key);
+  if (known) return known;
+  const width = (c: string) => advance(face, c, 1, "", c);
+  // Another font draws what the sheet font can't, up to a full em wide.
+  const own = printable(ch) === ch ? width(ch) : 1;
+  const words = ch > "\u00ff" ? numericGlyphFallback(ch, previous) ?? STAND_INS[ch] : undefined;
+  // These, and the `?` a PDF prints for a symbol it can't spell out, are up to 0.611 em there and can be less here.
+  const pdf = (c: string, w: number) => c > "\u00ff" || "±÷µ".includes(c) ? Math.max(w, 0.611) : w;
+  const widths = { own, pdf: words === undefined ? pdf(ch, own) : [...words].reduce((w, c) => w + pdf(c, width(c)), 0) };
+  characterWidths[face].set(key, widths);
+  return widths;
+}
+
+/** The sheet font is drawn larger than the standard fonts for the same cap height. A PDF uses it for text with a letter such as `Ł`. */
+const SHEET_FONT_LETTER = /[\u0100-\u017f]/;
+
+/**
+ * Room to reserve for text already in the capitals it prints in: the widest it
+ * can draw on screen or in a PDF. The estimate alone is short for some text,
+ * such as `&`, `GOOD` and a small `m`.
+ */
+function printedRoomMm(printed: string, capHeightMm: number, bold: boolean): number {
+  const face = bold ? "bold" : "regular";
+  let own = 0;
+  let pdf = 0;
+  let afterDigit = false;
+  for (const ch of printed) {
+    const widths = widthsOf(ch, afterDigit, face);
+    own += widths.own;
+    pdf += widths.pdf;
+    afterDigit = ch >= "0" && ch <= "9";
+  }
+  const em = SHEET_FONT_LETTER.test(printed) ? emForCapHeight(capHeightMm) : capHeightMm / STANDARD_SHEET_CAP_RATIO;
+  return Math.max(printedWidthMm(printed, capHeightMm, bold), own * em, pdf * em);
+}
+
+const lineRoomMm = (text: string, capHeightMm: number, bold: boolean): number => printedRoomMm(drawingText(text), capHeightMm, bold);
+
+/** The words of `text` as they print. */
+const wordsInPrint = (text: string): string[] => drawingText(text).trim().split(/\s+/);
+
+/** Whether `lines` print the words of `text` whole and in the same capitals. */
+const printsAs = (lines: readonly string[], text: string): boolean => lines.flatMap(wordsInPrint).join(" ") === wordsInPrint(text).join(" ");
+
+/** A word's capitals depend on a few words beside it at most, as in `3 1/2 in the`. Looking no further keeps a long cell quick. */
+const UNIT_CONTEXT_WORDS = 16;
+
+interface PrintedWords {
+  readonly count: number;
+  /** Words `from` up to `to`, spaced as typed. */
+  readonly line: (from: number, to: number) => string;
+  /** Whether that line prints as it does in the whole text. */
+  readonly printsAlone: (from: number, to: number) => boolean;
+}
+
+/** The narrowest words that each print alone as they do in `text`. `75 cd` stays one word, since `cd` alone prints as `CD`. */
+function printedWords(text: string, bold: boolean): PrintedWords {
+  const typed = [...text.matchAll(/\S+/g)];
+  const printed = wordsInPrint(text);
+  const slice = (from: number, to: number) => text.slice(typed[from]?.index, (typed[to - 1]?.index ?? 0) + (typed[to - 1]?.[0].length ?? 0));
+  const same = (from: number, to: number) => wordsInPrint(slice(from, to)).join(" ") === printed.slice(from, to).join(" ");
+  const words = (starts: readonly number[]): PrintedWords => {
+    const at = (word: number) => starts[word] ?? typed.length;
+    return { count: starts.length, line: (from, to) => slice(at(from), at(to)), printsAlone: (from, to) => same(at(from), at(to)) };
+  };
+  // Most text has no word that changes alone.
+  if (typed.every((_, i) => same(i, i + 1))) return words([...typed.keys()]);
+  // For the text up to each word: how wide its widest piece has to be, and where its last piece starts.
+  const ends = [{ widest: 0, from: 0 }];
+  // A piece that prints right is as wide as its words in the whole text.
+  const widths = printed.map((word) => printedRoomMm(word, 1, bold));
+  const gaps = typed.map((word, i) => printedRoomMm(text.slice(word.index + word[0].length, typed[i + 1]?.index), 1, bold));
+  for (let to = 1; to <= typed.length; to += 1) {
+    let best = { widest: Infinity, from: 0 };
+    let width = 0;
+    for (let from = to - 1; from >= Math.max(0, to - UNIT_CONTEXT_WORDS); from -= 1) {
+      width += (widths[from] ?? 0) + (from < to - 1 ? (gaps[from] ?? 0) : 0);
+      if (width >= best.widest) break;
+      const widest = Math.max(width, ends[from]?.widest ?? Infinity);
+      if (widest < best.widest && same(from, to)) best = { widest, from };
+    }
+    ends.push(best);
+  }
+  if (ends.at(-1)?.widest === Infinity) return words([0]);
+  const starts: number[] = [];
+  for (let to = typed.length; to > 0; to = ends[to]?.from ?? 0) starts.push(ends[to]?.from ?? 0);
+  return words(starts.reverse());
+}
+
+/** Lines of `printedWords` no wider than `widthMm`, which each word is known to fit. Each line prints as it does in the whole text. */
+function wrapPrintedWords(text: string, widthMm: number, textSizeMm: number, bold: boolean): string[] {
+  const clean = text.trim();
+  if (lineRoomMm(clean, textSizeMm, bold) <= widthMm) return [clean];
+  const { count, line, printsAlone } = printedWords(clean, bold);
+  const lines: string[] = [];
+  for (let from = 0, to = 1; from < count; from = to, to = from + 1) {
+    while (to < count && lineRoomMm(line(from, to + 1), textSizeMm, bold) <= widthMm) to += 1;
+    while (to > from + 1 && !printsAlone(from, to)) to -= 1;
+    lines.push(line(from, to));
+  }
+  return lines;
 }
 
 /** Text as lines no wider than `widthMm`, broken at words, then inside a word that is too long alone. */
@@ -237,20 +359,27 @@ function forColumn(values: readonly number[], column: number): number {
 }
 
 /** A row can carry more cells than the table has columns. The extra ones aren't printed, but their wrapped lines still count toward the row's height. */
-function wrapCells(cells: readonly string[], columns: readonly TableColumn[], padXMm: number, textSizeMm: number, bold = false): string[][] {
-  return cells.map((cell, c) => wrapTextToWidth(cell, Math.max(8, (columns[c]?.width ?? NaN) - padXMm * 2), textSizeMm, bold));
+function wrapCells(cells: readonly string[], columns: readonly TableColumn[], textSizeMm: number, bold = false): string[][] {
+  return cells.map((cell, c) => {
+    const { room, fits } = columns[c] ?? { room: NaN, fits: false };
+    return fits ? wrapPrintedWords(cell, room, textSizeMm, bold) : wrapTextToWidth(cell, room, textSizeMm, bold);
+  });
 }
 
 interface TableColumn {
   readonly left: number;
   readonly width: number;
+  /** The width its text wraps to. */
+  readonly room: number;
+  /** Every word fits in `room`. */
+  readonly fits: boolean;
 }
 
 /** Columns side by side from `left`. */
-function placeColumns(left: number, widths: readonly number[]): TableColumn[] {
+function placeColumns(left: number, widths: ReadonlyArray<Omit<TableColumn, "left">>): TableColumn[] {
   let x = left;
-  return widths.map((width) => {
-    const column = { left: x, width };
+  return widths.map(({ width, room, fits }) => {
+    const column = { left: x, width, room, fits };
     x += width;
     return column;
   });
@@ -322,6 +451,32 @@ function computeColumnWidths(headers: readonly string[], rows: ReadonlyArray<rea
   return minWidths.map((mw) => (totalWidthMm * mw) / minSum);
 }
 
+/**
+ * Keeps `widths` unless, at the size and padding the table prints with, they
+ * split a word or put it in the wrong capitals and every word has room. Then
+ * each column gets its longest word and a share of what is left.
+ */
+function withWordRoom(widths: readonly number[], headers: readonly string[], rows: ReadonlyArray<readonly string[]>, totalWidthMm: number, textSizeMm: number, padXMm: number): Array<Omit<TableColumn, "left">> {
+  // A column too narrow for its padding still wraps at 8 mm.
+  const kept = widths.map((width) => ({ width, room: Math.max(8, width - padXMm * 2), fits: false }));
+  const cells = [{ row: headers, bold: true }, ...rows.map((row) => ({ row, bold: false }))];
+  const columnCells = (c: number) => cells.map(({ row, bold }) => ({ text: row[c] ?? "", bold }));
+  if (kept.every(({ room }, c) => columnCells(c).every(({ text, bold }) => printsAs(wrapTextToWidth(text, room, textSizeMm, bold), text)))) return kept;
+  const words = widths.map((_, c) => columnCells(c).reduce((n, { text, bold }) => {
+    const { count, line } = printedWords(text, bold);
+    return Array.from({ length: count }, (_cell, w) => lineRoomMm(line(w, w + 1), textSizeMm, bold)).reduce((a, b) => Math.max(a, b), n);
+  }, 0));
+  const spare = words.reduce((left, w) => left - w - padXMm * 2, totalWidthMm);
+  // Adding the widths up can land a hair under an exact fit.
+  if (spare < -1e-6) return kept;
+  const over = widths.map((w, c) => Math.max(0, w - padXMm * 2 - forColumn(words, c)));
+  const overSum = over.reduce((a, b) => a + b, 0);
+  return words.map((w, c) => {
+    const room = w + Math.max(0, overSum > 0 ? (spare * forColumn(over, c)) / overSum : spare / words.length);
+    return { width: room + padXMm * 2, room, fits: true };
+  });
+}
+
 function looksNumericColumn(rows: ReadonlyArray<readonly string[]>, colIndex: number): boolean {
   const nonEmpty = rows.map((r) => (r[colIndex] ?? "").trim()).filter((v) => v.length > 0 && v !== "—");
   if (nonEmpty.length === 0) return false;
@@ -373,12 +528,12 @@ export function renderStructuredTablePrimitives(
   // Measure and wrap exactly what we print. A case change can change the unit.
   const headings = (row: readonly string[]) => opts.preserveHeaderCase ? row : row.map((h) => drawingCaps(h));
   const headers = headings(table.headers);
-  const colWidths = computeColumnWidths(headers, table.rows, widthMm, baseTextSize, Math.max(0.6, Math.min(6, g?.cellPaddingMm ?? 1.6)));
+  const padX = Math.max(0.6, Math.min(6, g?.cellPaddingMm ?? 1.6));
+  const colWidths = withWordRoom(computeColumnWidths(headers, table.rows, widthMm, baseTextSize, padX), headers, table.rows, widthMm, baseTextSize, padX);
   const columns = placeColumns(origin.x, colWidths);
 
   const numericCols = table.headers.map((_, i) => looksNumericColumn(table.rows, i));
   const unitCols = table.headers.map((h) => /^unit$/i.test(h.trim()));
-  const padX = Math.max(0.6, Math.min(6, g?.cellPaddingMm ?? 1.6));
   const padY = Math.max(0.6, padX * 0.75);
   const lineStep = baseTextSize * 1.48;
   const prims: Primitive[] = [];
@@ -419,7 +574,7 @@ export function renderStructuredTablePrimitives(
 
   // 2. Column Header Row (wrapped to column width so wide schedules never collide across headers)
   const headerTopY = curY;
-  const headerWrapped = wrapCells(headers, columns, padX, baseTextSize, true);
+  const headerWrapped = wrapCells(headers, columns, baseTextSize, true);
   const headerMaxLines = Math.max(1, ...headerWrapped.map((ls) => ls.length));
   const headerH = headerMaxLines * lineStep + padY * 1.8;
   if (hdrGrey !== null) rectFill(origin.x, curY, widthMm, headerH, hdrGrey);
@@ -427,13 +582,16 @@ export function renderStructuredTablePrimitives(
     const anchor = numericCols[c] ? "end" : unitCols[c] ? "middle" : "start";
     const tx = anchor === "end" ? left + colW - padX : anchor === "middle" ? left + colW / 2 : left + padX;
     const lines = headerWrapped[c] ?? [""];
+    const cell: TableCell = { text: headers[c] ?? "", lines };
     const blockH = lines.length * lineStep;
     const startBaselineY = curY + (headerH - blockH) / 2 + baseTextSize;
     for (const [li, text] of lines.entries()) {
       if (!text) continue;
+      const at = { x: tx, y: startBaselineY + li * lineStep };
+      tableCellLineAt.set(at, { cell, index: li });
       prims.push({
         kind: "text",
-        at: { x: tx, y: startBaselineY + li * lineStep },
+        at,
         text,
         size: baseTextSize,
         anchor,
@@ -450,18 +608,19 @@ export function renderStructuredTablePrimitives(
 
   // 3. Body Data Rows
   for (const [r, row] of table.rows.entries()) {
-    const wrappedCells = wrapCells(row, columns, padX, baseTextSize);
+    const wrappedCells = wrapCells(row, columns, baseTextSize);
     const maxLines = Math.max(1, ...wrappedCells.map((ls) => ls.length));
     const rowH = maxLines * lineStep + padY * 1.6;
     if (zebraStripe && r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
     for (const [c, { left, width: colW }] of columns.entries()) {
       const lines = wrappedCells[c] ?? [""];
+      const cell: TableCell = { text: row[c] ?? "", lines };
       const anchor = numericCols[c] ? "end" : unitCols[c] ? "middle" : "start";
       const tx = anchor === "end" ? left + colW - padX : anchor === "middle" ? left + colW / 2 : left + padX;
       for (const [li, text] of lines.entries()) {
         if (!text) continue;
         const at = { x: tx, y: curY + padY + baseTextSize + li * lineStep };
-        if (lines.length > 1) tableCellLinesAt.set(at, lines);
+        tableCellLineAt.set(at, { cell, index: li });
         prims.push({
           kind: "text",
           at,
@@ -509,11 +668,12 @@ export function renderStructuredTablePrimitives(
 
     const subHeaders = headings(sec.headers);
     // Up to five columns are measured at the size they print, so a heading stays whole. Wider tables keep the widths they had.
-    const sColWidths = subHeaders.length < 6 ? computeColumnWidths(subHeaders, sec.rows, widthMm, baseTextSize) : computeColumnWidths(subHeaders, sec.rows, widthMm);
+    const sBaseWidths = subHeaders.length < 6 ? computeColumnWidths(subHeaders, sec.rows, widthMm, baseTextSize) : computeColumnWidths(subHeaders, sec.rows, widthMm);
+    const sColWidths = withWordRoom(sBaseWidths, subHeaders, sec.rows, widthMm, subTextSize, padX);
     const sColumns = placeColumns(origin.x, sColWidths);
     const sNumeric = sec.headers.map((_, i) => looksNumericColumn(sec.rows, i));
     const sHeaderTopY = curY;
-    const sHeaderWrapped = wrapCells(subHeaders, sColumns, padX, subTextSize, true);
+    const sHeaderWrapped = wrapCells(subHeaders, sColumns, subTextSize, true);
     const sHeaderMaxLines = Math.max(1, ...sHeaderWrapped.map((ls) => ls.length));
     const sHeaderH = sHeaderMaxLines * subStep + padY * 1.6;
     if (hdrGrey !== null) rectFill(origin.x, curY, widthMm, sHeaderH, hdrGrey);
@@ -521,10 +681,13 @@ export function renderStructuredTablePrimitives(
       const anchor = sNumeric[c] ? "end" : "start";
       const tx = anchor === "end" ? left + colW - padX : left + padX;
       const lines = sHeaderWrapped[c] ?? [""];
+      const cell: TableCell = { text: subHeaders[c] ?? "", lines };
       for (const [li, text] of lines.entries()) {
+        const at = { x: tx, y: curY + padY + subTextSize + li * subStep };
+        tableCellLineAt.set(at, { cell, index: li });
         prims.push({
           kind: "text",
-          at: { x: tx, y: curY + padY + subTextSize + li * subStep },
+          at,
           text,
           size: subTextSize,
           anchor,
@@ -539,7 +702,7 @@ export function renderStructuredTablePrimitives(
     }
 
     for (const [r, row] of sec.rows.entries()) {
-      const wrappedCells = wrapCells(row, sColumns, padX, subTextSize);
+      const wrappedCells = wrapCells(row, sColumns, subTextSize);
       const maxLines = Math.max(1, ...wrappedCells.map((ls) => ls.length));
       const rowH = maxLines * subStep + padY * 1.5;
       if (zebraStripe && r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
@@ -547,10 +710,11 @@ export function renderStructuredTablePrimitives(
         const anchor = sNumeric[c] ? "end" : "start";
         const tx = anchor === "end" ? left + colW - padX : left + padX;
         const lines = wrappedCells[c] ?? [""];
+        const cell: TableCell = { text: row[c] ?? "", lines };
         for (const [li, text] of lines.entries()) {
           if (!text) continue;
           const at = { x: tx, y: curY + padY + subTextSize + li * subStep };
-          if (lines.length > 1) tableCellLinesAt.set(at, lines);
+          tableCellLineAt.set(at, { cell, index: li });
           prims.push({
             kind: "text",
             at,
