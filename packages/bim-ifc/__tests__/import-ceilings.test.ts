@@ -144,6 +144,17 @@ describe("importIfc: ceilings (#59)", () => {
     expect(ofKind(landed.model, "ceiling").find((c) => c.id === got.id)?.holes).toEqual(holes);
   });
 
+  it("leaves a ceiling whose holes overlap on the linked model, and says why", async () => {
+    const model = await build(smallOffice);
+    const first = ofKind(model, "ceiling")[0];
+    if (!first) throw new Error("the small office has no ceiling");
+    const [corner] = first.outline;
+    if (!corner) throw new Error("the ceiling has no outline");
+    const box = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x = 0, y = 0]) => ({ x: corner.x + x, y: corner.y + y }));
+    const back = roundTrip(withElement(model, { ...first, holes: [box(300, 300, 900, 900), box(600, 600, 1200, 1200)] }));
+    expect(ceilingsLine(back.report)?.linked).toEqual([{ reason: expect.stringMatching(/^in its shape, holes 1 and 2 overlap/), count: 1 }]);
+  });
+
   /** A 4 m x 3 m outline with one hole, as an `IfcArbitraryProfileDefWithVoids`; `arc` writes the hole with a curved edge. */
   const holedProfile = (t: IfcText, arc = false): number => {
     const line = (points: readonly (readonly [number, number])[]) => t.add("IFCPOLYLINE", `(${[...points, points[0] ?? [0, 0]].map(([x, y]) => `#${t.pt(x, y)}`).join(",")})`);
@@ -405,6 +416,7 @@ describe("importIfc: ceilings (#59)", () => {
   });
 
   it.each([
+    ["flush with its outline", [[0, 1000], [500, 1000], [500, 2000], [0, 2000]], "one of its holes isn't inside its outline"],
     ["wholly outside its outline", [[6000, 1000], [7000, 1000], [7000, 2000], [6000, 2000]], "one of its holes isn't inside its outline"],
     ["straddling its outline's edge", [[3500, 1000], [4500, 1000], [4500, 2000], [3500, 2000]], "one of its holes isn't inside its outline"],
     ["bigger than its outline", [[-1000, -1000], [9000, -1000], [9000, 9000], [-1000, 9000]], "one of its holes isn't inside its outline"],

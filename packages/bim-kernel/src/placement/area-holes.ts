@@ -102,16 +102,24 @@ export function areaHolesProblem(outline: readonly Vec2[], holes: readonly (read
 
 /** For verifiers that also need to prove a simple outer ring on hole-free areas. */
 export function areaRingsProblem(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[] = []): string | null {
+  return areaRingsIssue(outline, holes)?.message ?? null;
+}
+
+/** Keep the location failure distinct for commands and importers that explain it in their own words. */
+export function areaRingsIssue(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): {
+  readonly kind: "invalid" | "outside" | "overlap";
+  readonly message: string;
+} | null {
   const outer = checkedRing(outline, "outline");
-  if (typeof outer === "string") return outer;
+  if (typeof outer === "string") return { kind: "invalid", message: outer };
   const checked: Ring[] = [];
   for (const [i, raw] of holes.entries()) {
     const hole = checkedRing(raw, `hole ${i + 1}`);
-    if (typeof hole === "string") return hole;
-    if (ringsTouch(hole, outer) || !inside(hole.first, outer)) return `hole ${i + 1} must sit strictly inside the outline; move it away from the edge, or draw an edge cut in the outline`;
+    if (typeof hole === "string") return { kind: "invalid", message: hole };
+    if (ringsTouch(hole, outer) || !inside(hole.first, outer)) return { kind: "outside", message: `hole ${i + 1} must sit strictly inside the outline; move it away from the edge, or draw an edge cut in the outline` };
     const j = checked.findIndex((other) =>
       overlaps(hole.tree, other.tree) && (ringsTouch(hole, other) || inside(hole.first, other) || inside(other.first, hole)));
-    if (j >= 0) return `holes ${j + 1} and ${i + 1} overlap, touch or sit inside one another; draw separate holes or merge them into one`;
+    if (j >= 0) return { kind: "overlap", message: `holes ${j + 1} and ${i + 1} overlap, touch or sit inside one another; draw separate holes or merge them into one` };
     checked.push(hole);
   }
   return null;

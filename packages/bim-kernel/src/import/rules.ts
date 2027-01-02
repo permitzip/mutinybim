@@ -9,7 +9,7 @@ import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { MIN_WALL_MM } from "../validate";
 import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall, WallRecess } from "../types";
-import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
+import { checkCeilingHoles, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
 import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { lineFromShape, roundTubeOf, TUBE_WALL_MM } from "./round-tube";
@@ -1098,13 +1098,10 @@ const ceiling: ImportRuleDef = {
     if (prism.holes.length > CEILING_HOLES_MAX) return fail(`it has ${prism.holes.length} holes, and a ceiling here takes ${CEILING_HOLES_MAX} at most`);
     const most = prism.holes.reduce((n, hole) => Math.max(n, hole.length), 0);
     if (most > CEILING_OUTLINE_MAX_POINTS) return fail(`one of its holes has ${most} corners, and a hole here takes ${CEILING_OUTLINE_MAX_POINTS} at most`);
-    const holes: Vec2[][] = [];
-    for (const cut of prism.holes) {
-      const hole = checkCeilingHole(cut.map(roundPlan), outline);
-      if (hole.fault === "too_small") return fail("one of its holes covers less than one square millimetre");
-      if (hole.fault) return fail(`one of its holes ${OUTLINE_FAULTS[hole.fault]}`);
-      holes.push(hole.outline);
-    }
+    const { holes, fault: holeFault, problem } = checkCeilingHoles(outline, prism.holes.map((cut) => cut.map(roundPlan)));
+    if (holeFault === "too_small") return fail("one of its holes covers less than one square millimetre");
+    if (holeFault) return fail(`one of its holes ${OUTLINE_FAULTS[holeFault]}`);
+    if (problem) return fail(`in its shape, ${problem}`);
     const heightMm = round(prism.bottom - level.elevationMm);
     if (!(heightMm > 0)) return fail("it sits at or below the floor of its level, and a ceiling here is above it");
     if (heightMm > CEILING_HEIGHT_MAX_MM) return fail(`it is more than ${CEILING_HEIGHT_MAX_MM / 1000} m above its level, higher than a ceiling here can be`);

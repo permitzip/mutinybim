@@ -1,4 +1,5 @@
-import { cleanOutline, containsPoint, outlineFault, SAME_CORNER_MM, type OutlineFault } from "../spaces/space-geometry";
+import { areaRingsIssue } from "../placement/area-holes";
+import { cleanOutline, outlineFault, SAME_CORNER_MM, type OutlineFault } from "../spaces/space-geometry";
 import type { Vec2 } from "../types";
 
 /**
@@ -20,13 +21,29 @@ export function checkCeilingOutline(points: readonly Vec2[]): CheckedOutline {
   return { outline, fault: outlineFault(outline) };
 }
 
-/** What is wrong with a hole: what is wrong with any outline, or that it reaches outside the ceiling. */
 export type HoleFault = OutlineFault | "outside";
 
-/** A hole as it is kept, and what stops it being one: not an outline, or not wholly inside the ceiling's own. */
-export function checkCeilingHole(points: readonly Vec2[], around: readonly Vec2[]): CheckedOutline<HoleFault> {
-  const outline = cleanOutline(points);
-  // Cutouts can be much smaller than rooms. Keep a square of the corner tolerance as the degeneracy floor.
-  const fault = outlineFault(outline, SAME_CORNER_MM ** 2);
-  return { outline, fault: fault ?? (outline.every((p) => containsPoint(around, p)) ? null : "outside") };
+/**
+ * Check the stored rings as a set, for both commands and IFC. Once the ring
+ * index rules out edge contact, one point establishes containment. Testing
+ * every corner against the entire ceiling would repeat that work and still
+ * miss a hole that crosses a notch between two corners.
+ */
+export function checkCeilingHoles(around: readonly Vec2[], cuts: readonly (readonly Vec2[])[]): {
+  readonly holes: Vec2[][];
+  readonly fault: HoleFault | null;
+  readonly problem: string | null;
+} {
+  const holes: Vec2[][] = [];
+  for (const cut of cuts) {
+    const hole = cleanOutline(cut);
+    // A cutout can be much smaller than the ceiling's minimum area.
+    const fault = outlineFault(hole, SAME_CORNER_MM ** 2);
+    if (fault) return { holes: [], fault, problem: null };
+    holes.push(hole);
+  }
+  const issue = areaRingsIssue(around, holes);
+  if (issue?.kind === "outside") return { holes: [], fault: "outside", problem: null };
+  if (issue) return { holes: [], fault: null, problem: issue.message };
+  return { holes, fault: null, problem: null };
 }
