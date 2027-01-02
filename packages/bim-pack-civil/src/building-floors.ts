@@ -9,12 +9,13 @@ import {
   elementLevel,
   elementValues,
   elementsOfKind,
+  faceHoldsUp,
   isFloorAreaSlab,
   isLiveElement,
   notingReads,
-  outlineAreaMm2,
+  outlineAreaMm2 as outlineArea,
   pointInOutline as isPointIn,
-  polygonBounds,
+  polygonBounds as boundsOf,
   previewRoomFromWalls,
   readingKinds,
   recordSlots,
@@ -22,11 +23,12 @@ import {
   roomBody,
   segmentsProperlyCross as doCross,
   selfIntersects as crossesItself,
-  signedPolygonArea,
-  slabTop,
-  slabTopAt,
-  slabTopRange,
+  signedPolygonArea as signedArea,
+  slabTop as topOf,
+  slabTopAt as topAt,
+  slabTopRange as topRange,
   structureAboveAt,
+  surfaceFaceRow,
   wallSpan,
   type BimElement,
   type ElementId,
@@ -87,6 +89,7 @@ export function hasCoordinates(corner: unknown): corner is Vec2 {
 /** True for a list of three corners or more, all with coordinates. */
 export function isWholeOutline(stored: readonly Vec2[]): boolean {
   if (!Array.isArray(stored) || stored.length < 3) return false;
+  tally(stored.length);
   // Not every(), which skips an empty slot.
   for (const corner of stored) if (!hasCoordinates(corner)) return false;
   return true;
@@ -99,6 +102,13 @@ const segmentsProperlyCross: typeof doCross = (a, b, c, d) => { tally(2); return
 const selfIntersects: typeof crossesItself = (outline) => { tally(20 * outline.length + outline.length ** 2 / 8); return crossesItself(outline); };
 const clipConvexHalfPlane: typeof clipHalfPlane = (ring, side, crossing) => { tally(4 * ring.length); return clipHalfPlane(ring, side, crossing); };
 const convexIntersectionArea: typeof areaShared = (a, b) => { tally(4 * (a.length + 2) * b.length); return areaShared(a, b); };
+const polygonBounds: typeof boundsOf = (outline) => { tally(2 * outline.length); return boundsOf(outline); };
+const signedPolygonArea: typeof signedArea = (outline) => { tally(outline.length); return signedArea(outline); };
+const outlineAreaMm2: typeof outlineArea = (outline) => { tally(outline.length); return outlineArea(outline); };
+/** A slope starts from the lowest corner. */
+const slabTop: typeof topOf = (slab) => { tally(20 + slab.outline.length); return topOf(slab); };
+const slabTopAt: typeof topAt = (slab, p) => { tally(20 + slab.outline.length); return topAt(slab, p); };
+const slabTopRange: typeof topRange = (slab) => { tally(20 + 2 * slab.outline.length); return topRange(slab); };
 /** It goes through the sides at each height where a corner is. */
 function areaConvexPieces(outline: readonly Vec2[]): Vec2[][] {
   if (isCounting()) {
@@ -143,6 +153,7 @@ interface StoreyWall {
 /** The slab with only its sound corners: the slab itself when every corner is there. */
 export function withSoundCorners(slab: Slab): Slab {
   if (!Array.isArray(slab.outline)) return { ...slab, outline: [] };
+  tally(slab.outline.length);
   // Array.every skips holes in a sparse ring. A missing index is also a missing corner.
   for (const corner of slab.outline) {
     if (!hasCoordinates(corner)) return { ...slab, outline: slab.outline.filter(hasCoordinates) };
@@ -275,8 +286,8 @@ function oncePerThing<K extends object, T>(read: (list: K) => T): (list: K) => T
   };
 }
 
-/** What `work` gives for each record or outline, worked out once: with a damaged record it is asked again for every repair. */
-export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T {
+/** What `work` gives for each record, outline or level, worked out once: with a damaged record it is asked again for every repair. */
+export function oncePer<K, T>(work: (key: K) => T): (key: K) => T {
   const known = new Map<K, { readonly value: T }>();
   return (key) => {
     const held = known.get(key) ?? { value: work(key) };
@@ -460,6 +471,7 @@ const slopeOf = (slab: Slab): Vec2 | undefined => slabTop(withSoundCorners(slab)
 
 /** Whether this slab can be the structure over a point that its outline holds, as `structureAboveAt` reads it: its material holds things up and no opening is there. Unknown when an opening is damaged. */
 function holdsAt(elements: Elements, slab: Slab, p: Vec2): boolean | "unknown" {
+  tally(200);
   if (resolveElementMaterial({ elements }, slab)?.supportsPlacement === false) return false;
   const stored = slab.placement?.kind === "area" ? slab.placement.holes : undefined;
   if (stored === undefined) return true;
@@ -694,17 +706,21 @@ const mayBeBeside = (a: Box, b: Box): boolean => gapOf(a, b) <= PAD_REACH_MM + 2
 
 /** The box round some points. */
 function boxOf(points: readonly Vec2[]): Box {
+  tally(4 * points.length);
   const [x, y] = [points.map((p) => p.x), points.map((p) => p.y)];
   return { west: lowestOf(x), east: highestOf(x), south: lowestOf(y), north: highestOf(y) };
 }
 
 /** Use the kernel's joined wall faces. Isolated walls in four directions do not enclose a floor. */
-function walledIn(elements: Elements, p: Vec2, walls: readonly StoreyWall[]): boolean {
+function walledIn(elements: Elements, p: Vec2, walls: readonly StoreyWall[], noting?: (level: ElementId, loop: readonly Vec2[] | undefined) => void): boolean {
   if (walls.length < 3) return false;
   const ids = new Set(walls.map((w) => w.id));
   const levels = new Set(walls.map((w) => w.levelId));
   for (const level of levels) {
-    if (level && previewRoomFromWalls(elements, level, p, (id) => ids.has(id)).ok) return true;
+    if (!level) continue;
+    const traced = previewRoomFromWalls(elements, level, p, (id) => ids.has(id));
+    noting?.(level, traced.ok ? traced.outline : undefined);
+    if (traced.ok) return true;
   }
   return false;
 }
@@ -1087,6 +1103,8 @@ interface LevelLines {
   /** What a trace that finds this loop, or none, takes besides going through the walls that count. It reads all there is near it, in squares of 5 m. */
   readonly costOf: (loop: readonly Vec2[] | undefined) => number;
 }
+/** How many of the kernel's 5 m squares a box takes, with one more on each side. */
+const squaresIn = ({ west, east, south, north }: Box): number => Math.min(10_000, ((east - west) / 5_000 + 3) * ((north - south) / 5_000 + 3));
 /** `elements` has no spaces, and `open` only what bounds no room. */
 function linesOn(elements: Elements, open: Elements, levelId: ElementId, spend: Spend): LevelLines {
   const lines = Object.values(elements).flatMap((el) => {
@@ -1095,7 +1113,6 @@ function linesOn(elements: Elements, open: Elements, levelId: ElementId, spend: 
     const edges = readOr(() => boundingElementRow(el.kind)?.segments(el, elements, levelId) ?? [], [{ elementId: el.id, start: { x: 0, y: 0 }, end: { x: 0, y: 0 } }]);
     return el.kind === "wall" && edges.length > 0 ? [{ id: el.id, a: el.start, b: el.end, half: el.thickness / 2 }] : edges.map(({ start, end }) => ({ id: el.id, a: start, b: end, half: 0 }));
   });
-  const squaresIn = ({ west, east, south, north }: Box): number => Math.min(10_000, ((east - west) / 5_000 + 3) * ((north - south) / 5_000 + 3));
   const squares = squaresIn(boxOf(lines.flatMap(({ a, b }) => [a, b]).filter(hasCoordinates)));
   const ids = new Set(lines.map(({ id }) => id)), wide = lines.filter(isWide).length, walls = Object.entries(elements).filter(([, el]) => el?.kind === "wall" && ids.has(el.id));
   let found: readonly Found[] | undefined;
@@ -1427,9 +1444,9 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= FLOOR_STEP_MM;
   // What is on the only slab is never asked on main, so there the quick test will do.
   const isOn = (r: RoomFloor, s: Floor): boolean => near(r.floorMm, s.topMm) && (alone ? couldOverlap : overlaps)(s, r);
-  const isWalled = (s: Floor, from: Elements, among: readonly StoreyWall[]): boolean => {
+  const isWalled = (s: Floor, from: Elements, among: readonly StoreyWall[], noting?: Parameters<typeof walledIn>[3]): boolean => {
     const standing = among.filter((w) => near(w.baseMm, s.topMm));
-    return standing.some((w) => runsOver(w, s.outline)) || walledIn(from, middleOf(s), standing);
+    return standing.some((w) => runsOver(w, s.outline)) || walledIn(from, middleOf(s), standing, noting);
   };
   const used = new Set<Floor>(), firstOn = new Map<Floor, RoomFloor>();
   for (const s of slabs) {
@@ -1442,11 +1459,13 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   }
   let copy: Elements | undefined;
   const own = (): Elements => (copy ??= setApart(elements));
-  /** How many corners the kernel goes through at a point: those of each slab there and of its openings. */
+  /** How many corners the kernel goes through at a point: those of each slab there, by either outline it is stored with, and of its openings. */
   const cornersAt = oncePer((from: Elements): ((p: Vec2) => number) => {
+    const listOf = (stored: unknown): readonly unknown[] => (Array.isArray(stored) ? Array.from<unknown>(stored) : []);
     const all = elementsOfKind(from, "slab").map((slab) => {
-      const outline = withSoundCorners(slab).outline, stored: unknown = slab.placement?.kind === "area" ? slab.placement.holes : undefined, holes = Array.isArray(stored) ? Array.from<unknown>(stored) : [];
-      return { box: boxOf(outline), corners: outline.length + holes.reduce<number>((sum, hole) => sum + (Array.isArray(hole) ? hole.length : 0), 0) };
+      const placed = slab.placement?.kind === "area" ? slab.placement : undefined, corners = [...listOf(slab.outline), ...listOf(placed?.outline)];
+      tally(4 * corners.length);
+      return { box: boxOf(corners.filter(hasCoordinates)), corners: corners.length + listOf(placed?.holes).reduce<number>((sum, hole) => sum + 10 + listOf(hole).length, 0) };
     });
     return (p) => all.reduce((sum, { box, corners }) => (p.x < box.west || p.x > box.east || p.y < box.south || p.y > box.north ? sum : sum + 50 + corners), all.length);
   });
@@ -1481,11 +1500,23 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     const maybeUsed = new Map<Floor, readonly (Room | Space)[]>();
     /** Slabs in use only by damaged rooms and spaces, which may have reached them or surely did. */
     const onlyBy = new Set<Floor>();
-    /** True when a wall that can be read shows a use of `s`. A trace that finds no way round looks at every wall near it, so it takes the longest. */
+    /** What the kernel goes through on a level to trace a room there: each line in each 5 m square it runs through, whether that wall counts or not. */
+    const onLevel = oncePer((levelId: ElementId) => {
+      const [from] = soundWalls(), all = Object.values(from).flatMap((el) => (el && boundingElementRow(el.kind)?.segments(el, from, levelId)) ?? []);
+      tally(20 * Object.keys(from).length + 200 * all.length);
+      const squares = all.map(({ start, end }) => Math.min(256, (Math.abs(end.x - start.x) / 5_000 + 2) * (Math.abs(end.y - start.y) / 5_000 + 2)) || 256);
+      return { lines: all.length, steps: squares.reduce((sum, count) => sum + 200 + 50 * count, 0), box: boxOf(all.flatMap(({ start, end }) => [start, end]).filter(hasCoordinates)) };
+    });
+    /** True when a wall that can be read shows a use of `s`. */
     const isSurelyWalled = (s: Floor): boolean => {
-      const [from, among] = soundWalls(), isFound = isWalled(s, from, among);
-      tally((isFound ? 1_000 : 9_000) * among.filter((w) => near(w.baseMm, s.topMm)).length);
-      return isFound;
+      const [from, among] = soundWalls();
+      tally(5 * among.length);
+      return isWalled(s, from, among, (levelId, loop) => {
+        const { lines, steps, box } = onLevel(levelId);
+        // It looks further and further out until it finds a way round. That also takes the walls that count, and then each pair of sides.
+        const share = loop ? Math.min(1, (4 * squaresIn(boxOf(loop))) / squaresIn(box)) : 1, standing = Math.min(lines, among.filter((w) => w.levelId === levelId && near(w.baseMm, s.topMm)).length);
+        tally(share * (steps + 9_000 * standing) + 5 * (loop?.length ?? 0) ** 2);
+      });
     };
     for (const [s, first] of firstOn) {
       // Only if that room is damaged, look for something sound. A wall that can't be read shows no use then.
@@ -1509,16 +1540,17 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     });
     /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
     const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline)), isOverhead = new Set<BimElement>(overhead);
-    /** The ones that cover a slab now, by what is left of them or an older placement. Undefined when that can't be read. */
-    const nowOver = oncePer((s: Floor): ReadonlySet<BimElement> | undefined => readOr(() => {
-      const found = new Set<BimElement>();
-      for (;;) {
-        const next = structureOver(s, (el) => isOverhead.has(el) && !found.has(el));
-        if (!next) return found;
-        found.add(next);
-      }
+    /** What covers a slab now: whether anything sound does, and the damaged slabs that do, by what is left of them or an older placement. Undefined when that can't be read. */
+    const overNow = oncePer((s: Floor): { readonly sound: boolean; readonly damaged: ReadonlySet<BimElement> } | undefined => readOr(() => {
+      const there: BimElement[] = [], p = middleOf(s);
+      const sound = structureOver(s, (el) => { if (isOverhead.has(el)) there.push(el); return isLiveElement(el) && !isOverhead.has(el); }) !== undefined;
+      tally(500 * there.length);
+      return { sound, damaged: new Set(there.filter((el) => {
+        const row = surfaceFaceRow(el.kind), face = row?.faceAt(el, own(), p);
+        return row && face && !faceHoldsUp(row.role, face, s.topMm, REST_MM);
+      })) };
     }, undefined));
-    const covers = (slab: Slab, s: Floor): boolean => nowOver(s)?.has(slab) ?? true;
+    const covers = (slab: Slab, s: Floor): boolean => overNow(s)?.damaged.has(slab) ?? true;
     if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, isWallLength(w.a, w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
     // Walls round a floor show a use though none of them runs over it. That only matters to a slab that may not be in use.
     if (lost.length > 0 && slabs.some((s) => !s.damaged && !(used.has(s) && !maybeUsed.has(s)))) for (const use of readOr(() => enclosedUses(elements, walls, lost), [])) uses.push(use);
@@ -1595,7 +1627,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     }, true);
     /** True when `s` is covered however the damaged slabs over it were, also if one of them doesn't cover it now. */
     const isSurelyCovered = (s: Floor): boolean =>
-      overhead.some((slab) => stillCovers(own(), slab, s)) || readOr(() => structureOver(s, (el) => isLiveElement(el) && !isOverhead.has(el)) !== undefined, false);
+      overhead.some((slab) => stillCovers(own(), slab, s)) || (overNow(s)?.sound ?? false);
     /** The damaged records that hide whether `s` is a roof deck. */
     const mayRoof = (s: Floor, lostUnder: readonly Slab[]): (Slab | Room | Space)[] => {
       if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
@@ -1606,7 +1638,8 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       ];
       if (raised) return because;
       if (isSurelyCovered(s)) return [];
-      if (!readOr(() => isCoveredNow(s), false)) return because;
+      const now = overNow(s);
+      if (!now || (!now.sound && now.damaged.size === 0)) return because;
       // A damaged slab above it may not have covered it.
       const over = overhead.filter((slab) => !stillCovers(own(), slab, s));
       if (because.length === 0 && !lowerThan(s).some((o) => isUsedWithout(o, s))) return [];
