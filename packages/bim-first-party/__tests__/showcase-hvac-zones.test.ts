@@ -33,6 +33,11 @@ describe("Showcase M-305: HVAC systems in the energy model", () => {
     for (const e of mapped) expect(note).toContain(`${e.equipmentMark || e.equipmentId} (${e.kind.toUpperCase()})`);
   });
 
+  it("prints each plant loop pump's motor efficiency and its source", () => {
+    expect(showcaseHvacZones(model).plantLoops.map((l) => [l.pumpName, l.pumpMotorEfficiency])).toEqual([["CHW_PlantLoop_Pump", { value: 0.9, from: "assumed, P-160A states none" }]]);
+    expect(JSON.stringify(model.elements[HVAC_ZONES_NOTE])).toContain("CHW_PlantLoop_Pump: motor efficiency 0.9 (assumed, P-160A states none).");
+  });
+
   it("reads no unit from the M218-A curb, plenum boxes or Q-211 skid, and says why for each", () => {
     const { mapped, unmapped, notUnits } = showcaseHvacZones(model);
     expect(model.elements[UNIT_DROP_CURB.id]).toMatchObject({ kind: "part", mark: UNIT_DROP_CURB.mark });

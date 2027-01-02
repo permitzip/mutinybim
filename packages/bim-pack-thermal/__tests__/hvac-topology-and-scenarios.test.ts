@@ -471,6 +471,85 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(stated.map(boiler)).toEqual([[0.95, 0], [0.95, 0], [0.88, 0], [0.95, 0], [1, 0], [1, 0], [0.85, 0], [0.85, 1], [0.85, 1], [0.85, 1], [0.85, 1], [0.9, 0]]);
     expect(boiler({ heating_efficiency: 87 })).toEqual([0.87, 0]);
     expect(boiler({ afue: 95.35 })).toEqual(boiler({ afue: 0.9535 }));
+    // A pump's motor efficiency reads the same way. A plain efficiency stands in for it, and a warning says so.
+    const pump = (values: Record<string, number | string | boolean>, motorSection?: number | string | boolean) => {
+      const type = makePartType("pt-hw-pump", {
+        familyName: "HW pump", typeName: "150 gpm", category: "mechanical_equipment",
+        sections: [{ id: "motor", name: "Motor", role: "pump", order: 0, ...(motorSection !== undefined ? { params: { motor_efficiency: motorSection } } : {}) }],
+      });
+      const { objects, warnings, summary } = compileHvacTopologyToEpJson(withAddedElements(model, [type, makePart("eq-hwp-9", "pt-hw-pump", levelId, "P-9", { x: -3000, y: 2000 }, values)]), zones);
+      const loop = summary.plantLoops.find((l) => l.loopKind === "hw");
+      const exported = objects["Pump:VariableSpeed"]?.[loop?.pumpName ?? ""]?.motor_efficiency;
+      expect(loop?.pumpMotorEfficiency.value).toBe(exported);
+      return [exported, loop?.pumpMotorEfficiency.from, warnings.filter((w) => w.startsWith("P-9:")).map((w) => (w.includes("isn't a number") ? "not a number" : w.includes("can't be used") ? "unusable" : w.includes("give motor_efficiency") ? "plain" : w))];
+    };
+    for (const [motor, value] of [[89.5, 0.895], [0.895, 0.895], [1, 1], [100, 1]] as const) expect(pump({ motor_efficiency: motor })).toEqual([value, "P-9 motor_efficiency", []]);
+    for (const motor of [0, 1.5, 8, 10, 101, -0.9]) expect(pump({ motor_efficiency: motor })).toEqual([0.9, `assumed, P-9 states ${motor}`, ["unusable"]]);
+    for (const own of [0.7, 70]) expect(pump({ efficiency: own })).toEqual([0.7, "P-9 efficiency", ["plain"]]);
+    expect(pump({ efficiency: 5 })).toEqual([0.9, "assumed, P-9 states 5", ["unusable"]]);
+    expect(pump({ efficiency: 0.7, motor_efficiency: 89.5 })).toEqual([0.895, "P-9 motor_efficiency", []]);
+    expect(pump({ efficiency: 0.7 }, 93)).toEqual([0.93, "P-9 motor_efficiency", []]);
+    expect(pump({})).toEqual([0.9, "assumed, P-9 states none", []]);
+    // Text and yes/no values are stated, but they aren't numbers. They are named, never read.
+    for (const [motor, shown] of [["89.5%", '"89.5%"'], ["0.895", '"0.895"'], [false, "false"], [true, "true"]] as const) {
+      const notNumber = [0.9, `assumed, P-9 states ${shown}`, ["not a number"]];
+      expect(pump({ motor_efficiency: motor })).toEqual(notNumber);
+      expect(pump({}, motor)).toEqual(notNumber);
+      expect(pump({ efficiency: 0.71, motor_efficiency: motor })).toEqual([0.71, "P-9 efficiency", ["not a number", "plain"]]);
+      expect(pump({ motor_efficiency: motor }, 93)).toEqual([0.93, "P-9 motor_efficiency", ["not a number"]]);
+    }
+    expect(pump({ motor_efficiency: 0.93 }, "89.5%")).toEqual([0.93, "P-9 motor_efficiency", []]);
+    expect(pump({ motor_efficiency: " " })).toEqual([0.9, "assumed, P-9 states none", []]);
+    // A CHW pump must never stand in for an HW pump, even if read first.
+    const chilled = [
+      makePartType("pt-chwp", { familyName: "CHW pump", typeName: "150 gpm", category: "mechanical_equipment", sections: [{ id: "motor", name: "Motor", role: "pump", order: 0 }] }),
+      makePart("eq-chwp", "pt-chwp", levelId, "CHWP-1", { x: -3000, y: 2200 }, { motor_efficiency: 89.5, head_pa: 201000 }),
+    ];
+    const heating = (id: string) => [
+      makePartType("pt-hwp", { familyName: "HW pump", typeName: "80 gpm", category: "mechanical_equipment", sections: [{ id: "motor", name: "Motor", role: "pump", order: 0 }] }),
+      makePart(id, "pt-hwp", levelId, "HWP-2", { x: -3100, y: 2200 }, { motor_efficiency: 0.91, head_pa: 131000 }),
+    ];
+    for (const extras of [chilled, [...chilled, ...heating("eq-hwp")], [...heating("eq-a-hwp"), ...chilled]]) {
+      const { objects, summary } = compileHvacTopologyToEpJson(withAddedElements(model, extras), zones);
+      const checkPump = (kind: "chw" | "hw", value: number, from: string, head: number) => {
+        const loop = summary.plantLoops.find((l) => l.loopKind === kind);
+        expect(loop?.pumpMotorEfficiency).toEqual({ value, from });
+        expect(objects["Pump:VariableSpeed"]?.[loop?.pumpName ?? ""]).toMatchObject({ motor_efficiency: value, design_pump_head: head });
+      };
+      checkPump("chw", 0.895, "CHWP-1 motor_efficiency", 201000);
+      if (extras === chilled) checkPump("hw", 0.9, "assumed, no pump found for this loop", 179352);
+      else checkPump("hw", 0.91, "HWP-2 motor_efficiency", 131000);
+    }
+    expect(resA.summary.plantLoops.find((l) => l.loopKind === "chw")?.hasStorageTank).toBe(true);
+    expect(resA.summary.plantLoops.find((l) => l.loopKind === "hw")?.hasStorageTank).toBe(false);
+    expect(Object.keys(resA.objects["WaterHeater:Mixed"] ?? {})).toHaveLength(0);
+
+    const inlet = (id: string, systemKind: string): PartTypeDefinition["connectors"] => [
+      { id, systemKind, label: "Inlet", domain: "pipe", position: [0, 0, 0], direction: [1, 0, 0], shape: "round", diameter: 50, flowDirection: "in" },
+    ];
+    // Part signatures include the family, type, mark and section names. None is a substring search for HW.
+    for (const [familyName, mark, connectors, hw] of [
+      ["Circulator", "DHWP-1", [], false],
+      ["Domestic hot water", "HWP-1", [], false],
+      ["Photovoltaic", "P-8", inlet("dhw_in", "hydronic"), false],
+      ["Circulator", "P-8", inlet("hw_in", "chilled_water_supply"), false],
+      ["Circulator", "HWP-2", [], true],
+      ["Circulator", "HHWP3", [], true],
+      ["Circulator", "HWRP-1", [], true],
+      ["Hot Water", "P-8", [], true],
+      ["Circulator", "P-8", inlet("in", "heating_water_return"), true],
+      ["Circulator", "P-8", inlet("hws", "hydronic"), true],
+    ] as const) {
+      const type = makePartType("pt-test-pump", {
+        familyName, typeName: "Pump", category: "mechanical_equipment", connectors: [...connectors],
+        sections: [{ id: "motor", name: "Motor", role: "pump", order: 0 }],
+      });
+      const part = makePart("eq-test-pump", "pt-test-pump", levelId, mark, { x: -3000, y: 2200 }, { motor_efficiency: 91 });
+      const { summary } = compileHvacTopologyToEpJson(withAddedElements(model, [type, part]), zones);
+      expect(summary.plantLoops.find((l) => l.loopKind === "hw")?.pumpMotorEfficiency).toEqual(
+        hw ? { value: 0.91, from: mark + " motor_efficiency" } : { value: 0.9, from: "assumed, no pump found for this loop" },
+      );
+    }
     // A fuel coil on the outdoor-air unit takes the same ratings as the plant.
     const gas = makePartType("pt-doas", {
       familyName: "DOAS Gas", typeName: "DOAS-100OA", category: "mechanical_equipment",
@@ -483,6 +562,16 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     };
     expect(gasCoil(94)).toEqual([0.94, 0]);
     expect(gasCoil(8)).toEqual([0.82, 1]);
+    // A chilled-water inlet and cooling coil must not replace the furnace with water heat.
+    const chilledGas = makePartType("pt-doas", {
+      ...gas.definition, connectors: inlet("chw_in", "chilled_water_supply"),
+      sections: [
+        { id: "cool", name: "CHW cooling coil", role: "chw_coil", order: 0 },
+        { id: "heat", name: "Gas furnace", role: "furnace", order: 1 },
+      ],
+    });
+    const chilledGasResult = compileHvacTopologyToEpJson(withAddedElements(model, [chilledGas]), zones);
+    expect(Object.keys(chilledGasResult.objects["Coil:Heating:Fuel"] ?? {})).toHaveLength(1);
     expect(Object.keys(resA.objects["CoolingTower:SingleSpeed"] ?? {}).length).toBe(1);
     expect(Object.keys(resA.objects["Pump:VariableSpeed"] ?? {}).length).toBe(3);
 

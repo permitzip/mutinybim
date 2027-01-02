@@ -1924,6 +1924,7 @@ const MODULAR_HVAC_SCHEMATICS_AND_TOPOLOGY_RECIPE: KitRecipe = {
     "Connect central plant or pre-conditioning equipment to downstream units in one line with `mechanical.linkSystems(ctx, { sourceId, sourcePort, members, description, design })` (`adapter: \"mechanical\"`).",
     "Create live cutaway engineering diagrams via `mechanical.createSchematicView(ctx, { kind: \"hvac_system_schematic\" | \"hydronic_schematic\", showInternalSections: true, showControls: true })`.",
     "Verify every authored curve against structural bounds, monotonicity, and rated/part-load operating points with `thermal.verifyEquipmentCutSheet(ctx, partTypeId, checkPoints?)`, then compile real EnergyPlus `AirLoopHVAC` and `PlantLoop` topology with `thermal.compileEpJson(ctx, { hvacMode: \"auto\" })`.",
+    "`summary.hvacTopology.plantLoops` gives each loop's `pumpMotorEfficiency`: the value exported and where it came from. Give a pump's `motor_efficiency` as a fraction or a percent. A plain `efficiency` is used as the motor's only when that is missing, with a warning.",
   ],
   uses: [
     "thermal.upsertSchedule",

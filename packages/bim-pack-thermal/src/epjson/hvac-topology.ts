@@ -200,6 +200,8 @@ export interface HvacTopologyPlantLoopSummary {
   readonly supplyEquipmentIds: readonly ElementId[];
   readonly primaryEquipmentType: "Chiller:Electric:EIR" | "Boiler:HotWater" | "CoolingTower:SingleSpeed";
   readonly pumpName: string;
+  /** The pump's motor efficiency as exported, 0 to 1, and where it came from. */
+  readonly pumpMotorEfficiency: { readonly value: number; readonly from: string };
   readonly hasStorageTank: boolean;
   readonly storageTankName?: string;
   readonly demandBranches: readonly string[];
@@ -814,12 +816,40 @@ function readPartOrSectionNum(
   return undefined;
 }
 
+/** Text or a yes/no value stated where a number belongs, as a warning shows it. Looks in the order `readPartOrSectionNum` does and stops at the first number. Blank text states nothing. */
+function statedNonNumber(rp: ResolvedPart, name: string): string | undefined {
+  const reads: readonly (() => unknown)[] = [() => rp.part.values[name], () => paramValue(rp.def, rp.part.values, name), ...rp.sections.map((sec) => () => sec.params?.[name])];
+  for (const read of reads) {
+    const v = read();
+    if (readNum(v) !== undefined) return undefined;
+    if (typeof v === "boolean" || (typeof v === "string" && v.trim() !== "")) return JSON.stringify(v);
+  }
+  return undefined;
+}
+
 function findSectionByRole(sections: readonly PartSection[], pattern: RegExp): PartSection | undefined {
   return sections.find((s) => pattern.test(`${s.role} ${s.name}`.toLowerCase()));
 }
 
 function hasAnyConnectorSystem(def: PartTypeDefinition, pattern: RegExp): boolean {
   return def.connectors.some((c) => pattern.test(String(c.systemKind ?? "").toLowerCase()) || pattern.test(c.id.toLowerCase()));
+}
+
+/** HW is a service tag, never the tail of CHW or DHW. Marks can end in a pump number. */
+function isHeatingWater(label: string, context?: "plant" | "heating_coil"): boolean {
+  const text = label.toLowerCase();
+  if (/(?:^|[^a-z0-9])(?:dhw|domestic|potable|service[ _-]+hot[ _-]*water)/.test(text)) return false;
+  if (/(?:^|[^a-z0-9])(?:(?:h|[lmh]t)?hw(?:[src]?p|s|r|t|coil|pump|tank)?|(?:heating|hot)[ _-]*water)(?:$|[^a-z])/.test(text)) return true;
+  if (context === "plant") return /\bheating\b|\bhot[ _-]+(?:pump|tank)\b/.test(text);
+  return context === "heating_coil" && !/chilled|chw/.test(text) && /water|hydronic/.test(text);
+}
+
+function hasHeatingWaterConnector(def: PartTypeDefinition): boolean {
+  return def.connectors.some((c) => {
+    if (c.domain !== "pipe") return false;
+    const system = String(c.systemKind ?? "").trim().toLowerCase();
+    return isHeatingWater(!system || system === "hydronic" ? c.id : system);
+  });
 }
 
 // ---------------------------------------------------------------- curve & schedule resolution
@@ -1585,7 +1615,7 @@ export function compileHvacTopologyToEpJson(
   const hwLoopName = "HW_PlantLoop";
   const cwLoopName = "CW_PlantLoop";
 
-  const isPartLinkedTo = (part: ResolvedPart, targets: readonly ResolvedPart[], sysPattern: RegExp): boolean => {
+  const isPartLinkedTo = (part: ResolvedPart, targets: readonly ResolvedPart[], matches: (system: string) => boolean): boolean => {
     if (targets.length === 0) return false;
     const targetIds = new Set(targets.map((t) => t.part.id));
     for (const p of logicalParents.get(part.part.id) ?? []) {
@@ -1594,12 +1624,14 @@ export function compileHvacTopologyToEpJson(
     for (const c of logicalChildren.get(part.part.id) ?? []) {
       if (targetIds.has(c)) return true;
     }
-    const pipePeers = walkConnectedParts(model, part.part, (s) => sysPattern.test(s), watchedIds);
+    const pipePeers = walkConnectedParts(model, part.part, matches, watchedIds);
     for (const pid of pipePeers) {
       if (targetIds.has(pid)) return true;
     }
     return false;
   };
+  const linkedToBoiler = (rp: ResolvedPart): boolean =>
+    isPartLinkedTo(rp, boilers, (s) => isHeatingWater(s) || /^hydronic(?:$|[_ -])/.test(s));
 
   // Track per-zone equipment entries so multi-system (e.g. DOAS + VAV/FCU/PTHP) composes cleanly
   const diffuserCfmByAdu = new Map<string, number>();
@@ -1731,12 +1763,35 @@ export function compileHvacTopologyToEpJson(
 
   // ---------------------------------------------------------------- product data, control zone, unitary air loops
 
-  function fuelEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
+  function statedEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
     if (stated === undefined) return fallback;
     const fraction = combustionEfficiencyFraction(stated);
     if (fraction !== undefined) return fraction;
     warnings.push(`${rp.part.mark || rp.part.id}: ${label} efficiency ${stated} can't be used, so the simulation assumes ${fallback}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
     return fallback;
+  }
+  /** A loop pump's motor efficiency. A plain `efficiency` may be the pump's own, so the export says when it uses one as the motor's. */
+  function pumpMotorEfficiency(pump: ResolvedPart | undefined): HvacTopologyPlantLoopSummary["pumpMotorEfficiency"] {
+    const ASSUMED = 0.9;
+    if (!pump) return { value: ASSUMED, from: "assumed, no pump found for this loop" };
+    const mark = pump.part.mark || pump.part.id;
+    // One pump can match two loops.
+    const warnOnce = (text: string): void => {
+      if (!warnings.includes(text)) warnings.push(text);
+    };
+    const motor = readPartOrSectionNum(pump, ["motor_efficiency"]);
+    const stated = motor ?? readPartOrSectionNum(pump, ["efficiency"]);
+    const notNumber = statedNonNumber(pump, "motor_efficiency");
+    if (notNumber !== undefined) {
+      const used = roundN((stated === undefined ? undefined : combustionEfficiencyFraction(stated)) ?? ASSUMED, 3);
+      warnOnce(`${mark}: motor_efficiency ${notNumber} isn't a number, so the simulation uses ${used}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
+    }
+    if (stated === undefined) return { value: ASSUMED, from: `assumed, ${mark} states ${notNumber ?? "none"}` };
+    const value = roundN(statedEfficiency(pump, "pump motor", stated, ASSUMED), 3);
+    if (combustionEfficiencyFraction(stated) === undefined) return { value, from: `assumed, ${mark} states ${stated}` };
+    if (motor !== undefined) return { value, from: `${mark} motor_efficiency` };
+    warnOnce(`${mark}: the simulation uses its efficiency, ${stated}, as the pump motor's. If that is the pump's own efficiency, give motor_efficiency too.`);
+    return { value, from: `${mark} efficiency` };
   }
   const productDataCache = new Map<ElementId, HvacProductData>();
   const productDataOf = (rp: ResolvedPart): HvacProductData => {
@@ -1770,7 +1825,7 @@ export function compileHvacTopologyToEpJson(
   /** The heating the data states; a unit piped to a modelled boiler states hot water by that connection. */
   const heatingOf = (rp: ResolvedPart): Sourced<HvacHeatingType> | undefined =>
     productDataOf(rp).heatingType ??
-    (isPartLinkedTo(rp, boilers, /heating_water|hot_water|hw|hydronic/) ? { value: "hot_water", from: "piped to a modelled boiler" } : undefined);
+    (linkedToBoiler(rp) ? { value: "hot_water", from: "piped to a modelled boiler" } : undefined);
   const configurationOf = (rp: ResolvedPart): HvacRatingConfiguration =>
     rp.kind === "rtu" || rp.kind === "ptu" || /\bpackaged\b|\brooftop\b/.test(rp.textKey) ? "packaged" : rp.kind === "pthp" ? "ductless" : "ducted_split";
 
@@ -1780,7 +1835,7 @@ export function compileHvacTopologyToEpJson(
     const medium = String(coolSec?.params?.medium ?? "").toLowerCase();
     if (medium === "dx" || productDataOf(rp).heatingType?.value === "heat_pump") return false;
     const linkedChw =
-      isPartLinkedTo(rp, chillers, /chilled_water|chw|hydronic/) ||
+      isPartLinkedTo(rp, chillers, (s) => /chilled_water|chw|hydronic/.test(s)) ||
       hasAnyConnectorSystem(rp.def, /chilled_water|chw/) ||
       (coolSec !== undefined && /chw|water/.test(`${coolSec.role} ${coolSec.name} ${medium}`.toLowerCase()));
     return linkedChw || (hasModeledChw && rp.kind === "ahu" && !/\bdx\b|\brtu\b/.test(rp.textKey));
@@ -2367,7 +2422,7 @@ export function compileHvacTopologyToEpJson(
       });
     }
 
-    const heatSec = findSectionByRole(rp.sections, /heating_coil|furnace|burner|hw_coil|electric_heat|heat_pump/);
+    const heatSec = findSectionByRole(rp.sections, /heating_coil|furnace|burner|(?:^|[^a-z0-9])hw_coil|electric_heat|heat_pump/);
     const heatSched = resolveScheduleFromModel(ctx, heatSec?.scheduleKey ?? rp.def.scheduleKey, schedName);
     let heatingCoilType: HvacTopologyAirLoopSummary["heatingCoilType"];
     let heatCoilName: string | undefined;
@@ -3076,11 +3131,11 @@ export function compileHvacTopologyToEpJson(
     prevAirNode = afterCoolNode;
 
     // 3c. Heating Coil (Hot Water vs Fuel vs Electric)
-    const heatSec = findSectionByRole(rp.sections, /heating_coil|furnace|burner|hw_coil|electric_heat/);
+    const heatSec = findSectionByRole(rp.sections, /heating_coil|furnace|burner|(?:^|[^a-z0-9])hw_coil|electric_heat/);
     const linkedHw =
-      isPartLinkedTo(rp, boilers, /heating_water|hot_water|hw|hydronic/) ||
-      hasAnyConnectorSystem(rp.def, /heating_water|hot_water|hw/) ||
-      (heatSec !== undefined && /hw|water|hydronic/.test(`${heatSec.role} ${heatSec.name}`.toLowerCase()));
+      linkedToBoiler(rp) ||
+      hasHeatingWaterConnector(rp.def) ||
+      (heatSec !== undefined && isHeatingWater(`${heatSec.role} ${heatSec.name}`, "heating_coil"));
     // Hot gas reheat uses the refrigerant circuit. A gas connector or burner still indicates fuel.
     const fuelText = (text: string) => control ? text.replace(/\bhot[ -]+gas[ -]+reheat\b/g, "") : text;
     const useFuelHeat =
@@ -3146,7 +3201,7 @@ export function compileHvacTopologyToEpJson(
     } else if (useFuelHeat) {
       heatingCoilType = "Coil:Heating:Fuel";
       const coilName = `${loopName}_HeatingCoil_Fuel`;
-      const eff = fuelEfficiency(rp, "burner", readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue", "thermal_efficiency"], /heat|furnace|burner/), 0.82);
+      const eff = statedEfficiency(rp, "burner", readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue", "thermal_efficiency"], /heat|furnace|burner/), 0.82);
       putObj(objects, "Coil:Heating:Fuel", coilName, {
         availability_schedule_name: heatSchedName,
         fuel_type: "NaturalGas",
@@ -3322,8 +3377,8 @@ export function compileHvacTopologyToEpJson(
             findSectionByRole(vavRp.sections, /electric_reheat|electric_heat/) !== undefined);
         const vavHasHw =
           vavRp !== undefined &&
-          (hasAnyConnectorSystem(vavRp.def, /heating_water|hot_water|hw/) ||
-            findSectionByRole(vavRp.sections, /hw_coil|hot_water|heating_water/) !== undefined);
+          (hasHeatingWaterConnector(vavRp.def) ||
+            vavRp.sections.some((s) => isHeatingWater(`${s.role} ${s.name}`)));
         const useHwReheat = !vavHasElectric && (hasModeledHw || usedHwLoopName !== undefined || vavHasHw);
 
         let reheatCoilType: "Coil:Heating:Water" | "Coil:Heating:Electric";
@@ -3963,11 +4018,11 @@ export function compileHvacTopologyToEpJson(
     // Find matching modeled pump if any
     const loopPump = pumps.find((p) => {
       if (loopKind === "chw") return /chw|chilled/.test(p.textKey) || hasAnyConnectorSystem(p.def, /chilled/);
-      if (loopKind === "hw") return /hw|hot|heating/.test(p.textKey) || hasAnyConnectorSystem(p.def, /heating|hot/);
+      if (loopKind === "hw") return isHeatingWater(p.textKey, "plant") || hasHeatingWaterConnector(p.def);
       return /cw|condenser/.test(p.textKey) || hasAnyConnectorSystem(p.def, /condenser|process/);
     });
     const pumpHeadPa = loopPump ? (readPartOrSectionNum(loopPump, ["head_pa", "pump_head_pa"]) ?? 179_352) : 179_352;
-    const pumpEff = loopPump ? (readPartOrSectionNum(loopPump, ["motor_efficiency", "efficiency"]) ?? 0.9) : 0.9;
+    const pumpMotor = pumpMotorEfficiency(loopPump);
 
     putObj(objects, "Pump:VariableSpeed", pumpName, {
       inlet_node_name: supplyInletNode,
@@ -3975,7 +4030,7 @@ export function compileHvacTopologyToEpJson(
       design_maximum_flow_rate: "Autosize",
       design_pump_head: roundN(pumpHeadPa, 1),
       design_power_consumption: "Autosize",
-      motor_efficiency: roundN(pumpEff, 3),
+      motor_efficiency: pumpMotor.value,
       fraction_of_motor_inefficiencies_to_fluid_stream: 0.0,
       coefficient_1_of_the_part_load_performance_curve: 0.0,
       coefficient_2_of_the_part_load_performance_curve: 1.0,
@@ -4056,7 +4111,7 @@ export function compileHvacTopologyToEpJson(
           explicitCondenserType !== "air_cooled" &&
           (explicitCondenserType === "water_cooled" ||
             hasAnyConnectorSystem(sp.def, /condenser|(^|_)cw($|_)/) ||
-            isPartLinkedTo(sp, coolingTowers, /condenser|(^|_)cw($|_)|process/) ||
+            isPartLinkedTo(sp, coolingTowers, (s) => /condenser|(^|_)cw($|_)|process/.test(s)) ||
             /water[ _-]?cooled/.test(sp.textKey));
 
         const capFt = resolveAndCompileCurve(ctx, `${chillerName}_CapFT`, ["cap_ft", "chiller_cap_ft"], sp, undefined, DEFAULT_CHILLER_CAPFT);
@@ -4119,7 +4174,7 @@ export function compileHvacTopologyToEpJson(
         const boilerName = makeUnique(`Boiler_${equipTag}`, usedNames);
         const hwIn = `${boilerName}_HWInNode`;
         const hwOut = `${boilerName}_HWOutNode`;
-        const eff = sp ? fuelEfficiency(sp, "boiler", readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue", "heating_efficiency", "burner_efficiency"]), 0.85) : 0.85;
+        const eff = sp ? statedEfficiency(sp, "boiler", readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue", "heating_efficiency", "burner_efficiency"]), 0.85) : 0.85;
         const effCurve = resolveAndCompileCurve(ctx, `${boilerName}_EffCurve`, ["efficiency_fplr", "boiler_eff_fplr", "eir_fplr"], sp, undefined, DEFAULT_BOILER_EFF);
 
         putObj(objects, "Boiler:HotWater", boilerName, {
@@ -4196,10 +4251,10 @@ export function compileHvacTopologyToEpJson(
     const effectiveDemandBranches = [...demandBranches];
     const matchingTank = bufferTanks.find((t) => {
       if (loopKind === "chw") {
-        return /chw|chilled/.test(t.textKey) || isPartLinkedTo(t, chillers, /chilled|chw|hydronic/);
+        return /chw|chilled/.test(t.textKey) || isPartLinkedTo(t, chillers, (s) => /chilled|chw|hydronic/.test(s));
       }
       if (loopKind === "hw") {
-        return /hw|hot|heating|boiler/.test(t.textKey) || isPartLinkedTo(t, boilers, /heating|hot|hw|hydronic/);
+        return isHeatingWater(t.textKey, "plant") || /\bboiler\b/.test(t.textKey) || linkedToBoiler(t);
       }
       return false;
     });
@@ -4455,6 +4510,7 @@ export function compileHvacTopologyToEpJson(
       supplyEquipmentIds: supplyParts.map((s) => s.part.id),
       primaryEquipmentType: primaryEquipType,
       pumpName,
+      pumpMotorEfficiency: pumpMotor,
       hasStorageTank: storageTankName !== undefined,
       ...(storageTankName ? { storageTankName } : {}),
       demandBranches: demandEquipBranchNames,

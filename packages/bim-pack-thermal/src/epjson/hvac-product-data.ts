@@ -291,7 +291,7 @@ export function readHeatingType(input: HvacProductDataInput): Sourced<HvacHeatin
   return named ? { value: named, from: "part type name" } : undefined;
 }
 
-/** Accept a fraction or a percent label for a combustion efficiency, never a heat-pump COP.
+/** Accept a fraction or a percent label for a combustion or motor efficiency, never a heat-pump COP.
  * Shift decimal percent text before rounding so 95.35 and 0.9535 have the same binary value. */
 export function combustionEfficiencyFraction(value: number): number | undefined {
   if (value >= 0.01 && value <= 1) return value;
