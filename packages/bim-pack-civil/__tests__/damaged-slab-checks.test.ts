@@ -2407,6 +2407,20 @@ it("reads a preview again when its damaged slab is repaired or a slab changes", 
   }
 });
 
+it.each([["lost", "study"], ["study", "lost"]])("reads a preview again when a record moves from the key %s to %s", (from, to) => {
+  const plan = build(slab("wing", [0, 0], [10_000, 5_000]), zone("ease", SITE_LAYOUT_CLASS.easement, [4_000, 1_500], [6_000, 3_500]), zone("study", SITE_LAYOUT_CLASS.parcel, [-30_000, -30_000], [30_000, 30_000]),
+    { type: "set_element_values", elementIds: [asElementId("study"), asElementId("wing")], values: { [SITE_LAYOUT_PARAM.massingStudy]: "study" } });
+  const { study, ...rest } = plan.elements, elements = draftElements(rest), preview: ModelState = { ...plan, elements };
+  // A slab in a massing study is no building, and it names the study by its key.
+  const read = (model: ModelState) => withPackSet(SET, () => [evaluateSiteStatistics(model).totalGfaSqFt, easementStatus(openEasements(model)), solveVehicleSweptPath([{ x: 5_000, y: -10_000 }, { x: 5_000, y: 15_000 }], DESIGN_VEHICLES.fire_apparatus, { model }).pass]);
+  const at = { study: [0, ["CLEAR"], true], lost: [538.2, ["CONFLICT (1)"], false] } as Record<string, unknown>;
+  Object.assign(elements, { [from]: study });
+  expect(read(preview)).toEqual(at[from]);
+  delete elements[from];
+  Object.assign(elements, { [to]: study });
+  expect(read(preview)).toEqual(at[to]);
+});
+
 it.each([["on its own", 0], ["in another version", 1]] as const)("keeps no roof from an add-on %s after a switch", (_, versions) => {
   const plan = smallLot({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -3_000 }, slab("pool", [0, 0], [5_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [5_000, 5_000]), slab("annex", [14_000, 0], [18_000, 4_000]),
     { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([500, 500], [4_500, 4_500]) }] } as Command, room("rm", [15_000, 500], [17_000, 3_500]), zone("ease", SITE_LAYOUT_CLASS.easement, [1_000, 1_000], [2_000, 2_000]));
@@ -2438,7 +2452,7 @@ const withCanopy = (footprint: (elements: ModelState["elements"]) => readonly Ve
 const addCanopy = (model: ModelState): ModelState => ({ ...model, elements: Object.assign({ ...model.elements }, { canopy: { id: "canopy", kind: "fixture.canopy", version: 1, authoredRev: {} } }) });
 
 it("shows an add-on the model as it is when it looks for roofs", () => {
-  const seen: string[][] = [], plan = addCanopy(underRoof());
+  const seen: string[][] = [], roofed = addCanopy(underRoof()), plan = { ...roofed, elements: Object.assign({ ...roofed.elements }, { removed: undefined }) };
   const set = withCanopy((elements) => { seen.push(Object.keys(elements)); return elementsOfKind(elements, "slab").at(-1)?.outline ?? null; });
   expect(floorArea(plan, set)).toEqual([1_076.4, false]);
   expect(seen.length).toBeGreaterThan(0);

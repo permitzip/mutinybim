@@ -5,7 +5,7 @@ import {
   convexIntersectionArea,
   detectRoomsFromWalls,
   distanceToOutline,
-  draftElements,
+  elementKeys,
   elementLevel,
   elementValues,
   elementsOfKind,
@@ -229,9 +229,11 @@ export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T
 
 /** The model behind a view that notes what is read. Any other model is its own. */
 const behind = (elements: Elements): Elements => readingKinds(elements, []);
-/** The records a preview of an edit held when it was first read here. */
-const firstRead = new WeakMap<Elements, readonly BimElement[]>();
-const areSame = (a: readonly BimElement[] | undefined, b: readonly BimElement[]): boolean => a?.length === b.length && a.every((record, i) => record === b[i]);
+/** What a model that can still be written to holds: each record and the key it is under. */
+const heldIn = (elements: Elements): readonly unknown[] => (recordSlots(elements) ? [] : [...elementKeys(elements), ...elementValues(elements)]);
+const areSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((part, i) => part === b[i]);
+/** What a preview of an edit held when it was first read here. */
+const firstRead = new WeakMap<Elements, readonly unknown[]>();
 
 /**
  * What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors.
@@ -240,13 +242,13 @@ const areSame = (a: readonly BimElement[] | undefined, b: readonly BimElement[])
  */
 export function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
   return (model) => {
-    const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly records: readonly BimElement[] }>());
-    const from = behind(elements), records = recordSlots(from) ? [] : elementValues(from), held = known.get(elements);
-    if (held && areSame(held.records, records)) return held.value;
-    const first = firstRead.get(from) ?? records;
+    const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly parts: readonly unknown[] }>());
+    const from = behind(elements), parts = heldIn(from), held = known.get(elements);
+    if (held && areSame(held.parts, parts)) return held.value;
+    const first = firstRead.get(from) ?? parts;
     firstRead.set(from, first);
-    const value = work(areSame(first, records) ? model : { elements: plainElements(elements) });
-    known.set(elements, { value, records });
+    const value = work(areSame(first, parts) ? model : { elements: plainElements(elements) });
+    known.set(elements, { value, parts });
     return value;
   };
 }
@@ -1213,15 +1215,15 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
 });
 
 /**
- * The same elements as a record of its own, to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were
- * active then, and uses those it found last again while the slabs and roofs are the same. Asking it about an empty model makes it drop the
- * last ones. So an earlier read of the model never decides what is found here, and this never decides what the next one finds.
+ * A view of the elements to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were active then, and
+ * uses those it found last again while the slabs and roofs are the same. A view is a record of its own, and asking about an empty model
+ * makes the kernel drop the last ones. So an earlier read of the model never decides what is found here, and this never decides what the
+ * next one finds.
  */
 function setApart(elements: Elements): Elements {
   // No shape is over a point like this, so none is measured here.
   const nowhere = { x: NaN, y: NaN }, dropLast = (): unknown => structureAboveAt({ elements: {} }, nowhere, 0);
-  // A view that notes what is read has to see what is read here too. A draft costs nothing, but one of a preview would change how the next edit is stored.
-  const own = behind(elements) !== elements ? notingReads(elements).elements : recordSlots(elements) ? draftElements(elements) : plainElements(elements);
+  const own = notingReads(elements).elements;
   dropLast();
   structureAboveAt({ elements: own }, nowhere, 0);
   dropLast();
