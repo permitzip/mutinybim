@@ -7,6 +7,8 @@ useDefault = true
 [allowlist]
 description = "Calc value keys, synthetic test sentinels and a public WebAuthn test vector"
 regexes = [
+  # The render worker rejects this synthetic prior value in the rotation test.
+  '''^the-secret-before-it-0123456789abcdef$''',
   # Calc result field names such as allowable_psi_per_100ft (a unit, not a key).
   '''^[a-z]+(_[a-z0-9]+)*_per_100ft$''',
   # Civil earthwork & detention calc output field names (volume/area units, not API keys).

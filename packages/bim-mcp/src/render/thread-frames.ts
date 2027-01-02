@@ -28,7 +28,7 @@ function defaultThreads(): number {
 }
 
 /** Words for a trace stopped by its caller's signal. */
-function stoppedError(signal: AbortSignal | undefined): RenderJobError {
+export function stoppedError(signal: AbortSignal | undefined): RenderJobError {
   return signal?.reason instanceof RenderJobError ? signal.reason : new RenderJobError("The render was stopped before it finished. Nothing was saved.");
 }
 

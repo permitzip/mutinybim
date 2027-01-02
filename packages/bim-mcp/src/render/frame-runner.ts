@@ -29,6 +29,8 @@ export interface FrameRunLimit {
   readonly timeoutMs: number;
   /** When the run must be over (epoch ms), if sooner. */
   readonly deadlineAt?: number;
+  /** This machine's threads the caller allows, for a runner that may use them. */
+  readonly threads?: number;
   /** How far the trace is, 0 to 1. */
   readonly onProgress?: (fraction: number) => void;
   /** Stops the run: nothing is returned, in the abort reason's words if it is a `RenderJobError`. */

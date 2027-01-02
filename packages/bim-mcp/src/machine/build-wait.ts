@@ -15,8 +15,8 @@
 export interface BuildWait {
   /** Milliseconds left for retrying this job, bounded by both the job and the shared mismatch window. */
   refused(words: string, startedAt: number): number;
-  /** The machine took a job, so the builds match. */
-  matched(): void;
+  /** The machine took a job, so the builds match, unless one side has no build to compare. */
+  matched(compared?: boolean): void;
   /** The machine's words, how long this has gone on and what to do. */
   words(said: string, what: string): string;
 }
@@ -46,8 +46,8 @@ export function buildWait(options: { readonly machine: string; readonly waitMs: 
       gaveUp = true;
       return 0;
     },
-    matched() {
-      if (since !== null) log(`builds match again after ${seconds()} s`);
+    matched(compared = true) {
+      if (since !== null) log(`${compared ? "builds match" : "takes work"} again after ${seconds()} s`);
       since = null;
       gaveUp = false;
     },

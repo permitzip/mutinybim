@@ -1,0 +1,4 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": { "api/render.mjs": { "maxDuration": 300, "supportsCancellation": true } }
+}

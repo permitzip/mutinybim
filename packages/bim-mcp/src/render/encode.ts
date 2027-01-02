@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { crc32, deflateSync } from "node:zlib";
+import { promisify } from "node:util";
+import { crc32, deflate, deflateSync } from "node:zlib";
 
 /**
  * The picture format a render job writes, with no dependencies: 8-bit RGB PNG
@@ -43,13 +44,20 @@ export type PngText = Readonly<Record<string, string>>;
 
 /** Encode 8-bit RGB pixels (3 bytes each, rows from the top) as a PNG. */
 export function encodePng(rgb: Uint8Array, width: number, height: number, text: PngText = {}): Uint8Array {
+  return pngFile(deflateSync(filteredRows(rgb, width, height), DEFLATE), width, height, text);
+}
+
+/** The same bytes as `encodePng`, deflated off this thread: for a server that answers people meanwhile. */
+export async function encodePngAside(rgb: Uint8Array, width: number, height: number, text: PngText = {}): Promise<Uint8Array> {
+  return pngFile(await deflateAside(filteredRows(rgb, width, height), DEFLATE), width, height, text);
+}
+
+const DEFLATE = { level: 6 } as const;
+const deflateAside = promisify<Uint8Array, { readonly level: number }, Uint8Array>(deflate);
+
+/** The rows as PNG compresses them: a filter byte, then the row's differences from the pixel to the left. */
+function filteredRows(rgb: Uint8Array, width: number, height: number): Uint8Array {
   if (rgb.length !== width * height * 3) throw new Error(`encodePng: expected ${width * height * 3} bytes, got ${rgb.length}.`);
-  const ihdr = new Uint8Array(13);
-  const v = new DataView(ihdr.buffer);
-  v.setUint32(0, width, false);
-  v.setUint32(4, height, false);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // truecolor RGB
   const stride = width * 3;
   const raw = new Uint8Array((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
@@ -61,8 +69,18 @@ export function encodePng(rgb: Uint8Array, width: number, height: number, text: 
       raw[o + 1 + x] = ((rgb[r + x] ?? NaN) - left) & 0xff;
     }
   }
+  return raw;
+}
+
+function pngFile(deflated: Uint8Array, width: number, height: number, text: PngText): Uint8Array {
+  const ihdr = new Uint8Array(13);
+  const v = new DataView(ihdr.buffer);
+  v.setUint32(0, width, false);
+  v.setUint32(4, height, false);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // truecolor RGB
   const texts = Object.entries(text).map(([k, val]) => chunk("tEXt", latin1(`${k}\0${val}`)));
-  return concat([PNG_SIGNATURE, chunk("IHDR", ihdr), ...texts, chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", new Uint8Array(0))]);
+  return concat([PNG_SIGNATURE, chunk("IHDR", ihdr), ...texts, chunk("IDAT", deflated), chunk("IEND", new Uint8Array(0))]);
 }
 
 function latin1(s: string): Uint8Array {

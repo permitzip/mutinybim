@@ -9,7 +9,7 @@
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHILD_SHARES, childMemory, RenderJobError, renderServiceRenderer, scriptMachineRunner, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
+import { CHILD_SHARES, childMemory, remoteRenderer, RenderJobError, renderServiceRenderer, scriptMachineRunner, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import type { RenderMachineConfig, ScriptMachineConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptMachineIssue, scriptMachineScripts, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
@@ -38,7 +38,7 @@ export function computeProviders(
     ...(renderer ? { renderer } : {}),
     where: {
       scripts: given.scripts ? `the host's own: ${given.scripts.where}` : scriptsWords(config),
-      renders: given.renderer ? "the host's own renderer" : machineWords("render machine", config.render) ?? "this machine",
+      renders: given.renderer ? "the host's own renderer" : machineWords(config.render && ("workerParts" in config.render || "worker" in config.render) ? "render worker" : "render machine", config.render) ?? "this machine",
     },
     ...(dispose ? { dispose } : {}),
   };
@@ -59,9 +59,9 @@ function machineWords(name: string, machine: RenderMachineConfig | ScriptMachine
 }
 
 /**
- * Who makes presentation renders: the render machine when one is configured,
- * else (undefined) a render job on this machine, as before. A render machine
- * that can't be reached refuses the render in words unless the operator chose
+ * Who makes presentation renders: the render machine or the render workers
+ * when they are configured, else (undefined) a render job on this machine, as
+ * before. One that can't be reached refuses the render in words unless the operator chose
  * MUTINYBIM_WEB_RENDER_FALLBACK=local: rendering here instead would load the
  * shared machine the render machine exists to spare, and hide the outage.
  */
@@ -79,6 +79,7 @@ export function renderMachineFor(
       throw new RenderJobError(chosen.issue);
     };
   }
+  if (chosen.workerParts !== undefined) return remoteRenderer({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, parallel: chosen.workerParts, ...(chosen.build ? { build: chosen.build } : {}), log });
   return renderServiceRenderer({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, ...(chosen.build ? { build: chosen.build } : {}), log });
 }
 

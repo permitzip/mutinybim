@@ -1,0 +1,12 @@
+// Cloudflare Workers, on the paid plan: the free one allows 10 ms of processor time.
+{
+  "name": "mutinybim-render-worker",
+  "main": "worker.mjs",
+  "no_bundle": true,
+  // From this date on, Cloudflare tells a Worker that the other side hung up.
+  "compatibility_date": "2026-11-17",
+  "limits": { "cpu_ms": 300000 },
+  // Of an isolate's 128 MB. A scene that needs more is refused before it is unpacked.
+  "vars": { "MUTINYBIM_RENDER_MEMORY_MB": "96" },
+  "observability": { "enabled": true }
+}

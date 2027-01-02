@@ -171,6 +171,9 @@ describe("CPU path tracer", () => {
     const out = new Float32Array(SETTINGS.width * SETTINGS.height * 3);
     for (let start = 0; start < 3; start += 1) traceFrame(scene, LOOK_DOWN, NOON, SETTINGS, { out, start, step: 3 });
     expect(Buffer.from(out.buffer).equals(Buffer.from(whole.buffer))).toBe(true);
+    // Asked for more rows than are left, it gives those that are.
+    const row = SETTINGS.width * 3;
+    expect(traceFrame(scene, LOOK_DOWN, NOON, SETTINGS, { start: SETTINGS.height - 3, step: 2, count: 9 })).toEqual(Float32Array.from([...whole.subarray(-3 * row, -2 * row), ...whole.subarray(-row)]));
   });
 
   it("bends a ray in glass, reverses at the second face and reflects beyond the critical angle", () => {

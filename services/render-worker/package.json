@@ -1,0 +1,17 @@
+{
+  "name": "@permitzip/render-worker",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/permitzip/mutinybim.git",
+    "directory": "services/render-worker"
+  },
+  "type": "module",
+  "description": "A stateless worker that traces part of a MutinyBIM presentation render: one fetch handler with entries for Cloudflare Workers, Vercel, Bun, Deno and any container host.",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/container/server.mjs"
+  }
+}
