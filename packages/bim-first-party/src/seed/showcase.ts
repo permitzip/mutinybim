@@ -441,6 +441,8 @@ import { showcaseIfcClassificationSheet } from "./showcase-ifc-classification";
 import { showcaseIfcClassificationImport, showcaseIfcClassificationImportSheet } from "./showcase-ifc-classification-import";
 import { IFC_IMPORT_CHECKS_SYSTEM_ID, showcaseIfcImportChecks, showcaseIfcImportChecksSheet } from "./showcase-ifc-import-checks";
 import { showcaseHiddenLinkedElementsSheet } from "./showcase-hidden-linked-elements";
+import { showcaseLinkedDoorsHiddenSheet } from "./showcase-linked-doors-hidden";
+import { showcaseMepRunsHiddenSheet } from "./showcase-mep-runs-hidden";
 import { showcaseLinkedTradesSheet } from "./showcase-linked-trades";
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
@@ -11260,6 +11262,10 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-918: the same linked file printed twice in 3D, the second view hiding one of its two exterior walls by
   // GlobalId while the other, of the same category and type, still prints.
   m = runCmds(m, showcaseHiddenLinkedElementsSheet());
+  // G-860 (#443): Doors and windows hidden in a view covers a linked file's doors and windows too.
+  m = runCmds(m, showcaseLinkedDoorsHiddenSheet());
+  // G-861 (#444): ducts, pipes and equipment hidden by category, and the same switches over a linked file.
+  m = runCmds(m, showcaseMepRunsHiddenSheet());
   // Sheet G-922: every object of the same linked file as a script on the local demo reads it, through the local tool
   // server and the dev server's linked models, read with the hosted app's reader.
   m = runCmds(m, showcaseLocalLinkedObjectsSheet());

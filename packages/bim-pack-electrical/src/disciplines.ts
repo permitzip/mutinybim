@@ -21,5 +21,16 @@ const ELECTRICAL_CLASSES: readonly ImportedClass[] = [
   ...importedClassesNamed("IfcDistributionElement", "IfcDistributionFlowElement", "IfcDistributionControlElement", "IfcEquipmentElement"),
 ];
 
+/** What a view's own switches also cover in a linked file: each class under the category this add-on draws its own under. Older files' shared classes are named by every trade they may be, so they go only with all of them. */
+const LINKED_VIEW_CATEGORIES: NonNullable<DisciplineDef["linkedViewCategories"]> = {
+  pipe: ["IfcCableCarrierSegment", "IfcCableCarrierFitting", "IfcCableSegment", "IfcCableFitting"],
+  electrical_equipment: [
+    "IfcElectricDistributionBoard", "IfcElectricDistributionPoint", "IfcElectricFlowStorageDevice", "IfcElectricGenerator", "IfcProtectiveDevice", "IfcTransformer",
+    "IfcFlowController", "IfcEnergyConversionDevice",
+  ],
+  electrical_devices: ["IfcAudioVisualAppliance", "IfcCommunicationsAppliance", "IfcJunctionBox", "IfcOutlet", "IfcSwitchingDevice", "IfcFlowController", "IfcFlowTerminal"],
+  lighting_fixtures: ["IfcLamp", "IfcLightFixture", "IfcFlowTerminal"],
+};
+
 /** The Electrical add-on's discipline row (stored id frozen since round 1). Its default responsible role only suggests whom to name; who is responsible is the model's responsibility record. */
-export const ELECTRICAL_DISCIPLINES: readonly DisciplineDef[] = [{ id: "electrical", drawingSubjects: ["Lighting", "Power"], label: "Electrical", group: MEP, display: { colour: "#ca8a04" }, defaultResponsibleRole: "Electrical engineer of record", ifc: { systemType: "ELECTRICAL" }, sheetPrefixes: ["E", "ED"], importedClasses: ELECTRICAL_CLASSES }];
+export const ELECTRICAL_DISCIPLINES: readonly DisciplineDef[] = [{ id: "electrical", drawingSubjects: ["Lighting", "Power"], label: "Electrical", group: MEP, display: { colour: "#ca8a04" }, defaultResponsibleRole: "Electrical engineer of record", ifc: { systemType: "ELECTRICAL" }, sheetPrefixes: ["E", "ED"], importedClasses: ELECTRICAL_CLASSES, linkedViewCategories: LINKED_VIEW_CATEGORIES }];

@@ -32,12 +32,16 @@ describe("Showcase title blocks fit their slots", () => {
     expect(proof.findings.filter((f) => ["title_block_overflow", "viewport_overhang", "viewport_overlap"].includes(f.kind))).toEqual([]);
   });
 
-  it("keeps the full G-935 quantity change title inside the ANSI B strip at nominal size", () => {
-    const scene = buildSheetSceneFor(model, "sheet-g935-version-change", { projectName: PROJECT });
+  it.each([
+    ["sheet-g860-linked-doors-hidden", "LINKED DOORS HIDDEN BY", "CATEGORY"],
+    ["sheet-g861-mep-runs-hidden", "MEP RUNS HIDDEN BY", "CATEGORY"],
+    ["sheet-g935-version-change", "QUANTITY CHANGE BETWEEN", "ISSUES"],
+  ])("keeps the full %s title inside the ANSI B strip at nominal size", (id, firstLine, secondLine) => {
+    const scene = buildSheetSceneFor(model, id, { projectName: PROJECT });
     const fit = scene.titleBlockFits?.find((f) => f.field === "sheet_title");
     expect(fit).toMatchObject({
       fits: true, nominalSize: 2.8, size: 2.8, widthMm: 64,
-      lines: ["QUANTITY CHANGE BETWEEN", "ISSUES"],
+      lines: [firstLine, secondLine],
     });
     for (const line of fit!.lines) {
       expect(titleBlockTextWidthMm(line, fit!.size, true)).toBeLessThanOrEqual(fit!.widthMm);
@@ -143,6 +147,8 @@ describe("Showcase title blocks fit their slots", () => {
       "E-170 sheet_title",
       "G-025 contract_number",
       "G-466 sheet_title",
+      "G-860 sheet_title",
+      "G-861 sheet_title",
       "G-935 sheet_title",
       "G-960 sheet_title",
       "G-970 sheet_title",

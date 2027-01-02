@@ -26,7 +26,19 @@ const MECHANICAL_CLASSES: readonly ImportedClass[] = [
   ...importedClassesNamed("IfcDistributionElement", "IfcDistributionFlowElement", "IfcDistributionControlElement", "IfcEquipmentElement"),
 ];
 
+/** What a view's own switches also cover in a linked file: each class under the category this add-on draws its own under. Older files' shared classes are named by every trade they may be, so they go only with all of them. */
+const LINKED_VIEW_CATEGORIES: NonNullable<DisciplineDef["linkedViewCategories"]> = {
+  duct: ["IfcDuctSegment", "IfcFlowSegment"],
+  duct_fitting: ["IfcDuctFitting", "IfcDuctSilencer", "IfcDamper", "IfcFlowFitting", "IfcFlowController", "IfcFlowTreatmentDevice"],
+  air_terminal: ["IfcAirTerminal", "IfcFlowTerminal"],
+  equipment: [
+    "IfcAirTerminalBox", "IfcAirToAirHeatRecovery", "IfcBoiler", "IfcBurner", "IfcChiller", "IfcCoil", "IfcCompressor", "IfcCondenser", "IfcCooledBeam", "IfcCoolingTower", "IfcEvaporativeCooler",
+    "IfcEvaporator", "IfcFan", "IfcFilter", "IfcHeatExchanger", "IfcHumidifier", "IfcSpaceHeater", "IfcUnitaryEquipment",
+    "IfcFlowMovingDevice", "IfcFlowStorageDevice", "IfcFlowTreatmentDevice", "IfcEnergyConversionDevice",
+  ],
+};
+
 /** The Mechanical add-on's discipline row (stored id frozen since round 1). Its default responsible role only suggests whom to name; who is responsible is the model's responsibility record. */
-export const MECHANICAL_DISCIPLINES: readonly DisciplineDef[] = [{ id: "mechanical", drawingSubjects: ["HVAC"], label: "Mechanical", group: MEP, display: { colour: "#16a34a" }, defaultResponsibleRole: "Mechanical engineer of record", ifc: { systemType: "MECHANICAL" }, sheetPrefixes: ["M", "MD"], importedClasses: MECHANICAL_CLASSES },
+export const MECHANICAL_DISCIPLINES: readonly DisciplineDef[] = [{ id: "mechanical", drawingSubjects: ["HVAC"], label: "Mechanical", group: MEP, display: { colour: "#16a34a" }, defaultResponsibleRole: "Mechanical engineer of record", ifc: { systemType: "MECHANICAL" }, sheetPrefixes: ["M", "MD"], importedClasses: MECHANICAL_CLASSES, linkedViewCategories: LINKED_VIEW_CATEGORIES },
   { id: "mechanical.automation", label: "Building Automation", parent: "mechanical", group: MEP, display: { colour: "#0e7490" }, sheetPrefixes: ["BA"] },
 ];

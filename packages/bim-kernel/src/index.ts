@@ -78,6 +78,7 @@ export * from "./canonical";
 export { copyPlainData, isPlainData } from "./plain-data";
 export * from "./partition";
 export * from "./disciplines";
+export * from "./disciplines/linked-view-categories";
 export * from "./responsibility";
 export * from "./authorship";
 export { assetDatumCommands, assetEnvelopeWallElementId, assetPlaneElementId, planAssetEnvelopes, planAssetEnvelopeWalls, planAssetMembers, planAssetRegeneration } from "./coordination/asset-placement";

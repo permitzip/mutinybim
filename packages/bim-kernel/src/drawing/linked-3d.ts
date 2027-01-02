@@ -1,7 +1,7 @@
 import type { ViewCategory } from "../documents";
 import { replacedInLinks, type ReplacedBySource, type ReplacedLink } from "../import/replaced-links";
 import { linkedCategoryOf } from "../ifc-display-class";
-import { isOverheadReferenceCategory, resolveReferenceDisplay, storedCategoryDisplay } from "../reference-display";
+import { isOverheadReferenceCategory, resolveReferenceDisplay, storedCategoryDisplay, withViewCategoriesHidden } from "../reference-display";
 import type { LinkedSurfaceElement, LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { p3 } from "../routing/geometry";
 import type { Vec2, ViewElement } from "../types";
@@ -88,7 +88,7 @@ export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], vie
     const key = source.linkId ?? source.modelId;
     const uniqueAlias = counts.get(source.modelId) === 1 && !keys.has(source.modelId);
     const stored = view.props?.references?.[key] ?? (uniqueAlias ? view.props?.references?.[source.modelId] : undefined);
-    const shown = resolveReferenceDisplay(stored, "drawing", source.discipline ?? "other");
+    const shown = withViewCategoriesHidden(resolveReferenceDisplay(stored, "drawing", source.discipline ?? "other"), stored, view);
     if (!shown.visible) continue;
     const hiddenOnes = shown.hiddenElements.length > 0 ? new Set(shown.hiddenElements) : null;
     for (const el of source.elements) {

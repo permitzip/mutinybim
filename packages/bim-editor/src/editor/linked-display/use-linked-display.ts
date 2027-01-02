@@ -10,6 +10,7 @@ import {
   referenceSurfaceOf,
   resolveCanvasDisplay,
   resolveReferenceDisplay,
+  withViewCategoriesHidden,
   resolveViewProps,
   withCategoriesShown,
   withCategoryDisplay,
@@ -111,10 +112,8 @@ export function useLinkedDisplay(args: Args): LinkedDisplay {
   /** Optimistic checkbox flips so toggling a linked model updates on the click frame before model round-trip. */
   const [pendingVisible, setPendingVisible] = useState<Readonly<Record<string, boolean>>>({})
 
-  const effectiveTargetRefs = useMemo(
-    () => (target ? (elements ? resolveViewProps(elements, target).props.references : target.props?.references) : undefined),
-    [elements, target],
-  )
+  const effectiveTargetProps = useMemo(() => (target ? (elements ? resolveViewProps(elements, target).props : target.props) : undefined), [elements, target])
+  const effectiveTargetRefs = effectiveTargetProps?.references
 
   const discipline = useCallback((id: string): LinkedModelDiscipline => references.find((r) => r.id === id)?.discipline ?? 'architecture', [references])
 
@@ -164,7 +163,14 @@ export function useLinkedDisplay(args: Args): LinkedDisplay {
   }, [targetKey, rawStored, surface, discipline])
 
   // The canvas follows the view's display, resolved for the canvas (a drawing view's display applies when its live model is in the canvas).
-  const tones = useMemo(() => references.map((r) => ({ id: r.id, tone: referenceTone(resolveCanvasDisplay(stored(r.id), surface, discipline(r.id))) })), [references, stored, surface, discipline])
+  const tones = useMemo(
+    () =>
+      references.map((r) => {
+        const shown = stored(r.id)
+        return { id: r.id, tone: referenceTone(withViewCategoriesHidden(resolveCanvasDisplay(shown, surface, discipline(r.id)), shown, { props: effectiveTargetProps })) }
+      }),
+    [references, stored, surface, discipline, effectiveTargetProps],
+  )
   const notifyRef = useRef(notify)
   const onVisibilityChangeRef = useRef(onVisibilityChange)
   useEffect(() => {

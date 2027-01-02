@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { LINE_WEIGHTS, type LineWeight, type ReferenceCategoryDisplay, type ReferenceDisplay } from "./documents";
+import { categoryLook } from "./categories/resolve";
+import { linkedClassViewCategories } from "./disciplines/linked-view-categories";
 import { classesCoveredBy, linkedCategoryOf } from "./ifc-display-class";
 import type { ReferenceStroke, SheetReference, Tone } from "./drawing/sheet";
 import type { ReferenceLayer } from "./reference";
@@ -271,6 +273,32 @@ export function resolveCanvasDisplay(stored: ReferenceDisplay | undefined, surfa
   return { ...resolved, transparencyPct: resolved.underlay ? Math.max(pct, UNDERLAY_MIN_TRANSPARENCY_PCT) : pct };
 }
 
+/**
+ * `resolved` with the view's own hidden categories taken out of the linked
+ * model: "Doors and windows" off hides a linked door with ours, and each
+ * trade's switches hide its linked work (`linkedClassViewCategories`). What
+ * `stored` says about showing or hiding a class in this link is a choice of
+ * its own and wins.
+ * Pass the view as it draws, with its template's settings applied.
+ */
+export function withViewCategoriesHidden(resolved: ResolvedReferenceDisplay, stored: ReferenceDisplay | undefined, view: Pick<ViewElement, "props"> | null | undefined): ResolvedReferenceDisplay {
+  if (!view?.props) return resolved;
+  const shown = new Map<string, boolean>();
+  const isHidden = (category: string) => {
+    const known = shown.get(category) ?? categoryLook(view, category).visible;
+    shown.set(category, known);
+    return !known;
+  };
+  let categories: Record<string, ResolvedCategoryDisplay> | null = null;
+  for (const [ifcClass, hiddenWith] of linkedClassViewCategories()) {
+    if (!hiddenWith.every(isHidden)) continue;
+    if (storedCategoryDisplay(stored?.categories, ifcClass)?.visible !== undefined) continue;
+    categories ??= { ...resolved.categories };
+    categories[ifcClass] = { visible: false, halftone: resolved.categories[ifcClass]?.halftone ?? resolved.halftone };
+  }
+  return categories ? { ...resolved, categories } : resolved;
+}
+
 /** The surface a view draws linked models on. */
 export function referenceSurfaceOf(view: Pick<ViewElement, "viewType"> | null): ReferenceSurface {
   return view === null || view.viewType === "three_d" ? "3d" : "drawing";
@@ -278,7 +306,8 @@ export function referenceSurfaceOf(view: Pick<ViewElement, "viewType"> | null): 
 
 /** How the linked model `referenceId` draws in `view` (null: the free model, which is 3D). */
 export function referenceDisplayFor(view: ViewElement | null, referenceId: string, discipline: LinkedModelDiscipline): ResolvedReferenceDisplay {
-  return resolveReferenceDisplay(view?.props?.references?.[referenceId], referenceSurfaceOf(view), discipline);
+  const stored = view?.props?.references?.[referenceId];
+  return withViewCategoriesHidden(resolveReferenceDisplay(stored, referenceSurfaceOf(view), discipline), stored, view);
 }
 
 /** A copy of `current` with one linked model's display replaced (null clears it back to the default). */
