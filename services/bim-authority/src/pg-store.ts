@@ -23,7 +23,6 @@ import {
   type Changeset,
   type CommitDecision,
   type Connection,
-  type ConnectorEnd,
   type ModelSettings,
   type ModelState,
 } from "@permitzip/bim-kernel";
@@ -119,19 +118,11 @@ interface ConnectionRow {
   b_end: string;
 }
 
-const CONNECTOR_ENDS: readonly ConnectorEnd[] = ["start", "end", "in", "out", "host", "branch"];
-
-function connectorEnd(value: string): ConnectorEnd {
-  const end = CONNECTOR_ENDS.find((e) => e === value);
-  if (!end) throw new Error(`bim.connections holds an unknown connector end "${value}"`);
-  return end;
-}
-
 function toConnection(r: ConnectionRow): Connection {
   return {
     id: asConnectionId(r.connection_id),
-    a: { elementId: asElementId(r.a_element), end: connectorEnd(r.a_end) },
-    b: { elementId: asElementId(r.b_element), end: connectorEnd(r.b_end) },
+    a: { elementId: asElementId(r.a_element), end: r.a_end },
+    b: { elementId: asElementId(r.b_element), end: r.b_end },
   };
 }
 

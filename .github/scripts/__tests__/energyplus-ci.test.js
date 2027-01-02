@@ -4,10 +4,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.join(__dirname, "../../..");
+/** Text with LF line endings: a Windows checkout with core.autocrlf has CRLF on disk. */
+const lf = (text) => text.replace(/\r\n/g, "\n");
+const energyplusJob = (ci) => ci.split("\n  energyplus:\n")[1].split(/\n  \w[\w-]*:\n/)[0];
+
+it("finds the EnergyPlus job in a checkout with CRLF line endings", () => {
+  const ci = lf(fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8"));
+  expect(energyplusJob(lf(ci.replace(/\n/g, "\r\n")))).toBe(energyplusJob(ci));
+  expect(energyplusJob(ci)).toMatch(/npx jest /);
+});
 
 it("runs the tests that use the EnergyPlus binary in the job that installs it", () => {
-  const ci = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
-  const job = ci.split("\n  energyplus:\n")[1].split(/\n  \w[\w-]*:\n/)[0];
+  const job = energyplusJob(lf(fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")));
   const command = job.replace(/\\\n\s*/g, " ").match(/npx jest (.+)/)[1];
   const args = command.split(/\s+/);
 
